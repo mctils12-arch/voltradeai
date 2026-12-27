@@ -127505,3 +127505,14 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
+
+## 2026-12-27 [PRODUCT] Offshore oil and gas wells on the map (`wells` layer), served with the site
+VERSION: v1.0.1808.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, because the 16 MB archive waited for an upload to the bucket. Four tilesets of 9 to 21 MB are already served from client/public/tiles, so this one is too: no keys, no upload.
+DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
+CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
+PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, the live site's address, this branch's build): symbols, legend and counts draw; median frame with the layer on 25 to 34 ms, off 28 to 29 ms, so no cost above the noise. On a small globe the counts crowded each other; now the biggest win.
+CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
+FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
+STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.

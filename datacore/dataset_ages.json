@@ -393,6 +393,13 @@
    "source_date": null,
    "feature_count": 129
   },
+  "wells": {
+   "dataset_id": "wells",
+   "version": "20261227T213647Z-9284bd1b",
+   "built_at": "2026-12-27T21:36:47Z",
+   "source_date": "2026-12-27",
+   "feature_count": 79581
+  },
   "wind_turbines": {
    "dataset_id": "wind_turbines",
    "version": "20261216T060906Z-ae817518",

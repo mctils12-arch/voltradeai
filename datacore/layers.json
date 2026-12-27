@@ -2733,6 +2733,30 @@
    }
   },
   {
+   "id": "wells",
+   "name": "Offshore oil & gas wells",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
+   "group": "facilities",
+   "costTier": "light",
+   "source": "BOEM wells on the US Outer Continental Shelf (public information) + Norwegian Offshore Directorate wellbores (NLOD 2.0) + North Sea Transition Authority UKCS well top holes (NSTA Open User Licence), compiled by scripts/wells_build.py",
+   "description": "79,581 offshore wells from three regulators' registers: US federal waters (56,510), Norway (9,675) and the UK (13,396). Symbol = what the well is for, with a mark for its status; colour = status as the register states it. Most are plugged and abandoned. Wells being drilled or permitted now show at every zoom; the rest appear from zoom 6 and 8, and are counted per area further out. Onshore wells, other countries and production figures are not in these sources. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "lod": {"camMaxKm": 40000},
+   "provenance": {
+    "license": "BOEM public information; NLOD 2.0 (attribution); NSTA Open User Licence (attribution)",
+    "commercialOk": true,
+    "coverage": "US Outer Continental Shelf, Norwegian shelf and UK Continental Shelf; no onshore wells, no other countries",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "data_centers",
    "name": "Data centers (OpenStreetMap)",
    "kind": "raw",

@@ -366,6 +366,7 @@ import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addReaderLayer, removeReaderLayer, readerDetail, readerStatusNote, PLATE_READERS_LAYER_ID, PLATE_READERS_TILES, PLATE_READERS_META, PLATE_READERS_ALL_FROM_ZOOM, READER_FACING_ORDER, READER_FACING_ICON, READER_FACING_LABEL, READER_MAKER_ORDER, READER_MAKER_COLOR, READER_MAKER_LABEL, VOLUNTEER_NOTE as READER_VOLUNTEER_NOTE, LOCATION_ONLY_NOTE as READER_LOCATION_ONLY_NOTE, type ReaderProps, type ReaderMeta } from "@/lib/plateReaders";
+import { addWellLayer, removeWellLayer, wellSource, wellDetail, wellAggDetail, wellStatusLine, wellLegendRows, WELL_TILES, WELL_META, WELL_LAYER_ID, WELL_AGG_LEVELS, WELL_AGG_LAYER_PREFIX, WELL_AGG_ICON, WELL_AGG_COLOR, WELL_AGG_LEGEND_LABEL, WELL_NOT_SHOWN_NOTE, type WellProps, type WellTilesetEntry } from "@/lib/wells";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
@@ -1170,6 +1171,7 @@ const LAYER_GROUP: Record<string, string> = {
   roads: "base",
   rail_network: "facilities",
   offshore_platforms: "facilities",
+  wells: "facilities",
   data_centers: "facilities",
   refineries: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
@@ -2072,7 +2074,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.wells || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2107,6 +2109,14 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip" data-vt-fault-detection="">{FAULT_DETECTION_NOTE}</span>
                     <LegendIcon icon={CABLE_END_ICON} color={CABLE_END_COLOR} label={CABLE_END_LABEL} />
                     <span className="vt-legend-note">Submarine cables: EMODnet charted routes (Europe) first, then OpenStreetMap, then TeleGeography's 2022 schematic only where neither has the cable; one line per cable. Type from each source's own fields. Credits on the Credits page. {CABLE_COVERAGE_NOTE}</span>
+                  </>
+                )}
+                {enabled.wells && (
+                  <>
+                    {wellLegendRows().kinds.map((r) => <LegendIcon key={r.kind} icon={r.icon} color="#e2e8f0" label={r.label} />)}
+                    {wellLegendRows().statuses.map((r) => <LegendIcon key={r.status} icon={r.icon} color={r.color} label={r.label} />)}
+                    <LegendIcon icon={WELL_AGG_ICON} color={WELL_AGG_COLOR} label={WELL_AGG_LEGEND_LABEL} />
+                    <span className="vt-legend-note">Offshore wells: BOEM (US federal waters), Norwegian Offshore Directorate (NLOD), NSTA (Contains information provided by the OGA). Symbol = purpose with a status mark, colour = status as the register states it. Wells being drilled are active per the register, not live rig positions. {WELL_NOT_SHOWN_NOTE}</span>
                   </>
                 )}
                 {enabled.offshore_platforms && (
@@ -10214,6 +10224,40 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.offshore_platforms, mapReady, setStatus]);
+
+  // ── offshore oil and gas wells (RAW; BOEM, Sodir and NSTA registers, compiled by
+  // scripts/wells_build.py into PMTiles). Counts per area below zoom 6, then every well;
+  // layer defs, legend, cards and status line in lib/wells.ts. Zero cost when off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.wells) {
+      removeWellLayer(map);
+      setStatus("wells", "off");
+      return;
+    }
+    setStatus("wells", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(WELL_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const manifest: WellTilesetEntry["manifest"] & { summary: { count: number } } = await r.json();
+        if (signal.aborted) return;
+        addWellLayer(map, wellSource(`${window.location.origin}${tilePath(WELL_TILES)}`));
+        const card = (id: string, detail: (p: WellProps) => ReturnType<typeof wellDetail>) =>
+          detach.push(attachLayerInteractions(map, id, (e: { features?: Array<{ properties: WellProps }> }) => {
+            const f = e.features?.[0]; if (f) setDetail({ kind: "platform", ...detail(f.properties) });
+          }));
+        card(WELL_LAYER_ID, (p) => wellDetail(p));
+        for (const [zl] of WELL_AGG_LEVELS) card(`${WELL_AGG_LAYER_PREFIX}${zl}`, wellAggDetail);
+        setStatus("wells", "active", manifest.summary.count, withDatasetAge(wellStatusLine({ manifest, held: null }, Date.now()), "wells"));
+      },
+      (failures) => setStatus("wells", "error", undefined,
+        failures === 0 ? "load failed, retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.wells, mapReady, setStatus]);
 
   // ── data centers (RAW; OpenStreetMap telecom= / building= data_center, ODbL,
   // compiled by scripts/data_centers_build.py with the nearest mapped power

@@ -145,3 +145,12 @@ test("Law IV: declared cap and VRAM budget, module dispose() tears down what was
   assert.match(mod.wellStatusLine({ ...entry, held: { since: 1, reason: "x" } }, now), /last one it read/);
   assert.match(mod.wellStatusLine(null, now), /no tileset is served yet/);
 });
+
+test("served with the site: a pmtiles source at the page's own address, and a WGS84 BOEM position is not called NAD27", async () => {
+  const { wellSource, WELL_TILES } = await import("./wells.ts");
+  const { tilePath } = await import("./tilePath.ts");
+  assert.deepEqual(wellSource(`https://x.test${tilePath(WELL_TILES)}`), { type: "vector", url: "pmtiles://https://x.test/tiles/wells.pmtiles", minzoom: 0, maxzoom: 10 });
+  const c = wellDetail({ source: "boem", status: "abandoned", datum: "wgs84", kind: "development" }, "metric");
+  assert.match(c.body, /converts it to WGS84/);
+  assert.doesNotMatch(c.body, /NAD27/);
+});
