@@ -5152,6 +5152,26 @@ async function runDemandMatrix(browser, port) {
   console.log("[demand] most demanding: " + top);
 }
 
+/** "Color by" under a line layer and the service legend it switches (lib/serviceState.ts). */
+const COLOR_BY_READ = (id) => {
+  const g = document.querySelector(`[data-vt-colorby="${id}"]`), panel = document.querySelector(".vt-layer-panel");
+  const pr = panel?.getBoundingClientRect();
+  return {
+    pills: g ? Array.from(g.querySelectorAll("button")).map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent || "").trim(), on: b.getAttribute("aria-pressed") === "true", h: Math.round(r.height), inside: !pr || (r.left >= pr.left - 1 && r.right <= pr.right + 1) }; }) : null,
+    legend: Array.from(document.querySelectorAll(`[data-vt-service^="${id}:"]`)).map((el) => el.getAttribute("data-vt-service").split(":")[1]),
+  };
+};
+const colorByProblems = (r, on) => {
+  if (!r?.pills || r.pills.length !== 2) return [`the "Color by" switch shows ${JSON.stringify(r?.pills)} (two pills)`];
+  const out = [];
+  const lit = r.pills.filter((p) => p.on).map((p) => p.t);
+  if (lit.length !== 1 || lit[0] !== on) out.push(`"Color by" is on ${JSON.stringify(lit)}, not ${on}`);
+  if (r.pills.some((p) => p.h < 24 || !p.inside)) out.push(`a "Color by" pill is too small or leaves the panel: ${JSON.stringify(r.pills)}`);
+  const want = on === "In service" ? ["in", "out", "planned", "unstated"] : [];
+  if (JSON.stringify(r.legend) !== JSON.stringify(want)) out.push(`the service legend lists ${JSON.stringify(r.legend)} (${JSON.stringify(want)})`);
+  return out;
+};
+
 async function main() {
   // `--fixture-clock-check` (2026-12-07; client/src/lib/harnessFixtureClock.test.ts runs it in CI): no browser, no
   // build. Reaching this line at all means the fixture tables were built with the clock sealed. It then makes every
@@ -11502,6 +11522,15 @@ async function main() {
       // the legend: open it if collapsed, then the six type chips in the expression's order and colours
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
+      // "Color by" (2026-12-27, lib/serviceState.ts): cables open coloured by service; the legend's four states are the
+      // map expression's, both pills are at least 24px tall and inside the panel, and Type brings the type chips back
+      scInfo.colorBy = await page.evaluate(COLOR_BY_READ, "submarine_cables");
+      for (const m of colorByProblems(scInfo.colorBy, "In service")) fail(m);
+      if (JSON.stringify(st.colors[0] || "").indexOf('sv') < 0) fail(`cables open coloured by ${st.colors[0]}, not by service`);
+      await page.screenshot({ path: path.join(OUT, "data-cables-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="submarine_cables"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(500);
+      st = await mapState();
       const legend = await readLegend();
       scInfo.legend = legend.map((x) => x.t);
       const expr = JSON.parse(st.colors[0] || "[]");
@@ -14532,6 +14561,16 @@ async function main() {
         for (const s of want.filter((x) => x !== "unknown")) if (!d.includes(`"${s}"`)) fail(`the map's dash expression has no ${s} branch`);
       }
       await page.screenshot({ path: path.join(OUT, "data-pipelines-legend-1440.png") }).catch(() => {});
+      // "Color by" (2026-12-27): pipelines open on type; "In service" recolours the same layer and swaps the legend rows
+      plInfo.colorBy = await page.evaluate(COLOR_BY_READ, "pipelines");
+      for (const m of colorByProblems(plInfo.colorBy, "Type")) fail(m);
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "In service" }).click({ timeout: 2000 }).catch(() => fail("the In service pill could not be pressed"));
+      await page.waitForTimeout(500);
+      for (const m of colorByProblems(await page.evaluate(COLOR_BY_READ, "pipelines"), "In service")) fail(m);
+      if ((await mapState())?.layer?.color === st?.layer?.color) fail("In service did not recolour the pipelines");
+      await page.screenshot({ path: path.join(OUT, "data-pipelines-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(300);
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       await clickLine(1440);
       await page.screenshot({ path: path.join(OUT, "data-pipelines-1440.png") }).catch(() => {});

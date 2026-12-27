@@ -4610,6 +4610,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-field-unit:hover { background: rgba(77, 159, 255, 0.12); }
 .vt-field-note { flex-basis: 100%; font-size: 10px; line-height: 1.4; }
 
+/* what colours a line layer (submarine cables, pipelines): label and two pills on one row under the layer */
+.vt-line-colorby { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px 34px; }
+.vt-line-colorby .vt-field-note { flex-basis: auto; font-size: 11px; color: var(--text-secondary); }
+.vt-line-colorby .vt-preset-pills { box-shadow: none; }
+.vt-line-colorby .vt-preset-pill { padding: 5px 10px; font-size: 0.72rem; }
+@media (max-width: 639px) { .vt-line-colorby .vt-preset-pill { min-height: 44px; } }
+
 /* ── flight-restriction history (the record of the FAA's list, inside the
    Flight restrictions layer row; lib/air/restrictionHistory.ts) ───────── */
 .vt-restriction-history { flex-direction: column; align-items: stretch; gap: 6px; }
