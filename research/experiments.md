@@ -127255,7 +127255,7 @@ NOT CHECKED: `npm run visual` (no browser in this container); a real phone and t
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1804)
+## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1805)
 TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
 WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
 CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
