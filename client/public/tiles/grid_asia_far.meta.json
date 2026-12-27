@@ -1,0 +1,30 @@
+{
+ "file": "grid_asia_far.pmtiles",
+ "bytes": 2729723,
+ "maxzoom": 6,
+ "source": "© OpenStreetMap contributors, ODbL",
+ "built_from": [
+  "osm_cn230.geojson",
+  "power_lines_bd.geojson",
+  "power_lines_id.geojson",
+  "power_lines_in.geojson",
+  "power_lines_jp.geojson",
+  "power_lines_kr.geojson",
+  "power_lines_my.geojson",
+  "power_lines_ph.geojson",
+  "power_lines_pk.geojson",
+  "power_lines_sg.geojson",
+  "power_lines_th.geojson",
+  "power_lines_vn.geojson"
+ ],
+ "built_by": "scripts/build_grid_overview.sh",
+ "built": "2026-12-27",
+ "lines": 90619,
+ "line_km_by_class": {
+  "hv": 824047,
+  "mv": 545526,
+  "unknown": 54935,
+  "low": 97562
+ },
+ "note": "Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."
+}

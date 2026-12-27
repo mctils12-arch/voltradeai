@@ -18,8 +18,8 @@
 // (2026-12-27: the first four are scripts/build_grid_overview.sh files with
 // every mapped line in them; the power_us / power_europe files they replace had
 // about two thirds of their line length thrown away to fit a tile size, which
-// drew as loose pieces at every zoom. Asia still draws its old file: whole at
-// z7-8, thinned below, because its region files were out of the build's reach.)
+// drew as loose pieces at every zoom. Asia still draws its old file, whole at
+// z7-8 and thinned below, with ASIA_FAR under it at z0-6.)
 // Each REGION file covers its own area from z0 up to z10-13, with the detail.
 //
 // The rule, per continent (MapLibre: a layer shows at minzoom <= zoom <
@@ -55,6 +55,13 @@ export const GRID_FAMILIES = {
   eu: { master: "powergrid_europe", masterSource: "powergrid_europe_src", file: "grid_europe.pmtiles", masterMaxzoom: 9 },
   as: { master: "powergrid_asia", masterSource: "powergrid_asia_src", file: "power_asia.pmtiles", masterMaxzoom: 8 },
 } as const satisfies Record<string, GridFamily>;
+
+/**
+ * Asia's far-out file (2026-12-27, scripts/build_grid_asia_far.sh): the big lines
+ * whole at zooms 0-6 for the countries a free OSM extract covers. It is drawn
+ * UNDER power_asia, with the same toggle, and stops where power_asia is whole.
+ */
+export const ASIA_FAR = { source: "powergrid_asia_far", file: "grid_asia_far.pmtiles", maxzoom: 7 } as const;
 
 export type GridFamilyKey = keyof typeof GRID_FAMILIES;
 

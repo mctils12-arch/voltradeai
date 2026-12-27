@@ -179,7 +179,7 @@ function* geojsonTile(file) {
   const X = ([lng, lat]) => [Math.round(((lng + 180) / 360) * w), Math.round((0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * w)];
   for (const f of JSON.parse(readFileSync(file, "utf8")).features) {
     if (f.geometry?.type !== "LineString" || f.geometry.coordinates.length < 2) continue;
-    yield { type: 2, props: { ...f.properties, power: f.properties.power_type }, parts: [f.geometry.coordinates.map(X)], ext };
+    yield { type: 2, props: { ...f.properties, power: f.properties.power_type ?? "line" }, parts: [f.geometry.coordinates.map(X)], ext };
   }
 }
 const round6 = (n) => Math.round(n * 1e6) / 1e6;

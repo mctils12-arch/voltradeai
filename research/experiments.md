@@ -127278,6 +127278,15 @@ RULE: a line is cut to the stretches inside the state outline with nothing of it
 RESULT, length inside the outline: >=230 kV 1,650 -> 2,648 km, 100-230 kV 5,389 -> 10,159 km. Checked against HIFLD (DHS), which was not used to build it: share of HIFLD's lines in the Tennessee box with a line of the same class or higher beside them, >=230 kV 80 -> 100%, 100-230 kV 74 -> 98%. The five other boxes are unchanged. Smaller lines: 37,000 km of street-side distribution back.
 TRIED FIRST: filling from HIFLD itself. It worked on the big lines but would have put a second map with its own offsets and vintage into the layer; with the OSM extract HIFLD had 545 km left to add, none of it >=230 kV, so it is not used.
 FILES: grid_us 16.4 -> 17.8 MB. The Tennessee toggle draws grid_tn.pmtiles (2.0 MB) in place of power_tn.pmtiles (8.0 MB, mostly tower points no layer draws), which stays in the bucket as the build's input.
-STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below).
+STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below): next entry.
 ROLLBACK: revert.
-STARVED: yes: Asia overview.
+STARVED: no.
+
+## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.1807)
+TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
+WHY: power_asia.pmtiles is whole at z7-8 and thinned below, and its 38 region files are only in the bucket, which this container cannot read.
+SOURCE: the same OSM extract as the Tennessee entry (lyralai/global-power-lines, 4d13792f, ODbL). 11 countries hold every line (BD ID IN JP KR MY PH PK SG TH VN); China's full file is in Git LFS and not served here, so the box around China (73.5-135.1 E, 18-53.6 N) comes from the same repository's 230 kV-and-up file, whose points are rounded to about 110 m (a tenth of a pixel at z6).
+HOW: one 2.7 MB file, z0-6, one line per corridor, drawn under power_asia with the same toggle and stopping at z7, where power_asia is whole. 824,000 km of >=230 kV and 546,000 km of 100-230 kV before the corridor step.
+STILL OPEN, DATA: Russia north of 53.6 N, Iran, Iraq, the Gulf and Central Asia west of 73.5 E still draw only the thinned file from far out; so do China's 110 and 220 kV lines at z5-6. A session that can read the bucket should run build_grid_overview.sh over the 38 region files and drop ASIA_FAR.
+ROLLBACK: revert.
+STARVED: no.

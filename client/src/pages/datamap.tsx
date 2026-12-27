@@ -374,7 +374,7 @@ import { watchPanels } from "@/lib/panelArbiter";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
-import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+import { ASIA_FAR, GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
@@ -9567,12 +9567,27 @@ export default function DataMapPage() {
     if (enabled.powergrid_asia) {
       try {
         setStatus("powergrid_asia", "loading");
+        // below zoom 7 the master file is thinned (its region files are only in the bucket): under it, a second
+        // file holds the big lines whole for the countries a free OSM extract covers
+        if (!map.getSource(ASIA_FAR.source)) {
+          map.addSource(ASIA_FAR.source, {
+            type: "vector", url: `pmtiles://${window.location.origin}${tilePath(ASIA_FAR.file)}`,
+            attribution: "© OpenStreetMap contributors, ODbL",
+          });
+        }
+        add({ id: `${ASIA_FAR.source}-mv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
+              minzoom: 5, maxzoom: ASIA_FAR.maxzoom, filter: ["<", V, 230000],
+              paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
+        add({ id: `${ASIA_FAR.source}-hv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
+              maxzoom: ASIA_FAR.maxzoom, filter: [">=", V, 230000],
+              paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW("hv") } });
         addGrid("powergrid_asia_src", GRID_FAMILIES.as.file, { fam: "as", master: true });
         setStatus("powergrid_asia", "active", undefined,
-          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail" + handoffNote("as", "per-country"));
+          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; far out, big lines are whole in South, Southeast and East Asia and still broken up in Russia, Iran, the Gulf and western Central Asia" + handoffNote("as", "per-country"));
       } catch { setStatus("powergrid_asia", "error"); }
     } else {
       removeGrid("powergrid_asia_src");
+      removeGrid(ASIA_FAR.source);
       setStatus("powergrid_asia", "off");
     }
 

@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
-import { GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
+import { ASIA_FAR, GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
 import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
 import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
 import { Coverage, inRing, lengthKm, missingParts } from "../scripts/grid_overview_fill.mjs";
@@ -124,4 +124,16 @@ test("Tennessee's lost lines are back in the US file and in its own", () => {
     const got = [km(hv), km(mv)];
     assert.ok(got[0] > 2500 && got[1] > 9500, `${file}: ${got.map(Math.round)} km`);
   }
+});
+
+test("Asia's far-out file: big lines whole at zooms 3 and 5, and it stops where the main file is whole", () => {
+  const file = path.join(TILES, ASIA_FAR.file), full = pieces(file, 6);
+  assert.ok(full.hv.length > 5000 && full.mv.length > 5000, "the file holds both classes");
+  for (const z of [3, 5]) {
+    const at = pieces(file, z), hv = covered(full.hv, at.hv, z);
+    assert.ok(hv > 0.995, `z${z}: ${(hv * 100).toFixed(1)}% of the >=230 kV network is drawn`);
+  }
+  assert.equal([...tilesAtMaxZoom(file, (z: number) => z > 6)].length, 0);
+  assert.equal(ASIA_FAR.maxzoom, 7);
+  assert.ok(ASIA_FAR.maxzoom <= GRID_FAMILIES.as.masterMaxzoom, "the main file draws alone above it");
 });

@@ -812,7 +812,7 @@
   "powergrid_asia": {
    "source": "row",
    "row": "dataset:powergrid_asia",
-   "note": "/tiles-r2/power_asia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles-r2/power_asia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset. Zooms 0-6 also /tiles/grid_asia_far.pmtiles (committed; scripts/build_grid_asia_far.sh, from a July 2026 OSM extract)"
   },
   "powergrid_as_af": {
    "source": "row",
