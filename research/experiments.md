@@ -23,7 +23,7 @@ DOWNSTREAM: a MapLibre upgrade can rename the internals; globeCenterElevation.te
 ROLLBACK: revert the PR.
 
 TAP OFF IT (owner, Dec 27: "I could click off and get the map feel"): one tap anywhere off the craft lets go and
-hands the ordinary map back from the same place, its card folded. It waits out a double tap (320 ms) and the map's
+hands the ordinary map back from the same place, its card folded, the other satellites back on screen. It waits out a double tap (320 ms) and the map's
 own click, so a tap that picks another satellite moves the lock instead.
 
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
