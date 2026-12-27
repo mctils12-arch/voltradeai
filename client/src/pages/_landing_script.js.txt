@@ -255,6 +255,16 @@
     ];
   }
 
+  // The stretch of that same curve between t0 and t1, as its own quadratic.
+  // Its control point is the curve's blossom at (t0, t1), so the stretch lies
+  // exactly on the cable. (The streaks used the cable's midpoint as control
+  // point, which pulls them flat: straight pieces on a curved line.)
+  function subQuadratic(p0, p1, p2, t0, t1) {
+    const ctl = [0, 1].map(k =>
+      (1 - t0) * (1 - t1) * p0[k] + ((1 - t0) * t1 + (1 - t1) * t0) * p1[k] + t0 * t1 * p2[k]);
+    return [pointOnQuadratic(p0, p1, p2, t0), ctl, pointOnQuadratic(p0, p1, p2, t1)];
+  }
+
   function spawnParticle(stream) {
     particles.push({
       stream: stream,
@@ -293,15 +303,11 @@
         continue;
       }
 
-      const pos = pointOnQuadratic(p.stream.from, p.stream.ctl, p.stream.to, p.t);
-      const trailEnd = Math.max(0, p.t - p.trailLength);
-      const trailMid = Math.max(0, p.t - p.trailLength * 0.5);
-      const posTrailEnd = pointOnQuadratic(p.stream.from, p.stream.ctl, p.stream.to, trailEnd);
-      const posTrailMid = pointOnQuadratic(p.stream.from, p.stream.ctl, p.stream.to, trailMid);
+      const [tail, ctl, pos] = subQuadratic(p.stream.from, p.stream.ctl, p.stream.to, Math.max(0, p.t - p.trailLength), p.t);
 
       // Trail — colored faded curve from trail start to particle head
       const trail = document.createElementNS(ns, 'path');
-      trail.setAttribute('d', `M ${posTrailEnd[0]} ${posTrailEnd[1]} Q ${posTrailMid[0]} ${posTrailMid[1]} ${pos[0]} ${pos[1]}`);
+      trail.setAttribute('d', `M ${tail[0]} ${tail[1]} Q ${ctl[0]} ${ctl[1]} ${pos[0]} ${pos[1]}`);
       trail.setAttribute('class', 'particle-trail');
       trail.setAttribute('stroke', p.stream.color);
       trail.setAttribute('stroke-width', p.size * 0.7);

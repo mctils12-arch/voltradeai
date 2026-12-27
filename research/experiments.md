@@ -127224,5 +127224,14 @@ ALSO: a single page opened on its own (News) still showed the six empty stock ti
 AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
 CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+
+## 2026-12-27 (owner-asked, 16:00 ET) [PRODUCT] — The home map's moving streaks lie on their cable (client/src/pages/_landing_script.js.txt, landingArcs.test.ts) (v1.0.1809)
+TERRITORY: T-CLIENT, the landing page's D3 map only. OWNER'S WORDS: "the cables that have the data flow there straight lines on a curved line".
+CAUSE: each cable is a quadratic curve; a streak is a stretch of it, drawn as its own quadratic whose control point was the cable's midpoint. A control point is not on the curve, so every streak was drawn at half its cable's bend, and a streak that had just left a city was an exact straight line (its midpoint and its tail were the same point).
+FIX: the stretch's true control point (the curve's blossom at the two ends). The streak now coincides with the cable at every point; the streaks' speed, length, colour and count are unchanged.
+TESTS: landingArcs.test.ts, 3 tests, run the shipped functions out of the raw script: on the cable to 1e-9 px at 21 points of four stretches; the old rule was measurably off; the trail uses the new function.
+ALSO CHECKED: the signed-in Trade screens' map (DataWorldMap.tsx) draws its dots with the same formula as its cables: no fault there.
+NOTE: the open draft #2168 (new landing page) removes this map and its script. If that one ships first, this change has nothing left to fix and should be closed.
+LIMITS: npm run visual not run here (no local browser in this container); looked at on the live page in the owner's Chrome with the shipped function injected.
 ROLLBACK: revert.
 STARVED: no.
