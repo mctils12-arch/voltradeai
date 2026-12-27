@@ -28,7 +28,7 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
-import { archiveBaseDir, coldDayFilesHeldInR2, newestDataFile } from "./datacoreArchive";
+import { archiveBaseDir, coldDayFilesHeldInR2, isPrivateArchiveDir, newestDataFile } from "./datacoreArchive";
 import { repoDataPath } from "./repoFiles";
 import { snapshotStreams, type SnapshotStamp } from "./snapshotStreams";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
@@ -308,7 +308,10 @@ export async function buildStreamsInventory(
     // A manifest with "peek": false never has a record shown (2026-11-06:
     // squeeze_gex — this public route served SqueezeMetrics' latest raw row
     // from the archive; their terms allow no redistribution).
-    const { peek, records, note: peekNote } = m.peek === false
+    // Our own operating records (sign-ups, API use) never show one either.
+    const { peek, records, note: peekNote } = isPrivateArchiveDir(base, name)
+      ? { peek: null, records: null, note: "operating records, not shown" }
+      : m.peek === false
       ? { peek: null, records: null, note: `peek withheld by the manifest: ${String(m.peek_reason || "licence")}`.slice(0, 200) }
       : files > 0
         ? await peekNewest(dir, newest)

@@ -74,6 +74,7 @@ import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
+import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
@@ -357,10 +358,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "analyze.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`analyze ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -370,6 +371,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -395,10 +397,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "insights.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`insights ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 90000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -408,6 +410,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -452,10 +455,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const cwd = path.resolve(process.cwd(), "alphadesk");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
         `python3 -m alphadesk "${ticker.toUpperCase()}" --json ${taxFlags.join(" ")}`.trim(),
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -465,6 +468,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -4257,7 +4261,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Waitlist capture (/developers) — email only, no billing, "coming soon".
   // The monetization tripwire stays untripped: no pricing enablement here.
   app.post("/api/waitlist", (req, res) => {
-    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers"));
+    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers").slice(0, 40));
     if (result === "invalid") return res.status(400).json({ ok: false, error: "valid email required" });
     res.json({ ok: true, status: result });
   });
@@ -6610,14 +6614,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk taxes --payload "${payload}"`,
         { timeout: 30000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from tax engine." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[tax] estimate error:", err?.message || err);
       return res.status(500).json({ error: "Tax estimate failed." });
     }
@@ -6636,14 +6641,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk plan --payload "${payload}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from planner." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[plan] error:", err?.message || err);
       return res.status(500).json({ error: "Trade plan failed." });
     }
@@ -6664,10 +6670,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "etf_analyzer.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`etf ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 180000, maxBuffer: 1024 * 1024 * 4 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -6677,6 +6683,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -6807,9 +6814,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 'broken' if any fails. Hit this after a deploy to confirm the new code
   // is actually running (vs the old version still cached).
   //
-  // Unlike ml-diagnostics, this endpoint is NOT gated by DEBUG_ENABLED
-  // because it exposes no secrets — just describes which code is running.
-  app.get("/api/bot/system-status", async (_req, res) => {
+  // Owner only since 2026-12-27: it starts a Python process and names files.
+  app.get("/api/bot/system-status", requireOwner, async (_req, res) => {
     const scriptPath = path.resolve(process.cwd(), "system_status.py");
     try {
       const { stdout } = await execAsync(
@@ -7035,10 +7041,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }
 
   // Today's filled orders with P/L enrichment
-  app.get("/api/trades/today", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/today", requireOwner, async (req, res) => {
     try {
       const tradingDayStart = getTradingDayStart();
 
@@ -7137,10 +7140,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open orders
-  app.get("/api/orders/open", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/orders/open", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=open&limit=200`,
@@ -7158,10 +7158,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open positions
-  app.get("/api/positions", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/positions", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/positions`,
@@ -7179,10 +7176,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Intraday Shorts Dashboard API (v1.0.27) ─────────────────────────────
-  app.get("/api/shorts/dashboard", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/shorts/dashboard", requireOwner, async (req, res) => {
     try {
       const { stdout } = await execAsync(
         `python3 -c "import sys; sys.path.insert(0,'.'); from intraday_shorts import get_dashboard_data; import json; print(json.dumps(get_dashboard_data()))"`,
@@ -7202,10 +7196,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Trade History (filled orders from Alpaca) ──────────────────────────
-  app.get("/api/trades/history", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/history", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=filled&limit=50&direction=desc`,
@@ -7303,7 +7294,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // NOTE: /api/bot/performance is registered in bot.ts — removed duplicate here
 
 // ── ML Model Status & Toggle ──────────────────────────────────────────────
-  app.get("/api/ml/status", async (_req, res) => {
+  app.get("/api/ml/status", requireOwner, async (_req, res) => {
     try {
       const { exec } = await import("child_process");
       const { promisify } = await import("util");
@@ -7321,10 +7312,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/toggle", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/toggle", requireOwner, async (req, res) => {
     try {
       const enabled = !!(req.body?.enabled);
       const action = enabled ? "enable" : "disable";
@@ -7338,10 +7326,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/retrain", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/retrain", requireOwner, async (req, res) => {
     try {
       res.json({ status: "started", message: "ML retrain started in background" });
       const { exec } = await import("child_process");
