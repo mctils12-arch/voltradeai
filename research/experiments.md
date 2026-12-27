@@ -127171,3 +127171,12 @@ NOTHING LIVE CHANGED. ROLLBACK: n/a (research only).
 FOR MIKE (reaction speed, restated, no new decision): the three filed choices stay his — F3 (halve the floor under SPY's 200-day: −2.9 pp max DD for −0.4..−1.3 pp/yr after tax), the calm-market cap (rs4: 1.25x/1.0x vs 1.5x), and the after-tax band (rs7: +1.3 pp/yr, deeper sell-offs). Wishlist 2026-12-16 and its UPDATEs.
 NEXT: e4c (commit selected IDs on subsampled runs) is a small tooling item; e4s needs DIAG_TOKEN. Edge queue otherwise waits on Mike's wishlist calls and rg1-judge (2027-03-24).
 STARVED: no.
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PIPELINE] — /api/health says what the container's memory is made of and which code allocated the live heap (v1.0.1797)
+TERRITORY: diagnostics only: new server/liveHeap.ts + liveHeapBoot.ts, two fields in server/memoryCeiling.ts, one line in server/index.ts, two in server/bot.ts's health block; script/serverBundle.ts holds the unchanged esbuild options so scripts/live_heap_names.ts can rebuild the same bundle. No trading code, no frozen path.
+WHY: memory is 77% of the hosting bill and most of it has no name. Production 2026-12-27 19:33Z: container 2,574 MB, Node 1,479 MB; the gauges name about 200 MB of a 908 MB heap; about 1.1 GB is outside Node, of which the Python daemon was last logged at 0.4 to 0.6 GB. On weekdays the container runs 3.5 to 3.9 GB. The host's metric counts the kernel's file copies as memory.
+HOW: memory.stat's `anon` and `file`; V8's sampling heap profiler at one note per 1 MB, read at most every 15 minutes, never while a request waits.
+COST MEASURED (this machine): 3 million short-lived plus 500,000 kept objects took 2.7 to 3.2 s with it and 2.8 to 3.4 s without; one reading 60 to 70 ms. Built server booted with it on and off: health answers in 0.03 to 0.09 s both ways.
+TESTS: 4 new (aggregation, the real profiler, the switch, memory.stat); 42 of 42 across the touched files. Full suites left to CI.
+NEXT (after a weekday in production): run scripts/live_heap_names.ts on a saved health answer; act on the largest rows; if cgroupFileCacheMB is 0.4 GB or more, drop file copies after the archive scans.
+ROLLBACK: revert, or VOLTRADE_HEAP_DIAG=0.
+STARVED: no.

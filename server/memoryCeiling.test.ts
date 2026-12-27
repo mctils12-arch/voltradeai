@@ -115,3 +115,13 @@ test("bot.ts's /api/health memory block reports both walls and the pressure verd
     assert.match(handler, new RegExp(`\\b${key}\\b`), `memory block must expose ${key}`);
   }
 });
+
+test("memory.stat splits the usage into programs and file copies; absent or v1 reads as null", () => {
+  const base = { "/sys/fs/cgroup/memory.max": `${8 * GB}\n`, "/sys/fs/cgroup/memory.current": `${2.5 * GB}\n` };
+  const c = memoryCeiling({ readFile: fakeFs({ ...base, "/sys/fs/cgroup/memory.stat": `anon ${1.5 * GB}\nfile ${GB}\nkernel 5\ninactive_file 7\n` }), heapLimitBytes: GB });
+  assert.equal(c.cgroupProgramsMB, 1536);
+  assert.equal(c.cgroupFileCacheMB, 1024);
+  const none = memoryCeiling({ readFile: fakeFs(base), heapLimitBytes: GB });
+  assert.equal(none.cgroupProgramsMB, null);
+  assert.equal(none.cgroupFileCacheMB, null);
+});
