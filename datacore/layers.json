@@ -222,6 +222,34 @@
    }
   },
   {
+   "id": "space_junk",
+   "name": "Space junk",
+   "kind": "raw",
+   "status": "live",
+   "group": "live",
+   "costTier": "moderate",
+   "source": "CelesTrak GP element sets (T.S. Kelso), name searches DEB and R/B; read by the browser, SGP4 worked out on the device",
+   "description": "Tracked debris and dead rocket stages, each moving on its own last public orbit (12,505 pieces on 2026-12-27: 10,328 debris and 2,177 rocket stages). A piece is debris or a stage by the name the US catalogue gives it. NOT SHOWN, and never drawn as a stand-in: pieces too small to track (ESA's statistics of 2026-11-17 estimate about 1.5 million from 1 to 10 cm and 230 million from 1 mm to 1 cm), catalogued pieces with no current public orbit (about 2,300), and dead satellites, which the catalogue lists as payloads. RAW, no predictive claim; not for collision warnings. Off by default.",
+   "altitudeRef": "orbit",
+   "band": {"id": "orbit", "floorM": 160000, "ceilM": 400000000, "basis": "propagated", "note": "SGP4 positions from CelesTrak element sets, from low Earth orbit out past geostationary"},
+   "time": {
+    "mode": "live"
+   },
+   "lod": {
+    "camMinKm": 100,
+    "fadeBandKm": 150
+   },
+   "renderKind": "custom",
+   "provenance": {
+    "license": "CelesTrak GP: made freely available to all users, no licence text; download limits apply (checked 2026-12-27)",
+    "commercialOk": true,
+    "updateFreq": "orbits every ~2 h at the source, read at most every 12 h; positions every 2 s on the device",
+    "resolution": "one marker per tracked piece, not its shape or size; positions a few km out at a half-day-old orbit",
+    "coverage": "pieces the US network tracks and publishes, roughly 10 cm and larger in low orbit, larger in high orbit",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "flight_restrictions",
    "name": "Flight restrictions (FAA)",
    "kind": "raw",

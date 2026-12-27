@@ -5865,3 +5865,6 @@ PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH a
 - AFTER, option B: split billing.ts into `registerBillingWebhook(app)` (stays where it is) and `registerBillingRoutes(app)` (called after the parsers). Cleaner; touches index.ts as well.
 - Either way: a test that mounts the app in index.ts's real order and requires 200 for a signed-in status call and a JSON `plan` that is honoured.
 RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.
+
+## 2026-12-27 — A backup copy of the space junk orbits (needs Mike's yes: `.github/workflows/` is frozen)
+The space junk layer reads two lists from CelesTrak in the visitor's browser. The 6-hour mirror (`celestial-catalog-mirror.yml`) already keeps a copy of the active satellites for when CelesTrak does not answer; it could keep these too, by adding two downloads: `gp.php?NAME=DEB&FORMAT=csv` and `gp.php?NAME=R/B&FORMAT=csv` (1.9 MB together). Mike, plain words: with it, the layer still fills on a day CelesTrak is down or refuses a visitor. No spend. The layer works without it.
