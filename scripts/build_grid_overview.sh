@@ -6,9 +6,13 @@
 #   e.g. scripts/build_grid_overview.sh us 9 $(ls tiles/power_??.pmtiles | grep -v power_us)
 #   (power_us is the old thinned national file, not a state: as a region it would
 #   draw every line it still has a second time, slightly off)
-#   GRID_FILL="<file.pmtiles> [options]" adds the lines a second file has where
-#   the regions have none (scripts/grid_overview_fill.mjs). The US build uses
-#   GRID_FILL="tiles/power_us.pmtiles": Tennessee's own file was thinned.
+#   GRID_FILL="<file.pmtiles> [options]; <file.pmtiles> [options]" adds the lines
+#   other files have where the regions have none, in that order
+#   (scripts/grid_overview_fill.mjs). Tennessee's own file was thinned when it was
+#   cut, so the US build uses, with TN=scripts/grid_fill_tennessee.json,
+#     GRID_FILL="power_us.pmtiles; power_hifld.pmtiles --min-kv=all --within=$TN"
+#   and grid_tn.pmtiles is the same for that state alone: name tn, power_tn.pmtiles,
+#     GRID_FILL="power_us.pmtiles --within=$TN; power_hifld.pmtiles --min-kv=all --within=$TN"
 # writes client/public/tiles/grid_<name>.pmtiles and .meta.json
 #
 # Needs: node, tippecanoe (pip install tippecanoe).
@@ -26,12 +30,14 @@ OUT="${GRID_OUT:-$ROOT/client/public/tiles}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/grid_overview.XXXXXX")"; trap 'rm -rf "$W"' EXIT
 export ROOT W
 printf '%s\n' "$@" | xargs -P 4 -I{} bash -c 'node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$1" "$W/$(basename "$1" .pmtiles)"' _ {}
-if [ -n "${GRID_FILL:-}" ]; then
-  read -r FILL FILL_OPTS <<< "$GRID_FILL"; mkdir "$W/fill"
-  node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$(basename "$FILL" .pmtiles)"
+mkdir "$W/fill"
+while read -r FILL FILL_OPTS; do
+  [ -n "$FILL" ] || continue
+  FNAME="$(basename "$FILL" .pmtiles)"; case "$FNAME" in *hifld*) KIND=--hifld ;; *) KIND= ;; esac
+  node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$FNAME" $KIND
   # shellcheck disable=SC2086 # the options are separate words on purpose
-  node --max-old-space-size=8000 "$ROOT/scripts/grid_overview_fill.mjs" "$W" "$W/fill/$(basename "$FILL" .pmtiles)" ${FILL_OPTS:-}
-fi
+  node --max-old-space-size=8000 "$ROOT/scripts/grid_overview_fill.mjs" "$W" "$W/fill/$FNAME" $FILL_OPTS
+done <<< "${GRID_FILL//;/$'\n'}"
 # a line that crosses a border is in both regions' files: identical rows go once
 ( cat "$W"/*.trunk.ndjson | LC_ALL=C sort -u -T "$W" > "$W/trunk_all.nd" ) & A=$!
 ( cat "$W"/*.detail.ndjson | LC_ALL=C sort -u -T "$W" > "$W/detail.nd" ) & B=$!
@@ -45,6 +51,6 @@ tippecanoe -o "$OUT/grid_$NAME.pmtiles" -l power -r1 -pf -pk -P -q --force \
 node -e '
 const fs=require("fs"),path=require("path"),d=process.argv[1],out=process.argv[2],name=process.argv[3],z=+process.argv[4];
 const km={},regions=[];let lines=0;for(const f of fs.readdirSync(d).filter(f=>f.endsWith(".stats.json")).sort()){const s=JSON.parse(fs.readFileSync(path.join(d,f)));regions.push(path.basename(s.file));lines+=s.joined;for(const k in s.km)km[k]=(km[k]||0)+s.km[k];}
-fs.writeFileSync(path.join(out,`grid_${name}.meta.json`),JSON.stringify({file:`grid_${name}.pmtiles`,bytes:fs.statSync(path.join(out,`grid_${name}.pmtiles`)).size,maxzoom:z,source:"© OpenStreetMap contributors, ODbL",built_from:regions,built_by:"scripts/build_grid_overview.sh",built:new Date().toISOString().slice(0,10),lines,line_km_by_class:km,note:"Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."},null,1)+"\n");
+fs.writeFileSync(path.join(out,`grid_${name}.meta.json`),JSON.stringify({file:`grid_${name}.pmtiles`,bytes:fs.statSync(path.join(out,`grid_${name}.pmtiles`)).size,maxzoom:z,source:"© OpenStreetMap contributors, ODbL"+(regions.some(r=>/hifld/.test(r))?"; lines tagged source=HIFLD: U.S. DHS / Oak Ridge National Laboratory (public domain)":""),built_from:regions,built_by:"scripts/build_grid_overview.sh",built:new Date().toISOString().slice(0,10),lines,line_km_by_class:km,note:"Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."},null,1)+"\n");
 ' "$W" "$OUT" "$NAME" "$MAXZ"
 ls -la "$OUT/grid_$NAME".*

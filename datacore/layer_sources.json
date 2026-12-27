@@ -152,7 +152,7 @@
   "powergrid": {
    "source": "row",
    "row": "dataset:powergrid_us",
-   "note": "/tiles/grid_us.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files)"
+   "note": "/tiles/grid_us.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files; Tennessee's gaps from power_hifld.pmtiles)"
   },
   "powergrid_hifld": {
    "source": "row",
@@ -382,7 +382,7 @@
   "powergrid_tn": {
    "source": "row",
    "row": "dataset:powergrid_us",
-   "note": "/tiles-r2/power_tn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_tn.pmtiles (committed; scripts/build_grid_overview.sh makes it from that dataset's power_tn.pmtiles and fills its gaps from power_hifld.pmtiles)"
   },
   "powergrid_tx": {
    "source": "row",

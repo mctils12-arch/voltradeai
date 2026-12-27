@@ -502,7 +502,7 @@
    "group": "facilities",
    "costTier": "moderate",
    "source": "OpenStreetMap power features (© OpenStreetMap contributors, ODbL) — compiled to vector tiles by our pipeline (scripts/build_power_tiles.sh)",
-   "description": "Transmission lines, substations and plant footprints from OpenStreetMap for ALL 50 states + DC. This MASTER toggle shows the entire US grid at once; per-state toggles under 'Power grid — by state' control each individually. Voltage-classed; untagged voltage renders dashed 'unknown' (never hidden). Every mapped line is drawn at every zoom: 230 kV and up from far out, 100-230 kV from zoom 5, untagged from zoom 8, lower voltages from zoom 10; a line tagged with two voltages is classed by the higher. Tennessee's extract is thinned at the source, so its 100-230 kV lines are incomplete. Provenance: osm-verified (community OSM data, ODbL); ML-detected towers will layer on later as a separate tier once measured accuracy clears the bar. No restricted CEII.",
+   "description": "Transmission lines, substations and plant footprints from OpenStreetMap for ALL 50 states + DC. This MASTER toggle shows the entire US grid at once; per-state toggles under 'Power grid — by state' control each individually. Voltage-classed; untagged voltage renders dashed 'unknown' (never hidden). Every mapped line is drawn at every zoom: 230 kV and up from far out, 100-230 kV from zoom 5, untagged from zoom 8, lower voltages from zoom 10; a line tagged with two voltages is classed by the higher. Tennessee's OSM extract was thinned when it was cut; where it has a gap, lines from HIFLD (U.S. DHS / Oak Ridge, public domain, about 2022) are drawn and their card says so. Provenance: osm-verified (community OSM data, ODbL); ML-detected towers will layer on later as a separate tier once measured accuracy clears the bar. No restricted CEII.",
    "field": false
   },
   {
@@ -1054,7 +1054,7 @@
    "group": "grid",
    "costTier": "low",
    "source": "OpenStreetMap power features (© OpenStreetMap contributors, ODbL) — vector tiles by scripts/build_power_tiles.sh",
-   "description": "Tennessee power grid from OSM: lines, substations, plants, voltage-classed (untagged = dashed 'unknown', never hidden). osm-verified.",
+   "description": "Tennessee power grid from OSM: lines, substations, plants, voltage-classed (untagged = dashed 'unknown', never hidden). osm-verified. The OSM extract was thinned when it was cut; where it has a gap, lines from HIFLD (U.S. DHS / Oak Ridge, public domain, about 2022) are drawn and their card says so.",
    "field": false
   },
   {

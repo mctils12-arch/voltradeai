@@ -1304,7 +1304,7 @@ const POWER_STATES = [
   { code: "ri", name: "Rhode Island", file: "power_ri.pmtiles" },
   { code: "sc", name: "South Carolina", file: "power_sc.pmtiles" },
   { code: "sd", name: "South Dakota", file: "power_sd.pmtiles" },
-  { code: "tn", name: "Tennessee", file: "power_tn.pmtiles" },
+  { code: "tn", name: "Tennessee", file: "grid_tn.pmtiles" }, // power_tn was thinned when cut; its gaps are filled from HIFLD (scripts/build_grid_overview.sh)
   { code: "tx", name: "Texas", file: "power_tx.pmtiles" },
   { code: "ut", name: "Utah", file: "power_ut.pmtiles" },
   { code: "vt", name: "Vermont", file: "power_vt.pmtiles" },
@@ -9454,7 +9454,9 @@ export default function DataMapPage() {
         map.addSource(src, {
           type: "vector",
           url: `pmtiles://${window.location.origin}${tilePath(file)}`,
-          attribution: "© OpenStreetMap contributors, ODbL",
+          attribution: file === GRID_FAMILIES.us.file || file === "grid_tn.pmtiles"
+            ? "© OpenStreetMap contributors, ODbL · HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain)"
+            : "© OpenStreetMap contributors, ODbL",
         } as any);
       }
       add({ id: `${src}-substation`, type: "fill", source: src, "source-layer": "power",
@@ -9508,7 +9510,7 @@ export default function DataMapPage() {
         setStatus("powergrid", "loading");
         addGrid("powergrid_us", GRID_FAMILIES.us.file, { fam: "us", master: true });
         setStatus("powergrid", "active", undefined,
-          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); every mapped line at every zoom, ≥230 kV from far out, 100–230 kV from zoom 5" + handoffNote("us", "per-state"));
+          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); every mapped line at every zoom, ≥230 kV from far out, 100–230 kV from zoom 5; where the Tennessee file has gaps, lines from HIFLD (U.S. government, about 2022)" + handoffNote("us", "per-state"));
       } catch { setStatus("powergrid", "error"); }
     } else {
       removeGrid("powergrid_us");
@@ -9775,7 +9777,7 @@ export default function DataMapPage() {
         setStatus(src, "loading");
         addGrid(src, st.file, { fam: "us", master: false });
         setStatus(src, "active", undefined,
-          `${st.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); no CEII/underground detail`);
+          `${st.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); no CEII/underground detail${st.code === "tn" ? "; gaps filled from HIFLD (U.S. government, public domain, about 2022)" : ""}`);
       } catch { setStatus(src, "error"); }
     });
     // Canada per-province/territory layers (each its own toggle, like the US states)

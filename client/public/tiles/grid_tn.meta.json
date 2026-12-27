@@ -1,0 +1,21 @@
+{
+ "file": "grid_tn.pmtiles",
+ "bytes": 743531,
+ "maxzoom": 9,
+ "source": "© OpenStreetMap contributors, ODbL; lines tagged source=HIFLD: U.S. DHS / Oak Ridge National Laboratory (public domain)",
+ "built_from": [
+  "power_tn.pmtiles",
+  "power_hifld.pmtiles (only where the region files have no line)",
+  "power_us.pmtiles (only where the region files have no line)"
+ ],
+ "built_by": "scripts/build_grid_overview.sh",
+ "built": "2026-12-27",
+ "lines": 43922,
+ "line_km_by_class": {
+  "low": 26396,
+  "mv": 11066,
+  "unknown": 506,
+  "hv": 3041
+ },
+ "note": "Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."
+}

@@ -127269,3 +127269,14 @@ TESTS: server/gridOverviewTiles.test.ts (new: committed files read back, >=99.5%
 VISUAL: no browser in this container, so the 390/768/1440 harness was not run here. Before/after pictures were taken on the live map in Chrome with the new files swapped in.
 ROLLBACK: revert (the four old files are still in the bucket).
 STARVED: yes: TN re-extract, Asia overview.
+
+## 2026-12-27 (owner-asked, 17:05 ET) [PIPELINE] — Tennessee's power lines have no gaps: HIFLD fills what the thinned OSM file lost (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs --hifld, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx, lib/linePick.ts) (v1.0.1806)
+TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect, the line card); shared last (layers.json, layer_sources.json, package.json, research/*).
+WHY: the entry above left Tennessee short, because power_tn.pmtiles was itself thinned when it was cut and a fresh OSM extract is out of this container's reach. HIFLD's national line file (DHS / Oak Ridge, public domain, about 2022) is already a layer of ours and was not thinned.
+RULE: OSM stays the source wherever it has a line. A HIFLD line is cut to the stretches with no OSM line of its class or higher within about 300 m, inside the state outline, at least 1 km long. Each is tagged source=HIFLD; its card names HIFLD and does not credit OSM. No gap is bridged and no point is made up.
+RESULT: share of HIFLD's lines in the Tennessee box with a line of the same class or higher beside them: >=230 kV 80 -> 100%, 100-230 kV 74 -> 98%. This number says the fill is complete, not that HIFLD is right: it is measured against the filler itself. The five other boxes (not filled) are unchanged. Added: 1,174 stretches (787 km >=230 kV, 4,375 km 100-230 kV, 2,602 km below or unknown).
+FILES: grid_us 16.4 -> 16.5 MB. The Tennessee toggle draws grid_tn.pmtiles (0.7 MB, no tower points) in place of power_tn.pmtiles (8.0 MB), which stays in the bucket as the build's input.
+LIMITS: HIFLD positions can sit up to a few hundred metres off OSM's, so a filled stretch can meet a mapped one with a small step when zoomed in. A HIFLD line is about 2022. When the OSM extract can be cut again, rebuild both files without the filler.
+STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below).
+ROLLBACK: revert.
+STARVED: yes: Asia overview.
