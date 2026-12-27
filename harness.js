@@ -1,0 +1,25 @@
+// temporary: timing a Moon flight in a page
+window.moonRun = async (RAW, kind, site, ms, settle = 2500) => {
+  const F = window.fetch.bind(window);
+  window.fetch = (u, o) => { const s = String(u), i = s.indexOf('/space/moon/'); return F(i >= 0 && !s.includes('raw.githubusercontent') ? RAW + s.slice(i + 1) : u, o); };
+  const W = window.Worker, wsrc = await (await F(RAW + 'new/moonReliefWorker.js')).text();
+  window.Worker = function (u, o) {
+    if (!String(u).includes('moonReliefWorker')) return new W(u, o);
+    window.__w = 'worker';
+    return new W(URL.createObjectURL(new Blob(['const F=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");return F(i>=0?"' + RAW + '"+s.slice(i+1):u,o)};\n' + wsrc], { type: 'text/javascript' })));
+  };
+  (0, eval)((await (await F(RAW + kind + '/vtsf.js')).text()) + ';window.VTSF=VTSF');
+  document.body.innerHTML = '<div id=c style="position:fixed;inset:0;background:#000"></div>'; document.body.style.margin = 0;
+  const fr = VTSF.mountSpaceFrame(document.getElementById('c'), { timeMs: Date.UTC(2026, 11, 27, 20, 0), scale: { c: 0, s: 1 }, getMapSeam: () => ({ zoom: .6, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() {}, recenterMap() {}, onExitToMap() {}, getTimeRate: () => 1 });
+  window.__fr = fr; await new Promise(r => setTimeout(r, settle));
+  return window.moonFly(site, ms, kind);
+};
+window.moonFly = async (site, ms, kind) => {
+  const fr = window.__fr, lt = []; const t0 = performance.now(); let last = t0, on = true; const g = [], at = [];
+  const po = new PerformanceObserver(l => l.getEntries().forEach(e => lt.push([Math.round(e.startTime - t0), Math.round(e.duration)]))); po.observe({ entryTypes: ['longtask'] });
+  const loop = () => { const n = performance.now(); g.push(n - last); at.push(n - t0); last = n; if (on) requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+  if (site) fr.flyToSite(site); else fr.flyTo('moon');
+  await new Promise(r => setTimeout(r, ms)); on = false; po.disconnect();
+  const s = [...g].sort((a, b) => a - b), q = p => +s[Math.floor(s.length * p)].toFixed(1), st = fr.getState();
+  return { kind, site, n: g.length, p50: q(.5), p95: q(.95), p99: q(.99), worst: g.map((x, i) => [Math.round(at[i]), Math.round(x)]).sort((a, b) => b[1] - a[1]).slice(0, 8).join(' | '), over50: g.filter(x => x > 50).length, lost: Math.round(g.reduce((a, x) => a + Math.max(0, x - 17), 0)), lt: lt.join(' | '), moon: JSON.stringify(st.moonGlobe), w: window.__w, vis: document.visibilityState, size: innerWidth + 'x' + innerHeight + '@' + devicePixelRatio };
+};
