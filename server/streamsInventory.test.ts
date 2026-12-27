@@ -18,6 +18,7 @@ import {
   judgeStreamHealth,
   STATUS_TO_HEALTH,
 } from "./streamsInventory";
+import { feedsWithSavedData } from "./streamsInventory";
 import { STREAM_CADENCE, archiveRows } from "./freshnessTable";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
 import { setColdDayFileSource } from "./datacoreArchive";
@@ -422,4 +423,9 @@ test("a stream missing from STREAM_CADENCE falls back to the cadence keyword heu
   assert.equal(r.status, null);
   assert.equal(r.health, "live");
   assert.equal(r.note, "newest file 3.0h old");
+});
+
+test("feedsWithSavedData counts the rows that hold data, and says nothing before the first scan", () => {
+  assert.equal(feedsWithSavedData(null), null);
+  assert.equal(feedsWithSavedData({ streams: [{ health: "live" }, { health: "recent" }, { health: "stale" }, { health: "no-data" }] }), 3);
 });
