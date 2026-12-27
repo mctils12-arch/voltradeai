@@ -20613,8 +20613,7 @@ async function main() {
           await page.waitForTimeout(250);
           // the top bar shows for a moment on the way back to the map, and the page slides down with it
           // (2026-12-27, lib/topBanner.ts): measured once it has gone up again
-          await page.waitForFunction(() => document.body.dataset.vtBanner !== "open", null, { timeout: 6000 }).catch(() => {});
-          await page.waitForTimeout(260);
+          await page.waitForFunction(() => document.body.dataset.vtBanner === "hidden" && document.querySelector(".vt-map-page").getBoundingClientRect().top < 0.5, null, { timeout: 8000 }).catch(() => {});
           if (!(await openPanel())) return false;
           if (!(await page.locator(".vt-layer-panel .vt-dash-list").count())) {
             await page.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: "center" }), headSel);
@@ -21723,7 +21722,9 @@ async function main() {
           }
           if (at !== "park") fail(`${what}: after closing with ${words} focus is on ${at}, not the search field's frame`);
           await page.keyboard.press("Tab");
-          const next = await focusAt();
+          let next = await focusAt();
+          // (a phone's field starts with the button that brings the top bar back, 2026-12-27)
+          if (/vt-map-search-menu/.test(next)) { await page.keyboard.press("Tab"); next = await focusAt(); }
           if (next !== "input") fail(`${what}: after closing with ${words}, Tab went to ${next}, not the search field`);
           await page.keyboard.press("Escape");
           await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));

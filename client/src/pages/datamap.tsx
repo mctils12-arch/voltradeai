@@ -5678,12 +5678,16 @@ export default function DataMapPage() {
     const card = detail && !spaceActive ? detailCardRef.current : null;
     // the altitude dock (under a phone's card it is not on screen)
     const dock = profileShown && !(cardFull && !detailMin) ? box.closest(".vt-map-page")?.querySelector<HTMLElement>("[data-vt-flight-profile]") ?? null : null;
-    let gone = false;
+    let gone = false, landing = false, ours = false;
     const fit = () => {
       if (gone) return;
       const go = flightInRef.current;
-      // a plane's flight-in is not cut short: this waits for it
-      if (!go && pendingFollowRef.current && map.isEasing()) { map.once("moveend", fit); return; }
+      // a flight under way (a plane's flight-in, a search pick) is not cut short: this waits for it, and what it flew
+      // to slides to the new middle
+      if (!go && !ours && map.isEasing()) {
+        if (!landing) map.once("moveend", () => { landing = true; fit(); landing = false; });
+        return;
+      }
       flightInRef.current = null;
       const w = box.clientWidth, h = box.clientHeight;
       // a card the arbiter has moved for now (an open search sheet) goes back: it does not move the view
@@ -5698,7 +5702,9 @@ export default function DataMapPage() {
       const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
       // (named, not left to the camera: a plane can still be a way off its clicked spot when its card changes size)
       const held = centredRef.current?.plane ? planeTargetRef.current() : centredRef.current;
-      map.easeTo({ padding: pad, duration: 260, center: held && "lng" in held ? [held.lng, held.lat] : map.unproject(mid) });
+      ours = true;
+      map.once("moveend", () => { ours = false; });
+      map.easeTo({ padding: pad, duration: 260, center: held && "lng" in held ? [held.lng, held.lat] : landing ? map.getCenter() : map.unproject(mid) });
     };
     fit();
     const ro = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;

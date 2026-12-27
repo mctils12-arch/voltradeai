@@ -1,7 +1,8 @@
 // Run: npx tsx --test client/src/lib/topBanner.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BANNER_CLOSED, BANNER_INTRO_MS, BANNER_KEEP_PX, BANNER_LINGER_MS, bannerNext, isMapInFront, type BannerEvent, type BannerState } from "./topBanner.ts";
+import fs from "node:fs";
+import { BANNER_CLOSED, BANNER_INTRO_MS, BANNER_KEEP_PX, BANNER_LINGER_MS, BANNER_STILL_ATTR, bannerNext, isMapInFront, isRealMove, type BannerEvent, type BannerState } from "./topBanner.ts";
 
 const run = (evs: Array<[number, BannerEvent]>, s: BannerState = BANNER_CLOSED) => evs.reduce((st, [t, e]) => bannerNext(st, e, t), s);
 const mouse = (y: number, inBar = false): BannerEvent => ({ kind: "mouse", y, barHeight: 56, inBar });
@@ -39,4 +40,11 @@ test("arriving at the map shows it once, then it goes by itself", () => {
   const s = run([[0, { kind: "intro" }]]);
   assert.equal(run([[BANNER_INTRO_MS - 1, tick()]], s).open, true);
   assert.equal(run([[BANNER_INTRO_MS, tick()]], s).open, false);
+});
+
+test("a bar that slides under a resting mouse opens no menu and does not stay for it", () => {
+  assert.equal(isRealMove({ movementX: 0, movementY: 0 }), false);
+  assert.equal(isRealMove({ movementX: 0, movementY: -1 }), true);
+  const css = fs.readFileSync(new URL("../mapClear.css", import.meta.url), "utf8");
+  assert.ok(css.includes(`body[${BANNER_STILL_ATTR}] .desktop-nav { pointer-events: none; }`));
 });

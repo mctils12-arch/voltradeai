@@ -16,6 +16,7 @@ body[data-vt-banner] :is(.desktop-nav, .mobile-top-bar) {
   transform: translateY(-101%); transition: transform 200ms ease;
 }
 body[data-vt-banner="open"] :is(.desktop-nav, .mobile-top-bar) { transform: none; }
+@media (hover: hover) { body[data-vt-banner-still] .desktop-nav { pointer-events: none; } }
 body[data-vt-banner] .vt-map-page { transition: transform 200ms ease; }
 body[data-vt-banner="open"] .vt-map-page { transform: translateY(var(--vt-banner-h)); }
 

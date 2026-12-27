@@ -30,6 +30,11 @@ export const BANNER_KEEP_PX = 28;
 export const BANNER_LINGER_MS = 450;
 export const BANNER_INTRO_MS = 2200;
 export const BANNER_ATTR = "data-vt-banner";
+/** set while the bar shows itself and the mouse has not moved: it slid under a resting pointer, which is not a visit
+ *  (mapClear.css: no hover, so no menu falls open over the map by itself) */
+export const BANNER_STILL_ATTR = "data-vt-banner-still";
+/** the browser also reports a "move" when the page moves under a resting mouse */
+export const isRealMove = (e: Pick<PointerEvent, "movementX" | "movementY">) => e.movementX !== 0 || e.movementY !== 0;
 export const BANNER_BAR_SELECTOR = ".desktop-nav, .mobile-top-bar";
 
 /** true when the live map itself is on screen: the Data tab with no data view over it */
@@ -104,6 +109,7 @@ export function toggleBanner(): void { if (armed) send({ kind: "toggle" }); }
 export function armBanner(): () => void {
   armed = true;
   state = bannerNext(BANNER_CLOSED, { kind: "intro" }, Date.now());
+  document.body.setAttribute(BANNER_STILL_ATTR, "");
   publish();
 
   const bars = () => Array.from(document.querySelectorAll<HTMLElement>(BANNER_BAR_SELECTOR)).filter((b) => b.offsetHeight > 0);
@@ -114,6 +120,7 @@ export function armBanner(): () => void {
     if (a && inBar(a) && a.matches(":focus-visible")) return true;
     return bars().some((b) => !!b.querySelector('[aria-expanded="true"]') && b.matches(":hover"));
   };
+  let still = true;
   let timer = 0;
   /** the clock runs only while a closing is under way */
   const clock = () => {
@@ -125,7 +132,8 @@ export function armBanner(): () => void {
   };
   const act = (e: BannerEvent) => { send(e); clock(); };
   const onMove = (e: PointerEvent) => {
-    if (e.pointerType === "touch") return;
+    if (e.pointerType === "touch" || !isRealMove(e)) return;
+    if (still) { still = false; document.body.removeAttribute(BANNER_STILL_ATTR); }
     // the common case, a mouse over the open map, costs two comparisons
     if (!state.open && e.clientY > BANNER_EDGE_PX) return;
     act({ kind: "mouse", y: e.clientY, barHeight: height(), inBar: inBar(e.target) });
@@ -162,6 +170,7 @@ export function armBanner(): () => void {
     document.removeEventListener("focusout", onBlur);
     window.removeEventListener("keydown", onKey);
     if (timer) window.clearInterval(timer);
+    document.body.removeAttribute(BANNER_STILL_ATTR);
     armed = false;
     state = BANNER_CLOSED;
     publish();
