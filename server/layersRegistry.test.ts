@@ -419,6 +419,10 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // renderKind "point-symbol", altitudeRef, time, provenance). No `lod`: at
   // most 12,000 flashes drawn at every zoom (server cap, stated), and nothing
   // in the page reads an lod block for a GeoJSON layer.
+  // 260 -> 261: new "airport_wx" layer (METAR wind barbs; renderKind
+  // "point-symbol", altitudeRef, time, provenance). No `lod`: ~5,000 polled
+  // points whose density rule is zoom-gated symbol collision with worse
+  // flight categories placed first (lib/airportWx.ts); no lod consumer.
   assert.equal(
     missing.length,
     PINNED_GAP,

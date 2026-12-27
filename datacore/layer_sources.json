@@ -1432,6 +1432,11 @@
    "source": "server-live",
    "route": "/api/data/lightning",
    "note": "server/glmLightning.ts, demand-driven 60 s poll of noaa-goes19/18; response carries per-satellite newest_age_s"
+  },
+  "airport_wx": {
+   "source": "server-live",
+   "route": "/api/data/airport-wx",
+   "note": "server/airportWx.ts polls the AWC METAR/TAF bulk cache once per server"
   }
  }
 }
