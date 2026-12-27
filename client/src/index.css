@@ -6824,17 +6824,16 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
   .vt-map-search-opt-title { font-size: 14px; }
 }
-/* on a phone the analyst pane needs the room: the search steps aside while it is open */
-@media (max-width: 767px) { .vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; } } /* wider, the pane stands under it (lib/panelArbiter.ts) */
+/* below 1280px the analyst pane needs the room: the search steps aside while it is open */
+@media (max-width: 1279px) { .vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; } } /* wider, the pane stands under it (lib/panelArbiter.ts) */
 /* map search, second slice (2026-12-11): the Replay entry and per-result ship symbols */
 .vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
 @media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }
 .vt-map-search-opt-icon { vertical-align: -2px; margin-right: 6px; }
-/* the Time Machine's "historical" banner sits across the top of the map: on a phone the search steps aside
+/* the Time Machine's "historical" banner sits across the top of the map: below 1280px the search steps aside
    while the Time Machine is open, as it does for the analyst pane (the 2026-12-11 harness caught the field over
-   the banner's "Back to live" at 390 and 768; wider than a phone the arbiter now moves the banner beside the
-   field, lib/panelArbiter.ts) */
-@media (max-width: 767px) {
+   the banner's "Back to live" at 390 and 768) */
+@media (max-width: 1279px) {
   .vt-map-page[data-vt-timescrub-open="true"] .vt-map-search { display: none; }
 }
 /* the sheet's standing entries (2026-12-16: "Replay this view" and "Ask the analyst", the way into the two panels
