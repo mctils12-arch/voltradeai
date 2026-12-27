@@ -101,3 +101,35 @@ export function vesselNeverFramed(
   if (firstConnectAtMs <= 0) return false; // never connected yet — not a verdict
   return nowMs - firstConnectAtMs > silentThresholdMs;
 }
+
+// ── aisstream.io is closing (2026-12-27) ────────────────────────────────────
+// Its own page: "The free WebSocket stream at stream.aisstream.io ends on
+// 31 December 2026. After that date, existing API keys will stop working."
+/** first instant after the announced end */
+export const AISSTREAM_ENDS_MS = Date.UTC(2027, 0, 1);
+/** after the end the watchdog still tries once an hour, not once a minute, so
+ *  an extension by the operator is picked up without 1,440 failed dials a day */
+export const AISSTREAM_AFTER_END_REDIAL_MS = 60 * 60_000;
+export function aisstreamDialDue(nowMs: number, lastDialMs: number): boolean {
+  return nowMs < AISSTREAM_ENDS_MS || nowMs - lastDialMs >= AISSTREAM_AFTER_END_REDIAL_MS;
+}
+/** why the worldwide source is dark, for the route's `sources` list */
+export function aisstreamNote(framesEver: number, down: boolean, nowMs: number): string | undefined {
+  if (!down && framesEver > 0) return undefined;
+  return nowMs >= AISSTREAM_ENDS_MS
+    ? "closed by its operator on 31 December 2026"
+    : "worldwide source not delivering; reconnecting";
+}
+
+export interface RegionalSource { coverage: string; ok: boolean }
+/** The layer's status once more than one source feeds it: with the worldwide
+ *  source down, ships in the regions that still deliver are live, and the
+ *  note says that only those regions are covered. Any other verdict (healthy,
+ *  awaiting key, everything down) is returned as it was. */
+export function withRegionalSources<T extends { status: string; status_note?: string }>(
+  base: T, regional: readonly RegionalSource[],
+): T | { status: string; status_note: string } {
+  const up = regional.filter((r) => r.ok).map((r) => r.coverage);
+  if (base.status !== "down" || !up.length) return base;
+  return { status: "live", status_note: `Worldwide ship feed is down. Showing ships only in: ${up.join("; ")}.` };
+}

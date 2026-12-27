@@ -1,5 +1,8 @@
 # Data / Access Wishlist — human reviews weekly
 
+## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
+aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
+
 ## 2026-12-16 — air-quality monitors: two small asks (NOT A SPEND REQUEST)
 1. OpenAQ API key (free): OpenAQ v3 (open-licence global monitor aggregator) answers 401 without a key. Register at explore.openaq.org, set OPENAQ_API_KEY on Railway; the air_monitors layer then adds monitors outside the US/Canada/Mexico (today only US embassy monitors there). Build-first: AirNow's public files already cover North America for free; OpenAQ is the only open-licence path for the rest of the world.
 2. AirNow notification: the AirNow Data Exchange Guidelines ask data users to make their use known to AirNow and keep contact details current (signed form to dmc@airnowtech.org). A human action; the layer already meets the display conditions (preliminary label, agency credit, values as received, EPA colours).
