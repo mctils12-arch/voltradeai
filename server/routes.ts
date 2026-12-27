@@ -43,6 +43,7 @@ import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CA
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
@@ -977,6 +978,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
     filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
+  });
+  // GET /api/data/aircraft/filed/:ident — the FAA-filed route and times of an aircraft with no signal (server/filedRoute.ts)
+  registerFiledRoute(app, {
+    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), cifp: () => getFlightPlanContext().cifp?.() ?? null,
   });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)

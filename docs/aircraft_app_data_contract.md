@@ -302,6 +302,21 @@ so; any altitude not filed or observed has `altEstimated: true`. For an
 aircraft on the FAA's LADD list the FAA-sourced plan is withheld and
 `privacy: "LADD"` is set.
 
+### 7a. Filed route of an aircraft with no signal (new, 2026-12-27)
+
+`GET /api/data/aircraft/filed/:ident[?hex=]`
+
+`:ident` is a tail number or a flight number. Use it when `/find` answers
+`heard`, `last_seen` or `unknown` with `filed: "found"`. Same shape as section
+7 with three differences: `source` is only ever `FILED_FAA` or `NONE` (never a
+prediction), `points` is the whole route from departure to destination and is
+never anchored on the aircraft, and `filed` carries `callsign`, `departureMs`,
+`arrivalMs`, `arrivalActual`, `status`, `phase` (`underway` \| `upcoming` \|
+`undated` \| `landed` \| `past`) and `updatedMs`. Draw it as a plan and say it is
+not live: it holds no position. LADD aircraft answer `NONE` with
+`privacy: "LADD"`. A flight filed under an operator's flight number is also
+found by its tail when the FAA's message names the tail.
+
 ## 8. Estimated position when the last fix is old (new)
 
 `GET /api/data/aircraft/estimate/:hex`

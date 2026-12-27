@@ -27,7 +27,9 @@ import {
   planRouteText,
   planVectoringText,
   wasReplanned,
+  type FlightPlan,
 } from "@/lib/air/flightPlan";
+import { arrivalText } from "@/lib/air/filedPlan";
 import {
   createPlanRouteStore,
   startPlanRoute,
@@ -45,6 +47,11 @@ export interface UsePlannedRouteOpts {
   mapReady: boolean;
   /** the selected aircraft's ICAO24 hex (anything else = not selected). */
   hex: string | null | undefined;
+  /** the card was opened for a plane with NO live signal: the tail or flight
+   *  number whose FILED route is drawn until a live fix arrives (2026-12-27) */
+  filedIdent?: string | null;
+  /** once per card, when that filed route is first drawn */
+  onFiledRoute?: (plan: FlightPlan) => void;
   /** true while an archived-trip replay owns the curtain — the CURRENT
    *  plan next to a past trip would mislead, so it is hidden. */
   suppressed?: boolean;
@@ -70,10 +77,13 @@ export interface EtaReadout { text: string; provenance: string; filed: boolean }
 
 export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element | null; store: PlanRouteStore; eta: EtaReadout | null } {
   const hex = opts.hex && HEX_RE.test(opts.hex) ? opts.hex.toLowerCase() : null;
+  const filedIdent = opts.filedIdent?.trim().toUpperCase() || null;
+  // what is selected: the aircraft, or (address unknown) the flight searched for
+  const sel = hex ?? (filedIdent ? `filed:${filedIdent}` : null);
   // default ON per selection: the user's OFF applies to that plane only
   const [offFor, setOffFor] = useState<string | null>(null);
-  useEffect(() => { setOffFor(null); }, [hex]);
-  const on = !!hex && offFor !== hex;
+  useEffect(() => { setOffFor(null); }, [sel]);
+  const on = !!sel && offFor !== sel;
 
   const storeRef = useRef<PlanRouteStore | null>(null);
   if (!storeRef.current) storeRef.current = createPlanRouteStore();
@@ -83,10 +93,10 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
-  const active = !!hex && on && !opts.suppressed && opts.mapReady;
+  const active = !!sel && on && !opts.suppressed && opts.mapReady;
   const handleRef = useRef<{ setEtaText(t: string | null): void } | null>(null);
   useEffect(() => {
-    if (!active || !hex) return;
+    if (!active || !sel) return;
     const map = optsRef.current.mapRef.current as PlanMapLike | null;
     if (!map) return;
     const h = handleRef.current = startPlanRoute({
@@ -96,12 +106,14 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       getLive: () => optsRef.current.getLive(),
       getCallsign: () => optsRef.current.getCallsign?.() ?? null,
       getSeam: () => optsRef.current.getSeam(),
+      getFiledIdent: () => optsRef.current.filedIdent ?? null,
+      onFiledRoute: (p) => optsRef.current.onFiledRoute?.(p),
       doc: typeof document !== "undefined" ? document : null,
       registry: optsRef.current.registry ?? null,
       demGround: groundElevationSync,
     });
     return () => { h.stop(); if (handleRef.current === h) handleRef.current = null; };
-  }, [active, hex, store]);
+  }, [active, sel, hex, store]);
 
   // ETA (Part 16, 2026-12-15): 1 Hz while a plan with a destination is on
   // screen — remaining route distance at the current ground speed, smoothed,
@@ -112,14 +124,21 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   const [eta, setEta] = useState<EtaReadout | null>(null);
   const plan = st.status === "ok" ? st.plan : null;
   useEffect(() => {
-    if (!active || !plan || !hex) { setEta(null); smootherRef.current.reset(); handleRef.current?.setEtaText(null); return; }
+    if (!active || !plan || !sel) { setEta(null); smootherRef.current.reset(); handleRef.current?.setEtaText(null); return; }
     const destZone = plan.destination ? zoneAt(plan.destination.lat, plan.destination.lon) : null;
     const tick = () => {
+      if (plan.filed) {
+        // no live signal: the FAA's own time for this flight, never a projection
+        const text = arrivalText(plan.filed, Date.now(), { destZone });
+        setEta((prev) => (prev && prev.text === text ? prev : { text, provenance: "the FAA's time for the filed plan", filed: true }));
+        handleRef.current?.setEtaText(text);
+        return;
+      }
       const pos = optsRef.current.getEtaPos?.() ?? null;
       const now = Date.now();
       const e = pos ? flightEta(plan, pos, now) : null;
       if (!e) { setEta(null); handleRef.current?.setEtaText(null); return; }
-      const shown = smootherRef.current.update(`${hex}|${e.destCode ?? ""}|${e.destLat},${e.destLon}`, e.etaMs, now);
+      const shown = smootherRef.current.update(`${sel}|${e.destCode ?? ""}|${e.destLat},${e.destLon}`, e.etaMs, now);
       const text = fmtEta(shown, now, { destZone });
       const r = { text, provenance: etaProvenance(e), filed: e.filed };
       setEta((prev) => (prev && prev.text === r.text && prev.provenance === r.provenance ? prev : r));
@@ -128,15 +147,15 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
     tick();
     const iv = window.setInterval(tick, 1000);
     return () => window.clearInterval(iv);
-  }, [active, plan, hex, mode]);
+  }, [active, plan, sel, mode]);
 
-  const row = hex ? (
+  const row = sel ? (
     <PlannedRouteRow
       store={store}
       eta={eta}
       on={on}
       suppressed={!!opts.suppressed}
-      onToggle={() => setOffFor(on ? hex : null)}
+      onToggle={() => setOffFor(on ? sel : null)}
       flown={opts.flown ?? null}
     />
   ) : null;
@@ -182,7 +201,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
     tip = [plan.label, plan.honesty].filter(Boolean).join(" — ");
     lines = [
       <div key="n" style={line}>{plan.label || "No flight plan available"}</div>,
-      <div key="n2" style={line}>no filed or predicted route · nothing drawn</div>,
+      <div key="n2" style={line}>{plan.privacy === "LADD" || plan.filed ? "nothing drawn" : "no filed or predicted route · nothing drawn"}</div>,
     ];
   } else if (on && st.status === "ok" && plan) {
     const route = planRouteText(plan);
@@ -206,7 +225,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       <div key="d" style={line}>
         <span data-vt-plan-vectoring={vectors ? "" : undefined}
               style={{ color: off || vectors ? "var(--accent-orange)" : "var(--flight-ink)" }}>
-          {vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
+          {plan.filed ? "not live: the plan, not the plane's position" : vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
         </span>
         {wasReplanned(plan) && " · re-planned"}
         {" · "}{fmtAgeShort(age)} old{st.refreshFailed && " · refresh failed"}

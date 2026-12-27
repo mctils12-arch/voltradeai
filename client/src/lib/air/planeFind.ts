@@ -22,6 +22,7 @@
 
 import { fmtClockDay, type TimeMode } from '../timeDisplay.js';
 import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from '../units.js';
+import type { FiledPhase, FiledTimes } from './filedPlan.js';
 import { WATCH_LIVE_MAX_AGE_MS, decodeLiveRow, fmtAgeShort, type WatchedRow } from './watchedLookup.js';
 
 /** a `heard` reading this young reads "is being heard now" */
@@ -71,7 +72,25 @@ export interface FindFiledPlan {
   arrival_actual: boolean;
   cruise_alt_ft: number | null;
   status: string | null;
+  /** where the flight stands by its filed times (2026-12-27) */
+  phase?: FiledPhase;
   updated_at: number;
+}
+
+/** The Find answer's plan as the no-signal card reads it (lib/air/filedPlan.ts). */
+export function filedSeed(p: FindFiledPlan): { route: string; times: FiledTimes; cruiseAltFt: number | null } {
+  return {
+    route: `${p.departure ?? '?'} → ${p.arrival ?? '?'}`, cruiseAltFt: p.cruise_alt_ft,
+    times: {
+      callsign: p.callsign, departureMs: p.departure_time, arrivalMs: p.arrival_time, arrivalActual: p.arrival_actual,
+      status: p.status, phase: p.phase ?? 'undated', updatedMs: p.updated_at,
+    },
+  };
+}
+
+/** The search box's line once the filed route is on the map and the card open. */
+export function filedShownNote(label: string, p: FindFiledPlan): string {
+  return `${label} has no live signal. Showing its filed route, ${p.departure ?? '?'} → ${p.arrival ?? '?'}.`;
 }
 
 /** a filed time in the site-wide time setting (lib/timeDisplay.ts — Part 16,
@@ -109,9 +128,10 @@ export type PlaneFindOutcome = PlaneFindAnswer | 'invalid' | null;
 
 export type PlaneFindDecision =
   | { kind: 'live'; row: WatchedRow; note: string }
-  | { kind: 'heard'; note: string }
-  | { kind: 'last_seen'; hex: string | null; reg: string | null; note: string }
-  | { kind: 'unknown'; note: string };
+  | { kind: 'heard'; note: string; filed?: FindFiledPlan }
+  | { kind: 'last_seen'; hex: string | null; reg: string | null; note: string; filed?: FindFiledPlan }
+  /** filed (all three): a plan is on file, so its route is drawn and a card opened (2026-12-27) */
+  | { kind: 'unknown'; note: string; filed?: FindFiledPlan };
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -183,9 +203,10 @@ export function decidePlaneFind(
     }
   }
   const plan = filedPlanSentence(ans, nowMs);
+  const filed = ans.filed === 'found' && ans.filed_plan ? { filed: ans.filed_plan } : {};
   const withPlan = (note: string): string => (plan ? `${note}. ${plan[0].toUpperCase()}${plan.slice(1)}` : note);
   if (ans.state === 'heard' && ans.heard && finite(ans.heard.at)) {
-    return { kind: 'heard', note: withPlan(heardSentence(label, ans.heard, nowMs, ans.last_seen, system)) };
+    return { kind: 'heard', ...filed, note: withPlan(heardSentence(label, ans.heard, nowMs, ans.last_seen, system)) };
   }
   const ls = ans.last_seen;
   if (ans.state === 'last_seen' && ls && finite(ls.at) && finite(ls.lat) && finite(ls.lon)) {
@@ -194,13 +215,13 @@ export function decidePlaneFind(
     const alt = finite(ls.alt_ft) ? ` at ${fmtMeters(ls.alt_ft * M_PER_FT, 0, system)}` : '';
     const via = VIA_TEXT[String(ls.via || '')];
     return {
-      kind: 'last_seen', hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,
+      kind: 'last_seen', ...filed, hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,
       note: withPlan(`${head} — last seen ${fmtAgeShort(Math.max(0, nowMs - ls.at))} ago near ${fmtLatLon(ls.lat, ls.lon)}${alt}${via ? ` (${via})` : ''}`
         + (ans.hex ? '; its archived trips are on the card' : '')),
     };
   }
   return {
-    kind: 'unknown',
+    kind: 'unknown', ...filed,
     note: withPlan(`no "${q}" in the current view, our worldwide feed, the 24/7 tracked list or the provider's lookup right now${upstreamCaveat(ans.upstream)}`
       + ' — it may be on the ground with its transponder off, or outside receiver coverage; type searches (e.g. B738) cover the current view only; watched planes stay reachable via their archive'),
   };
