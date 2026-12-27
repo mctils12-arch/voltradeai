@@ -18,14 +18,16 @@ Median ms a frame while moving, all 291 layers on:
 |---|---|---|---|
 | computer, US | 107 / 97 | 50 / 50 | 20 |
 | computer, tilted Gulf coast | 130 / 132 | 57 / 55 | 18 |
-| phone size, US (one pair, right after the resize) | 96 | 78 | 13 |
-| phone size, tilted Gulf coast (same) | 98 | 87 | 11 |
+| phone size, US (final build) | 133 / 78 | 52 / 60 | 17-19 |
+| phone size, tilted Gulf coast (final build) | 101 / 78 | 73 / 47 | 14-21 |
 
 The slowest tenth of frames: US 176 / 135 -> 76 / 75, Gulf 205 / 227 -> 94 / 92 ms.
 
 US view with a stormy day's lightning (12,000 flashes loaded): **765 and 988 ms before, 54 ms after.**
 
 **30 frames a second with everything on is not reached on this laptop: it is about 20 at computer size.** Imagery alone runs at 50-70. What is left is listed at the end.
+
+The computer rows were taken with a build two small corrections older than the branch (`layersToDraw`, and fades out of view). The phone rows are the branch's own code, both orders, one page load; the two whole-country weather pictures (`weather_temp`, `weather_wind`) were left off there to stay under the site's request limit. The first of each pair ran while layers were still arriving.
 
 ## What it was
 
@@ -38,6 +40,10 @@ US view with a stormy day's lightning (12,000 flashes loaded): **765 and 988 ms 
 ## Is the picture the same?
 
 Three still views (US; the Gulf coast tilted; New York at zoom 10, tilted and turned) were read back pixel by pixel with `loadedMap.ts` on, off and on again on one page. Pixels that differ by more than 2 of 255: Gulf 0.002%, New York 0.003%. The US view has moving planes: 1.2-1.4% differ between any two readings, on or off alike. The lightning fade and the sort keys were the same in both states of this check.
+
+Repeated with the branch's own code at phone size, last on/off pair once tiles had stopped arriving: New York 0.012%, Gulf 0.18% (0.18% between two readings with it on as well), US 0.22% (0.23%). Earlier readings in that run differed far more in either state because tiles were still landing.
+
+Untouched, the map draws 6-9 times a second with every layer on, with or without this code (20 s windows, alternating), because planes move. No fade stays unfinished.
 
 With terrain on, ground pictures are kept by number from frame to frame, so the painter is always given the same number of them (`layersToDraw`); paint fades of layers out of view are evaluated to their end so the map still comes to rest.
 
