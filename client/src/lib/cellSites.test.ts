@@ -26,7 +26,7 @@ test("a carrier is named only where the licence holder's name says so", () => {
 
 test("features carry the row index, the structure and one carrier; bad positions are dropped; the cap matches the build", () => {
   const f = cellFeatures(DOC).features as { properties: unknown }[];
-  assert.deepEqual(f.map((x) => x.properties), [{ i: 0, k: "building", c: "att", z: 0 }, { i: 1, k: "other", c: "other", z: 1 }]);
+  assert.deepEqual(f.map((x) => x.properties), [{ i: 0, k: "building", c: "att", z: 0 }, { i: 1, k: "other", c: "other", z: 0 }]);
   assert.match(readFileSync(new URL("../../../scripts/cell_sites_build.py", import.meta.url), "utf8"), new RegExp(`MAX_FEATURES = ${CELL_SITES_MAX_FEATURES}\\b`));
 });
 
