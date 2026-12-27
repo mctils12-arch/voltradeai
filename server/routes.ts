@@ -76,7 +76,7 @@ import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
-import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
+import { startNorwayAis, norwayKeys, BARENTSWATCH_ATTRIBUTION, NORWAY_AIS_COVERAGE } from "./aisNorway";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
@@ -663,25 +663,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       aisFiSource = { status: "error", count: 0, at: Date.now(), error: e?.message };
     }
   }
-  // THIRD AIS SOURCE (2026-12-27, server/aisNorway.ts): Kystverket's open live
-  // stream, Norwegian waters, no key, NLOD 2.0. Same maps, same guard as above.
+  // THIRD AIS SOURCE (2026-12-27, server/aisNorway.ts): Norwegian waters through
+  // BarentsWatch, polled by the server every 2 minutes. Same maps, same guard as above.
   const norwayAis = startNorwayAis({
-    onFix: (f) => {
-      if (!newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) return;
-      vesselPositions.set(f.mmsi, {
-        lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-        name: vesselStatics.get(f.mmsi)?.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
-      });
-      boundVesselMaps();
-    },
-    onStatic: (s) => {
-      // names, types and destinations come in separate messages: keep what is held
-      const held = vesselStatics.get(s.mmsi);
-      vesselStatics.set(s.mmsi, {
-        shiptype: s.shiptype ?? held?.shiptype ?? null,
-        destination: s.destination ?? held?.destination ?? null,
-        name: s.name ?? held?.name ?? null,
-      });
+    keys: norwayKeys(),
+    onFixes: (fixes) => {
+      for (const f of fixes) {
+        const held = vesselStatics.get(f.mmsi);
+        if (f.name || f.shiptype != null || f.destination) vesselStatics.set(f.mmsi, {
+          shiptype: f.shiptype ?? held?.shiptype ?? null,
+          destination: f.destination ?? held?.destination ?? null,
+          name: f.name ?? held?.name ?? null,
+        });
+        if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
+          lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
+          name: f.name || held?.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
+        });
+      }
       boundVesselMaps();
     },
   });
@@ -699,7 +697,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }
   const regionalVesselSources = () => [
     { coverage: "Finnish waters", ok: aisFiSource.status === "ok" && Date.now() - aisFiSource.at < 10 * 60_000 },
-    { coverage: KYSTVERKET_AIS_COVERAGE, ok: norwayAis.status().status === "ok" },
+    { coverage: NORWAY_AIS_COVERAGE, ok: norwayAis.status().status === "ok" },
   ];
   let vesselLastDialAt = 0;
   // last frame of ANY type from aisstream — the liveness signal the health
@@ -835,7 +833,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const no = norwayAis.status();
     res.json({
       enabled: true,
-      source: "AIS from land receivers: aisstream.io, Fintraffic (Finland), Kystverket (Norway). Mid-ocean gaps are inherent.",
+      source: "AIS from land receivers: aisstream.io, Fintraffic (Finland), BarentsWatch (Norway). Mid-ocean gaps are inherent.",
       kind: "raw",
       warming_up: hit.data.count === 0 && now - vesselSocketUp < 30_000,
       // down only when nothing delivers; the worldwide source alone is `sources[0]`
@@ -848,8 +846,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           note: aisstreamNote(vesselFrames, vh.down, now) },
         { key: "digitraffic-ais", coverage: "Finnish waters", status: aisFiSource.status,
           count: aisFiSource.count, attribution: DIGITRAFFIC_AIS_ATTRIBUTION, error: aisFiSource.error },
-        { key: "kystverket-ais", coverage: KYSTVERKET_AIS_COVERAGE, status: no.status,
-          count: no.count, attribution: KYSTVERKET_AIS_ATTRIBUTION, error: no.error, last_message_at: no.last_message_at, counters: no.counters },
+        { key: "barentswatch-ais", coverage: NORWAY_AIS_COVERAGE, status: no.status,
+          count: no.count, attribution: BARENTSWATCH_ATTRIBUTION, error: no.error, last_ok_at: no.last_ok_at },
       ],
       feed_frames: vesselFrames,
       feed_never_framed: vesselNeverFramed(vesselFrames, vesselFirstConnectAt, now) || undefined,

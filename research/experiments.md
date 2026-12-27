@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (session asked for by the owner) [REPAIR] — ships in Norwegian waters: the source moves from Kystverket's open TCP port, which never answers, to BarentsWatch's API, which serves the same data (server/aisNorway.ts and its test rewritten; one block of server/routes.ts; credit and licence rows) (v1.0.1813)
+TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). No bot, strategy, measurement or client code.
+WHAT HAPPENED: #2170 (v1.0.1803) went live at 21:18Z and delivered no ship. PRIOR 1 of that entry (80% that the stream connects from Railway) is WRONG. MEASURED: Railway's network flows, 21:18:00Z to 21:20:37Z, show only 74-byte connect packets going out to 153.44.253.27:5631 and nothing coming back; the server log says "silent for 90s; retrying". Another public project (metacog-osint/noise-floor, PR 107) recorded the same on 2026-10-28, 12-02 and 12-03 and gets the data from BarentsWatch, about 3,500 ships.
+LESSON: a source that cannot be reached from the build machine is not "untested", it is unproven; search for others' recent use of it BEFORE building, and do not offer it as working until one real row has been read.
+CHANGED: aisNorway.ts polls /v1/latest/combined every 2 minutes from the server, asking only for ships heard since the last answer, with a token kept for its hour. Visitors never cause a request (BarentsWatch's terms: contact them before high-traffic use, which may be charged). The TCP reader and its decoder are removed: nothing else used them. Everything #2170 did for the closure of aisstream.io stays.
+NEEDS A HUMAN: BARENTSWATCH_CLIENT_ID and BARENTSWATCH_CLIENT_SECRET in Railway (wishlist, same date). Without them nothing is requested and the source reads "awaiting_key".
+PRIOR: 90% that ships arrive within 5 minutes of the keys being set; 80% that the count settles between 2,000 and 4,500.
+TESTS: field mapping from the documented names, "not available" values, dropped rows, the sign-in form, token reuse and expiry, the `since` window, refusals, no secret in any log or status, an answer with no ships is not "ok", wiring. NOT TESTED against the real API: it needs the account.
+LIVE CHECK once the keys are set: /api/data/vessels `sources` shows barentswatch-ais "ok" with a count, before this is called done.
+ROLLBACK: revert (Norwegian ships stay absent either way).
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".

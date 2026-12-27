@@ -2,9 +2,9 @@
  "stream": "vessels",
  "storage": "volume JSONL <archive>/vessels/YYYY-MM-DD-HH.jsonl(.gz)",
  "written_by": "server/datacoreArchive.ts archiveVessels",
- "source": "aisstream.io websocket (terrestrial AIS; ends 31 December 2026 per its operator), Fintraffic/Digitraffic REST (Finnish waters), Kystverket live stream (Norwegian waters, since 2026-12-27)",
- "license": "mixed, and lines carry no source tag: aisstream.io free API terms (redistribution conditional); Fintraffic/Digitraffic CC BY 4.0; Kystverket NLOD 2.0. Terrestrial coverage only (mid-ocean dark)",
- "attribution": "aisstream.io; Fintraffic / digitraffic.fi, CC BY 4.0; Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Kystverket",
+ "source": "aisstream.io websocket (terrestrial AIS; ends 31 December 2026 per its operator), Fintraffic/Digitraffic REST (Finnish waters), BarentsWatch REST (Norwegian waters, Kystverket data)",
+ "license": "mixed, and lines carry no source tag: aisstream.io free API terms (redistribution conditional); Fintraffic/Digitraffic CC BY 4.0; BarentsWatch / Kystverket NLOD 2.0. Terrestrial coverage only (mid-ocean dark)",
+ "attribution": "aisstream.io; Fintraffic / digitraffic.fi, CC BY 4.0; Data delivered by BarentsWatch. AIS: Kystverket (Norwegian Coastal Administration), NLOD 2.0",
  "schema_version": 1,
  "field_map": {
   "t": "unix sec UTC",

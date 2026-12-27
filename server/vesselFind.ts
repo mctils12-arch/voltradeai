@@ -107,7 +107,7 @@ export function findVessels(
     },
     matched, left_out_older_than_window: older, returned: rows.length, cap: VESSEL_FIND_CAP, recent_s: VESSEL_RECENT_MS / 1000,
     fields: VESSEL_FIND_FIELDS, rows,
-    note: "Ships the server can see right now from AIS (aisstream.io terrestrial receivers, Fintraffic/Digitraffic in Finnish waters, CC BY 4.0, and Kystverket in Norwegian waters, NLOD 2.0), matched by broadcast name or MMSI. Not every ship: mid-ocean ships beyond receiver range, and ships with no position in the last 20 min, are not in it. Nothing is fetched for this request.",
+    note: "Ships the server can see right now from AIS (aisstream.io terrestrial receivers, Fintraffic/Digitraffic in Finnish waters, CC BY 4.0, and BarentsWatch in Norwegian waters, NLOD 2.0), matched by broadcast name or MMSI. Not every ship: mid-ocean ships beyond receiver range, and ships with no position in the last 20 min, are not in it. Nothing is fetched for this request.",
   };
 }
 
