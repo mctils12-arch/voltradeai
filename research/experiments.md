@@ -127505,3 +127505,11 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
+
+## 2026-12-27 (owner's thread, 17:40 ET) [REPAIR] — Landing headings read as approved, and the globe clears the counters (_landing_styles.css.txt, landing.tsx, landingClaims.test.ts) (v1.0.1824)
+TERRITORY: landing page styles only.
+FOUND on the live page minutes after #2168: index.css sets h1-h3 in spaced Inter capitals and spaces all body text. The preview the owner approved did not load index.css, so it showed "The whole world, open to everyone." in Geist and normal case.
+CHANGED: the landing root resets letter spacing, and its headings reset font, case and color. A test pins it against the shared rule. From 1200px up the live globe sits in the empty right side instead of turning under the record count; narrower screens keep it dimmed behind.
+CHECKED on the live page in the owner's Chrome with the same styles applied locally, at 1280px and in a 390px column.
+ROLLBACK: revert.
+STARVED: no.
