@@ -261,8 +261,9 @@ export class SweepScheduler {
   }
 
   /** The next job: an overdue type batch first (cheap, global), else the
-   *  highest-scoring disc. */
-  next(now: number): SweepJob | null {
+   *  highest-scoring disc. `only` limits the discs considered (the failover's
+   *  regional provider); absent = the whole plan. */
+  next(now: number, only?: (d: PlanDisc) => boolean): SweepJob | null {
     let due: TypeBatchState | null = null;
     for (const b of this.batches) {
       if (now - b.lastAt >= this.typeRefreshMs && (!due || b.lastAt < due.lastAt)) due = b;
@@ -271,6 +272,7 @@ export class SweepScheduler {
     let best: DiscState | null = null;
     let bestScore = -1;
     for (const s of this.discs) {
+      if (only && !only(s.disc)) continue;
       const sc = this.discScore(s, now);
       if (sc > bestScore) { bestScore = sc; best = s; }
     }
