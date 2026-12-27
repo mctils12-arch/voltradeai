@@ -127214,6 +127214,18 @@ MONETIZATION TRIPWIRE (re-run this session, as the rule requires before a billin
 DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a webhook can flip a tier and `requirePro` sees it. Checkout from the site still fails (401) until the mount-order fix; the sandbox end-to-end test stays blocked on that and on the tripwire.
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
+
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
 ## 2026-12-27 (owner's thread, 15:20 ET) [PRODUCT] — new landing page for the whole site; the old page sold things the site does not do (client/src/pages/_landing_*, landing.tsx, client/public/landing/, client/index.html, landingClaims.test.ts) (v1.0.1804)
 WHY: Mike asked what the site needs before it can be offered to users, "that might be rebuilding the landing page or more" (12-27). Read as a signed-out visitor the same day, the page offered automated trading on a visitor's own brokerage account for $30/month (requireOwner in code; /about says it is not offered), showed an invented NVDA quote and tape, printed "figures shown on this page are placeholders ... replace before launch", linked Privacy, Disclosures and Security to "#", and had no way to open the map.
 OWNER'S CORRECTION the same day: the first draft was about flights only. "We still have other products this is not the only one", all integrated in one site, some perhaps as paid features; "the site is like access to all". This version is about the whole site.
