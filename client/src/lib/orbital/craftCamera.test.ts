@@ -77,7 +77,7 @@ function rig(size: { w: number; h: number }, craftAt: (s: number) => Craft) {
   };
   let ms = 1000;
   const loop = new FrameLoop(() => ({ now: () => ms, scheduler: { request: () => 1, cancel() {} }, visibility: { isHidden: () => false, subscribe: () => () => {} } }));
-  const cam = new CraftCamera(); cam.springs.forEach((s) => loop.addSpring(s));
+  const cam = new CraftCamera();
   const writer = new CraftCameraWriter(map as unknown as CameraMap, LngLat);
   const craft = () => craftAt((ms - 1000) / 1000);
   let last: CraftFrame | null = null;
@@ -250,7 +250,7 @@ function hostRig(size: { w: number; h: number }, first: (s: number) => Craft) {
   let panels: { left: number; top: number; right: number; bottom: number }[] = [];
   let at = first;
   const host = new CraftCameraHost(m as unknown as CameraMap, LngLat, {
-    now: r.now, addSpring: (s) => r.loop.addSpring(s), addFrame: (f) => r.loop.register(f, 1), onMode: (x) => modes.push(x),
+    now: r.now, addFrame: (f) => r.loop.register(f, 1), onMode: (x) => modes.push(x),
     layout: () => ({ map: { left: 0, top: 0, right: size.w, bottom: size.h }, panels }),
   });
   const craft = () => at((r.now() - 1000) / 1000);
@@ -347,4 +347,69 @@ test("a new pick keeps the Earth in the picture whatever tilt the last view had"
   h.host.go("orbit", h.craft()); h.host.cam.tiltBy(80); h.run(150);
   h.setCraft(CRAFTS["geostationary"]); h.host.go("craft", h.craft(), true); h.run(200);
   assert.ok(h.m.transform.pitch <= 20.5, `pitch ${h.m.transform.pitch}`);
+});
+
+// ── smoothness ("very choppy", 2026-12-27) ──────────────────────────────────
+
+/** turn the view at a steady speed with frames of the given lengths; returns degrees per ms, frame by frame */
+function steadyTurn(frames: number[]) {
+  const cam = new CraftCamera(), at = { lonDeg: 0, latDeg: 0, altKm: 420 }; let ms = 0;
+  cam.engage({ lng: 0, lat: 0, elevM: 420_000, zoom: 5, bearing: 0, pitch: 0 }, at, "craft", { widthPx: 412, heightPx: 915, fovDeg: 36.87, minZoom: 0 }, 0);
+  const speed: number[] = []; let prev = cam.frame(at, 0)!.pose.bearing, t = 0;
+  for (const dt of frames) {
+    ms += dt; t += dt; cam.rotateBy(0.05 * dt);
+    const b = cam.frame(at, ms)!.pose.bearing;
+    if (t > 1500) speed.push(((((b - prev) % 360) + 540) % 360 - 180) / dt);
+    prev = b;
+  }
+  return speed;
+}
+
+test("a steady turn is drawn steady at 60, 90 and 120 frames a second", () => {
+  for (const hz of [60, 90, 120]) {
+    const v = steadyTurn(Array.from({ length: hz * 3 }, () => 1000 / hz)), lo = Math.min(...v), hi = Math.max(...v);
+    assert.ok(hi / lo < 1.01, `${hz} Hz: speed varies ${lo.toFixed(4)} to ${hi.toFixed(4)} deg/ms`); // 4 ms steps: 1.5 at 120 Hz
+  }
+});
+
+test("a slow machine shows fewer pictures of the same motion, not a slower one", () => {
+  const go = (frames: number[]) => {
+    const cam = new CraftCamera(), at = { lonDeg: 0, latDeg: 0, altKm: 420 };
+    cam.engage({ lng: 0, lat: 0, elevM: 420_000, zoom: 5, bearing: 0, pitch: 0 }, at, "craft", { widthPx: 412, heightPx: 915, fovDeg: 36.87, minZoom: 0 }, 0);
+    cam.rotateBy(90); cam.tiltBy(40); cam.zoomBy(0.5);
+    let ms = 0, f = cam.frame(at, 0)!; for (const dt of frames) { ms += dt; f = cam.frame(at, ms)!; }
+    return f.pose;
+  };
+  const fast = go(Array(50).fill(6)), uneven = go([90, 17, 60, 33, 100]), slow = go([75, 75, 75, 75]); // all 300 ms
+  for (const p of [uneven, slow]) for (const k of ["bearing", "pitch", "zoom"] as const) assert.ok(Math.abs(p[k] - fast[k]) < 1e-6, `${k}: ${p[k]} against ${fast[k]}`);
+});
+
+test("under the finger the view follows closely; let go, it settles softly", () => {
+  const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]);
+  h.host.go("orbit", h.craft()); h.run(150);
+  h.r.el.emit("pointerdown", touch(1, 100, 400));
+  let x = 100; for (let i = 0; i < 30; i++) { x += 6; h.r.win.emit("pointermove", touch(1, x, 400)); h.run(1); }
+  const lag = () => Math.abs(((h.host.cam.bearingTarget - h.m.transform.bearing) % 360 + 540) % 360 - 180);
+  const perFrame = 6 * 0.35; assert.ok(lag() < perFrame * 4, `trails the finger by ${lag().toFixed(1)} degrees`);
+  h.r.win.emit("pointerup", touch(1, x, 400)); h.run(3); assert.ok(lag() > 0.5, "the flick is still easing out"); h.run(90); assert.ok(lag() < 0.05);
+});
+
+test("one camera write rebuilds the map's matrices once, with terrain on or off, and MapLibre's idea of the camera stays the real one", () => {
+  for (const terrain of [undefined, {}]) {
+    const r = rig(DESK, CRAFTS["ISS, 420 km"]);
+    const m = r.map as unknown as { terrain?: unknown; _requestedCameraState?: unknown }; m.terrain = terrain; m._requestedCameraState = terrain && {};
+    r.lock(); r.step(100);
+    const t = r.map.transform as unknown as { _calcMatrices(): void }; const own = t._calcMatrices; let n = 0;
+    t._calcMatrices = function () { n++; own.call(this); };
+    r.cam.rotateBy(40); r.cam.tiltBy(20); r.cam.zoomBy(0.3); r.step(20);
+    assert.equal(n, 20, `${n} rebuilds in 20 frames`); assert.ok(r.off() < 0.05); assert.equal(m._requestedCameraState, undefined);
+  }
+});
+
+test("the GPU read-back rests during a lock and comes back after it", () => {
+  const h = hostRig(DESK, CRAFTS["ISS, 420 km"]), probe = { _measureWaitFrames: 6 };
+  (h.m as unknown as CameraMap).style = { projection: { _verticalPerspectiveProjection: { _errorMeasurement: probe } } };
+  h.host.go("orbit", h.craft()); h.run(60); assert.equal(probe._measureWaitFrames, Infinity);
+  h.host.leave(); h.run(60); assert.equal(probe._measureWaitFrames, 6);
+  h.host.go("orbit", h.craft()); h.run(5); h.host.drop(); assert.equal(probe._measureWaitFrames, 6);
 });

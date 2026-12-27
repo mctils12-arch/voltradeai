@@ -26,6 +26,25 @@ export interface CameraMap {
   setCenterClampedToGround?(on: boolean): void;
   _getTransformForUpdate?(): Tr;
   _applyUpdatedTransform?(t: Tr): void;
+  terrain?: unknown;
+  transformCameraUpdate?: unknown;
+  _requestedCameraState?: unknown;
+  style?: { projection?: { _verticalPerspectiveProjection?: { _errorMeasurement?: { _measureWaitFrames?: number } } } };
+}
+
+const FREE = (c: unknown, z: number) => ({ center: c, zoom: z });
+const nothing = () => {};
+
+/** Every setter on a MapLibre transform rebuilds all of its matrices (flat and globe, about a dozen, with their
+ *  inverses). A camera write sets seven things: hold the rebuild back and do it once. An unknown build just does it
+ *  seven times. */
+export function setOnce(t: object, set: () => void): void {
+  const calls = (t as { _helper?: { _callbacks?: { calcMatrices?: () => void } } })._helper?._callbacks;
+  const rebuild = calls?.calcMatrices;
+  if (!calls || typeof rebuild !== "function") { set(); return; }
+  calls.calcMatrices = nothing;
+  try { set(); } finally { calls.calcMatrices = rebuild; }
+  rebuild();
 }
 
 export function readView(map: CameraMap): View {
@@ -45,6 +64,7 @@ export class CraftCameraWriter {
   private lastSettle = 0;
   private lastZoom = NaN;
   private held = false;
+  private probeEvery: number | null = null;
   constructor(private readonly map: CameraMap, private readonly LngLat: new (lng: number, lat: number) => unknown) {}
 
   /** can this MapLibre draw a raised centre? (false: the lock stays top-down over the craft) */
@@ -57,6 +77,18 @@ export class CraftCameraWriter {
     this.map.setCenterClampedToGround?.(false);
     this.lastSettle = nowMs;
     this.lastZoom = this.map.transform.zoom;
+    this.probe(false);
+  }
+
+  /** On the globe MapLibre reads one pixel back from the GPU every ten frames or so, to correct for sloppy trig on
+   *  some chips. Each read waits for everything the GPU still has queued: a hitch several times a second. The last
+   *  correction is good for a lock's zooms (it is worth about 130 m on the ground at most, under a pixel), so the
+   *  reading rests while the lock is on. */
+  private probe(on: boolean): void {
+    const m = this.map.style?.projection?._verticalPerspectiveProjection?._errorMeasurement;
+    if (!m || typeof m._measureWaitFrames !== "number") return;
+    if (on) { if (this.probeEvery != null) m._measureWaitFrames = this.probeEvery; this.probeEvery = null; }
+    else if (this.probeEvery == null) { this.probeEvery = m._measureWaitFrames; m._measureWaitFrames = Infinity; }
   }
 
   write(f: CraftFrame, nowMs: number): void {
@@ -67,19 +99,25 @@ export class CraftCameraWriter {
       top: Math.max(0, 2 * f.shiftY), bottom: Math.max(0, -2 * f.shiftY),
     };
     const center = new this.LngLat(f.pose.lng, f.pose.lat);
-    const t = map._getTransformForUpdate?.();
+    // MapLibre's own update clones the transform twice to ask "is the camera inside a mountain?" and "does the page
+    // object?". From a craft neither can be yes, so the live transform is written directly.
+    const own = !f.released && (f.raised || (!map.terrain && !map.transformCameraUpdate));
+    const t = own ? map.transform : map._getTransformForUpdate?.();
     if (t && map._applyUpdatedTransform) {
-      // The craft's latitude can pass the flat map's 85 degree limit, and its range is held in kilometres, so
-      // MapLibre's own centre/zoom limits stand aside while the lock (which has limits of its own) is on.
-      t.setConstrainOverride?.(f.released ? null : (c, z) => ({ center: c, zoom: z }));
-      t.setFov(f.fovDeg);
-      t.setPadding(pad);
-      t.setCenter(center);
-      t.setElevation(f.pose.elevM);
-      t.setZoom(f.pose.zoom);
-      t.setBearing(f.pose.bearing);
-      t.setPitch(f.pose.pitch);
-      map._applyUpdatedTransform(t);
+      setOnce(t, () => {
+        // The craft's latitude can pass the flat map's 85 degree limit, and its range is held in kilometres, so
+        // MapLibre's own centre/zoom limits stand aside while the lock (which has limits of its own) is on.
+        t.setConstrainOverride?.(f.released ? null : FREE);
+        t.setFov(f.fovDeg);
+        t.setPadding(pad);
+        t.setCenter(center);
+        t.setElevation(f.pose.elevM);
+        t.setZoom(f.pose.zoom);
+        t.setBearing(f.pose.bearing);
+        t.setPitch(f.pose.pitch);
+      });
+      if (own) delete map._requestedCameraState; // MapLibre's copy of where the camera was asked to be: now it is here
+      else map._applyUpdatedTransform(t);
       map.fire("move");
       if (Math.abs(f.pose.zoom - this.lastZoom) > 1e-3) { this.lastZoom = f.pose.zoom; map.fire("zoom"); }
     } else {
@@ -91,6 +129,7 @@ export class CraftCameraWriter {
 
   private letGo(): void {
     this.held = false;
+    this.probe(true);
     setGlobeCenterElevationActive(false);
     this.map.setCenterClampedToGround?.(true);
     this.map.fire("zoomend");
@@ -152,7 +191,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
     if (down.size === 1) {
       mode = e.pointerType === "mouse" && (e.button === 2 || e.shiftKey || e.ctrlKey) ? "slide" : "turn";
       start = { x: e.clientX, y: e.clientY }; dragging = false; vel = { x: 0, y: 0 }; velAt = nowFn();
-    } else if (down.size === 2) { openPair(); dragging = true; } else pair = null;
+    } else if (down.size === 2) { openPair(); dragging = true; cam.grip(true); } else pair = null;
   };
   const onMove = (e: PointerEvent) => {
     const p = down.get(e.pointerId);
@@ -163,6 +202,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
         const far = start ? Math.hypot(q.x - start.x, q.y - start.y) : 0;
         if (!start || far <= DRAG_SLOP_PX) return;
         dragging = true;
+        cam.grip(true);
         // the slop itself is not travel (the view must not jump by it); the rest of a quick first move is
         p.x = start.x + ((q.x - start.x) * DRAG_SLOP_PX) / far; p.y = start.y + ((q.y - start.y) * DRAG_SLOP_PX) / far;
         try { el.setPointerCapture?.(e.pointerId); } catch (err) { console.debug("[sat camera] pointer gone before capture", err); }
@@ -197,6 +237,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
       mode = "turn"; dragging = true; vel = { x: 0, y: 0 }; velAt = nowFn();
       return;
     }
+    cam.grip(false);
     if (dragging) {
       if (mode === "turn" && e.type === "pointerup" && nowFn() - velAt < 60) {
         const k = FLING_MS * Math.min(1, FLING_MAX_PX_MS / Math.max(1e-6, Math.hypot(vel.x, vel.y)));
@@ -225,6 +266,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
   el.addEventListener("wheel", onWheel, { passive: false });
   el.addEventListener("contextmenu", onMenu);
   return () => {
+    cam.grip(false);
     el.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
