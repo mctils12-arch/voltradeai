@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, ZapOff, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -56,6 +56,7 @@ import StreamsView from "./streams";
 import QualityDashboardView from "./qualityDashboard";
 import { fireSatelliteName, firesEmptyNote, firesSourceNote } from "@/lib/fireSource";
 import { addPerimeterLayers, removePerimeterLayers, perimeterDetail, perimeterStatusNote, pointFeatureOwnsClick, FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID, FIRE_PERIM_POLL_MS, PERIM_ICON, PERIM_TYPE_ORDER, PERIM_TYPE_COLOR, PERIM_TYPE_LABEL, type PerimResponse } from "@/lib/firePerimeters";
+import { addOutageLayers, removeOutageLayers, countyShapes, outageDetail, outageStatusNote, OUTAGE_URL, COUNTIES_URL, OUTAGE_POLL_MS, OUTAGE_FILL_ID, OUTAGE_SYM_ID, OUTAGE_ICON, OUTAGE_BANDS, OUTAGE_UNKNOWN, OUTAGE_SOURCE_URL, type OutageDoc, type CountyShape } from "@/lib/powerOutages";
 import SignalLadderView from "./signalLadder";
 import ValidatedSignalsView from "./validatedSignals";
 import PipelineHealthDashboardView from "./pipelineHealthDashboard";
@@ -651,7 +652,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "poweroutage" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1119,6 +1120,7 @@ const LAYER_GROUP: Record<string, string> = {
   coal_mine_features: "environmental",
   superfund: "hazards", nucleartests: "hazards", quakehistory: "hazards", waterviolators: "hazards",
   radiation: "hazards", nukeaccidents: "hazards", floodzones: "hazards", pfas: "hazards", cancerrates: "hazards",
+  power_outages: "hazards",
   fires: "environmental", surfacewater: "environmental", forest: "environmental",
   fire_perimeters: "environmental",
   nightlights: "environmental",
@@ -2599,6 +2601,19 @@ const LegendPanel = memo(function LegendPanel({
                   <span key={b.label} className="vt-legend-chip"><i style={{ background: b.color }} /> {b.label}</span>
                 ))}
                 <span className="vt-legend-note">(color = count of distinct PFAS compounds detected, a fact — not a concentration or health-risk tier; EPA UCMR 5, 2023-2025 monitoring)</span>
+              </div>
+            </div>
+          )}
+          {enabled.power_outages && (
+            <div className="vt-legend-sec">
+              <div className="vt-legend-sec-head">Power outages</div>
+              <div className="vt-legend-items">
+                <LegendIcon icon={OUTAGE_ICON} color={OUTAGE_BANDS[2].color} label="County with 500 customers out, or 1% of them" />
+                {[...OUTAGE_BANDS, OUTAGE_UNKNOWN].map((b) => (
+                  <span key={b.label} className="vt-legend-chip"><i style={{ background: b.color }} /> {b.label}</span>
+                ))}
+                <span className="vt-legend-note">{choroplethLegendNote(CHOROPLETHS.power_outages)}</span>
+                <span className="vt-legend-note">Customers without power now, as US utilities report it, from <a href={OUTAGE_SOURCE_URL} target="_blank" rel="noopener noreferrer">MassOutage</a>. No color means no reported outage, or no utility there publishes one. Not an official count.</span>
               </div>
             </div>
           )}
@@ -15128,6 +15143,56 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.fires, mapReady, layers, setStatus]);
 
+  // ── power outages (RAW; customers without power by US county, MassOutage
+  // through server/powerOutages.ts, one shared read per server per 5 min).
+  // Shapes, layer defs, card and status line in lib/powerOutages.ts. Polls on
+  // a timer only (Law I); teardown on toggle-off (Law IV). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.power_outages) {
+      removeOutageLayers(map);
+      setStatus("power_outages", "off");
+      return;
+    }
+    setStatus("power_outages", "loading");
+    let stop = false;
+    let doc: OutageDoc | null = null;
+    let shapes: Map<string, CountyShape> | null = null;
+    let detach: (() => void) | null = null;
+    const load = async () => {
+      try {
+        const [d, topo] = await Promise.all([OUTAGE_URL, shapes ? null : COUNTIES_URL].map(async (u) => {
+          if (!u) return null;
+          const r = await fetch(u);
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        })) as [OutageDoc, unknown];
+        if (stop) return;
+        if (topo) shapes = countyShapes(topo);
+        if (!d.read_at || !d.counties || (d.error && !d.counties.length)) {
+          // an old reading must not stay on the map as if it were now
+          removeOutageLayers(map);
+          setStatus("power_outages", "error", undefined, `MassOutage: ${d.error ?? "no reading"}, trying again`);
+          return;
+        }
+        doc = d;
+        const outageSpec = CHOROPLETHS.power_outages;
+        const undrawn = addOutageLayers(map, d, shapes!, choroplethFillOpacity(outageSpec, opacityOf("power_outages")), choroplethBeforeId(map.getStyle().layers || []));
+        detach ??= attachLayerInteractions(map, [OUTAGE_FILL_ID, OUTAGE_SYM_ID], (e: MapMouseEvent & { features?: Array<{ properties?: { f?: unknown } }> }) => {
+          const c = outageDetail(String(e.features?.[0]?.properties?.f), doc, shapes!);
+          if (c) setDetail({ kind: "poweroutage", ...c });
+        });
+        setStatus("power_outages", "active", d.count ?? 0, outageStatusNote(d, undrawn));
+      } catch {
+        if (!stop) setStatus("power_outages", "error", undefined, "load failed, trying again");
+      }
+    };
+    load();
+    const iv = pollWhenVisible(load, OUTAGE_POLL_MS);
+    return () => { stop = true; iv(); detach?.(); };
+  }, [enabled.power_outages, mapReady, setStatus]);
+
   // ── wildfire perimeters (RAW; NIFC WFIGS current interagency perimeters,
   // keyless, server/firePerimeters.ts — one upstream call per server per 10
   // min). Sibling of `fires` above, drawn BELOW its hotspot symbols; layer
@@ -16993,6 +17058,7 @@ export default function DataMapPage() {
     id === "military_installations" ? <Shield size={15} /> :
     id === "trains" ? <TrainFront size={15} /> :
     id === "rail_network" ? <TrainTrack size={15} /> :
+    id === "power_outages" ? <ZapOff size={15} /> :
     id === "fires" ? <Flame size={15} /> :
     id === "fire_perimeters" ? <Flame size={15} /> :
     id === "methane_plumes" ? <Cloud size={15} /> :
@@ -17054,7 +17120,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "power_outages" ? "counties" : l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

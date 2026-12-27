@@ -84,6 +84,13 @@ export const CHOROPLETHS: Record<string, ChoroplethSpec> = {
     // suppressed / no-NCI-record counties faint (never a "low rate" look)
     weight: ["case", ["==", ["get", "incidence_rate"], null], 0.4, 1],
   },
+  // customers without power (lib/powerOutages.ts): only counties with an outage are drawn at all. Everyday
+  // outages (b 0, under 1% of customers) and a share that is not known (b -1) stay fainter than the real ones.
+  power_outages: {
+    layerId: "power_outages", fillId: "power-outages-fill", outlineId: "power-outages-line",
+    level: "county", fade: { start: 5, end: 8 },
+    weight: ["case", ["<", ["coalesce", ["get", "b"], 1], 1], 0.55, 1],
+  },
 };
 
 /** Fill layers in datamap.tsx that are NOT per-region statistics, each with

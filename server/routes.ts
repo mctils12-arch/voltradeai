@@ -161,6 +161,7 @@ import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
 import { registerFirePerimeterRoutes } from "./firePerimeters";
+import { registerPowerOutageRoutes } from "./powerOutages";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -1848,6 +1849,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // NIFC WFIGS current fire perimeters (keyless), paired with FIRMS above
   registerFirePerimeterRoutes(app);
+  registerPowerOutageRoutes(app);
 
   // USGS real-time earthquakes (RAW, M2.5+, global, rolling 24h) — free-data
   // pipeline build (EDGE DOCTRINE #1: build data, don't buy it). US

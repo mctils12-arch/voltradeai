@@ -368,6 +368,19 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineTo(m - 4, s - 5); ctx.lineTo(m + 8, m - 2); ctx.lineTo(m + 1, m - 2);
     ctx.closePath(); ctx.fill();
   }),
+  // power outage (lib/powerOutages.ts): the bolt struck through, so it never reads as a power plant (vt-power)
+  "vt-outage": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath();
+    ctx.moveTo(m + 4, 4); ctx.lineTo(m - 9, m + 4); ctx.lineTo(m - 1, m + 4);
+    ctx.lineTo(m - 4, s - 4); ctx.lineTo(m + 9, m - 2); ctx.lineTo(m + 1, m - 2);
+    ctx.closePath(); ctx.fill();
+    ctx.lineCap = "round";
+    ctx.globalCompositeOperation = "destination-out"; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(6, 6); ctx.lineTo(s - 6, s - 6); ctx.stroke();
+    ctx.globalCompositeOperation = "source-over"; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(6, 6); ctx.lineTo(s - 6, s - 6); ctx.stroke();
+  }),
   // ── lightning (2026-12-16, lib/lightning.ts) ──
   // GLM lightning flash: a cloud with a bolt dropping out of it — reads as
   // weather lightning, distinct from vt-power's bare bolt (a power plant)
