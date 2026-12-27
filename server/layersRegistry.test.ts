@@ -426,6 +426,10 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // 260 -> 261: new "tide_gauges" layer (CO-OPS water levels; renderKind
   // "point-symbol", altitudeRef, time, provenance). No `lod`: ~300 polled
   // points, all drawn at every zoom (lib/tideGauges.ts); no lod consumer.
+  // 260 -> 261: new "sst" layer (GIBS GHRSST MUR raster field, renderKind
+  // "raster-field", altitudeRef, time, provenance). No `lod`: a global field
+  // meaningful at every camera altitude (MapLibre overzooms past its native
+  // z7); same reasoning as the other GIBS fields, none of which carry lod.
   assert.equal(
     missing.length,
     PINNED_GAP,

@@ -1452,6 +1452,12 @@
    "source": "server-live",
    "route": "/api/data/snow-depth",
    "note": "server/snotelStations.ts, NRCS AWDB hourly poll, 30 daily values in memory"
+  },
+  "sst": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440,
+   "note": "GHRSST MUR L4 daily, ~2-day lag"
   }
  }
 }
