@@ -33,8 +33,10 @@ export const MAP_VIEW_KEY = "vt-map-view";
 export const MAP_VIEW_VERSION = 1;
 
 /** First visit (or nothing usable stored): aircraft, ships, satellite
- *  imagery, borders — the human's list, as registry ids. */
-export const FIRST_VISIT_LAYERS: readonly string[] = ["imagery", "aircraft", "vessels", "boundaries"];
+ *  imagery, and the reference lines the human wants on by default: country
+ *  borders, state / province borders and time zone lines (Dec 2026). A browser
+ *  that has been here before keeps the layers it was left with. */
+export const FIRST_VISIT_LAYERS: readonly string[] = ["imagery", "aircraft", "vessels", "boundaries", "boundaries_admin1", "timezones"];
 
 /** Layer toggles are written shortly after they change. */
 export const LAYERS_WRITE_DEBOUNCE_MS = 400;
