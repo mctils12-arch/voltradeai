@@ -189,6 +189,10 @@ export interface SwimFlightMessage {
   /** en-route position report when carried */
   position: { lat: number; lon: number; altFt: number | null } | null;
   flightStatus: string | null;
+  /** additive (2026-12-27): the aircraft's tail number when the message names it
+   *  (<aircraftDescription registration="…">); absent when it does not. A flight
+   *  filed under an operator's flight number can then be found by its tail. */
+  registration?: string | null;
 }
 
 const ALT_M_TO_FT = 3.28084;
@@ -252,6 +256,9 @@ const cleanId = (s: string | null): string | null => {
   const v = (s || "").trim().toUpperCase();
   return /^[A-Z0-9]{2,8}$/.test(v) ? v : null;
 };
+/** a tail number without its dash ("G-EZTL" -> "GEZTL"), null when it is not one */
+export const cleanRegistration = (s: string | null | undefined): string | null =>
+  cleanId((s || "").replace(/-/g, ""));
 
 function aerodrome(n: XNode | null, pointAttr: string): string | null {
   if (!n) return null;
@@ -495,7 +502,11 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     if (p) position = { ...p, altFt: altitudeFeet(findFirst(posNode, "altitude")) };
   }
 
+  const acDesc = findFirst(flight, "aircraftDescription");
+  const registration = cleanRegistration(attr(acDesc, "registration") ?? textOf(findFirst(acDesc, "registration")));
+
   return {
+    ...(registration ? { registration } : {}),
     gufi: gufi ? gufi.trim() : null, callsign, departure, arrival, cruiseAltFt,
     routeText: routeText ? routeText.trim() : null, routePoints, ...(routeKind ? { routeKind } : {}), messageType,
     isAmendment, isCancellation, isCompleted, timestamp, departureTime, position,
@@ -600,6 +611,7 @@ const RX = {
   arrivalPoint: attrRx("arrivalPoint"),
   fdpsFlightStatus: attrRx("fdpsFlightStatus"),
   gufi: /<(?:[\w.\-]+:)?gufi(?:\s[^>]*)?>([^<]+)</,
+  registration: /<(?:[\w.\-]+:)?aircraftDescription\s(?:[^>]*\s)?registration\s*=\s*(?:"([^"]*)"|'([^']*)')/,
   planBearing: /expandedRoute|[Rr]outeText|requestedAltitude|cruisingLevel|<(?:[\w.\-]+:)?amendment[\s>]/,
 };
 const rx1 = (re: RegExp, s: string | null | undefined): string | null => {
@@ -625,7 +637,9 @@ export function lightFlight(chunk: string, messageTag: string | null): SwimFligh
   const gufi = rx1(RX.gufi, chunk);
   if (!callsign && !gufi) return null;
   const status = rx1(RX.fdpsFlightStatus, chunk);
+  const registration = cleanRegistration(rx1(RX.registration, chunk));
   return {
+    ...(registration ? { registration } : {}),
     gufi, callsign,
     departure: cleanId(rx1(RX.departurePoint, chunk)),
     arrival: cleanId(rx1(RX.arrivalPoint, chunk)),
@@ -687,6 +701,8 @@ export interface StoredSwimPlan {
   /** additive (2026-12-04): ETA (or actual arrival), ms epoch */
   arrivalTime?: number | null;
   arrivalTimeActual?: boolean;
+  /** additive (2026-12-27): the tail number, dash removed, when a message named it */
+  registration?: string;
   firstSeen: number;
   updatedAt: number;
   amendments: number;
@@ -752,6 +768,8 @@ const keep = (next: string | null | undefined, prev: string | null | undefined):
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
   private keysByCallsign = new Map<string, Set<string>>();
+  /** tail number (no dash) -> plan keys, for flights filed under a flight number */
+  private keysByReg = new Map<string, Set<string>>();
   /** first-seen/amendment history restored from a previous container's snapshot (see seedHistory);
    *  consumed by the first upsert of a key, so plan age is no longer censored at uptime */
   private seed = new Map<string, { firstSeen: number; amendments: number; updatedAt: number }>();
@@ -847,6 +865,7 @@ export class SwimPlanStore {
         ? { arrivalTime: (m.arrivalTime ?? prev?.arrivalTime) as number,
             arrivalTimeActual: m.arrivalTime != null ? !!m.arrivalTimeActual : !!prev?.arrivalTimeActual }
         : {}),
+      ...((m.registration ?? prev?.registration) ? { registration: keep(m.registration ?? null, prev?.registration) as string } : {}),
       firstSeen: prev?.firstSeen ?? restored?.firstSeen ?? now,
       updatedAt: now,
       amendments: prev?.amendments ?? restored?.amendments ?? 0,
@@ -866,6 +885,12 @@ export class SwimPlanStore {
       const set = this.keysByCallsign.get(merged.callsign) || new Set<string>();
       set.add(key);
       this.keysByCallsign.set(merged.callsign, set);
+    }
+    if (prev?.registration && prev.registration !== merged.registration) this.unindexReg(prev.registration, key);
+    if (merged.registration) {
+      const set = this.keysByReg.get(merged.registration) || new Set<string>();
+      set.add(key);
+      this.keysByReg.set(merged.registration, set);
     }
     this.evict(now);
     if (amended) {
@@ -894,6 +919,31 @@ export class SwimPlanStore {
       set?.delete(key);
       if (set && !set.size) this.keysByCallsign.delete(p.callsign);
     }
+    if (p?.registration) this.unindexReg(p.registration, key);
+  }
+
+  private unindexReg(reg: string, key: string) {
+    const set = this.keysByReg.get(reg);
+    set?.delete(key);
+    if (set && !set.size) this.keysByReg.delete(reg);
+  }
+
+  /** how many tail numbers the held plans name (plan-status) */
+  get registrationCount(): number { return this.keysByReg.size; }
+
+  /** Every live plan filed under this callsign OR naming this tail number,
+   *  bare entries (no departure and no arrival) left out. Unordered. */
+  plansFor(ident: string, now = Date.now()): StoredSwimPlan[] {
+    const id = ident.trim().toUpperCase();
+    const reg = cleanRegistration(id);
+    const keys = new Set<string>([...(this.keysByCallsign.get(id) ?? []), ...((reg && this.keysByReg.get(reg)) || [])]);
+    const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
+    const out: StoredSwimPlan[] = [];
+    for (const k of keys) {
+      const p = this.byKey.get(k);
+      if (p && now - p.updatedAt <= ttl && (p.departure || p.arrival)) out.push(p);
+    }
+    return out;
   }
 
   /** most recently updated live plan for a callsign. Entries with neither a
