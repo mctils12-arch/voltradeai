@@ -1,0 +1,63 @@
+/* The two calculators in the Plan panel (pages/planner.tsx, pages/taxes.tsx).
+   The house pieces do the drawing; this file only lays the forms out by the
+   room the PANEL has (a container query), because the same body sits in a
+   300 px column, on a phone and zoomed to the full page. */
+.vt-h-work { container: vt-work / inline-size; min-width: 0; color-scheme: dark; letter-spacing: 0; }
+
+/* fields: two columns, then three, then as many as --cols says */
+.vt-h-form.vt-h-calc { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 880px; }
+.vt-h-calc > .vt-h-span { grid-column: 1 / -1; }
+.vt-h-calc .vt-h-seg { display: flex; }
+.vt-h-calc .vt-h-seg > button { flex: 1 1 0; min-width: 0; min-height: 32px; }
+@container vt-work (min-width: 620px) {
+  .vt-h-form.vt-h-calc { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vt-h-calc > .vt-h-span { grid-column: auto; }
+}
+@container vt-work (min-width: 800px) {
+  .vt-h-form.vt-h-calc[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.vt-h-work .vt-h-act { margin: 16px 0 0; }
+.vt-h-work .vt-h-after { margin-top: 12px; }
+.vt-h-work .vt-h-short { width: 88px; }
+
+/* label and figure rows, one column or two */
+.vt-h-ledger { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 40px; align-items: start; max-width: 880px; }
+.vt-h-work .vt-h-ledger > .vt-h-row { border-top: 1px solid rgba(120, 165, 220, 0.07); }
+@container vt-work (min-width: 560px) { .vt-h-ledger { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.vt-h-work .vt-h-table { max-width: 880px; }
+
+/* the state picker's list */
+.vt-h-combo { position: relative; min-width: 0; }
+.vt-h-combo-list { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; min-width: 200px; max-height: 240px; margin-top: 4px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--h-rule-strong); border-radius: 6px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); font-size: 13px; }
+.vt-h-combo-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 4px 10px; color: var(--text-primary); cursor: pointer; }
+.vt-h-combo-list > div:hover { background: rgba(120, 165, 220, 0.12); }
+.vt-h-combo-list > div > span:last-child { color: var(--h-quiet); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-combo-list > div { min-height: 44px; }
+
+/* realized trades: a labelled block of fields per trade, a table when every
+   column fits, so no field is ever reached by scrolling sideways */
+.vt-h-work .vt-h-table.vt-h-trades, .vt-h-work .vt-h-trades tbody { display: block; }
+.vt-h-work .vt-h-trades thead { display: none; }
+.vt-h-work .vt-h-trades tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 14px 0; border-top: 1px solid var(--h-rule); }
+.vt-h-work .vt-h-trades tr:first-child { padding-top: 0; border-top: 0; }
+.vt-h-work .vt-h-table.vt-h-trades td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+.vt-h-work .vt-h-trades td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 5px; font-size: 12px; line-height: 1.35; color: var(--h-quiet); }
+.vt-h-work .vt-h-table.vt-h-trades td.vt-h-remove { grid-column: 1 / -1; text-align: right; }
+.vt-h-work .vt-h-table.vt-h-trades td.vt-h-remove:empty { display: none; }
+@container vt-work (min-width: 480px) {
+  .vt-h-work .vt-h-trades tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container vt-work (min-width: 760px) {
+  .vt-h-work .vt-h-table.vt-h-trades { display: table; table-layout: fixed; }
+  .vt-h-work .vt-h-trades thead { display: table-header-group; }
+  .vt-h-work .vt-h-trades tbody { display: table-row-group; }
+  .vt-h-work .vt-h-trades tr { display: table-row; }
+  .vt-h-work .vt-h-trades th { width: 13%; padding: 4px 8px 6px 0; border: 0; text-align: left; }
+  .vt-h-work .vt-h-trades th:nth-child(1) { width: 11%; }
+  .vt-h-work .vt-h-trades th:nth-child(2) { width: 21%; }
+  .vt-h-work .vt-h-trades th:nth-child(3), .vt-h-work .vt-h-trades th:nth-child(4) { width: 18%; }
+  .vt-h-work .vt-h-trades th:nth-child(7) { width: 6%; }
+  .vt-h-work .vt-h-table.vt-h-trades td, .vt-h-work .vt-h-table.vt-h-trades td.vt-h-remove:empty { display: table-cell; padding: 3px 8px 3px 0; }
+  .vt-h-work .vt-h-trades td[data-label]::before { content: none; }
+  .vt-h-work .vt-h-remove .vt-h-remove-word { display: none; }
+}

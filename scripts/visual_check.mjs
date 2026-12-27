@@ -1031,12 +1031,15 @@ const PAGES = {
   analyze: { route: "/app#/analyze/options", map: false },
   // the loaded cockpit: every panel's endpoint answered with a real capture, so
   // the render shows content, not nine "loading" frames
-  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
-  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
+  // (view: "panels" = the ten-panel view, one press from the page that opens)
+  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
+  // the page a visitor gets (2026-12-27): one stock on top, one section at a time
+  tradepage: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
+  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)
-  research: { route: "/app#/research", map: false, fixtures: TRADE_LOADED },
+  research: { route: "/app#/research", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
   watchlist: { route: "/app#/watchlist", map: false },
   planner: { route: "/app#/planner", map: false },
   taxes: { route: "/app#/taxes", map: false },
@@ -5228,6 +5231,7 @@ async function main() {
         await ctx.addInitScript(skewClock, LATE_MS);
         console.log(`  [late] ${name} ${vp.w}px: the page's clock runs ${LATE_MS / 1000} s ahead of the harness's`);
       }
+      if (cfg.tradeView) await ctx.addInitScript((v) => { try { localStorage.setItem("vt-trade-view", v); } catch {} }, cfg.tradeView);
       const page = await ctx.newPage();
       // Full determinism: only the fixture server is reachable. External
       // requests (tile CDN, fonts) abort instantly — layouts and overlays are
@@ -6022,6 +6026,41 @@ async function main() {
             if (!report) fail("the research report did not render after the press");
             await page.screenshot({ path: path.join(OUT, `${name}-loaded-${vp.w}.png`), animations: "disabled" });
           }
+        } catch (e) {
+          fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
+        }
+      }
+      // ── TRADE PAGE (2026-12-27): price and read on top, every section in one
+      // row, one section at a time; the same one-fetch rule as the panels, and
+      // the panel view offered only where there is width for it.
+      if (name === "tradepage") {
+        const fail = (m) => checks.failures.push("trade-page: " + m);
+        const press = (l) => (vp.touch ? l.tap() : l.click());
+        const n = (p) => apiLog.filter((x) => x === p).length;
+        try {
+          for (let i = 0; i < 40 && !(await page.locator('[data-testid="trade-stats"]').count()); i++) await page.waitForTimeout(100);
+          if ((await page.locator('[data-testid="trade-stats"]').count()) !== 1) fail("the loaded look-up shows no figures");
+          if ((await page.locator('.vt-t-search input').count()) !== 1) fail("expected exactly one look-up box");
+          const tabs = await page.$$eval(".vt-t-tabs [role='tab']", (els) => els.map((e) => (e.textContent || "").trim()));
+          const want = "Options,Fundamentals,Earnings,Research,Smart money,Structure,ETF,News,Plan,Taxes,Screener,Watchlist";
+          if (tabs.join(",") !== want) fail(`the sections read [${tabs.join(", ")}]`);
+          if (n("/api/analyze/SPY") !== 1) fail(`the look-up fetched /api/analyze/SPY ${n("/api/analyze/SPY")} times, expected once`);
+          for (const p of ["/api/research/", "/api/insights/", "/api/etf/"]) if (apiLog.some((x) => x.startsWith(p))) fail(`the look-up alone fetched ${p} (it must wait for its press)`);
+          const cut = await page.evaluate(() => [...document.querySelectorAll(".vt-t-hero h1, .vt-t-read h2, .vt-t-stat dd")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+          if (cut) fail(`${cut} headline figure(s) leave the ${vp.w}px window`);
+          for (const [label, sel] of [["Fundamentals", '[data-testid="section-live-price"]'], ["Smart money", '[data-load="insights"] button'], ["Research", '[data-load="research"] button']]) {
+            await press(page.locator(".vt-t-tabs [role='tab']", { hasText: new RegExp(`^${label}$`) }).first());
+            let ok = false;
+            for (let i = 0; i < 30 && !ok; i++) { ok = (await page.locator(`.vt-t-main ${sel}`).count()) > 0; if (!ok) await page.waitForTimeout(100); }
+            if (!ok) fail(`${label} did not open its section`);
+          }
+          await page.screenshot({ path: path.join(OUT, `${name}-research-${vp.w}.png`), animations: "disabled" });
+          await press(page.locator('.vt-t-main [data-load="research"] button').first());
+          for (let i = 0; i < 40 && !n("/api/research/SPY"); i++) await page.waitForTimeout(100);
+          if (n("/api/research/SPY") !== 1) fail(`the press fetched /api/research/SPY ${n("/api/research/SPY")} times, expected once`);
+          const panels = await page.locator("button", { hasText: "All panels" }).count();
+          if (vp.w >= 1440 && panels !== 1) fail("no way to the panel view on a wide screen");
+          if (vp.w < 640 && panels) fail("a phone is offered the panel view");
         } catch (e) {
           fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
         }
