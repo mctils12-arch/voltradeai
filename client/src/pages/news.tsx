@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import { getActiveTicker } from "@/lib/activeTicker";
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, isTransientError } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
+import { deriveSentiment, type SentimentLabel } from "@/lib/newsSentiment";
 import { Search, RefreshCw, ExternalLink, TrendingUp, TrendingDown, Minus } from "lucide-react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -29,31 +31,7 @@ interface NewsResponse {
   next_url?: string;
 }
 
-type SentimentLabel = "Bullish" | "Bearish" | "Neutral";
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-const BULLISH_WORDS = [
-  "surge", "rally", "soar", "gain", "jump", "rise", "beat", "record", "high",
-  "profit", "growth", "buy", "bullish", "upgrade", "outperform", "exceed",
-  "strong", "positive", "boost", "upside", "breakout", "milestone", "recover",
-];
-const BEARISH_WORDS = [
-  "fall", "drop", "plunge", "decline", "loss", "miss", "cut", "lower",
-  "bearish", "downgrade", "underperform", "concern", "risk", "warn", "sell",
-  "crash", "collapse", "disappointing", "weak", "recession", "fear", "halt",
-];
-
-function deriveSentiment(article: NewsArticle): SentimentLabel {
-  const text = `${article.title} ${article.description ?? ""} ${(article.keywords ?? []).join(" ")}`.toLowerCase();
-  let bull = 0;
-  let bear = 0;
-  for (const w of BULLISH_WORDS) if (text.includes(w)) bull++;
-  for (const w of BEARISH_WORDS) if (text.includes(w)) bear++;
-  if (bull > bear) return "Bullish";
-  if (bear > bull) return "Bearish";
-  return "Neutral";
-}
 
 function timeAgo(utcString: string): string {
   const now = Date.now();
@@ -103,7 +81,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
 
   const activeFilter = showFilter ? debouncedTicker : (ticker ?? "");
 
-  const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useQuery<NewsResponse>({
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useQuery<NewsResponse>({
     queryKey: ["/api/market/news", activeFilter],
     queryFn: async () => {
       const url = activeFilter
@@ -114,7 +92,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
-    retry: 2,
+    retry: (n, err) => n < 2 && isTransientError(err), // a refused symbol is an answer, not an outage
   });
 
   const articles = data?.results ?? [];
@@ -125,7 +103,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
       {/* Status + refresh */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
         <p style={{ flex: 1, margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-          {isLoading ? 'Loading…' : `${articles.length} stories`}
+          {isLoading ? 'Loading…' : isError && articles.length === 0 ? 'News could not be loaded' : `${articles.length} stories`}
           {lastUpdate && ` • Updated ${lastUpdate}`}
           {' • Auto-refreshes every 5 min'}
         </p>
@@ -214,7 +192,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
           textAlign: 'center',
         }}>
           <p style={{ color: '#ff453a', fontSize: '0.88rem', marginBottom: '0.75rem' }}>
-            Failed to load news.
+            {extractErrorMessage(error, "The news could not be loaded.")}
           </p>
           <button
             onClick={() => refetch()}
@@ -227,7 +205,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
               fontSize: '0.82rem',
             }}
           >
-            Try Again
+            Try again
           </button>
         </div>
       )}

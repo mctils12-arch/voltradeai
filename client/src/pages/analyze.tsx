@@ -12,6 +12,7 @@ import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
 import InsightsView from "./InsightsView";
 import ETFBuilderView from "./ETFBuilderView";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
+import { analystRating, verdictTone } from "@/lib/verdictTone";
 import {
   Search, TrendingUp, TrendingDown, Minus, ChevronUp, ChevronDown,
   Activity, BarChart2, Zap, Moon, Sun, Volume2,
@@ -79,6 +80,8 @@ export interface Sentiment {
   reddit_buzz: number;
   trend_spike: number;
   contrarian_flag: string | null;
+  /** Which sources answered. Missing on an answer from an older server. */
+  sources?: { stocktwits: boolean; reddit: boolean; trends: boolean };
 }
 
 export interface EarningsIntel {
@@ -93,7 +96,7 @@ export interface EarningsIntel {
   iv_implied_move: number;
   historical_avg_move: number;
   options_edge: number;
-  gap_and_hold: boolean;
+  gap_and_hold: boolean | null;
   earnings_recommendation: string;
   caution_flag: string | null;
 }
@@ -196,16 +199,17 @@ function fmtBig(n: number) {
   if (n >= 1e6)  return `$${(n / 1e6).toFixed(1)}M`;
   return `$${n.toLocaleString()}`;
 }
-function recLabel(key: string) {
-  const map: Record<string, string> = {
-    "strongBuy": "Strong Buy", "buy": "Buy", "hold": "Hold",
-    "sell": "Sell", "strongSell": "Strong Sell",
-  };
-  return map[key] ?? key;
+/** Share counts carry no dollar sign (insider activity counts shares). */
+export function fmtShares(n: number) {
+  const a = Math.abs(n);
+  const s = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : Math.round(a).toLocaleString("en-US");
+  return `${n < 0 ? "-" : ""}${s} shares`;
 }
+function recLabel(key: string) { return analystRating(key).label; }
 function recColor(key: string) {
-  if (key === "strongBuy" || key === "buy") return "text-emerald-400 bg-emerald-400/10 border-emerald-400/30";
-  if (key === "sell" || key === "strongSell") return "text-rose-400 bg-rose-400/10 border-rose-400/30";
+  const t = analystRating(key).tone;
+  if (t === "up") return "text-emerald-400 bg-emerald-400/10 border-emerald-400/30";
+  if (t === "down") return "text-rose-400 bg-rose-400/10 border-rose-400/30";
   return "text-amber-400 bg-amber-400/10 border-amber-400/30";
 }
 
@@ -1001,18 +1005,18 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             {metrics.iv_rank !== undefined && (
               <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">IV Rank (1-Year)</span>
+                  <span className="text-xs font-semibold text-slate-200">Volatility rank (1 year)</span>
                   <span className={`text-xs font-bold ${metrics.iv_rank > 75 ? 'text-rose-400' : metrics.iv_rank < 30 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {metrics.iv_rank.toFixed(0)}th percentile — {metrics.iv_rank > 75 ? '✦ Sell Options' : metrics.iv_rank < 30 ? '✦ Buy Options' : 'Neutral'}
+                    {Math.round(metrics.iv_rank)} of 100, {metrics.iv_rank > 75 ? 'high' : metrics.iv_rank < 30 ? 'low' : 'middle'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>IV Rank</b> = Where today's implied volatility sits in its own 1-year history (0–100).
+                  <b>Volatility rank</b>: where the stock's own recent price swings sit in their 1-year range (0 to 100). It stands in for the options market's IV rank, which needs a year of option prices.
                   {metrics.iv_rank > 75
-                    ? ' 75th+ percentile = IV is near its yearly HIGH. Options are expensive. Sell a call, sell a put, or sell an iron condor to collect inflated premium.'
+                    ? ' Above 75, swings are near their yearly high, and options usually cost more then.'
                     : metrics.iv_rank < 30
-                    ? ' Below 30th percentile = IV is near its yearly LOW. Options are cheap. Buy a call (bullish) or buy a put (bearish) for less cost.'
-                    : ' Mid-range — no strong edge from IV level alone.'}
+                    ? ' Below 30, swings are near their yearly low, and options usually cost less then.'
+                    : ' In the middle of its range, so it says little on its own.'}
                 </p>
               </div>
             )}
@@ -1087,11 +1091,11 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">Insider Net Activity (90 days)</span>
                   <span className={`text-xs font-bold font-mono ${metrics.insider_net > 0 ? 'text-emerald-400' : metrics.insider_net < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                    {metrics.insider_net > 0 ? '+' : ''}{fmtBig(metrics.insider_net)} — {metrics.insider_net > 0 ? 'Net Buying' : metrics.insider_net < 0 ? 'Net Selling' : 'Neutral'}
+                    {metrics.insider_net > 0 ? '+' : ''}{fmtShares(metrics.insider_net)} — {metrics.insider_net > 0 ? 'Net Buying' : metrics.insider_net < 0 ? 'Net Selling' : 'Neutral'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>Insider Activity</b> = Net dollars of stock bought minus sold by executives and board members in the last 90 days (SEC filings).
+                  <b>Insider Activity</b> = Shares bought minus shares sold by executives and board members in the last 90 days (SEC filings).
                   {metrics.insider_net > 0
                     ? ' Insiders are buying their own company stock — they believe it is undervalued. One of the most reliable bullish signals.'
                     : metrics.insider_net < 0
@@ -1399,9 +1403,9 @@ export function FundamentalsPanel({ f }: { f: Fundamentals }) {
 
 export function RecommendationCard({ rec, ticker }: { rec: Recommendation; ticker: string }) {
   // Determine primary color theme based on signal
-  const isPositive = rec.signal.includes('\ud83d\ude80') || rec.signal.includes('\ud83d\udcc8') || rec.signal.includes('\u2705') || rec.action.toLowerCase().includes('buy');
-  const isNegative = rec.signal.includes('\u26a0\ufe0f') || rec.signal.includes('\u2620\ufe0f') || rec.signal.includes('\ud83d\udcc9') || rec.action.toLowerCase().includes('sell');
-  const isNeutral  = rec.signal.includes('\u26aa') || rec.action.toLowerCase().includes('hold') || rec.action.toLowerCase().includes('neutral');
+  const tone = verdictTone(rec.action);
+  const isPositive = tone === "up";
+  const isNegative = tone === "down";
 
   const borderColor = isPositive ? 'border-emerald-400/30' : isNegative ? 'border-rose-400/30' : 'border-amber-400/30';
   const bgColor     = isPositive ? 'bg-emerald-400/5'      : isNegative ? 'bg-rose-400/5'      : 'bg-amber-400/5';
@@ -1479,6 +1483,15 @@ export function RecommendationCard({ rec, ticker }: { rec: Recommendation; ticke
 
 export function SentimentPanel({ sentiment }: { sentiment: Sentiment }) {
   const { score, signal, bull_pct, reddit_buzz, trend_spike, contrarian_flag } = sentiment;
+  const got = sentiment.sources ?? { stocktwits: true, reddit: true, trends: true };
+  if (!got.stocktwits && !got.reddit && !got.trends) {
+    return (
+      <div className="panel" data-testid="section-sentiment">
+        <div className="panel-title"><Radio size={14} />Retail Sentiment</div>
+        <p className="text-xs text-slate-500">StockTwits, Reddit and Google Trends didn't answer, so there is no sentiment score right now.</p>
+      </div>
+    );
+  }
 
   const scoreColor = score > 65 ? 'text-emerald-400' : score < 35 ? 'text-rose-400' : 'text-amber-400';
   const bullBarColor = bull_pct > 60 ? 'bg-emerald-500' : bull_pct < 40 ? 'bg-rose-500' : 'bg-amber-500';
@@ -1510,9 +1523,9 @@ export function SentimentPanel({ sentiment }: { sentiment: Sentiment }) {
           <div className="mini-label">Bullish Posts %</div>
           <div className="flex items-center gap-2 mt-1">
             <div className="flex-1 h-2 rounded-full bg-white/10">
-              <div className={`h-full rounded-full ${bullBarColor}`} style={{ width: `${bull_pct}%` }} />
+              <div className={`h-full rounded-full ${bullBarColor}`} style={{ width: `${got.stocktwits ? bull_pct : 0}%` }} />
             </div>
-            <span className={`text-sm font-mono font-bold ${bullBarColor.replace('bg-', 'text-').replace('-500', '-400')}`}>{Number(bull_pct ?? 0).toFixed(0)}%</span>
+            <span className={`text-sm font-mono font-bold ${bullBarColor.replace('bg-', 'text-').replace('-500', '-400')}`}>{got.stocktwits ? `${Number(bull_pct ?? 0).toFixed(0)}%` : 'n/a'}</span>
           </div>
           <div className="flex justify-between text-xs text-slate-500 mt-0.5">
             <span>Bearish</span><span>Bullish</span>
@@ -1522,16 +1535,15 @@ export function SentimentPanel({ sentiment }: { sentiment: Sentiment }) {
 
       <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="mini-metric">
-          <div className="mini-label">Reddit Buzz</div>
-          <div className={`mini-value ${reddit_buzz > 7 ? 'text-orange-400' : reddit_buzz > 4 ? 'text-amber-400' : 'text-slate-300'}`}>
-            {Number(reddit_buzz ?? 0).toFixed(1)}/10
-            {reddit_buzz > 7 && <span className="ml-1">🔥</span>}
+          <div className="mini-label">New Reddit posts naming it</div>
+          <div className={`mini-value ${got.reddit && reddit_buzz > 0.7 ? 'text-orange-400' : got.reddit && reddit_buzz > 0.4 ? 'text-amber-400' : 'text-slate-300'}`}>
+            {got.reddit ? `${Math.round(reddit_buzz * 25)} of 25` : 'n/a'}
           </div>
         </div>
         <div className="mini-metric">
-          <div className="mini-label">Google Trend Spike</div>
-          <div className={`mini-value ${trend_spike > 75 ? 'text-rose-400' : trend_spike > 50 ? 'text-amber-400' : 'text-slate-300'}`}>
-            {Number(trend_spike ?? 0).toFixed(0)}<span className="text-slate-500">/100</span>
+          <div className="mini-label">Google searches vs the week before</div>
+          <div className={`mini-value ${got.trends && trend_spike > 2 ? 'text-rose-400' : got.trends && trend_spike > 1.5 ? 'text-amber-400' : 'text-slate-300'}`}>
+            {got.trends ? `${Number(trend_spike).toFixed(1)}x` : 'n/a'}
           </div>
         </div>
       </div>
@@ -1659,7 +1671,7 @@ export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
         <div className="mini-metric">
           <div className="mini-label">Gap &amp; Hold Pattern</div>
           <div className={`mini-value ${intel.gap_and_hold ? 'text-emerald-400' : 'text-slate-400'}`}>
-            {intel.gap_and_hold ? '✓ Yes — often holds post-earnings gap' : '✗ No — gaps tend to fade'}
+            {intel.gap_and_hold == null ? 'Not enough earnings history' : intel.gap_and_hold ? '✓ Yes — often holds post-earnings gap' : '✗ No — gaps tend to fade'}
           </div>
         </div>
         {intel.max_drop_pct > 0 && (

@@ -2,6 +2,9 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
+import { setActiveTicker } from "@/lib/activeTicker";
+import { extractErrorMessage } from "@/lib/errorText";
+import { signedBps, topAndDrags } from "@/lib/panelFigures";
 import {
   PieChart, AlertTriangle, TrendingUp, TrendingDown,
   Calendar, Layers, Info, Calculator,
@@ -107,9 +110,6 @@ interface ETFResult {
 
 const fmtPct = (v?: number | null, digits = 2): string =>
   v == null ? "—" : `${(v * 100).toFixed(digits)}%`;
-
-const fmtBp = (v?: number | null): string =>
-  v == null ? "—" : `${(v * 10000).toFixed(0)} bps`;
 
 const fmtMoney = (v?: number | null, digits = 2): string =>
   v == null ? "—" : `$${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
@@ -417,9 +417,8 @@ function PerformanceTable({
   });
 
   // Best/worst contributors
-  const withContrib = enriched.filter(h => h.contrib != null);
-  const top = [...withContrib].sort((a, b) => (b.contrib ?? 0) - (a.contrib ?? 0)).slice(0, 3);
-  const drags = [...withContrib].sort((a, b) => (a.contrib ?? 0) - (b.contrib ?? 0)).slice(0, 3);
+  const { top, drags } = topAndDrags(enriched);
+  const hasContrib = enriched.some(h => h.contrib != null);
 
   return (
     <Section
@@ -474,8 +473,8 @@ function PerformanceTable({
           </div>
         </div>
         <div style={{ fontSize: 11, color: "#64748b", textAlign: "right", maxWidth: 280 }}>
-          Drag = holding underperformed the ETF this period.
-          Contribution = weight × return (how much it moved the fund).
+          A drag is a holding that lowered the fund's return in this period.
+          Contribution is weight × return, which is how much it moved the fund.
         </div>
       </div>
 
@@ -491,14 +490,14 @@ function PerformanceTable({
             <TrendingUp size={11} style={{ display: "inline", marginRight: 4, verticalAlign: "text-bottom" }} />
             Top contributors
           </div>
-          {top.length === 0 && <div style={{ fontSize: 11, color: "#64748b" }}>No data for this period.</div>}
+          {top.length === 0 && <div style={{ fontSize: 11, color: "#64748b" }}>{hasContrib ? "No holding raised the return in this period." : "No data for this period."}</div>}
           {top.map(h => (
             <div key={h.symbol} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "2px 0" }}>
               <span style={{ color: "#eef3fb", fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 }}>
                 {h.symbol}
               </span>
               <span style={{ color: "#4ade80", fontFamily: "'JetBrains Mono', monospace" }}>
-                +{fmtBp(h.contrib)}
+                {signedBps(h.contrib)}
               </span>
             </div>
           ))}
@@ -514,14 +513,14 @@ function PerformanceTable({
             <TrendingDown size={11} style={{ display: "inline", marginRight: 4, verticalAlign: "text-bottom" }} />
             Biggest drags
           </div>
-          {drags.length === 0 && <div style={{ fontSize: 11, color: "#64748b" }}>No data for this period.</div>}
+          {drags.length === 0 && <div style={{ fontSize: 11, color: "#64748b" }}>{hasContrib ? "No holding lowered the return in this period." : "No data for this period."}</div>}
           {drags.map(h => (
             <div key={h.symbol} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "2px 0" }}>
               <span style={{ color: "#eef3fb", fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 }}>
                 {h.symbol}
               </span>
               <span style={{ color: "#ff5a6e", fontFamily: "'JetBrains Mono', monospace" }}>
-                {fmtBp(h.contrib)}
+                {signedBps(h.contrib)}
               </span>
             </div>
           ))}
@@ -582,7 +581,7 @@ function PerformanceTable({
                   {h.vsEtf == null ? "—" : `${h.vsEtf >= 0 ? "+" : ""}${(h.vsEtf * 100).toFixed(2)}%`}
                 </td>
                 <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", color: perfColor(h.contrib), fontFamily: "'JetBrains Mono', monospace", fontWeight: 600 }}>
-                  {h.contrib == null ? "—" : `${h.contrib >= 0 ? "+" : ""}${fmtBp(h.contrib)}`}
+                  {signedBps(h.contrib)}
                 </td>
               </tr>
             ))}
@@ -913,7 +912,7 @@ function ETFHeader({ info, perf, holdingsCount }: {
           value={fmtBigMoney(info.total_assets)}
         />
         <StatTile
-          label="30d SEC yield"
+          label="Yield, last 12 months"
           value={info.yield != null ? fmtPct(info.yield) : "—"}
         />
         <StatTile
@@ -979,22 +978,10 @@ function ETFErrorPanel({
   const meta = classification ? CLASSIFICATION_META[classification] : null;
   const isClassified = !!meta;
 
-  // Programmatically dispatch a "set ticker" by submitting the parent
-  // search form. The parent analyze page owns the ticker state and the
-  // section switcher — we want to keep the user on ETF Builder and just
-  // swap the symbol.
-  const trySuggested = () => {
-    if (!suggestedTicker) return;
-    // Find the input on the page (it's the one with data-testid="input-ticker")
-    const input = document.querySelector<HTMLInputElement>('[data-testid="input-ticker"]');
-    const form = document.querySelector<HTMLFormElement>('[data-testid="form-ticker"]');
-    if (input && form) {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-      setter?.call(input, suggestedTicker);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      form.requestSubmit();
-    }
-  };
+  // The Trade page follows the one active symbol (lib/activeTicker), so setting
+  // it loads the suggestion here. The old search form this used to fill in is
+  // not on that page.
+  const trySuggested = () => setActiveTicker(suggestedTicker);
 
   return (
     <div style={{
@@ -1158,7 +1145,7 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
           (REIT, stock, index, etc.) plus an optional suggested ETF. */}
       {(isError || data?.error) && !isLoading && (
         <ETFErrorPanel
-          message={data?.error || (error as any)?.message || "ETF analysis failed. The ticker must be an ETF (e.g. SPY, not AAPL)."}
+          message={data?.error || extractErrorMessage(error, "The ETF could not be loaded. Check that the symbol is an ETF, such as SPY, and try again.")}
           classification={data?.error_classification}
           suggestedTicker={data?.suggested_ticker}
           queriedTicker={data?.queried_ticker || ticker || undefined}

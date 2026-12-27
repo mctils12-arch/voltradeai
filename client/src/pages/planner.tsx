@@ -65,7 +65,6 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
       const res = await apiRequest("POST", "/api/plan", payload);
       const data: TradePlan = await res.json();
       setPlan(data);
-      if (!entry && data.entry) setEntry(String(data.entry));
     } catch (e: any) {
       setError(e?.message || "Plan failed.");
     } finally {
@@ -198,7 +197,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
               first target <b style={{ color: "#30d158" }}>{usd(plan.targets.find(t => t.r === 2)?.price ?? plan.targets[0].price)}</b>.
             </p>
             <p style={{ color: "#7e8ca0", fontSize: 11.5, margin: "10px 0 0" }}>
-              Place this yourself in your broker. AlphaDesk plans and tracks — it never executes trades.
+              Place this yourself with your broker. This page only plans and never places trades.
             </p>
           </div>
 

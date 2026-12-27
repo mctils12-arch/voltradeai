@@ -2,7 +2,22 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { LIVE_QUOTES } from "@/lib/liveRefresh";
+import { normalizeTicker } from "@/lib/activeTicker";
+import { extractErrorMessage } from "@/lib/errorText";
+import { watchQuote, type WatchQuote } from "@/lib/panelFigures";
 import { Plus, Trash2, TrendingUp, TrendingDown, Search, RefreshCw } from "lucide-react";
+
+const ERROR_BOX: React.CSSProperties = {
+  padding: '10px 14px',
+  marginBottom: '1rem',
+  background: 'rgba(255, 69, 58, 0.07)',
+  border: '1px solid rgba(255, 69, 58, 0.2)',
+  borderRadius: 6,
+  fontSize: '0.82rem',
+  color: '#ff453a',
+};
+
+const NOT_AVAILABLE = <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>n/a</span>;
 
 // ── Watchlist Row ─────────────────────────────────────────────────────────────
 
@@ -14,12 +29,14 @@ function WatchlistRow({
   onAnalyze,
 }: {
   ticker: string;
-  priceData?: { price: number; change: number };
+  priceData?: WatchQuote;
   pricesLoading: boolean;
   onRemove: () => void;
   onAnalyze: () => void;
 }) {
-  const isUp = priceData ? priceData.change >= 0 : true;
+  const price = priceData?.price ?? null;
+  const change = priceData?.change ?? null;
+  const isUp = change === null || change >= 0;
 
   return (
     <tr>
@@ -40,21 +57,19 @@ function WatchlistRow({
           <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
             <RefreshCw size={12} className="animate-spin" style={{ display: 'inline' }} />
           </span>
-        ) : priceData ? (
+        ) : price !== null ? (
           <span style={{
             fontFamily: 'var(--font-mono)',
             fontWeight: 600,
             fontSize: '0.9rem',
             color: 'var(--text-primary)',
           }}>
-            ${Number(priceData.price ?? 0).toFixed(2)}
+            ${price.toFixed(2)}
           </span>
-        ) : (
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>—</span>
-        )}
+        ) : NOT_AVAILABLE}
       </td>
       <td style={{ textAlign: 'right' }}>
-        {priceData ? (
+        {change !== null ? (
           <span style={{
             fontFamily: 'var(--font-mono)',
             fontWeight: 600,
@@ -65,11 +80,9 @@ function WatchlistRow({
             gap: '0.2rem',
           }}>
             {isUp ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-            {isUp ? '+' : ''}{Number(priceData.change ?? 0).toFixed(2)}%
+            {isUp ? '+' : ''}{change.toFixed(2)}%
           </span>
-        ) : (
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>—</span>
-        )}
+        ) : NOT_AVAILABLE}
       </td>
       <td style={{ textAlign: 'right' }}>
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -133,6 +146,7 @@ function WatchlistRow({
 export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicker: (ticker: string) => void; authenticated?: boolean }) {
   const [tickers, setTickers] = useState<string[]>([]);
   const [input, setInput] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const isLoggedIn = !!authenticated;
 
   // Load watchlist from API (Bug 7: use parent auth, Bug 9: use useQuery)
@@ -155,19 +169,13 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
 
   // Fetch prices using useQuery (Bug 8: error handling, Bug 9: use useQuery)
   const symbolsKey = tickers.join(",");
-  const { data: priceData, isLoading: pricesLoading, isError: priceError } = useQuery<Record<string, { price: number; change: number }>>({
+  const { data: priceData, isLoading: pricesLoading, isError: priceError } = useQuery<Record<string, WatchQuote>>({
     queryKey: ["/api/market/snapshots", symbolsKey],
     queryFn: async () => {
-      const res = await apiRequest("GET", `/api/market/snapshots?symbols=${symbolsKey}`);
+      const res = await apiRequest("GET", `/api/market/snapshots?symbols=${encodeURIComponent(symbolsKey)}`);
       const data = await res.json();
-      const newPrices: Record<string, { price: number; change: number }> = {};
-      for (const [ticker, snap] of Object.entries(data) as any) {
-        const bar = snap.dailyBar || {};
-        const prev = snap.prevDailyBar || {};
-        const c = bar.c || 0;
-        const pc = prev.c || c;
-        newPrices[ticker] = { price: c, change: pc > 0 ? ((c - pc) / pc) * 100 : 0 };
-      }
+      const newPrices: Record<string, WatchQuote> = {};
+      for (const [ticker, snap] of Object.entries(data)) newPrices[ticker] = watchQuote(snap);
       return newPrices;
     },
     enabled: tickers.length > 0,
@@ -178,24 +186,43 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
 
   const prices = priceData ?? {};
 
-  const addTicker = async () => {
-    const t = input.trim().toUpperCase();
-    if (!t || tickers.includes(t)) return;
+  // A save that fails is undone in the list and said out loud, so the page
+  // never shows a watchlist the account does not have.
+  const saveTicker = async (t: string) => {
+    if (tickers.includes(t)) return;
+    setSaveError(null);
     setTickers(prev => [...prev, t]);
-    setInput("");
-    if (isLoggedIn) {
-      try {
-        await apiRequest("POST", "/api/watchlist/add", { ticker: t });
-      } catch {}
+    if (!isLoggedIn) return;
+    try {
+      await apiRequest("POST", "/api/watchlist/add", { ticker: t });
+    } catch (err) {
+      setTickers(prev => prev.filter(x => x !== t));
+      setSaveError(`${t} could not be saved to your watchlist. ${extractErrorMessage(err, "Try again in a moment.")}`);
     }
   };
 
+  const addTicker = () => {
+    if (!input.trim()) return;
+    const t = normalizeTicker(input);
+    if (!t) {
+      setSaveError("That is not a symbol we can look up. Use a form like AAPL or BRK.B.");
+      return;
+    }
+    setInput("");
+    void saveTicker(t);
+  };
+
   const removeTicker = async (t: string) => {
+    const before = tickers;
+    setSaveError(null);
     setTickers(prev => prev.filter(x => x !== t));
-    if (isLoggedIn) {
-      try {
-        await apiRequest("POST", "/api/watchlist/remove", { ticker: t });
-      } catch {}
+    if (!isLoggedIn) return;
+    try {
+      await apiRequest("POST", "/api/watchlist/remove", { ticker: t });
+    } catch (err) {
+      // Back where it was, without undoing anything else done meanwhile.
+      setTickers(prev => prev.includes(t) ? prev : [...prev.slice(0, before.indexOf(t)), t, ...prev.slice(before.indexOf(t))]);
+      setSaveError(`${t} could not be removed from your watchlist. ${extractErrorMessage(err, "Try again in a moment.")}`);
     }
   };
 
@@ -227,18 +254,13 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
 
       {/* Price error display (Bug 8) */}
       {priceError && (
-        <div style={{
-          padding: '10px 14px',
-          marginBottom: '1rem',
-          background: 'rgba(255, 69, 58, 0.07)',
-          border: '1px solid rgba(255, 69, 58, 0.2)',
-          borderRadius: 6,
-          fontSize: '0.82rem',
-          color: '#ff453a',
-        }}>
-          Failed to load prices. Data will retry automatically.
+        <div style={ERROR_BOX}>
+          The prices could not be loaded. The page will try again by itself.
         </div>
       )}
+
+      {/* A watchlist change that was not saved */}
+      {saveError && <div role="alert" style={ERROR_BOX}>{saveError}</div>}
 
       {/* Add ticker */}
       <div style={{
@@ -316,13 +338,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
             {["SPY", "QQQ", "AAPL", "TSLA", "NVDA", "AMZN", "MSFT", "META"].map(t => (
               <button
                 key={t}
-                onClick={async () => {
-                  if (tickers.includes(t)) return;
-                  setTickers(prev => [...prev, t]);
-                  if (isLoggedIn) {
-                    try { await apiRequest("POST", "/api/watchlist/add", { ticker: t }); } catch {}
-                  }
-                }}
+                onClick={() => void saveTicker(t)}
                 className="chip"
               >
                 {t}

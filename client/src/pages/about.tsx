@@ -132,8 +132,8 @@ export default function AboutPage() {
       <section style={{ marginBottom: 64 }}>
         <h2 style={sectionTitle}>The newsletter</h2>
         <p style={para}>
-          Every Sunday evening, we send a free informational read on the week
-          ahead — what we're watching in the market, the geopolitical and
+          Our free newsletter is an informational read on the week
+          ahead: what we're watching in the market, the geopolitical and
           sector context that's actually driving prices, and how specific
           companies are positioned within that backdrop.
         </p>

@@ -887,6 +887,9 @@ def get_sentiment(ticker):
     bull_pct     = 50.0
     reddit_buzz  = 0.5
     trend_spike  = 1.0
+    # Which sources really answered (2026-12-27): the neutral stand-ins above
+    # score 60, "Bullish", so a reader has to be able to tell them from a read.
+    sources      = {"stocktwits": False, "reddit": False, "trends": False}
 
     # ── 1. StockTwits ─────────────────────────────────────────────────────────
     try:
@@ -910,6 +913,7 @@ def get_sentiment(ticker):
             )
             total_sentiment = bull_count + bear_count
             if total_sentiment > 0:
+                sources["stocktwits"] = True
                 bull_pct = round(bull_count / total_sentiment * 100, 1)
             else:
                 bull_pct = 50.0
@@ -934,6 +938,7 @@ def get_sentiment(ticker):
             )
             # buzz_score: fraction of 25 posts mentioning ticker
             reddit_buzz = round(mention_count / 25.0, 3)
+            sources["reddit"] = True
         else:
             reddit_buzz = 0.5
     except Exception:
@@ -953,6 +958,7 @@ def get_sentiment(ticker):
                 prior7 = sum(vals[-14:-7]) / 7.0
                 if prior7 > 0:
                     trend_spike = round(last7 / prior7, 3)
+                    sources["trends"] = True
                 else:
                     trend_spike = 1.0
             else:
@@ -1000,7 +1006,37 @@ def get_sentiment(ticker):
         "reddit_buzz":    reddit_buzz,
         "trend_spike":    trend_spike,
         "contrarian_flag": None,   # filled in after short_pct_float is available
+        "sources":        sources,
     }
+
+
+def rescore_sentiment(sentiment):
+    """
+    Score the page's sentiment from the sources that answered, at the same
+    relative weights. With none, the score is 50 and says so.
+
+    Only the full page read calls this. `--mode=scan`, which the bot reads,
+    keeps get_sentiment's own score, so nothing the bot sees changes.
+    """
+    got = sentiment.get("sources") or {}
+    parts = []
+    if got.get("stocktwits"):
+        parts.append((0.40, sentiment["bull_pct"]))
+    if got.get("reddit"):
+        parts.append((0.30, max(0.0, min(sentiment["reddit_buzz"] * 200.0, 100.0))))
+    if got.get("trends"):
+        parts.append((0.30, max(0.0, min(sentiment["trend_spike"] / 3.0 * 100.0, 100.0))))
+    out = dict(sentiment)
+    # Posts and searches count attention, not direction: without StockTwits'
+    # bullish/bearish tags there is nothing to call bullish or bearish.
+    if not got.get("stocktwits"):
+        out["score"], out["signal"] = 50, ("Neutral" if parts else "No reading")
+        return out
+    score = round(sum(w * v for w, v in parts) / sum(w for w, _ in parts), 1)
+    out["score"] = score
+    out["signal"] = ("Extremely Bullish" if score >= 70 else "Bullish" if score >= 55 else
+                     "Neutral" if score >= 45 else "Bearish" if score >= 30 else "Extremely Bearish")
+    return out
 
 
 def _apply_contrarian_flag(sentiment, short_pct_float, fundamentals_strong):
@@ -2336,11 +2372,12 @@ def analyze_ticker(ticker_symbol):
 
     # ── Module 1: Sentiment ──────────────────────────────────────────────────
     try:
-        sentiment_data = get_sentiment(ticker_symbol)
+        sentiment_data = rescore_sentiment(get_sentiment(ticker_symbol))
     except Exception:
         sentiment_data = {
             "score": 50, "signal": "Neutral", "bull_pct": 50.0,
-            "reddit_buzz": 0.5, "trend_spike": 1.0, "contrarian_flag": None
+            "reddit_buzz": 0.5, "trend_spike": 1.0, "contrarian_flag": None,
+            "sources": {"stocktwits": False, "reddit": False, "trends": False},
         }
 
     # Apply contrarian flag now that short_pct_float is available

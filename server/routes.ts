@@ -30,7 +30,8 @@ import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { cityTilesHandler } from "./cityTiles";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
-import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
+import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, newestTradingDay, REALTIME_FEED } from "./alpacaFeed";
+import { loadSnapshots, normalizeSymbol, parseSymbolList, toProviderSymbol } from "./marketSymbols";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
 import {
@@ -314,15 +315,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const user = db.prepare("SELECT email FROM users WHERE id = ?").get(sessionRow.user_id) as any;
     if (!user) return res.status(401).json({ error: "Not authenticated" });
 
-    const { ticker } = req.body || {};
-    if (!ticker || typeof ticker !== "string") return res.status(400).json({ error: "Ticker required" });
-    if (!/^[A-Za-z.]{1,10}$/.test(ticker)) return res.status(400).json({ error: "Invalid ticker format" });
+    // Dash class shares (BRK-B) are fine to save; the price read maps them for the provider.
+    const ticker = normalizeSymbol(req.body?.ticker);
+    if (!ticker) return res.status(400).json({ error: "That is not a symbol we can look up. Use a form like AAPL or BRK.B." });
 
     try {
       db.prepare("INSERT OR IGNORE INTO watchlists (user_email, ticker, added_at) VALUES (?, ?, ?)").run(
-        user.email, ticker.toUpperCase(), new Date().toISOString()
+        user.email, ticker, new Date().toISOString()
       );
-    } catch (e) { console.error("[watchlist-add]", e); }
+    } catch (e) {
+      // A save that failed must not answer ok: the page tells the person.
+      console.error("[watchlist-add]", e);
+      return res.status(500).json({ error: "Your watchlist could not be saved. Try again in a moment." });
+    }
 
     res.json({ ok: true });
   });
@@ -339,7 +344,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
     const { ticker } = req.body || {};
     if (ticker && typeof ticker === "string") {
-      db.prepare("DELETE FROM watchlists WHERE user_email = ? AND ticker = ?").run(user.email, ticker.toUpperCase());
+      try {
+        db.prepare("DELETE FROM watchlists WHERE user_email = ? AND ticker = ?").run(user.email, ticker.toUpperCase());
+      } catch (e) {
+        console.error("[watchlist-remove]", e);
+        return res.status(500).json({ error: "Your watchlist could not be saved. Try again in a moment." });
+      }
     }
 
     res.json({ ok: true });
@@ -6902,6 +6912,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
       const allTickers = Array.from(tickerSet).slice(0, 150);
       const stocks: any[] = [];
+      const barTimes: unknown[] = [];
       let upstreamError: string | null = null;
 
       for (let i = 0; i < allTickers.length; i += 50) {
@@ -6918,6 +6929,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             const pc = prev.c || c;
             const change = pc > 0 ? ((c - pc) / pc) * 100 : 0;
             if (c > 1 && bar.v > 50000) {
+              barTimes.push(bar.t);
               stocks.push({ ticker, close: c, open: bar.o || c, high: bar.h || c, low: bar.l || c, volume: bar.v || 0, vwap: bar.vw || c, change_pct: Math.round(change * 100) / 100 });
             }
           }
@@ -6927,9 +6939,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // Zero results WITH an upstream error is a dead feed, not an empty
       // market — tell the client so it can show a designed error state.
       if (stocks.length === 0 && upstreamError) {
-        return res.status(502).json({ error: upstreamError, results: [], date: new Date().toISOString().split("T")[0] });
+        return res.status(502).json({ error: upstreamError, results: [], date: null });
       }
-      res.json({ results: stocks, feed: ALPACA_DATA_FEED, date: new Date().toISOString().split("T")[0] });
+      res.json({ results: stocks, feed: ALPACA_DATA_FEED, date: newestTradingDay(barTimes) });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -6952,24 +6964,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Stock snapshots (for watchlist prices)
   app.get("/api/market/snapshots", async (req, res) => {
     try {
-      const symbols = req.query.symbols as string || "";
-      if (!symbols) return res.json({});
-      // Bug 31: validate symbols — comma-separated tickers only
-      if (!/^[A-Za-z.,]{1,500}$/.test(symbols)) return res.status(400).json({ error: "Invalid symbols" });
-      const snapUrl = (feed: string) => `https://data.alpaca.markets/v2/stocks/snapshots?symbols=${encodeURIComponent(symbols)}&feed=${feed}`;
+      if (!req.query.symbols) return res.json({});
+      // Bug 31: only well-formed symbols go upstream. A badly formed one is left
+      // out, and so is one the provider refuses (marketSymbols.ts): it must not
+      // cost the others their price.
+      const symbols = parseSymbolList(req.query.symbols);
+      if (symbols.length === 0) return res.status(400).json({ error: "None of those symbols can be looked up." });
+      const readFeed = (feed: string) => loadSnapshots(symbols, (list) =>
+        fetch(`https://data.alpaca.markets/v2/stocks/snapshots?symbols=${encodeURIComponent(list)}&feed=${feed}`, { headers: alpacaHeaders }));
       // 2026-11-12: under delayed_sip the IEX tape is read alongside, for real-time
       // display prices (alpacaFeed.ts mergeRealtimeTrades); its failure changes nothing.
-      const [snapRes, rtRes] = await Promise.all([
-        fetch(snapUrl(ALPACA_DATA_FEED), { headers: alpacaHeaders }),
-        ALPACA_DATA_FEED === "delayed_sip" ? fetch(snapUrl(REALTIME_FEED), { headers: alpacaHeaders }).catch(() => null) : Promise.resolve(null),
+      const [snap, rt] = await Promise.all([
+        readFeed(ALPACA_DATA_FEED),
+        ALPACA_DATA_FEED === "delayed_sip" ? readFeed(REALTIME_FEED).catch(() => null) : Promise.resolve(null),
       ]);
-      const body = await snapRes.json();
-      const errMsg = alpacaErrorBody(snapRes.status, body);
-      if (errMsg) return res.status(502).json({ error: errMsg });
-      let rtBody: Record<string, any> | null = null;
-      if (rtRes) {
-        try { const j = await rtRes.json(); if (!alpacaErrorBody(rtRes.status, j)) rtBody = j; } catch { rtBody = null; }
+      if (snap.data === null) {
+        console.error("[market-snapshots]", snap.error);
+        return res.status(502).json({ error: "The price service did not answer. Try again in a moment." });
       }
+      const body = snap.data;
+      const rtBody = rt?.data ?? null;
       res.json(rtBody ? mergeRealtimeTrades(body, rtBody) : body);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -6979,12 +6993,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // News proxy
   app.get("/api/market/news", async (req, res) => {
     try {
-      const ticker = req.query.ticker as string || "";
+      const asked = req.query.ticker;
+      const ticker = asked ? normalizeSymbol(asked) : null;
+      if (asked && !ticker) {
+        return res.status(400).json({ error: "That is not a symbol we can look up. Use a form like AAPL or BRK.B.", results: [] });
+      }
       const url = ticker
-        ? `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc&symbols=${ticker}`
+        ? `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc&symbols=${encodeURIComponent(toProviderSymbol(ticker))}`
         : `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc`;
       const newsRes = await fetch(url, { headers: alpacaHeaders });
       const json = await newsRes.json();
+      // A refusal parses as a body with no stories: say so instead of "no news".
+      const refusal = alpacaErrorBody(newsRes.status, json);
+      if (refusal) {
+        console.error("[market-news]", refusal);
+        return res.status(502).json({ error: "The news service did not answer. Try again in a moment.", results: [] });
+      }
       // Transform to standard format
       const results = (json.news || []).map((n: any) => ({
         id: n.id || "",
@@ -6998,7 +7022,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }));
       res.json({ results });
     } catch (e: any) {
-      res.status(500).json({ error: e.message, results: [] });
+      console.error("[market-news]", e);
+      res.status(502).json({ error: "The news service did not answer. Try again in a moment.", results: [] });
     }
   });
 
