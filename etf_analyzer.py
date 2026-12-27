@@ -103,18 +103,23 @@ def _safe_int(x):
 
 # ─── Family / index heuristics ───────────────────────────────────────────────
 
-_REBALANCE_BY_FAMILY = [
-    ("SPDR", "Quarterly (S&P 500 reconstitution: 3rd Fri of Mar/Jun/Sep/Dec)"),
-    ("iShares Core S&P", "Quarterly (S&P reconstitution)"),
-    ("iShares Russell", "Annual (Russell reconstitution in June)"),
-    ("Vanguard", "Quarterly (CRSP index reconstitution)"),
-    ("Invesco QQQ", "Quarterly (Nasdaq-100 review)"),
-    ("Invesco S&P", "Quarterly (S&P review)"),
-    ("ARK", "Active — discretionary, no fixed schedule"),
-    ("First Trust", "Quarterly review"),
-    ("Schwab", "Quarterly (per underlying index)"),
-    ("WisdomTree", "Annual reconstitution"),
-    ("VanEck", "Quarterly review"),
+# When an index changes its members or weights, by the start of the index's name.
+# The index decides this, not the fund company: Vanguard's S&P 500 fund follows
+# S&P's dates, not CRSP's. Russell went from yearly to June and December in 2026.
+_REBALANCE_BY_INDEX = [
+    ("S&P", "Quarterly, after the third Friday of March, June, September and December (S&P)"),
+    ("Nasdaq-100", "Quarterly (Nasdaq)"),
+    ("Dow Jones Industrial", "No fixed dates: members change when the index committee decides"),
+    ("Russell", "Twice a year, in June and December (FTSE Russell)"),
+    ("CRSP", "Quarterly, in March, June, September and December (CRSP)"),
+    ("FTSE Developed", "Twice a year, in March and September (FTSE Russell)"),
+    ("FTSE Emerging", "Twice a year, in March and September (FTSE Russell)"),
+    ("MSCI", "Quarterly, in February, May, August and November (MSCI)"),
+    ("Bloomberg", "Monthly (Bloomberg)"),
+    ("ICE US Treasury", "Monthly (ICE)"),
+    ("Gold spot", "Never: it holds bullion"),
+    ("Silver spot", "Never: it holds bullion"),
+    ("Active", "Active — discretionary, no fixed schedule"),
 ]
 
 _INDEX_BY_TICKER = {
@@ -149,13 +154,13 @@ _INDEX_BY_TICKER = {
 
 
 def _rebalance_for(family: str, ticker: str) -> str:
-    if ticker.upper() in _INDEX_BY_TICKER and "Active" in _INDEX_BY_TICKER[ticker.upper()]:
-        return "Active — discretionary, no fixed schedule"
-    fam = family or ""
-    for key, sched in _REBALANCE_BY_FAMILY:
-        if key.lower() in fam.lower():
+    index = _INDEX_BY_TICKER.get(ticker.upper(), "")
+    for start, sched in _REBALANCE_BY_INDEX:
+        if index.startswith(start):
             return sched
-    return "Check issuer prospectus for the official rebalance schedule"
+    if "ark" in (family or "").lower().split():
+        return "Active — discretionary, no fixed schedule"
+    return "Set by the fund's index or manager: see its prospectus"
 
 
 def _index_for(ticker: str, category: str) -> str:

@@ -287,7 +287,7 @@ export function TaxesBody() {
           </table>
         </div>
         <p style={{ color: "#5d6b80", fontSize: 11, marginTop: 10 }}>
-          Held &gt; 365 days = long-term (lower rate). Gains in Roth/IRA/HSA are sheltered. Enter a sell date for a trade to be counted.
+          Held more than a year = long-term (lower rate). Gains in Roth/IRA/HSA are sheltered. Enter a sell date for a trade to be counted.
         </p>
       </section>
 

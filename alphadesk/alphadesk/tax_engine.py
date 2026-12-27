@@ -7,8 +7,8 @@ the old inline "after-tax horizon" toy with a proper engine:
 
   - Ordinary income (W-2 + 1099 + other) sets the federal bracket, after the
     standard deduction.
-  - Short-term gains (held <= 365 days) stack on top of ordinary income and are
-    taxed at ordinary rates; long-term gains (> 365 days) get the preferential
+  - Short-term gains (held a year or less) stack on top of ordinary income and are
+    taxed at ordinary rates; long-term gains (held more than a year) get the preferential
     0 / 15 / 20% rate, stacked above ordinary income.
   - NIIT (3.8%) applies to net investment income above the MAGI threshold.
   - A flat state rate is applied to taxable-account gains (states generally
@@ -28,7 +28,7 @@ tax on 1099 income is estimated separately and flagged as approximate.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import List, Optional, Tuple
 
 TAX_YEAR = 2026
@@ -113,8 +113,16 @@ class Trade:
 
     @property
     def is_long_term(self) -> bool:
-        d = self.holding_days
-        return d is not None and d > 365
+        """Held more than one year. The count starts the day after the purchase, so a
+        leap day makes it 366 days, not 365."""
+        if self.holding_days is None:
+            return False
+        first = date.fromisoformat(self.buy_date) + timedelta(days=1)
+        try:
+            from_day = first.replace(year=first.year + 1)
+        except ValueError:  # Feb 29 has no anniversary next year
+            from_day = date(first.year + 1, 3, 1)
+        return date.fromisoformat(self.sell_date) >= from_day
 
 
 @dataclass

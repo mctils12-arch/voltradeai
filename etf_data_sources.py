@@ -31,6 +31,7 @@ import json
 import time
 import tempfile
 import math
+import re
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -675,6 +676,16 @@ _POLY_TYPE_LABEL = {
 }
 
 
+_MORTGAGE_WORDS = re.compile(r"mortgage (?:reit|real estate|loan|asset|investment|securit|finance)|mortgage-(?:backed|related)|residential mortgage|commercial mortgage", re.I)
+
+
+def _is_mortgage_reit(details: dict) -> bool:
+    """True when a REIT owns mortgages rather than buildings: its name or SIC text
+    says mortgage, or its description says it holds them (AGNC's name doesn't)."""
+    named = f"{details.get('name') or ''} {details.get('sic_description') or ''}".lower()
+    return "mortgage" in named or bool(_MORTGAGE_WORDS.search(details.get("description") or ""))
+
+
 def classify_ticker(symbol: str):
     """Classify what `symbol` actually IS, using Polygon as the source of truth.
 
@@ -728,9 +739,9 @@ def classify_ticker(symbol: str):
                     None)
 
         if t == "REIT":
-            # Mortgage REIT vs equity REIT — check SIC range
-            is_mreit = (sic_code.startswith("6798") or "mortgage" in (name or "").lower()
-                        or "mortgage" in sic_desc)
+            # SIC 6798 covers every REIT, so it can't tell a mortgage REIT from one
+            # that owns buildings; the name or the company's own description can.
+            is_mreit = _is_mortgage_reit(poly)
             if is_mreit:
                 return ("mreit",
                         f"{name} is a mortgage REIT (mREIT) — it's an individual company "
@@ -767,7 +778,7 @@ def classify_ticker(symbol: str):
             # SIC-based REIT detection in case Polygon classified it as CS
             # (some REITs come through as CS — Polygon's tagging isn't perfect).
             if sic_code.startswith("6798") or "real estate investment trust" in sic_desc:
-                is_mreit = "mortgage" in sic_desc or "mortgage" in (name or "").lower()
+                is_mreit = _is_mortgage_reit(poly)
                 if is_mreit:
                     return ("mreit",
                             f"{name} is a mortgage REIT (mREIT) — an individual company that "

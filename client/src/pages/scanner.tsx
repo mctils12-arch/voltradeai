@@ -618,7 +618,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
       }}>
         {/* Honesty: the served feed decides the freshness claim — never say
             "real-time" for the delayed consolidated feed (v1.0.444 repair). */}
-        DATA: ALPACA MARKETS · {data?.feed === "sip" ? "REAL-TIME" : "15-MIN DELAYED"} SNAPSHOTS · MOST TRADED + BIGGEST MOVERS · CLICK ROW TO ANALYZE
+        DATA: ALPACA MARKETS · {data?.feed === "sip" ? "REAL-TIME" : data?.feed === "iex" ? "REAL-TIME, ONE EXCHANGE (IEX)" : "15-MIN DELAYED"} SNAPSHOTS · MOST TRADED + BIGGEST MOVERS · CLICK ROW TO ANALYZE
       </p>
     </div>
   );
