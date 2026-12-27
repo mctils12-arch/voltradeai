@@ -20,7 +20,7 @@ the old inline "after-tax horizon" toy with a proper engine:
     same symbol within +/-30 days is flagged and (optionally) disallowed.
 
 IMPORTANT — accuracy + honesty:
-Bracket/threshold tables below are TAX YEAR 2025 values (the most recent
+Bracket/threshold tables below are TAX YEAR 2026 values (the most recent
 confirmed figures). Verify against IRS guidance for your filing year. This is an
 ESTIMATE for planning/education, not tax advice or a filed return. Self-employment
 tax on 1099 income is estimated separately and flagged as approximate.
@@ -31,38 +31,41 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import List, Optional, Tuple
 
-TAX_YEAR = 2025
+TAX_YEAR = 2026
 
-# ---- 2025 federal ordinary-income brackets (taxable income, marginal) ------ #
+# ---- 2026 federal ordinary-income brackets (taxable income, marginal) ------ #
 # (lower_bound, rate); each rate applies to income above its bound up to the next.
 _ORDINARY = {
-    "single": [(0, .10), (11925, .12), (48475, .22), (103350, .24),
-               (197300, .32), (250525, .35), (626350, .37)],
-    "mfj":    [(0, .10), (23850, .12), (96950, .22), (206700, .24),
-               (394600, .32), (501050, .35), (751600, .37)],
-    "hoh":    [(0, .10), (17000, .12), (64850, .22), (103350, .24),
-               (197300, .32), (250500, .35), (626350, .37)],
-    "mfs":    [(0, .10), (11925, .12), (48475, .22), (103350, .24),
-               (197300, .32), (250525, .35), (375800, .37)],
+    "single": [(0, .10), (12400, .12), (50400, .22), (105700, .24),
+               (201775, .32), (256225, .35), (640600, .37)],
+    "mfj":    [(0, .10), (24800, .12), (100800, .22), (211400, .24),
+               (403550, .32), (512450, .35), (768700, .37)],
+    "hoh":    [(0, .10), (17700, .12), (67450, .22), (105700, .24),
+               (201750, .32), (256200, .35), (640600, .37)],
+    "mfs":    [(0, .10), (12400, .12), (50400, .22), (105700, .24),
+               (201775, .32), (256225, .35), (384350, .37)],
 }
 
-# ---- 2025 long-term cap-gains thresholds (0% up to a, 15% up to b, else 20%) #
+# ---- 2026 long-term cap-gains thresholds (0% up to a, 15% up to b, else 20%) #
 _LTCG = {
-    "single": (48350, 533400),
-    "mfj":    (96700, 600050),
-    "hoh":    (64750, 566700),
-    "mfs":    (48350, 300000),
+    "single": (49450, 545500),
+    "mfj":    (98900, 613700),
+    "hoh":    (66200, 579600),
+    "mfs":    (49450, 306850),
 }
 
-# ---- 2025 standard deduction ---------------------------------------------- #
-_STD_DEDUCTION = {"single": 15000, "mfj": 30000, "hoh": 22500, "mfs": 15000}
+# ---- 2026 standard deduction ---------------------------------------------- #
+_STD_DEDUCTION = {"single": 16100, "mfj": 32200, "hoh": 24150, "mfs": 16100}
+
+# ---- Net capital loss deductible against other income in one year --------- #
+_LOSS_LIMIT = {"single": 3000, "mfj": 3000, "hoh": 3000, "mfs": 1500}
 
 # ---- NIIT (3.8% surtax) MAGI thresholds ----------------------------------- #
 _NIIT_THRESHOLD = {"single": 200000, "hoh": 200000, "mfj": 250000, "mfs": 125000}
 _NIIT_RATE = 0.038
 
 # ---- Self-employment tax (rough) ------------------------------------------ #
-_SS_WAGE_BASE = 176100      # 2025 Social Security wage base
+_SS_WAGE_BASE = 184500      # 2026 Social Security wage base
 _SE_RATE_SS = 0.124         # 12.4% OASDI
 _SE_RATE_MED = 0.029        # 2.9% Medicare
 _SE_NET_FACTOR = 0.9235     # net earnings adjustment
@@ -248,23 +251,32 @@ def estimate(profile: TaxProfile, trades: List[Trade],
             st += g
     st, lt, sheltered = round(st, 2), round(lt, 2), round(sheltered, 2)
 
+    # A loss in one term offsets a gain in the other before anything is taxed
+    # (Schedule D). st/lt stay as each term's own result for the breakdown;
+    # st_net/lt_net are what is left to tax.
+    st_net, lt_net = st, lt
+    if st_net < 0 < lt_net:
+        lt_net, st_net = max(0.0, round(lt_net + st_net, 2)), min(0.0, round(lt_net + st_net, 2))
+    elif lt_net < 0 < st_net:
+        st_net, lt_net = max(0.0, round(st_net + lt_net, 2)), min(0.0, round(st_net + lt_net, 2))
+
     # 3) Federal tax on ST gains = incremental ordinary tax of stacking ST on top.
     #    (ST gains taxed as ordinary income.)
     fed_base = _progressive_tax(taxable_ordinary, status)
-    fed_with_st = _progressive_tax(taxable_ordinary + max(st, 0.0), status)
+    fed_with_st = _progressive_tax(taxable_ordinary + max(st_net, 0.0), status)
     federal_st_tax = round(max(0.0, fed_with_st - fed_base), 2)
 
     # 4) Federal tax on LT gains (0/15/20 stacked above ordinary + ST).
-    federal_lt_tax = _ltcg_tax(taxable_ordinary + max(st, 0.0), max(lt, 0.0), status)
+    federal_lt_tax = _ltcg_tax(taxable_ordinary + max(st_net, 0.0), max(lt_net, 0.0), status)
 
     # 5) NIIT — 3.8% on lesser of net investment income and MAGI over threshold.
-    net_inv_income = max(0.0, st) + max(0.0, lt)
-    magi = ordinary_income + max(0.0, st) + max(0.0, lt)
+    net_inv_income = max(0.0, st_net) + max(0.0, lt_net)
+    magi = ordinary_income + net_inv_income
     over = max(0.0, magi - _NIIT_THRESHOLD[status])
     niit = round(_NIIT_RATE * min(net_inv_income, over), 2)
 
     # 6) State — flat rate on net taxable gains (ST + LT), not below zero.
-    net_taxable_gain = st + lt
+    net_taxable_gain = round(st + lt, 2)
     state_tax = round(profile.state_rate * max(0.0, net_taxable_gain), 2)
 
     # 7) Self-employment tax on 1099 income (rough, flagged).
@@ -280,11 +292,21 @@ def estimate(profile: TaxProfile, trades: List[Trade],
     after_tax_gain = round(net_taxable_gain - total_tax, 2)
 
     notes = [
-        f"Tax-year {TAX_YEAR} brackets — verify for your filing year.",
+        f"Uses {TAX_YEAR} federal brackets. Check them for the year you file.",
         "Estimate for planning/education, not tax advice or a filed return.",
     ]
     if sheltered:
         notes.append(f"${sheltered:,.0f} of gains were inside tax-advantaged accounts (no tax now).")
+    if min(st, lt) < 0 < max(st, lt):
+        notes.append("Losses in one term were taken off gains in the other before tax.")
+    if net_taxable_gain < 0:
+        used = min(-net_taxable_gain, _LOSS_LIMIT[status])
+        carried = -net_taxable_gain - used
+        notes.append(f"Net loss: up to ${used:,.0f} can lower your other income this year"
+                     + (f", and ${carried:,.0f} carries over to later years." if carried > 0 else ".")
+                     + " That saving is not in the figures above.")
+    if profile.state_rate > 0:
+        notes.append("State tax uses the one rate you entered on the whole gain. Your own rate may be lower.")
     flags = []
     if wash_idx:
         flags.append(f"{len(wash_idx)} possible wash sale(s) flagged"
@@ -295,7 +317,7 @@ def estimate(profile: TaxProfile, trades: List[Trade],
     return TaxResult(
         tax_year=TAX_YEAR, filing_status=status,
         ordinary_income=ordinary_income, taxable_ordinary_income=round(taxable_ordinary, 2),
-        marginal_rate=marginal_rate(taxable_ordinary + max(st, 0.0), status),
+        marginal_rate=marginal_rate(taxable_ordinary + max(st_net, 0.0), status),
         short_term_gain=st, long_term_gain=lt, sheltered_gain=sheltered,
         wash_sale_disallowed=round(wash_disallowed, 2),
         federal_st_tax=federal_st_tax, federal_lt_tax=federal_lt_tax,

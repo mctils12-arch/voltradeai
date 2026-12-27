@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
+import { extractErrorMessage } from "@/lib/errorText";
+import { pctOrNa, squeezeTone } from "@/lib/panelFigures";
 import {
   TrendingUp, TrendingDown, Minus, AlertTriangle, Eye,
   Users, Building2, Layers, Target, Activity, Lock,
@@ -26,29 +28,27 @@ interface InstitutionalSection {
   available: boolean;
   reason?: string;
   no_data?: boolean;
+  // A count of filings whose text mentions the ticker, not of shares or holders.
   direction?: "increasing" | "decreasing" | "stable";
-  signal_strength?: number;
-  major_holders?: string[];
-  holders_added?: number;
-  holders_reduced?: number;
-  whales?: string[];
-  whale_interest?: boolean;
+  filings_more?: number;
+  filings_fewer?: number;
   plain_english?: string;
 }
 
 interface FloatSection {
   available: boolean;
-  shares_outstanding?: number;
-  float_shares?: number;
-  insider_locked_pct?: number;
-  held_insiders_pct?: number;
-  held_institutions_pct?: number;
-  short_count?: number;
-  short_prior?: number;
-  short_pct_float?: number;
-  short_ratio_days?: number;
-  squeeze_setup?: "low" | "moderate" | "high";
-  short_trend?: "rising_fast" | "rising" | "stable" | "covering" | "covering_fast";
+  // null = the source did not give the figure (shown as "n/a", never as 0)
+  shares_outstanding?: number | null;
+  float_shares?: number | null;
+  insider_locked_pct?: number | null;
+  held_insiders_pct?: number | null;
+  held_institutions_pct?: number | null;
+  short_count?: number | null;
+  short_prior?: number | null;
+  short_pct_float?: number | null;
+  short_ratio_days?: number | null;
+  squeeze_setup?: "low" | "moderate" | "high" | null;
+  short_trend?: "rising_fast" | "rising" | "stable" | "covering" | "covering_fast" | null;
   plain_english?: string;
 }
 
@@ -271,7 +271,7 @@ function InsiderCard({ data }: { data: InsiderSection }) {
             Insider data unavailable
           </strong>
           <span style={{ color: "#cbd5e1" }}>
-            {data?.reason || "Source did not respond. May indicate FINNHUB_KEY env var is not set on server."}
+            {data?.reason || "The insider data could not be loaded right now. Try again in a few minutes."}
           </span>
         </div>
       </Section>
@@ -319,9 +319,9 @@ function InsiderCard({ data }: { data: InsiderSection }) {
         </div>
         <MsprGauge value={mspr} />
       </div>
-      <StatRow label="Total buy transactions (12mo)" value={fmtBig(data.total_buys)} color="#30d158" />
-      <StatRow label="Total sell transactions (12mo)" value={fmtBig(data.total_sells)} color="#ff453a" />
-      <StatRow label="Latest month change" value={fmtBig(data.change)} />
+      <StatRow label="Shares added in net buying months (12 months)" value={fmtBig(data.total_buys)} color="#30d158" />
+      <StatRow label="Shares sold in net selling months (12 months)" value={fmtBig(data.total_sells)} color="#ff453a" />
+      <StatRow label="Net change in shares, latest month" value={fmtBig(data.change)} />
       <StatRow label="Signal" value={
         <span style={{ color: signalColor(data.signal), textTransform: "uppercase", fontSize: 11 }}>
           {data.signal}
@@ -336,7 +336,7 @@ function InstitutionalCard({ data }: { data: InstitutionalSection }) {
   // State 1: API/network error
   if (!data?.available) {
     return (
-      <Section icon={<Building2 size={16} />} title="Institutional Positioning" subtitle="13F filings via SEC EDGAR">
+      <Section icon={<Building2 size={16} />} title="13F filings that mention this stock" subtitle="A text search of SEC filings by large investors">
         <div style={{
           padding: "0.75rem", fontSize: 12, color: "#fda4af",
           background: "rgba(255, 69, 58, 0.06)",
@@ -344,20 +344,20 @@ function InstitutionalCard({ data }: { data: InstitutionalSection }) {
           borderRadius: "0.375rem",
         }}>
           <strong style={{ display: "block", marginBottom: "0.25rem", color: "#ff453a" }}>
-            Institutional data unavailable
+            The filing search could not be loaded
           </strong>
           <span style={{ color: "#cbd5e1" }}>
-            {data?.reason || "SEC EDGAR did not respond. Try again in a moment."}
+            {data?.reason || "The SEC did not answer. Try again in a few minutes."}
           </span>
         </div>
       </Section>
     );
   }
 
-  // State 2: Successful query but no major holders found
+  // State 2: the search worked and matched nothing
   if (data.no_data) {
     return (
-      <Section icon={<Building2 size={16} />} title="Institutional Positioning" subtitle="13F filings via SEC EDGAR">
+      <Section icon={<Building2 size={16} />} title="13F filings that mention this stock" subtitle="A text search of SEC filings by large investors">
         <div style={{
           padding: "0.75rem", fontSize: 12, color: "#94a3b8",
           background: "rgba(148, 163, 184, 0.05)",
@@ -365,7 +365,7 @@ function InstitutionalCard({ data }: { data: InstitutionalSection }) {
           borderRadius: "0.375rem",
         }}>
           <strong style={{ display: "block", marginBottom: "0.25rem", color: "#cbd5e1" }}>
-            No major 13F holders found
+            No filings found
           </strong>
           <span>{data.plain_english}</span>
         </div>
@@ -377,46 +377,17 @@ function InstitutionalCard({ data }: { data: InstitutionalSection }) {
   return (
     <Section
       icon={<Building2 size={16} />}
-      title="Institutional Positioning"
-      subtitle="13F filings via SEC EDGAR — last reporting quarter"
+      title="13F filings that mention this stock"
+      subtitle="A text search of SEC filings by large investors"
       accent={signalColor(data.direction)}
     >
-      <StatRow label="Direction" value={
+      <StatRow label="Filings found, against the filing period before" value={
         <span style={{ color: signalColor(data.direction), textTransform: "uppercase", fontSize: 11 }}>
-          {data.direction}
+          {data.direction === "increasing" ? `${data.filings_more ?? 0} more`
+            : data.direction === "decreasing" ? `${data.filings_fewer ?? 0} fewer`
+            : "About the same"}
         </span>
       } />
-      <StatRow label="Signal strength" value={`${data.signal_strength ?? 0}/100`} />
-      <StatRow label="Major holders added (QoQ)" value={data.holders_added ?? 0} color="#30d158" />
-      <StatRow label="Major holders reduced (QoQ)" value={data.holders_reduced ?? 0} color="#ff453a" />
-      {data.major_holders && data.major_holders.length > 0 && (
-        <div style={{ marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid rgba(148, 163, 184, 0.08)" }}>
-          <div style={{ fontSize: 11, color: "#64748b", marginBottom: "0.375rem" }}>TOP HOLDERS</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
-            {data.major_holders.slice(0, 8).map((h, i) => (
-              <span key={i} style={{
-                fontSize: 11, padding: "2px 8px", borderRadius: 3,
-                background: "rgba(77, 159, 255, 0.08)", color: "#4d9fff",
-                border: "1px solid rgba(77, 159, 255, 0.2)",
-              }}>{h}</span>
-            ))}
-          </div>
-        </div>
-      )}
-      {data.whales && data.whales.length > 0 && (
-        <div style={{ marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid rgba(148, 163, 184, 0.08)" }}>
-          <div style={{ fontSize: 11, color: "#64748b", marginBottom: "0.375rem" }}>SUPER-INVESTOR WHALES HOLDING</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.375rem" }}>
-            {data.whales.map((w, i) => (
-              <span key={i} style={{
-                fontSize: 11, padding: "2px 8px", borderRadius: 3,
-                background: "rgba(251, 178, 76, 0.08)", color: "#fbb24c",
-                border: "1px solid rgba(251, 178, 76, 0.2)",
-              }}>{w}</span>
-            ))}
-          </div>
-        </div>
-      )}
       {data.plain_english && <Callout text={data.plain_english} signal={data.direction} />}
     </Section>
   );
@@ -428,36 +399,34 @@ function FloatCard({ data }: { data: FloatSection }) {
       <div style={{ color: "#64748b", fontSize: 12 }}>No float data available.</div>
     </Section>;
   }
-  const squeezeColor = data.squeeze_setup === "high" ? "#ff9f0a"
-                     : data.squeeze_setup === "moderate" ? "#ff453a"
-                     : "#94a3b8";
+  const squeezeColor = signalColor(squeezeTone(data.squeeze_setup));
   const trendColor = data.short_trend?.startsWith("rising") ? "#ff453a"
                    : data.short_trend?.startsWith("covering") ? "#30d158"
                    : "#94a3b8";
   return (
     <Section icon={<Layers size={16} />} title="Float & Share Structure" subtitle="Outstanding, float, short interest">
-      <StatRow label="Shares outstanding" value={fmtBig(data.shares_outstanding)} />
-      <StatRow label="Public float" value={fmtBig(data.float_shares)} />
-      <StatRow label="Insider-locked %" value={data.insider_locked_pct !== undefined && data.insider_locked_pct !== null ? `${data.insider_locked_pct.toFixed(1)}%` : "—"} />
-      <StatRow label="Insiders %" value={data.held_insiders_pct !== undefined && data.held_insiders_pct !== null ? `${data.held_insiders_pct.toFixed(2)}%` : "—"} />
-      <StatRow label="Institutions %" value={data.held_institutions_pct !== undefined && data.held_institutions_pct !== null ? `${data.held_institutions_pct.toFixed(2)}%` : "—"} />
+      <StatRow label="Shares outstanding" value={data.shares_outstanding == null ? "n/a" : fmtBig(data.shares_outstanding)} />
+      <StatRow label="Public float" value={data.float_shares == null ? "n/a" : fmtBig(data.float_shares)} />
+      <StatRow label="Insider-locked %" value={pctOrNa(data.insider_locked_pct, 1)} />
+      <StatRow label="Insiders %" value={pctOrNa(data.held_insiders_pct)} />
+      <StatRow label="Institutions %" value={pctOrNa(data.held_institutions_pct)} />
       <div style={{ marginTop: "0.5rem", paddingTop: "0.5rem", borderTop: "1px solid rgba(148, 163, 184, 0.08)" }}>
         <div style={{ fontSize: 11, color: "#64748b", marginBottom: "0.375rem" }}>SHORT INTEREST</div>
-        <StatRow label="Short shares" value={fmtBig(data.short_count)} />
-        <StatRow label="Short % of float" value={data.short_pct_float !== undefined && data.short_pct_float !== null ? `${data.short_pct_float.toFixed(2)}%` : "—"} />
-        <StatRow label="Days to cover" value={data.short_ratio_days ?? "—"} />
+        <StatRow label="Short shares" value={data.short_count == null ? "n/a" : fmtBig(data.short_count)} />
+        <StatRow label="Short % of float" value={pctOrNa(data.short_pct_float)} />
+        <StatRow label="Days to cover" value={data.short_ratio_days ?? "n/a"} />
         <StatRow label="MoM trend" value={
           <span style={{ color: trendColor, textTransform: "uppercase", fontSize: 11 }}>
-            {data.short_trend?.replace(/_/g, " ") ?? "—"}
+            {data.short_trend?.replace(/_/g, " ") ?? "n/a"}
           </span>
         } />
         <StatRow label="Squeeze setup" value={
           <span style={{ color: squeezeColor, textTransform: "uppercase", fontSize: 11, fontWeight: 600 }}>
-            {data.squeeze_setup ?? "—"}
+            {data.squeeze_setup ?? "n/a"}
           </span>
         } />
       </div>
-      {data.plain_english && <Callout text={data.plain_english} signal={data.squeeze_setup === "high" ? "bullish" : "neutral"} />}
+      {data.plain_english && <Callout text={data.plain_english} signal={squeezeTone(data.squeeze_setup)} />}
     </Section>
   );
 }
@@ -703,7 +672,7 @@ export default function InsightsView({ ticker, filter = "all" }: InsightsViewPro
         fontSize: 13,
       }}>
         <AlertTriangle size={16} style={{ display: "inline", marginRight: "0.5rem", verticalAlign: "text-bottom" }} />
-        {data?.error || (error as any)?.message || "Failed to load insights."}
+        {data?.error || extractErrorMessage(error, "This data could not be loaded. Try again in a moment.")}
       </div>
     );
   }
@@ -728,7 +697,7 @@ export default function InsightsView({ ticker, filter = "all" }: InsightsViewPro
       }}>
         <strong style={{ color: "#4d9fff" }}>Sources:</strong>{" "}
         Insider data — Finnhub (Form 4 filings).{" "}
-        Institutional — SEC EDGAR (13F filings, current quarter).{" "}
+        13F filings — a text search of SEC filings, not a list of holdings.{" "}
         Float / short — Yahoo Finance.{" "}
         Pressure / S&R — computed from Yahoo daily bars.{" "}
         Options — Yahoo options chain, nearest monthly expiration.{" "}

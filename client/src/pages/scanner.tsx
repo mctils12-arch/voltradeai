@@ -139,7 +139,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
         <p style={{ flex: 1, fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
           {tickers.length > 0 ? `${tickers.length.toLocaleString()} stocks • ` : ''}
-          {data?.date ? `Data for ${data.date}` : 'Loading market data…'}
+          {data?.date ? `Trading day ${data.date}` : data ? '' : 'Loading market data…'}
           {lastUpdate && ` • Updated ${lastUpdate}`}
         </p>
         <button
@@ -618,7 +618,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
       }}>
         {/* Honesty: the served feed decides the freshness claim — never say
             "real-time" for the delayed consolidated feed (v1.0.444 repair). */}
-        DATA: ALPACA MARKETS · {data?.feed === "sip" ? "REAL-TIME" : "15-MIN DELAYED"} SNAPSHOTS · US STOCKS $1+ · 50K+ DAILY VOL · CLICK ROW TO ANALYZE
+        DATA: ALPACA MARKETS · {data?.feed === "sip" ? "REAL-TIME" : "15-MIN DELAYED"} SNAPSHOTS · MOST TRADED + BIGGEST MOVERS · CLICK ROW TO ANALYZE
       </p>
     </div>
   );
@@ -652,7 +652,7 @@ export default function ScannerPage({ onSelectTicker }: { onSelectTicker: (ticke
             </span>
           </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-            Every US stock over $1 with 50K+ daily volume — sort, filter, click a row to analyze.
+            The day's most traded US stocks and biggest movers, over $1 and 50,000 shares. Click a row to analyze it.
           </p>
         </div>
       </div>

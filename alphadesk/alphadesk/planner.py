@@ -111,6 +111,11 @@ def build_plan(ticker: str, entry: float, account_value: float, risk_pct: float,
         targets.append(make_target(r))
 
     reward_risk: Optional[float] = None
+    # A target on the losing side is not a target: it used to be shown as a gain.
+    if target_price is not None and (target_price - entry) * (1 if direction == "long" else -1) <= 0:
+        warnings.append(f"Your target is {'below' if direction == 'long' else 'above'} the entry price, "
+                        "so it would be a loss. It was left out of the plan.")
+        target_price = None
     if target_price is not None and per_share_risk > 0:
         r = round(abs(target_price - entry) / per_share_risk, 2)
         gps = round(abs(target_price - entry), 2)

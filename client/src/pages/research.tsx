@@ -3,6 +3,7 @@ import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
 import { useQuery, useIsFetching } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
+import { extractErrorMessage } from "@/lib/errorText";
 import { Search, RefreshCw, Scale, ShieldAlert, FileText, Layers, Target, Megaphone, Newspaper } from "lucide-react";
 
 // ── Types (mirror alphadesk JSON contract) ──────────────────────────────────
@@ -197,7 +198,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
       {/* Error */}
       {error && (
         <div style={{ background: "rgba(255,69,58,0.06)", border: "1px solid rgba(255,69,58,0.3)", borderRadius: 8, padding: 16, color: "#ff6b5a", fontSize: 13 }}>
-          {(error as Error).message}
+          {extractErrorMessage(error, "The research report could not be loaded. Try again in a moment.")}
         </div>
       )}
 

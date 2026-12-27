@@ -54,6 +54,7 @@ import { NewsBody } from "@/pages/news";
 import { WatchlistBody } from "@/pages/watchlist";
 import { ResearchBody } from "@/pages/research";
 import { PlannerBody } from "@/pages/planner";
+import { verdictTone } from "@/lib/verdictTone";
 import { TaxesBody } from "@/pages/taxes";
 import { TRADE_PANEL_IDS, TRADE_TEMPLATES, TRADE_TITLES, panelForTab, type AnalyzeSectionId, type TradePanelId, type TradeTab } from "./zones";
 import { NO_REQUESTS, isRequested, requestLoad, type HeavyLoad, type HeavyRequests } from "./heavyLoads";
@@ -272,7 +273,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
       <Tile label="ATM IV · 20-day RV" value={data ? <>{fmtPx(atmIv, 1)}% <span className="vt-bot-t3" style={{ fontSize: 14 }}>/ {fmtPx(rv20, 1)}%</span></> : "—"} sub={data ? "implied vs realized, 30-day basis" : undefined} />
       <Tile label="Vol risk premium" value={data ? <span className={vrpCls}>{vrp !== null ? `${vrp < 0 ? MINUS : "+"}${Math.abs(vrp).toFixed(1)}` : "—"}</span> : "—"} sub={data ? `${vrpWord ?? "—"} · skew ${fmtPx(data.skew, 1)}` : undefined} />
       <Tile label="Put / call" value={ef ? fmtPx(ef.put_call_ratio) : "—"} sub={ef ? `${ef.put_call_signal ?? ""}${ef.gamma_pin ? ` · pin ${ef.gamma_pin}` : ""}` : undefined} />
-      <Tile label="Verdict" value={rec ? <span className={rec.action === "WAIT" ? "vt-bot-o" : "vt-bot-g"}>{rec.action}</span> : "—"} sub={rec ? `${rec.signal ?? ""} · ${rec.horizon ?? ""}` : undefined} />
+      <Tile label="Verdict" value={rec ? <span className={{ up: "vt-bot-g", down: "vt-bot-r", flat: "vt-bot-o" }[verdictTone(rec.action)]}>{rec.action}</span> : "—"} sub={rec ? `${rec.signal ?? ""} · ${rec.horizon ?? ""}` : undefined} />
       <Tile label="52-week range" value={data ? <>{fmtPx(data.low_52, 0)} <span className="vt-bot-t3" style={{ fontSize: 13 }}>→</span> {fmtPx(data.high_52, 0)}</> : "—"}
         sub={range !== null ? <span className="vt-bot-bar" style={{ display: "block", marginTop: 6 }} title={`${range.toFixed(0)}% of the way from the low to the high`}><i style={{ width: `${range}%`, background: "var(--accent)" }} /></span> : undefined} />
     </div>

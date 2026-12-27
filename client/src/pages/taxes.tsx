@@ -54,7 +54,7 @@ const ACCOUNTS: { id: Account; label: string; sheltered: boolean }[] = [
   { id: "hsa", label: "HSA", sheltered: true },
 ];
 
-// State individual income tax — representative top marginal rate (2025 est.).
+// State individual income tax — top marginal rate (2025 est.).
 // Most states tax capital gains as ordinary income; user can override. No-income-
 // tax states are 0. Estimates — verify for your situation.
 const STATES: { code: string; name: string; rate: number }[] = [
@@ -221,7 +221,7 @@ export function TaxesBody() {
             )}
           </div>
           <div>
-            <label style={label}>State rate (%)</label>
+            <label style={label}>State rate (%), top rate until you change it</label>
             <input style={input} type="number" value={stateRate} onChange={e => setStateRate(e.target.value)} />
           </div>
           <div>
@@ -345,7 +345,7 @@ export default function TaxesPage() {
         </div>
         <p style={{ color: "#7e8ca0", fontSize: 12.5, margin: "6px 0 0", maxWidth: 720, lineHeight: 1.5 }}>
           Estimate the tax on your realized trades — short vs long-term, NIIT, state, wash sales, and which
-          gains are sheltered in a Roth/IRA/HSA. Tax-year 2025 brackets. Estimate for planning only — not tax advice.
+          gains are sheltered in a Roth/IRA/HSA. It uses 2026 federal brackets. This is an estimate for planning, not tax advice.
         </p>
       </div>
       <TaxesBody />
