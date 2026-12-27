@@ -19,17 +19,15 @@ body[data-vt-banner="open"] :is(.desktop-nav, .mobile-top-bar) { transform: none
 body[data-vt-banner] .vt-map-page { transition: transform 200ms ease; }
 body[data-vt-banner="open"] .vt-map-page { transform: translateY(var(--vt-banner-h)); }
 
+/* a mouse only needs the top edge: the tab says so, and is short enough to
+   stand above every box (they keep 8 px from the edge) */
 .vt-banner-tab {
-  position: fixed; z-index: 99; top: 0; left: 50%; margin-left: -32px;
-  width: 64px; height: 24px; padding: 0 0 6px; display: flex; align-items: center; justify-content: center;
-  background: none; border: 0; color: var(--text-secondary); cursor: pointer;
-  transition: transform 200ms ease, color 150ms ease;
+  position: fixed; z-index: 99; top: 0; left: 50%; margin-left: -28px;
+  width: 56px; height: 7px; padding: 0; overflow: hidden;
+  background: var(--border); border: 0; border-radius: 0 0 7px 7px; color: transparent; cursor: pointer;
+  transition: transform 200ms ease, background 150ms ease;
 }
-.vt-banner-tab::before {
-  content: ""; position: absolute; z-index: -1; left: 8px; right: 8px; top: 0; height: 16px;
-  background: var(--bg-secondary); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 8px 8px;
-}
-.vt-banner-tab:hover, .vt-banner-tab:focus-visible { color: var(--accent); }
+.vt-banner-tab:hover, .vt-banner-tab:focus-visible { background: var(--accent); }
 body[data-vt-banner="open"] .vt-banner-tab { transform: translateY(var(--vt-banner-h)); }
 body.vt-map-fullscreen .vt-banner-tab { display: none; }
 
@@ -41,7 +39,10 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 }
 @media (pointer: coarse) {
   .vt-map-search-menu { display: inline-flex; }
-  .vt-banner-tab { width: 96px; margin-left: -48px; height: 44px; padding-bottom: 26px; }
+  .vt-banner-tab {
+    width: 96px; margin-left: -48px; height: 44px; padding: 0 0 26px; display: flex; align-items: center; justify-content: center;
+    background: none; color: var(--text-secondary);
+  }
   body:has(.vt-map-search) .vt-banner-tab,
   body:has(.vt-site-card.vt-card-full:not(.vt-card-part)) .vt-banner-tab { display: none; }
 }
@@ -89,6 +90,10 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 .vt-sat-tools[style*="left:"] { transform: none; }
 /* a pane the user shortened scrolls inside */
 .vt-analyst-panel .vt-analyst-msgs { min-height: 0; }
+/* no room for one more box: it shows its bar, and a press opens it (lib/panelArbiter.ts) */
+.vt-map-page [data-vt-folded] { overflow: hidden !important; cursor: pointer; }
+.vt-map-page [data-vt-folded]:hover { border-color: var(--accent); }
+.vt-map-page .vt-site-card[data-vt-folded] :is(.vt-card-head-actions, .vt-site-card-cat) { display: none; }
 .vt-map-page [data-vt-held] { z-index: 20 !important; }
 
 /* ── 3 PHONE SHEET ─────────────────────────────────────────────────────────

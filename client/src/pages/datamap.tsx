@@ -5528,6 +5528,8 @@ export default function DataMapPage() {
       if (!go && pendingFollowRef.current && map.isEasing()) { map.once("moveend", fit); return; }
       flightInRef.current = null;
       const w = box.clientWidth, h = box.clientHeight;
+      // a card the arbiter has moved for now (an open search sheet) goes back: it does not move the view
+      if (!go && card?.getAttribute("data-vt-displaced")?.includes('"left"')) return;
       const pad = viewPadding(card && { left: card.offsetLeft, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight },
         w, h, cardFull ? 64 : 0, dock ? h - dock.offsetTop : 0);
       if (samePad(pad, viewPadRef.current) && !go) return;
@@ -5631,7 +5633,8 @@ export default function DataMapPage() {
     const off = frameCore().register((_dt, nowMs) => {
       const el = selArrowRef.current;
       if (!el) return;
-      const pos = detailRef.current && !spaceActiveRef.current ? selectedLonLat() : null;
+      // nothing to point to while the camera holds it in the center
+      const pos = detailRef.current && !spaceActiveRef.current && !centredRef.current ? selectedLonLat() : null;
       let arrow: ReturnType<typeof edgeArrow> = null;
       if (pos) {
         try {
