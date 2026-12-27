@@ -2733,6 +2733,29 @@
    }
   },
   {
+   "id": "cell_sites",
+   "name": "Cell sites (FCC licences)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
+   "group": "facilities",
+   "costTier": "light",
+   "source": "FCC cellular licence locations as compiled by Homeland Security's HIFLD programme (US government work, public domain; last edition 2025-08-25), compiled by scripts/cell_sites_build.py",
+   "description": "22,155 US cell sites from 24,148 entries in phone companies' cellular licences: whose licence, what the antenna stands on, and its height. 431 are on a building and 9,078 have no FCC tower registration, so the communication towers layer does not have them. Not every cell site: a licence lists the sites that set the edge of its area, so most city rooftops are missing, and no public US list has them. Colour = whose licence, read only from the holder's name. Street addresses in the filings are not kept. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US government work (public domain)",
+    "commercialOk": true,
+    "coverage": "US and territories: sites named in 850 MHz cellular licences; most city rooftop sites are not in them",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "data_centers",
    "name": "Data centers (OpenStreetMap)",
    "kind": "raw",
