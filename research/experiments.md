@@ -127544,10 +127544,18 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
-## 2026-12-27 (owner's thread, 17:40 ET) [REPAIR] — Landing headings read as approved, and the globe clears the counters (_landing_styles.css.txt, landing.tsx, landingClaims.test.ts) (v1.0.1824)
+## 2026-12-27 (owner's thread, 17:40 ET) [REPAIR] — Landing headings read as approved, and the globe clears the counters (_landing_styles.css.txt, landing.tsx, landingClaims.test.ts) (v1.0.1825)
 TERRITORY: landing page styles only.
 FOUND on the live page minutes after #2168: index.css sets h1-h3 in spaced Inter capitals and spaces all body text. The preview the owner approved did not load index.css, so it showed "The whole world, open to everyone." in Geist and normal case.
 CHANGED: the landing root resets letter spacing, and its headings reset font, case and color. A test pins it against the shared rule. From 1200px up the live globe sits in the empty right side instead of turning under the record count; narrower screens keep it dimmed behind.
 CHECKED on the live page in the owner's Chrome with the same styles applied locally, at 1280px and in a 390px column.
+ROLLBACK: revert.
+STARVED: no.
+## 2026-12-27 (owner's thread, 15:45 ET) [REPAIR] — Ships with an unknown speed no longer draw a long false line across the map (client/src/lib/vesselLine.ts new; server/aisFeed.ts, routes.ts, datamap.tsx) (v1.0.1825)
+TERRITORY: ships layer only. Beside #2170 (Norwegian ship feed), which edits other lines of the same aisstream handler in routes.ts.
+ASK: found while taking a ships picture for the landing page (#2168); the owner has asked for what is broken on the site to be fixed.
+FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not available". The Finnish feed (aisFeed.ts) already turned both into null; the aisstream handler stored them as they came. The map then drew each such ship a heading line sized for 102 kt, about 130 km long, over land. Live at 15:22 ET: 11 of 3,198 ships off Norway, one of them at 102.2 ("102.2 or more").
+CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
+NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
 ROLLBACK: revert.
 STARVED: no.
