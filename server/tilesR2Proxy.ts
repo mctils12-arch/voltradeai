@@ -22,6 +22,7 @@
 // bytes as the read it was taken from (tested byte for byte). Counters (hits,
 // misses, bytes, entries, evictions) are on GET /api/data/pipeline-health-dashboard.
 import type { Request, Response } from "express";
+import { bucketAnswerIsVersion, CC_KEEP, fileVersions, type FileVersions } from "./fileVersions";
 import { pipeWebBody } from "./streamSafety";
 import { isContentNamedArchive, passThroughTileStatus, tileCacheControl, upstreamTileHeaders } from "./tileCacheControl";
 
@@ -101,7 +102,7 @@ export class TileRangeCache {
 /** the process-wide cache the route uses */
 export const tileRangeCache = new TileRangeCache();
 
-export function tilesR2Handler(deps: { base: string; fetchImpl?: typeof fetch; cache?: TileRangeCache | null }) {
+export function tilesR2Handler(deps: { base: string; fetchImpl?: typeof fetch; cache?: TileRangeCache | null; versions?: FileVersions }) {
   const doFetch = deps.fetchImpl ?? fetch;
   const cache = deps.cache === undefined ? tileRangeCache : deps.cache;
   return async (req: Request, res: Response): Promise<void> => {
@@ -126,7 +127,9 @@ export function tilesR2Handler(deps: { base: string; fetchImpl?: typeof fetch; c
         if (v) { res.setHeader(h, v); kept[h] = v; }
       }
       // by name class (server/tileCacheControl.ts): content-named = a year, immutable; a fixed name = an hour + ETag
-      res.setHeader("cache-control", tileCacheControl(name));
+      // a fixed name asked for by its version (?v=) and answered with exactly that version is kept for a year too
+      const exact = bucketAnswerIsVersion(name, req.query?.v, up.headers.get("etag"), deps.versions ?? fileVersions());
+      res.setHeader("cache-control", exact ? `${CC_KEEP}, no-transform` : tileCacheControl(name));
       if (!up.body || up.status === 304) { res.end(); return; }
       const declared = Number(up.headers.get("content-length") ?? NaN);
       if (key && cache && Number.isFinite(declared) && declared <= TILE_RANGE_ENTRY_MAX_BYTES) {
