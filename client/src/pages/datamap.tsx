@@ -367,6 +367,7 @@ import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON
 import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
+import { addHurricaneLayers, removeHurricaneLayers, pickStormHit, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
@@ -628,7 +629,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "stormreport" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1108,6 +1109,7 @@ const LAYER_GROUP: Record<string, string> = {
   rivergauges: "environmental",
   alerts: "environmental",
   storm_reports: "environmental",
+  hurricanes: "environmental",
   spaceweather: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
@@ -2266,7 +2268,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.storm_reports || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2351,6 +2353,20 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={t} className="vt-legend-chip"><i style={{ background: REPORT_TIER_COLOR[t] }} /> {REPORT_TIER_LABEL[t]}</span>
                     ))}
                     <span className="vt-legend-note">{STORM_REPORTS_LEGEND_NOTE}</span>
+                  </>
+                )}
+                {enabled.hurricanes && (
+                  <>
+                    {STORM_GLYPH_ORDER.map((g) => (
+                      <LegendIcon key={g} icon={STORM_GLYPH_ICON[g]} color={g === "depression" ? INTENSITY_COLOR.td : g === "storm" ? INTENSITY_COLOR.ts : g === "other" ? INTENSITY_COLOR.other : INTENSITY_COLOR.c3} label={STORM_GLYPH_LABEL[g]} />
+                    ))}
+                    {INTENSITY_ORDER.filter((k) => k !== "other").map((k) => (
+                      <span key={k} className="vt-legend-chip"><i style={{ background: INTENSITY_COLOR[k] }} /> {INTENSITY_LABEL[k]}</span>
+                    ))}
+                    {([34, 50, 64] as const).map((kt) => (
+                      <span key={kt} className="vt-legend-chip"><i style={{ background: WIND_RADII_COLOR[kt] }} /> {kt}-kt wind radii</span>
+                    ))}
+                    <span className="vt-legend-note">{HURRICANE_LEGEND_NOTE}</span>
                   </>
                 )}
                 {enabled.spaceweather && (
@@ -14883,6 +14899,46 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.alerts, mapReady, setStatus]);
 
+  // ── HURRICANES / TROPICAL STORMS (RAW; NHC/CPHC advisory products as published —
+  // cone, tracks, positions by class, wind radii by quadrant; server/nhcStorms.ts
+  // polls NHC once per server; layer defs, card and status in lib/hurricanes.ts).
+  // Off-season the status line says so with the time NHC was checked. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.hurricanes) {
+      removeHurricaneLayers(map);
+      setStatus("hurricanes", "off");
+      return;
+    }
+    setStatus("hurricanes", "loading");
+    let latest: StormsPayload | null = null;
+    let detach = () => {};
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch("/api/data/hurricanes", { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d: StormsPayload = await r.json();
+        if (signal.aborted) return;
+        if (d.warming_up) { setStatus("hurricanes", "loading", 0, "warming up: first NHC check can take a minute"); return; }
+        latest = d;
+        addHurricaneLayers(map, d);
+        detach();
+        detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: MapMouseEvent) => {
+          // every hit layer runs this; all name the same, most specific feature under the tap
+          const f = pickStormHit<{ properties?: Record<string, unknown> | null }>(map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }));
+          const c = f && stormCard(String(f.properties?.storm || ""), latest, f.properties || null);
+          if (c) setDetail({ kind: "hurricane", ...c });
+        });
+        setStatus("hurricanes", "active", (d.storms || []).length, hurricaneStatusNote(d));
+      },
+      (failures) => setStatus("hurricanes", "error", undefined,
+        failures === 0 ? "NHC load failed: retrying automatically…" : "still retrying automatically…"),
+      { repollMs: 5 * 60_000 },
+    );
+    return () => { cleanup(); detach(); };
+  }, [enabled.hurricanes, mapReady, setStatus]);
+
   // ── SPC STORM REPORTS (RAW; preliminary tornado / wind / hail reports for SPC's today +
   // yesterday report days, a glyph per kind coloured by magnitude tier, over SPC's Day 1
   // outlook polygons labelled FORECAST; server/spcReports.ts polls SPC once per server;
@@ -16212,6 +16268,7 @@ export default function DataMapPage() {
     id === "biomass" ? <TreePine size={15} /> :
     id === "earthquakes" ? <Activity size={15} /> :
     id === "storm_reports" ? <CloudRain size={15} /> :
+    id === "hurricanes" ? <Wind size={15} /> :
     id === "volcanoes" ? <Mountain size={15} /> :
     id === "buoys" ? <Waves size={15} /> :
     id === "ocean_sensors" ? <Waves size={15} /> :
@@ -16254,7 +16311,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

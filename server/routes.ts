@@ -120,6 +120,7 @@ import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEnti
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { registerStormReportRoutes } from "./spcReports";
+import { registerHurricaneRoutes } from "./nhcStorms";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -2058,6 +2059,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
   registerStormReportRoutes(app); // SPC storm reports + Day 1 outlook: GET /api/data/storm-reports (server/spcReports.ts, one SPC poll per server)
+  registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
