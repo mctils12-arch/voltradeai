@@ -19,7 +19,8 @@ export type StatState = "loading" | "ready" | "pending" | "retrying" | "unavaila
 export interface StatView { state: StatState; text: string }
 export interface PlatformStatsBody {
   layers_live?: number;
-  streams_recording?: number;
+  /** feeds holding saved data; null while the server's first scan runs */
+  feeds_saved?: number | null;
   observations?: number | null;
   observations_pending?: boolean;
 }
@@ -54,8 +55,9 @@ export function statViews(d: PlatformStatsBody | null, canRetry = true): {
   const obs = countView(d.observations);
   // a count still running stays "counting…" even after the last attempt: it is still true
   const observations = obs.state === "ready" ? obs : d.observations_pending ? PENDING : UNAVAILABLE;
+  const streams = d.feeds_saved === null ? PENDING : countView(d.feeds_saved);
   return {
-    layers: countView(d.layers_live), streams: countView(d.streams_recording), observations,
-    retry: canRetry && observations.state === "pending",
+    layers: countView(d.layers_live), streams, observations,
+    retry: canRetry && (observations.state === "pending" || streams.state === "pending"),
   };
 }
