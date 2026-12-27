@@ -13,7 +13,7 @@ import { tokenColor } from "@/lib/designTokens";
 import { FleetLayer } from "./fleetLayer";
 import type { FleetFrame } from "./fleetCore";
 
-export const CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics. Planes: adsb.lol, adsb.fi. Routes: FAA. Borders: Natural Earth. Places: GeoNames. Roads: FHWA. Airports: OurAirports. Time zones: timezone-boundary-builder";
+export const CREDIT = "© Esri, Maxar, Earthstar Geographics, adsb.lol, adsb.fi, GeoNames, Natural Earth, FAA, FHWA, OurAirports, timezone-boundary-builder";
 export type Pick = { seq: number; kind: "fleet" | "air"; i: number };
 
 /** an airport at one end of the shown flight */
