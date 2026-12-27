@@ -2379,13 +2379,13 @@ const FIXTURES = {
     ],
   },
   // the space view's Sun (server/solarEvents.ts): one eruption toward Earth, one flare, one region
-  "/api/data/spaceweather/events": {
+  "/api/data/spaceweather/events": () => ({
     kind: "raw", source: "NASA CCMC DONKI and NOAA SWPC, US government work, public domain", note: "fixture",
     cmes: [{ id: "fixture-CME-001", start: new Date(Date.now() - 30 * 3_600_000).toISOString(), at21_5: new Date(Date.now() - 27 * 3_600_000).toISOString(), lat: 4, lon: -6, halfAngle: 34, speedKms: 870, source: "N17E04", region: 4598, link: null, nasa: null }],
     flares: [{ id: "fixture-FLR-001", begin: new Date(Date.now() - 6 * 3_600_000).toISOString(), peak: new Date(Date.now() - 5.8 * 3_600_000).toISOString(), end: new Date(Date.now() - 5.6 * 3_600_000).toISOString(), cls: "M1.4", source: "N17E04", region: 4598, link: null }],
     regions: [{ region: 4598, date: new Date().toISOString().slice(0, 10), lat: 17, carrLon: 210, where: "N17E04", area: 120, spots: 6, mProb: 10, xProb: 1 }],
     at: { cmes: Date.now(), flares: Date.now(), regions: Date.now() }, error: null,
-  },
+  }),
   "/api/data/spaceweather": {
     kind: "raw", source: "NOAA SWPC (fixture)", time: 1,
     note: "fixture: observed Kp/scales/wind + OVATION forecast cells",
