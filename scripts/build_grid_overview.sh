@@ -3,7 +3,12 @@
 # mapped line in them (step 1 and the why: scripts/grid_overview_lines.mjs).
 #
 #   scripts/build_grid_overview.sh <name> <maxzoom> <region.pmtiles>...
-#   e.g. scripts/build_grid_overview.sh us 9 tiles/power_??.pmtiles
+#   e.g. scripts/build_grid_overview.sh us 9 $(ls tiles/power_??.pmtiles | grep -v power_us)
+#   (power_us is the old thinned national file, not a state: as a region it would
+#   draw every line it still has a second time, slightly off)
+#   GRID_FILL="<file.pmtiles> [options]" adds the lines a second file has where
+#   the regions have none (scripts/grid_overview_fill.mjs). The US build uses
+#   GRID_FILL="tiles/power_us.pmtiles": Tennessee's own file was thinned.
 # writes client/public/tiles/grid_<name>.pmtiles and .meta.json
 #
 # Needs: node, tippecanoe (pip install tippecanoe).
@@ -21,6 +26,12 @@ OUT="${GRID_OUT:-$ROOT/client/public/tiles}"
 W="$(mktemp -d "${TMPDIR:-/tmp}/grid_overview.XXXXXX")"; trap 'rm -rf "$W"' EXIT
 export ROOT W
 printf '%s\n' "$@" | xargs -P 4 -I{} bash -c 'node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$1" "$W/$(basename "$1" .pmtiles)"' _ {}
+if [ -n "${GRID_FILL:-}" ]; then
+  read -r FILL FILL_OPTS <<< "$GRID_FILL"; mkdir "$W/fill"
+  node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$(basename "$FILL" .pmtiles)"
+  # shellcheck disable=SC2086 # the options are separate words on purpose
+  node --max-old-space-size=8000 "$ROOT/scripts/grid_overview_fill.mjs" "$W" "$W/fill/$(basename "$FILL" .pmtiles)" ${FILL_OPTS:-}
+fi
 # a line that crosses a border is in both regions' files: identical rows go once
 ( cat "$W"/*.trunk.ndjson | LC_ALL=C sort -u -T "$W" > "$W/trunk_all.nd" ) & A=$!
 ( cat "$W"/*.detail.ndjson | LC_ALL=C sort -u -T "$W" > "$W/detail.nd" ) & B=$!

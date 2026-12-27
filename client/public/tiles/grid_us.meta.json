@@ -1,6 +1,6 @@
 {
  "file": "grid_us.pmtiles",
- "bytes": 18614370,
+ "bytes": 16437349,
  "maxzoom": 9,
  "source": "© OpenStreetMap contributors, ODbL",
  "built_from": [
@@ -48,23 +48,23 @@
   "power_sd.pmtiles",
   "power_tn.pmtiles",
   "power_tx.pmtiles",
-  "power_us.pmtiles",
   "power_ut.pmtiles",
   "power_va.pmtiles",
   "power_vt.pmtiles",
   "power_wa.pmtiles",
   "power_wi.pmtiles",
   "power_wv.pmtiles",
-  "power_wy.pmtiles"
+  "power_wy.pmtiles",
+  "power_us.pmtiles (only where the region files have no line)"
  ],
  "built_by": "scripts/build_grid_overview.sh",
  "built": "2026-12-27",
- "lines": 440546,
+ "lines": 366823,
  "line_km_by_class": {
-  "unknown": 190905,
-  "low": 489784,
-  "mv": 460847,
-  "hv": 403488
+  "unknown": 138903,
+  "low": 369599,
+  "mv": 357295,
+  "hv": 313700
  },
  "note": "Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."
 }

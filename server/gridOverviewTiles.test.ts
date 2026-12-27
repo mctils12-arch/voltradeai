@@ -13,6 +13,7 @@ import path from "node:path";
 import { GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
 import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
 import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
+import { Coverage, lengthKm, missingParts } from "../scripts/grid_overview_fill.mjs";
 
 const TILES = path.join(import.meta.dirname, "..", "client", "public", "tiles");
 const committed = Object.values(GRID_FAMILIES).map((f) => f.file as string).filter((f) => f.startsWith("grid_"));
@@ -91,4 +92,23 @@ test("a tag listing two circuits is read at the higher one; no number is untagge
   assert.equal(maxVolts("138000;345000"), 345000);
   assert.equal(maxVolts("yes"), -1);
   assert.equal(maxVolts(undefined), -1);
+});
+
+test("a second source only adds the stretch the region files do not have", () => {
+  const cover = new Coverage(150);
+  cover.add([[-86, 36], [-85.5, 36]], 161000);
+  cover.add([[-86, 35.5], [-85, 35.5]], 69000);
+  const line: Pt[] = [[-86, 36.0005], [-85, 36.0005]]; // the same line, 55 m off, twice as long
+  const parts = missingParts(line, 161000, cover) as Pt[][];
+  assert.equal(parts.length, 1);
+  assert.ok(Math.abs(parts[0][0][0] - -85.5) < 0.006 && parts[0].at(-1)![0] === -85, "from where the region's line ends to the end");
+  assert.ok(Math.abs(lengthKm(parts[0]) - 45) < 1.5);
+  assert.equal(missingParts([[-86, 35.5], [-85, 35.5]], 161000, cover).length, 1, "a smaller line alongside does not stand for a big one");
+  assert.equal(missingParts([[-86, 36], [-85.6, 36]], 100000, cover).length, 0, "one of the same class does");
+});
+
+test("the US file is built from the states, with the old national file only as a filler", () => {
+  const m = JSON.parse(fs.readFileSync(path.join(TILES, "grid_us.meta.json"), "utf8")) as { built_from: string[] };
+  assert.equal(m.built_from.filter((f) => /^power_[a-z]{2}\.pmtiles$/.test(f)).length, 51);
+  assert.ok(!m.built_from.includes("power_us.pmtiles"), "as a region it draws its lines a second time");
 });
