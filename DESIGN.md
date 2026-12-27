@@ -89,7 +89,9 @@ holds redrawn pages to it. The Trade page is the reference.
 3. **Type.** Geist for words and figures, figures with tabular numerals.
    Sentence case, no letter-spaced capitals, nothing under 12 px on a panel
    (11 px for chart ticks). Weight 600 for a title and for the one large
-   line; 400 or 500 for the rest.
+   line; 400 or 500 for the rest. A page that opens on one thing (Trade)
+   takes the landing page's scale instead: one figure or line at 52 to 92 px
+   and 700, section titles at 22 px and up, text at 15 to 19 px.
 4. **Space, not boxes.** One surface per panel. Its parts are told apart by a
    hairline and space, never by a box in a box, a tint, a glow or a pill.
 5. **Words.** Short, plain and exact. No hype, no exclamation marks, no

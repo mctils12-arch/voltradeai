@@ -127546,3 +127546,15 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (owner's thread, 18:20 ET) [PRODUCT] — the Trade page as one page in the landing page's style: one stock on top, one section at a time (client/src/trade/TradeSheet.tsx, VolYear.tsx, tradeSections.ts, client/src/house.trade.css new; TradePage.tsx) (v1.0.1827)
+TERRITORY: T-SITE client only. analyze.py here is #2196's own later version (commit 9231cbfe), which keeps the bot's sentiment score as it was; nothing in this change touches how a read or a score is worked out.
+ASK (Mike, verbatim, on the pictures of the redrawn panels): "Can we make this look more modern this page this is some old stuff to match the site".
+CHANGED: #/analyze and the other Trade addresses open a page instead of ten panels: the look-up box, the price and the read in large type over the moving map, four figures, then one row of sections (Options, Fundamentals, Earnings, Research, Smart money, Structure, ETF, News, Plan, Taxes, Screener, Watchlist). Each section shows the same body its panel shows (no second copy), and every old address opens its section. A phone mounts one section where it used to mount ten panels one under another.
+NEW ON THE PAGE: a year of 20-day realized volatility with today's implied volatility across it. The numbers already came with the look-up (vol_metrics.hv_series) and were never drawn.
+KEPT: the ten panels with hold, pin, float and zoom, one press away on a wide screen ("All panels" and "Page view"; the choice is remembered in this browser). Research, insights and ETF data still load only when pressed.
+FOUND (coordinator's question): the read and the ranked spreads can point opposite ways, because composite_score has no direction in it: BUY PUTS above a Bull Call Spread. Scores are unchanged; the page now says so beside the spread (spreadAgainstRead), and the title reads "Top scored spread", not "Best spread".
+TESTS: tradeSections.test.ts 4 new, 1 new in tradeWords.test.ts; the harness runs the panel view on analyzeloaded, analyzeowner and research as before, plus a new page, tradepage, with its own checks. No assertion weakened.
+LIMITS: looked at in a real Chrome at phone and computer widths with sample data; the visual harness itself runs only in CI. The year-of-volatility line in those pictures is a scaled sample.
+ROLLBACK: revert.
+NEXT: the rest of the site in the same style.

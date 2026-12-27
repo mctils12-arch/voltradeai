@@ -56,9 +56,11 @@ import { ResearchBody } from "@/pages/research";
 import { PlannerBody } from "@/pages/planner";
 import { verdictTone } from "@/lib/verdictTone";
 import { TaxesBody } from "@/pages/taxes";
-import { actionWords, plainWords, signalWords } from "@/lib/tradeWords";
+import { actionWords, plainWords, signalWords, spreadAgainstRead } from "@/lib/tradeWords";
 import { Button, Direction, Facts, Figure, Group, Meter, Notice } from "@/components/house";
 import { TRADE_PANEL_IDS, TRADE_TEMPLATES, TRADE_TITLES, panelForTab, type AnalyzeSectionId, type TradePanelId, type TradeTab } from "./zones";
+import TradeSheet from "./TradeSheet";
+import { routeForSection, sectionForRoute, type SectionId } from "./tradeSections";
 import { NO_REQUESTS, isRequested, requestLoad, type HeavyLoad, type HeavyRequests } from "./heavyLoads";
 
 const MINUS = "−";
@@ -86,6 +88,20 @@ function Tile({ label, value, sub, hero }: { label: ReactNode; value: ReactNode;
       </div>
     </div>
   );
+}
+
+const VIEW_KEY = "vt-trade-view";
+function readView(): "page" | "panels" {
+  try { return localStorage.getItem(VIEW_KEY) === "panels" ? "panels" : "page"; }
+  catch (err) { console.debug("trade: the view choice cannot be read", err); return "page"; }
+}
+function writeView(v: "page" | "panels"): void {
+  try { localStorage.setItem(VIEW_KEY, v); } catch (err) { console.debug("trade: the view choice is kept for this visit only", err); }
+}
+/** "#/analyze/options/SPY" as the tab and section the shell would read from it */
+function routeParts(hash: string): [TradeTab, AnalyzeSectionId] {
+  const [root, sub] = hash.replace("#/", "").split("/");
+  return [root as TradeTab, (sub ?? "options") as AnalyzeSectionId];
 }
 
 export default function TradePage({ tab, section, authenticated, isOwner }: { tab: TradeTab; section: AnalyzeSectionId; authenticated: boolean; isOwner: boolean }) {
@@ -157,6 +173,19 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
   /** the panel has room: it fills the page (zoomed) or is a window over it */
   const roomy = (id: TradePanelId) => L.flags.zoomed === id || L.flags.floating.includes(id);
 
+  // the page (TradeSheet) or the ten panels at once; the page is what opens, and the choice is remembered
+  const [view, setViewState] = useState<"page" | "panels">(readView);
+  const setView = useCallback((v: "page" | "panels") => { setViewState(v); writeView(v); }, []);
+  const [sheet, setSheet] = useState<SectionId>(() => sectionForRoute(tab, section));
+  const heading = useRef<SectionId | null>(null); // a press inside the page that also changes the address
+  useEffect(() => { setSheet(heading.current ?? sectionForRoute(tab, section)); heading.current = null; }, [tab, section]);
+  const openSection = useCallback((id: SectionId) => {
+    setSheet(id);
+    const to = routeForSection(id, sym);
+    if (sectionForRoute(tab, section) !== sectionForRoute(...routeParts(to))) heading.current = id;
+    if (window.location.hash !== to) window.location.hash = to;
+  }, [sym, tab, section]);
+
   const ageMs = q.dataUpdatedAt ? now - q.dataUpdatedAt : null;
   const rec = data?.recommendation;
   const ef = data?.edge_factors;
@@ -172,13 +201,23 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
   const loading = <div className="vt-bot-empty" role="status">Loading {sym}…</div>;
   const failed = q.isError || q.data?.error ? <Notice tone="bad" title={`${sym} did not load`}>{q.data?.error ?? (q.error instanceof Error ? q.error.message : "Try the look-up again.")}</Notice> : null;
 
+  const stockBody: Record<"research" | "fundamentals" | "events", ReactNode> = {
+    research: (isRequested(heavy, "research", sym) ? <ResearchBody ticker={sym} /> : onRequest("research", `Load research for ${sym}`, `A verdict on ${sym} from six weighted parts: fundamentals, valuation, supply and demand, market context, SEC filings and options. It takes several seconds.`)),
+    fundamentals: (data ? <>{data.fundamentals ? <><LivePriceBar f={data.fundamentals} spot={data.spot} high52={data.high_52} low52={data.low_52} /><FundamentalsPanel f={data.fundamentals} /></> : <NotRecorded what="no fundamentals" />}{data.valuation ? <ValuationPanel valuation={data.valuation} /> : null}</> : failed ?? loading),
+    events: (data ? <>{data.earnings_intel ? <EarningsIntelPanel intel={data.earnings_intel} /> : <NotRecorded what="no earnings history" />}{data.sentiment ? <SentimentPanel sentiment={data.sentiment} /> : <NotRecorded what="no sentiment read" />}</> : failed ?? loading),
+  };
   const freshBody: Record<TradePanelId, ReactNode> = {
     kpi: null,
     options: !sym ? <AnalyzeEmptyState /> : failed ?? (!data ? loading : (
       <>
-        {data.recommendation ? <RecommendationCard rec={data.recommendation} ticker={data.ticker} /> : <NotRecorded what="no recommendation in this read" />}
-        <Group title="Best spread" meta={`${data.spread_count ?? data.top_spreads?.length ?? 0} scored`}>
-          {data.top_spreads?.[0] ? <SpreadCard spread={data.top_spreads[0]} rank={1} /> : (() => {
+        {view === "page" ? null : data.recommendation ? <RecommendationCard rec={data.recommendation} ticker={data.ticker} /> : <NotRecorded what="no recommendation in this read" />}
+        <Group title="Top scored spread" meta={`${data.spread_count ?? data.top_spreads?.length ?? 0} scored`}>
+          {data.top_spreads?.[0] ? (
+            <>
+              {spreadAgainstRead(data.recommendation?.action, data.top_spreads[0].type) ? <p className="vt-h-note" data-testid="spread-against-read">{spreadAgainstRead(data.recommendation?.action, data.top_spreads[0].type)}</p> : null}
+              <SpreadCard spread={data.top_spreads[0]} rank={1} />
+            </>
+          ) : (() => {
             // why nothing is ranked (spreadsEmpty.ts): no live two-sided quotes, or no buildable spread
             const m = spreadsEmptyMessage(data.ticker, !!data.vol_surface?.length);
             return <div data-testid="spreads-empty"><Notice title={m.title}>{m.body}</Notice></div>;
@@ -210,9 +249,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
     stock: !sym ? needsSym("The stock") : (
       <>
         <Tabs value={stockTab} onChange={setStockTab} items={[{ id: "research", label: "Research" }, { id: "fundamentals", label: "Fundamentals" }, { id: "events", label: "Earnings and sentiment" }]} />
-        {stockTab === "research" ? (isRequested(heavy, "research", sym) ? <ResearchBody ticker={sym} /> : onRequest("research", `Load research for ${sym}`, `A verdict on ${sym} from six weighted parts: fundamentals, valuation, supply and demand, market context, SEC filings and options. It takes several seconds.`)) : null}
-        {stockTab === "fundamentals" ? (data ? <>{data.fundamentals ? <><LivePriceBar f={data.fundamentals} spot={data.spot} high52={data.high_52} low52={data.low_52} /><FundamentalsPanel f={data.fundamentals} /></> : <NotRecorded what="no fundamentals" />}{data.valuation ? <ValuationPanel valuation={data.valuation} /> : null}</> : failed ?? loading) : null}
-        {stockTab === "events" ? (data ? <>{data.earnings_intel ? <EarningsIntelPanel intel={data.earnings_intel} /> : <NotRecorded what="no earnings history" />}{data.sentiment ? <SentimentPanel sentiment={data.sentiment} /> : <NotRecorded what="no sentiment read" />}</> : failed ?? loading) : null}
+        {stockBody[stockTab]}
       </>
     ),
     smart: !sym ? needsSym("Smart money") : isRequested(heavy, "insights", sym) ? <InsightsView ticker={sym} filter="smart-money" /> : onRequest("insights", `Load smart money for ${sym}`, `Insiders, institutions and options flow for ${sym}. Loading this fills Structure too.`),
@@ -259,6 +296,19 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
     ? <div key={id} ref={L.slotRef(id)} className="vt-bot-ghost" role="button" tabIndex={0} onClick={() => L.onDock(id)} onKeyDown={(e) => { if (e.key === "Enter") L.onDock(id); }} style={extraStyle}>{TRADE_TITLES[id]} is open as a window. Click to put it back.</div>
     : <div key={id} ref={L.slotRef(id)} style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, ...extraStyle }}>{panelEl(id, extraStyle)}</div>;
 
+  /** a section of the page: the same body the panel of that name shows */
+  const sectionBody = (id: SectionId): ReactNode => {
+    switch (id) {
+      case "fundamentals": return stockBody.fundamentals;
+      case "earnings": return stockBody.events;
+      case "research": return stockBody.research;
+      case "plan": return <PlannerBody ticker={sym} />;
+      case "taxes": return <TaxesBody />;
+      case "screener": return <ScannerBody onSelectTicker={pick} />;
+      default: return freshBody[id];
+    }
+  };
+
   const layoutKey = `${tier}|${L.flags.zoomed ?? ""}|${L.flags.floating.join(",")}`;
   useFlip(layoutKey, L.slots);
 
@@ -275,6 +325,18 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
         sub={range !== null ? <span style={{ display: "block", marginTop: 8 }} title={`${range.toFixed(0)}% of the way from the low to the high`}><Meter pct={range} label={`${range.toFixed(0)}% of the way from the low to the high`} /></span> : undefined} />
     </div>
   );
+
+  if (view === "page") {
+    const grid = !tpl.scrolls; // the width the ten panels were made for
+    return (
+      <TradeSheet sym={sym} data={data} loading={q.isLoading} failed={failed} asOf={data ? priceAsOfLabel(data) : ""}
+        section={sheet} onSection={openSection} lookup={lookup} onLookup={setLookup} onSubmit={() => runLookup(lookup)} busy={q.isFetching}
+        inputRef={lookupRef as React.RefObject<HTMLInputElement>} touch={touch} body={sectionBody}
+        rail={grid ? <><section><h2>Watchlist</h2>{freshBody.watchlist}</section><section><h2>Screener</h2><ScannerBody onSelectTicker={pick} compact /></section></> : null}
+        onPanels={grid ? () => { window.location.hash = routeForSection("options", sym); setView("panels"); } : undefined}
+        dossierHref={isOwner && sym ? `#/dossier/${sym}` : undefined} />
+    );
+  }
 
   return (
     <div ref={rootRef} className="vt-bot-page" data-world="trade" data-touch={touch ? "true" : undefined} data-tier={tier} tabIndex={-1} data-testid="trade-cockpit">
@@ -309,6 +371,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
         </div>
       )}
       {L.flags.floating.map((id) => <FloatWin key={id} title={TRADE_TITLES[id]} rect={L.rects[id] ?? { x: 80, y: 80, w: 760, h: 480 }} page={{ w: pageW, h: pageH }} onRect={(r) => L.setRect(id, r)} onDock={() => L.onDock(id)} onZoom={() => L.onZoom(id)} onPop={() => L.onDock(id)}>{panelEl(id, { flex: "1 1 auto", maxHeight: "none" })}</FloatWin>)}
+      <button type="button" className="vt-bot-wbtn vt-trade-toview" onClick={() => setView("page")}>Page view</button>
       {isOwner && sym ? <a className="vt-bot-wbtn vt-trade-dossier" href={`#/dossier/${sym}`} title="The owner's dossier: market, sector, stock, options and events, with the bot's own score">{ICONS.arrow} {sym} dossier</a> : null}
     </div>
   );

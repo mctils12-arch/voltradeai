@@ -6,6 +6,8 @@
 // its own words here. Numbers pass through untouched. tradeWords.test.ts reads
 // analyze.py and fails when a sentence there has no entry here.
 
+import { verdictTone } from "./verdictTone";
+
 /** Pictographs, dingbats and their joiners; not letters, digits, arrows or maths. */
 const PICTOGRAPHS = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{23E9}-\u{23FA}\u{231A}\u{231B}\u{FE0F}\u{200D}\u{20E3}]/gu;
 
@@ -149,6 +151,20 @@ export function whatToDo(action: string | null | undefined): string {
   if (a.includes("SELL")) return "Sell a call if you are neutral to bearish, or a put if you are neutral to bullish. You keep the premium if the stock stays inside your strike. If it moves against you, the loss can be larger than the premium.";
   if (a.includes("WAIT") || a.includes("HOLD")) return "Look again when implied volatility changes or there is news.";
   return "Compare the signals and the ranked spreads below before choosing an entry.";
+}
+
+/**
+ * The ranked spreads are scored without looking at the read (composite_score:
+ * volatility edge, quotes, odds, reward), so the top one can lean the other
+ * way. Said in words where it does; the scores and the read stay as they are.
+ */
+export function spreadAgainstRead(action: string | null | undefined, spreadType: string | null | undefined): string | null {
+  const t = (spreadType ?? "").toLowerCase();
+  const read = verdictTone(action);
+  const lean = t.startsWith("bull") ? "up" : t.startsWith("bear") ? "down" : t ? "flat" : null;
+  if (!lean || read === "flat" || lean === read) return null;
+  const needs = lean === "up" ? "holds up or rises" : lean === "down" ? "stays low or falls" : "stays in a range";
+  return `This spread gains if the stock ${needs}, which is not what the read above expects. Spreads are scored on option prices, quotes and odds, not on direction.`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
