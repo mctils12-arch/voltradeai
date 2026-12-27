@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { CC_KEEP, loadFileVersions } from "./fileVersions";
 
 /**
  * File extensions that are only ever a FILE, never a page of the app. A request
@@ -29,6 +30,24 @@ export function isFileRequest(pathname: string): boolean {
   return FILE_EXTENSIONS.has(last.slice(dot + 1).toLowerCase());
 }
 
+const BR_TYPES: Readonly<Record<string, string>> = {
+  js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json; charset=utf-8",
+  svg: "image/svg+xml", wasm: "application/wasm", txt: "text/plain; charset=utf-8",
+};
+
+/** The files the build compressed (script/precompress.ts), by URL path. */
+function precompressedFiles(root: string): ReadonlySet<string> {
+  const out = new Set<string>();
+  const walk = (dir: string, url: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(dir, e.name), `${url}${e.name}/`);
+      else if (e.name.endsWith(".br")) out.add(`${url}${e.name.slice(0, -3)}`);
+    }
+  };
+  walk(root, "/");
+  return out;
+}
+
 export function serveStatic(app: Express, distDir?: string) {
   const distPath = distDir ?? path.resolve(__dirname, "public");
   if (!fs.existsSync(distPath)) {
@@ -45,25 +64,54 @@ export function serveStatic(app: Express, distDir?: string) {
    *     bundle references after a deploy. Without this, returning users see
    *     stale HTML pointing at JS chunks that no longer exist on the server,
    *     which produces "Failed to fetch dynamically imported module" errors.
+   *   - Map files under a fixed name (2026-12-27) → a tag made from their
+   *     CONTENT, not their date. Every release rebuilds the image and re-dates
+   *     every file, so the date tag made each visitor download unchanged files
+   *     again after each release. Asked for with the matching ?v=, they are kept
+   *     for a year (lib/fileVersions.ts, server/fileVersions.ts).
+   *   - /sw.js (the on-device map store) → always checked, so a fix reaches
+   *     every device on its next visit.
    */
-  app.use(
-    express.static(distPath, {
-      setHeaders: (res, filePath) => {
-        // Vite emits hashed filenames under /assets/ — they're immutable
-        if (filePath.includes(`${path.sep}assets${path.sep}`) ||
-            filePath.includes("/assets/") ||
-            /-[0-9a-f]{10}\.(bin|webp)$/.test(filePath)) { // 3D city tiles carry their hash too (scripts/city3d)
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        }
-        // index.html (and any HTML at root) must never be cached
-        else if (filePath.endsWith(".html")) {
-          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-          res.setHeader("Pragma", "no-cache");
-          res.setHeader("Expires", "0");
-        }
-      },
-    })
-  );
+  const versions = loadFileVersions(path.join(distPath, "..", "file-versions.json"));
+  const cacheHeaders = (res: express.Response, filePath: string) => {
+    const rel = path.relative(distPath, filePath).split(path.sep).join("/").replace(/\.br$/, "");
+    const version = versions.files[rel];
+    // Vite emits hashed filenames under /assets/ — they're immutable
+    if (rel.startsWith("assets/") ||
+        /-[0-9a-f]{10}\.(bin|webp)$/.test(rel)) { // 3D city tiles carry their hash too (scripts/city3d)
+      res.setHeader("Cache-Control", CC_KEEP);
+    }
+    // index.html (and any HTML at root) must never be cached
+    else if (rel.endsWith(".html")) {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+    }
+    else if (rel === "sw.js") res.setHeader("Cache-Control", "no-cache");
+    else if (version) {
+      // no-transform: a byte range must arrive as the bytes asked for
+      const ranged = rel.endsWith(".pmtiles");
+      if (res.req.query.v === version) res.setHeader("Cache-Control", ranged ? `${CC_KEEP}, no-transform` : CC_KEEP);
+      // a text file may leave compressed or not, so its tag is a weak one
+      res.setHeader("ETag", ranged ? `"${version}"` : `W/"${version}"`);
+    }
+  };
+
+  // Text files compressed at build time are sent as they are, not compressed again per request.
+  const packed = precompressedFiles(distPath);
+  app.use((req, res, next) => {
+    if ((req.method !== "GET" && req.method !== "HEAD") || req.headers.range || !packed.has(req.path)) return next();
+    res.vary("Accept-Encoding");
+    if (req.acceptsEncodings("br") !== "br") return next();
+    const type = BR_TYPES[req.path.slice(req.path.lastIndexOf(".") + 1)];
+    if (!type) return next();
+    cacheHeaders(res, path.join(distPath, req.path));
+    res.setHeader("Content-Encoding", "br");
+    res.setHeader("Content-Type", type);
+    // `packed` holds only names found in distPath, so req.path cannot leave it
+    res.sendFile(`${req.path.slice(1)}.br`, { root: distPath }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
+  });
+  app.use(express.static(distPath, { setHeaders: cacheHeaders }));
 
   // SPA fallback: any unmatched route returns a fresh index.html.
   // No-cache headers ensure the user always gets the latest bundle references.

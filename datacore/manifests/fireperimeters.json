@@ -1,0 +1,23 @@
+{
+ "stream": "fireperimeters",
+ "storage": "volume JSON <archive>/fireperimeters/latest.json (latest set; overwritten on refresh)",
+ "written_by": "server/firePerimeters.ts saveSnapshot",
+ "source": "NIFC WFIGS Interagency Fire Perimeters, Current (ArcGIS FeatureServer), keyless",
+ "license": "US interagency government data; the item's terms are a liability and accuracy disclaimer with no use restriction (datacore/attributions.json nifc-wfigs).",
+ "attribution": "National Interagency Fire Center, WFIGS",
+ "schema_version": 1,
+ "field_map": {
+  "at": "our fetch time (ms epoch)",
+  "dropped": "features left out for lack of usable geometry",
+  "perimeters": "id, name, type (IRWIN category), gis_acres (area of the drawn polygon), reported_acres, pct_contained (null = not published), discovered, perimeter_at (when mapped), updated_at, agency, unit, state, map_method, irwin_id, unique_id, contained_at, controlled_at, out_at, location, personnel, cause and the polygon geometry"
+ },
+ "confidence_model": "Perimeters as mapped and published by the incident; an outline is not a claim that the fire still burns.",
+ "geo_fields": [
+  "geometry"
+ ],
+ "entity_key": "id",
+ "sentiment": null,
+ "started": "2026-12-27",
+ "cadence": "on request, at most once per 10 min per server",
+ "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest. NOT append-only: one file holding the latest state, overwritten in place, so a deploy can serve the last good reading at once (Law V). No history is kept beyond what field_map says; do not read this directory as a time series."
+}
