@@ -20,11 +20,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--bright);outline
 #tools button{width:46px;height:46px;border-radius:23px;display:grid;place-items:center;color:var(--soft);font-size:13px;font-weight:600}
 #tools button[aria-pressed=true]{color:var(--bg);background:var(--bright);border-color:var(--bright)}
 #tools button.gold[aria-pressed=true]{background:var(--gold);border-color:var(--gold)}
-#credit{position:fixed;left:12px;right:12px;bottom:calc(var(--sheet) + 6px);font-size:11px;line-height:1.3;color:rgba(179,194,216,.75);text-shadow:0 0 3px #000;pointer-events:none}
+#credit{position:fixed;left:12px;max-width:calc(100% - 24px);padding:3px 7px;border-radius:7px;background:rgba(5,10,19,.62);bottom:calc(var(--sheet) + 6px);font-size:11px;line-height:1.3;color:rgba(179,194,216,.75);text-shadow:0 0 3px #000;pointer-events:none}
 body:not(.open) #credit{bottom:calc(var(--sab) + 8px)}
 #here{position:fixed;right:12px;bottom:calc(var(--sheet) + 14px);width:50px;height:50px;border-radius:25px;display:grid;place-items:center;color:var(--soft)}
 #here[aria-pressed=true]{color:var(--bg);background:var(--bright);border-color:var(--bright)}
-.open #credit{right:74px}
+.open #credit{max-width:calc(100% - 86px)}
+/* the map's own names must not show through the words on the card */
+#sheet.glass{background:rgba(10,22,40,.98)}
 #notes{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 .note{position:absolute;left:0;top:0;white-space:nowrap;font:500 11px/1.25 var(--font-mono);color:var(--soft);background:rgba(5,10,19,.78);border-radius:5px;padding:2px 6px;will-change:transform}
 .note.zone{color:#1b1204;background:var(--gold);font-weight:600}
