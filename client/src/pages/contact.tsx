@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Notice } from "@/components/house";
 import MarketingPage from "./_MarketingPage";
 
 const CONTACT_EMAIL = "hello@voltradeai.com";
@@ -23,125 +24,44 @@ export default function ContactPage() {
   return (
     <MarketingPage
       title="Contact"
-      subtitle="Questions, feedback, partnerships, press — get in touch."
+      subtitle="Questions, feedback, partnerships or press: get in touch."
     >
-      {/* Quick contact options */}
-      <section style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-        gap: 16,
-        marginBottom: 56,
-      }}>
-        <ContactCard
-          label="Email"
-          email={CONTACT_EMAIL}
-          desc="Product questions, account or billing issues, press and partnerships."
-        />
+      <section className="vt-h-doc-part">
+        <a className="vt-h-doc-mail" href={`mailto:${CONTACT_EMAIL}`}>
+          <span>Email</span>
+          <b>{CONTACT_EMAIL}</b>
+          <span>Product questions, account or billing issues, press and partnerships.</span>
+        </a>
       </section>
 
       {/* Optional message form (mailto-backed for now) */}
-      <section style={{ marginBottom: 32 }}>
-        <h2 style={{ fontSize: 22, fontWeight: 600, marginBottom: 16, letterSpacing: "-0.01em" }}>
-          Or send a message
-        </h2>
+      <section className="vt-h-doc-part">
+        <h2>Or send a message</h2>
         {submitted && (
-          <div role="status" style={{
-            marginBottom: 16,
-            padding: 24,
-            background: "rgba(74,222,128,0.08)",
-            border: "1px solid rgba(74,222,128,0.3)",
-            borderRadius: 12,
-            color: "#4ade80",
-            fontSize: 15,
-          }}>
-            Your mail app should have opened with your message in it. The message
-            is sent from there, so press send in your mail app. If nothing opened,
-            copy this address and write to us: {CONTACT_EMAIL}
+          <div role="status">
+            <Notice>
+              Your mail app should have opened with your message in it. The message
+              is sent from there, so press send in your mail app. If nothing opened,
+              copy this address and write to us: {CONTACT_EMAIL}
+            </Notice>
           </div>
         )}
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 600 }}>
-          <input
-            type="text"
-            name="name"
-            placeholder="Your name"
-            required
-            style={inputStyle}
-          />
-          <input
-            type="email"
-            name="email"
-            placeholder="you@email.com"
-            required
-            style={inputStyle}
-          />
-          <textarea
-            name="message"
-            placeholder="What's on your mind?"
-            required
-            rows={6}
-            style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
-          />
-          <button
-            type="submit"
-            style={{
-              alignSelf: "flex-start",
-              padding: "12px 24px",
-              background: "#4d9fff",
-              color: "#0a1628",
-              border: "none",
-              borderRadius: 8,
-              fontWeight: 600,
-              fontSize: 15,
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            Open in your mail app →
-          </button>
+        <form onSubmit={handleSubmit} className="vt-h-doc-form">
+          <label className="vt-h-field">
+            Name
+            <input className="vt-h-input" type="text" name="name" placeholder="Your name" required />
+          </label>
+          <label className="vt-h-field">
+            Email
+            <input className="vt-h-input" type="email" name="email" placeholder="you@email.com" required />
+          </label>
+          <label className="vt-h-field">
+            Message
+            <textarea className="vt-h-input" name="message" placeholder="What's on your mind?" required rows={6} />
+          </label>
+          <Button type="submit" kind="primary">Open in your mail app</Button>
         </form>
       </section>
     </MarketingPage>
   );
 }
-
-function ContactCard({ label, email, desc }: { label: string; email: string; desc: string }) {
-  return (
-    <a href={`mailto:${email}`} style={{
-      display: "block",
-      padding: 20,
-      background: "rgba(15,29,51,0.4)",
-      border: "1px solid rgba(120,165,220,0.16)",
-      borderRadius: 12,
-      textDecoration: "none",
-      transition: "border-color 0.15s, background 0.15s",
-    }}
-    onMouseEnter={(e) => {
-      (e.currentTarget as HTMLAnchorElement).style.borderColor = "rgba(77,159,255,0.4)";
-      (e.currentTarget as HTMLAnchorElement).style.background = "rgba(20,37,67,0.6)";
-    }}
-    onMouseLeave={(e) => {
-      (e.currentTarget as HTMLAnchorElement).style.borderColor = "rgba(120,165,220,0.16)";
-      (e.currentTarget as HTMLAnchorElement).style.background = "rgba(15,29,51,0.4)";
-    }}>
-      <div style={{ fontFamily: "Geist Mono, monospace", fontSize: 11, letterSpacing: "0.16em", color: "#6680a0", textTransform: "uppercase", marginBottom: 6 }}>
-        {label}
-      </div>
-      <div style={{ fontSize: 16, fontWeight: 600, color: "#4d9fff", marginBottom: 6 }}>
-        {email}
-      </div>
-      <div style={{ fontSize: 13, color: "#b3c2d8" }}>
-        {desc}
-      </div>
-    </a>
-  );
-}
-
-const inputStyle: React.CSSProperties = {
-  padding: "12px 16px",
-  background: "rgba(5,10,19,0.6)",
-  border: "1px solid rgba(120,165,220,0.16)",
-  borderRadius: 8,
-  color: "#eef3fb",
-  fontSize: 15,
-  outline: "none",
-};

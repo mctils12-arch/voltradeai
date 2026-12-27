@@ -1,0 +1,126 @@
+/* The reading pages: about, careers, contact, credits, newsletter (all drawn
+   by pages/_MarketingPage.tsx). One column of prose on one left edge, parts
+   told apart by space and a hairline. This file loads before index.css and
+   house.css, so a rule that has to win over them carries two classes. */
+.vt-h-doc { min-height: 100vh; display: flex; flex-direction: column; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-body); font-size: 16px; line-height: 1.6; letter-spacing: 0; color-scheme: dark; }
+.vt-h-doc-in { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 24px; }
+
+/* ── Top bar: nothing in it may wrap, and the logo keeps its distance ── */
+.vt-h-doc-nav { position: sticky; top: 0; z-index: 50; background: var(--bg-primary); border-bottom: 1px solid var(--h-rule); }
+.vt-h-doc-nav > .vt-h-doc-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; }
+.vt-h-doc-nav a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; text-decoration: none; }
+.vt-h-doc-nav a.vt-h-doc-logo { display: block; flex: 0 0 auto; line-height: 44px; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-primary); }
+.vt-h-doc-logo > span { font-weight: 500; color: var(--text-secondary); }
+.vt-h-doc-logo > small { margin-left: 4px; font-size: 13px; color: var(--accent); }
+.vt-h-doc-links { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.vt-h-doc-links > a:not(.vt-h-btn) { padding: 0 10px; color: var(--text-secondary); }
+.vt-h-doc-links > a:not(.vt-h-btn):hover { color: var(--text-primary); }
+.vt-h-doc .vt-h-doc-links > .vt-h-btn { min-height: 36px; margin-left: 8px; }
+
+/* ── Head and body ── */
+.vt-h-doc-head { padding: 56px 0 0; }
+.vt-h-doc-head h1 { margin: 0; font-size: clamp(28px, 4.5vw, 40px); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: break-word; }
+.vt-h-doc .vt-h-doc-sub { margin: 12px 0 0; font-size: 17px; line-height: 1.55; color: var(--text-secondary); }
+.vt-h-doc-main { flex: 1; padding: 40px 0 72px; }
+.vt-h-doc h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; line-height: 1.35; letter-spacing: 0; }
+.vt-h-doc p { margin: 0 0 16px; color: var(--text-secondary); }
+.vt-h-doc p:last-child { margin-bottom: 0; }
+.vt-h-doc p strong, .vt-h-doc li strong { font-weight: 500; color: var(--text-primary); }
+.vt-h-doc-part + .vt-h-doc-part { margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--h-rule); }
+.vt-h-doc .vt-h-doc-quiet { font-size: 14px; color: var(--h-quiet); }
+.vt-h-doc .vt-h-doc-legal { font-size: 13px; line-height: 1.6; color: var(--h-quiet); }
+.vt-h-doc-title { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.vt-h-doc-title > span { font-size: 13px; color: var(--h-quiet); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt-h-doc a.vt-h-link { color: var(--accent); }
+.vt-h-doc a.vt-h-link:hover { color: var(--accent-bright); }
+.vt-h-doc .vt-h-notice { padding-top: 0; font-size: 14px; }
+.vt-h-doc .vt-h-notice[data-tone="warn"] { padding: 4px 0 4px 12px; margin: 0; }
+
+.vt-h-doc [role="status"] > .vt-h-notice { color: var(--text-primary); }
+
+/* ── Controls: a size up from a panel's ── */
+.vt-h-doc .vt-h-btn { min-height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
+.vt-h-doc .vt-h-input { min-height: 40px; padding: 0 12px; font-size: 15px; }
+.vt-h-doc textarea.vt-h-input { padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.vt-h-doc .vt-h-field { font-size: 13px; }
+.vt-h-doc-form { display: grid; gap: 16px; max-width: 560px; justify-items: start; }
+.vt-h-doc-form > .vt-h-field { width: 100%; }
+.vt-h-doc-form[data-line="true"] { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+
+/* ── Ledgers: list points, credits, past issues ── */
+.vt-h-doc-list { margin: 16px 0 0; padding: 0; list-style: none; color: var(--text-secondary); }
+.vt-h-doc-list > li { padding: 10px 0; border-top: 1px solid var(--h-rule); }
+.vt-h-doc-list > li > strong { display: block; }
+
+.vt-h-credit { padding: 14px 0; border-top: 1px solid var(--h-rule); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.vt-h-credit-name { font-size: 15px; font-weight: 500; color: var(--text-primary); }
+.vt-h-credit-line { margin-top: 2px; color: var(--text-secondary); }
+.vt-h-credit-meta { margin-top: 2px; font-size: 13px; color: var(--h-quiet); }
+.vt-h-credit-foot { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 2px; font-size: 13px; color: var(--h-quiet); }
+/* a 44px touch target without a taller line */
+.vt-h-doc .vt-h-credit-foot > a { display: inline-block; padding: 12px 4px; margin: -12px -4px; }
+.vt-h-doc-main p > svg { display: inline; vertical-align: -2px; }
+
+.vt-h-doc-mail { display: block; text-decoration: none; }
+.vt-h-doc-mail > span { display: block; font-size: 14px; color: var(--h-quiet); }
+.vt-h-doc-mail > b { display: block; margin: 2px 0; font-size: 17px; font-weight: 500; color: var(--accent); overflow-wrap: anywhere; }
+.vt-h-doc-mail:hover > b { color: var(--accent-bright); text-decoration: underline; text-underline-offset: 3px; }
+
+.vt-h-issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: start; padding: 20px 0; border-top: 1px solid var(--h-rule); text-decoration: none; }
+.vt-h-issue > img { width: 200px; aspect-ratio: 2 / 1; object-fit: cover; border-radius: 6px; background: var(--h-inset); }
+.vt-h-issue-date { display: block; font-size: 13px; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+.vt-h-issue h3 { margin: 2px 0 0; font-size: 17px; font-weight: 600; line-height: 1.35; letter-spacing: 0; }
+.vt-h-doc .vt-h-issue p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.vt-h-issue-open { display: block; margin-top: 8px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.vt-h-issue:hover .vt-h-issue-open { color: var(--accent-bright); text-decoration: underline; text-underline-offset: 3px; }
+
+/* ── One issue: the markdown the server renders ── */
+.vt-h-doc-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 24px; font-size: 14px; color: var(--h-quiet); }
+.vt-h-doc-hero { display: block; width: 100%; height: auto; margin-bottom: 32px; border-radius: 6px; }
+.vt-h-prose { overflow-wrap: break-word; }
+.vt-h-doc .vt-h-prose h1 { margin: 40px 0 12px; font-size: 24px; line-height: 1.3; letter-spacing: 0; }
+.vt-h-doc .vt-h-prose h2 { margin: 40px 0 12px; }
+.vt-h-doc .vt-h-prose h3 { margin: 28px 0 8px; font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
+.vt-h-doc .vt-h-prose h4 { margin: 24px 0 8px; font-size: 16px; font-weight: 500; color: var(--text-primary); }
+.vt-h-prose em { font-style: italic; }
+.vt-h-prose a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.vt-h-prose a:hover { color: var(--accent-bright); }
+.vt-h-prose :is(ul, ol) { margin: 0 0 16px; padding-left: 22px; color: var(--text-secondary); }
+.vt-h-prose ul { list-style: disc; }
+.vt-h-prose ol { list-style: decimal; }
+.vt-h-prose li { margin-bottom: 6px; }
+.vt-h-prose blockquote { margin: 24px 0; padding-left: 16px; border-left: 2px solid var(--h-rule-strong); color: var(--text-secondary); }
+.vt-h-prose code { font-size: 14px; color: var(--text-primary); }
+.vt-h-prose pre { margin: 20px 0; padding: 14px 16px; overflow-x: auto; border: 1px solid var(--h-rule); border-radius: 6px; }
+.vt-h-prose img { display: block; max-width: 100%; height: auto; margin: 24px 0; border-radius: 6px; }
+.vt-h-prose hr { margin: 32px 0; border: 0; border-top: 1px solid var(--h-rule); }
+/* a wide table scrolls inside itself, never the page */
+.vt-h-prose table { display: block; max-width: 100%; margin: 20px 0; overflow-x: auto; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.vt-h-prose :is(th, td) { padding: 8px 16px 8px 0; text-align: left; border-bottom: 1px solid var(--h-rule); }
+.vt-h-prose th { font-size: 13px; font-weight: 400; color: var(--h-quiet); border-bottom-color: var(--h-rule-strong); }
+
+/* ── Foot ── */
+.vt-h-doc-foot { border-top: 1px solid var(--h-rule); font-size: 13px; color: var(--h-quiet); }
+.vt-h-doc-foot > .vt-h-doc-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding-top: 16px; padding-bottom: 16px; }
+.vt-h-doc-foot nav { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.vt-h-doc-foot a { display: inline-flex; align-items: center; min-height: 32px; color: var(--h-quiet); text-decoration: none; }
+.vt-h-doc-foot a:hover { color: var(--text-primary); }
+
+@media (max-width: 639px), (pointer: coarse) {
+  .vt-h-doc .vt-h-btn, .vt-h-doc .vt-h-doc-links > .vt-h-btn, .vt-h-doc .vt-h-input, .vt-h-doc-foot a { min-height: 44px; }
+  .vt-h-doc .vt-h-input { font-size: 16px; }
+  .vt-h-doc-bar > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+@media (max-width: 639px) {
+  .vt-h-doc-in { padding: 0 16px; }
+  .vt-h-doc-nav > .vt-h-doc-in { gap: 12px; min-height: 56px; }
+  .vt-h-doc-links { gap: 0; }
+  .vt-h-doc-links > a:not(.vt-h-btn) { padding: 0 8px; }
+  .vt-h-doc .vt-h-doc-links > .vt-h-btn { margin-left: 6px; padding: 0 12px; }
+  .vt-h-doc-head { padding-top: 32px; }
+  .vt-h-doc .vt-h-doc-sub { font-size: 16px; }
+  .vt-h-doc-main { padding: 32px 0 56px; }
+  .vt-h-doc-part + .vt-h-doc-part { margin-top: 32px; padding-top: 24px; }
+  .vt-h-issue { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .vt-h-issue > img { grid-row: 1; width: 100%; }
+}

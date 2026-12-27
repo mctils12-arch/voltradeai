@@ -1,0 +1,158 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   HOUSE STYLE, SITE-WIDE (2026-12-27, human: "everything need to feel
+   premium on the site"). The rules are in DESIGN.md, "House style"; the
+   Trade page's own part is house.css, loaded before this. Here: the page
+   defaults, the data pages (one shell, .vt-filings-page), and the owner's
+   pages (.vt-ck, .vt-bot-page). Looks only: no layout grid, control or
+   figure changes place.
+   Left alone on purpose: the sign-in page, which the owner wants exactly as
+   it is, and the map with its panels.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Page defaults ── */
+h1, h2, h3, .section-heading { color: var(--text-primary); text-transform: none; letter-spacing: -0.01em; font-family: var(--font-body); font-weight: 600; }
+body:not(:has(.hud-label-tl, [data-vt-map])) { letter-spacing: 0; }
+body:not(:has(.hud-label-tl))::after { content: none; }
+* { scrollbar-width: auto; scrollbar-color: auto; }
+*::-webkit-scrollbar-thumb { background: rgba(120, 165, 220, 0.18); }
+*::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
+
+/* ── One typeface, sentence case, on every page but the map and the sign-in page.
+   Doubled class so it outranks the one-class rules it replaces; code keeps its own face. ── */
+.vt-filings-page.vt-filings-page *:not(code, pre, code *, pre *, input, svg *),
+.vt-ck.vt-ck *:not(code, pre, code *, pre *, input, svg *),
+.vt-bot-page.vt-bot-page *:not(code, pre, code *, pre *, input, svg *) {
+  font-family: var(--font-body); letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums;
+}
+.vt-filings-page.vt-filings-page td::before, .vt-ck.vt-ck td::before { font-family: var(--font-body); letter-spacing: 0; text-transform: none; }
+.vt-bot-page.vt-bot-page .vt-bot-eb::first-letter, .vt-ck.vt-ck .vt-bot-eb::first-letter, .vt-filings-page .vt-streams-chip::first-letter { text-transform: uppercase; }
+
+/* ── Data pages: head, notes, tables ── */
+.vt-filings-page { line-height: 1.5; }
+.vt-filings-page .vt-filings-head { align-items: flex-start; gap: 12px; padding: 16px 20px 14px; border-bottom-color: var(--h-rule); }
+.vt-filings-page .vt-filings-head > svg { display: none; }           /* no icon beside a heading */
+.vt-filings-page .vt-filings-head > .vt-icon-btn { margin-top: -4px; }
+.vt-filings-page .vt-filings-title { font-size: 18px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.vt-filings-page .vt-filings-sub { font-size: 13px; line-height: 1.55; color: var(--h-quiet); max-width: 78ch; }
+.vt-filings-page .vt-filings-head .vt-filings-sub { margin-top: 2px; }
+.vt-filings-page .vt-filings-sub a, .vt-filings-page .vt-streams-foot a { color: var(--accent); }
+.vt-filings-page .vt-filings-sub a svg { display: inline; vertical-align: -1px; }
+.vt-filings-page .vt-fleet-cov { padding: 0; border-left: 0; }
+.vt-filings-page .vt-fleet-cov-warn { padding: 2px 0 2px 12px; border-left: 2px solid var(--accent-orange); }
+.vt-filings-page .vt-filings-filters { padding: 12px 20px; }
+.vt-filings-page .vt-filings-count { font-size: 12px; color: var(--h-quiet); }
+.vt-filings-page .vt-filings-state { padding: 24px 0; font-size: 13px; line-height: 1.55; text-align: left; color: var(--h-quiet); max-width: 68ch; }
+.vt-filings-page > .vt-filings-state { padding: 24px 20px; }
+.vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body) { padding: 16px 20px 32px; gap: 20px; }
+.vt-filings-page .vt-filings-tablewrap { padding: 0 20px 24px; }
+.vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body, .vt-quality-section) .vt-filings-tablewrap { padding: 0 0 16px; }
+.vt-filings-page .vt-filings-older { padding: 10px 20px; font-size: 12px; border-top-color: var(--h-rule); color: var(--h-quiet); }
+.vt-filings-page .vt-filings-table { font-size: 13px; }
+.vt-filings-page .vt-filings-table th { padding: 8px 12px; background: var(--bg-primary); font-size: 12px; font-weight: 400; color: var(--h-quiet); box-shadow: inset 0 -1px 0 var(--h-rule-strong); }
+.vt-filings-page .vt-filings-table td { padding: 9px 12px; border-top-color: rgba(120, 165, 220, 0.07); color: var(--text-primary); }
+.vt-filings-page .vt-filings-table :is(th, td):first-child { padding-left: 0; }
+.vt-filings-page .vt-filings-table :is(th, td):last-child { padding-right: 0; }
+.vt-filings-page .vt-filings-table .vt-filings-dayrow th { font-size: 12px; color: var(--text-secondary); border-top-color: var(--h-rule-strong); box-shadow: none; }
+.vt-filings-page :is(.vt-filings-issuername, .vt-filings-role) { font-size: 12px; color: var(--h-quiet); }
+.vt-filings-page .vt-filings-kindtag { font-size: 12px; font-weight: 500; }
+.vt-filings-page .vt-filings-ticker { font-weight: 500; }
+@media (max-width: 639px) {
+  .vt-filings-page .vt-filings-head { padding: 12px 16px; }
+  .vt-filings-page .vt-filings-title { font-size: 17px; }
+  .vt-filings-page .vt-filings-filters { padding: 12px 16px; }
+  .vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body) { padding: 12px 16px 24px; }
+  .vt-filings-page .vt-filings-tablewrap { padding: 0 16px 16px; }
+  .vt-filings-page .vt-filings-table tr { padding: 12px 0; border-top-color: var(--h-rule); }
+  .vt-filings-page .vt-filings-table td { padding: 3px 0; gap: 16px; text-align: right; }
+  .vt-filings-page .vt-filings-table td::before { font-size: 13px; padding-top: 0; color: var(--h-quiet); text-align: left; }
+}
+
+/* controls: the look of house.css's button and segment, the size they already have */
+.vt-filings-page :is(.vt-filings-filter, .vt-feed-retry, .vt-earnings-expandbtn, .vt-earnings-linkbtn, .vt-pua-more, .vt-sigprod-btn, .vt-sigprod-copy, .vt-ladder-cat-chip, .vt-load-older) {
+  border: 1px solid var(--h-rule-strong); border-radius: 6px; background: transparent; color: var(--text-primary); font-size: 13px; font-weight: 500;
+}
+.vt-filings-page :is(.vt-filings-filter, .vt-feed-retry, .vt-earnings-expandbtn, .vt-earnings-linkbtn, .vt-pua-more, .vt-sigprod-btn, .vt-sigprod-copy, .vt-ladder-cat-chip, .vt-load-older):hover:not(:disabled) { background: var(--h-inset); border-color: rgba(120, 165, 220, 0.36); }
+.vt-filings-page .vt-filings-filter { color: var(--h-quiet); }
+.vt-filings-page :is(.vt-filings-filter.active, .vt-filings-filter[aria-pressed="true"], .vt-ladder-cat-chip-on) { background: rgba(120, 165, 220, 0.12); border-color: var(--h-rule-strong); color: var(--text-primary); }
+.vt-filings-page .vt-filings-filter::first-letter { text-transform: uppercase; }
+.vt-filings-page .vt-earnings-search { border: 1px solid var(--h-rule-strong); border-radius: 6px; background: transparent; font-family: var(--font-body); font-size: 13px; letter-spacing: 0; }
+.vt-filings-page .vt-earnings-search:focus { outline: none; border-color: var(--accent); }
+@media (max-width: 639px) { .vt-filings-page .vt-earnings-search { font-size: 16px; } }
+
+/* what used to be a box in a box: a hairline above, the page's own surface behind */
+.vt-filings-page :is(.vt-earnings-card, .vt-streams-card, .vt-ladder-row, .vt-quality-check, .vt-hist, .vt-cropcond-commodity, .vt-pua-alert, .vt-sigprod-card, .vt-graph-center) {
+  background: none; border: 0; border-top: 1px solid var(--h-rule); border-radius: 0; padding: 16px 0 4px;
+}
+.vt-filings-page :is(.vt-earnings-list, .vt-streams-list, .vt-ladder-list) { gap: 12px; }
+.vt-filings-page :is(.vt-earnings-list, .vt-streams-list, .vt-ladder-list) > :first-child { border-top: 0; padding-top: 4px; }
+.vt-filings-page .vt-earnings-listwrap { padding: 8px 20px 24px; }
+@media (max-width: 639px) { .vt-filings-page .vt-earnings-listwrap { padding: 4px 16px 24px; } }
+
+/* figures side by side: label over figure over note */
+.vt-filings-page :is(.vt-quality-grid, .vt-gridstress-grid, .vt-rail-tiles) { gap: 20px 24px; margin-top: 0; }
+.vt-filings-page :is(.vt-quality-tile, .vt-gridstress-tile, .vt-rail-tile) { background: none; border: 0; border-radius: 0; padding: 0; }
+.vt-filings-page .vt-shortvol-snapshot { background: none; border: 0; border-radius: 0; padding: 0 0 4px; gap: 24px 32px; }
+.vt-filings-page .vt-graph-counts { background: none; border: 0; border-radius: 0; padding: 0; font-size: 13px; gap: 8px 20px; }
+.vt-filings-page :is(.vt-quality-tile-label, .vt-gridstress-tile-label, .vt-rail-tile-l, .vt-shortvol-statlabel) { font-size: 12px; font-weight: 400; color: var(--h-quiet); }
+.vt-filings-page :is(.vt-quality-tile-value, .vt-gridstress-tile-value, .vt-rail-tile-v) { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.vt-filings-page .vt-shortvol-statval { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.vt-filings-page :is(.vt-gridstress-tile-sub, .vt-shortvol-trendnote, .vt-quality-tile-pct, .vt-hist-note, .vt-hist-foot, .vt-hist-last, .vt-cropcond-note, .vt-cropcond-commodity-gpe, .vt-pua-alert-meta) { font-size: 12px; line-height: 1.5; color: var(--h-quiet); }
+.vt-filings-page :is(.vt-quality-bar-track, .vt-gridstress-bar, .vt-quality-kind-bar-track) { height: 3px; border-radius: 2px; background: var(--h-rule); }
+.vt-filings-page .vt-cropcond-bar { height: 8px; border-radius: 2px; }
+
+/* parts of a page */
+.vt-filings-page .vt-quality-section { gap: 12px; padding-top: 20px; border-top: 1px solid var(--h-rule); }
+.vt-filings-page .vt-quality-section:first-child { padding-top: 0; border-top: 0; }
+.vt-filings-page :is(.vt-quality-section-head, .vt-hist-heading, .vt-streams-feedshead > :first-child) { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.vt-filings-page .vt-quality-section-sub { font-size: 12px; color: var(--h-quiet); }
+.vt-filings-page .vt-quality-section-sub::first-letter { text-transform: uppercase; }
+.vt-filings-page :is(.vt-quality-kind-row, .vt-ladder-funnel-label, .vt-ladder-funnel-count, .vt-cropcond-legend-item) { font-size: 12px; }
+.vt-filings-page :is(.vt-ladder-row-name, .vt-earnings-company, .vt-streams-name, .vt-quality-check-name, .vt-cropcond-commodity-name, .vt-pua-alert-name, .vt-hist-title) { font-size: 14px; font-weight: 500; color: var(--text-primary); }
+.vt-filings-page .vt-sigprod-name { font-size: 16px; font-weight: 600; }
+.vt-filings-page :is(.vt-ladder-row-note, .vt-earnings-text, .vt-sigprod-text, .vt-quality-check-lines, .vt-streams-detail) { font-size: 13px; line-height: 1.55; }
+.vt-filings-page :is(.vt-ladder-row-foot, .vt-ladder-row-src, .vt-streams-meta, .vt-streams-age, .vt-streams-attr, .vt-earnings-date, .vt-sigprod-research, .vt-sigprod-age, .vt-sigprod-label) { font-size: 12px; font-weight: 400; color: var(--h-quiet); }
+
+/* badges become words: the colour says the state, the word says which */
+.vt-filings-page :is(.vt-ladder-badge, .vt-streams-chip, .vt-sigprod-chip, .vt-earnings-itemtag, .vt-graph-typebadge) { padding: 0; border: 0; border-radius: 0; background: none; font-size: 12px; font-weight: 500; }
+.vt-filings-page :is(.vt-graph-typebadge, .vt-graph-typebadge[data-type]) { background: none; color: var(--h-quiet); }
+.vt-filings-page :is(.vt-earnings-itemtag, .vt-ladder-badge-raw, .vt-ladder-badge-pending, .vt-sigprod-chip) { color: var(--h-quiet); }
+.vt-filings-page .vt-sigprod-chip-ok { color: var(--accent-green); }
+.vt-filings-page .vt-sigprod-chip-share { color: var(--text-secondary); }
+.vt-filings-page .vt-sigprod-chip-cond { color: var(--accent-orange); }
+.vt-filings-page .vt-sigprod-chip-unknown { color: var(--accent-red); }
+.vt-filings-page :is(.vt-sigprod-chips, .vt-earnings-tags) { gap: 4px 16px; }
+.vt-filings-page .vt-graph-conf { font-weight: 500; }
+
+/* notices: a rule on the left, no tinted box */
+.vt-filings-page :is(.vt-gridstress-banner, .vt-sigprod-banner) { margin: 0; padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--h-rule-strong); border-radius: 0; background: none; font-size: 13px; }
+.vt-filings-page .vt-gridstress-banner { border-left-color: var(--accent-orange); }
+.vt-filings-page :is(.vt-gridstress-banner, .vt-sigprod-banner) > svg { display: none; }
+.vt-filings-page .vt-gridstress-composite { padding: 14px 0; margin: 0; background: none; border: 0; border-top: 1px solid var(--h-rule); border-radius: 0; }
+.vt-filings-page :is(.vt-sigprod-live, .vt-sigprod-endpoint) { background: none; border: 0; border-radius: 0; padding: 0; font-size: 13px; }
+.vt-filings-page .vt-sigprod-dot { width: 6px; height: 6px; box-shadow: none; }
+.vt-filings-page .vt-sigprod-gate { background: none; border: 0; border-top: 1px solid var(--h-rule); border-radius: 0; padding: 10px 0 0; font-size: 12px; }
+.vt-filings-page .vt-sigprod-gate-num { width: auto; height: auto; border: 0; background: none; border-radius: 0; font-size: 13px; color: var(--h-quiet); }
+.vt-filings-page .vt-sigprod-gate-num-on { color: var(--accent-green); }
+.vt-filings-page .vt-sigprod-gate b { font-size: 13px; font-weight: 500; }
+.vt-filings-page .vt-graph-conn-row { background: none; border: 0; border-top: 1px solid var(--h-rule); border-radius: 0; padding: 10px 0; }
+.vt-filings-page .vt-graph-conn-row:hover { background: var(--h-inset); }
+.vt-filings-page .vt-graph-connections { gap: 0; }
+.vt-filings-page :is(.vt-graph-conn-rel, .vt-graph-conn-meta) { font-size: 12px; color: var(--h-quiet); }
+.vt-filings-page .vt-streams-peek pre { border-color: var(--h-rule); border-radius: 6px; background: none; font-size: 12px; }
+.vt-filings-page .vt-hist-skel { height: 96px; border: 0; border-radius: 4px; }
+
+/* ── Forecast, Brain, dossier (.vt-ck) and the bot page ── */
+.vt-ck :is(.vt-ck-panel, .vt-ck-tile), .vt-bot-page:not([data-world="trade"]) .vt-bot-panel { background: var(--h-panel); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--h-rule); }
+.vt-ck .vt-ck-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.vt-bot-page:not([data-world="trade"]) .vt-bot-panel[data-pinned="true"] { box-shadow: inset 0 0 0 1px var(--h-rule-strong); }
+.vt-ck .vt-ck-head h1 { font-size: 20px; font-weight: 600; }
+.vt-ck .vt-ck-head h1 > svg, .vt-ck .vt-ck-ti > svg { display: none; }
+.vt-ck .vt-ck-sub { font-size: 13px; line-height: 1.55; max-width: 90ch; }
+.vt-ck :is(.vt-ck-fresh, .vt-ck-line, .vt-ck-meta, .vt-fc-meta, .vt-fc-note), .vt-ck .vt-bot-eb, .vt-ck .vt-bot-t3, .vt-ck .vt-bot-m.vt-bot-t3 { font-size: 12px; color: var(--h-quiet); }
+.vt-bot-page:not([data-world="trade"]) .vt-bot-eb { font-weight: 400; color: var(--h-quiet); }
+.vt-bot-page:not([data-world="trade"]) .vt-bot-t3 { color: var(--h-quiet); }
+.vt-ck :is(.vt-bot-hero, .vt-bot-kpiv), .vt-bot-page:not([data-world="trade"]) :is(.vt-bot-hero, .vt-bot-kpiv) { font-weight: 600; letter-spacing: -0.01em; }
+.vt-ck .vt-ck-ph { padding: 12px 16px 6px; }
+.vt-ck .vt-ck-pb { padding: 0 16px 14px; }
+.vt-ck .vt-ck-ti { font-size: 14px; }
+.vt-ck .vt-ck-bar h2 { font-size: 13px; font-weight: 500; color: var(--text-primary); }
