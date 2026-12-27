@@ -29,7 +29,8 @@ test("Law IV contract: maxFeatures, vramBudget and dispose", () => {
 
 test("shapes carry the county's name and state, and a middle inside its box", () => {
   const h = shapes.get("23009")!;
-  assert.deepEqual([h.name, h.state], ["Hancock", "Maine"]);
+  assert.deepEqual([h.name, h.state], ["Hancock County", "Maine"]);
+  assert.deepEqual(["22071", "24510", "51510", "02020", "11001", "24005"].map((f) => shapes.get(f)!.name), ["Orleans Parish", "Baltimore", "Alexandria", "Anchorage", "District of Columbia", "Baltimore County"]);
   assert.ok(h.center[0] > -69 && h.center[0] < -67.8 && h.center[1] > 44 && h.center[1] < 45.3, String(h.center));
 });
 
@@ -52,7 +53,7 @@ test("the fill follows the shared rule and the symbol exists", () => {
 
 test("the card names the county, its utilities and when power is expected back; an old row is not counted", () => {
   const c = outageDetail("23009", DOC, shapes, { mode: "utc" })!;
-  assert.equal(c.title, "Power outage, Hancock, Maine"); assert.equal(c.subtitle, "7,093 customers without power");
+  assert.equal(c.title, "Hancock County, Maine"); assert.equal(c.subtitle, "7,093 customers without power");
   assert.match(c.facts[0].value, /^7,093 out, the utility expects power back by 2026-12-28 /);
   assert.deepEqual(c.stats.map((s) => s.value), ["7,093", "15%"]);
   assert.match(outageDetail("41053", DOC, shapes)!.facts[1].value, /not counted/);

@@ -48,13 +48,19 @@ export function centerOf(g: Geometry): Pos {
   return at;
 }
 
+/** "Polk County", "Orleans Parish"; independent cities (codes from 500) and Alaska's and Puerto Rico's areas keep their bare name. */
+export const countyName = (fips: string, name: string): string => {
+  const st = fips.slice(0, 2);
+  return st === "02" || st === "72" || st === "11" || Number(fips.slice(2)) >= 500 ? name : `${name} ${st === "22" ? "Parish" : "County"}`;
+};
+
 /** FIPS code -> name, state and shape, from the Census TopoJSON. */
 export function countyShapes(topology: unknown): Map<string, CountyShape> {
   const t = topology as Parameters<typeof feature>[0] & { objects: Record<string, Parameters<typeof feature>[1]> & { states: { geometries: { id: string; properties: { name: string } }[] } } };
   const states = new Map(t.objects.states.geometries.map((g) => [g.id, g.properties.name]));
   const out = new Map<string, CountyShape>();
   for (const f of (feature(t, t.objects.counties) as unknown as { features: { id: string; properties: { name: string }; geometry: Geometry | null }[] }).features) {
-    if (f.geometry) out.set(f.id, { name: f.properties.name, state: states.get(f.id.slice(0, 2)) ?? "", geometry: f.geometry, center: centerOf(f.geometry) });
+    if (f.geometry) out.set(f.id, { name: countyName(f.id, f.properties.name), state: states.get(f.id.slice(0, 2)) ?? "", geometry: f.geometry, center: centerOf(f.geometry) });
   }
   return out;
 }
@@ -76,6 +82,8 @@ export function outageSources(d: OutageDoc | null | undefined, shapes: ReadonlyM
   return { areas: { type: "FeatureCollection", features: areas }, points: { type: "FeatureCollection", features: points }, undrawn };
 }
 
+/** Bigger outage, bigger symbol: twice the size from 500 to 50,000 customers. */
+const bySize = (k: number): unknown[] => ["interpolate", ["linear"], ["log10", ["max", 500, ["get", "o"]]], 2.7, k, 4.7, k * 2];
 const color = (): unknown[] => ["match", ["get", "b"], ...OUTAGE_BANDS.flatMap((b, i) => [i, b.color]), OUTAGE_UNKNOWN.color];
 export function outageLayerDefs(fillOpacity: unknown): Record<string, unknown>[] {
   return [
@@ -84,7 +92,7 @@ export function outageLayerDefs(fillOpacity: unknown): Record<string, unknown>[]
     {
       id: OUTAGE_SYM_ID, type: "symbol", source: OUTAGE_PT_ID,
       layout: {
-        "icon-image": OUTAGE_ICON, "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.42, 9, 0.7],
+        "icon-image": OUTAGE_ICON, "icon-size": ["interpolate", ["linear"], ["zoom"], 3, bySize(0.5), 9, bySize(0.8)],
         "text-field": ["get", "t"], "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true, "text-font": ["Open Sans Semibold"],
         "symbol-sort-key": ["-", 0, ["get", "o"]],
       },
@@ -132,7 +140,7 @@ export function outageDetail(fips: string, d: OutageDoc | null | undefined, shap
   if (c.utilities.length > 8) facts.push({ label: "Other utilities", value: String(c.utilities.length - 8) });
   facts.push({ label: "Customers in the county", value: c.customers ? n(c.customers) : "not known" }, { label: "Read", value: d?.read_at ? fmtDateTime(Date.parse(d.read_at), clock) : "not known" });
   return {
-    title: `Power outage, ${s.name}, ${s.state}`, subtitle: `${n(c.out)} customers without power`,
+    title: `${s.name}, ${s.state}`, subtitle: `${n(c.out)} customers without power`,
     body: "RAW: customers without power as the utilities publish it, added up by county by MassOutage. A customer is a meter: a home or a business, not a person. Not an official count.",
     stats: [{ label: "Without power", value: n(c.out) }, { label: "Of the county", value: fmtShare(c.pct) }], facts, sourceTag: "MassOutage", sourceUrl: OUTAGE_SOURCE_URL,
   };
