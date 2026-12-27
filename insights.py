@@ -734,6 +734,9 @@ if __name__ == "__main__":
 
     ticker = sys.argv[1]
     try:
+        if yf is not None:
+            from symbol_forms import page_yahoo_symbols
+            page_yahoo_symbols(yf)
         result = get_insights(ticker)
         # Produce stable JSON. default=str catches any datetime/Decimal slips.
         print(json.dumps(result, default=str))

@@ -8,7 +8,7 @@ import { LIVE_ANALYSIS, priceAsOfLabel } from "@/lib/liveRefresh";
 // Trade tab, stale-chunk recovery included); this page only reports
 // loading / loaded / ticker to it through lib/tradeBackdrop.
 import { setTradeBackdrop, resetTradeBackdrop } from "@/lib/tradeBackdrop";
-import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
+import { getActiveTicker, normalizeTicker, setActiveTicker } from "@/lib/activeTicker";
 import InsightsView from "./InsightsView";
 import ETFBuilderView from "./ETFBuilderView";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
@@ -1958,8 +1958,13 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const t = input.trim().toUpperCase();
-    if (!t || !/^[A-Z.]{1,10}$/.test(t)) return;
+    const t = normalizeTicker(input);
+    if (!t) {
+      // Say so: a name such as "3M CO" used to do nothing at all.
+      inputRef.current?.setCustomValidity("Type a stock symbol, such as AAPL or BRK-B.");
+      inputRef.current?.reportValidity();
+      return;
+    }
     setTicker(t);
   };
 
@@ -2039,7 +2044,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
               ref={inputRef}
               type="text"
               value={input}
-              onChange={e => setInput(e.target.value.toUpperCase())}
+              onChange={e => { e.target.setCustomValidity(""); setInput(e.target.value.toUpperCase()); }}
               placeholder={subTab === "etf-builder"
                 ? "Enter an ETF ticker — SPY, QQQ, VOO, ARKK…"
                 : "Enter a ticker — AAPL, SPY, TSLA…"}

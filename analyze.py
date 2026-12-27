@@ -2735,6 +2735,10 @@ if __name__ == "__main__":
             sys.exit(1)
     else:
         try:
+            if "--mode=scan" not in sys.argv:  # a page read, never the bot's
+                import yfinance
+                from symbol_forms import page_yahoo_symbols
+                page_yahoo_symbols(yfinance)
             # A6 (2026-11-03): the same function the daemon's analyze_ticker route runs.
             PAGE_READ = "--mode=scan" not in sys.argv
             print(json.dumps(analyze_ticker_rpc(cmd)))

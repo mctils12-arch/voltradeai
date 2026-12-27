@@ -357,10 +357,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // ── Single-ticker analysis ────────────────────────────────────────────────
   app.get("/api/analyze/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, SPY, TSLA)." });
+    // analyze.py reads the word SCAN as its whole-market command, never as a symbol.
+    if (!ticker || ticker === "SCAN") {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "analyze.py");
@@ -395,10 +397,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Backend: insights.py. Has its own timeout because it touches more
   // sources (Finnhub, SEC EDGAR, yfinance) than /api/analyze.
   app.get("/api/insights/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, SPY, TSLA)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "insights.py");
@@ -436,10 +439,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Optional tax query params (?bracket=0.37&state=0.093&ltcg=0.20&niit=0)
   // tune the after-tax math. Research/education only — never places orders.
   app.get("/api/research/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, MSFT, NVDA)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     // Build the optional tax flags from query params, validating each as a
@@ -6634,10 +6638,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // `planner`. Plans only — it never places an order. Education, not advice.
   app.post("/api/plan", async (req, res) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    if (!body.ticker || !/^[A-Za-z.]{1,10}$/.test(String(body.ticker))) {
+    const planned = normalizeSymbol(body.ticker);
+    if (!planned) {
       return res.status(400).json({ error: "Invalid ticker symbol." });
     }
-    const payload = Buffer.from(JSON.stringify(body)).toString("base64");
+    const payload = Buffer.from(JSON.stringify({ ...body, ticker: toProviderSymbol(planned) })).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
       const { stdout } = await execAsync(
@@ -6659,10 +6664,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // for the ETF Builder view. Backed by etf_analyzer.py which threads the
   // per-holding yfinance calls. Heavier than /api/analyze — give it 3min.
   app.get("/api/etf/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Use letters only (e.g. SPY, QQQ, VTI)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "etf_analyzer.py");
@@ -6869,9 +6875,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ── Polygon news ─────────────────────────────────────────────────────────────
   app.get("/api/news", async (req, res) => {
     const POLYGON_KEY = process.env.POLYGON_API_KEY || "";
-    const ticker = req.query.ticker as string || "";
+    const wanted = req.query.ticker ? normalizeSymbol(req.query.ticker) : "";
     // Bug 32: validate ticker param
-    if (ticker && !/^[A-Za-z.]{1,10}$/.test(ticker)) return res.status(400).json({ error: "Invalid ticker" });
+    if (wanted === null) return res.status(400).json({ error: "Invalid ticker" });
+    const ticker = toProviderSymbol(wanted);
     try {
       const url = ticker
         ? `https://api.polygon.io/v2/reference/news?ticker=${encodeURIComponent(ticker)}&limit=20&apiKey=${POLYGON_KEY}`
