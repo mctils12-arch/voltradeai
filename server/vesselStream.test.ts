@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, VESSEL_SILENT_THRESHOLD_MS } from "./vesselStream";
+import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, VESSEL_SILENT_THRESHOLD_MS, AISSTREAM_ENDS_MS, AISSTREAM_AFTER_END_REDIAL_MS, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 
 // KNOWN BROKEN #9: the aisstream websocket connected lazily, only on the
 // first /api/data/vessels request, so every deploy left the vessels layer
@@ -110,4 +110,37 @@ test("vesselLayerStatus: never-framed outranks a freshly-redialed healthy socket
     "zero frames since startup can never be reported as live");
   assert.match(vesselLayerStatus(true, freshlyConnected, true).status_note || "", /ZERO frames/);
   assert.equal(vesselLayerStatus(true, freshlyConnected, false).status, "live");
+});
+
+// ── aisstream.io closes on 31 December 2026 ─────────────────────────────────
+test("aisstreamDialDue: every watchdog pass before the announced end, hourly after it", () => {
+  const before = AISSTREAM_ENDS_MS - 1;
+  assert.equal(aisstreamDialDue(before, before - 1), true);
+  const after = AISSTREAM_ENDS_MS + 10 * 60_000;
+  assert.equal(aisstreamDialDue(after, 0), true);
+  assert.equal(aisstreamDialDue(after, after - 60_000), false);
+  assert.equal(aisstreamDialDue(after, after - AISSTREAM_AFTER_END_REDIAL_MS), true);
+});
+
+test("aisstreamNote: names the closure only once it has happened", () => {
+  assert.equal(aisstreamNote(10, false, AISSTREAM_ENDS_MS - 1), undefined);
+  assert.equal(aisstreamNote(10, false, AISSTREAM_ENDS_MS + 1), undefined, "still delivering");
+  assert.match(aisstreamNote(10, true, AISSTREAM_ENDS_MS - 1)!, /reconnecting/);
+  assert.match(aisstreamNote(0, true, AISSTREAM_ENDS_MS + 1)!, /closed by its operator/);
+});
+
+test("withRegionalSources: regional ships keep the layer live and the note says what is missing", () => {
+  const down = vesselLayerStatus(true, { down: true, zombie: false, connected: false, silentMs: null })!;
+  assert.equal(down.status, "down");
+  const fi = { coverage: "Finnish waters", ok: true }, no = { coverage: "Norway", ok: false };
+  const r = withRegionalSources(down, [fi, no]);
+  assert.equal(r.status, "live");
+  assert.match(r.status_note!, /Worldwide ship feed is down/);
+  assert.match(r.status_note!, /Finnish waters/);
+  assert.doesNotMatch(r.status_note!, /Norway/, "a source that is not delivering is not claimed");
+  assert.equal(withRegionalSources(down, [{ ...fi, ok: false }, no]), down, "nothing delivering stays down");
+  const live = { status: "live" };
+  assert.equal(withRegionalSources(live, [fi]), live);
+  const key = { status: "awaiting_key", status_note: "x" };
+  assert.equal(withRegionalSources(key, [fi]), key);
 });
