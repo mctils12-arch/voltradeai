@@ -127191,6 +127191,30 @@ ROLLBACK: revert; or drop the phoneLayout.css import for the styles alone.
 NEXT: tap targets on Clinical trials, Analyze, FDA events and Signals; small inline type on eight pages.
 STARVED: yes — the two items under NEXT.
 
+## 2026-12-06 (Sun, ~21:30Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingDatabase.test.ts) + shared (server/durability.test.ts, BILLING_SETUP.md, ci/counter_baseline.txt, package.json, research/*) — BILLING READS AND WRITES THE DATABASE AUTH OWNS; it had its own empty file (v1.0.1796)
+OWNER'S WORD TO SHIP (2026-12-27): asked about the unfinished pull requests, with this one listed as ready and recommended to finish, the owner answered "finish it and then close them or ship the pr off". MONETIZATION TRIPWIRE re-run the same day on today's code: airplanes.live and adsb.fi are still non-commercial providers in the chain (server/providerCompliance.ts), production logs at boot say no Stripe key is set, and this change sets none, so billing stays off.
+AUTHORIZATION: server/billing.ts is a FROZEN PATH. The owner's 2026-12-06 directive (Workstream F) authorizes work on it; this PR is a draft with the `manual-review` label and only the owner merges it. No other frozen path is touched (auth.ts is read, not edited).
+VERSION: v1.0.1796 (main v1.0.1602; first built as 1.0.1598 on main v1.0.1597 and rebased when the PR was opened).
+EVIDENCE (read, then measured):
+- billing.ts line 34 opened `voltradeai.db` in the working directory. Every query in the file reads or writes `users` or `sessions`, which auth.ts creates in its own database (/data/voltrade.db on Railway, or DB_PATH).
+- Measured on a fresh file: both of billing's lookups throw `no such table: sessions` / `no such table: users`.
+- Filed 2026-07-05 (research/wishlist.md, durability audit) and pinned as the one accepted stray in server/durability.test.ts; never fixed because the file is frozen.
+- Production today: billing is dark (/api/health licensing ok; an unsigned POST to the webhook answers 503 "Webhook not configured"), so no customer state was ever written to the stray file.
+PRIOR: none was written down before the test ran, so none is claimed. For the record, the expectation was that using auth's exported connection turns each 500 into its intended answer.
+FIX: `import { requireAuth, db } from "./auth"`; the second `new Database(...)`, the path and the two unused imports are gone. No second path exists to drift. No query, route or Stripe call is changed.
+RESULT (server/billingDatabase.test.ts, a real express server over a real auth schema, no network):
+- On main's billing.ts: 0 of 8 pass (status, checkout, portal, manual grant: 500 `no such table: sessions`; webhook: 500 `no such table: users`).
+- With the fix: 8 of 8. A signed `customer.subscription.updated` (active) writes tier pro, the subscription id, status and period end, and auth's own `requirePro` gate then admits the user; `customer.subscription.deleted` writes free / canceled and the gate refuses again. Trialing is Pro, past_due is not. A wrong signature and an unknown customer change nothing. No Stripe API call is attempted (an outbound HTTPS request fails the run).
+- The queries behave as expected. The second defect below was found by reading index.ts while building the test, before the fix ran; it is a finding, not a prediction.
+SECOND DEFECT, FOUND AND NOT FIXED HERE (one logical change per PR): billing's signed-in routes are registered before the cookie parser and the JSON parser (index.ts line 62 vs routes.ts line 223). Measured in an app mounted in that order: status and checkout answer 401 to a valid session. Filed in wishlist.md (2026-12-06) with a before/after. The new test mounts the parsers first and says so in its header; it does not claim the real app's order works.
+DURABILITY RATCHET: server/durability.test.ts pinned the defect (it required the stray line to exist, so that a fix would be noticed). Its stray set is now empty and typed to stay so; the test asserts billing.ts opens no database and writes no file, resolves nothing from the working directory, imports auth's connection, and that auth still opens its database on the /data volume. Four assertions replace one.
+NOT CHANGED, ON PURPOSE: the three tsc errors in billing.ts (two `current_period_end`, one `req.params.email`) do not fall out of this change; they belong to the Stripe SDK / API version PR. tsc ratchet 6 <= 6.
+BILLING_SETUP.md: section 3 gains a required step: the webhook endpoint's API version must be the one billing.ts pins (today 2024-12-18.acacia), or subscription events arrive without the period-end field the handler stores.
+MONETIZATION TRIPWIRE (re-run this session, as the rule requires before a billing change may merge): adsb.lol (ODbL) is the only cleared provider. airplanes.live and adsb.fi are still in the viewport chain (routes.ts 608-609) and adsb.fi in coverageGapFill.ts, neither gated on billing; the sweep failover and tracked backup switch themselves off when billing is active; OpenSky counts when its credentials are set. Merging this PR does not activate billing (no key, no price change, no gate change). Billing must not be switched on for a paying customer until the chain is fixed (Workstream D licence switch).
+DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a webhook can flip a tier and `requirePro` sees it. Checkout from the site still fails (401) until the mount-order fix; the sandbox end-to-end test stays blocked on that and on the tripwire.
+OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
+STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
+
 ## 2026-12-16 [PIPELINE] Severe storms: SPC storm reports (tornado / wind / hail) + Day 1 outlook, and per-class tornado / severe-thunderstorm warning outlines on the existing alerts layer (server/spcReports.ts, client/src/lib/severeStorms.ts)
 TERRITORY: T-DATACORE server module (server/spcReports.ts + test + fixtures) and T-CLIENT layer (client/src/lib/severeStorms.ts + test, mapIcons glyphs, units.ts fmtInches, one datamap effect + legend block, the alerts effect's line paint, visual battery).
 EXISTING-LAYER DECISION: `alerts` (server/nwsAlerts.ts) ALREADY draws NWS warning polygons, including Tornado Warning and Severe Thunderstorm Warning, coloured only by CAP severity (a tornado warning read like any other "Extreme"). EXTENDED, not duplicated: its outline now takes NWS's own hazard colours per convective class (Tornado Warning red, Severe Thunderstorm Warning orange, Tornado / Severe Thunderstorm Watch yellow / pale violet-red when NWS sends a polygon), heavier, with four legend chips; every other alert keeps its severity colour. SPC storm reports and the SPC outlook were on no layer: NEW layer `storm_reports`.
@@ -127328,22 +127352,8 @@ FRESHNESS DECL for the integrator (layer_sources.json is not on main yet): "crit
 ROLLBACK TRIGGER: a deposit drawn far from its published coordinates, a category or mineral that differs from the release, or an operator/status claim the release does not make -> revert.
 STARVED: yes - MSHA mine register (current operator + active/abandoned status, public domain) would add the live status the USGS release lacks; filed here as the next slice.
 
-## 2026-12-27 (Sun, owner-asked clean-up of unfinished pull requests) [PRODUCT] — Twelve finished map layers from Dec 16 go live: storm reports, hurricanes, wildfire outlines, lightning, airport weather, tide gauges, air quality monitors, snow depth, river gauges nationwide, sea surface temperature, refineries, critical minerals (v1.0.1799)
-VERSION: v1.0.1799.
-WHY NOW: each layer was built and tested on its own branch on Dec 16 and never opened as a pull request. The owner asked for the unfinished ones to be finished and shipped. Each layer's own entry above says what it reads, how it was checked and its limits; this entry covers only bringing them together on today's main.
-RELEASE SHAPE: one release rather than twelve, because every merge restarts the bot. Each layer is still its own commit on the branch, and each has its own switch in the layers list. All twelve are off until a visitor turns them on.
-CHANGED WHILE BRINGING THEM UP TO DATE:
-- Clocks follow the page's time setting (lib/timeDisplay.ts) and unit factors come from lib/units.ts; three new files had their own copies.
-- Cards are in the detail-card inventory, every layer has band, renderKind and lod in datacore/layers.json and a row in layer_sources.json, and UI_COVERAGE.md is regenerated.
-- The four snapshot files on the archive volume (airport_wx, tide_gauges, fireperimeters, usgswater_national) have manifests, which say plainly that they hold the latest state and are not a time series.
-- client/src/lib/dams.ts imports the cubic-feet factor from units.ts instead of repeating it (same value).
-CHECKS: server tests 5,209 (two failures on the first run, an unclassified temp-file writer and the four missing manifests, both fixed; the four affected files then 42 of 42), client tests 2,802 of 2,802, Python tests of the new decoders 27 of 27, type check at its pin, counters at or better than baseline and the pins raised.
-NOT CHECKED: `npm run visual` could not run (no browser on the build machine). The builders' own screenshots at 390, 768 and 1440 are from Dec 16, before this merge.
-ROLLBACK: revert the release; no archive or table changes shape.
-STARVED: no (next: the rail network layer, then wells and pipeline incidents once their files are published).
-
 ## 2026-12-16 [PIPELINE] Rail network: FRA North American Rail Network track lines on /data, through the line hierarchy, tied to live trains (scripts/rail_network_build.py, client/src/lib/railNetwork.ts)
-VERSION: v1.0.1800 (built 2026-12-16 and never opened as a pull request; brought onto today's main 2026-12-27 at the owner's ask).
+VERSION: v1.0.1799 (built 2026-12-16 and never opened as a pull request; brought onto today's main 2026-12-27 at the owner's ask).
 TERRITORY: T-DATACORE (scripts/rail_network_build.py + test, client/public/tiles/rail_network.*) with the layer's client half (client/src/lib/railNetwork.ts + test, datamap.tsx: one effect beside the pipelines effect, one Legend block, one train-card fact row, panel icon/unit) and its harness battery; bench tooling (all_layers_bench.mjs --local-layers); shared files last. Stacked on claude/line-hierarchy (registered with registerLineStyle).
 ASK (Mike, item 12): "RAIL NETWORK — track lines (FRA North American Rail Network, public; OSM elsewhere), tied to live trains."
 EXISTING-LAYER DECISION: no track layer existed. `trains` (live positions, Finland Digitraffic + Norway Entur) is the live layer and was EXTENDED (its card gains a "Track (rail network layer)" row); `rail_traffic` (STB EP724 carloads) is tabular, untouched; lib/railFlyout.ts and PR #2094 are the map's left button rail, unrelated, untouched. New layer id `rail_network`.
@@ -127357,3 +127367,18 @@ NOT DONE / QUEUED: OSM railways outside North America (Overpass + Geofabrik unre
 ROLLBACK TRIGGER: a rail line drawn off the imagery in the US by more than a track width at z15+, a card value not in FRA's field, or a train card naming a track farther than 60 m -> revert (no server change; removing the layer entry and tiles restores the map).
 STARVED: yes — OSM/national rail outside North America and the Finnish infra-api track layer are queued.
 NOT CHECKED (2026-12-27): `npm run visual` (no browser on the build machine).
+
+## 2026-12-27 (Sun, owner-asked clean-up of unfinished pull requests) [PRODUCT] — Thirteen finished map layers from Dec 16 go live: storm reports, hurricanes, wildfire outlines, lightning, airport weather, tide gauges, air quality monitors, snow depth, river gauges nationwide, sea surface temperature, refineries, critical minerals, rail network (v1.0.1799)
+VERSION: v1.0.1799.
+WHY NOW: each layer was built and tested on its own branch on Dec 16 and never opened as a pull request. The owner asked for the unfinished ones to be finished and shipped. Each layer's own entry above says what it reads, how it was checked and its limits; this entry covers only bringing them together on today's main.
+RELEASE SHAPE: one release rather than thirteen, because every merge restarts the bot. Each layer is still its own commit on the branch, and each has its own switch in the layers list. All thirteen are off until a visitor turns them on.
+CHANGED WHILE BRINGING THEM UP TO DATE:
+- Clocks follow the page's time setting (lib/timeDisplay.ts) and unit factors come from lib/units.ts; three new files had their own copies.
+- Cards are in the detail-card inventory, every layer has band, renderKind and lod in datacore/layers.json and a row in layer_sources.json, and UI_COVERAGE.md is regenerated.
+- The four snapshot files on the archive volume (airport_wx, tide_gauges, fireperimeters, usgswater_national) have manifests, which say plainly that they hold the latest state and are not a time series.
+- client/src/lib/dams.ts imports the cubic-feet factor from units.ts instead of repeating it (same value).
+TILES: rail_network.pmtiles adds 43.9 MB to the image, less than roads or places; it is read in ranges and only when the layer is on.
+CHECKS: server tests 5,209 (two failures on the first run, an unclassified temp-file writer and the four missing manifests, both fixed; the four affected files then 42 of 42), client tests 2,802 of 2,802, Python tests of the new decoders 27 of 27, type check at its pin, counters at or better than baseline and the pins raised.
+NOT CHECKED: `npm run visual` could not run (no browser on the build machine). The owner was asked on 2026-12-27 whether to ship these layers without new test pictures and said "Put them live". The builders' own screenshots at 390, 768 and 1440 are from Dec 16, before this merge.
+ROLLBACK: revert the release; no archive or table changes shape.
+STARVED: no (next: wells and pipeline incidents, once their files are published).
