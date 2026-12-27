@@ -11,6 +11,8 @@
 // credentials) are still called by code paths that predate the registry;
 // each declares them under `legacy`, and this module changes none of those
 // paths. They move under the registry one at a time, in later changes.
+// FlyItalyADSB (2026-12-27) is called by one of those paths too, the sweep
+// failover, for its own region and only while its key is set.
 //
 // THE LICENCE RULE (enableDecision), which no setting can relax:
 //   - a "non-commercial" provider never runs while billing signals are
