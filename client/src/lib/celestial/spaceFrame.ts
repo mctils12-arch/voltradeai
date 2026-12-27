@@ -4435,6 +4435,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG) kick();
     }
   };
+  /** The GPU Moon has real ground to stand over, so arrive low and leaning; the CPU one keeps its old overview. */
+  const siteArrival = (site: { lon: number; lat: number }, R: number): { toDist: number; toTilt?: number } => {
+    ensureMoonGlobe();
+    return moonGlobe
+      ? { toDist: R + moonGlobe.heightM(site.lon, site.lat) + SITE_ARRIVAL_ALT_M, toTilt: SITE_ARRIVAL_TILT_DEG }
+      : { toDist: Math.max(MIN_ZOOM_RADII * R, 1.35 * R) };
+  };
   /** Apollo site fly-to (2026-08-12): land on the site's local vertical
    *  INSIDE the surface-patch band so real imagery fills the view, then
    *  notify the parent's site card. toDir/toDist given explicitly, so
@@ -4451,11 +4458,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const n = normalFromLonLat(site.lon, site.lat, Xs, Ys, Zs, iauPrimeMeridianDeg("moon", timeMs));
     const R = radiusM("moon");
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    // the GPU Moon has real ground to stand over, so arrive low and leaning; the CPU one keeps its old overview
-    ensureMoonGlobe();
-    beginFlight("moon", moonGlobe
-      ? { toDir: n, toDist: R + moonGlobe.heightM(site.lon, site.lat) + SITE_ARRIVAL_ALT_M, toTilt: SITE_ARRIVAL_TILT_DEG, siteClaim: true }
-      : { toDir: n, toDist: Math.max(MIN_ZOOM_RADII * R, 1.35 * R), siteClaim: true });
+    beginFlight("moon", { toDir: n, ...siteArrival(site, R), siteClaim: true });
     opts.onFocusSite?.(siteId);
   };
   const onClick = (e: MouseEvent): void => {

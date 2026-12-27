@@ -14,6 +14,8 @@ Outputs. All equirectangular, longitude -180 at the left edge, north at the top 
   color_4k.webp     4096x2048 RGB   colour with the least baked-in shadow: the far view, lit by the relief
   slope_4k.webp     4096x4096 grey  two maps stacked: dh/dEast above, dh/dSouth below (encoding: SLOPE below)
   height_2k.webp    2048x1024 RGB   lossless; metres = (R*256 + G) * 4 - 9200
+  relief/<x>_<y>.webp  1024x1024 RGB  lossless; metres = R*256 + G - 9200. Fine elevation, 333 m/px, for the 11.25 degree
+                    squares listed in client/src/lib/celestial/moonRelief.ts; the outer 64 pixels ease into height_2k
   tone_1k.webp      1024x512  RGB   colour / WAC, both blurred: multiplies ANY WAC tile into the colour map's tone
 That ratio map is why no loaded tile can show as a rectangle: every source lands on one tone by construction.
 (Kaguya tiles sit a constant 1.13 below the WAC mosaic, measured on 60 Trek tiles; the renderer applies it.)
@@ -21,7 +23,7 @@ That ratio map is why no loaded tile can show as a rectangle: every source lands
 The LOLA cube stores longitude 0..360 although its header says -180..180. The bake checks the elevation against
 the imagery (crater shading must correlate) and refuses to write if they do not line up.
 """
-import os, subprocess, sys
+import os, re, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 
@@ -110,6 +112,46 @@ def blur_nan(a, s):
     return blur(np.where(m, a, 0), s) / np.maximum(blur(m.astype(float), s), 1e-3)
 
 
+def bake_relief(job):
+    """One fine elevation square. x, y = its west/north corner on the 64 x 32 grid of 5.625 degrees."""
+    import rasterio
+    from PIL import Image
+    from scipy.ndimage import map_coordinates
+    x, y, lola = job
+    n, edge = 1024, 64
+    west, north = -180 + x * 5.625, 90 - y * 5.625
+    lon, colat = west + (np.arange(n) + .5) * 11.25 / n, 90 - north + (np.arange(n) + .5) * 11.25 / n
+    with rasterio.open(lola) as d:                       # 0..360, half metres
+        r0, r1 = max(0, int((90 - north) * 128) - 4), min(d.height, int((101.25 - north) * 128) + 5)
+        a = d.read(1, window=((r0, r1), (0, d.width))).astype(np.float32) * .5
+    a = np.concatenate([a[:, -4:], a, a[:, :4]], 1)
+    cols, rows = np.meshgrid((lon % 360) * 128 - .5 + 4, colat * 128 - .5 - r0)
+    fine = map_coordinates(a, [rows, cols], order=1, mode="nearest")
+    g = np.asarray(Image.open(os.path.join(OUT, "height_2k.webp")).convert("RGB")).astype(np.float32)
+    g = (g[..., 0] * 256 + g[..., 1]) * HEIGHT_STEP_M + HEIGHT_BASE_M
+    g = np.concatenate([g[:, -2:], g, g[:, :2]], 1)
+    f = 2048 / 360
+    cols, rows = np.meshgrid(((lon + 180) * f - .5) % 2048 + 2, colat * f - .5)
+    coarse = map_coordinates(g, [rows, cols], order=1, mode="nearest")
+    e = np.clip(np.minimum(np.arange(n) + .5, n - np.arange(n) - .5) / edge, 0, 1)
+    e = e * e * (3 - 2 * e)
+    w = np.minimum.outer(e, e)
+    q = np.round(coarse * (1 - w) + fine * w - HEIGHT_BASE_M).astype(int)
+    p = os.path.join(OUT, "relief", f"{x}_{y}.webp")
+    Image.fromarray(np.dstack([q >> 8, q & 255, np.zeros_like(q)]).astype(np.uint8)).save(p, "WEBP", lossless=True, exact=True, quality=100, method=6)
+    return f"relief/{x}_{y}.webp: {os.path.getsize(p)/1e6:.2f} MB"
+
+
+def relief(lola):
+    src = open(os.path.join(ROOT, "client/src/lib/celestial/moonRelief.ts")).read()
+    src = src[src.index("RELIEF_PATCHES"):]
+    squares = re.findall(r'\[(\d+), (\d+), "', src[:src.index("];")])
+    os.makedirs(os.path.join(OUT, "relief"), exist_ok=True)
+    with ProcessPoolExecutor(8) as ex:
+        for line in ex.map(bake_relief, [(int(x), int(y), lola) for x, y in squares]):
+            print(line)
+
+
 def main():
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
@@ -159,6 +201,8 @@ def main():
     tone[-ring:] = tone[-ring - 1]
     print("tone p1/50/99", np.percentile(tone, [1, 50, 99]).round(2))
     save("tone_1k.webp", tone / 6 * 255, quality=90)
+
+    relief(os.path.join(work, LOLA))
 
     if "--keep" not in sys.argv:
         for n in (WAC, LOLA):

@@ -19,6 +19,10 @@ import {
 } from "../../render/tileCore.ts";
 
 import { surfacePixelRatio } from "../deviceTier";
+import {
+  RELIEF, inReliefPatch, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
+  type ReliefData, type ReliefPatch, type ReliefSpec,
+} from "./moonRelief";
 
 export const MOON_BASE = "/space/moon/";
 
@@ -33,7 +37,7 @@ export interface MoonLight {
 
 export interface MoonGlobeStats {
   ready: boolean; relief: boolean; tilesDrawn: number; tilesResident: number; tilesLoading: number;
-  finestLevel: number; frameMs: number; failures: number;
+  finestLevel: number; frameMs: number; failures: number; fineRelief: number;
 }
 
 export interface Bitmapish { readonly width: number; readonly height: number; close(): void }
@@ -43,8 +47,8 @@ export interface MoonGlobeDeps {
   base?: string;
   /** decode an image off the main thread; `crop` = [x, y, w, h]. */
   loadImage: (url: string, signal: AbortSignal, crop?: [number, number, number, number]) => Promise<Bitmapish>;
-  /** RGBA bytes of a decoded image (only the small height grid goes through this). */
-  readPixels: (img: Bitmapish) => Uint8ClampedArray | Uint8Array;
+  /** fetch and prepare one elevation picture, off the page's thread where that is possible. */
+  loadRelief: (url: string, spec: ReliefSpec, signal: AbortSignal) => Promise<ReliefData>;
   fetchTile: FetchLike;
   decodeTile: DecodeLike;
   now: () => number;
@@ -65,6 +69,11 @@ export interface MoonGlobe {
   dispose(): void;
 }
 
+/** A map position in a fine patch's own 0..1. The Moon goes round: a patch that starts at 174 degrees east runs past the
+ *  180 degree line, where the map position starts again at 0. */
+const FINE_UV = `uniform vec4 uHM;
+vec2 fineUv(vec2 q){ vec2 p=q*uHM.xy+uHM.zw; p.x=mod(p.x+8.,uHM.x)-8.; return p; }`;
+
 const VERT = `#version 300 es
 precision highp float; precision highp sampler2D;
 layout(location=0) in vec3 aPos;            // x,y in -1..1 over the patch; z = 1 on the skirt
@@ -73,7 +82,9 @@ uniform mat3 uAxes;                         // patch (east, north, up) to view a
 uniform vec4 uPatch;                        // lon0, lat0, half angle, skirt depth
 uniform vec4 uProj;                         // 2k/w, 2k/h, centre offsets
 uniform vec2 uDepth; uniform float uRelief, uHLod;
-uniform sampler2D uHeight, uWac;
+uniform sampler2D uHeight, uHeightG, uWac;  // the elevation of this patch, the global one
+${FINE_UV}
+uniform float uHLodG, uFine;   // map position to uHeight's own; how far a fine patch has risen (0..1)
 uniform vec2 uUnder;                        // the ground under the eye, lon/lat
 out vec2 vD; out vec3 vN; out vec3 vPos; out float vDist; out float vExp; out float vLoc;
 void main(){
@@ -82,7 +93,9 @@ void main(){
   vec3 o=vec3(cos(lat)*sin(dlon), sin(dlat)+cos(lat)*sin(uPatch.y)*omc, -2.*sv*sv-cos(lat)*cos(uPatch.y)*omc);
   vec3 up=vec3(o.xy, o.z+1.);
   vec2 g=vec2((uPatch.x+dlon)*.15915494309+.5, .5-lat*.31830988618);
-  float hgt=textureLod(uHeight,g,uHLod).r*uRelief - aPos.z*uPatch.w;
+  float hgt=textureLod(uHeightG,g,uHLodG).r;
+  if(uFine>0.) hgt=mix(hgt,textureLod(uHeight,fineUv(g),uHLod).r,uFine);
+  hgt=hgt*uRelief - aPos.z*uPatch.w;
   vec3 p=o+up*hgt;
   vec3 c=uCam+uAxes*p;
   gl_Position=vec4(c.x*uProj.x+c.z*uProj.z, c.y*uProj.y+c.z*uProj.w, c.z*uDepth.x+uDepth.y, c.z);
@@ -98,7 +111,9 @@ const FRAG = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 vD; in vec3 vN; in vec3 vPos; in float vDist; in float vExp; in float vLoc;
 uniform vec4 uPatch; uniform vec3 uSun, uEye, uEarth;   // directions in patch axes
-uniform sampler2D uHeight, uSlope, uWac, uColor, uTone, uA, uB;
+uniform sampler2D uHeight, uSlope, uHeightG, uSlopeG, uWac, uColor, uTone, uA, uB;
+${FINE_UV}
+uniform float uFine;
 uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain (0 = match), weight
 uniform float uRelief, uMap, uReal, uSunlit, uPxRad;
 uniform vec2 uNearFar;   // this patch reaches into the near look / the far look (0 or 1)
@@ -106,6 +121,11 @@ out vec4 frag;
 const float RKM=1737.4;
 vec2 guv(float lon,float lat){ return vec2(lon*.15915494309+.5, .5-lat*.31830988618); }
 float dec(float v){ float s=(v-.5)*2.; return s*abs(s); }
+// elevation at a map position: the fine patch where it reaches, the global grid beyond it
+float hAt(vec2 q){
+  vec2 p=fineUv(q);
+  return uFine>=1. && p.x>0. && p.y>0. && p.x<1. && p.y<1. ? textureLod(uHeight,p,0.).r : textureLod(uHeightG,q,0.).r;
+}
 void layer(inout float g, sampler2D t, vec4 uvm, float gain, float w){
   vec2 uv=vec2(vD.x,-vD.y)/(2.*uPatch.z)+.5; uv=uvm.xy+uv*uvm.z;
   vec4 s=texture(t,uv);
@@ -116,7 +136,9 @@ void main(){
   float lon=uPatch.x+vD.x, lat=uPatch.y+vD.y; vec2 q=guv(lon,lat);
   vec3 N=normalize(vN), axis=vec3(0.,cos(uPatch.y),sin(uPatch.y));
   vec3 E=normalize(cross(axis,N)+vec3(1e-7,0.,0.)), Nn=cross(N,E);
-  vec2 sl=texture(uSlope,q).rg;
+  vec2 sl=vec2(.5);
+  if(uFine<1.) sl=texture(uSlopeG,q).rg;
+  if(uFine>0.) sl=mix(sl,texture(uSlope,fineUv(q)).rg,uFine);
   float dE=dec(sl.r)*uRelief, dS=dec(sl.g)*uRelief;
   vec3 n=normalize(N-E*dE+Nn*dS);
 
@@ -152,11 +174,11 @@ void main(){
     // cast shadows from the elevation grid where the Sun is low: march toward it, dropping with the ground's curve
     if(flat0<.42 && flat0>-.12 && uRelief>.5){
       vec3 H=uSun-N*flat0; float hl=length(H); H/=max(hl,1e-4);
-      float tanS=flat0/max(hl,1e-4), h0=textureLod(uHeight,q,0.).r*RKM+.25, lit=1.;
+      float tanS=flat0/max(hl,1e-4), h0=hAt(q)*RKM+(uFine>=1.?.03:.25), lit=1.;
       vec2 st=vec2(dot(H,E)/max(cos(lat),.05), dot(H,Nn));
-      float d=3.; 
+      float d=uFine>=1.?.7:3.;       // finer ground throws shorter shadows: start closer
       for(int i=0;i<9;i++){
-        float a=d/RKM; float h=textureLod(uHeight,guv(lon+st.x*a,lat+st.y*a),0.).r*RKM;
+        float a=d/RKM; float h=hAt(guv(lon+st.x*a,lat+st.y*a))*RKM;
         float ray=h0+d*tanS+d*d/(2.*RKM);
         lit=min(lit,(ray-h)/(d*.014)+.5); d*=1.66;
       }
@@ -188,8 +210,11 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
     gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`moon shader: ${gl.getShaderInfoLog(s)}`);
     return s;
+  };
+  const compiled = (p: WebGLProgram, ...shaders: WebGLShader[]): void => {
+    if (gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+    throw new Error(`moon program: ${gl.getProgramInfoLog(p)} ${shaders.map((s) => gl.getShaderInfoLog(s)).join(" ")}`);
   };
   const prog = gl.createProgram()!;
   const vs = shader(gl.VERTEX_SHADER, VERT);
@@ -197,17 +222,43 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(`moon program: ${gl.getProgramInfoLog(prog)}`);
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
+  // Asking anything of a program waits for its compiler, and on Windows this shader takes it a quarter of a second: the
+  // whole page stood still for it. The browser says when it is done, and until then nothing is asked.
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const U = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(prog, n);
-  const u = {
+  const locate = () => ({
     cam: U("uCam"), axes: U("uAxes"), patch: U("uPatch"), proj: U("uProj"), depth: U("uDepth"), relief: U("uRelief"), hlod: U("uHLod"),
     sun: U("uSun"), eye: U("uEye"), earth: U("uEarth"), uvA: U("uUvA"), uvB: U("uUvB"), gain: U("uGain"), has: U("uHas"),
     map: U("uMap"), real: U("uReal"), sunlit: U("uSunlit"), pxRad: U("uPxRad"), under: U("uUnder"), nearFar: U("uNearFar"),
-  };
-  gl.useProgram(prog);
-  ["uHeight", "uSlope", "uWac", "uColor", "uTone", "uA", "uB"].forEach((n, i) => gl.uniform1i(U(n), i));
+    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"),
+  });
+  let u: ReturnType<typeof locate> | null = null;
+  let broken = false;
+  /** the program's uniforms once the compiler is done; null until then. */
+  function program(): ReturnType<typeof locate> | null {
+    if (u || broken) return u;
+    if (parallel && !gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR)) return null;
+    try {
+      compiled(prog, vs, fs);
+    } catch (err) {
+      broken = true;
+      failures++;
+      console.error("[moonGlobe]", err);
+      return null;
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    gl.useProgram(prog);
+    // unit 7 is the one uploads bind to
+    const units: Record<string, number> = { uHeight: 0, uSlope: 1, uWac: 2, uColor: 3, uTone: 4, uA: 5, uB: 6, uHeightG: 8, uSlopeG: 9 };
+    for (const n of Object.keys(units)) gl.uniform1i(U(n), units[n]);
+    return (u = locate());
+  }
+  function awaitProgram(): void {
+    if (disposed || broken) return;
+    if (program()) { deps.onUpdate(); return; }
+    setTimeout(awaitProgram, 30);
+  }
 
   // the patch grid: (SEGS+1)^2 ground vertices, then a skirt ring that hides the seam between two levels of detail
   const N = PATCH_SEGS + 1;
@@ -335,6 +386,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.attachShader(fold, v);
     gl.attachShader(fold, f);
     gl.linkProgram(fold);
+    while (parallel && !disposed && !gl.getProgramParameter(fold, parallel.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 15));
+    if (disposed) return;
+    compiled(fold, v, f);
     gl.deleteShader(v);
     gl.deleteShader(f);
     const fb = gl.createFramebuffer();
@@ -359,38 +413,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.deleteTexture(src);
     textures.delete(src);
   }
-  async function decodeHeight(img: Bitmapish): Promise<void> {
-    const { W, H, STEP_M, BASE_M } = HEIGHT;
-    const px = deps.readPixels(img);
-    img.close();
-    const g = new Int16Array(W * H);
-    const km = new Float32Array(W * H);
-    const rows = 128;    // bands, so no single task holds the page
-    for (let y0 = 0; y0 < H; y0 += rows) {
-      for (let i = y0 * W, end = Math.min(H, y0 + rows) * W; i < end; i++) {
-        const m = (px[i * 4] * 256 + px[i * 4 + 1]) * STEP_M + BASE_M;
-        g[i] = m;
-        km[i] = m / MOON_RADIUS_M;
-      }
-      await tick();
-      if (disposed) return;
-    }
-    // the smaller levels are averaged here: WebGL2 refuses generateMipmap on half-float unless an extension is there,
-    // and an incomplete texture reads as zero, which is a perfectly flat Moon with no error anyone would see
-    const levels: { w: number; h: number; d: Float32Array }[] = [{ w: W, h: H, d: km }];
-    for (let l = levels[0]; l.w > 1 || l.h > 1;) {
-      const w = Math.max(1, l.w >> 1), h = Math.max(1, l.h >> 1), d = new Float32Array(w * h);
-      const sx = l.w > 1 ? 1 : 0, sy = l.h > 1 ? l.w : 0;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = (y * (sy ? 2 : 1)) * l.w + x * (sx ? 2 : 1);
-        d[y * w + x] = (l.d[i] + l.d[i + sx] + l.d[i + sy] + l.d[i + sx + sy]) / 4;
-      }
-      levels.push(l = { w, h, d });
-      if (w >= 512) await tick();
-    }
-    if (disposed) return;
-    grid = g;
-    const t = makeTex(gl.REPEAT, () => gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.R16F, W, H), false);
+  async function uploadHeight(r: ReliefData, wrapS: number): Promise<WebGLTexture | null> {
+    const { levels } = r;
+    const t = makeTex(wrapS, () => gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.R16F, levels[0].w, levels[0].h), false);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     for (let i = 0; i < levels.length; i++) {
       const l = levels[i];
@@ -398,13 +423,94 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
         const n = Math.min(256, l.h - y);
         gl.activeTexture(gl.TEXTURE7);
         gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.texSubImage2D(gl.TEXTURE_2D, i, 0, y, l.w, n, gl.RED, gl.FLOAT, l.d.subarray(y * l.w, (y + n) * l.w));
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, i, 0, y, l.w, n, gl.RED, gl.HALF_FLOAT, l.d.subarray(y * l.w, (y + n) * l.w));
         if (l.w >= 512) await tick();
-        if (disposed) return;
+        if (disposed) return null;
       }
     }
-    tex.height = t;
+    return t;
   }
+  async function loadGlobalHeight(): Promise<void> {
+    const { W, H, STEP_M, BASE_M } = HEIGHT;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const r = await deps.loadRelief(`${base}height_2k.webp`, { w: W, h: H, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M }, abort.signal);
+        if (disposed) return;
+        const t = await uploadHeight(r, gl.REPEAT);
+        if (!t) return;
+        grid = r.grid;
+        tex.height = t;
+        return;
+      } catch (err) {
+        if (disposed || abort.signal.aborted) return;
+        if (attempt >= 2) { failures++; console.error("[moonGlobe] the elevation map did not load", err); return; }
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      }
+    }
+  }
+
+  // ── fine relief around the places people fly to ───────────────────────────
+  interface Fine { p: ReliefPatch; grid: Int16Array | null; height: WebGLTexture | null; slope: WebGLTexture | null; at: number; used: number; retryAt: number }
+  const fine = new Map<string, Fine>();
+  const FINE_MAX = lowPower ? 2 : 4;
+  let fineLoading = false;
+  const drop = (t: WebGLTexture | null): void => { if (t) { gl.deleteTexture(t); textures.delete(t); } };
+  async function loadFine(f: Fine): Promise<void> {
+    fineLoading = true;
+    try {
+      const { PX, STEP_M, BASE_M, SPAN_DEG } = RELIEF;
+      const r = await deps.loadRelief(`${base}relief/${f.p.id}.webp`,
+        { w: PX, h: PX, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M, slopeFrom: { latTop: f.p.latMax, spanDeg: SPAN_DEG } }, abort.signal);
+      if (disposed || !r.slope) return;
+      const height = await uploadHeight(r, gl.CLAMP_TO_EDGE);
+      if (!height) return;
+      const slope = makeTex(gl.CLAMP_TO_EDGE, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, PX, PX, 0, gl.RG, gl.UNSIGNED_BYTE, r.slope));
+      Object.assign(f, { height, slope, grid: r.grid, at: deps.now() });
+    } catch (err) {
+      if (!disposed) { f.retryAt = deps.now() + 60_000; console.warn(`[moonGlobe] fine relief ${f.p.id} did not load`, err); }
+    } finally {
+      fineLoading = false;
+      if (!disposed) deps.onUpdate();
+    }
+  }
+  /** Ask for the patches this view can use, one at a time, nearest first; let go of the ones least recently used. */
+  function updateFine(v: MoonView, t0: number): Fine[] {
+    if (!reliefAt) return [];
+    const l = Math.hypot(v.eye.x, v.eye.y, v.eye.z) || 1;
+    const lon = (Math.atan2(v.eye.y, v.eye.x) * 180) / Math.PI, lat = (Math.asin(v.eye.z / l) * 180) / Math.PI;
+    const wanted = wantedRelief(lon, lat, ((l - 1) * MOON_RADIUS_M) / 1000, FINE_MAX);
+    const out: Fine[] = [];
+    for (const p of wanted) {
+      let f = fine.get(p.id);
+      if (!f) fine.set(p.id, (f = { p, grid: null, height: null, slope: null, at: 0, used: t0, retryAt: 0 }));
+      f.used = t0;
+      if (f.height) out.push(f);
+      else if (!fineLoading && t0 >= f.retryAt) void loadFine(f);
+    }
+    if (fine.size > FINE_MAX + 2) {
+      const old = Array.from(fine.values()).filter((f) => f.used !== t0 && (f.height || f.retryAt)).sort((a, b) => a.used - b.used)[0];
+      if (old) { drop(old.height); drop(old.slope); fine.delete(old.p.id); }
+    }
+    return out;
+  }
+  const risen = (f: Fine, t: number): number => Math.min(1, (t - f.at) / RELIEF_MS);
+  /** ground height, metres, from the finest elevation in place. */
+  function heightAt(lon: number, lat: number, t: number): number {
+    if (!reliefAt) return 0;
+    let m = sampleHeightM(grid, lon, lat);
+    for (const f of Array.from(fine.values())) {
+      if (!f.grid) continue;
+      const at = inReliefPatch(f.p, lon, lat);
+      if (!at) continue;
+      const w = risen(f, t);
+      m = m * (1 - w) + samplePatchM(f.grid, at.x, at.y) * w;
+      break;
+    }
+    return m * Math.min(1, (t - reliefAt) / RELIEF_MS);
+  }
+
+  awaitProgram();
   void Promise.all([
     load("tone_1k.webp", (i) => upload("tone", i, true)),
     load("wac_4k.webp", (i) => upload("wac", i, false)),
@@ -415,7 +521,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     deps.onUpdate();
     void Promise.all([
       load("slope_4k.webp", packSlope),
-      load("height_2k.webp", decodeHeight),
+      loadGlobalHeight(),
     ]).then(() => {
       if (disposed || failures) return;
       reliefAt = deps.now();
@@ -460,7 +566,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
 
   function render(v: MoonView, light: MoonLight, scale = 1): boolean {
     if (disposed || !colorReady || gl.isContextLost()) return false;
+    const u = program();
+    if (!u) return false;
     const t0 = deps.now();
+    const patches = updateFine(v, t0);
     const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260 });
 
     // ask for what is on screen, and for the tile two levels up first: it covers sixteen of them while they load
@@ -493,10 +602,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.disable(gl.CULL_FACE);
     gl.useProgram(prog);
     gl.bindVertexArray(vao);
-    bind(0, tex.height); bind(1, tex.slope); bind(2, tex.wac); bind(3, tex.color); bind(4, tex.tone);
+    bind(0, tex.height); bind(1, tex.slope); bind(8, tex.height); bind(9, tex.slope); bind(2, tex.wac); bind(3, tex.color); bind(4, tex.tone);
     const relief = reliefAt ? Math.min(1, (t0 - reliefAt) / RELIEF_MS) : 0;
     const eyeLen = Math.hypot(v.eye.x, v.eye.y, v.eye.z);
-    const alt = Math.max(1e-7, eyeLen - 1 - (relief ? groundRadii(v) : 0));
+    const alt = Math.max(1e-7, eyeLen - 1 - groundRadii(v, t0));
     const near = Math.max(1e-7, alt * 0.1);
     const far = Math.sqrt(Math.max(0, eyeLen * eyeLen - 1)) + 0.12;
     gl.uniform4f(u.proj, (2 * v.k) / v.w, (2 * v.k) / v.h, (2 * v.cx) / v.w - 1, 1 - (2 * v.cy) / v.h);
@@ -527,6 +636,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       if (hit.node.state === NodeState.FADING) fading = true;
       return [src ? src.gain : 1, f];
     };
+    let bound: Fine | undefined;
     // near to far: the depth test then rejects most hidden ground before its shader runs
     tiles.sort((a, b) => a.dist - b.dist);
     for (const t of tiles) {
@@ -538,7 +648,19 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       ax[6] = D(f.c, v.r); ax[7] = D(f.c, v.u); ax[8] = D(f.c, v.f);
       gl.uniformMatrix3fv(u.axes, false, ax);
       gl.uniform4f(u.patch, f.lon0, f.lat0, f.half, f.half * 0.04);
-      gl.uniform1f(u.hlod, Math.max(0, Math.log2((f.half * 2 * HEIGHT.W) / (PATCH_SEGS * 2 * Math.PI))));
+      const lod = (around: number): number => Math.max(0, Math.log2((f.half * 2 * around) / (PATCH_SEGS * 2 * Math.PI)));
+      gl.uniform1f(u.hlodG, lod(HEIGHT.W));
+      const r = patches.find((q) => tileInRelief(q.p, t.id));
+      if (r !== bound) {
+        bind(0, r ? r.height! : tex.height);
+        bind(1, r ? r.slope! : tex.slope);
+        if (r) gl.uniform4f(u.hm, r.p.sx, r.p.sy, r.p.ox, r.p.oy);
+        bound = r;
+      }
+      const up = r ? risen(r, t0) : 0;
+      if (r) gl.uniform1f(u.hlod, lod((RELIEF.PX * 360) / RELIEF.SPAN_DEG));
+      if (r && up < 1) fading = true;
+      gl.uniform1f(u.fine, up);
       gl.uniform3f(u.sun, D(f.e, v.sun), D(f.n, v.sun), D(f.c, v.sun));
       gl.uniform3f(u.eye, -D(rel, f.e), -D(rel, f.n), -D(rel, f.c));
       gl.uniform3f(u.earth, f.e.x, f.n.x, f.c.x);     // the Earth hangs over longitude 0
@@ -559,27 +681,27 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     }
     gl.bindVertexArray(null);
     frameMs = deps.now() - t0;
-    return fading || streamer.inflightCount > 0;
+    return fading || fineLoading || streamer.inflightCount > 0;
   }
 
   /** ground height under the eye, in radii. */
-  function groundRadii(v: MoonView): number {
+  function groundRadii(v: MoonView, t: number): number {
     const l = Math.hypot(v.eye.x, v.eye.y, v.eye.z) || 1;
-    return sampleHeightM(grid, (Math.atan2(v.eye.y, v.eye.x) * 180) / Math.PI, (Math.asin(v.eye.z / l) * 180) / Math.PI) / MOON_RADIUS_M;
+    return heightAt((Math.atan2(v.eye.y, v.eye.x) * 180) / Math.PI, (Math.asin(v.eye.z / l) * 180) / Math.PI, t) / MOON_RADIUS_M;
   }
 
   return {
     render,
-    get ready() { return colorReady && !disposed && !gl.isContextLost(); },
+    get ready() { return colorReady && u !== null && !disposed && !gl.isContextLost(); },
     // rises with the drawn ground, so the camera and the labels never jump when it arrives
-    heightM: (lon, lat) => (reliefAt ? sampleHeightM(grid, lon, lat) * Math.min(1, (deps.now() - reliefAt) / RELIEF_MS) : 0),
+    heightM: (lon, lat) => heightAt(lon, lat, deps.now()),
     credit(): string {
       return `Moon: NASA LRO${onScreen.has("kaguya") ? ", JAXA Kaguya" : ""} · NASA Moon Trek, USGS`;
     },
     stats(): MoonGlobeStats {
       let resident = 0;
       streamer.nodes.forEach((n) => { if (n.drawable) resident++; });
-      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures };
+      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures, fineRelief: Array.from(fine.values()).filter((f) => f.height).length };
     },
     dispose(): void {
       if (disposed) return;
@@ -588,6 +710,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       streamer.dispose();
       textures.forEach((t) => gl.deleteTexture(t));
       textures.clear();
+      fine.clear();
       gl.deleteBuffer(vbo);
       gl.deleteBuffer(ibo);
       gl.deleteVertexArray(vao);
@@ -595,6 +718,53 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       grid = null;
       dead.clear();
     },
+  };
+}
+
+/** Elevation pictures through one worker; on the page itself where the worker cannot start. */
+function reliefLoader(opts: ImageBitmapOptions): { load: MoonGlobeDeps["loadRelief"]; close(): void } {
+  let worker: Worker | null = null;
+  let seq = 0;
+  const open = new Map<number, { url: string; spec: ReliefSpec; ok: (d: ReliefData) => void; no: (e: Error) => void }>();
+  const onPage = async (url: string, spec: ReliefSpec): Promise<ReliefData> => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const img = await createImageBitmap(await res.blob(), opts);
+    const c = document.createElement("canvas");
+    c.width = spec.w;
+    c.height = spec.h;
+    const x = c.getContext("2d", { willReadFrequently: true })!;
+    x.drawImage(img, 0, 0);
+    img.close();
+    return reliefFromPixels(x.getImageData(0, 0, spec.w, spec.h).data, spec);
+  };
+  const giveUp = (): void => {      // the worker is gone: what it held is done here instead
+    worker?.terminate();
+    worker = null;
+    for (const [id, j] of Array.from(open)) { open.delete(id); onPage(j.url, j.spec).then(j.ok, j.no); }
+  };
+  try {
+    worker = new Worker(new URL("./moonReliefWorker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (ev: MessageEvent<{ id: number; data?: ReliefData; error?: string }>) => {
+      const j = open.get(ev.data.id);
+      if (!j) return;
+      open.delete(ev.data.id);
+      if (ev.data.data) j.ok(ev.data.data);
+      else j.no(new Error(ev.data.error ?? "no answer"));
+    };
+    worker.onerror = giveUp;
+  } catch (err) {
+    console.debug("[moonGlobe] no worker, elevation is prepared on the page", err);
+  }
+  return {
+    load: (url, spec, signal) => new Promise((ok, no) => {
+      if (signal.aborted) { no(new Error("aborted")); return; }
+      if (!worker) { onPage(url, spec).then(ok, no); return; }
+      const id = ++seq;
+      open.set(id, { url, spec, ok, no });
+      worker.postMessage({ id, url: new URL(url, location.href).href, spec });
+    }),
+    close(): void { worker?.terminate(); worker = null; open.clear(); },
   };
 }
 
@@ -606,6 +776,7 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
   if (!gl) return null;
   const opts: ImageBitmapOptions = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
   const nav = navigator as Navigator & { deviceMemory?: number };
+  const relief = reliefLoader(opts);
   let globe: MoonGlobe;
   try {
     globe = createMoonGlobe({
@@ -620,25 +791,21 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
         const blob = await res.blob();
         return crop ? createImageBitmap(blob, crop[0], crop[1], crop[2], crop[3], opts) : createImageBitmap(blob, opts);
       },
-      readPixels: (img) => {
-        const c = document.createElement("canvas");
-        c.width = img.width;
-        c.height = img.height;
-        const x = c.getContext("2d", { willReadFrequently: true })!;
-        x.drawImage(img as unknown as CanvasImageSource, 0, 0);
-        return x.getImageData(0, 0, img.width, img.height).data;
-      },
+      loadRelief: relief.load,
       fetchTile: (url, init) => fetch(url, { signal: init.signal, mode: "cors" }),
       decodeTile: (blob) => createImageBitmap(blob as Blob, opts),
       now: () => performance.now(),
       onUpdate,
     });
   } catch (err) {
+    relief.close();
     console.error("[moonGlobe] falling back to the CPU Moon", err);
     return null;
   }
+  const dispose = globe.dispose.bind(globe);
   return Object.assign(globe, {
     canvas,
+    dispose(): void { relief.close(); dispose(); },
     resize(w: number, h: number, dpr: number): void {
       const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
       if (canvas.width !== W) canvas.width = W;
@@ -649,7 +816,7 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
 
 // ── Law IV budget declaration ───────────────────────────────────────────────
 // Pinned maps: colour 4096x2048 RGBA + mips 44.7 MB, WAC 4096x2048 8-bit + mips 11.2, the slope map 22.4, height
-// 2048x1024 half-float + mips 5.6, tone 2.7 = 86.6 MB. Tiles: tileCore evicts at its own device budget; a view holds
+// 2048x1024 half-float + mips 5.6, tone 2.7 = 86.6 MB. Fine relief: at most 6 patches at 5.6 MB = 34 MB. Tiles: tileCore evicts at its own device budget; a view holds
 // at most ~260 tiles at 176 KB plus their ancestors, ~60 MB. Drawing buffer (no multisampling) at 1440x900 x2: ~42 MB.
 export const maxFeatures = 260;
-export const vramBudget = 190; // MB
+export const vramBudget = 224; // MB
