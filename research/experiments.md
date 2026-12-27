@@ -127171,3 +127171,13 @@ NOTHING LIVE CHANGED. ROLLBACK: n/a (research only).
 FOR MIKE (reaction speed, restated, no new decision): the three filed choices stay his — F3 (halve the floor under SPY's 200-day: −2.9 pp max DD for −0.4..−1.3 pp/yr after tax), the calm-market cap (rs4: 1.25x/1.0x vs 1.5x), and the after-tax band (rs7: +1.3 pp/yr, deeper sell-offs). Wishlist 2026-12-16 and its UPDATEs.
 NEXT: e4c (commit selected IDs on subsampled runs) is a small tooling item; e4s needs DIAG_TOKEN. Edge queue otherwise waits on Mike's wishlist calls and rg1-judge (2027-03-24).
 STARVED: no.
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [REPAIR] — the DTCC swap ID set lives in its database only; the 145 MB second copy in memory is no longer built (v1.0.1794)
+TERRITORY: T-DATACORE, one constant (server/dtccIdsStore.ts DTCC_IDS_DEFAULT_MODE dual -> sqlite), its comments and its test. No trading code, no frozen path.
+WHY: 77% of this service's Railway bill is memory. The dual run (since 2026-11-03) kept every seen ID both in memory and in SQLite to prove they agree.
+MEASURED (production /api/health, 2026-12-27 19:33Z): memoryCount 12,688,703 = dbCount 12,688,703 = totalArchived; mismatches 0 since the 06:02Z boot; backfill done; disk guard off; in-memory table 145,013,752 bytes; database 322.8 MB on the volume (already there, unchanged). NOT READ: the audit log's older DTCC-IDS-MISMATCH rows (needs the diagnostic token); equal counts on both sides after 54 days say none is outstanding.
+EFFECT: about 145 MB less memory, about $1.45 a month at $10 per GB-month; the table's next doubling (another 145 MB) never happens. The database lookup already ran on every poll in dual mode, so no new blocking work; the per-poll COUNT(*) walk and the boot-time load of the set stop.
+RISK: none to the archive's order of writes. If the database cannot open, the call builds the in-memory set as before and logs DTCC-IDS-DB-ERROR.
+TESTS: the default is pinned as sqlite; the existing three-mode tests (same rows, byte-identical day files and index) pass, 167 of 167 across dtcc*, heap* and durability.
+CHECK AFTER DEPLOY: health `dtcc.seenIds` mode "sqlite", memoryCount null, dbCount rising with the next vendor day; no DTCC-IDS-DB-ERROR.
+ROLLBACK: VOLTRADE_DTCC_IDS_STORE=memory (or dual), or revert.
+STARVED: no.
