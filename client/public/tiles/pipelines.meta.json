@@ -100,5 +100,38 @@
    ]
   }
  },
- "tiles_bytes": 20719181
+ "tiles_bytes": 21005993,
+ "gem": {
+  "lines_matched": 9793,
+  "pipelines": 435,
+  "max_zoom": 9,
+  "km": {
+   "eia": {
+    "matched": 318078,
+    "operating": 306848,
+    "no_status": 10338,
+    "shut_in": 892
+   },
+   "osm": {
+    "matched": 217711,
+    "operating": 208222,
+    "no_status": 4031,
+    "shut_in": 3225,
+    "abandoned": 2234
+   }
+  },
+  "releases": {
+   "gas": {
+    "release": "Global Gas Infrastructure Tracker - Gas Pipelines - November 2025 release",
+    "built_at": "2026-07-07T02:26:14.236979+00:00",
+    "license": "CC BY 4.0 (verified from release Copyright sheets)"
+   },
+   "oil": {
+    "release": "GEM-GOIT-Oil-NGL-Pipelines-2026-06.xlsx",
+    "built_at": "2026-07-07T03:06:17.765677+00:00",
+    "license": "CC BY 4.0 (per-release Copyright sheets)"
+   }
+  },
+  "joined": "2026-12-27"
+ }
 }
