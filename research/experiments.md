@@ -127171,6 +127171,15 @@ NOTHING LIVE CHANGED. ROLLBACK: n/a (research only).
 FOR MIKE (reaction speed, restated, no new decision): the three filed choices stay his — F3 (halve the floor under SPY's 200-day: −2.9 pp max DD for −0.4..−1.3 pp/yr after tax), the calm-market cap (rs4: 1.25x/1.0x vs 1.5x), and the after-tax band (rs7: +1.3 pp/yr, deeper sell-offs). Wishlist 2026-12-16 and its UPDATEs.
 NEXT: e4c (commit selected IDs on subsampled runs) is a small tooling item; e4s needs DIAG_TOKEN. Edge queue otherwise waits on Mike's wishlist calls and rg1-judge (2027-03-24).
 STARVED: no.
+## 2026-12-27 (owner-asked mobile review, 14:20 ET) [PRODUCT] — Leaving the 3D map no longer crashes the site: the 3D city layer lets go of a map that is already removed (client/src/lib/city3d/cityLayer.ts, city3d.test.ts) (v1.0.1793)
+TERRITORY: T-CLIENT, the 3D city layer's teardown only. Open PRs at start: #1973 and #2049, manual-review (Mike's).
+FOUND: on the live site (v1.0.1792, desktop Chrome, signed out, nothing changed on the page): open Data in the 3D view, then go to News. The page becomes "Something went wrong. Cannot read properties of undefined (reading 'getLayer')". Stack: maplibre getLayer <- CityLayer.dispose <- the 3D city effect's cleanup in datamap.tsx.
+CAUSE: on unmount the page's first effect removes the MapLibre map, and later effects clean up after it. A removed map has no style, so getLayer throws. Every other layer's teardown guards this; the city's (v1.0.1783, 2026-12-25) did not, and an error in an effect cleanup reaches the site's error page.
+FIX: the same guard the other layers use. The rest of the teardown (tiles, GL objects, fetches, frame callbacks) already ran before that line and is unchanged.
+TESTS: city3d.test.ts, one new test: a map with no style (fails on the old line, passes now), and a live map still gives the layer up once.
+LIMITS: checked by the test; not re-driven in a browser (no local browser in this container, no preview copy).
+ROLLBACK: revert.
+STARVED: no.
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1798; main was v1.0.1792, and .1793 to .1797 are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
