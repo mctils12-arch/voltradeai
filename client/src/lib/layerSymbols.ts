@@ -42,6 +42,7 @@ const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
   lng_shipyards: { icon: "vt-shipyard", color: PLAIN },
   submarine_cables: { icon: "vt-cable-landing", color: "#f8fafc" },
   offshore_platforms: { icon: "vt-plat-fixed", color: "#fbbf24" },
+  asset_events: { icon: "vt-incident-liquid", color: "#fbb24c" },
   refineries: { icon: "vt-refinery", color: "#fbbf24" },
   data_centers: { icon: "vt-data-center", color: "#38bdf8" },
   wind_turbines: { icon: "vt-wind-turbine", color: PLAIN },
