@@ -20,7 +20,7 @@ test("the front page names only data its source lets others pass on", () => {
   assert.equal((api.match(/<li><strong>/g) ?? []).length, Object.keys(FRONT_PAGE_DATA).length, "a line without a licence check behind it");
   for (const re of [/ship/i, /vessel/i, /aircraft|plane/i, /insider/i, /13F/i, /short/i, /options/i]) assert.ok(!re.test(api), `${re} is not cleared to pass on`);
 });
-test("the limits it states are the ones a free key gets", () => {
+test("the limits it states are the ones a new key gets", () => {
   const free = TIER_LIMITS[SELF_SERVE_TIER];
   assert.ok(api.includes(`${free.perMinute} requests a minute`) && api.includes(`${free.perDay.toLocaleString("en-US")} a day`));
 });

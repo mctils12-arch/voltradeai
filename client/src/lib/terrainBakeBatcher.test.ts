@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAKE_BATCH, countStacks, installTerrainBakeBatcher, planRebakes, type Queued, type TileIDLike } from './terrainBakeBatcher.js';
+import { BAKE_BATCH, countStacks, installTerrainBakeBatcher, planPhoto, planRebakes, type Queued, type TileIDLike } from './terrainBakeBatcher.js';
 import { bakeFreeDeferrable } from './terrainBakeKeeper.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -303,4 +303,40 @@ test('datamap installs the batcher ahead of the keeper and routes deferrable fre
   assert.ok(src.slice(k, k + 400).includes('batcher.markDirty('), 'the keeper hands deferrable frees to the batcher');
   assert.ok(src.slice(k, k + 400).includes('batcher.markAllDirty()'), 'and style frees');
   assert.ok(src.includes('bakeBatcher?.dispose()'), 'torn down with the map');
+});
+
+test('planPhoto: whole photos first and nearest first, a part only every PHOTO_PART_MS, PHOTO_PER_FRAME at most', () => {
+  const last = new Map([['a', 900], ['b', 0], ['c', 900], ['d', 900]]);
+  const t = (key: string, whole: boolean) => ({ key, whole });
+  assert.deepEqual(planPhoto([t('a', false), t('b', false), t('c', true), t('d', true)], last, 1000), ['c', 'd']);
+  assert.deepEqual(planPhoto([t('a', false), t('b', false), t('c', true)], last, 1000), ['c', 'b'], 'a had a part 100 ms ago');
+  assert.deepEqual(planPhoto([], last, 1000), []);
+});
+
+test('a photo that has arrived is drawn on the next frames while the camera moves; other late data still waits', () => {
+  let now = 0;
+  const f = fakeMap(['a', 'b', 'c']);
+  const whole = new Set<string>();
+  const wantOf = new Map<string, string>(), baked = new Map<string, Record<string, string>>();
+  installTerrainBakeBatcher(f.map, BAKE_BATCH, () => now, { source: 'imagery', whole: (id) => whole.has(id.key) });
+  const rtt = f.map.painter.renderToTexture as unknown as { _rttFingerprints?: Record<string, Record<string, string>> };
+  const frame = () => {
+    now += 16; f.transform.center.lng += 0.001; // following a plane: never still
+    rtt._rttFingerprints = { imagery: Object.fromEntries(wantOf) };
+    const before = Object.values(f.tiles).map((t) => t.rtt);
+    f.frame();
+    Object.values(f.tiles).forEach((t, i) => { if (t.rtt !== before[i]) { baked.set(t.tileID.key, { imagery: wantOf.get(t.tileID.key) ?? '' }); } (t as unknown as { rttFingerprint: unknown }).rttFingerprint = baked.get(t.tileID.key) ?? {}; });
+  };
+  frame();
+  const start = f.bakes();
+  f.tiles.a.want = 'photo'; wantOf.set('a', 'photo'); whole.add('a'); // a's photo is complete
+  f.tiles.b.want = 'lines';                                          // b has a new area layer tile
+  f.tiles.c.want = 'half'; wantOf.set('c', 'half');                   // c's photo is still coming in
+  frame();
+  assert.equal(f.tiles.a.fp, 'photo', 'on the very next frame');
+  assert.equal(f.bakes(), start + 1);
+  for (let i = 0; i < 40; i++) frame(); // 640 ms
+  assert.equal(f.tiles.c.fp, 'half', 'what there is of c, after PHOTO_PART_MS');
+  assert.equal(f.tiles.b.fp, 'v0', 'b waits for the camera, as before');
+  assert.equal(f.bakes(), start + 2, 'and nothing is drawn twice');
 });

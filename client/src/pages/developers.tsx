@@ -7,7 +7,7 @@ import { Link } from "wouter";
  * over the live /api/v1 surface: the endpoint reference and every "try it"
  * sample render straight off /api/v1/meta and the live cache each endpoint
  * actually serves — the page can't drift from reality because it never
- * hardcodes a response. A free account makes its own keys on /profile
+ * hardcodes a response. An account makes its own keys on /profile
  * (2026-12-28); the API pricing draft stays clearly marked NOT FOR SALE YET.
  * Data that may be passed on comes first, each endpoint saying which it is.
  *
@@ -139,7 +139,7 @@ export default function DevelopersPage() {
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
           SEC filings, fire detections, and satellite readings — continuously,
           from day one. The archive nobody can back-buy is opening as a data
-          API. <strong>A free account makes its own keys.</strong>
+          API. <strong>Your account makes its own keys.</strong>
         </p>
         <p className="vt-dev-positioning">
           We are not a basemap competitor: the atlas layers rest on the same
@@ -300,12 +300,12 @@ export default function DevelopersPage() {
       <section className="vt-dev-section" id="keys">
         <h2>Get a key</h2>
         <ol className="vt-dev-list">
-          <li><Link href="/login?new=1&next=/profile">Create a free account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
+          <li><Link href="/login?new=1&next=/profile">Create an account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
           <li>On <Link href="/profile">your profile</Link>, make a key and copy it. It&rsquo;s shown once.</li>
           <li>Send it with each request as the <code>x-api-key</code> header.</li>
         </ol>
         <p className="vt-dev-caption">
-          Questions, or need more than the free limits? Write to <a href="mailto:hello@voltradeai.com" style={SPEC_LINK_STYLE}>hello@voltradeai.com</a>.
+          Questions, or need more than these limits? Write to <a href="mailto:hello@voltradeai.com" style={SPEC_LINK_STYLE}>hello@voltradeai.com</a>.
         </p>
       </section>
 

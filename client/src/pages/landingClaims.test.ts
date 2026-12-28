@@ -66,9 +66,14 @@ test("it says an account is needed, everywhere it used to say it was not (owner,
   const index = read("../../index.html");
   for (const text of [visible, index]) {
     assert.ok(!/open to everyone|no account needed|don&rsquo;t need an account/i.test(text));
-    assert.match(text, /free account opens/i);
+    assert.match(text, /You need an account, and some features are free\./);
   }
   assert.ok(body.includes('data-route="/login?new=1"'), "a way to make an account");
+});
+
+test("no page promises that everything is free (owner, 2026-12-28: \"an account it just free for some features\")", () => {
+  const pages = [visible, read("../../index.html"), read("../App.tsx"), ...["profile", "pricing", "developers", "about", "login", "watchlist"].map((p) => read(`${p}.tsx`))];
+  for (const text of pages) assert.ok(!/opens (all|the whole)|everything on the site is free|free forever|look up any stock for free|at no cost|a free account/i.test(text), text.match(/.{40}(opens (all|the whole)|site is free|any stock for free|at no cost|a free account).{20}/i)?.[0]);
 });
 
 test("signed-out buttons and signed-in buttons are both there, and landing.tsx switches them", () => {

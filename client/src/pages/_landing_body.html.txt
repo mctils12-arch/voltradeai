@@ -24,9 +24,9 @@
   <div class="container hero-grid">
     <div class="hero-text">
       <h1>The whole world,<br/><span class="accent">live on one map.</span></h1>
-      <p class="hero-sub">Planes, ships, trains, satellites, power plants, weather and markets. One free account opens all of it.</p>
+      <p class="hero-sub">Planes, ships, trains, satellites, power plants, weather and markets. You need an account, and some features are free.</p>
       <div class="hero-cta">
-        <a href="/login?new=1" data-route="/login?new=1" class="btn btn-primary btn-xl" data-when="out">Create a free account</a>
+        <a href="/login?new=1" data-route="/login?new=1" class="btn btn-primary btn-xl" data-when="out">Create an account</a>
         <a href="/login" data-route="/login" class="btn btn-line btn-xl" data-when="out">Log in</a>
         <a href="/app#/data" class="btn btn-primary btn-xl" data-when="in">Open the live map</a>
         <a href="/app#/analyze/options" class="btn btn-line btn-xl" data-when="in">Look up a stock</a>
@@ -115,11 +115,11 @@
   <div class="container api-grid">
     <div>
       <h2>Our data, in your software</h2>
-      <p class="lede">A free account comes with API keys. Make one on your profile, send it with each request, and get our records back as JSON.</p>
-      <p class="lede">Up to 60 requests a minute and 10,000 a day, at no cost.</p>
+      <p class="lede">Every account can make API keys. Make one on your profile, send it with each request, and get our records back as JSON.</p>
+      <p class="lede">Today&rsquo;s keys allow up to 60 requests a minute and 10,000 a day.</p>
       <div class="hero-cta">
-        <a href="/login?new=1&amp;next=/profile" data-route="/login?new=1&amp;next=/profile" class="btn btn-primary btn-xl" data-when="out">Get a free key</a>
-        <a href="/profile" data-route="/profile" class="btn btn-primary btn-xl" data-when="in">Get a free key</a>
+        <a href="/login?new=1&amp;next=/profile" data-route="/login?new=1&amp;next=/profile" class="btn btn-primary btn-xl" data-when="out">Get an API key</a>
+        <a href="/profile" data-route="/profile" class="btn btn-primary btn-xl" data-when="in">Get an API key</a>
         <a href="/developers" data-route="/developers" class="btn btn-line btn-xl">Read the API guide</a>
       </div>
     </div>
@@ -138,11 +138,11 @@
   <div class="container access">
     <div>
       <h2>Extra tools for work</h2>
-      <p class="lede">A free account opens the map. Some people need more from it, so we&rsquo;re planning paid tools that open inside this same site, with the same account. They aren&rsquo;t ready yet:</p>
+      <p class="lede">Some features are free with your account. Some people need more, so we&rsquo;re planning paid tools that open inside this same site, with the same account. They aren&rsquo;t ready yet:</p>
       <ul class="plan-list">
         <li><strong>Fleet</strong> Your own aircraft in a private list, with messages when plans change</li>
         <li><strong>History</strong> Look back over what the map recorded</li>
-        <li><strong>Data access</strong> More data and higher limits than today&rsquo;s free API</li>
+        <li><strong>Data access</strong> More data and higher limits than today&rsquo;s API</li>
       </ul>
     </div>
     <form class="access-form" id="dataintel-waitlist" novalidate>

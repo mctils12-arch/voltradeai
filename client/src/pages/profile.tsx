@@ -224,7 +224,7 @@ export default function ProfilePage({ me }: { me: Me }) {
         {p && (
           <>
             <Row title="About you" note="Your name is only shown to you."><Details p={p} /></Row>
-            <Row title="Plan" note="Everything on the site is free today.">
+            <Row title="Plan" note="Some features are free. Paid tools aren't on sale yet.">
               <dl className="vt-acct-facts">
                 <div><dt>Plan</dt><dd>{PLAN[p.plan] ?? p.plan}</dd></div>
                 <div><dt>Member since</dt><dd>{day(p.joinedAt)}</dd></div>
