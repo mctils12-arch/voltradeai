@@ -1,17 +1,11 @@
-// GridDemandView — EIA-930 hourly electric grid demand by balancing
-// authority, #/data/grid-demand. server/gridDemand.ts shipped the API-only
-// route (/api/data/grid-demand, DATACORE MAXIMUS Phase 0, v1.0.163) with no
-// client view — this is that follow-up, same wiring recipe as
-// fleetUtilization.tsx/secFtd.tsx. RAW display only: GATE 1 (revision
-// stability — an independent later re-draw of the same API) PASSED; GATE 2
-// (weather-adjusted demand residual vs forward industrial-sector returns)
-// was ATTEMPTED AND KILLED 2026-08-09 (signs disagreed at both 20d/60d
-// horizons, no comparison near significant) — stated here verbatim per the
-// same honesty standard fleetUtilization.tsx applies to its own gate status,
-// not softened to "not attempted". Reuses the generic .vt-filings-* CSS
-// (atsSummary.tsx precedent) — no new styles.
-import { useEffect, useState } from "react";
+// Electric grid demand (#/data/grid-demand): hourly demand for the lower 48,
+// the large grid operators and three regions, from EIA-930. Reported numbers
+// only. Forecast strain follows the server's withhold rule, the same one the
+// grid stress page uses (lib/gridWords.ts).
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { fmtDateTime } from "@/lib/timeDisplay";
+import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, usableForecast } from "@/lib/gridWords";
 
 interface RespondentStat {
   respondent: string;
@@ -28,7 +22,8 @@ interface GridDemandResponse {
   attribution?: string;
   time?: number;
   count?: number;
-  note?: string;
+  /** why forecast strain is withheld; null once it is shown again */
+  strain_withheld?: string | null;
   respondents?: RespondentStat[];
   warming_up?: boolean;
   error?: string;
@@ -43,35 +38,13 @@ const RESPONDENT_LABELS: Record<string, string> = {
 
 const num = (n: number | null) => (n == null ? "—" : Math.round(n).toLocaleString());
 
-/** Forecast strain: realized minus day-ahead-forecast demand for the same
- *  hour, as a % of the forecast — server contract: null forecast means DF
- *  hasn't published for that hour yet, never coerced to 0. */
-function strainPct(r: RespondentStat): number | null {
-  if (r.latest_mwh == null || r.latest_forecast_mwh == null || r.latest_forecast_mwh === 0) return null;
-  return ((r.latest_mwh - r.latest_forecast_mwh) / r.latest_forecast_mwh) * 100;
-}
-
 export default function GridDemandView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<GridDemandResponse | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/grid-demand");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<GridDemandResponse>("/api/data/grid-demand");
+  const data = feed.data;
 
   const respondents = data?.respondents ?? [];
-  // Rank by latest demand (the number this page is about), not alphabetically
-  // (the server's own default order) — descending, unknowns last.
+  const withheld = strainWithheld(data?.strain_withheld);
+  // largest demand first, unknowns last
   const ranked = [...respondents].sort((a, b) => (b.latest_mwh ?? -1) - (a.latest_mwh ?? -1));
 
   return (
@@ -80,37 +53,37 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Electric grid demand (EIA-930)</div>
+          <div className="vt-filings-title">Electric grid demand (EIA)</div>
           <div className="vt-filings-sub">
-            hourly demand by balancing authority, ~1-2h publication lag — RAW, no predictive claim ·{" "}
-            {data?.time ? `as of ${new Date(data.time).toUTCString()}` : error ? "" : "loading…"} ·{" "}
+            Hourly electricity demand by grid operator, published by the EIA one to two hours later.{" "}
+            {data?.time ? <>Read {fmtDateTime(data.time)}. </> : null}
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-
-      {!error && data && data.enabled === false && (
-        <div className="vt-filings-state">Not enabled — {data.reason || "EIA_API_KEY not set"}.</div>
-      )}
-      {!error && data && data.enabled !== false && data.warming_up && (
-        <div className="vt-filings-state">Warming up — first archive scan in progress.</div>
+      <FeedBody feed={feed}>
+      {data && data.enabled === false && (
+        <div className="vt-filings-state">This feed isn't switched on yet.</div>
       )}
 
-      {!error && data && data.enabled !== false && !data.warming_up && (
+      {data && data.enabled !== false && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data.count != null ? `${num(data.count)} respondents (US48 total, major balancing authorities, and regional aggregates)` : ""}
+            {data.count != null ? `${num(data.count)} rows: the lower 48 as a whole, the large grid operators and some regions. The regions overlap the total, so don't add them up.` : ""}
           </div>
-          {data.note && <div className="vt-filings-sub">{data.note}</div>}
           <div className="vt-filings-sub">
-            GATE 1 (revision stability) PASSED — an independent later re-draw of the same API matched within 0.24%.
-            GATE 2 (weather-adjusted demand residual vs. forward industrial-sector returns) was ATTEMPTED AND
-            KILLED 2026-08-09: predicted signs disagreed with realized returns at both the 20-day and 60-day
-            horizons, and no comparison came close to statistical significance. Nothing on this page is a
-            validated signal — display only.
+            This shows the reported numbers. It is not our own forecast. The day-ahead forecast column is the EIA's own,
+            for the same hour as the demand. A dash means it isn't out yet or only repeats the demand figure. For the
+            lower 48 it fills in as operators report, so it can be too low for the newest hours.
+          </div>
+          <div className="vt-filings-sub">
+            Forecast strain is how far demand ran above or below that forecast.{" "}
+            {withheld ? <>It is withheld for now. {STRAIN_WITHHELD_WORDS}</> : null}
+          </div>
+          <div className="vt-filings-sub">
+            We tested whether unusual demand, adjusted for weather, predicts how industrial stocks do over the next 20 and
+            60 days. It did not (August 2026).
           </div>
 
           {ranked.length > 0 ? (
@@ -118,25 +91,25 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
               <table className="vt-filings-table">
                 <thead>
                   <tr>
-                    <th>Balancing authority</th><th className="num">Latest hour (UTC)</th>
+                    <th>Grid operator</th><th className="num">Latest hour (UTC)</th>
                     <th className="num">Demand (MWh)</th><th className="num">Day-ahead forecast (MWh)</th>
-                    <th className="num">Forecast strain</th><th className="num">Hours in window</th>
+                    <th className="num">Forecast strain</th><th className="num">Hours of data</th>
                   </tr>
                 </thead>
                 <tbody>
                   {ranked.map((r) => {
-                    const strain = strainPct(r);
+                    const strain = strainPct(r.latest_mwh, r.latest_forecast_mwh, data.strain_withheld);
                     return (
                       <tr key={r.respondent}>
-                        <td data-l="Balancing authority">
+                        <td data-l="Grid operator">
                           <span className="vt-filings-ticker">{r.respondent}</span>
                           {RESPONDENT_LABELS[r.respondent] && <span> ({RESPONDENT_LABELS[r.respondent]})</span>}
                         </td>
-                        <td data-l="Latest hour (UTC)" className="num">{r.latest_period}</td>
+                        <td data-l="Latest hour (UTC)" className="num">{hourLabel(r.latest_period)}</td>
                         <td data-l="Demand (MWh)" className="num">{num(r.latest_mwh)}</td>
-                        <td data-l="Day-ahead forecast (MWh)" className="num">{num(r.latest_forecast_mwh)}</td>
-                        <td data-l="Forecast strain" className="num">{strain == null ? "—" : `${strain > 0 ? "+" : ""}${strain.toFixed(1)}%`}</td>
-                        <td data-l="Hours in window" className="num">{num(r.hours_in_window)}</td>
+                        <td data-l="Day-ahead forecast (MWh)" className="num">{num(usableForecast(r.latest_mwh, r.latest_forecast_mwh))}</td>
+                        <td data-l="Forecast strain" className="num">{withheld ? "Withheld" : strain == null ? "—" : `${strain > 0 ? "+" : ""}${strain.toFixed(1)}%`}</td>
+                        <td data-l="Hours of data" className="num">{num(r.hours_in_window)}</td>
                       </tr>
                     );
                   })}
@@ -144,10 +117,11 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">No respondents in the current archive window.</div>
+            <div className="vt-filings-state">The newest answer holds no grid operators.</div>
           )}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

@@ -7,10 +7,11 @@
 // RAW display only (kind:"raw" per datacore/README.md), no signal
 // claim — GATE 2 (velocity deltas vs forward returns) is unstarted per
 // the module's own header and datacore/signal_ladder.json.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, GitBranch } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
 import { githubSeries, weeksWithDifferentCoverage, type GithubTrendWeek } from "@/lib/historySeries";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface GithubActivityRecord {
   t: "org_week";
@@ -59,22 +60,8 @@ function latestRowsByTicker(records: GithubActivityRecord[]): GithubActivityReco
 }
 
 export default function GithubOrgActivityView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<Payload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/github-activity");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<Payload>("/api/data/github-activity");
+  const data = feed.data;
 
   const rows = useMemo(() => latestRowsByTicker(data?.records ?? []), [data]);
   // The archive's weekly history (2026-11-20, UI coverage batch C).
@@ -82,8 +69,8 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
   const uneven = weeksWithDifferentCoverage(hist.trend ?? []);
   const lastWeek = hist.trend?.length ? hist.trend[hist.trend.length - 1] : null;
   const coverage = lastWeek
-    ? `Sum over the orgs that reported each week (${lastWeek.orgs_reporting} in the newest)` +
-      (uneven > 0 ? `; ${uneven} week${uneven === 1 ? "" : "s"} in this window had a different count, so those totals are not like for like.` : "; every week in this window had the same count.")
+    ? `Added up over the companies that reported each week (${lastWeek.orgs_reporting} in the newest)` +
+      (uneven > 0 ? `; ${uneven} week${uneven === 1 ? "" : "s"} in this window had a different count, so those totals do not compare exactly.` : "; every week in this window had the same count.")
     : undefined;
 
   return (
@@ -92,26 +79,24 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <GitBranch size={16} />
         <div>
-          <div className="vt-filings-title">GitHub engineering momentum — develop-in-public watchlist</div>
+          <div className="vt-filings-title">GitHub activity of software companies</div>
           <div className="vt-filings-sub">
-            weekly merged-PR &amp; commit counts for 15 devtools/SaaS tickers — RAW, no predictive claim ·{" "}
-            {data?.time ? `updated ${new Date(data.time).toLocaleString()}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://docs.github.com/en/rest/search" target="_blank" rel="noreferrer">GitHub REST Search API <ExternalLink size={11} /></a>
+            Code changes published each week by 15 listed software companies.
+            {data?.time ? ` Updated ${new Date(data.time).toLocaleString()}.` : ""}{" "}
+            <a href="https://docs.github.com/en/rest/search" target="_blank" rel="noreferrer">Source: GitHub REST Search API <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a while on a cold start (15 orgs, rate-limited).</div>
-      )}
-      {!error && !data?.warming_up && data && rows.length === 0 && (
-        <div className="vt-filings-state">No completed week archived yet.</div>
-      )}
-
-      {!error && data && !data.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
-          <HistorySection heading="Whole watchlist, week by week (our archive, up to 26 weeks)" state={hist.state} reason={hist.reason}>
+          <div className="vt-filings-sub">
+            Only public code is counted. Many companies do most of their work in private, so a low figure does not mean little
+            work. This shows the reported counts. It is not a forecast.
+          </div>
+          {rows.length === 0 && <div className="vt-filings-state">No finished week has been saved yet.</div>}
+          <HistorySection heading="All 15 companies, week by week (up to 26 weeks we have saved)" state={hist.state} reason={hist.reason}>
             <HistoryChart unit="week" title="Merged pull requests"
               points={githubSeries(hist.trend ?? [], "total_merged_prs")}
               format={(v) => v.toLocaleString("en-US")} footnote={coverage} />
@@ -121,41 +106,42 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
           </HistorySection>
           {rows.length > 0 && (<>
           <div className="vt-filings-sub vt-shortvol-topheader">
-            most recently archived completed week per org · public-repo activity is a strategic, biased slice
-            — real signal only for companies that genuinely develop in public, noise for the rest
+            The newest finished week for each company. A merged pull request is a finished code change that was accepted. We
+            leave out changes made by the common update bots, but commits include them.
           </div>
           <div className="vt-filings-tablewrap">
             <table className="vt-filings-table">
               <thead>
                 <tr>
                   <th>Ticker</th>
-                  <th>GitHub org</th>
-                  <th>Week</th>
-                  <th className="num">Merged PRs</th>
+                  <th>GitHub account</th>
+                  <th>Week starting</th>
+                  <th className="num">Merged pull requests</th>
                   <th className="num">Commits</th>
-                  <th className="num">Unique actors</th>
+                  <th className="num">People seen (sample)</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.ticker}>
                     <td data-l="Ticker"><span className="vt-filings-ticker">{row.ticker}</span></td>
-                    <td data-l="GitHub org">{row.org}</td>
-                    <td data-l="Week">{row.weekStart}</td>
-                    <td data-l="Merged PRs" className="num">{fmtCount(row.mergedPRs)}</td>
+                    <td data-l="GitHub account">{row.org}</td>
+                    <td data-l="Week starting">{row.weekStart}</td>
+                    <td data-l="Merged pull requests" className="num">{fmtCount(row.mergedPRs)}</td>
                     <td data-l="Commits" className="num">{fmtCount(row.commits)}</td>
-                    <td data-l="Unique actors" className="num">
-                      {fmtCount(row.uniqueActorsSample)}{row.actorSampleCapped ? " (capped)" : ""}
+                    <td data-l="People seen (sample)" className="num">
+                      {row.actorSampleCapped && row.uniqueActorsSample != null ? "at least " : ""}{fmtCount(row.uniqueActorsSample)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {data?.note && <div className="vt-filings-sub vt-streams-foot">{data.note}</div>}
+          <div className="vt-filings-sub vt-streams-foot">Source: {data.attribution ?? "GitHub, Inc."}</div>
           </>)}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

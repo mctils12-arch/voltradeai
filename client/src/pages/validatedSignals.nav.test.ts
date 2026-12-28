@@ -32,10 +32,10 @@ test("datamap wires the hub as an overlay: state, hashchange listener, render, l
 });
 
 test("the hub reads the catalog route and surfaces the honesty contract, not a bare product list", () => {
-  assert.match(view, /fetch\("\/api\/data\/signal-products"\)/);
-  assert.match(view, /data\.honesty/, "server-side honesty statement rendered verbatim");
+  assert.match(view, /useFeed<\w+>\("\/api\/data\/signal-products"\)/);
+  assert.match(view, /\{HOW_TO_READ\}/, "the honesty statement is rendered (its facts are pinned in lib/signalProductWords.test.ts)");
   assert.match(view, /data\.unwired\.length > 0/, "validated-but-unwired roots are shown, never hidden");
-  assert.match(view, /not tradeable · gate 3 not passed/);
+  assert.match(view, /not a trading signal · no trading rule passed/);
   assert.match(view, /relativeAge\(p\.live\.generated_at, now\)/, "every live reading carries its age");
   assert.match(view, /licensePosture\(p\.license\.resell\)/, "license posture on every card");
 });

@@ -1,30 +1,13 @@
-// PortDwellView — AIS port-dwell/transit full view (#/data/port-dwell).
-// The `portdwell` map layer (server/routes.ts, server/portDwell.ts) has only
-// ever had a map-marker + sidebar-summary view; this is the standalone
-// ranked-table dashboard, closing the last remaining "gate1_pass root with
-// no dedicated /data page" gap (research/experiments.md 2026-09-16 session's
-// own NEXT — the other two named candidates, sec_form4_bulk_archive and
-// entity_map_operator_ticker, already had pages under filings.tsx/graph.tsx).
-//
-// Same "Open full view" launch pattern as nrc-reactor-status/plant-
-// operations (a spatial layer whose per-port ranked table doesn't belong in
-// the layer-toggle sidebar) rather than a replacement for the map markers.
-// Sort/filter logic lives in client/src/lib/portDwellView.ts (unit-tested
-// there) — this file is presentation only. Reuses the vt-filings-* table
-// shell (NRC/13F/Form-4 precedent) — no new CSS.
-//
-// RAW display only (kind:"raw"): every figure is a lower-bound reading off
-// our own AIS archive (server/portDwell.ts's own documented caveat —
-// terrestrial coverage, day-run merging on the rollup path). The dwell-
-// anomaly-vs-forward-returns SIGNAL hypothesis stays gate-2-locked
-// (datacore/signal_ladder.json, port_dwell_maritime_transit,
-// current_gate: 1) — no predictive claim made here, anomaly flags are the
-// server's own 3x-median rule, not a new claim invented in this view.
-import { useEffect, useMemo, useState } from "react";
+// Port calls and stays (#/data/port-dwell): ships in port, visits and how long
+// they stay, worked out from ship radio positions (server/portDwell.ts). Sort
+// and filter are in lib/portDwellView.ts (tested). Not a forecast.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Anchor } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 import {
   type PortDwellFilter, type PortDwellPortRow,
-  sortPortsByActivity, filterPorts, totalAnomalies,
+  sortPortsByActivity, filterPorts, totalAnomalies, inPortText, portCountNote,
 } from "../lib/portDwellView";
 
 interface DwellPayload {
@@ -36,14 +19,13 @@ interface DwellPayload {
   visits_completed?: number;
   in_port_now?: number;
   anomaly_count?: number;
-  caveat?: string;
   generated_at?: string;
   ports: PortDwellPortRow[];
 }
 
 const FILTERS: PortDwellFilter[] = ["all", "active", "anomaly"];
 const FILTER_LABEL: Record<PortDwellFilter, string> = {
-  all: "All", active: "In port now", anomaly: "Anomalies",
+  all: "All", active: "In port now", anomaly: "Long stays",
 };
 
 function fmtHours(v: number | null | undefined): string {
@@ -51,29 +33,20 @@ function fmtHours(v: number | null | undefined): string {
 }
 
 export default function PortDwellView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<DwellPayload | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<DwellPayload>("/api/data/portdwell");
+  const data = feed.data;
   const [filter, setFilter] = useState<PortDwellFilter>("all");
   const [selected, setSelected] = useState<string | null>(null);
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/portdwell");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
   const ports = data?.ports ?? [];
   const sorted = useMemo(() => sortPortsByActivity(ports), [ports]);
   const visible = useMemo(() => filterPorts(sorted, filter), [sorted, filter]);
   const anomalyTotal = useMemo(() => totalAnomalies(ports), [ports]);
+  const countNote = useMemo(() => portCountNote(ports), [ports]);
+  // the ship list opens below the whole table, so it is brought into view
+  const shipsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (selected) scrollToDetails(shipsRef.current); }, [selected]);
   const active = useMemo(() => visible.find((p) => p.id === selected) ?? null, [visible, selected]);
 
   return (
@@ -82,12 +55,13 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Anchor size={16} />
         <div>
-          <div className="vt-filings-title">Port dwell & transit — AIS-derived port activity</div>
+          <div className="vt-filings-title">Port calls and how long ships stay</div>
           <div className="vt-filings-sub">
-            {data?.window_hours ? `${data.window_hours}h rolling window` : data?.warming_up ? "warming up…" : "loading…"} ·
-            {" "}gate 1 (data) passed, dwell-anomaly signal not attempted ·{" "}
+            Worked out from the position signals ships send.{" "}
+            {data?.window_hours ? `Covers the last ${data.window_hours} hours. ` : ""}
+            {countNote ? `${countNote} ` : ""}
             <a href="https://www.navcen.uscg.gov/ais-information" target="_blank" rel="noreferrer">
-              AIS position archive <ExternalLink size={11} />
+              About ship position signals (AIS) <ExternalLink size={11} />
             </a>
           </div>
         </div>
@@ -99,21 +73,18 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
                   className={`vt-filings-filter${filter === f ? " active" : ""}`}
                   onClick={() => setFilter(f)}>
             {FILTER_LABEL[f]}
-            {f === "anomaly" && <span style={{ marginLeft: 4 }}>({anomalyTotal})</span>}
+            {ports.length > 0 && f === "anomaly" && <span style={{ marginLeft: 4 }}>({anomalyTotal})</span>}
           </button>
         ))}
-        <span className="vt-filings-count">{visible.length.toLocaleString()} ports</span>
+        {ports.length > 0 && <span className="vt-filings-count">{visible.length.toLocaleString()} ports</span>}
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data?.warming_up && data && ports.length === 0 && (
-        <div className="vt-filings-state">No ports resolved yet — the poller refreshes every ~10 minutes.</div>
+      <FeedBody feed={feed} warming="The server is reading its ship positions. This can take a few minutes.">
+      {data && ports.length === 0 && (
+        <div className="vt-filings-state">No ship has been seen in these ports yet. The list is worked out again every 10 minutes.</div>
       )}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First archive scan still in progress — this can take a few minutes on a cold start.</div>
-      )}
-      {!error && !data?.warming_up && ports.length > 0 && visible.length === 0 && (
-        <div className="vt-filings-state">No ports match this filter right now.</div>
+      {ports.length > 0 && visible.length === 0 && (
+        <div className="vt-filings-state">{filter === "active" && countNote ? countNote : "No ports match this filter right now."}</div>
       )}
 
       {visible.length > 0 && (
@@ -125,10 +96,10 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
                   <th>Port</th>
                   <th className="num">In port now</th>
                   <th className="num">Visits</th>
-                  <th className="num">Unique vessels</th>
-                  <th className="num">Dwell median</th>
-                  <th className="num">Dwell p90</th>
-                  <th className="num">Anomalies</th>
+                  <th className="num">Different ships</th>
+                  <th className="num">Typical stay</th>
+                  <th className="num">Longest tenth stay over</th>
+                  <th className="num">Long stays</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,12 +107,12 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
                   <tr key={p.id} onClick={() => setSelected(p.id === selected ? null : p.id)}
                       style={{ cursor: "pointer" }} aria-selected={p.id === selected}>
                     <td data-l="Port"><span className="vt-filings-ticker">{p.name}</span></td>
-                    <td data-l="In port now" className="num">{p.in_port_now}</td>
+                    <td data-l="In port now" className="num">{inPortText(p)}</td>
                     <td data-l="Visits" className="num">{p.visits_completed}</td>
-                    <td data-l="Unique vessels" className="num">{p.unique_vessels}</td>
-                    <td data-l="Dwell median" className="num">{fmtHours(p.dwell_median_h)}</td>
-                    <td data-l="Dwell p90" className="num">{fmtHours(p.dwell_p90_h)}</td>
-                    <td data-l="Anomalies" className="num">
+                    <td data-l="Different ships" className="num">{p.unique_vessels}</td>
+                    <td data-l="Typical stay" className="num">{fmtHours(p.dwell_median_h)}</td>
+                    <td data-l="Longest tenth stay over" className="num">{fmtHours(p.dwell_p90_h)}</td>
+                    <td data-l="Long stays" className="num">
                       {p.anomaly_count > 0
                         ? <span className="vt-filings-kindtag" style={{ color: "var(--vt-danger, #e05252)" }}>{p.anomaly_count}</span>
                         : "—"}
@@ -152,24 +123,26 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
             </table>
           </div>
 
-          <div className="vt-filings-sub">
-            {active
-              ? `Anomaly examples — ${active.name} (vessels dwelling 3x the port's own median)`
-              : "Click a port above to see its flagged-vessel examples, if any."}
+          <div className="vt-filings-older">
+            <div className="vt-filings-sub" ref={shipsRef}>
+              {active
+                ? `Long stays at ${active.name}: ships there at least three times as long as is typical for this port.`
+                : "Choose a port above to see the ships on a long stay there, if any."}
+            </div>
           </div>
 
           {active && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
-                <thead><tr><th>Vessel</th><th className="num">Dwell</th><th className="num">Port median</th></tr></thead>
+                <thead><tr><th>Ship</th><th className="num">Stay</th><th className="num">Typical for the port</th></tr></thead>
                 <tbody>
                   {active.anomaly_examples.length === 0
-                    ? <tr><td colSpan={3} className="vt-filings-state">No flagged vessels at this port right now.</td></tr>
+                    ? <tr><td colSpan={3} className="vt-filings-state">No ship is on a long stay at this port right now.</td></tr>
                     : active.anomaly_examples.map((a, i) => (
                       <tr key={`${a.mmsi}-${i}`}>
-                        <td data-l="Vessel">{a.name || a.mmsi}</td>
-                        <td data-l="Dwell" className="num">{fmtHours(a.dwell_h)}</td>
-                        <td data-l="Port median" className="num">{fmtHours(a.median_h)}</td>
+                        <td data-l="Ship">{a.name || a.mmsi}</td>
+                        <td data-l="Stay" className="num">{fmtHours(a.dwell_h)}</td>
+                        <td data-l="Typical for the port" className="num">{fmtHours(a.median_h)}</td>
                       </tr>
                     ))}
                 </tbody>
@@ -177,9 +150,16 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          {data?.caveat && <div className="vt-filings-sub vt-streams-foot">{data.caveat}</div>}
+          <div className="vt-filings-older">
+            <div className="vt-filings-sub vt-streams-foot">
+              Typical stay is the median. Our receivers hear ships near the coast only, and a gap in reception can split one
+              visit into two, so real stays can be longer. Long stays are marked only at ports with enough finished visits to
+              judge by. This describes what we saw. It is not a forecast, and we have not tested whether long stays predict anything.
+            </div>
+          </div>
         </>
       )}
+      </FeedBody>
     </div>
   );
 }

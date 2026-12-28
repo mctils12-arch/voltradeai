@@ -13,6 +13,8 @@
 // rule already computed server-side (server/portDwell.ts's ANOMALY_FACTOR),
 // not a new claim invented here.
 
+import { fmtDateTime } from "./timeDisplay";
+
 export interface PortAnomalyExample {
   mmsi: string;
   name?: string;
@@ -28,6 +30,9 @@ export interface PortDwellPortRow {
   visits_completed: number;
   unique_vessels: number;
   in_port_now: number;
+  /** false: no ship position from this port lately, so in_port_now says nothing */
+  in_port_known?: boolean;
+  last_position_at?: string | null;
   dwell_median_h: number | null;
   dwell_p90_h: number | null;
   dwell_max_h: number | null;
@@ -61,4 +66,24 @@ export function filterPorts<T extends { in_port_now: number; anomaly_count: numb
 
 export function totalAnomalies<T extends { anomaly_count: number }>(ports: T[]): number {
   return ports.reduce((sum, p) => sum + p.anomaly_count, 0);
+}
+
+type PortNow = Pick<PortDwellPortRow, "in_port_now" | "in_port_known" | "last_position_at">;
+
+/** Whether the count of ships in port means anything. An answer saved by an
+ *  older server does not say; there a 0 is taken as not known, never as empty. */
+export const inPortKnown = (p: PortNow): boolean => p.in_port_known ?? p.in_port_now > 0;
+export const inPortText = (p: PortNow): string => (inPortKnown(p) ? String(p.in_port_now) : "not available");
+
+/** Why ports show no count; "" when every port has one. */
+export function portCountNote(ports: readonly PortNow[]): string {
+  const silent = ports.filter((p) => !inPortKnown(p));
+  if (!silent.length) return "";
+  if (silent.length < ports.length) {
+    return `The count of ships in port now isn't available for ${silent.length} of the ${ports.length} ports, because no ship position has reached us from there in the last hours.`;
+  }
+  const newest = silent.reduce((mx, p) => ((p.last_position_at ?? "") > mx ? p.last_position_at ?? "" : mx), "");
+  return "The count of ships in port isn't available now, because no ship position is reaching us from these ports."
+    + (newest ? ` The newest one is from ${fmtDateTime(Date.parse(newest))}.` : "")
+    + " Visits and stays cover the positions we did receive.";
 }

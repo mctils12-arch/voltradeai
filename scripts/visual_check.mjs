@@ -1031,12 +1031,15 @@ const PAGES = {
   analyze: { route: "/app#/analyze/options", map: false },
   // the loaded cockpit: every panel's endpoint answered with a real capture, so
   // the render shows content, not nine "loading" frames
-  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
-  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
+  // (view: "panels" = the ten-panel view, one press from the page that opens)
+  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
+  // the page a visitor gets (2026-12-27): one stock on top, one section at a time
+  tradepage: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
+  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)
-  research: { route: "/app#/research", map: false, fixtures: TRADE_LOADED },
+  research: { route: "/app#/research", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
   watchlist: { route: "/app#/watchlist", map: false },
   planner: { route: "/app#/planner", map: false },
   taxes: { route: "/app#/taxes", map: false },
@@ -5249,6 +5252,7 @@ async function main() {
         await ctx.addInitScript(skewClock, LATE_MS);
         console.log(`  [late] ${name} ${vp.w}px: the page's clock runs ${LATE_MS / 1000} s ahead of the harness's`);
       }
+      if (cfg.tradeView) await ctx.addInitScript((v) => { try { localStorage.setItem("vt-trade-view", v); } catch {} }, cfg.tradeView);
       const page = await ctx.newPage();
       // Full determinism: only the fixture server is reachable. External
       // requests (tile CDN, fonts) abort instantly — layouts and overlays are
@@ -5550,12 +5554,12 @@ async function main() {
           // served and its first warning ends 95 minutes after. The page must say those, by its own clock: one text
           // on a prompt run (it was `[45] min`, a number widened by hand for slow runs).
           const puaServed = SERVED.get("/api/data/plants-under-alerts");
-          const wantAge = shownSince(puaServed, (late) => `warnings read ${panelAgeWords(4 * MIN + late)}`);
+          const wantAge = shownSince(puaServed, (late) => `Warnings read ${panelAgeWords(4 * MIN + late)}.`);
           if (!wantAge.includes(age)) fail(`age reads "${age}" (warnings read 4 minutes before the fixture was served: ${orTexts(wantAge)})`);
           const scope = await page.locator("[data-vt-pua-scope]").innerText();
-          if (!/10 warnings with a polygon checked against 14,428 US plants · 2 cover at least one plant · 421 alerts are issued for a forecast zone with no polygon and could not be checked/.test(scope)) fail(`scope line reads "${scope}"`);
+          if (!/We checked 10 warnings with a mapped area against 14,428 US plants\. 2 cover at least one plant\. 421 more name only a forecast zone, without a mapped area, so we could not check them\./.test(scope)) fail(`scope line reads "${scope}"`);
           const sum = await blocks.nth(0).locator("[data-vt-pua-sum]").innerText();
-          if (sum !== "10 plants inside the polygon · 3,341 MW nameplate · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
+          if (sum !== "10 plants inside the warning area · 3,341 MW at full output · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
           const meta = await blocks.nth(0).locator(".vt-pua-alert-meta").innerText();
           const wantEnd = shownSince(puaServed, (late) => `Severe · ${panelEndsWords(95 * MIN - late)}`);
           if (!wantEnd.includes(meta)) fail(`first warning's end reads "${meta}" (it ends 95 minutes after the fixture was served: ${orTexts(wantEnd)})`);
@@ -5575,7 +5579,7 @@ async function main() {
           if (wraps.some((w) => w.sh > w.ch + 1)) fail(`a plant table is clipped vertically: ${JSON.stringify(wraps)}`);
           if (vp.w < 640) {
             const lbl = await blocks.nth(0).locator("tbody tr td:last-child").first().evaluate((td) => getComputedStyle(td, "::before").content);
-            if (!/Nameplate capacity/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
+            if (!/Full output/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
           }
           if ((await blocks.nth(1).locator("[data-vt-pua-more]").count()) !== 0) fail("a two-plant warning offers a more control");
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-opened.png`), fullPage: true });
@@ -5786,9 +5790,9 @@ async function main() {
             over: w ? Math.round(w.getBoundingClientRect().right - window.innerWidth) : 0,
           };
         });
-        if (!/^Forecast strain\s*Withheld\s*the archive keeps the first day-ahead forecast received/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
+        if (!/^Forecast strain\s*Withheld\s*The forecast we hold for an hour can be the first one published/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
         if (/[+-]\d[\d,.]*%/.test(g.withheld)) fail("the withheld strain tile still shows a percentage");
-        if (g.basis !== "equal-weighted mean of demand + weather; forecast strain not used") fail(`the composite basis reads "${g.basis}"`);
+        if (g.basis !== "The average of demand and weather, each counting the same. Forecast strain is not used.") fail(`the composite basis reads "${g.basis}"`);
         if (!/78th percentile/.test(g.body)) fail("the composite of demand (82nd) and weather (74th) is not the 78th percentile");
         if (/NaN|undefined|\bnull\b/.test(g.body)) fail("a bare NaN / undefined / null on the page");
         if (g.over > 1) fail("the withheld tile runs past the window");
@@ -5901,7 +5905,7 @@ async function main() {
         const total = await page.locator("[data-vt-rail-total]").innerText().catch(() => "");
         if (total !== "741,292") fail(`system total reads "${total}"`);
         const age = await page.locator("[data-vt-rail-age]").innerText().catch(() => "");
-        if (!/^Newest week in our archive: 2026-10-28 \(\d+ weeks? ago\) · archive rebuilt 2026-11-02 · 501 weeks held · 6 railroads reported this week\. The archive is rebuilt/.test(age)) fail(`age line reads "${age}"`);
+        if (!/^The newest week we hold is 2026-10-28 \(\d+ weeks? ago\)\. Our copy was last updated on 2026-11-02\. It holds 501 weeks\. 6 railroads reported this week\. The regulator publishes a new file once a week\./.test(age)) fail(`age line reads "${age}"`);
         const cells = await page.$$eval("[data-vt-rail-commodities] tbody tr", (trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent)));
         if (cells.length !== 4) fail(`${cells.length} commodity rows, expected 4`);
         else {
@@ -5921,7 +5925,7 @@ async function main() {
         const rr = await page.locator("[data-vt-rail-railroads] tbody tr").count();
         if (rr !== 6) fail(`${rr} railroad rows, expected 6`);
         const txt = await page.evaluate(() => document.body.innerText);
-        if (!/GATE 2 \(signal\) REJECTED/.test(txt)) fail("the rejected signal test is not stated on the page");
+        if (!/predicts transport stocks over the next five days\. It did not \(September 2026\)/.test(txt)) fail("the rejected signal test is not stated on the page");
       }
       if (name === "forecastexpired") {
         const fail = (m) => checks.failures.push("session-expired: " + m);
@@ -6043,6 +6047,41 @@ async function main() {
             if (!report) fail("the research report did not render after the press");
             await page.screenshot({ path: path.join(OUT, `${name}-loaded-${vp.w}.png`), animations: "disabled" });
           }
+        } catch (e) {
+          fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
+        }
+      }
+      // ── TRADE PAGE (2026-12-27): price and read on top, every section in one
+      // row, one section at a time; the same one-fetch rule as the panels, and
+      // the panel view offered only where there is width for it.
+      if (name === "tradepage") {
+        const fail = (m) => checks.failures.push("trade-page: " + m);
+        const press = (l) => (vp.touch ? l.tap() : l.click());
+        const n = (p) => apiLog.filter((x) => x === p).length;
+        try {
+          for (let i = 0; i < 40 && !(await page.locator('[data-testid="trade-stats"]').count()); i++) await page.waitForTimeout(100);
+          if ((await page.locator('[data-testid="trade-stats"]').count()) !== 1) fail("the loaded look-up shows no figures");
+          if ((await page.locator('.vt-t-search input').count()) !== 1) fail("expected exactly one look-up box");
+          const tabs = await page.$$eval(".vt-t-tabs [role='tab']", (els) => els.map((e) => (e.textContent || "").trim()));
+          const want = "Options,Fundamentals,Earnings,Research,Smart money,Structure,ETF,News,Plan,Taxes,Screener,Watchlist";
+          if (tabs.join(",") !== want) fail(`the sections read [${tabs.join(", ")}]`);
+          if (n("/api/analyze/SPY") !== 1) fail(`the look-up fetched /api/analyze/SPY ${n("/api/analyze/SPY")} times, expected once`);
+          for (const p of ["/api/research/", "/api/insights/", "/api/etf/"]) if (apiLog.some((x) => x.startsWith(p))) fail(`the look-up alone fetched ${p} (it must wait for its press)`);
+          const cut = await page.evaluate(() => [...document.querySelectorAll(".vt-t-hero h1, .vt-t-read h2, .vt-t-stat dd")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+          if (cut) fail(`${cut} headline figure(s) leave the ${vp.w}px window`);
+          for (const [label, sel] of [["Fundamentals", '[data-testid="section-live-price"]'], ["Smart money", '[data-load="insights"] button'], ["Research", '[data-load="research"] button']]) {
+            await press(page.locator(".vt-t-tabs [role='tab']", { hasText: new RegExp(`^${label}$`) }).first());
+            let ok = false;
+            for (let i = 0; i < 30 && !ok; i++) { ok = (await page.locator(`.vt-t-main ${sel}`).count()) > 0; if (!ok) await page.waitForTimeout(100); }
+            if (!ok) fail(`${label} did not open its section`);
+          }
+          await page.screenshot({ path: path.join(OUT, `${name}-research-${vp.w}.png`), animations: "disabled" });
+          await press(page.locator('.vt-t-main [data-load="research"] button').first());
+          for (let i = 0; i < 40 && !n("/api/research/SPY"); i++) await page.waitForTimeout(100);
+          if (n("/api/research/SPY") !== 1) fail(`the press fetched /api/research/SPY ${n("/api/research/SPY")} times, expected once`);
+          const panels = await page.locator("button", { hasText: "All panels" }).count();
+          if (vp.w >= 1440 && panels !== 1) fail("no way to the panel view on a wide screen");
+          if (vp.w < 640 && panels) fail("a phone is offered the panel view");
         } catch (e) {
           fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
         }

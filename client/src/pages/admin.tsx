@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
+import { Button, Facts, Group, Notice } from "@/components/house";
+import "../house.account.css";
 
 /**
  * /admin — owner-only "Signups & visits" (human-directed 2026-10-13).
@@ -55,7 +57,7 @@ function statusOf(err: unknown): number {
 }
 
 function fmtDate(v: string | number | null, opts?: Intl.DateTimeFormatOptions): string {
-  if (v === null || v === "") return "—";
+  if (v === null || v === "") return "Unknown";
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(undefined, opts);
 }
@@ -86,8 +88,8 @@ export default function AdminPage() {
 
   if (state.kind === "loading") {
     return (
-      <div className="vt-dev-page vt-admin-page">
-        <p className="vt-dev-caption">loading the signup report…</p>
+      <div className="vt-dev-page vt-h-acct">
+        <Notice>Loading the signup report…</Notice>
       </div>
     );
   }
@@ -96,20 +98,16 @@ export default function AdminPage() {
     const copy = {
       "signed-out": "Log in with the owner account to see who has signed up and how many people visit.",
       "not-owner": "This page is only available to the site owner.",
-      error: "Couldn't load the report — the server didn't answer. Try again in a moment.",
+      error: "Couldn't load the report because the server didn't answer. Try again in a moment.",
     }[state.kind];
     return (
-      <div className="vt-dev-page vt-admin-page">
-        <header className="vt-dev-hero">
-          <h1>Signups &amp; visits</h1>
+      <div className="vt-dev-page vt-h-acct">
+        <header className="vt-h-acct-head">
+          <h1>Signups and visits</h1>
           <p>{copy}</p>
+          {state.kind === "signed-out" && <Link href="/login?next=/admin" className="vt-h-btn" data-kind="primary">Log in</Link>}
+          {state.kind === "error" && <Button onClick={load} disabled={refreshing}>{refreshing ? "Retrying…" : "Retry"}</Button>}
         </header>
-        {state.kind === "signed-out" && <Link href="/login?next=/admin" className="vt-keys-login-link">Log in →</Link>}
-        {state.kind === "error" && (
-          <button type="button" className="vt-dev-copy-btn" onClick={load} disabled={refreshing}>
-            {refreshing ? "Retrying…" : "Retry"}
-          </button>
-        )}
       </div>
     );
   }
@@ -122,67 +120,52 @@ export default function AdminPage() {
   const history = report.visits.source === "history";
 
   return (
-    <div className="vt-dev-page vt-admin-page">
-      <header className="vt-dev-hero">
-        <h1>Signups &amp; visits</h1>
+    <div className="vt-dev-page vt-h-acct vt-h-acct-wide">
+      <header className="vt-h-acct-head">
+        <h1>Signups and visits</h1>
         <p>Who has created an account or joined the API waitlist, and how many people are loading the site. Only you can see this page.</p>
-        <div className="vt-admin-meta">
-          <span className="vt-dev-caption">Generated {fmtWhen(report.generatedAt)}</span>
-          <button type="button" className="vt-dev-copy-btn" onClick={load} disabled={refreshing}>
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
+        <div className="vt-h-acct-meta">
+          <span>Generated {fmtWhen(report.generatedAt)}</span>
+          <Button onClick={load} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</Button>
         </div>
       </header>
 
-      <div className="vt-dev-tiers vt-admin-stats">
-        <div className="vt-dev-tier">
-          <h3>Accounts</h3>
-          <p className="vt-dev-price">{signups.length.toLocaleString()}</p>
-          <p className="vt-dev-caption">not counting yours</p>
-        </div>
-        <div className="vt-dev-tier">
-          <h3>API waitlist</h3>
-          <p className="vt-dev-price">{report.waitlist.length.toLocaleString()}</p>
-          <p className="vt-dev-caption">from /developers</p>
-        </div>
-        <div className="vt-dev-tier">
-          <h3>Visitors today</h3>
-          <p className="vt-dev-price">{report.visits.uniquesToday.toLocaleString()}</p>
-          <p className="vt-dev-caption">
-            {report.visits.browserUniquesToday !== undefined
+      <div className="vt-h-acct-stats">
+        <Facts items={[
+          { label: "Accounts", value: signups.length.toLocaleString(), sub: "Not counting yours" },
+          { label: "API waitlist", value: report.waitlist.length.toLocaleString(), sub: "From /developers" },
+          {
+            label: "Visitors today", value: report.visits.uniquesToday.toLocaleString(),
+            sub: report.visits.browserUniquesToday !== undefined
               ? `${report.visits.browserUniquesToday.toLocaleString()} in browsers`
-              : "unique, crawlers included"}
-          </p>
-        </div>
-        <div className="vt-dev-tier">
-          <h3>Page loads</h3>
-          <p className="vt-dev-price">{report.visits.totalPageViews.toLocaleString()}</p>
-          <p className="vt-dev-caption">since {since}</p>
-        </div>
+              : "Unique, crawlers included",
+          },
+          { label: "Page loads", value: report.visits.totalPageViews.toLocaleString(), sub: `Since ${since}` },
+        ]} />
       </div>
 
-      <section className="vt-dev-section">
-        <h2>Accounts <span className="vt-dev-badge">{signups.length} signed up</span></h2>
+      <section className="vt-h-acct-sec">
+        <header><h2>Accounts</h2><span>{signups.length} signed up</span></header>
         {signups.length === 0 && (
-          <p className="vt-dev-caption">No one else has created an account yet — the only account is yours.</p>
+          <Notice>No one else has created an account yet. The only account is yours.</Notice>
         )}
-        <div className="vt-dev-table-wrap">
-          <table className="vt-dev-table">
+        <div className="vt-h-scroll">
+          <table className="vt-h-table vt-h-acct-table">
             <thead>
               <tr><th>Email</th><th>Joined</th><th>Plan</th><th>API keys</th><th>Signed in (24h)</th></tr>
             </thead>
             <tbody>
               {report.accounts.map((a) => (
                 <tr key={a.email}>
-                  <td>{a.email}{a.isOwner && <span className="vt-dev-badge vt-admin-you">you</span>}</td>
+                  <td>{a.email}{a.isOwner && <span className="vt-h-quiet"> (you)</span>}</td>
                   <td title={fmtWhen(a.joinedAt)}>{fmtDay(a.joinedAt)}</td>
-                  <td>{a.isOwner ? "owner" : a.subscriptionStatus ? `${a.tier} · ${a.subscriptionStatus}` : a.tier}</td>
-                  <td title={a.apiKeyLastUsedAt ? `last used ${fmtWhen(a.apiKeyLastUsedAt)}` : undefined}>
+                  <td>{a.isOwner ? "owner" : a.subscriptionStatus ? `${a.tier}, ${a.subscriptionStatus}` : a.tier}</td>
+                  <td title={a.apiKeyLastUsedAt ? `Last used ${fmtWhen(a.apiKeyLastUsedAt)}` : undefined}>
                     {a.activeApiKeys > 0
-                      ? `${a.activeApiKeys} active${a.apiKeyLastUsedAt ? ` · used ${fmtDay(a.apiKeyLastUsedAt)}` : ""}`
-                      : "—"}
+                      ? `${a.activeApiKeys} active${a.apiKeyLastUsedAt ? `, used ${fmtDay(a.apiKeyLastUsedAt)}` : ""}`
+                      : <span className="vt-h-quiet">None active</span>}
                   </td>
-                  <td>{a.signedInLast24h ? "yes" : "—"}</td>
+                  <td>{a.signedInLast24h ? "Yes" : <span className="vt-h-quiet">No</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -190,13 +173,13 @@ export default function AdminPage() {
         </div>
       </section>
 
-      <section className="vt-dev-section">
-        <h2>API waitlist <span className="vt-dev-badge">{report.waitlist.length} joined</span></h2>
+      <section className="vt-h-acct-sec">
+        <header><h2>API waitlist</h2><span>{report.waitlist.length} joined</span></header>
         {report.waitlist.length === 0 ? (
-          <p className="vt-dev-caption">No one has joined the /developers waitlist yet.</p>
+          <Notice>No one has joined the /developers waitlist yet.</Notice>
         ) : (
-          <div className="vt-dev-table-wrap">
-            <table className="vt-dev-table">
+          <div className="vt-h-scroll">
+            <table className="vt-h-table vt-h-acct-table">
               <thead><tr><th>Email</th><th>Joined</th><th>Form</th></tr></thead>
               <tbody>
                 {report.waitlist.map((w) => (
@@ -208,40 +191,42 @@ export default function AdminPage() {
         )}
       </section>
 
-      <section className="vt-dev-section">
-        <h2>Visits</h2>
-        <p className="vt-dev-caption">
-          {history
-            ? <>Recorded daily since {since}; nothing earlier exists. </>
-            : <>Counted since {since} — this counter resets whenever the site redeploys. </>}
-          Visitors are anonymous (IP addresses are hashed before counting) and only full page loads
-          count, not clicks inside the app.{" "}
-          {history
-            ? "“In browsers” leaves out declared bots, headless browsers and scripts — the closest measure of people."
-            : "Crawlers are included."}
-        </p>
+      <section className="vt-h-acct-sec">
+        <header><h2>Visits</h2></header>
+        <div className="vt-h-acct-text">
+          <p>
+            {history
+              ? <>Recorded daily since {since}; nothing earlier exists. </>
+              : <>Counted since {since}. This counter resets whenever the site redeploys. </>}
+            Visitors are anonymous (IP addresses are hashed before counting) and only full page loads
+            count, not clicks inside the app.{" "}
+            {history
+              ? "“In browsers” leaves out declared bots, headless browsers and scripts, so it is the closest measure of people."
+              : "Crawlers are included."}
+          </p>
+        </div>
         {report.visits.totalPageViews === 0 ? (
-          <p className="vt-dev-caption">No page loads counted yet in this window.</p>
+          <Notice>No page loads counted yet in this window.</Notice>
         ) : (
           <>
-            <h3>Unique visitors by day</h3>
-            <div className="vt-keys-usage-bars" role="img"
-              aria-label={days.map((d) => `${d}: ${report.visits.uniquesByDay[d]}`).join(", ")}>
-              {days.map((d) => (
-                <div key={d} className="vt-keys-usage-bar-col" title={`${d}: ${report.visits.uniquesByDay[d].toLocaleString()} visitors`}>
-                  <span className="vt-admin-bar-n">{report.visits.uniquesByDay[d].toLocaleString()}</span>
-                  <div className="vt-admin-bar-track">
-                    <div className="vt-keys-usage-bar" style={{ height: `${Math.max(2, (report.visits.uniquesByDay[d] / maxDay) * 100)}%` }} />
-                  </div>
-                  <span className="vt-keys-usage-day">{d.slice(5)}</span>
+            <Group title="Unique visitors by day">
+              <div className="vt-h-acct-bars" role="img"
+                aria-label={days.map((d) => `${d}: ${report.visits.uniquesByDay[d]}`).join(", ")}>
+                <div>
+                  {days.map((d) => (
+                    <div key={d} className="vt-h-acct-bar" title={`${d}: ${report.visits.uniquesByDay[d].toLocaleString()} visitors`}>
+                      <b>{report.visits.uniquesByDay[d].toLocaleString()}</b>
+                      <i><u style={{ height: `${Math.max(2, (report.visits.uniquesByDay[d] / maxDay) * 100)}%` }} /></i>
+                      <span>{d.slice(5)}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            </Group>
             {history && report.visits.days && (
-              <>
-                <h3>By day</h3>
-                <div className="vt-dev-table-wrap">
-                  <table className="vt-dev-table">
+              <Group title="By day">
+                <div className="vt-h-scroll">
+                  <table className="vt-h-table">
                     <thead><tr><th>Day</th><th>Visitors</th><th>In browsers</th><th>Page loads</th></tr></thead>
                     <tbody>
                       {[...report.visits.days].reverse().slice(0, 14).map((d) => (
@@ -255,19 +240,20 @@ export default function AdminPage() {
                     </tbody>
                   </table>
                 </div>
-              </>
+              </Group>
             )}
-            <h3>Most-loaded pages{history ? " (last 7 days)" : ""}</h3>
-            <div className="vt-dev-table-wrap">
-              <table className="vt-dev-table">
-                <thead><tr><th>Page</th><th>Loads</th></tr></thead>
-                <tbody>
-                  {report.visits.topPages.map((p) => (
-                    <tr key={p.route}><td><code>{p.route}</code></td><td>{p.count.toLocaleString()}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Group title="Most-loaded pages" meta={history ? "Last 7 days" : undefined}>
+              <div className="vt-h-scroll">
+                <table className="vt-h-table vt-h-acct-table">
+                  <thead><tr><th>Page</th><th data-n>Loads</th></tr></thead>
+                  <tbody>
+                    {report.visits.topPages.map((p) => (
+                      <tr key={p.route}><td><code>{p.route}</code></td><td data-n>{p.count.toLocaleString()}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Group>
           </>
         )}
       </section>

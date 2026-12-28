@@ -18,12 +18,13 @@
 // layers would assert a precision the feed does not have. It launches from the
 // panel-top list like air-quality/drought instead. Reuses the generic
 // .vt-filings-* table CSS — no new styles.
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { ArrowLeft, ExternalLink, Megaphone } from "lucide-react";
 import {
   goldsteinAudit, groupByArticle, typeSummary, decodeCode,
   type GdeltEventRow,
 } from "@/lib/cameoEvents";
+import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtKm, getUnits, subscribeUnits } from "@/lib/units";
 
 interface FacilityEventsPayload {
@@ -42,31 +43,16 @@ const dayLabel = (d: string) =>
   /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : d || "—";
 
 export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<FacilityEventsPayload | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<FacilityEventsPayload>("/api/data/facility-events");
+  const data = feed.data;
   // Live store, so the distance column follows the layers-panel unit toggle
   // without a reload (CLAUDE.md UNITS PREFERENCE).
   const units = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/facility-events");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
   const events = useMemo(() => data?.events ?? [], [data]);
   const incidents = useMemo(() => groupByArticle(events), [events]);
   const types = useMemo(() => typeSummary(events), [events]);
   const audit = useMemo(() => goldsteinAudit(events), [events]);
-  const positiveTone = incidents.filter((i) => i.tone != null && i.tone > 0).length;
   const spread = useMemo(() => {
     const d = incidents.map((i) => i.nearestKm).filter((x): x is number => x != null);
     return d.length ? { min: Math.min(...d), max: Math.max(...d) } : null;
@@ -82,91 +68,54 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
         <div>
           <div className="vt-filings-title">Media events near tracked facilities</div>
           <div className="vt-filings-sub">
-            world-news unrest, strike and coercion mentions geocoded inside ±0.5° of our strategic sites — RAW
-            observation, no predictive claim · {data?.attribution ?? "The GDELT Project"} ·{" "}
+            News articles from the last 48 hours that mention protests, strikes or violence in the area around the sites we
+            track.{" "}
             <a href="https://www.gdeltproject.org/" target="_blank" rel="noreferrer">
-              GDELT <ExternalLink size={11} />
+              Source: {data?.attribution ?? "The GDELT Project"} <ExternalLink size={11} />
             </a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">Warming up — the first 15-minute GDELT export is still in flight.</div>
-      )}
-
-      {!error && data && !data.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
-            Read these as <strong>verification prompts, not findings</strong>. Each row is a news article
-            <em> mentioning</em> an event, classified by CAMEO — an actor–action political taxonomy. It cannot
-            see industrial accidents (NASA FIRMS is our fire sensor), it classifies who-did-what-to-whom rather
-            than the article's subject, and a match here means the article was geocoded into a box around a
-            facility, not that anything happened at one.
+            These are <strong>news mentions, not confirmed events</strong>. A computer reads each article and guesses who did
+            what to whom and where. It can be wrong. A match means the article was placed somewhere near a site, not that
+            anything happened there. Industrial accidents are not covered.
           </div>
 
           <div className="vt-filings-sub">
-            <strong>{events.length.toLocaleString()}</strong> event rows collapse to{" "}
-            <strong>{incidents.length.toLocaleString()}</strong> distinct articles across{" "}
-            <strong>{facilities}</strong> {facilities === 1 ? "facility" : "facilities"}. One article routinely
-            produces several rows — GDELT emits a separate event ID per actor pairing and geocoding — so the row
-            count is not an incident count, and neither number is a count of things that occurred.
+            <strong>{incidents.length.toLocaleString()}</strong> {incidents.length === 1 ? "article" : "articles"} near{" "}
+            <strong>{facilities}</strong> {facilities === 1 ? "site" : "sites"}. One article often gives several event
+            records (<strong>{events.length.toLocaleString()}</strong> in all), so neither number counts real events.
+            This is not a forecast.
           </div>
 
-          <div className="vt-filings-sub">
-            <strong>Goldstein check:</strong>{" "}
-            {audit.checked === 0 ? (
-              "no row on screen carries a Goldstein value to check."
-            ) : (
-              <>
-                {audit.matched.toLocaleString()} of {audit.checked.toLocaleString()} rows carry exactly the value
-                the published CAMEO table assigns their event code
-                {audit.mismatches.length === 0 && audit.varyingCodes.length === 0
-                  ? ", and no code shows two different values."
-                  : "."}{" "}
-                This column is a constant of the event <em>type</em>, not a severity someone assessed for this
-                event, so it is shown once per type below rather than per row.
-                {audit.mismatches.length > 0 && (
-                  <>
-                    {" "}
-                    <strong>
-                      {audit.mismatches.length} row{audit.mismatches.length === 1 ? "" : "s"} disagree with the
-                      published table
-                    </strong>{" "}
-                    ({audit.mismatches.slice(0, 3).map((m) => `${m.id}: code ${m.code} sent ${m.sent}, table says ${m.published}`).join("; ")}
-                    {audit.mismatches.length > 3 ? "; …" : ""}) — that is a change upstream, reported rather than
-                    hidden.
-                  </>
-                )}
-                {audit.unknownCodes.length > 0 && (
-                  <> {audit.unknownCodes.length} code(s) present are not in our transcribed table ({audit.unknownCodes.join(", ")}); their rows show the raw code and no label.</>
-                )}
-              </>
-            )}
-          </div>
-
-          {incidents.length > 0 && (
+          {(audit.mismatches.length > 0 || audit.unknownCodes.length > 0) && (
             <div className="vt-filings-sub">
-              Distances below are measured from each article's own geocoded point to the facility it was filed
-              under, using our site catalogue — the ±0.5° ingest box reaches roughly {fmtKm(70, 0, units)} at its corner, so
-              "near" here can mean the same metro area rather than the same site.
-              {spread && (
-                <> On screen right now that spans {km(spread.min)} to {km(spread.max)}.</>
-              )}
-              {positiveTone > 0 && (
+              {audit.mismatches.length > 0 && (
                 <>
-                  {" "}
-                  {positiveTone} of these {incidents.length} articles carry a <strong>positive</strong> tone:
-                  CAMEO codes the actor–action pair, so a favourably-written article can still land under a
-                  coercion code. Expect false positives at this gate; that is what the confirmation step is for.
+                  {audit.mismatches.length === 1 ? "One event record carries" : `${audit.mismatches.length} event records carry`} a
+                  different conflict score than GDELT's own table lists for that type.{" "}
                 </>
+              )}
+              {audit.unknownCodes.length > 0 && (
+                <>We have no name yet for event {audit.unknownCodes.length === 1 ? "type" : "types"} {audit.unknownCodes.join(", ")}, so only the number is shown.</>
               )}
             </div>
           )}
 
-          {data.note && <div className="vt-filings-sub">{data.note}</div>}
+          {incidents.length > 0 && (
+            <div className="vt-filings-sub">
+              Each distance runs from the place GDELT gave the article to the site. GDELT places articles by city or region,
+              and we accept matches up to about {fmtKm(70, 0, units)} away, so "near" can mean the same metro area.
+              {spread && (
+                <> Right now the distances run from {km(spread.min)} to {km(spread.max)}.</>
+              )}
+            </div>
+          )}
 
           {incidents.length > 0 ? (
             // .vt-filings-tablewrap is `flex: 1` because every page before this
@@ -188,8 +137,8 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                         label is not a tone, it is a mystery. Event types goes
                         last for that reason, not for its width. */}
                     <th>Article</th>
-                    <th>Facility matched · distance</th>
-                    <th className="num">Rows</th>
+                    <th>Site and distance</th>
+                    <th className="num">Event records</th>
                     <th className="num">Mentions</th>
                     <th className="num">Tone</th>
                     <th>Event types</th>
@@ -208,7 +157,7 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                             {i.host ?? "source"} <ExternalLink size={11} />
                           </a>
                         ) : (
-                          <span>no article URL in source</span>
+                          <span>No link given</span>
                         )}
                         <span className="vt-filings-role">{dayLabel(i.day)}</span>
                         </div>
@@ -217,7 +166,7 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                           <=639px the td itself becomes a flex row, so bare
                           sibling divs would be laid out side by side instead
                           of stacked. */}
-                      <td data-l="Facility matched">
+                      <td data-l="Site">
                         <div>
                           {i.sites.map((s) => (
                             <div key={s.id}>
@@ -226,13 +175,13 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                           ))}
                         </div>
                       </td>
-                      <td data-l="Rows" className="num">{i.rows}</td>
-                      <td data-l="Mentions" className="num" title="highest mention count among this article's rows">
+                      <td data-l="Event records" className="num">{i.rows}</td>
+                      <td data-l="Mentions" className="num" title="The most mentions GDELT counted for one of this article's event records">
                         {i.maxMentions ?? "—"}
                       </td>
                       {/* nowrap: a signed one-decimal number in a narrow mono
                           column otherwise breaks after the point ("-7." / "5"). */}
-                      <td data-l="Tone" className="num" style={{ whiteSpace: "nowrap" }} title="GDELT AvgTone of the article, −100…+100">
+                      <td data-l="Tone" className="num" style={{ whiteSpace: "nowrap" }} title="How negative or positive the wording is, from −100 to +100">
                         {tone(i.tone)}
                       </td>
                       <td data-l="Event types">
@@ -240,8 +189,8 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                           {i.codes.map((c) => {
                             const d = decodeCode(c);
                             return (
-                              <div key={c} title={d.rootLabel ? `${d.rootLabel} (root ${d.root})` : `root ${d.root}`}>
-                                {d.label ?? `code ${c} — not in our decode table`}
+                              <div key={c} title={d.rootLabel ?? undefined}>
+                                {d.label ?? `Type ${c}`}
                               </div>
                             );
                           })}
@@ -254,17 +203,17 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
             </div>
           ) : (
             <div className="vt-filings-state">
-              No matching media event in the current 48-hour window. Silence here is a real reading, not a gap —
-              the ingest filter is narrow by design.
+              No article in the last 48 hours matched. We only look for a few kinds of event close to our sites, so quiet
+              spells are normal.
             </div>
           )}
 
           {types.length > 0 && (
             <>
               <div className="vt-filings-sub" style={{ marginTop: 14 }}>
-                <strong>Event types present.</strong> Goldstein is the published CAMEO constant for the code —
-                the same number for every event of that type, everywhere, always. It ranks event <em>types</em> on
-                a conflict–cooperation scale; it measures nothing about the events on this page.
+                <strong>Event types on this page.</strong> The conflict score (the Goldstein scale) runs from −10, most
+                hostile, to +10, most cooperative. It is the same for every event of a type and says nothing about how
+                serious one event was.
               </div>
               <div className="vt-filings-tablewrap" style={{ flex: "0 0 auto" }}>
                 <table className="vt-filings-table">
@@ -274,20 +223,20 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
                           stylesheet drops the final label, so the self-
                           describing text column goes last. */}
                       <th className="num">Code</th>
-                      <th>Root</th>
-                      <th className="num">Goldstein (type constant)</th>
-                      <th className="num">Rows</th>
-                      <th>CAMEO type</th>
+                      <th>Group</th>
+                      <th className="num">Conflict score</th>
+                      <th className="num">Event records</th>
+                      <th>Event type</th>
                     </tr>
                   </thead>
                   <tbody>
                     {types.map((t) => (
                       <tr key={t.code}>
                         <td data-l="Code" className="num">{t.code}</td>
-                        <td data-l="Root">{t.rootLabel ?? `root ${t.root}`}</td>
-                        <td data-l="Goldstein" className="num">{t.goldstein ?? "—"}</td>
-                        <td data-l="Rows" className="num">{t.count}</td>
-                        <td data-l="CAMEO type">{t.label ?? "not in our decode table"}</td>
+                        <td data-l="Group">{t.rootLabel ?? "—"}</td>
+                        <td data-l="Conflict score" className="num">{t.goldstein ?? "—"}</td>
+                        <td data-l="Event records" className="num">{t.count}</td>
+                        <td data-l="Event type">{t.label ?? "No name yet"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -297,12 +246,12 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
           )}
 
           <div className="vt-filings-sub" style={{ marginTop: 12 }}>
-            Source: {data.source ?? "The GDELT Project"}. Rolling 48-hour window over the 15-minute exports;
-            every matched row is archived permanently, so this window is the live view and not the record.
-            GDELT is free for unlimited use including commercial, with attribution to The GDELT Project.
+            GDELT adds new articles every 15 minutes, and this page shows the last 48 hours. GDELT is free for unlimited use
+            including commercial, with attribution to The GDELT Project.
           </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

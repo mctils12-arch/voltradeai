@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (session asked for by the owner) [PRODUCT] — Trade page: one restrained house style, no emoji, no hype wording (client/src/components/house.tsx, house*.css, lib/tradeWords.ts, lib/insightWords.ts, lib/houseStyle.test.ts, new; the Trade page and its panel bodies; DESIGN.md "House style") (v1.0.1825; the numbers before it are taken by open drafts)
+TERRITORY: client only, plus shared last-and-minimal (package.json, research/*, ci/counter_baseline.txt, DESIGN.md). Built on #2196 (Trade page figures). No bot, strategy, order, server or measurement code.
+WHY: the owner, 2026-12-27, on the Trade page's verdict card: "One thing I dont like is the skull and cross it seem out of place cheap get rid of stuff like that everything need to feel premium on the site".
+CHANGED: (1) every emoji, dingbat and typed arrow is out of the Trade panels. (2) A verdict is an arrow, a word and a colour. (3) Parts of a panel are told apart by a hairline, not by boxes in boxes; one typeface with tabular figures, sentence case. (4) Paragraphs of definitions sit one tap away. (5) DESIGN.md gains a "House style" section, proposed: it is in force only when the owner approves this PR.
+KEPT ON PURPOSE: analyze.py's emoji and wording. server/bot.ts reads the pictograph in `rec.signal` for its confidence figure, and bot_engine.py matches "Squeeze Watch", so changing the text there would change the bot. The page translates instead (lib/tradeWords.ts); its test reads analyze.py and fails when a sentence there has no page wording.
+CORRECTED WORDING (figures unchanged): earnings "options edge" is past move minus implied move, so above zero options are CHEAPER than past moves (the page said the opposite); options flow colours matched two names the server never sends; the money flow line no longer claims insiders are selling; a call spread's gain is stated as capped.
+SEEN, NOT CHANGED: see the PR text.
+TESTS: houseStyle.test.ts (no pictograph, no shouting, verdict said three ways, no raw server text), tradeWords and insightWords tests. hardcoded_palette_hex 352 -> 237, pin lowered.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
@@ -127528,6 +127539,25 @@ CHECKS: server tests 5,209 (two failures on the first run, an unclassified temp-
 NOT CHECKED: `npm run visual` could not run (no browser on the build machine). The owner was asked on 2026-12-27 whether to ship these layers without new test pictures and said "Put them live". The builders' own screenshots at 390, 768 and 1440 are from Dec 16, before this merge.
 ROLLBACK: revert the release; no archive or table changes shape.
 STARVED: no (next: wells and pipeline incidents, once their files are published).
+## 2026-12-27 (owner-asked site review, 17:10 ET) [PRODUCT] — Data pages: an outage no longer reads as "nothing found", and 55 pages say what they show in plain words (client/src/lib/feed.tsx + 55 pages, server/warmupNoStore.ts) (v1.0.1821)
+TERRITORY: T-CLIENT data overlays (`#/data/*`), plus small server fields. Map layers, feeds and trading code untouched.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FOUND: about 35 pages read a feed's body without its status, so a 500 looked like an empty result; a "warming up" reply could sit in a browser for 24 h; several figures were mislabelled; most pages carried our own notes (gates, version numbers, file paths, environment names).
+CHANGED: 1 one loader (`useFeed`/`FeedBody`): loading, error with Try again, warm-up that refreshes itself, data. 2 any `warming_up` reply is sent no-store. 3 figures: EU day-ahead shows the price in force now; FDA lists upcoming meetings first; OCC says why groups add up to twice the total; contracts are the 500 largest; grid demand withholds strain by the grid stress page's own rule; plant output is MWh; battery fuel codes have names; fleet owner counts exclude single-aircraft owners. 4 plain wording; every source, licence line, date, lag and failed test kept. 5 menu names: Data sources, Service status. 6 seen wrong live the same day: ports said 0 ships in port when no position had been heard (now "not available"), app store charts that were never read showed as "outside top 100", grid generation called the poll time the data time, a 2009 oil stock figure ranked with this year's, inflation-protected notes looked like ordinary ones.
+TESTS: client suite passes; new tests for each logic change; pinned wording updated, no check removed. tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); phones.
+ROLLBACK: revert.
+STARVED: yes — developer wording inside server `note` fields; `/api/v1` contracts route still sends the first 500.
+
+## 2026-12-27 (owner-asked site review, 17:10 ET) [REPAIR] — Trade page: figures that were wrong or mislabelled, buttons that did nothing, and a title for every page (analyze.tsx, InsightsView, ETFBuilderView, news, watchlist, planner, taxes, scanner; analyze.py page read, insights.py, alphadesk) (v1.0.1820)
+TERRITORY: T-CLIENT Trade panels and the display-only Python behind them. `analyze.py --mode=scan`, which the bot reads, returns what it did before (pinned by test_sentiment_sources.py).
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FIXED: 1 sentiment said "Bullish" (60) when no source answered; now it counts only sources that answered. 2 insider activity was shares shown as dollars. 3 "IV rank" is the stock's own price-swing rank and says so. 4 AVOID and BUY PUTS were green. 5 tax: 2026 brackets and deduction (Rev. Proc. 2025-32), losses in one term come off gains in the other, net-loss note. 6 a plan's target on the losing side is refused; the live price is read again each time. 7 screener names the real trading day. 8 institutional panel showed fixed holder names and text-search counts as holdings. 9 missing float and short figures are n/a, not 0. 10 ETF alternative button works; signs. 11 news tone matches whole words; outages say so. 12 watchlist: BRK-B, failed saves, missing prices. 13 plain errors. 14 a thank-you after paying. 15 each page has its own browser title. 16 contact, developers, API key and newsletter wording matches what happens.
+TESTS: client suite, 5 new test files there, 2 server, 3 Python; ratchets lowered (empty_ts_catch 469, hardcoded_palette_hex 352). tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); live Alpaca refusal text for an unknown symbol.
+ROLLBACK: revert.
+STARVED: yes — Analyze and Insights still refuse a dash in a symbol (BRK-B).
+
 ## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PRODUCT] — map files that have not changed are no longer asked for or downloaded again; an optional store on the visitor's device keeps terrain, Moon and layer tiles too (v1.0.1808)
 TERRITORY: tile and data DELIVERY only: server/static.ts, server/tilesR2Proxy.ts, new server/fileVersions.ts; script/build.ts, script/fileVersions.ts, script/precompress.ts, vite.config.ts; client/src/lib/deviceStore/*, client/src/lib/fileVersions.ts, client/src/sw.ts, tilePath.ts; one row in Map settings (components/DeviceStoreRow.tsx). Address-only edits (`versioned(...)`) at 9 fetches in datamap.tsx, 3 in celestial/spaceAssets.ts, 3 in seafloorV2.ts. No trading code, no frozen path.
 WHY: the owner asked for faster tiles on phone and computer and a lower Railway bill, with the visitor's own storage as one idea to weigh. Full measurements, options and limits: research/device_tile_store_2026-12-27.md.
@@ -127565,6 +127595,29 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (owner's thread, 18:20 ET) [PRODUCT] — the Trade page as one page in the landing page's style: one stock on top, one section at a time (client/src/trade/TradeSheet.tsx, VolYear.tsx, tradeSections.ts, client/src/house.trade.css new; TradePage.tsx) (v1.0.1827)
+TERRITORY: T-SITE client only. analyze.py here is #2196's own later version (commit 9231cbfe), which keeps the bot's sentiment score as it was; nothing in this change touches how a read or a score is worked out.
+ASK (Mike, verbatim, on the pictures of the redrawn panels): "Can we make this look more modern this page this is some old stuff to match the site".
+CHANGED: #/analyze and the other Trade addresses open a page instead of ten panels: the look-up box, the price and the read in large type over the moving map, four figures, then one row of sections (Options, Fundamentals, Earnings, Research, Smart money, Structure, ETF, News, Plan, Taxes, Screener, Watchlist). Each section shows the same body its panel shows (no second copy), and every old address opens its section. A phone mounts one section where it used to mount ten panels one under another.
+NEW ON THE PAGE: a year of 20-day realized volatility with today's implied volatility across it. The numbers already came with the look-up (vol_metrics.hv_series) and were never drawn.
+KEPT: the ten panels with hold, pin, float and zoom, one press away on a wide screen ("All panels" and "Page view"; the choice is remembered in this browser). Research, insights and ETF data still load only when pressed.
+FOUND (coordinator's question): the read and the ranked spreads can point opposite ways, because composite_score has no direction in it: BUY PUTS above a Bull Call Spread. Scores are unchanged; the page now says so beside the spread (spreadAgainstRead), and the title reads "Top scored spread", not "Best spread".
+TESTS: tradeSections.test.ts 4 new, 1 new in tradeWords.test.ts; the harness runs the panel view on analyzeloaded, analyzeowner and research as before, plus a new page, tradepage, with its own checks. No assertion weakened.
+LIMITS: looked at in a real Chrome at phone and computer widths with sample data; the visual harness was not run (CI does not run it, and this machine has no browser), so its new checks are untried. The year-of-volatility line in those pictures is a scaled sample.
+ROLLBACK: revert.
+NEXT: the rest of the site in the same style.
+
+## 2026-12-27 (owner's thread, 18:50 ET) [PRODUCT] — the rest of the site in the Trade page's style: 54 data pages, reading pages, developer and account pages, forecast, brain, dossier and the bot page (client/src/house.site.css, house.reading.css, house.account.css new) (v1.0.1828)
+TERRITORY: T-SITE client looks only. No route, fetch, number, threshold or control changes. Bot page: styles and two icons; its settings, orders and wording are untouched.
+ASK (Mike, verbatim): "everything need to feel premium on the site"; then "Finish it this way" on the new Trade page.
+CHANGED: one 1240 px column, large titles, one typeface, sentence case, hairlines instead of boxes in boxes, badges as words, on every page that uses the shared data-page shell. About, careers, contact, credits, newsletter, developers, API keys and the signup report are redrawn with the house pieces. The dossier says "Risk on", not RISK_ON.
+ALSO: the phone menu's padlock, the camera viewer and the 3D view use icons; pricing drops its capitals; a table on a data page keeps a readable height on a short window instead of being squeezed between the notes.
+LEFT ALONE: the sign-in page (the owner wants it as it is), the landing page, the map and its panels (typed symbols there follow after #2203).
+TESTS: houseStyle.test.ts now covers the 11 redrawn pages and both new Trade files; one new test for the regime words, and the dossier tile's expected text follows it ("Risk on"). No assertion weakened.
+LIMITS: every data page looked at in a real Chrome with sample data at 360 and 1440 px (the company aircraft page with the live site's own answer); the visual harness was not run (CI does not run it, and this machine has no browser).
+SCROLLBARS: the blue 6 px thumb from the 2026 map design doc becomes the neutral one Trade uses, on every page.
+ROLLBACK: revert.
 
 
 ## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — The map page is kept clear: a banner that hides, boxes that resize and pin, clicks that center without locking, and no more "Render resolution lowered" box (client/src/lib/{topBanner,panelFrames,centreHold,cardSheet,deviceTier,panelLayout,panelArbiter}.ts, client/src/components/{MapBanner,PanelGrip,DeviceMark,MapNavCluster}.tsx, client/src/mapClear.css, client/src/pages/datamap.tsx) (v1.0.1824)

@@ -12705,7 +12705,7 @@ export default function DataMapPage() {
               { label: "Utilization", value: pct != null ? `${(pct * 100).toFixed(0)}%` : "—" },
               { label: "Units", value: String(p.unitCount ?? "—") },
               { label: "Op hours", value: Number.isFinite(p.sumOpTime) ? Number(p.sumOpTime).toLocaleString() : "—" },
-              { label: "Gross load", value: Number.isFinite(p.sumGrossLoad) ? `${Number(p.sumGrossLoad).toLocaleString()} MW-days` : "—" },
+              { label: "Gross load", value: Number.isFinite(p.sumGrossLoad) ? `${Number(p.sumGrossLoad).toLocaleString()} MWh` : "—" },
             ],
             sourceTag: "EPA CAMD CEMS",
             body: `${p.primaryFuelInfo ? `Primary fuel: ${p.primaryFuelInfo}\n` : ""}` +
@@ -19532,7 +19532,7 @@ export default function DataMapPage() {
                     Dashboards group — "nothing ships invisible". */}
                 <button type="button" className="vt-streams-launch" data-vt-streams-launch
                         onClick={() => { window.location.hash = "#/data/streams"; setStreamsOpen(true); }}>
-                  <DatabaseIcon size={13} /> Streams inventory
+                  <DatabaseIcon size={13} /> Data sources
                   <span className="vt-streams-launch-sub">every archived stream · health &amp; freshness</span>
                 </button>
                 {/* Data-quality dashboard launcher (MAP V2 ROADMAP R6(b),
@@ -19565,7 +19565,7 @@ export default function DataMapPage() {
                     two launchers above. */}
                 <button type="button" className="vt-streams-launch" data-vt-pipelinehealth-launch
                         onClick={() => { window.location.hash = "#/data/pipeline-health"; setPipelineHealthOpen(true); }}>
-                  <Activity size={13} /> Pipeline health
+                  <Activity size={13} /> Service status
                   <span className="vt-streams-launch-sub">uptime, provider backoff, and compliance status over time</span>
                 </button>
                 {/* Grid-stress launcher (GRID VISION A1 gate-2 FAIL path, 2026-07-07):

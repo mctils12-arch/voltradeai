@@ -22,10 +22,14 @@
 // rules). A deadline day is one server page (1,712 filings on 2026-11-16), so
 // nothing is cut at a row cap. A server that answers by archive day (an older
 // build) is labelled as that and keeps the flat capped list.
-import { Fragment, useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Landmark } from "lucide-react";
 import { coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
 import { dayFilingsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown, showMoreLabel } from "@/lib/filingDayGroups";
+import { FeedBody } from "@/lib/feed";
+import { noHoldingsReason } from "@/lib/pageFigures";
+import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 import { useFilingHistory } from "@/lib/useFilingHistory";
 
 interface Holding13F {
@@ -73,6 +77,9 @@ const WINDOW_DAYS = 45;
 const MAX_ROWS = 1200;
 const filedDayOf = (f: Filing13F): string => (typeof f.filedAt === "string" ? f.filedAt.slice(0, 10) : "");
 
+/** The form's three investment-discretion codes. */
+const DISCRETION_WORDS: Record<string, string> = { SOLE: "This manager", DFND: "Shared, as defined", OTR: "Shared with others", OTHER: "Shared with others" };
+
 function fmtUSD(v: number | null): string {
   if (v == null) return "—";
   const abs = Math.abs(v);
@@ -82,7 +89,7 @@ function fmtUSD(v: number | null): string {
   return `$${v.toLocaleString()}`;
 }
 
-export default function Institutional13FView({ onBack }: { onBack: () => void }) {
+function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: () => void }) {
   const [selected, setSelected] = useState<string | null>(null);
   // the header states the archive days actually loaded and the footer walks to
   // the older ones (the route pages by whole days under a filing cap)
@@ -90,6 +97,9 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
   const [firstQuery] = useState(() => filedDayFirstQuery(Date.now(), WINDOW_DAYS));
   const { first: data, filings, coverage, filedDays, error, loadingOlder, olderError, loadOlder } =
     useFilingHistory<Filing13F, HistoryPayload>("/api/data/filings13f/history", firstQuery);
+  const feed = filingFeed(data, error, retry);
+  useWarmRetry(feed.warming, retry);
+  const loaded = feed.data !== null && !feed.warming;
   const covered = coverageWords(coverage);
   const olderLabel = loadOlderLabel(coverage, loadingOlder);
   const byFiledDay = coverage?.by === "filed_day";
@@ -111,9 +121,12 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
     [filings, selected],
   );
   const holdings = useMemo(
-    () => (active?.holdings ?? []).slice().sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
+    () => (active && noHoldingsReason(active) ? [] : active?.holdings ?? []).slice().sort((a, b) => (b.value ?? 0) - (a.value ?? 0)),
     [active],
   );
+  // the holdings open under the whole list of filings, far from the row that was pressed
+  const detailRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (selected) scrollToDetails(detailRef.current); }, [selected]);
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Institutional holdings (13F-HR)">
@@ -121,28 +134,26 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Landmark size={16} />
         <div>
-          <div className="vt-filings-title">Institutional holdings — SEC 13F-HR</div>
+          <div className="vt-filings-title">What big investors hold (SEC 13F)</div>
           <div className="vt-filings-sub">
-            as filed · {filings.length.toLocaleString()} filings
-            {covered ? <> · <span data-vt-coverage>{covered}</span> ({byFiledDay ? "days filed" : "UTC archive days"})</> : null}
-            {daysSummary ? <> · <span data-vt-filed-summary>{daysSummary}</span></> : null}
-            {" "}· archive began {data?.archive_start || "2026-07-05"} · gate 1 (data) passed, gate 2 (new-position clustering) not attempted ·
-            filers over {(data?.focused_cap ?? 250).toLocaleString()} positions archive as summary-only ·{" "}
+            Holdings that large investment managers reported to the SEC, shown as filed.{" "}
+            {loaded ? <>{filings.length.toLocaleString()} {filings.length === 1 ? "filing" : "filings"}.{" "}</> : null}
+            {covered ? <><span data-vt-coverage>{covered}</span> ({byFiledDay ? "days filed" : "UTC archive days"}).{" "}</> : null}
+            {daysSummary ? <><span data-vt-filed-summary>{daysSummary}</span>.{" "}</> : null}
+            Our records start on {data?.archive_start || "2026-07-05"}. Managers have 45 days after a quarter ends to file, so
+            these holdings may have changed since. This is not a forecast.{" "}
             <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=13F-HR" target="_blank" rel="noreferrer">
-              SEC EDGAR <ExternalLink size={11} />
+              Source: SEC EDGAR <ExternalLink size={11} />
             </a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a few minutes on a cold start.</div>
-      )}
-      {!error && !data?.warming_up && data && filings.length === 0 && (
+      {!loaded && <FeedBody feed={feed}>{null}</FeedBody>}
+      {loaded && filings.length === 0 && (
         <div className="vt-filings-state">
-          No filings archived yet — the poll runs every 15 minutes; 13F-HR filings cluster around the quarterly
-          deadline (Feb/May/Aug/Nov 14).
+          No holdings were filed in these days. Most filings arrive close to the deadline, in the middle of February, May,
+          August and November.
         </div>
       )}
 
@@ -152,7 +163,7 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
             <table className="vt-filings-table">
               <thead>
                 <tr>
-                  <th>Manager</th><th>Period</th><th>Filed</th>
+                  <th>Manager</th><th>Quarter ended</th><th>Filed</th>
                   <th className="num">Positions</th><th className="num">Value</th>
                   <th aria-label="SEC link" />
                 </tr>
@@ -180,7 +191,9 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                           </th>
                         </tr>
                       )}
-                      {open && g.rows.slice(0, shownN).map((f) => (
+                      {open && g.rows.slice(0, shownN).map((f) => {
+                        const none = noHoldingsReason(f);
+                        return (
                         <tr
                           key={f.accession}
                           onClick={() => setSelected(f.accession === selected ? null : f.accession)}
@@ -190,16 +203,16 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                           <td data-l="Manager">
                             <span className="vt-filings-ticker">{f.managerName || "—"}</span>
                             {f.otherManagersCount ? (
-                              <span className="vt-filings-issuername">+{f.otherManagersCount} other filer(s)</span>
+                              <span className="vt-filings-issuername">with {f.otherManagersCount} other {f.otherManagersCount === 1 ? "manager" : "managers"}</span>
                             ) : null}
                           </td>
-                          <td data-l="Period">{f.periodOfReport || "—"}</td>
+                          <td data-l="Quarter ended">{f.periodOfReport || "—"}</td>
                           <td data-l="Filed">{f.filedAt ? f.filedAt.slice(0, 10) : "—"}</td>
                           <td data-l="Positions" className="num">
-                            {f.entryTotal != null ? f.entryTotal.toLocaleString() : "—"}
-                            {f.holdingsOmitted ? " (summary only)" : ""}
+                            {none ? (none === "notice" ? "notice only" : "no holdings listed") : f.entryTotal != null ? f.entryTotal.toLocaleString() : "—"}
+                            {f.holdingsOmitted ? " (total only)" : ""}
                           </td>
-                          <td data-l="Value" className="num">{fmtUSD(f.valueTotal)}</td>
+                          <td data-l="Value" className="num">{none ? "—" : fmtUSD(f.valueTotal)}</td>
                           <td>{f.indexUrl && (
                             <a href={f.indexUrl} target="_blank" rel="noreferrer" aria-label="Open SEC filing"
                                className="vt-filings-seclink" onClick={(e) => e.stopPropagation()}>
@@ -207,7 +220,8 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                             </a>
                           )}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {more && (
                         <tr className="vt-filings-morerow">
                           <td colSpan={6} data-l="">
@@ -220,32 +234,35 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                 })}
               </tbody>
             </table>
-            {!byFiledDay && filings.length > MAX_ROWS && <div className="vt-filings-state">showing first {MAX_ROWS.toLocaleString()} of {filings.length.toLocaleString()} filings</div>}
+            {!byFiledDay && filings.length > MAX_ROWS && <div className="vt-filings-state">Showing the first {MAX_ROWS.toLocaleString()} of {filings.length.toLocaleString()} filings.</div>}
           </div>
-          {!error && olderLabel && (
+          {olderLabel && (
             <div className="vt-filings-older">
               <button className="vt-filings-filter" onClick={loadOlder} disabled={loadingOlder} data-vt-load-older>
                 {olderLabel}
               </button>
-              {olderError && <span role="status">Could not load the older days — the loaded rows are unchanged. Try again.</span>}
+              {olderError && <span role="status">The older days didn't load. What you see is unchanged. Please try again.</span>}
             </div>
           )}
 
-          <div className="vt-filings-sub">
+          <div className="vt-filings-sub" ref={detailRef}>
             {active
-              ? `Top holdings by value — ${active.managerName || "selected manager"}, period ${active.periodOfReport || "—"}`
-              : "Click a filing above to see its top holdings by value."}
+              ? `Largest holdings first: ${active.managerName || "this manager"}, quarter ended ${active.periodOfReport || "not stated"}`
+              : "Select a filing above to see its largest holdings."}
           </div>
 
           {active && active.holdingsOmitted && (
             <div className="vt-filings-state">
-              This manager reported more than {(data?.focused_cap ?? 250).toLocaleString()} positions — archived as
-              summary-only (holdings table omitted) per the focused-manager cap; mega-manager tables are
-              index-hugging noise for a capacity-constrained-manager signal (EDGE DOCTRINE #2).
+              This manager reported more than {(data?.focused_cap ?? 250).toLocaleString()} holdings. For lists that long we keep
+              only the totals. The full list is in the SEC filing linked above.
             </div>
           )}
           {active && !active.holdingsOmitted && holdings.length === 0 && (
-            <div className="vt-filings-state">No holdings parsed for this filing.</div>
+            <div className="vt-filings-state">{noHoldingsReason(active) === "notice"
+                ? "This filing is a notice. Another manager reports these holdings."
+                : noHoldingsReason(active) === "none"
+                ? "This manager listed no holdings. Some file one empty line worth $0 to say so."
+                : "We found no holdings in this filing."}</div>
           )}
           {active && !active.holdingsOmitted && holdings.length > 0 && (
             <div className="vt-filings-tablewrap">
@@ -253,7 +270,7 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                 <thead>
                   <tr>
                     <th>Issuer</th><th>Class</th>
-                    <th className="num">Value</th><th className="num">Shares</th><th>Discretion</th>
+                    <th className="num">Value</th><th className="num">Shares</th><th>Who decides</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -263,7 +280,7 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
                       <td data-l="Class">{h.titleOfClass || "—"}</td>
                       <td data-l="Value" className="num">{fmtUSD(h.value)}</td>
                       <td data-l="Shares" className="num">{h.shares != null ? h.shares.toLocaleString() : "—"}{h.sharesType ? ` ${h.sharesType}` : ""}</td>
-                      <td data-l="Discretion">{h.discretion || "—"}</td>
+                      <td data-l="Who decides">{DISCRETION_WORDS[h.discretion ?? ""] ?? h.discretion ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -275,3 +292,5 @@ export default function Institutional13FView({ onBack }: { onBack: () => void })
     </div>
   );
 }
+
+export default withFilingRetry<{ onBack: () => void }>(Institutional13FView);

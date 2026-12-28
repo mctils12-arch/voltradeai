@@ -11,8 +11,9 @@
 // the per-series history picker is the ATS/OTC leaderboard tab precedent
 // (vt-filings-filters). Reuses vt-filings-*/vt-gridstress-tile* CSS only —
 // no new styles needed.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Euro } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface EuObsPoint { d: string; v: number }
 interface EuSeriesSnapshot {
@@ -49,11 +50,21 @@ function fmtDelta(latest: EuObsPoint | null, prev: EuObsPoint | null, unit: stri
   const d = latest.v - prev.v;
   const sign = d >= 0 ? "+" : "";
   if (unit === "EUR millions") return `${sign}${(d / 1000).toFixed(0)}bn`;
-  if (unit === "%") return `${sign}${d.toFixed(2)}pp`;
+  if (unit === "%") return `${sign}${d.toFixed(2)} points`;
   if (unit === "USD") return `${sign}${d.toFixed(4)}`;
   if (unit === "index") return `${sign}${d.toFixed(1)}`;
   return `${sign}${d.toLocaleString()}`;
 }
+
+/** Plain names; anything new falls back to the feed's own label. */
+const LABEL: Record<string, string> = {
+  ECB_EURUSD: "Euro in US dollars",
+  ECB_ESTR: "Euro overnight interest rate (€STR)",
+  ECB_BS_TOTAL: "Euro area central banks, total assets",
+  EU_INDPROD: "Euro area factory output (2021 = 100)",
+  DE_BUND10Y: "German 10-year government bond yield",
+};
+const seriesLabel = (s: { key: string; label: string }) => LABEL[s.key] ?? s.label;
 
 const SOURCE_LABEL: Record<EuSeriesSnapshot["source"], string> = {
   ecb: "ECB",
@@ -62,23 +73,9 @@ const SOURCE_LABEL: Record<EuSeriesSnapshot["source"], string> = {
 };
 
 export default function EuMacroView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<EuMacroPayload | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<EuMacroPayload>("/api/data/eu-macro");
+  const data = feed.data;
   const [selected, setSelected] = useState<string | null>(null);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/eu-macro");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
   const series = data?.series ?? [];
   const active = useMemo(
@@ -93,41 +90,39 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Euro size={16} />
         <div>
-          <div className="vt-filings-title">European macro cluster — ECB · Eurostat · Bundesbank</div>
+          <div className="vt-filings-title">European economy: key figures</div>
           <div className="vt-filings-sub">
-            EUR/USD, €STR, Eurosystem balance sheet, EA20 industrial production, 10Y Bund — RAW regime input, never a
-            standalone signal ·{" "}
-            {series.some((s) => s.latest) ? "live" : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://data.ecb.europa.eu" target="_blank" rel="noreferrer">ECB Data Portal <ExternalLink size={11} /></a>
+            The euro against the dollar, the overnight interest rate, the central bank's balance sheet, factory output and
+            the German 10-year bond yield.{" "}
+            <a href="https://data.ecb.europa.eu" target="_blank" rel="noreferrer">Main source: ECB Data Portal <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a few minutes on a cold start.</div>
-      )}
-      {!error && !data?.warming_up && data && series.length === 0 && (
-        <div className="vt-filings-state">No series archived yet.</div>
+      <FeedBody feed={feed}>
+      {data && series.length === 0 && (
+        <div className="vt-filings-state">No figures have been saved yet.</div>
       )}
 
-      {!error && series.length > 0 && (
+      {series.length > 0 && (
         <div className="vt-shortvol-body">
           <div className="vt-gridstress-grid">
             {series.map((s) => (
               <div className="vt-gridstress-tile" key={s.key}>
-                <div className="vt-gridstress-tile-label">{s.label}</div>
+                <div className="vt-gridstress-tile-label">{seriesLabel(s)}</div>
                 <div className="vt-gridstress-tile-value">{s.latest ? fmtVal(s.latest.v, s.unit) : "—"}</div>
                 <div className="vt-gridstress-tile-sub">
-                  {SOURCE_LABEL[s.source]} · {s.cadence} · Δ {fmtDelta(s.latest, s.prev, s.unit)}
-                  {s.latest ? ` · as of ${s.latest.d}` : ""}
+                  {SOURCE_LABEL[s.source]}, {s.cadence}. {s.latest ? `${s.latest.d}.` : ""}{" "}
+                  {s.latest && s.prev ? `Change from the figure before: ${fmtDelta(s.latest, s.prev, s.unit)}.` : ""}
                 </div>
               </div>
             ))}
           </div>
 
           <div className="vt-filings-sub">
-            {data?.note || "REGIME INPUT feed (never a direct signal). Sources revise in place — the archive keeps every vintage as-seen."}
+            Each figure is the newest one published, with its own date. Sources sometimes revise older figures, and we show the
+            revised ones. Daily figures arrive about a day late and factory output about six weeks late. These are background
+            figures for the economy. They are not a forecast.
           </div>
 
           <div className="vt-filings-filters" role="group" aria-label="Series history">
@@ -138,10 +133,10 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
                 className="vt-filings-filter"
                 aria-pressed={active?.key === s.key}
                 disabled={!s.history.length}
-                style={active?.key === s.key ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={active?.key === s.key ? "true" : undefined}
                 onClick={() => setSelected(s.key)}
               >
-                {s.label}
+                {seriesLabel(s)}
               </button>
             ))}
           </div>
@@ -152,14 +147,14 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th className="num">{active.label} ({active.unit})</th>
+                    <th className="num">{seriesLabel(active)} ({active.unit})</th>
                   </tr>
                 </thead>
                 <tbody>
                   {history.map((row) => (
                     <tr key={row.d}>
                       <td data-l="Date">{row.d}</td>
-                      <td data-l={active.label} className="num">{fmtVal(row.v, active.unit)}</td>
+                      <td data-l={seriesLabel(active)} className="num">{fmtVal(row.v, active.unit)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -167,14 +162,15 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
             </div>
           )}
           {active && history.length === 0 && (
-            <div className="vt-filings-state">No history archived yet for {active.label}.</div>
+            <div className="vt-filings-state">We have no earlier figures for {seriesLabel(active)} yet.</div>
           )}
 
           <div className="vt-filings-sub vt-streams-foot">
-            {active ? active.attribution : ""} · per-series attribution required for reuse, carried verbatim from each source's license
+            {active ? `${active.attribution}${active.attribution.endsWith(".") ? "" : "."} ` : ""}Each figure needs its own source credit if you reuse it.
           </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

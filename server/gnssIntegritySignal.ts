@@ -4,8 +4,8 @@
  * research/open_questions.md's gnss_integrity_adsb entry (2026-08-13
  * NEXT note (c): "if both hold, this becomes the first candidate root
  * queued for a RAW-overlay + gated-SIGNAL /data surface per the
- * SPINOUT-READY DATA LAYER rule"). GATE 2 (SIGNAL) passed and
- * strengthened across two re-runs (2026-08-13 at 2 days, 2026-08-15 at 4
+ * SPINOUT-READY DATA LAYER rule"). GATE 2 (SIGNAL) passed
+ * in two runs (2026-08-13 at 2 days, 2026-08-15 at 4
  * days — datacore/signal_ladder.json, current_gate 2, status gate2_pass);
  * GATE 1 is PARTIAL, not full (DTU Space's Bornholm RF station
  * independently corroborates the phenomenon/region, not the exact
@@ -212,8 +212,8 @@ const CAVEATS = [
     "(30 incidents 2026 to date vs. 16 in all of 2025) — but that source is not day-exact, so it corroborates " +
     "the phenomenon and region, not this specific sample's specific dates.",
   "Small, growing sample: the archive has carried integrity fields only since 2026-08-11 — every day in " +
-    "the window below is necessarily recent. The effect has held and strengthened across two re-runs so far; " +
-    "treat it as durable only as the window keeps growing without reversing.",
+    "the window below is necessarily recent. Two runs in August 2026 found the effect; the rates have " +
+    "moved since, so read the bands in this answer, not the earlier runs.",
   "Not tradeable: this is GATE 2 (statistical discrimination), not gate 3 (LOGIC/backtested entry-exit) — " +
     "no position sizing or trading decision is made from this signal.",
 ];

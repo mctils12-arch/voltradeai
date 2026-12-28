@@ -1,15 +1,8 @@
-// SecFtdView — SEC CNS fails-to-deliver (half-month files), #/data/ftd.
-// DATACORE MAXIMUS census build #6 shipped the API-only route
-// (/api/data/ftd, server/secFtd.ts, v1.0.171, 2026-07-07; a paid-tier
-// mirror followed at /api/v1/stats/secftd) with no client view — this is
-// that follow-up, same wiring recipe as atsSummary.tsx/midas.tsx. RAW
-// display of SEC's own trailer-checksummed half-month fail balances — no
-// predictive claim; raw FTD spikes alone are a crowded signal per the
-// route's own note, the settlement-stress composite (server/
-// settlementStress.ts) is the gated hypothesis this feeds. Reuses the
-// generic .vt-filings-* CSS (atsSummary.tsx precedent) — no new styles.
-import { useEffect, useState } from "react";
+// Fails to deliver (#/data/ftd): the SEC's half-month files of shares sold but
+// not delivered (server/secFtd.ts). Reported numbers only.
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { halfMonthLabel } from "@/lib/filePeriod";
 
 interface FtdTopRow {
   symbol: string;
@@ -30,7 +23,6 @@ interface FtdResponse {
   kind: string;
   source?: string;
   attribution?: string;
-  note?: string;
   warming_up?: boolean;
   summary?: FtdSummary;
 }
@@ -39,22 +31,8 @@ const num = (n: number) => n.toLocaleString();
 const price2 = (n: number | null) => (n == null ? "—" : `$${n.toFixed(2)}`);
 
 export default function SecFtdView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<FtdResponse | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/ftd");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<FtdResponse>("/api/data/ftd");
+  const data = feed.data;
 
   const s = data?.summary;
 
@@ -64,41 +42,39 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingDown size={16} />
         <div>
-          <div className="vt-filings-title">Fails-to-deliver — SEC CNS</div>
+          <div className="vt-filings-title">Fails to deliver (SEC)</div>
           <div className="vt-filings-sub">
-            aggregate net fail balances per settlement date, half-month files — RAW, no predictive claim ·{" "}
-            {s ? `${s.period}, newest date ${s.newest_date}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://www.sec.gov/data/foiadocsfailsdatahtm" target="_blank" rel="noreferrer">SEC fails-to-deliver <ExternalLink size={11} /></a>
+            Shares that were sold but not delivered on time.{" "}
+            {s ? `File for the ${halfMonthLabel(s.period)}, newest day ${s.newest_date}. ` : ""}
+            <a href="https://www.sec.gov/data/foiadocsfailsdatahtm" target="_blank" rel="noreferrer">SEC fails-to-deliver data <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — half-month files are large, this can take a few minutes on a cold start.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed} warming="The server is reading the SEC's newest file. It is large, so this can take a few minutes.">
+      {data && (
         <div className="vt-shortvol-body">
+          {s && (
+            <div className="vt-filings-sub">
+              {`This half month covers ${num(s.settlement_dates)} settlement days and ${num(s.rows)} rows.`}
+            </div>
+          )}
           <div className="vt-filings-sub">
-            {s ? `${num(s.settlement_dates)} settlement dates · ${num(s.rows)} total rows this half-month` : ""}
-          </div>
-          <div className="vt-filings-sub">
-            QUANTITY is a fail BALANCE (a level), not a daily flow — published on a 2.5–4.5 week lag.
+            The figure is the balance still undelivered on that day, not new fails that day. The SEC publishes it two and a
+            half to four and a half weeks later. This shows the reported numbers. It is not a forecast. Many traders already
+            watch this list, and a large balance does not mean that a squeeze is coming.
           </div>
 
           {s && s.top_fails.length > 0 ? (
             <>
               <div className="vt-filings-sub">
-                top fails on the newest settlement date, floored at {num(s.qty_floor)} shares (stated) — raw FTD
-                spikes alone are maximally crowded; the settlement-stress composite (threshold persistence x FTD x
-                short volume) is the gated hypothesis, not this list alone
+                {`The largest balances on ${s.newest_date}, counting only those of at least ${num(s.qty_floor)} shares.`}
               </div>
               <div className="vt-filings-tablewrap">
                 <table className="vt-filings-table">
                   <thead>
                     <tr>
-                      <th>Ticker</th><th>Name</th><th className="num">Fail balance (shares)</th><th className="num">Price</th>
+                      <th>Ticker</th><th>Name</th><th className="num">Undelivered shares</th><th className="num">Price</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -106,7 +82,7 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
                       <tr key={r.symbol}>
                         <td data-l="Ticker"><span className="vt-filings-ticker">{r.symbol}</span></td>
                         <td data-l="Name">{r.name}</td>
-                        <td data-l="Fail balance (shares)" className="num">{num(r.qty)}</td>
+                        <td data-l="Undelivered shares" className="num">{num(r.qty)}</td>
                         <td data-l="Price" className="num">{price2(r.price)}</td>
                       </tr>
                     ))}
@@ -115,10 +91,12 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
               </div>
             </>
           ) : (
-            <div className="vt-filings-state">No fails above the floor on the newest settlement date.</div>
+            <div className="vt-filings-state">No balance reached the minimum size on the newest day.</div>
           )}
+          <div className="vt-filings-sub vt-streams-foot">Source: {data.attribution ?? "U.S. Securities and Exchange Commission (CNS fails-to-deliver)"}, public domain.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

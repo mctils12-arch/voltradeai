@@ -459,8 +459,9 @@ export async function refreshGeneration(fetchImpl: FetchFn = fetch as any,
   }
 }
 
-/** Hourly source with ~1-2h lag — 2h poll (RESPONDENTS.length spaced calls
- *  per cycle) keeps the archive within ~2h of real time without hammering,
+/** Hourly source; the newest hour was 14 to 17 h behind the poll on
+ *  2026-12-27, so no lag is promised anywhere. 2h poll (RESPONDENTS.length spaced calls
+ *  per cycle) keeps the archive within ~2h of the source without hammering,
  *  same cadence as gridDemand.ts's sibling series. Eager boot. */
 export function bootGridGenerationPoll(intervalMs = 2 * 60 * 60_000): void {
   if (polling) return;

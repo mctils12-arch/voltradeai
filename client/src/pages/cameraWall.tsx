@@ -4,6 +4,7 @@
 // at the source's own refresh period. Nothing loads in a hidden window.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { X } from "lucide-react";
 import "@/components/cameraWall.css";
 import { canPlayHls, LiveVideo, useCameraStill } from "@/components/CameraViewer";
 import { fmtAge, viewerCap, MAX_VIEWERS, type Camera } from "@/lib/cameras";
@@ -64,7 +65,7 @@ function Tile({ cam, visible }: { cam: Camera; visible: boolean }) {
       <div className="vt-wall-cap">
         <span title={cam.name}>{cam.name}</span>
         <small>{live ? "Live" : img ? `Photo · ${fmtAge(age)}` : ""}</small>
-        <button type="button" aria-label={`Remove ${cam.name}`} onClick={() => writeWall(readWall().filter((c) => c.id !== cam.id))}>✕</button>
+        <button type="button" className="inline-flex items-center justify-center" aria-label={`Remove ${cam.name}`} onClick={() => writeWall(readWall().filter((c) => c.id !== cam.id))}><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
     </section>
   );
