@@ -179,6 +179,16 @@ test("the tiles on disk: content-named, whole, readable, and OpenStreetMap's par
   assert.deepEqual(verifyLayerContract("city3d", { maxFeatures, vramBudget, dispose: () => undefined }), []);
 });
 
+test("the tall towers of Canary Wharf stand at their real height in the tiles, not as stubs", () => {
+  const index = JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as GridIndex, w = 2 ** 15;
+  for (const [name, lng, lat, metres] of [["Landmark Pinnacle", -0.02548, 51.50271, 233.2], ["Newfoundland", -0.02508, 51.50424, 219.8], ["Aspen", -0.02273, 51.50095, 215.8]] as const) {
+    const x = ((lng + 180) / 360) * w, y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * w, t = index.tiles[`${Math.floor(x)}/${Math.floor(y)}`];
+    const m = buildAnyMesh(ab(gunzipSync(readFileSync(new URL(t.o![0], dir))))), px = ((x % 1) - 0.5) / w / m.unitsPerM, py = (0.5 - (y % 1)) / w / m.unitsPerM;
+    let top = 0; for (let i = 0; i < m.position.length / 3; i++) if (Math.hypot(m.position[3 * i] - px, m.position[3 * i + 1] - py) < 45) top = Math.max(top, m.position[3 * i + 2]);
+    assert.ok(Math.abs(top - metres) < 12, `${name}: ${top}`);
+  }
+});
+
 test("the 3D view alone shows the city: it does not wait for the terrain layer (Mike, 2026-12-25: 3D on, no buildings)", () => {
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /const cityShown = cityOn && \(globeOn \|\| !!enabled\.terrain\);/);

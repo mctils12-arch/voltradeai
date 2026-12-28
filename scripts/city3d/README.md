@@ -29,8 +29,10 @@ One command, no laser scan and no rented server: Overture Maps buildings and bui
 so `o` files only), from Overture's own downloader (the script prints the two commands when the files are missing), on the ground of the AWS Terrain Tiles. To add a place, give it a box and
 wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/lib/city3d/regions.ts`.
 
-- New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count
+- New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 14% have a height, 39% a floor count
   (3.3 m a floor), 47% neither: those get the middle height of the eight nearest known buildings of their size.
+- A height that a program read off satellite pictures (Overture names it "Microsoft ML Buildings") is far too low for towers: a count of
+  6 floors or more wins over it. `HEIGHTS` holds published or measured heights of towers the source has wrong.
 - Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs under 6 m are drawn in steps; taller ones, and tower sides
   that lean over 60 m or more, are smooth faces in the `s` file.
 - Wall colour and material are the source's where it gives them (about 13,200 New York shapes have a colour), toned down because

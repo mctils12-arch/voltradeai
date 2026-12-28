@@ -128339,3 +128339,16 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 — [REPAIR] Towers in 3D London and New York stood as stubs (v1.0.1912)
+TERRITORY: T-CLIENT, the 3D cities.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+FOUND: while lining up a 2026 aerial photo of Canary Wharf, Landmark Pinnacle (233 m, 75 floors) was 27 m high on our map, and its neighbors of 68, 54 and 46 floors 14, 3 and 9 m. Overture Maps fills a missing height with one a program read off satellite pictures (dataset "Microsoft ML Buildings"), and those come out far too low for anything tall. Our builder trusted any height over the count of floors a mapper had put in.
+SHIPPED: scripts/city3d/open_buildings.py: where a program guessed the height and somebody counted 6 floors or more, the floors decide (3.3 m each, as before for buildings with no height). The same for a laser scan that gives under 2 m a floor: the building is newer than the scan. A height a mapper typed in stays. 1,426 buildings in London, 141 in New York; both cities built again. Twelve towers at Canary Wharf get their published height (Council on Vertical Urbanism) or, where none is published, one read off Matt Brown's aerial photos of July 8, 2026 (CC BY 4.0).
+CHECKED: the photo heights against published ones: Aspen 212 to 217 for 215.8, Valiant 213 to 219 for 214.5, Wardian 183 to 188 for 187.2, all from two or three photos. Six cameras then fit eleven tower corners within about 5 dots in a picture 1,189 across. test_open_buildings.py: a guessed height gives way to floors, a house's does not, a mapper's stays.
+SIZE: the tiles are 58 MB, as before.
+NOT CHECKED: a real graphics card. Same number of walls as before, only taller.
+KNOWN: floors times 3.3 is a few meters off for an office tower (4 m floors) or a very tall block of flats (3.1).
+FALSIFIED BY: a building that now stands taller than in any photo of it.
+ROLLBACK: revert; the old tiles' names come back.
+STARVED: no.
