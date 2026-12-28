@@ -16,8 +16,8 @@ const ENTRY = /\/assets\/index-[\w-]+\.js/;
 export const entryOf = (html: string): string | null => html.match(ENTRY)?.[0] ?? null;
 
 /** Reload? Only for a version that is really another one, and never twice in a row. */
-export function shouldReload(mine: string | null, latest: string | null, lastReloadAt: number, now: number): boolean {
-  return !!mine && !!latest && mine !== latest && !(now - lastReloadAt < RELOAD_GAP_MS);
+export function shouldReload(here: string | null, latest: string | null, lastReloadAt: number, now: number): boolean {
+  return !!here && !!latest && here !== latest && !(now - lastReloadAt < RELOAD_GAP_MS);
 }
 
 const mine = (): string | null => {
