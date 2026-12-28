@@ -225,3 +225,66 @@ def test_the_page_never_calls_an_unreadable_gamma_explosive(run, monkeypatch):
     monkeypatch.setattr(FakeTicker, "option_chain", lambda self, exp: types.SimpleNamespace(
         calls=real(self, exp).calls.assign(openInterest=0), puts=real(self, exp).puts.assign(openInterest=0)))
     assert not {"gex", "gex_regime"} & set(run(True)[0]["vol_metrics"])
+
+
+# ── Past reports ─────────────────────────────────────────────────────────────
+
+def report_rows(rows):
+    idx = pd.DatetimeIndex([r[0] for r in rows]).tz_localize("America/New_York")
+    return pd.DataFrame({"EPS Estimate": [r[1] for r in rows], "Reported EPS": [r[2] for r in rows], "Surprise(%)": [r[3] for r in rows]}, index=idx)
+
+
+def closes_from(start, prices):
+    return pd.Series(prices, index=pd.bdate_range(start, periods=len(prices)).tz_localize("America/New_York"))
+
+
+NOON = datetime(2026, 12, 28, 12, 0, tzinfo=timezone(timedelta(hours=-5)))
+
+
+def test_a_report_after_the_close_shows_in_the_next_session():
+    # Mon 2 Nov to Fri 13 Nov
+    closes = closes_from("2026-11-02", [100, 100, 110, 112, 113, 100, 100, 90, 91, 92])
+    late = report_rows([("2026-11-03 16:00", 1.0, 1.1, 10.0), ("2026-11-11 07:00", 1.0, 0.9, -10.0)])
+    got = pf.past_moves(late, closes, NOON)
+    assert got == {"avg_move_pct": 10.0, "max_drop_pct": 10.0, "gap_and_hold": True, "past_reports": 2}
+    early = pf.past_moves(report_rows([("2026-11-03 08:00", 1.0, 1.1, None), ("2026-11-11 07:00", 1.0, 0.9, None)]), closes, NOON)
+    assert early["avg_move_pct"] == 5.0  # the same day's close, which hadn't moved
+
+
+def test_a_report_that_cannot_be_placed_is_left_out():
+    closes = closes_from("2026-11-02", [100, 100, 110, 112, 113, 100, 100, 90, 91, 92])
+    known = ("2026-11-03 16:00", 1.0, 1.1, 10.0)
+    none = {"avg_move_pct": None, "max_drop_pct": None, "gap_and_hold": None, "past_reports": None}
+    for other in (("2026-11-11 00:00", 1.0, 0.9, -10.0),   # no hour given
+                  ("2026-11-11 07:00", 1.0, None, None),    # not reported yet
+                  ("2026-11-13 16:00", 1.0, 1.1, 10.0),     # no session after it
+                  ("2025-11-13 16:00", 1.0, 1.1, 10.0)):    # before the first price
+        assert pf.past_moves(report_rows([known, other]), closes, NOON) == none, other
+    assert pf.past_moves(None, closes, NOON) == pf.past_moves(report_rows([known]), None, NOON) == none
+
+
+def test_a_report_day_that_has_not_closed_is_not_a_move():
+    closes = closes_from("2026-12-21", [100, 100, 104, 104, 104, 90])
+    rows = report_rows([("2026-12-22 16:00", 1.0, 1.1, 10.0), ("2026-12-28 07:00", 1.0, 0.9, -10.0)])
+    assert pf.past_moves(rows, closes, NOON)["past_reports"] is None
+    assert pf.past_moves(rows, closes, NOON.replace(hour=17))["avg_move_pct"] == 8.73
+
+
+# ── Expiries ─────────────────────────────────────────────────────────────────
+
+def test_the_expiry_nearest_a_month_is_always_read():
+    daily = [(d, f"d{d}") for d in (3, 4, 5, 6, 7, 10, 11, 12, 18, 25, 32, 46)]
+    assert [d for d, _ in pf.expiries_to_read(daily)] == [3, 4, 5, 6, 7, 10, 11, 32]
+    weekly = [(d, f"d{d}") for d in (4, 11, 18, 25, 32, 39)]
+    assert pf.expiries_to_read(weekly) == weekly and pf.expiries_to_read([]) == []
+    assert pf.month_ahead([{"days": 4, "atm_iv": 70}, {"days": 25, "atm_iv": 40}, {"days": 60, "atm_iv": 35}])["atm_iv"] == 40
+    assert pf.month_ahead([]) is None
+
+
+def test_days_are_counted_on_the_calendar():
+    assert pf.days_until("2027-01-08", date(2026, 12, 28)) == 11
+    assert pf.days_until("2026-12-01", date(2026, 12, 28)) == 0
+
+
+def test_strike_text():
+    assert [pf.strike_text(k) for k in (12.0, 12.5, 1002.5, 750)] == ["12", "12.50", "1002.50", "750"]

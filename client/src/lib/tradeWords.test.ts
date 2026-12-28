@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { actionWords, dayWords, earningsPlay, flagWords, plainWords, signalWords, spreadAgainstRead, stripPictographs, whatToDo } from "./tradeWords";
+import { PER_SHARE, actionWords, atExpiry, dayWords, earningsPlay, earningsRows, flagWords, fundWords, maxLossWords, plainWords, signalWords, spreadAgainstRead, stripPictographs, whatToDo } from "./tradeWords";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const py = readFileSync(path.join(root, "analyze.py"), "utf8");
@@ -88,4 +88,36 @@ test("a top scored spread that leans the other way from the read says so", () =>
   assert.equal(spreadAgainstRead("BUY CALL SPREAD", "Bull Call Spread"), null);
   assert.equal(spreadAgainstRead("SELL PREMIUM", "Bull Call Spread"), null, "a read with no direction is not contradicted");
   assert.equal(spreadAgainstRead(null, undefined), null);
+});
+
+test("a figure from one expiry names it", () => {
+  assert.equal(atExpiry("Put/call ratio, open interest", "2027-01-08", 2026), "Put/call ratio, open interest, Jan 8, 2027 expiry");
+  assert.equal(atExpiry("Dealer gamma", "2026-12-31", 2026), "Dealer gamma, Dec 31 expiry");
+  assert.equal(atExpiry("Dealer gamma", null), "Dealer gamma");
+});
+
+test("every spread says what it can lose, and that prices are per share", () => {
+  assert.equal(maxLossWords(1.93), "$1.93");
+  assert.equal(maxLossWords(null), "No limit", "a short straddle");
+  assert.equal(maxLossWords(undefined), "Not available");
+  assert.match(PER_SHARE, /per share.*100/);
+  assert.match(body("build_short_straddle"), /"max_loss":\s+None/, "null is the engine's word for no limit");
+});
+
+test("each fund carries its own multiple", () => {
+  assert.equal(fundWords([{ ticker: "AAPU", multiple: 2 }, { ticker: "AAPD", multiple: -1 }]), "AAPU 2x, AAPD 1x inverse");
+  assert.equal(fundWords([{ ticker: "NVDL", multiple: 2 }]), "NVDL 2x");
+  assert.equal(fundWords([{ ticker: "NVDS", multiple: -1.5 }]), "NVDS 1.5x inverse");
+  assert.equal(fundWords(undefined) + fundWords([]), "");
+});
+
+test("without its past report days the earnings rows say so", () => {
+  const none = earningsRows({ iv_implied_move: 6.4, avg_move_pct: null, options_edge: null, gap_and_hold: null, max_drop_pct: null });
+  assert.deepEqual(none.map((r) => [r.label, r.value]), [["Move priced into options", "6.4%"], ["Average past move", "Not available"], ["Holds its gain after a beat", "Not available"], ["Largest past drop", "Not available"]]);
+  assert.match(none[1].note!, /could not be read/);
+  const read = earningsRows({ iv_implied_move: 6.4, avg_move_pct: 5, options_edge: -1.4, gap_and_hold: true, max_drop_pct: 8, past_reports: 7 });
+  assert.deepEqual(read.map((r) => r.value), ["6.4%", "5.0%", "-1.4%", "Often", "-8.0%"]);
+  assert.match(read[1].note!, /last 7 reports/);
+  assert.match(read[2].note!, /favors selling/);
+  assert.deepEqual(earningsRows({ avg_move_pct: 5, max_drop_pct: 0 }).map((r) => r.value), ["Not available", "5.0%", "Not enough history"]);
 });

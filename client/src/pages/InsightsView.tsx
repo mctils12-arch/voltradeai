@@ -5,7 +5,7 @@ import { ON_FOCUS } from "@/lib/liveRefresh";
 import { extractErrorMessage } from "@/lib/errorText";
 import { pctOrNa, squeezeTone } from "@/lib/panelFigures";
 import { insightWords, missingLine } from "@/lib/insightWords";
-import { actionWords } from "@/lib/tradeWords";
+import { actionWords, dayWords } from "@/lib/tradeWords";
 import { Direction, Explain, Facts, Figure, Group, Notice, Row, type Tone } from "@/components/house";
 import "../house.insights.css";
 
@@ -48,6 +48,8 @@ interface FloatSection {
   short_pct_float?: number | null;
   short_ratio_days?: number | null;
   squeeze_setup?: "low" | "moderate" | "high" | null;
+  /** the day the short interest was counted (ISO), when Yahoo gives it */
+  short_date?: string | null;
   short_trend?: "rising_fast" | "rising" | "stable" | "covering" | "covering_fast" | null;
   plain_english?: string;
 }
@@ -248,7 +250,7 @@ function FloatCard({ data }: { data: FloatSection }) {
         <Row label="Held by insiders" value={pctOrNa(data.held_insiders_pct)} />
         <Row label="Held by institutions" value={pctOrNa(data.held_institutions_pct)} />
       </Group>
-      <Group title="Short interest">
+      <Group title="Short interest" meta={data.short_date ? `as of ${dayWords(data.short_date)}` : undefined}>
         <Row label="Shares sold short" value={fmtBig(data.short_count)} />
         <Row label="Share of the float" value={pctOrNa(data.short_pct_float)} />
         <Row label="Days to cover" value={data.short_ratio_days ?? "n/a"} />
@@ -274,7 +276,7 @@ function FlowCard({ data }: { data: FlowSection }) {
       <Row label="On-balance volume, last 5 days against the 5 before" value={<SignalWord signal={data.obv_signal} />} />
       <Row label="Money flow index, 14 days" value={mfi === null ? "n/a" : <>{mfi.toFixed(1)}<Figure tone="quiet"> {mfi > 80 ? "overbought" : mfi < 20 ? "oversold" : "neutral"}</Figure></>}
         tone={mfi === null ? undefined : mfi > 80 ? "bad" : mfi < 20 ? "good" : undefined} />
-      <Row label="Today's volume against the 20-day average" value={data.volume_ratio != null ? `${data.volume_ratio.toFixed(2)}x` : "n/a"} />
+      <Row label="Volume in the last full session against the 20-day average" value={data.volume_ratio != null ? `${data.volume_ratio.toFixed(2)}x` : "n/a"} />
       <Row label="Up-day volume divided by down-day volume, 30 days" value={data.up_down_volume_ratio != null ? `${data.up_down_volume_ratio.toFixed(2)}x` : "n/a"} />
       {data.plain_english && <Callout text={data.plain_english} signal={data.obv_signal} />}
       <Explain>
@@ -318,7 +320,7 @@ function SRCard({ data, spot }: { data: SRSection; spot?: number }) {
       {data.plain_english && <Callout text={data.plain_english} />}
       <Explain>
         <p><b>Support</b> is a price where falls have stopped before, <b>resistance</b> one where rises have.</p>
-        <p><b>Pivot</b> is the average of the day before's high, low and close. <b>R1 and R2</b> are the resistance levels worked out from it, <b>S1 and S2</b> the support levels.</p>
+        <p><b>Pivot</b> is the average of the last full session's high, low and close. <b>R1 and R2</b> are the resistance levels worked out from it, <b>S1 and S2</b> the support levels.</p>
         <p><b>Most traded price</b>, also called the point of control (POC), comes from the volume at each price over 60 days.</p>
       </Explain>
     </Group>
@@ -330,7 +332,7 @@ function OptionsCard({ data }: { data: OptionsSection }) {
   const strike = (price?: number, dist?: number) => (price
     ? <>${price.toFixed(2)}{dist != null && <Figure tone="quiet"> {fmtPct(dist)}</Figure>}</> : "n/a");
   return (
-    <Group title="Options positioning" meta={`expiry ${data.expiration ?? "n/a"}`}>
+    <Group title="Options positioning" meta={data.expiration ? `${dayWords(data.expiration)} expiry only` : undefined}>
       <Row label="Gamma pin, the strike with the most open interest" value={strike(data.gamma_pin, data.gamma_pin_dist_pct)} />
       <Row label="Open interest at that strike" value={fmtBig(data.gamma_pin_oi)} />
       <Row label="Max pain" value={strike(data.max_pain, data.max_pain_dist_pct)} />

@@ -13,7 +13,7 @@ import InsightsView from "./InsightsView";
 import ETFBuilderView from "./ETFBuilderView";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
 import { analystRating, verdictTone } from "@/lib/verdictTone";
-import { actionWords, dayWords, earningsPlay, flagWords, plainWords, signalWords, whatToDo } from "@/lib/tradeWords";
+import { PER_SHARE, actionWords, atExpiry, dayWords, earningsPlay, earningsRows, flagWords, fundWords, maxLossWords, plainWords, signalWords, whatToDo, type FundOnStock } from "@/lib/tradeWords";
 import { Direction, Explain, Facts, Figure, Group, Meter, Notice, Range, Row, type Tone } from "@/components/house";
 import {
   Search, TrendingUp, TrendingDown, Minus, ChevronUp, ChevronDown,
@@ -93,11 +93,12 @@ export interface EarningsIntel {
   miss_count: number;
   beat_pct: number;
   avg_surprise_pct: number;
-  avg_move_pct: number;
-  max_drop_pct: number;
-  iv_implied_move: number;
-  historical_avg_move: number;
-  options_edge: number;
+  // null when the days of its past reports could not be read
+  avg_move_pct: number | null;
+  max_drop_pct: number | null;
+  past_reports?: number | null;
+  iv_implied_move: number | null;
+  options_edge: number | null;
   gap_and_hold: boolean | null;
   earnings_recommendation: string;
   caution_flag: string | null;
@@ -108,9 +109,8 @@ export interface Recommendation {
   signal: string;
   reasoning: string;
   horizon: string;
-  alt?: string;
-  leveraged_bull?: string;
-  leveraged_bear?: string;
+  /** The long and the inverse fund on this symbol, each with its daily multiple. */
+  funds?: FundOnStock[];
 }
 
 export interface EdgeFactors {
@@ -155,7 +155,7 @@ export interface Fundamentals {
   rec_key?: string; num_analysts?: number; upside_pct?: number;
   // Float / short
   shares_out?: number; float_shares?: number;
-  short_ratio?: number; short_pct_float?: number;
+  short_ratio?: number; short_pct_float?: number; short_date?: string;
   // Calendar
   earnings_date?: string;
 }
@@ -165,6 +165,8 @@ export interface AnalyzeData {
   spot: number; price_change: number; price_change_pct: number;
   // 2026-11-11 (analyze.py live price): where `spot` came from and when
   price_asof?: string | null; price_source?: string; price_is_partial_session?: boolean; last_close?: number;
+  /** the expiry behind atm_iv (the one nearest 30 days), and the one behind put/call, gamma, flow and the top strike */
+  atm_iv_expiry?: string | null; positioning_expiry?: string | null;
   atm_iv: number | null; rv10: number; rv20: number; rv30: number;
   vrp: number | null; vrp_regime: string; vrp_signal: string;
   high_52: number | null; low_52: number | null;
@@ -688,8 +690,10 @@ export function SpreadCard({ spread, rank }: { spread: Spread; rank: number }) {
         { label: "Win chance", value: `${spread.prob_profit.toFixed(1)}%` },
         { label: isCredit ? "Credit" : "Debit", value: `$${Math.abs(spread.net_debit).toFixed(2)}` },
         { label: "Max profit", value: spread.max_profit !== null ? `$${spread.max_profit.toFixed(2)}` : "No cap" },
+        { label: "Max loss", value: maxLossWords(spread.max_loss) },
         { label: "Score", value: <>{spread.score.toFixed(0)}<Figure tone="quiet"> / 100</Figure></> },
       ]} />
+      <p className="vt-h-note">{PER_SHARE}</p>
     </article>
   );
 }
@@ -745,8 +749,8 @@ export function ValuationPanel({ valuation }: { valuation: Valuation }) {
 // Volume & Bennett metrics panel
 // ────────────────────────────────────────────────────────────────────────────
 
-export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
-  metrics: VolMetrics; skew?: number | null; atm_iv: number | null; rv20: number;
+export function VolMetricsPanel({ metrics, skew, atm_iv, rv20, expiry }: {
+  metrics: VolMetrics; skew?: number | null; atm_iv: number | null; rv20: number; /** the expiry behind gamma and flow */ expiry?: string | null;
 }) {
   const volRatio = metrics.volume_ratio_5d;
   const hvPct = metrics.hv_percentile;
@@ -800,7 +804,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
       {signals && (
         <Group title="Signals">
           {metrics.gex !== undefined && (
-            <Row label="Dealer gamma" value={<>{metrics.gex_regime === "pinned" ? "Pinned" : "Amplifying"} <Figure tone="quiet">{(metrics.gex > 0 ? "+" : "") + (metrics.gex / 1e6).toFixed(0)}M</Figure></>}
+            <Row label={atExpiry("Dealer gamma", expiry)} value={<>{metrics.gex_regime === "pinned" ? "Pinned" : "Amplifying"} <Figure tone="quiet">{(metrics.gex > 0 ? "+" : "") + (metrics.gex / 1e6).toFixed(0)}M</Figure></>}
               note={metrics.gex_regime === "pinned"
                 ? "Dealer hedging works against price moves: expect a range and low volatility. Favors selling options over buying them."
                 : "Dealer hedging adds to price moves: expect high volatility and stronger trends. Favors buying options or directional trades."} />
@@ -814,7 +818,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
                 : "Middle of its yearly range, so it says little on its own."} />
           )}
           {metrics.flow_signal && (
-            <Row label="Options flow today" value={<>{plainWords(metrics.flow_signal)}{metrics.flow_ratio !== undefined && <Figure tone="quiet"> {metrics.flow_ratio.toFixed(2)}x</Figure>}</>} tone={flowTone}
+            <Row label={atExpiry("Options flow today", expiry)} value={<>{plainWords(metrics.flow_signal)}{metrics.flow_ratio !== undefined && <Figure tone="quiet"> {metrics.flow_ratio.toFixed(2)}x</Figure>}</>} tone={flowTone}
               note={flowTone === "up" ? "More than two calls traded for every put." : flowTone === "down" ? "More than two puts traded for every call: hedging, or bets on a fall." : "Calls and puts are in balance, so flow gives no direction."} />
           )}
           {metrics.rsi_14 !== undefined && (
@@ -844,7 +848,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
           <Explain>
             <p><b>Dealer gamma</b> is what market makers must buy or sell to stay hedged as the price moves.</p>
             <p><b>Volatility rank</b> places the stock's own recent swings in their 1-year range. It stands in for the options market's IV rank, which needs a year of option prices.</p>
-            <p><b>Options flow</b> is today's call volume divided by put volume.</p>
+            <p><b>Options flow</b> is today's call volume divided by put volume. It and dealer gamma cover only the expiry named beside them.</p>
             <p><b>RSI</b> measures momentum from 0 to 100. <b>Money flow index</b> does the same with volume counted in.</p>
             <p><b>Volatility of volatility</b> is how rough the daily returns are. <b>Put-call skew</b> compares a 90% put with a 110% call: high skew means demand for downside protection.</p>
           </Explain>
@@ -969,7 +973,7 @@ export function FundamentalsPanel({ f }: { f: Fundamentals }) {
       )}
 
       {(f.short_pct_float !== undefined || f.short_ratio !== undefined) && (
-        <Group title="Short interest">
+        <Group title="Short interest" meta={f.short_date ? `as of ${dayWords(f.short_date)}` : undefined}>
           {f.short_pct_float !== undefined && <FundRow label="Share of the float" tooltipKey="Short % of Float"><Figure tone={f.short_pct_float > 20 ? "bad" : f.short_pct_float > 10 ? "warn" : undefined}>{f.short_pct_float.toFixed(1)}%</Figure></FundRow>}
           {f.short_ratio   !== undefined && <FundRow label="Days to cover" tooltipKey="Days to Cover"><Figure tone={f.short_ratio > 10 ? "bad" : undefined}>{f.short_ratio.toFixed(1)}</Figure></FundRow>}
           {f.shares_out    !== undefined && <FundRow label="Shares outstanding" tooltipKey="Shares Out">{fmtVol(f.shares_out)}</FundRow>}
@@ -992,13 +996,10 @@ export function RecommendationCard({ rec, ticker }: { rec: Recommendation; ticke
       <p className="vt-h-note" style={{ marginTop: 4 }}>{signalWords(rec.signal)}. Horizon: {rec.horizon[0]?.toLowerCase()}{rec.horizon.slice(1)}.</p>
       <p className="vt-h-lead">{plainWords(rec.reasoning)}</p>
       <p className="vt-h-body">{whatToDo(rec.action)}</p>
-      {(rec.leveraged_bull || rec.leveraged_bear) && (
-        <Row label={`Leveraged funds on ${ticker}`} value={<>
-          {rec.leveraged_bull && <Figure tone="up">{rec.leveraged_bull}</Figure>}{rec.leveraged_bull && " long"}
-          {rec.leveraged_bull && rec.leveraged_bear && ", "}
-          {rec.leveraged_bear && <Figure tone="down">{rec.leveraged_bear}</Figure>}{rec.leveraged_bear && " short"}
-        </>} note="An alternative to options, with no expiry." />
-      )}
+      {rec.funds?.length ? (
+        <Row label={`Funds on ${ticker}`} value={fundWords(rec.funds)}
+          note="An alternative to options, with no expiry. The multiple resets daily, so over longer periods the result drifts from it." />
+      ) : null}
     </Group>
   );
 }
@@ -1046,7 +1047,7 @@ export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
   const days = intel.days_to_earnings;
   const when = intel.timing === "AMC" ? "after the close" : intel.timing === "BMO" ? "before the open" : null;
   // options_edge is past move minus implied move (analyze.py): above zero, options cost less than its past earnings moves
-  const cheap = intel.options_edge > 0;
+  const reports = totalGames > 0 || days != null; // funds have none
 
   return (
     <Group title="Earnings" data-testid="section-earnings-intel"
@@ -1062,18 +1063,8 @@ export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
       {totalGames > 0 && intel.avg_surprise_pct != null && intel.avg_surprise_pct !== 0 && (
         <Row label="Average surprise" value={`${intel.avg_surprise_pct > 0 ? "+" : ""}${Number(intel.avg_surprise_pct).toFixed(1)}%`} tone={intel.avg_surprise_pct > 0 ? "good" : "bad"} />
       )}
-      {intel.iv_implied_move != null && intel.historical_avg_move != null && (
-        <>
-          <Row label="Move priced into options" value={`${intel.iv_implied_move.toFixed(1)}%`} />
-          <Row label="Average past move" value={`${intel.historical_avg_move.toFixed(1)}%`} />
-          {intel.options_edge != null && (
-            <Row label="Past move minus priced move" value={`${intel.options_edge > 0 ? "+" : ""}${intel.options_edge.toFixed(1)}%`}
-              note={cheap ? "Options cost less than its past earnings moves, which favors buying them." : "Options cost more than its past earnings moves, which favors selling them."} />
-          )}
-        </>
-      )}
-      <Row label="Holds its gain after a beat" value={intel.gap_and_hold == null ? "Not enough history" : intel.gap_and_hold ? "Often" : "Rarely"} />
-      {intel.max_drop_pct > 0 && <Row label="Largest past drop" value={`-${Number(intel.max_drop_pct ?? 0).toFixed(1)}%`} tone="down" />}
+      {reports ? earningsRows(intel).map((r) => <Row key={r.label} label={r.label} value={r.value} tone={r.tone} note={r.note} />)
+        : <p className="vt-h-note">No earnings reports are listed for this symbol.</p>}
       {play && <Row label="Earnings trade" value={<span style={{ fontFamily: "var(--font-body)" }}>{play}</span>} />}
       {intel.caution_flag && <Notice tone="warn">{plainWords(intel.caution_flag)}</Notice>}
     </Group>
@@ -1084,31 +1075,32 @@ export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
 // Edge Factors Panel
 // ────────────────────────────────────────────────────────────────────────────
 
-export function EdgeFactorsPanel({ ef, spot }: { ef: EdgeFactors; spot: number }) {
+export function EdgeFactorsPanel({ ef, spot, expiry }: { ef: EdgeFactors; spot: number; /** the expiry behind put/call and the top strike */ expiry?: string | null }) {
   const rs = ef.relative_strength;
   return (
     <Group title="Positioning" data-testid="section-edge-factors">
       {ef.put_call_ratio != null && (
-        <Row label="Put/call ratio, open interest" value={<>{Number(ef.put_call_ratio).toFixed(2)}<Figure tone="quiet"> {plainWords(ef.put_call_signal).toLowerCase()}</Figure></>} note={plainWords(ef.put_call_interp)} />
+        <Row label={atExpiry("Put/call ratio, open interest", expiry)} value={<>{Number(ef.put_call_ratio).toFixed(2)}<Figure tone="quiet"> {plainWords(ef.put_call_signal).toLowerCase()}</Figure></>} note={plainWords(ef.put_call_interp)} />
       )}
       {ef.squeeze_score != null && (
         <Row label="Short squeeze score" value={<>{ef.squeeze_score}<Figure tone="quiet"> / 100</Figure></>} tone={ef.squeeze_score >= 50 ? "warn" : undefined}
           note={<>{plainWords(ef.squeeze_signal)}. {plainWords(ef.squeeze_desc)}</>} />
       )}
       {ef.iv_crush_score != null && (
-        <Row label="Volatility drop after earnings" value={<>{ef.iv_crush_score}<Figure tone="quiet"> / 100{ef.iv_crush_pct != null ? `, ${Number(ef.iv_crush_pct).toFixed(1)}% expected` : ""}</Figure></>} note={plainWords(ef.iv_crush_rec)} />
+        <Row label="Earnings move priced in, against past moves" value={<>{ef.iv_crush_score}<Figure tone="quiet"> / 100{ef.iv_crush_pct != null ? `, ${ef.iv_crush_pct > 0 ? "+" : ""}${Number(ef.iv_crush_pct).toFixed(1)} points` : ""}</Figure></>} note={plainWords(ef.iv_crush_rec)} />
       )}
       {ef.gamma_pin != null && (
-        <Row label="Strike with the most open interest" value={<>${Number(ef.gamma_pin).toFixed(2)}{ef.gamma_pin_dist_pct != null && <Figure tone="quiet"> {ef.gamma_pin_dist_pct > 0 ? "+" : ""}{Number(ef.gamma_pin_dist_pct).toFixed(1)}%</Figure>}</>}
+        <Row label={atExpiry("Strike with the most open interest", expiry)} value={<>${Number(ef.gamma_pin).toFixed(2)}{ef.gamma_pin_dist_pct != null && <Figure tone="quiet"> {ef.gamma_pin_dist_pct > 0 ? "+" : ""}{Number(ef.gamma_pin_dist_pct).toFixed(1)}%</Figure>}</>}
           note={ef.gamma_pin_oi != null ? `${(ef.gamma_pin_oi / 1000).toFixed(0)}K contracts open. Prices are often drawn to it near expiry.` : undefined} />
       )}
       {rs != null && (
         <Row label="Return against SPY, 20 days" value={`${rs > 0 ? "+" : ""}${Number(rs).toFixed(1)}%`} tone={rs > 3 ? "up" : rs < -3 ? "down" : undefined} note={`${plainWords(ef.relative_strength_signal)}.`} />
       )}
       <Explain>
+        <p>The put/call ratio and the strike cover only the expiry named beside them.</p>
         <p><b>Put/call ratio</b>: open puts divided by open calls. Very high readings show fear and very low ones greed; contrarians trade against both.</p>
         <p><b>Short squeeze score</b>: how likely short sellers are to be forced to buy, from short interest, days to cover and sentiment.</p>
-        <p><b>Volatility drop after earnings</b>: how far options overprice the coming report. A high score favors selling them.</p>
+        <p><b>Earnings move priced in, against past moves</b>: how many points more options price in for the coming report than the stock moved on its past ones. A high score favors selling them.</p>
         <p><b>Strike with the most open interest</b>: market makers' hedging often holds the price near it as expiry approaches.</p>
       </Explain>
     </Group>
@@ -1477,7 +1469,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
 
             {/* Key metrics */}
             <div className="metrics-grid">
-              <MetricCard label="ATM Implied Vol" value={data.atm_iv != null ? `${data.atm_iv.toFixed(1)}%` : "—"} sub={data.atm_iv != null ? "30-day options IV" : "No usable option chain"} />
+              <MetricCard label="ATM Implied Vol" value={data.atm_iv != null ? `${data.atm_iv.toFixed(1)}%` : "—"} sub={data.atm_iv != null ? atExpiry("At the money", data.atm_iv_expiry) : "No usable option chain"} />
               <MetricCard label="Realized Vol (20d)" value={`${data.rv20.toFixed(1)}%`} sub="Historical volatility" />
               <MetricCard
                 label="Vol Risk Premium"
@@ -1634,7 +1626,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
 
             {/* Edge Factors Panel */}
             {data.edge_factors && Object.keys(data.edge_factors).length > 0 && (
-              <EdgeFactorsPanel ef={data.edge_factors} spot={data.spot} />
+              <EdgeFactorsPanel ef={data.edge_factors} spot={data.spot} expiry={data.positioning_expiry} />
             )}
 
             {/* Volume & Bennett metrics */}
@@ -1644,6 +1636,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
                 skew={data.skew}
                 atm_iv={data.atm_iv}
                 rv20={data.rv20}
+                expiry={data.positioning_expiry}
               />
             )}
 
