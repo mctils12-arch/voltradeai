@@ -2,7 +2,11 @@
 // trees) after dark, from the south-southwest. Which windows are lit is made up. Run: render.mjs, then finish.py.
 import * as THREE from "three";
 import { buildMesh } from "../../../client/src/lib/city3d/meshTile";
+import { WEB_MERCATOR_CIRCUMFERENCE_M } from "../../../client/src/lib/lod";
+import type { GridIndex } from "../../../client/src/lib/city3d/worldGrid";
 import { parseTrees } from "../../../client/src/lib/city3d/treeTile";
+interface Tower { x: number; y: number; z: number }
+interface View { az: number; dist: number; z: number; tz: number; fov: number; w: number; h: number; ax?: number; ay?: number; haze?: number; sx?: number; sy?: number; glow?: number; near?: number; B?: number }
 const W15 = 2 ** 15;
 let seed = 7; // the same trees every time
 const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) / 2 ** 24; };
@@ -63,7 +67,7 @@ const GVERT = `varying vec3 vPos; void main(){ vec4 w=modelMatrix*vec4(position,
 const GFRAG = `precision highp float; varying vec3 vPos; ${COMMON} void main(){ vec3 c=vec3(.003,.005,.010); gl_FragColor=vec4(pow(haze(c,vPos),vec3(1./2.2)),1.); }`;
 const SFRAG = `precision highp float; varying vec2 vUv; uniform vec3 uTop,uMid,uLow; uniform float uHor, uGlow; void main(){ float y=(vUv.y-uHor)/(1.0-uHor); vec3 c= y<0.? mix(vec3(.0017,.0031,.0065),uLow,smoothstep(-.03,0.,y)): mix(uLow, mix(uMid,uTop,smoothstep(.18,1.,y)), smoothstep(0.,.34,y)); float g=exp(-pow((vUv.x-uGlow)*2.1,2.))*exp(-max(y,0.)*5.5); c+=vec3(.040,.046,.062)*g; float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); gl_FragColor=vec4(pow(c,vec3(1./2.2))+(n-.5)/170.,1.); }`;
 const uni = { uB: { value: 0 }, uCam: { value: new THREE.Vector3() }, uHazeLo: { value: new THREE.Color().setRGB(.013, .029, .058) }, uHazeHi: { value: new THREE.Color().setRGB(.010, .021, .050) }, uHaze: { value: 5200 } };
-let R: THREE.WebGLRenderer; const scene = new THREE.Scene(); let towers: { x: number; y: number; z: number }[] = [];
+let R: THREE.WebGLRenderer; const scene = new THREE.Scene(); const towers: Tower[] = [];
 const cx = (180 - 80.8431) / 360, latR = 35.2271 * Math.PI / 180, cy = (1 - Math.log(Math.tan(latR) + 1 / Math.cos(latR)) / Math.PI) / 2;
 (window as unknown as Record<string, unknown>).load = async (radius: number, trees: number) => {
   R = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true }); R.setPixelRatio(1); document.body.append(R.domElement);
@@ -71,8 +75,8 @@ const cx = (180 - 80.8431) / 360, latR = 35.2271 * Math.PI / 180, cy = (1 - Math
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: uni, side: THREE.DoubleSide });
   const ico = new THREE.IcosahedronGeometry(1, 2), tmat = new THREE.ShaderMaterial({ vertexShader: TVERT, fragmentShader: TFRAG, uniforms: uni });
   const gz = async (f: string) => { let b = await (await fetch("/city3d/" + f)).arrayBuffer(); if (new Uint8Array(b)[0] === 0x1f) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); return b; };
-  for (const [k, t] of Object.entries<any>(idx.tiles)) {
-    const [x, y] = k.split("/").map(Number), upm = 1 / (40075016.686 * Math.cos(latR));
+  for (const [k, t] of Object.entries((idx as GridIndex).tiles)) {
+    const [x, y] = k.split("/").map(Number), upm = 1 / (WEB_MERCATOR_CIRCUMFERENCE_M * Math.cos(latR));
     const ox = ((x + .5) / W15 - cx) / upm, oy = -((y + .5) / W15 - cy) / upm; if (Math.hypot(ox, oy) > radius) continue;
     if (t.b) { const m = buildMesh(await gz(t.b[0])), g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(m.position, 3)); g.setAttribute("aGround", new THREE.BufferAttribute(m.ground, 1)); g.setAttribute("aNormal", new THREE.BufferAttribute(m.normal, 4, true)); g.setAttribute("uv", new THREE.BufferAttribute(m.uv, 2)); g.setAttribute("aWall", new THREE.BufferAttribute(m.wall, 4, true)); g.setAttribute("aGlass", new THREE.BufferAttribute(m.glass, 4, true)); g.setIndex(new THREE.BufferAttribute(m.index, 1));
@@ -86,12 +90,12 @@ const cx = (180 - 80.8431) / 360, latR = 35.2271 * Math.PI / 180, cy = (1 - Math
   const gm = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.ShaderMaterial({ vertexShader: GVERT, fragmentShader: GFRAG, uniforms: uni })); gm.position.z = 196; scene.add(gm);
   return { n, towers: towers.length, top: Math.max(...towers.map((t) => t.z)) };
 };
-(window as unknown as Record<string, unknown>).shot = (o: any) => {
+(window as unknown as Record<string, unknown>).shot = (o: View) => {
   const { az, dist, z, tz, fov, w, h, ax = 0, ay = 0, haze = 5200, sx = 0, sy = 0, glow = .5, near = 20, B = 0 } = o; uni.uB.value = B; uni.uHaze.value = haze;
   const a = az * Math.PI / 180, cam = new THREE.PerspectiveCamera(fov, w / h, near, 40000); cam.up.set(0, 0, 1); cam.position.set(ax + Math.sin(a) * dist, ay + Math.cos(a) * dist, z); cam.lookAt(ax, ay, tz); cam.setViewOffset(w, h, sx * w, sy * h, w, h); cam.updateMatrixWorld(true); uni.uCam.value.copy(cam.position);
   const far = new THREE.Vector3(ax - Math.sin(a) * 30000, ay - Math.cos(a) * 30000, 200).project(cam), hor = far.y / 2 + .5;
   R.setSize(w, h, false); R.autoClear = false; R.outputColorSpace = THREE.LinearSRGBColorSpace; R.clear();
   const bg = new THREE.Scene(), q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: "varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}", fragmentShader: SFRAG, uniforms: { uTop: { value: new THREE.Vector3(.0016, .0032, .0070) }, uMid: { value: new THREE.Vector3(.0055, .0120, .0290) }, uLow: { value: new THREE.Vector3(.014, .036, .074) }, uHor: { value: hor }, uGlow: { value: glow } } })); q.frustumCulled = false; bg.add(q); R.render(bg, new THREE.Camera()); R.clearDepth(); R.render(scene, cam);
-  const seen = new Map<string, any>(); for (const t of towers) { const k = `${Math.round(t.x / 60)},${Math.round(t.y / 60)}`; if (!seen.has(k) || seen.get(k).z < t.z) seen.set(k, t); }
+  const seen = new Map<string, Tower>(); for (const t of towers) { const k = `${Math.round(t.x / 60)},${Math.round(t.y / 60)}`; if (!seen.has(k) || seen.get(k)!.z < t.z) seen.set(k, t); }
   return { hor, tops: [...seen.values()].map((t) => { const v = new THREE.Vector3(t.x, t.y, t.z).project(cam); return [+(v.x / 2 + .5).toFixed(4), +(.5 - v.y / 2).toFixed(4), Math.round(t.z)]; }).sort((p, q) => q[2] - p[2]).slice(0, 12) };
 };
