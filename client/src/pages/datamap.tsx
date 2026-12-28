@@ -4912,6 +4912,19 @@ export default function DataMapPage() {
       (e.originalEvent as PickedEvent).__vtFeatClaim = true;
       setDetail(card);
     },
+    // (owner 2026-12-28, a satellite picked over Panama: "it thinks i click on something else": the bay's name behind it)
+    held: (p) => {
+      if (craftCamRef.current?.cam.mode) return { front: 3, not: (c) => c.layerId === "orbital_sats" && c.index === satFollowRef.current?.index };
+      const map = mapRef.current, d = detailRef.current;
+      if (!map || (d?.kind !== "aircraft" && d?.kind !== "vessel")) return null;
+      const plane = d.kind === "aircraft", size = plane ? flightTrackRef.current?.getMarkerPx() : shipLayerRef.current?.getSelectedPx();
+      if (!size) return null;
+      const pad = map.getPadding(), box = map.getCanvas(), ship = plane ? null : shipLayerRef.current?.getSelectedLonLat();
+      const at = ship ? map.project([ship.lon, ship.lat])
+        : plane && (flightFollowRef.current || centredRef.current?.plane) ? { x: (pad.left! + box.clientWidth - pad.right!) / 2, y: (pad.top! + box.clientHeight - pad.bottom!) / 2 } : null;
+      const off = at ? Math.hypot(p.x - at.x, p.y - at.y) : Infinity;
+      return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
+    },
     card: detail ? `${detail.kind}|${detail.title}` : null,
   });
 
@@ -5921,7 +5934,11 @@ export default function DataMapPage() {
       // shortest way, as for a locked satellite
       const b = box.getBoundingClientRect(), l = card && legend?.getBoundingClientRect();
       const off = l ? insetsFrom({ left: b.left + free.left, top: b.top + free.top, right: b.right - free.right, bottom: b.bottom - free.bottom }, [], [l]) : NO_PAD;
-      const pad: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      const clear: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      if (samePad(clear, viewPadRef.current) && !go) return;
+      // with nothing in the middle there is nothing for the Legend to cover: a tilted view would leap for no reason,
+      // and what was just tapped with it (space junk is opened where it is)
+      const pad = go || landing || heldTarget() ? clear : free;
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }

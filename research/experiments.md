@@ -128134,7 +128134,22 @@ TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner-asked, 12:43 ET) [REPAIR] — Following a plane: a moving mouse no longer stops the map, and three things are no longer redone on every frame (client/src/lib/groundRay.ts, canvasSize.ts new; planeCamera.ts, MapNavCluster.tsx, groundLookups.ts) (v1.0.1888)
+## 2026-12-28 (owner, 12:40 ET) [REPAIR] — A tap in space stays in space while a satellite has the camera (client/src/lib/tapPick.ts, hooks/{useTapPick.tsx,useSpaceJunk.ts}, pages/datamap.tsx) (v1.0.1882)
+TERRITORY: T-CLIENT, the live map page.
+ASK (owner, verbatim): "So issues with sar hard to click on and it has a different it thinks i click on something else". His photo: a satellite locked over Panama, space junk all around it, and the open card is a bay's name, "Ensenada de Cazones".
+FOUND: while a satellite had the camera, space junk refused every tap, but it was still drawn. So a tap on a dot fell through to what lay behind it, and a place name answers a tap anywhere on its text. The locked satellite's own picture, up to 400 px wide, did not count either: only its middle did.
+CHANGED:
+- While a satellite has the camera, only what is in space answers, within 6 px of a mouse or 9 px of a finger. A piece of junk that opens this way ends the lock, and comes to the middle once the map is back. Anything else opens nothing: off the satellite the tap lets go of it, as before.
+- On the large picture of a picked plane or ship the same holds: what lies behind it does not answer.
+- Opening a card moved the middle of the view off the Legend even when nothing was held there: on a tilted view the whole picture leapt, and a tapped piece of junk went from y 387 to 759 or off the top. It moves now only for something in the middle.
+- A name written on the map (a town, a bay: text without a mark) comes after every mark and line in reach, and before areas.
+CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
+NOT CHECKED: a real mouse on the live map.
+COST: none.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 12:43 ET) [REPAIR] — Following a plane: a moving mouse no longer stops the map, and three things are no longer redone on every frame (client/src/lib/groundRay.ts, canvasSize.ts new; planeCamera.ts, MapNavCluster.tsx, groundLookups.ts) (v1.0.1897)
 TERRITORY: T-CLIENT, the map page. No layer, data source, terrain look or server file.
 ASK: the owner, about following a plane on the tilted map: "It need to run smoothly".
 FOUND in the code, while the camera rides with a plane: 1 its exact zoom drifts by about a millionth of a level a frame with the plane's latitude; MapLibre takes any change for a zoom, works out the paint of the layers again and announces a zoom's start, step and end each frame. 2 the 3D layers, the route's labels and the plane's tag ask the canvas its clientWidth several times a frame, right after the tag was moved: a page layout each time, 3.6 ms a frame at phone size. 3 the camera moves every frame, so the walk that finds how deep the view reaches (#2254 keeps it for one camera) came back once a frame.
