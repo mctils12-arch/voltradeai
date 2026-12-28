@@ -7,12 +7,13 @@ import { Link } from "wouter";
  * over the live /api/v1 surface: the endpoint reference and every "try it"
  * sample render straight off /api/v1/meta and the live cache each endpoint
  * actually serves — the page can't drift from reality because it never
- * hardcodes a response. Waitlist capture (email only) and the API pricing
- * draft stay clearly marked NOT FOR SALE YET.
+ * hardcodes a response. A free account makes its own keys on /profile
+ * (2026-12-28); the API pricing draft stays clearly marked NOT FOR SALE YET.
+ * Data that may be passed on comes first, each endpoint saying which it is.
  *
  * MONETIZATION TRIPWIRE: nothing here bills, prices, or gates payment —
  * tiers render as a live preview of /api/v1/meta's own limits for human
- * review; keys are invite-only. DESIGN.md applies: theme tokens, three
+ * review. DESIGN.md applies: theme tokens, three
  * widths, designed empty/error states, no bare spinners.
  */
 
@@ -20,6 +21,7 @@ import { Link } from "wouter";
 // renders straight off the live meta document, so everything it trusts about
 // that document's shape is enforced in ONE validated gate instead of scattered
 // optional-chaining.
+import { markOf, mayPassOn } from "@/lib/apiFamilies";
 import { parseApiMetaDoc, tierLimit, type ApiMetaDoc, type MetaEndpoint } from "@/lib/apiMetaGuard";
 
 type RunState =
@@ -87,8 +89,6 @@ export default function DevelopersPage() {
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [graphQueries, setGraphQueries] = useState<Record<string, GraphQuery>>({});
   const [copied, setCopied] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [wlState, setWlState] = useState<"idle" | "sending" | "done" | "dup" | "error">("idle");
 
   useEffect(() => {
     // parseApiMetaDoc rejects non-2xx responses and wrong shapes (JSON error
@@ -111,7 +111,11 @@ export default function DevelopersPage() {
       : e.preview;
     setRuns((r) => ({ ...r, [e.path]: { status: "loading" } }));
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: "include" });
+      if (res.status === 401) { // live examples read the site's own data, which needs an account
+        setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "Sign in to run a live example." } }));
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status)); // an error body is not a sample
       const data = await res.json();
       setRuns((r) => ({ ...r, [e.path]: { status: "done", data } }));
@@ -127,23 +131,6 @@ export default function DevelopersPage() {
     }).catch(() => {});
   };
 
-  const joinWaitlist = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWlState("sending");
-    try {
-      const r = await fetch("/api/waitlist", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, source: "developers" }),
-      });
-      const d = await r.json();
-      if (!r.ok) setWlState("error");
-      else setWlState(d.status === "duplicate" ? "dup" : "done");
-    } catch {
-      setWlState("error");
-    }
-  };
-
   return (
     <div className="vt-dev-page">
       <header className="vt-dev-hero">
@@ -152,8 +139,7 @@ export default function DevelopersPage() {
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
           SEC filings, fire detections, and satellite readings — continuously,
           from day one. The archive nobody can back-buy is opening as a data
-          API. <strong>Access is invite-only during the preview</strong> — join
-          the waitlist below.
+          API. <strong>A free account makes its own keys.</strong>
         </p>
         <p className="vt-dev-positioning">
           We are not a basemap competitor: the atlas layers rest on the same
@@ -181,7 +167,7 @@ export default function DevelopersPage() {
               (Anthropic tool use / OpenAI functions / MCP).
             </p>
             <div className="vt-dev-endpoints">
-              {meta.endpoints.map((e) => {
+              {[...meta.endpoints].sort((a, b) => Number(mayPassOn(b.path, meta.license_marks)) - Number(mayPassOn(a.path, meta.license_marks))).map((e) => {
                 const run = runs[e.path] || { status: "idle" as const };
                 const queryable = hasEntityParam(e);
                 const query = graphQueries[e.path] ?? { entity: "", hops: DEFAULT_HOPS };
@@ -191,6 +177,11 @@ export default function DevelopersPage() {
                     <div className="vt-dev-endpoint-head">
                       <span className="vt-dev-method">GET</span>
                       <code>{e.path}</code>
+                      {markOf(e.path, meta.license_marks) && (
+                        <span className={`vt-dev-badge${mayPassOn(e.path, meta.license_marks) ? "" : " vt-dev-badge-soon"}`}>
+                          {mayPassOn(e.path, meta.license_marks) ? "you may pass it on" : "for your own use"}
+                        </span>
+                      )}
                     </div>
                     <p className="vt-dev-caption">{e.desc}</p>
                     {e.params !== "-" && <p className="vt-dev-caption">params: <code>{e.params}</code></p>}
@@ -306,32 +297,16 @@ export default function DevelopersPage() {
         </div>
       </section>
 
-      <section className="vt-dev-section" id="waitlist">
-        <h2>Join the waitlist — or get a preview key now</h2>
+      <section className="vt-dev-section" id="keys">
+        <h2>Get a key</h2>
+        <ol className="vt-dev-list">
+          <li><Link href="/login?new=1&next=/profile">Create a free account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
+          <li>On <Link href="/profile">your profile</Link>, make a key and copy it. It&rsquo;s shown once.</li>
+          <li>Send it with each request as the <code>x-api-key</code> header.</li>
+        </ol>
         <p className="vt-dev-caption">
-          Already have an account? Skip the wait —{" "}
-          <Link href="/apikeys">generate a free preview key instantly</Link>{" "}
-          at the same limits shown above. No account yet? Leave an email below
-          and we'll write when broader access opens. Nothing else is
-          collected; no payment details exist here.
+          Questions, or need more than the free limits? Write to <a href="mailto:hello@voltradeai.com" style={SPEC_LINK_STYLE}>hello@voltradeai.com</a>.
         </p>
-        {wlState === "done" ? (
-          <p className="vt-dev-wl-ok">You're on the list — we'll write when preview keys open up.</p>
-        ) : wlState === "dup" ? (
-          <p className="vt-dev-wl-ok">Already on the list — nothing more to do.</p>
-        ) : (
-          <form className="vt-dev-wl" onSubmit={joinWaitlist}>
-            <input
-              type="email" required placeholder="you@company.com" value={email}
-              aria-label="Email for API waitlist"
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <button type="submit" disabled={wlState === "sending"}>
-              {wlState === "sending" ? "Joining…" : "Join waitlist"}
-            </button>
-          </form>
-        )}
-        {wlState === "error" && <p className="vt-dev-wl-err">Couldn't save that — try again in a moment.</p>}
       </section>
 
       <footer className="vt-dev-footer">

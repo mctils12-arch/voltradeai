@@ -141,9 +141,9 @@ export default function ApiKeysPage() {
       <div className="vt-dev-page vt-keys-page">
         <header className="vt-dev-hero">
           <h1>My API keys</h1>
-          <p>Log in to generate preview API keys bound to your account — free during the preview, no waitlist required.</p>
+          <p>Log in to generate preview API keys bound to your account — free during the preview.</p>
         </header>
-        <Link href="/login" className="vt-keys-login-link">Log in →</Link>
+        <Link href="/login?next=/apikeys" className="vt-keys-login-link">Log in →</Link>
       </div>
     );
   }

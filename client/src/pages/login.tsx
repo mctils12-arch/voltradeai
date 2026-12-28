@@ -1,11 +1,16 @@
 import { useState, useEffect, useRef } from "react";
 import { queryClient } from "@/lib/queryClient";
 import { surfacePixelRatio } from "@/lib/deviceTier";
+import { NAME_MAX, newPasswordProblem, PASSWORD_MIN } from "@/lib/account";
 
 interface LoginProps {
   onLogin?: () => void;
   /** Shown above the form, e.g. "Your session expired — sign in again". */
   notice?: string | null;
+  /** One line under the heading: why a visitor who opened the map is here. */
+  intro?: string | null;
+  /** Open on "Create an account" (the front page's button). */
+  create?: boolean;
 }
 
 // ── Matrix City Canvas ──────────────────────────────────────────────────────
@@ -641,7 +646,9 @@ function CityMatrixCanvas() {
 
 // ── Login Page ───────────────────────────────────────────────────────────────
 
-export default function LoginPage({ onLogin, notice }: LoginProps) {
+export default function LoginPage({ onLogin, notice, intro, create }: LoginProps) {
+  const [name, setName] = useState("");
+  const [keep, setKeep] = useState(true); // "Keep me signed in": 30 days on this device (server/accountSession.ts)
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -656,7 +663,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
   // Check if URL has a reset token (Bug 18: move to state)
   const urlParams = new URLSearchParams(window.location.search);
   const [resetToken, setResetToken] = useState<string | null>(urlParams.get("token"));
-  const [mode, setMode] = useState<"login" | "reset" | "signup" | "reset-confirm">(resetToken ? "reset-confirm" : "login");
+  const [mode, setMode] = useState<"login" | "reset" | "signup" | "reset-confirm">(resetToken ? "reset-confirm" : create ? "signup" : "login");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -666,7 +673,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, keep }),
         credentials: "include",
       });
       const data = await res.json();
@@ -708,20 +715,14 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (password !== confirmPassword) {
-      setError("Passwords do not match");
-      return;
-    }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters");
-      return;
-    }
+    const bad = newPasswordProblem(password, confirmPassword);
+    if (bad) { setError(bad); return; }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, name }),
         credentials: "include",
       });
       const data = await res.json();
@@ -730,7 +731,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         const loginRes = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email, password, keep }),
           credentials: "include",
         });
         const loginData = await loginRes.json();
@@ -753,14 +754,8 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
   const handleResetConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (newPassword !== confirmNewPassword) {
-      setError("Passwords do not match");
-      return;
-    }
-    if (newPassword.length < 6) {
-      setError("Password must be at least 6 characters");
-      return;
-    }
+    const bad = newPasswordProblem(newPassword, confirmNewPassword);
+    if (bad) { setError(bad); return; }
     setLoading(true);
     try {
       const res = await fetch("/api/auth/reset-confirm", {
@@ -793,6 +788,12 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
     outline: "none", boxSizing: "border-box",
     letterSpacing: "0.03em",
   };
+  const keepRow = (
+    <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, marginBottom: 8, color: "var(--text-secondary)", fontSize: 12, fontFamily: "'JetBrains Mono', monospace", cursor: "pointer" }}>
+      <input type="checkbox" checked={keep} onChange={e => setKeep(e.target.checked)} style={{ width: 18, height: 18, accentColor: "var(--accent)" }} />
+      Keep me signed in on this device
+    </label>
+  );
 
   return (
     <div style={{
@@ -890,6 +891,12 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
           </div>
         )}
 
+        {intro && !notice && (mode === "login" || mode === "signup") && (
+          <div style={{ color: "var(--text-secondary)", fontSize: 13, lineHeight: 1.5, marginBottom: 16, textAlign: "center" }}>
+            {intro}
+          </div>
+        )}
+
         {signupSuccess && mode === "login" && (
           <div style={{ color: "#30d158", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>
             Account created! Sign in below.
@@ -899,19 +906,20 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         {mode === "login" ? (
           <form onSubmit={handleSubmit}>
             <input
-              type="email" placeholder="Email" value={email}
+              type="email" placeholder="Email" autoComplete="email" aria-label="Email" value={email}
               onChange={e => setEmail(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Password" value={password}
+              type="password" placeholder="Password" autoComplete="current-password" aria-label="Password" value={password}
               onChange={e => setPassword(e.target.value)} required
-              style={{ ...inputStyle, marginBottom: 16 }}
+              style={{ ...inputStyle, marginBottom: 4 }}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
+            {keepRow}
             {error && <div style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
             <button type="submit" disabled={loading} style={{
               width: "100%", padding: "12px",
@@ -931,26 +939,34 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         ) : mode === "signup" ? (
           <form onSubmit={handleSignup}>
             <input
-              type="email" placeholder="Email" value={email}
+              type="text" placeholder="Name" value={name} maxLength={NAME_MAX} autoComplete="name" aria-label="Name"
+              onChange={e => setName(e.target.value)} required
+              style={inputStyle}
+              onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
+              onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
+            />
+            <input
+              type="email" placeholder="Email" autoComplete="email" aria-label="Email" value={email}
               onChange={e => setEmail(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Password (min 6 chars)" value={password}
+              type="password" placeholder={`Password (${PASSWORD_MIN} or more characters)`} autoComplete="new-password" aria-label="Password" value={password}
               onChange={e => setPassword(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Confirm Password" value={confirmPassword}
+              type="password" placeholder="Confirm Password" autoComplete="new-password" aria-label="Confirm password" value={confirmPassword}
               onChange={e => setConfirmPassword(e.target.value)} required
-              style={{ ...inputStyle, marginBottom: 16 }}
+              style={{ ...inputStyle, marginBottom: 4 }}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
+            {keepRow}
             {error && <div style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
             <button type="submit" disabled={loading} style={{
               width: "100%", padding: "12px",
@@ -966,6 +982,9 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
             >
               {loading ? "CREATING ACCOUNT..." : "CREATE ACCOUNT"}
             </button>
+            <div style={{ color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.5, marginTop: 12, textAlign: "center" }}>
+              By creating an account you agree to the <a href="/terms" target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>Terms</a>.
+            </div>
           </form>
         ) : (
           mode === "reset-confirm" ? (
@@ -1059,13 +1078,14 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
           </button>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: 12 }}>
+        <div style={{ textAlign: "center", marginTop: 4 }}>
+          {/* the way to an account, now that everything needs one: readable, and a full-size target on a phone */}
           <button
-            onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setError(""); setConfirmPassword(""); setEmail(""); setPassword(""); }}
+            onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setError(""); setConfirmPassword(""); setPassword(""); }}
             style={{
               background: "none", border: "none", color: "#4d9fff",
-              fontSize: 11, cursor: "pointer", letterSpacing: "0.08em",
-              fontFamily: "'JetBrains Mono', monospace", opacity: 0.6,
+              fontSize: 12, cursor: "pointer", letterSpacing: "0.04em", minHeight: 44,
+              fontFamily: "'JetBrains Mono', monospace",
             }}
           >
             {mode === "signup" ? "Already have an account? Sign In" : "Don't have an account? Create one"}
