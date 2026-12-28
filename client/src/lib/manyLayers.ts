@@ -402,6 +402,8 @@ export function installLabelUpdateFilter(map: unknown): { stats(): { done: numbe
 export const PLACEMENT_SHARE_STILL = 0.5;
 /** and never longer than this at once, ms */
 export const PLACEMENT_SLICE_MAX_MS = 120;
+/** rounds that are hurried after the camera stops or a tile's labels change */
+const CATCH_UP_ROUNDS = 2;
 const FRAME_CAP_MS = 400; // a hidden tab's pause is not a frame
 
 /** time for placement in one frame; 0 = MapLibre's own 2 ms and no more */
@@ -416,11 +418,17 @@ interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): 
  * MapLibre pauses a round of placement after 2 ms and resumes it on the next
  * frame. With the camera at rest it is resumed at once, within the same frame,
  * until placementSliceMs() is used up. Returns the undo.
+ *
+ * Only until the labels have caught up: two rounds after the camera stops or a
+ * tile's labels change (one may be under way with the old view). After that a
+ * still map that is drawn for moving satellites or planes keeps MapLibre's 2 ms,
+ * or every one of those frames would be half as long again for nothing.
  */
 export function installPlacementPace(map: unknown, now: () => number = () => performance.now()): () => void {
-  const style = (map as { style?: { _updatePlacement?: (...args: unknown[]) => unknown; pauseablePlacement?: Pauseable } } | null)?.style;
+  type AddLayer = (...args: unknown[]) => boolean;
+  const style = (map as { style?: { _updatePlacement?: (...args: unknown[]) => unknown; pauseablePlacement?: Pauseable; crossTileSymbolIndex?: { addLayer?: AddLayer } } } | null)?.style;
   if (!style || typeof style._updatePlacement !== "function") return () => undefined;
-  let camera = "", moving = true;
+  let camera = "", moving = true, owed = CATCH_UP_ROUNDS;
   let frameMs = 16; // smoothed time between two frames in a row
   let lastAt = 0, wantsMore = false;
   const paced: { on: Pauseable | null } = { on: null };
@@ -429,9 +437,17 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
     const t0 = now();
     const run = stockContinue as Pauseable["continuePlacement"];
     run.apply(this, args);
-    const slice = placementSliceMs(frameMs, moving);
+    const slice = owed ? placementSliceMs(frameMs, moving) : 0;
     while (!this.isDone() && now() - t0 < slice) run.apply(this, args);
+    if (owed && !moving && this.isDone()) owed--;
   };
+  const index = style.crossTileSymbolIndex, stockAdd = index?.addLayer;
+  const add: AddLayer = function (this: unknown, ...args) {
+    const changed = (stockAdd as AddLayer).apply(this, args);
+    if (changed) owed = CATCH_UP_ROUNDS;
+    return changed;
+  };
+  if (index && typeof stockAdd === "function") index.addLayer = add;
   const stockPlace = style._updatePlacement;
   const place = function (this: typeof style, ...args: unknown[]): unknown {
     const at = now();
@@ -441,6 +457,7 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
     const cam = cameraKey(args[0]);
     moving = cam !== camera;
     camera = cam;
+    if (moving) owed = CATCH_UP_ROUNDS;
     if (!paced.on && this.pauseablePlacement) {
       const p = Object.getPrototypeOf(this.pauseablePlacement) as Pauseable;
       if (typeof p.continuePlacement === "function" && typeof p.isDone === "function") {
@@ -454,6 +471,7 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
   style._updatePlacement = place;
   return () => {
     if (style._updatePlacement === place) style._updatePlacement = stockPlace;
+    if (index && index.addLayer === add) index.addLayer = stockAdd;
     if (paced.on && stockContinue && paced.on.continuePlacement === cont) paced.on.continuePlacement = stockContinue;
     paced.on = null;
   };

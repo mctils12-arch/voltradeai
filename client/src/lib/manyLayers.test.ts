@@ -405,6 +405,24 @@ test("pace: at rest long frames finish a round in a few of them; moving frames a
   assert.equal(framesToDone(r, true), 100, "undone");
 });
 
+test("pace: once the labels have caught up, a still map drawn for moving satellites gets no longer frames", () => {
+  const r = pacingRig(100, 40);
+  let changed = false;
+  const index = { addLayer: () => changed };
+  const style = Object.assign(r.style, { crossTileSymbolIndex: index });
+  const undo = installPlacementPace({ style }, r.now);
+  framesToDone(r, true); // moving
+  for (const round of ["one that began before the stop", "one with this view"]) { r.again(); assert.ok(framesToDone(r, false) < 12, round); }
+  for (let i = 0; i < 3; i++) { r.again(); assert.equal(framesToDone(r, false), 100, "2 ms a frame, as MapLibre has it"); }
+  changed = true; style.crossTileSymbolIndex.addLayer(); changed = false; // a tile lands
+  r.again();
+  assert.ok(framesToDone(r, false) < 12, "hurried again");
+  undo();
+  assert.equal(style.crossTileSymbolIndex.addLayer(), false);
+  r.again();
+  assert.equal(framesToDone(r, false), 100);
+});
+
 test("pace: the time between two rests is not taken for a frame", () => {
   const r = pacingRig(1, 5000); // done in one slice, then 5 s of nothing, over and over
   installPlacementPace({ style: r.style }, r.now);

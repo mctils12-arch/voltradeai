@@ -14,6 +14,7 @@ SAME PICTURE: three still views read back pixel by pixel with the code on and of
 TESTS: 19 new ones; where MapLibre's own classes load under node the patched ones are compared with them (tile order through 3,000 random steps, label tiles through 40 rounds of fades), the rest are pinned against its source. One new lightning test; the fade test now counts a minute instead of a second.
 NOT REACHED: 30 frames a second with everything on. About 60 label and icon layers, 450-650 draws, are what is left.
 PRIOR: 80% that the loaded map with every layer on stays above 15 frames a second on that laptop after deploy.
+ADDED 2026-12-27 21:58 ET: the hurried label placement at rest (manyLayers.ts, installPlacementPace) stops after two rounds. Satellites and planes draw a still map all the time, and every such frame would have been up to twice as long. Tested with a clock, not measured on the live page.
 ROLLBACK: remove installLoadedMap(map) from datamap.tsx; revert for the rest.
 STARVED: no.
 
