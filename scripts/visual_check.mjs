@@ -18427,9 +18427,10 @@ async function main() {
         }, zoom);
         await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
         const edit = (re, change) => page.route(re, async (route) => {
-          const res = await route.fetch(), body = await res.json();
-          change(body);
-          await route.fulfill({ response: res, json: body });
+          try { const res = await route.fetch(), body = await res.json();
+            change(body);
+            await route.fulfill({ response: res, json: body });
+          } catch { await route.abort().catch(() => {}); } // a lost read is asked again by the page
         });
         await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
         // the row is made here: the harness answers a small view with no row to copy, and a plane without an address is not drawn
