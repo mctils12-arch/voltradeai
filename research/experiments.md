@@ -7662,24 +7662,7 @@ history never rebased onto the squashed merge, PR #1148 diffed as BOTH
 commits against `main` — reproposing already-merged content. Verified,
 not assumed: fetched both branches locally and ran `git merge-tree
 $(git merge-base origin/main origin/claude/eloquent-dijkstra-x5mye2)
-origin/main origin/claude/eloquent-dijkstra-x5mye2` — real `## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1871)
-TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
-WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
-CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
-FIX: feed, merge and search run in a worker; planes are one instanced draw (client/src/planeapp/fleetLayer.ts) with the site's icons, colours, sizes and 35% far-out thinning, moved by the shader and eased onto each new fix; layout is measured once; the track is rebuilt at most every 20 s with the live fixes drawn as its tail; frames are drawn when something would move an eighth of a point. Pixel ratio steps down only if frames stay over 21 ms.
-SAME AS THE SITE: imagery, colour lift, sky, borders, velocity lines, 3D shapes, track, curtain, filed route (its own modules, imported). Tap: zoom 9.2, tilt 55, follow.
-SECOND PASS, same day (owner: "It should show where it came from not just from where I clicked"; "I should be able to pull the card down and then still have the plane in view and the move around"; "With all the map detail"):
-(1) Departure: our archive holds a fix every few minutes and often nothing before somebody looked, so a track began mid-flight. New read-only GET /api/data/aircraft/daytrace/:hex (server/aircraftDayTrace.ts) returns one opened plane's whole current day from globe.adsb.lol, the source trackedPlanes.ts already reads for tracked tails; one request per plane per 3 min, 20 a minute in all, 24 held. The app fills it with our archive where it has nothing within 90 s, and a silence at cruise on both sides, crossed at close to the plane's own speed, no longer cuts the flight. What still isn't recorded is the filed route from the departure airport, dashed, and the card says so. No line when the recording shows a departure from somewhere else.
-(2) Card: a hard pull down used to read as "close" and drop the plane. It now settles as an 82 px strip (route, altitude, speed) with the plane selected; it can be pulled from its body too; a cancelled touch no longer throws it to the top. A button by the card stays with the plane or lets go; moving the map lets go. Found while checking that by hand: following called jumpTo between the finger landing and the drag starting, and jumpTo resets the gesture handlers, so the map could not be dragged off a followed plane. The camera now holds while a finger is down.
-(3) Details: place names, state lines, roads and airport names from the site's own sources (client/src/planeapp/details.ts), one button hides them. airports.json is written at build time from datacore/aircraft/airports_min.json. The site's 3D terrain is not in it.
-BACK (2026-12-28): the page had no back step of its own, so the phone's back button left it with a card open. client/src/planeapp/back.ts makes search and the card one history step each, in a browser and in another app's web view. The page is now built before the text files are compressed, so its script is sent compressed like the site's. A filed route that the server holds back from visitors is said to be held back, not missing.
-SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the owner's own. server/trackedAccess.ts sends it, and takes changes to it, only from the signed-in owner; everyone else gets an empty list that says why, on the plane page, on the map's panel, from /fleet with no tails named and in /find's tracked mark. The poller, its log and the archive read the registry on the server and are unchanged. Tests: server/trackedAccess.test.ts, 2.
-CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
-TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
-LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
-ROLLBACK: revert.
-STARVED: no.
-
+origin/main origin/claude/eloquent-dijkstra-x5mye2` — real `<<<<<<<`
 conflicts in `package.json`/`package-lock.json` (version regression
 1.0.967→1.0.961) and in both `research/*.md` files (competing appends).
 This fully explains why the PR could never cleanly auto-merge. The zero-
@@ -127707,42 +127690,6 @@ NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
 
-## 2026-12-27 [PRODUCT] Offshore oil and gas wells on the map (`wells` layer), served with the site
-VERSION: v1.0.1808.
-WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, because the 16 MB archive waited for an upload to the bucket. Four tilesets of 9 to 21 MB are already served from client/public/tiles, so this one is too: no keys, no upload.
-DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
-CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
-PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
-SEEN IN A REAL BROWSER before release (Chrome on a laptop, the live site's address, this branch's build): symbols, legend and counts draw; median frame with the layer on 25 to 34 ms, off 28 to 29 ms, so no cost above the noise. On a small globe the counts crowded each other; now the biggest win.
-CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
-FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
-STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.
-
-## 2026-12-27 (owner-asked map wish list, 17:10 ET) [PRODUCT] — Cell sites from phone companies' FCC licences as a map layer (scripts/cell_sites_build.py + test, client/src/lib/cellSites.ts + test, client/public/cellsites/cell_sites.json, datamap.tsx wiring, registry files) (v1.0.1807)
-TERRITORY: T-CLIENT + T-DATACORE, one new layer. The communication towers layer is unchanged.
-ASK (Mike, 2026-12-08): cell towers, with rooftop ones on the actual buildings. The FCC tower registrations we draw leave out structures too short to need registering, which is most cell sites.
-SOURCE: FCC cellular licence locations as HIFLD compiled them. HIFLD Open has closed; the public feature service still carries the last edition (data edited 2025-08-25). US government work, public domain, fine on a paid site.
-RESULT: 24,148 licence entries at 22,155 places. 9,078 places have no FCC tower registration, so they are new to the map. 431 are on a building.
-WHAT IT DOES NOT DO: show most city rooftops. A licence in this band names the sites that set the edge of its area; Charlotte has one within 5 km of its centre. No public US list has the rest. The panel, legend and every card say so.
-CHOICES: a carrier is named only where the holder's name says so (215 filed names; a partnership whose owner is not in its name stays "another or local company"); two licences at one position are one site; the street address field is never read, because many are a landowner's home.
-COST: 1.75 MB (459 KB compressed) fetched only when the layer is switched on; 22,155 symbols, no overlap below zoom 9.
-REGISTRY PIN: layersRegistry PINNED_GAP 264 -> 265, a new layer without an lod block, as for data_centers.
-LIMITS: positions not checked against imagery; `npm run visual` not run (no browser in this container).
-SPEED, IN A REAL BROWSER (Chrome on a laptop, Dec 27, one drawn frame timed with the layer off, thinned and whole, in turn): tilted at zoom 5.6 the layer cost about 7 ms a frame, because all 22,155 symbols were placed to draw 843. Each site now carries the lowest zoom it can be seen at (first in its 8-pixel square, sites on buildings first): about 2 ms, 809 drawn. Whole US at zoom 3.9: about 1 ms either way, 561 drawn against 762. From zoom 9 every site is there.
-ROLLBACK: revert.
-STARVED: no (next: the ship traffic page and the AT&T Long Lines towers, both waiting on a source's permission).
-
-## 2026-12-27 (owner-asked map wish list, 16:40 ET) [PRODUCT] — A first visit to the map now has state borders and time zone lines on, beside country borders (client/src/lib/mapViewMemory.ts + test, one source credit in datamap.tsx, datacore/attributions.json, scripts/visual_check.mjs) (v1.0.1806)
-TERRITORY: T-CLIENT, the first-visit layer list only. The shape of the border lines belongs to another task open today and is not touched.
-ASK (Mike, Dec 2026): the default view should have state and country borders and time zone lines always on, rather than power plants. The Dec 5 change took the power plants and ten others off; the state borders and time zone lines were never added.
-CHANGED: FIRST_VISIT_LAYERS gains boundaries_admin1 and timezones. A browser that has been here before keeps the layers it was left with, so nobody's saved map changes.
-COST: two static files, once: 116 KB (state borders) and 302 KB (time zones) gzipped, two light line layers. Both load after the map is up and hold nothing back.
-CREDIT: the time zone lines are built from OpenStreetMap (ODbL). They carried no credit on the map; now that they are on by default the source names it, and the builder project is on the Credits page.
-TEST PIN CHANGED ON PURPOSE: the first-visit list in mapViewMemory.test.ts (two lines) and the visual battery's DEFAULTS. Added: every first-visit layer is live in the registry and the lines are light; an older saved set is restored as it was.
-LIMITS: `npm run visual` not run here (no browser).
-ROLLBACK: revert, or remove the two ids.
-STARVED: no (next: cell sites on rooftops).
-
 ## 2026-12-27 (owner-asked site review, 17:35 ET) [REPAIR] — Account pages upkeep: the set-a-new-password page opens again, and look-ups wait their turn (server/accountGuards.ts, server/publicPython.ts + tests new; index.ts, routes.ts, streamsInventory.ts, App.tsx) (v1.0.1816)
 TERRITORY: T-SITE server routes outside bot.ts, and one client route. auth.ts and billing.ts are frozen and unchanged. No order, risk or schedule code touched.
 ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site". He okayed the release the same day.
@@ -127997,7 +127944,61 @@ COST: none. Google bills the root request only.
 ROLLBACK: revert.
 STARVED: no.
 
-<<<<<<< HEAD
+## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1871)
+TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
+WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
+CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
+FIX: feed, merge and search run in a worker; planes are one instanced draw (client/src/planeapp/fleetLayer.ts) with the site's icons, colours, sizes and 35% far-out thinning, moved by the shader and eased onto each new fix; layout is measured once; the track is rebuilt at most every 20 s with the live fixes drawn as its tail; frames are drawn when something would move an eighth of a point. Pixel ratio steps down only if frames stay over 21 ms.
+SAME AS THE SITE: imagery, colour lift, sky, borders, velocity lines, 3D shapes, track, curtain, filed route (its own modules, imported). Tap: zoom 9.2, tilt 55, follow.
+SECOND PASS, same day (owner: "It should show where it came from not just from where I clicked"; "I should be able to pull the card down and then still have the plane in view and the move around"; "With all the map detail"):
+(1) Departure: our archive holds a fix every few minutes and often nothing before somebody looked, so a track began mid-flight. New read-only GET /api/data/aircraft/daytrace/:hex (server/aircraftDayTrace.ts) returns one opened plane's whole current day from globe.adsb.lol, the source trackedPlanes.ts already reads for tracked tails; one request per plane per 3 min, 20 a minute in all, 24 held. The app fills it with our archive where it has nothing within 90 s, and a silence at cruise on both sides, crossed at close to the plane's own speed, no longer cuts the flight. What still isn't recorded is the filed route from the departure airport, dashed, and the card says so. No line when the recording shows a departure from somewhere else.
+(2) Card: a hard pull down used to read as "close" and drop the plane. It now settles as an 82 px strip (route, altitude, speed) with the plane selected; it can be pulled from its body too; a cancelled touch no longer throws it to the top. A button by the card stays with the plane or lets go; moving the map lets go. Found while checking that by hand: following called jumpTo between the finger landing and the drag starting, and jumpTo resets the gesture handlers, so the map could not be dragged off a followed plane. The camera now holds while a finger is down.
+(3) Details: place names, state lines, roads and airport names from the site's own sources (client/src/planeapp/details.ts), one button hides them. airports.json is written at build time from datacore/aircraft/airports_min.json. The site's 3D terrain is not in it.
+BACK (2026-12-28): the page had no back step of its own, so the phone's back button left it with a card open. client/src/planeapp/back.ts makes search and the card one history step each, in a browser and in another app's web view. The page is now built before the text files are compressed, so its script is sent compressed like the site's. A filed route that the server holds back from visitors is said to be held back, not missing.
+SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the owner's own. server/trackedAccess.ts sends it, and takes changes to it, only from the signed-in owner; everyone else gets an empty list that says why, on the plane page, on the map's panel, from /fleet with no tails named and in /find's tracked mark. The poller, its log and the archive read the registry on the server and are unchanged. Tests: server/trackedAccess.test.ts, 2.
+CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
+TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
+LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 [PRODUCT] Offshore oil and gas wells on the map (`wells` layer), served with the site
+VERSION: v1.0.1808.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, because the 16 MB archive waited for an upload to the bucket. Four tilesets of 9 to 21 MB are already served from client/public/tiles, so this one is too: no keys, no upload.
+DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
+CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
+PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, the live site's address, this branch's build): symbols, legend and counts draw; median frame with the layer on 25 to 34 ms, off 28 to 29 ms, so no cost above the noise. On a small globe the counts crowded each other; now the biggest win.
+CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
+FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
+STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.
+
+## 2026-12-27 (owner-asked map wish list, 17:10 ET) [PRODUCT] — Cell sites from phone companies' FCC licences as a map layer (scripts/cell_sites_build.py + test, client/src/lib/cellSites.ts + test, client/public/cellsites/cell_sites.json, datamap.tsx wiring, registry files) (v1.0.1807)
+TERRITORY: T-CLIENT + T-DATACORE, one new layer. The communication towers layer is unchanged.
+ASK (Mike, 2026-12-08): cell towers, with rooftop ones on the actual buildings. The FCC tower registrations we draw leave out structures too short to need registering, which is most cell sites.
+SOURCE: FCC cellular licence locations as HIFLD compiled them. HIFLD Open has closed; the public feature service still carries the last edition (data edited 2025-08-25). US government work, public domain, fine on a paid site.
+RESULT: 24,148 licence entries at 22,155 places. 9,078 places have no FCC tower registration, so they are new to the map. 431 are on a building.
+WHAT IT DOES NOT DO: show most city rooftops. A licence in this band names the sites that set the edge of its area; Charlotte has one within 5 km of its centre. No public US list has the rest. The panel, legend and every card say so.
+CHOICES: a carrier is named only where the holder's name says so (215 filed names; a partnership whose owner is not in its name stays "another or local company"); two licences at one position are one site; the street address field is never read, because many are a landowner's home.
+COST: 1.75 MB (459 KB compressed) fetched only when the layer is switched on; 22,155 symbols, no overlap below zoom 9.
+REGISTRY PIN: layersRegistry PINNED_GAP 264 -> 265, a new layer without an lod block, as for data_centers.
+LIMITS: positions not checked against imagery; `npm run visual` not run (no browser in this container).
+SPEED, IN A REAL BROWSER (Chrome on a laptop, Dec 27, one drawn frame timed with the layer off, thinned and whole, in turn): tilted at zoom 5.6 the layer cost about 7 ms a frame, because all 22,155 symbols were placed to draw 843. Each site now carries the lowest zoom it can be seen at (first in its 8-pixel square, sites on buildings first): about 2 ms, 809 drawn. Whole US at zoom 3.9: about 1 ms either way, 561 drawn against 762. From zoom 9 every site is there.
+ROLLBACK: revert.
+STARVED: no (next: the ship traffic page and the AT&T Long Lines towers, both waiting on a source's permission).
+
+## 2026-12-27 (owner-asked map wish list, 16:40 ET) [PRODUCT] — A first visit to the map now has state borders and time zone lines on, beside country borders (client/src/lib/mapViewMemory.ts + test, one source credit in datamap.tsx, datacore/attributions.json, scripts/visual_check.mjs) (v1.0.1806)
+TERRITORY: T-CLIENT, the first-visit layer list only. The shape of the border lines belongs to another task open today and is not touched.
+ASK (Mike, Dec 2026): the default view should have state and country borders and time zone lines always on, rather than power plants. The Dec 5 change took the power plants and ten others off; the state borders and time zone lines were never added.
+CHANGED: FIRST_VISIT_LAYERS gains boundaries_admin1 and timezones. A browser that has been here before keeps the layers it was left with, so nobody's saved map changes.
+COST: two static files, once: 116 KB (state borders) and 302 KB (time zones) gzipped, two light line layers. Both load after the map is up and hold nothing back.
+CREDIT: the time zone lines are built from OpenStreetMap (ODbL). They carried no credit on the map; now that they are on by default the source names it, and the builder project is on the Credits page.
+TEST PIN CHANGED ON PURPOSE: the first-visit list in mapViewMemory.test.ts (two lines) and the visual battery's DEFAULTS. Added: every first-visit layer is live in the registry and the lines are light; an older saved set is restored as it was.
+LIMITS: `npm run visual` not run here (no browser).
+ROLLBACK: revert, or remove the two ids.
+STARVED: no (next: cell sites on rooftops).
+
+
 ## 2026-12-27 (owner-asked map wish list, 15:50 ET) [PRODUCT] — The Sun's weather among the planets: eruptions, flares, radiation, solar wind and Earth's magnetic shield in the space view (server/solarEvents.ts + test, client/src/lib/celestial/spaceWeather.ts + test, spaceFrame.ts, datamap.tsx, one route) (v1.0.1805)
 TERRITORY: T-CLIENT space view, plus one keyless reader and route. Other tasks open today own the layers, the Moon and terrain, satellites and the plane card; none of their files' subjects are touched.
 ASK (Mike's wish list since July): space weather drawn in the solar system view. Until now it was only aurora and numbers on the Earth map.
