@@ -141,3 +141,34 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
   .vt-map-page, .vt-map-page * { backdrop-filter: none !important; }
   .vt-map-page .vt-layer-panel { background: #08101e; }
 }
+
+/* What a tap picks (hooks/useTapPick.tsx): the ring, the name under the mouse, the list. */
+.vt-pick { position: absolute; inset: 0; z-index: 11; overflow: hidden; pointer-events: none; }
+.vt-pick-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.vt-pick-ring::before {
+  content: ""; position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
+  border: 2.5px solid #fff; box-shadow: 0 0 0 2px rgba(5, 10, 20, 0.75), inset 0 0 0 1.5px rgba(5, 10, 20, 0.6);
+}
+.vt-pick-ring[data-on="near"]::before { border-width: 1.5px; opacity: 0.8; }
+@media (prefers-reduced-motion: no-preference) {
+  .vt-pick-ring[data-on="picked"]::before { animation: vt-pick-in 260ms ease-out; }
+}
+@keyframes vt-pick-in { from { transform: scale(2); opacity: 0; } }
+.vt-pick-tip {
+  position: absolute; left: 0; top: 0; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 4px 8px; border-radius: 6px; font-size: 12px;
+  color: var(--text-primary); background: rgba(8, 16, 30, 0.96); border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.vt-pick-menu {
+  position: absolute; pointer-events: auto; overflow: hidden auto; overscroll-behavior: contain; border-radius: 10px;
+  color: var(--text-primary); background: rgb(8, 16, 30); border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+.vt-pick-head { padding: 9px 14px; font-size: 12px; color: var(--text-secondary); }
+.vt-pick-menu button {
+  display: flex; flex-direction: column; justify-content: center; width: 100%; height: 46px; padding: 0 14px;
+  text-align: left; background: none; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.08); color: inherit; cursor: pointer;
+}
+.vt-pick-menu button:hover, .vt-pick-menu button:focus-visible { background: rgba(77, 159, 255, 0.18); outline: none; }
+.vt-pick-menu b, .vt-pick-menu span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-pick-menu b { font-size: 14px; font-weight: 600; }
+.vt-pick-menu span { font-size: 11.5px; color: var(--text-secondary); }

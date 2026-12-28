@@ -4,7 +4,7 @@ Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
 ## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
-VERSION: v1.0.1875 (main at v1.0.1870).
+VERSION: v1.0.1878 (main at v1.0.1875).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
 ASK (owner, with a photo of the tilted map following a plane): "It need to render way faster and not show tiles".
 IN THE PHOTO: a staircase of sharp tiles with a flat green sheet behind it, light and dark squares, some blurred ones.
@@ -128077,5 +128077,59 @@ SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the o
 CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
 TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
 LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1873)
+TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
+ASK (owner, verbatim): "The click and touch with the layer is have on right now it seems hard to tell what ur click on and then it click on the wrong thing".
+FOUND: every layer listened for clicks by itself and every one of them answered, so the last to open a card won. A dot counted only when its painted pixels were hit, a line up to 18 px away took the tap, an area took what was left. Marks faded to nothing still answered. Nothing showed what had been picked, and only planes had a name under the mouse.
+CHANGED:
+- One decision is made before any layer hears of the tap (`lib/tapPick.ts`, pure): the nearest point within 22 px of a finger or 11 px of a mouse, moving things with 3 px in hand; a line only when it is clearly nearer; an area only when neither is near. Marks at opacity 0 and trails don't count. The decision travels on the event, and only the chosen layer's own handler answers, so each card is what it was.
+- Satellites, space junk and 3D planes take part through `registerOwnPicker`; their own click searches stay for the case that no decision was made.
+- Height decides what lies over what (owner, 12-28 07:44 ET: "It was more about the clicking on things and it know what you click on based on altitude or what your looking at"). Each candidate has a height: a plane's, a satellite's or a piece of junk's own, else its layer's band in datacore/layers.json. Where pictures overlap (within 6 px of the nearest for a finger, 4 for a mouse, and 12 or 7 px of the tap) the one in front of the camera wins: space, then air, then ground, then under it; what is above the camera comes last. The camera's height is counted from the map's height on the page, not from the canvas, which has two or three times the pixels on a phone.
+- What flies over a line holds out further against it (owner, 12-28 09:34 ET: "I click on a pice of space junk and it thinks it an undersea cable or a one time it thought it was the Canada border"): within 18 px of a finger or 10 of a mouse the piece wins, where a ground mark gives way to a clearly nearer line past 12 or 7.
+- About as near as each other and at one height: a list of up to 8, nearest first, rows 46 px high, with the height where it is known. Areas over each other: all of them, the highest first. A second tap on the picked thing lists what else is there; a camera that rides along with a plane no longer closes that list, and it stays above an open card's sheet.
+- The Legend over the picked thing (at 1280 px it stood right on it): the satellite camera release (v1.0.1872) moves the middle of the view off the Legend, so nothing is changed here. A first fix that moved the Legend instead was taken out again: with the layers panel open the two together left the plane half its Inspect size (page check craftmodels).
+- A picked satellite sits in the part of the map its card leaves free: v1.0.1872's own camera does that.
+- The picked thing has a white ring (an area its outline) until its card closes; a plane has its own tag and trail. With a mouse the nearest thing is ringed and named after 70 ms of rest, so a moving mouse costs nothing.
+CHECKED: 36 taps, each 11 px beside its mark, 13 layers on, 412 px wide: v1.0.1846 opened something else 12 times, this 0 (35 opened, 1 a list with it on top). One spot with a ship under a plane, 412 px wide: from 1,000 km up the plane opens, from 125 km and 10 km, where the plane is drawn at its height, the ship; at zoom 2.2 satellites and junk lead; at zoom 4.1, 16 of 16 taps 4 px beside a satellite opened it, 11 of them with a ship within 9 px. New battery `--page tappick` (412 and 1280 px). Batteries of the clickable layers: 26 pass; classairspace, minerals, flightrestrictions and platereaders fail the same way without this change.
+- Planes that went missing: while the camera is close the glide writes only the planes of that view, and the wider view did not get the others back until the next answer (seen on v1.0.1846 too: a card closed after the camera flew in). The settle writes them all again.
+HARNESS: older batteries click one layer's mark and expect its card; the harness takes the first of a list for them.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner's thread, 11:45 ET) [REPAIR] — Whole-day plane tracks: asked at the provider's present address, and a failure is recorded instead of read as "no flights" (server/dayTraceSource.ts, trackedPlanes.ts, aircraftDayTrace.ts, routes.ts) (v1.0.1875)
+TERRITORY: server aircraft modules. DRAFT until the owner has seen it.
+SEEN: on the live site GET /api/data/aircraft/daytrace answered "empty" for planes in the air, so the plane page drew their start as a dashed estimate. Found by the plane page's thread.
+CAUSE: the provider's live map is at https://adsb.lol (its own llms.txt); the code still asked globe.adsb.lol. fetchDayTrace turned every failure into an empty list and logged nothing, so neither the route nor the 15-minute backfill of the tracked planes showed it. NOT KNOWN: the status this server was given, and since when.
+TERMS, read 2026-12-28 on adsb.lol's pages: data ODbL 1.0; 500 requests a day per address without a key, stated for api.adsb.lol. Nothing is said there about the map's track files, so requests are kept few.
+CHANGED: (1) adsb.lol, our own User-Agent, no Referer, no key. (2) dayTraceSource.ts: ok / none (404) / refused / failed, one log line per change. (3) 401, 403 or 429 stops every request for 6 h (30 min for 429, or Retry-After if longer); a refusal is never answered with another address or name. (4) The backfill asks for a plane heard since its last answer, a quiet one every 6 h; it was every plane every 15 minutes. (5) The daytrace answer carries `upstream`, the owner's tracked list `day_trace`.
+HISTORY: the tracked planes' permanent log is written from the live feeds and never from this source, so it lost nothing to this. The backfill's extra points go to the shared hour files, which are kept 30 days. Past days are in the provider's daily archive (github.com/adsblol/globe_history, ODbL).
+TESTS: dayTraceSource.test.ts, 8; one existing expectation follows the new address.
+NOT CHECKED: that the new address answers this server. `upstream` says so within a minute of the release; if it is refused, ask the provider.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1875)
+ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
+FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
+CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
+MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, then all of it on the live map (Dec 28, 10:26 to 10:36 ET, on and off back to back).
+PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
+RESULT: PRIOR MISSED. The middle frame was about 10% shorter (phone size 60 to 69 ms became 58 to 61; large window close up 137 to 164 became 124 to 130, all from the joined icons). The picture matched: 0 pixels for the ground pieces, 23 of 3.2 million for icons that cover each other.
+TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 09:24 ET) [REPAIR] — Following a plane over 3D terrain no longer stops the map (client/src/lib/groundLookups.ts new) (v1.0.1875)
+ASK (Mike, with a photo of a followed plane, tilted, curtain and route on): "And everything is very laggy".
+CAUSE: each question for the ground's height walked the whole tree of ground tiles in view. The track asks up to 6,000 times per new position, the planned route up to 1,536 times every 2 s. Separately, every clickable layer asked twice per mouse move what is under the mouse.
+CHANGED: the walk's result is kept until the camera, the terrain or a tile changes; one question per mouse move for all layers. No change to what is drawn, clicked or read.
+MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,390 ms before, 2 to 5 ms after. research/followed_plane_2026-12-28.md.
+CHECKED on the live map in Mike's Chrome, on and off back to back: following an airliner with its filed route, stops of 0.4 to 1.5 s every 2 s became none over 0.3 s (5.0 and 7.6 frames a second became 10.9 and 13.2; phone size 8.2 became 10). One mouse move with 24 layers: 570 to 617 ms became 25 to 28 ms, same hand cursor.
+FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
+TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
