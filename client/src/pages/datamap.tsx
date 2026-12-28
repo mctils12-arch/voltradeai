@@ -274,7 +274,7 @@ import {
   LUNAR_SITES, APOLLO_SITE_IDS, APOLLO_IMAGERY_NOTE, NON_APOLLO_IMAGERY_NOTE,
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE, lrocFeaturedUrl,
 } from "@/lib/celestial/lunarMissions";
-import { LAYER_KIND_WORDS, OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { KIND_LABEL, OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
 // it would silently re-enable the layer for everyone who turned it off
 import {
@@ -20169,7 +20169,7 @@ export default function DataMapPage() {
                   <>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Operator</div><div className="vt-card-fact-v">{site.agency}</div></div>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Country</div><div className="vt-card-fact-v">{site.country}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Type</div><div className="vt-card-fact-v">{LAYER_KIND_WORDS[site.kind]}{site.rover_name ? ` · ${site.rover_name}` : ""}</div></div>
+                    <div className="vt-card-fact"><div className="vt-card-fact-l">Type</div><div className="vt-card-fact-v">{KIND_LABEL[site.kind]}{site.rover_name ? ` · ${site.rover_name}` : ""}</div></div>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Outcome</div><div className="vt-card-fact-v">{OUTCOME_LABEL[site.outcome]}</div></div>
                   </>
                 )}
