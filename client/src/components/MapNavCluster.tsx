@@ -568,7 +568,7 @@ export default function MapNavCluster({
   /** the closest the camera goes to the held craft, as a zoom (lib/planeCamera) */
   const closest = (ft: { lat: number; elevM?: number | null; lengthM?: number | null }, mapMax: number): number => closestPlaneZoom({
     lat: ft.lat, altM: ft.elevM ?? 0, pitch: rig().cur.pitch, lengthM: ft.lengthM, mapMax, shortSidePx: freeShortSide(map),
-    camPx: (map as any)?.transform?.cameraToCenterDistance || 1.5 * viewportH(),
+    camPx: (map as unknown as { transform?: { cameraToCenterDistance?: number } } | null)?.transform?.cameraToCenterDistance || 1.5 * viewportH(),
   });
 
   /** all button/key/wheel zoom goes through the runaway-proof step:
