@@ -6,6 +6,7 @@
 // its own words here. Numbers pass through untouched. tradeWords.test.ts reads
 // analyze.py and fails when a sentence there has no entry here.
 
+import { dayWords } from "./dayWords";
 import { verdictTone } from "./verdictTone";
 
 /** Pictographs, dingbats and their joiners; not letters, digits, arrows or maths. */
@@ -89,7 +90,7 @@ const SENTENCES: Record<string, string> = {
   // compute_iv_crush_score
   "No upcoming earnings within 21 days": "No earnings within 21 days.",
   "Insufficient data": "Not enough data.",
-  "Moderate IV Crush — sell iron condor or strangle before earnings.": "Volatility is moderately overpriced. Sell an iron condor or a strangle before earnings.",
+  "Moderate IV Crush — sell iron condor or strangle before earnings.": "Options cost somewhat more than its past earnings moves. Sell an iron condor or a strangle before earnings.",
   "IV is CHEAP vs history — consider buying a straddle before earnings.": "Options cost less than past earnings moves. Consider buying a straddle before earnings.",
   "IV fairly priced vs earnings history. No strong crush play.": "Options are priced in line with past earnings moves.",
   // compute_short_squeeze_score
@@ -167,4 +168,48 @@ export function spreadAgainstRead(action: string | null | undefined, spreadType:
   return `This spread gains if the stock ${needs}, which is not what the read above expects. Spreads are scored on option prices, quotes and odds, not on direction.`;
 }
 
-export { dayWords } from "./dayWords";
+/** A label with the one option expiry its figure comes from. */
+export function atExpiry(label: string, expiry: string | null | undefined, year?: number): string {
+  return expiry ? `${label}, ${dayWords(expiry, year)} expiry` : label;
+}
+
+export const PER_SHARE = "Prices are per share. One contract covers 100 shares, so multiply by 100.";
+
+/** What a spread can lose, per share. The engine sends null for a short straddle, whose loss has no limit. */
+export function maxLossWords(maxLoss: number | null | undefined): string {
+  return maxLoss === null ? "No limit" : maxLoss === undefined ? "Not available" : `$${maxLoss.toFixed(2)}`;
+}
+
+export interface FundOnStock { ticker: string; multiple: number }
+
+/** "AAPU 2x, AAPD 1x inverse": each fund says its own multiple, since not all are leveraged. */
+export function fundWords(funds: FundOnStock[] | null | undefined): string {
+  return (funds ?? []).map((f) => `${f.ticker} ${Math.abs(f.multiple)}x${f.multiple < 0 ? " inverse" : ""}`).join(", ");
+}
+
+export interface EarningsMoves {
+  iv_implied_move?: number | null; avg_move_pct?: number | null; options_edge?: number | null;
+  gap_and_hold?: boolean | null; max_drop_pct?: number | null; past_reports?: number | null;
+}
+export interface EarningsRow { label: string; value: string; tone?: "down" | "quiet"; note?: string }
+
+/** The rows on how far the stock moves on a report. Without its past report days those rows say so. */
+export function earningsRows(e: EarningsMoves): EarningsRow[] {
+  const missing = (label: string, note?: string): EarningsRow => ({ label, value: "Not available", tone: "quiet", note });
+  const rows: EarningsRow[] = [
+    e.iv_implied_move == null ? missing("Move priced into options") : { label: "Move priced into options", value: `${e.iv_implied_move.toFixed(1)}%` },
+  ];
+  if (e.avg_move_pct == null) {
+    return [...rows, missing("Average past move", "The days of its past reports could not be read."), missing("Holds its gain after a beat"), missing("Largest past drop")];
+  }
+  rows.push({ label: "Average past move", value: `${e.avg_move_pct.toFixed(1)}%`, note: e.past_reports ? `On the day after each of its last ${e.past_reports} reports, or the same day for one before the close.` : undefined });
+  if (e.options_edge != null) {
+    rows.push({ label: "Past move minus priced move", value: `${e.options_edge > 0 ? "+" : ""}${e.options_edge.toFixed(1)}%`,
+      note: e.options_edge > 0 ? "Options cost less than its past earnings moves, which favors buying them." : "Options cost more than its past earnings moves, which favors selling them." });
+  }
+  rows.push({ label: "Holds its gain after a beat", value: e.gap_and_hold == null ? "Not enough history" : e.gap_and_hold ? "Often" : "Rarely" });
+  if (e.max_drop_pct) rows.push({ label: "Largest past drop", value: `-${e.max_drop_pct.toFixed(1)}%`, tone: "down" });
+  return rows;
+}
+
+export { dayWords };

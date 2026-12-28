@@ -6,7 +6,7 @@ import { setActiveTicker } from "@/lib/activeTicker";
 import { extractErrorMessage } from "@/lib/errorText";
 import { signedBps, topAndDrags } from "@/lib/panelFigures";
 import { stripPictographs } from "@/lib/tradeWords";
-import { etfSourceLine } from "@/lib/etfWords";
+import { SLIDER_LABELS, etfSourceLine, managementWords, sliderDollars, sliderPosition } from "@/lib/etfWords";
 import { Button, Explain, Facts, Figure, Group, Meter, Notice, Range, Row, Segmented, type Tone } from "@/components/house";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import "@/house.etf.css";
@@ -32,7 +32,6 @@ interface Holding {
   currency?: string | null;
   exchange?: string | null;
   country?: string | null;
-  sector?: string | null;
   industry?: string | null;
   market_cap?: number | null;
   shares_outstanding?: number | null;
@@ -189,15 +188,16 @@ function InvestmentCalculator({
           <input
             type="range"
             className="vt-h-etf-slider"
-            min={100}
-            max={1000000}
-            step={100}
-            value={amount}
-            onChange={(e) => setAmount(parseInt(e.target.value))}
+            min={0}
+            max={100}
+            step={1}
+            value={sliderPosition(amount)}
+            onChange={(e) => setAmount(sliderDollars(parseFloat(e.target.value)))}
             aria-label="Investment amount slider"
+            aria-valuetext={`$${amount.toLocaleString("en-US")}`}
           />
           <div className="vt-h-etf-scale">
-            <span>$100</span><span>$10K</span><span>$100K</span><span>$1M</span>
+            {SLIDER_LABELS.map((l) => <span key={l}>{l}</span>)}
           </div>
         </div>
       </div>
@@ -306,7 +306,7 @@ function PerformanceTable({
   const sortedBy = (k: SortKey) => (sort === k ? "descending" as const : undefined);
 
   return (
-    <Group title="Performance and contribution" meta={`What raised and lowered ${ticker}`}>
+    <Group title="Performance and contribution" meta={`What raised and lowered ${ticker}, estimated`}>
       <div className="vt-h-bar">
         <Segmented value={period} onChange={setPeriod} items={PERIOD_ITEMS} label="Period" />
       </div>
@@ -327,7 +327,8 @@ function PerformanceTable({
       </div>
 
       <Explain label="What contribution and drag mean">
-        <p><b>Contribution</b> is weight times return, which is how much the holding moved the fund. 100 bps is 1%.</p>
+        <p><b>Contribution</b> is the holding's weight at the start of the period times its return, which is how much it moved the fund. 100 bps is 1%.</p>
+        <p>Only today's weights are published, so the weight at the start is an estimate. It is worked back from today's, as if the fund had not bought or sold the holding in between.</p>
         <p><b>A drag</b> is a holding that lowered the fund's return in this period.</p>
       </Explain>
 
@@ -370,7 +371,7 @@ function PerformanceTable({
 
 function HoldingDetail({ h }: { h: Holding }) {
   // A holding beyond the top-N detail bucket has slim data only: weight,
-  // price and multi-period returns. The sector, industry and valuation rows
+  // price and multi-period returns. The industry and valuation rows
   // mean something only when that data was fetched.
   if (h.data_level === "slim") {
     const returns = ([["1y", "1Y return"], ["3mo", "3M return"], ["5y", "5Y return"]] as const)
@@ -385,7 +386,7 @@ function HoldingDetail({ h }: { h: Holding }) {
         ]} />
         <p className="vt-h-note" style={{ marginTop: 10 }}>
           Smaller holding, so only basic figures are shown. The top holdings by weight get the full
-          company detail: sector, valuation and business summary. For more on this one, look up {h.symbol} on its own.
+          company detail: industry, valuation and business summary. For more on this one, look up {h.symbol} on its own.
         </p>
       </div>
     );
@@ -397,7 +398,6 @@ function HoldingDetail({ h }: { h: Holding }) {
       <div className="vt-h-cols">
         <div className="vt-h-etf-rows">
           <h4 className="vt-h-etf-sub">Company</h4>
-          <DetailRow label="Sector" value={h.sector} />
           <DetailRow label="Industry" value={h.industry} />
           <DetailRow label="Country" value={h.country} />
           <DetailRow label="Exchange" value={h.exchange} />
@@ -416,7 +416,7 @@ function HoldingDetail({ h }: { h: Holding }) {
           <DetailRow label="Market cap" value={fmtBigMoney(h.market_cap)} />
           <DetailRow label="Shares outstanding" value={h.shares_outstanding != null ? fmtBigMoney(h.shares_outstanding).replace("$", "") : null} />
           <DetailRow label="Trailing P/E" value={fmtNum(h.trailing_pe)} />
-          <DetailRow label="Forward P/E" value={fmtNum(h.forward_pe)} />
+          {h.forward_pe != null && <DetailRow label="Forward P/E" value={fmtNum(h.forward_pe)} />}
           <DetailRow label="Beta" value={fmtNum(h.beta)} />
           <DetailRow label="Dividend yield" value={h.dividend_yield != null ? fmtPct(h.dividend_yield) : null} />
         </div>
@@ -475,7 +475,7 @@ function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
               <span>
                 <b>{h.symbol}</b>
                 {h.is_spac_heuristic && <span title="The name matches a SPAC pattern. This is a guess from the name only."><Figure tone="warn">Possible SPAC</Figure></span>}
-                <small>{h.name || NA}{h.sector ? `, ${h.sector}` : ""}</small>
+                <small>{h.name || NA}</small>
               </span>
               <span>{(h.weight * 100).toFixed(2)}%<small>weight</small></span>
               <span>{fmtMoney(h.price)}<small>last price</small></span>
@@ -495,7 +495,7 @@ function SectorBreakdown({ sectors }: { sectors: Record<string, number> }) {
   if (entries.length === 0) return null;
 
   return (
-    <Group title="Sector breakdown" meta="By GICS sector">
+    <Group title="Sector breakdown" meta="Sectors as Yahoo Finance groups them">
       {entries.map(([sector, weight]) => (
         <div key={sector} className="vt-h-row">
           <span className="vt-h-k">{sector}</span>
@@ -510,7 +510,6 @@ function SectorBreakdown({ sectors }: { sectors: Record<string, number> }) {
 // The fund itself
 
 function ETFHeader({ info, holdingsCount }: { info: ETFInfo; holdingsCount: number }) {
-  const isPassive = info.management_style.toLowerCase().includes("passive");
   const lowCost = info.expense_ratio != null && info.expense_ratio < 0.001;
   return (
     <Group>
@@ -538,7 +537,7 @@ function ETFHeader({ info, holdingsCount }: { info: ETFInfo; holdingsCount: numb
           <DetailRow label="Inception" value={dayWords(info.inception_date)} />
         </div>
         <div className="vt-h-etf-rows">
-          <Row label="Management" value={isPassive ? "Passive" : "Active"} />
+          <Row label="Management" value={managementWords(info.management_style)} />
           <DetailRow label="Tracks" value={tidy(info.tracks_index)} />
           <Row label="Rebalance schedule" value={tidy(info.rebalance_schedule)} />
           {info.category && <Row label="Category" value={info.category} />}
@@ -634,7 +633,7 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
           </p>
           <p style={{ marginTop: 6 }}>
             ETFs only, not individual stocks or REITs. For ETFs that hold stocks you also get company detail
-            on the holdings: sector, industry, listing date, market cap, valuation and business summary.
+            on the holdings: industry, listing date, market cap, valuation and business summary.
           </p>
         </Notice>
       )}

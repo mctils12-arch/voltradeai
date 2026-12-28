@@ -57,7 +57,7 @@ import { ResearchBody } from "@/pages/research";
 import { PlannerBody } from "@/pages/planner";
 import { verdictTone } from "@/lib/verdictTone";
 import { TaxesBody } from "@/pages/taxes";
-import { actionWords, plainWords, signalWords, spreadAgainstRead } from "@/lib/tradeWords";
+import { actionWords, atExpiry, plainWords, signalWords, spreadAgainstRead } from "@/lib/tradeWords";
 import { Button, Direction, Facts, Figure, Group, Meter, Notice } from "@/components/house";
 import { TRADE_PANEL_IDS, TRADE_TEMPLATES, TRADE_TITLES, panelForTab, type AnalyzeSectionId, type TradePanelId, type TradeTab } from "./zones";
 import TradeSheet from "./TradeSheet";
@@ -237,8 +237,8 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
           )}
         </Group>
         {data.vol_surface?.length ? <VolSurfaceChart data={data.vol_surface} /> : null}
-        {ef ? <EdgeFactorsPanel ef={ef} spot={data.spot} /> : null}
-        {data.vol_metrics ? <VolMetricsPanel metrics={data.vol_metrics} skew={data.skew} atm_iv={data.atm_iv} rv20={data.rv20} /> : null}
+        {ef ? <EdgeFactorsPanel ef={ef} spot={data.spot} expiry={data.positioning_expiry} /> : null}
+        {data.vol_metrics ? <VolMetricsPanel metrics={data.vol_metrics} skew={data.skew} atm_iv={data.atm_iv} rv20={data.rv20} expiry={data.positioning_expiry} /> : null}
         {(data.top_spreads?.length ?? 0) > 1 ? (
           <Group title="More ranked spreads">
             {data.top_spreads.slice(1).map((s, i) => <SpreadCard key={i + 1} spread={s} rank={i + 2} />)}
@@ -319,9 +319,9 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
         value={sym ? (data ? <>${fmtPx(data.spot)} <span style={{ fontSize: 14 }}><Figure tone={(change ?? 0) < 0 ? "down" : change ? "up" : undefined}>{fmtSignedPct(change)}</Figure></span></> : q.isLoading ? "…" : "—") : "—"}
         sub={sym ? (data ? (priceAsOfLabel(data) || `${data.data_source ?? "chain"}${ageMs !== null ? `, ${Math.round(ageMs / 1000)} s ago` : ""}`) : "Type a symbol, or press /") : "One symbol fills every panel"} />
       <Tile label="Verdict" value={rec ? <Direction tone={verdictTone(rec.action)} size={18}>{actionWords(rec.action)}</Direction> : "—"} sub={rec ? signalWords(rec.signal) : undefined} />
-      <Tile label="Implied volatility" value={data ? `${fmtPx(atmIv, 1)}%` : "—"} sub={data ? `realized ${fmtPx(rv20, 1)}% over 20 days` : undefined} />
+      <Tile label="Implied volatility" value={data ? `${fmtPx(atmIv, 1)}%` : "—"} sub={data ? atExpiry(`realized ${fmtPx(rv20, 1)}% over 20 days`, data.atm_iv_expiry) : undefined} />
       <Tile label="Volatility premium" value={vrp !== null ? `${vrp < 0 ? MINUS : "+"}${Math.abs(vrp).toFixed(1)}` : "—"} sub={data ? `${vrpWord ?? "—"}, skew ${fmtPx(data.skew, 1)}` : undefined} />
-      <Tile label="Put/call ratio" value={ef ? fmtPx(ef.put_call_ratio) : "—"} sub={ef ? `${plainWords(ef.put_call_signal ?? "").toLowerCase()}${ef.gamma_pin ? `, most open interest at ${ef.gamma_pin}` : ""}` : undefined} />
+      <Tile label="Put/call ratio" value={ef ? fmtPx(ef.put_call_ratio) : "—"} sub={ef ? `${atExpiry(plainWords(ef.put_call_signal ?? "").toLowerCase(), ef.put_call_ratio != null ? data?.positioning_expiry : null)}${ef.gamma_pin ? `, most open interest at ${ef.gamma_pin}` : ""}` : undefined} />
       <Tile label="52-week range" value={data ? `${fmtPx(data.low_52, 0)}\u2013${fmtPx(data.high_52, 0)}` : "—"}
         sub={range !== null ? <span style={{ display: "block", marginTop: 8 }} title={`${range.toFixed(0)}% of the way from the low to the high`}><Meter pct={range} label={`${range.toFixed(0)}% of the way from the low to the high`} /></span> : undefined} />
     </div>

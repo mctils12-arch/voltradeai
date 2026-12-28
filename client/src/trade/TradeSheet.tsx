@@ -7,7 +7,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { LayoutGrid, Search } from "lucide-react";
 import { Direction, Figure, Meter, Notice } from "@/components/house";
-import { actionWords, plainWords, signalWords, whatToDo } from "@/lib/tradeWords";
+import { actionWords, atExpiry, fundWords, plainWords, signalWords, whatToDo } from "@/lib/tradeWords";
 import { verdictTone } from "@/lib/verdictTone";
 import type { useAnalyze } from "@/pages/analyze";
 import { PanelBoundary } from "@/cockpit/PanelBoundary";
@@ -114,15 +114,15 @@ export default function TradeSheet(p: TradeSheetProps) {
                   <p className="lead">{plainWords(rec.reasoning)}</p>
                   <p>{whatToDo(rec.action)}</p>
                   <p className="quiet">{signalWords(rec.signal)}. Horizon {rec.horizon[0]?.toLowerCase()}{rec.horizon.slice(1)}.
-                    {rec.leveraged_bull || rec.leveraged_bear ? ` Leveraged funds: ${[rec.leveraged_bull && `${rec.leveraged_bull} long`, rec.leveraged_bear && `${rec.leveraged_bear} short`].filter(Boolean).join(", ")}.` : ""}</p>
+                    {rec.funds?.length ? ` Funds on it, reset daily: ${fundWords(rec.funds)}.` : ""}</p>
                 </div>
               ) : null}
             </header>
             {data ? (
               <dl className="vt-t-stats" data-testid="trade-stats">
-                <Stat label="Implied volatility" value={pct(data.atm_iv)} note={`against ${pct(data.rv20)} realized`} />
+                <Stat label="Implied volatility" value={pct(data.atm_iv)} note={atExpiry(`against ${pct(data.rv20)} realized`, data.atm_iv === null ? null : data.atm_iv_expiry)} />
                 <Stat label="Volatility premium" value={data.vrp === null ? "n/a" : `${data.vrp < 0 ? "−" : "+"}${Math.abs(data.vrp).toFixed(1)}`} note={data.vrp_regime ?? undefined} />
-                <Stat label="Put/call ratio" value={ef?.put_call_ratio != null ? ef.put_call_ratio.toFixed(2) : "n/a"} note={ef?.put_call_signal ? plainWords(ef.put_call_signal).toLowerCase() : undefined} />
+                <Stat label="Put/call ratio" value={ef?.put_call_ratio != null ? ef.put_call_ratio.toFixed(2) : "n/a"} note={ef?.put_call_signal ? atExpiry(plainWords(ef.put_call_signal).toLowerCase(), data.positioning_expiry) : undefined} />
                 <Stat label="Skew" value={pct(data.skew)} note="downside against upside" />
               </dl>
             ) : null}
