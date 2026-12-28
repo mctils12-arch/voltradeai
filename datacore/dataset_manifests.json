@@ -203,6 +203,48 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cable_status_updates": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_status_updates",
+   "version": "20261227T195431Z-8768a98a",
+   "status": "published",
+   "built_at": "2026-12-27T19:54:31Z",
+   "builder": {
+    "script": null,
+    "git_sha": "95c356dea16e1b99d6c928801bd0a8069863ba99",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Operators', suppliers' and regulators' announcements and trade press (linked per row)",
+     "as_of": "2026-12-27",
+     "licence": "facts only, linked",
+     "id": "announcements"
+    }
+   ],
+   "source_date": "2026-12-27",
+   "licence": "facts from public announcements, in our own words; each row links its source",
+   "attribution": null,
+   "feature_count": 37,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "client/public/cables/cable_status_updates.json",
+     "bytes": 14568,
+     "sha256": "196c5ab4c823030d1247e2c22b407852de35209bda729df3568386c103f290c7"
+    }
+   ],
+   "bytes": 14568,
+   "content_hash": "sha256:8768a98a46868e82aaac2f36e3bd86b519fc4015a7ee7e270b8460b3049f3555",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
   "cancerrates": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cancerrates",
@@ -1406,13 +1448,13 @@
   "pipelines": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "pipelines",
-   "version": "20261208-bcda3c5c",
+   "version": "20261227T201552Z-6e19e565",
    "status": "published",
-   "built_at": "2026-12-08",
+   "built_at": "2026-12-27T20:15:52Z",
    "builder": {
     "script": "scripts/pipelines_build.py",
-    "git_sha": "ca1099fe8a96381f1c486f6fac309aeafa7e4f5e",
-    "git_dirty": false
+    "git_sha": "d4fd25d48cbdc6c09a02ca69c65a27871ed4f4c4",
+    "git_dirty": true
    },
    "sources": [
     {
@@ -1443,16 +1485,30 @@
      "commercial_use": true,
      "share_alike": true,
      "feature_count": 133219
+    },
+    {
+     "name": "Global Energy Monitor gas, oil and NGL pipeline trackers (owner and status only)",
+     "as_of": "2025-11-01",
+     "licence": "CC BY 4.0; the download form asks for a non-commercial promise (owner's decision pending)",
+     "id": "gem",
+     "url": "https://globalenergymonitor.org/",
+     "max_age_h": 19200,
+     "max_age_note": "GEM releases each tracker about twice a year and the files are downloaded by hand",
+     "commercial_use": false,
+     "share_alike": false,
+     "feature_count": 9793
     }
    ],
    "source_date": "2026-12-08",
-   "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)",
+   "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap); CC BY 4.0 with a non-commercial download promise (Global Energy Monitor)",
    "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); © OpenStreetMap contributors (ODbL)",
    "feature_count": 145793,
    "coverage": {
     "by_source.eia": 12490,
     "by_source.osm": 133219,
     "by_source.sodir": 84,
+    "gem_km.eia": 318078,
+    "gem_km.osm": 217711,
     "km_by_source.eia": 566652,
     "km_by_source.osm": 980324,
     "km_by_source.sodir": 12898,
@@ -1461,23 +1517,109 @@
    "artifacts": [
     {
      "path": "client/public/tiles/pipelines.pmtiles",
-     "bytes": 20719181,
-     "sha256": "a9d2e663f5f67041a604e47f1f311572242c2367f14106524c03eadaec7a50c4"
+     "bytes": 21005993,
+     "sha256": "fe7766e55fd3a0248719eaa89067041b9a28085c3d003b775cc131e3916b1890"
     },
     {
      "path": "client/public/tiles/pipelines.meta.json",
-     "bytes": 2091,
-     "sha256": "624ed0cbfb0178de7026da4a48272edeaea0c10dcdcca4d9e34f37ef6d7fe300"
+     "bytes": 2883,
+     "sha256": "ab17a9f779a1b76e8cddd27600ce8277c085ba66751a52ab659c18123be40bfa"
+    },
+    {
+     "path": "client/public/tiles/pipelines_gem.json",
+     "bytes": 120607,
+     "sha256": "9da1187eccc2b947721cabee7671b23e46a791faa784e8b1ba43eda84e47f284"
     }
    ],
-   "bytes": 20721272,
-   "content_hash": "sha256:bcda3c5c628ab2d15adf95e8333928ae7689662ed5554575b46db78b0b0bd60e",
-   "previous_version": null,
+   "bytes": 21129483,
+   "content_hash": "sha256:6e19e565058e1cee98782cf4f20b2aad196b7895845fbdce23df7d6d159dd6cd",
+   "previous_version": "20261227T195543Z-47842978",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 145793,
+      "new": 145793,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.eia",
+      "previous": 12490,
+      "new": 12490,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.osm",
+      "previous": 133219,
+      "new": 133219,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "by_source.sodir",
+      "previous": 84,
+      "new": 84,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "gem_km.eia",
+      "previous": 314090,
+      "new": 318078,
+      "drop": -0.0127,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "gem_km.osm",
+      "previous": 157592,
+      "new": 217711,
+      "drop": -0.3815,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.eia",
+      "previous": 566652,
+      "new": 566652,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.osm",
+      "previous": 980324,
+      "new": 980324,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.sodir",
+      "previous": 12898,
+      "new": 12898,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "total_km",
+      "previous": 1559874,
+      "new": 1559874,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "places": {
