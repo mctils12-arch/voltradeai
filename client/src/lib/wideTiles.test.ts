@@ -57,7 +57,7 @@ function scene(type = "geojson", n = 1, size: [number, number] = [1280, 585]) {
     for (let i = 0; i < 16; i++) for (let j = 0; j < 9; j++) { const p = t.screenPointToMercatorCoordinate({ x: (i + 0.5) / 16 * t.width, y: (j + 0.5) / 9 * t.height }); if (!ids.some((c: Any) => Math.floor(p.x * 2 ** c.z) === c.x && Math.floor(p.y * 2 ** c.z) === c.y)) out++; }
     return out;
   };
-  return { map, t, managers, asked, unloaded, events, draw, say, wait, all, answer, zoom, holes, opts: { now: () => clock, later: (f: () => void, ms: number) => { timers.push({ at: clock + ms, f }); } } };
+  return { map, t, managers, asked, unloaded, events, draw, say, wait, all, answer, zoom, holes, opts: { now: () => clock, later: (f: () => void, ms: number) => { timers.push({ at: clock + ms, f }); }, spare: (f: () => void) => { timers.push({ at: clock, f }); } } };
 }
 
 test("the levels kept, and how fast the zoom goes", () => {
@@ -103,17 +103,17 @@ test("the tiles on the way are asked for when the zoom has slowed, also when no 
   assert.ok(await s.zoom(6, 1600) > 0);
 });
 
-test("preparing them moves nothing: no events, no tiles in the view, at most six at a time, stopped by a movement", async () => {
+test("preparing them moves nothing: no events, no tiles in the view, two at a time and only with time to spare, stopped by a movement", async () => {
   const s = scene("vector", 2); const x = installWideTiles(s.map, s.opts);
   s.draw(); await s.all(); const view = Object.keys(s.managers.s0._inViewTiles._tiles).sort(), n = s.events.length, updates = s.map.updates;
   await s.wait(1600);
-  assert.equal(s.asked.length, 6);
+  assert.equal(s.asked.length, 2);
   assert.deepEqual(new Set(s.asked.map((a) => a.tile.tileID.canonical.z)), new Set([4]), "the widest first");
   await s.answer(); await s.wait(0);
-  assert.equal(s.asked.length, 6, "the next six");
+  assert.equal(s.asked.length, 2, "the next two");
   s.map.moving = true; s.say("movestart");
   await s.all();
-  assert.ok(x.stats().kept <= 12);
+  assert.ok(x.stats().kept <= 4);
   assert.deepEqual(Object.keys(s.managers.s0._inViewTiles._tiles).sort(), view);
   assert.deepEqual([s.events.length, s.map.updates], [n, updates]);
 });

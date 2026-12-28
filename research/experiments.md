@@ -128423,3 +128423,17 @@ ROLLBACK: revert.
 **Not measured yet:** a real browser.
 
 **Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1910)
+
+**Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
+
+**Found.** 1: one frame of 0.34 s in the zoom, 0.20 of it the airspace columns and 0.12 the 3D planes, at every crossing between flat map and globe: each of our 3D layers threw its program away there, built the other kind and asked for the result, which waits for the graphics chip. 2: six wide tiles were prepared at once. 3: in the second after the zoom, labels took 70 to 110 ms of each frame, against 30 to 45 for the rest: their share was worked out from frames with placement itself in them. 4: writing how visible each letter is, after each round, 45 to 64 ms in one piece.
+
+**Built.** 1: six 3D layers use the globe's program on the flat map too, as the 3D craft have since this morning: at transition 0 it gives the flat position itself. 3D planes and flight tracks are with their own tasks. 2: two at a time, and the next only when the page has time to spare. 3: two fifths of a frame, worked out from the rest of the frame. 4: the same numbers in one plain pass, and a tile whose numbers come out the same is not sent again: 2.4 -> 0.7 ms for 8,000 symbols on the test bench.
+
+**The same picture.** labelWrite.test.ts runs MapLibre's own writer beside ours over 25 rounds of fades in nine kinds of layer: every corner, hidden mark and flag the same.
+
+**Not measured yet:** these four in his browser.
+
+**Rollback:** revert.

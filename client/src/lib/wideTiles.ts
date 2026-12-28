@@ -58,8 +58,15 @@ export const LEVELS_APART = 5;
 export const WIDE_MOST = 1800, WIDE_MOST_SMALL = 500;
 /** A layer whose data changed this recently is a live one. */
 const LIVE_MS = 60_000;
-/** Going at once: the workers stay free for what the screen asks for. */
-const AT_ONCE = 6;
+/**
+ * Going at once, and the next one only when the page has time to spare. Six at
+ * once kept every worker busy, and a still map with 43 layers fell from 59 to 43
+ * to 49 frames a second for as long as it took (owner's PC, 2026-12-28).
+ */
+const AT_ONCE = 2;
+/** A page without time to spare gets one all the same, this seldom. */
+const SPARE_MS = 400;
+const whenSpare = (f: () => void): unknown => typeof requestIdleCallback === "function" ? requestIdleCallback(() => f(), { timeout: SPARE_MS }) : setTimeout(f, 50);
 
 /** The screen's own tiles come first: this long after the last movement. */
 const REST_MS = 1500;
@@ -184,8 +191,8 @@ export function keepWideTiles(tm: ManagerLike, now: () => number): { changedAt()
 type Job = [ReturnType<typeof keepWideTiles>, TileIDLike];
 
 /** All of it, on every such source the map has or gets. */
-export function installWideTiles(map: unknown, opts: { now?: () => number; later?: (f: () => void, ms: number) => unknown; most?: number } = {}): { stats(): { kept: number; skipped: number; sources: number }; undo: Restore } {
-  const m = map as MapLike | null, now = opts.now ?? (() => performance.now()), later = opts.later ?? ((f, ms) => setTimeout(f, ms));
+export function installWideTiles(map: unknown, opts: { now?: () => number; later?: (f: () => void, ms: number) => unknown; spare?: (f: () => void) => unknown; most?: number } = {}): { stats(): { kept: number; skipped: number; sources: number }; undo: Restore } {
+  const m = map as MapLike | null, now = opts.now ?? (() => performance.now()), later = opts.later ?? ((f, ms) => setTimeout(f, ms)), spare = opts.spare ?? whenSpare;
   const pace = createPace(), on = new Map<ManagerLike, { show: Restore; keep: ReturnType<typeof keepWideTiles> }>();
   let kept = 0, skipped = 0, waiting = false, stopped = false, round = 0;
   if (!m || typeof m.on !== "function") return { stats: () => ({ kept, skipped, sources: 0 }), undo: () => undefined };
@@ -216,9 +223,9 @@ export function installWideTiles(map: unknown, opts: { now?: () => number; later
     const next = (): void => {
       let job = mine === round && !stopped ? todo.shift() : undefined;
       while (job && !still(job[0])) job = todo.shift();
-      if (job) void job[0].load(job[1]).then(() => { kept++; later(next, 0); });
+      if (job) void job[0].load(job[1]).then(() => { kept++; spare(next); });
     };
-    for (let i = 0; i < AT_ONCE; i++) next();
+    for (let i = 0; i < AT_ONCE; i++) spare(next);
   };
   const moving = () => { round++; };
   const rest = () => { const mine = ++round; later(() => { if (mine === round) warm(); }, REST_MS); };

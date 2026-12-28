@@ -57,6 +57,7 @@ import type {
 import {
   buildQuadIndices, canvasDpr, FT_VERTS_PER_SEG, FT_INDICES_PER_SEG, ribbonMinWidthPx, selectedTrackDepthTest,
 } from './flightTrackLayer.js';
+import { craftShaderKind } from "../models/programCache.js";
 import { TRACE_ABOVE_TERRAIN_M, distMeters } from './trackModel.js';
 import { M_PER_NM } from '../units.js';
 import { lonLatToMercator, mercatorToLonLat } from '../orbital/satBuffer.js';
@@ -1272,7 +1273,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       this.garbage = [];
     }
     if (!curOn && !this.prev) { this.hideLabel(); this.hideFixLabels(); return; }
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       for (const s of [this.cur, this.prev]) if (s) s.dirty = true;
