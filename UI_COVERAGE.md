@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 323 | 3 | 2 | 25 | 11 |
+| HTTP routes | 331 | 3 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -127,7 +127,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (367)
+## Surfaced (375)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -142,9 +142,12 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/aircraft/fleet` | `server/aircraftTrackData.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/airport-wx` | `server/airportWx.ts` | a page calls it |
+| route | `GET /api/data/altimeter` | `server/airportWx.ts` | a page calls it |
 | route | `GET /api/data/airport-wx/:id` | `server/airportWx.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
 | route | `GET /api/data/argo/:wmo` | `server/argoFloat.ts` | a page calls it |
+| route | `GET /api/data/airport-arrivals/:icao` | `server/arrivalLog.ts` | a page calls it |
+| route | `GET /api/data/aircraft/landing/:hex` | `server/arrivalLog.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/register` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/logout` | `server/auth.ts` | a page calls it |
@@ -222,6 +225,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06; since 2026-12-09 every answer carries X-Not-For-Navigation (and the PDF and redirect X-FAA-Cycle + X-FAA-Cycle-Effective), and the selected procedure shows 'NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>' beside View plate / Open PDF (data-vt-plate-notice) |
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
+| route | `GET /api/data/airport-diagram/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/replay/chokepoints` | `server/replayChokepoints.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
@@ -237,6 +241,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/research/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/:name` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/city3d/:place/:name` | `server/routes.ts` | a page calls it |
+| route | `GET /city3d-photo/:id.webp` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/tilesets` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |
@@ -439,6 +444,9 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/market/news` | `server/routes.ts` | a page calls it |
 | route | `GET /api/orders/open` | `server/routes.ts` | a page calls it |
 | route | `GET /api/ml/status` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/aircraft/past-track` | `server/skyRoutes.ts` | a page calls it |
+| route | `GET /api/data/aircraft/past-flights` | `server/skyRoutes.ts` | a page calls it |
+| route | `GET /api/data/aircraft/past-sky` | `server/skyRoutes.ts` | a page calls it |
 | route | `GET /api/data/snow-depth` | `server/snotelStations.ts` | a page calls it |
 | route | `GET /api/data/snow-depth/trend` | `server/snotelStations.ts` | a page calls it |
 | route | `GET /api/data/storm-reports` | `server/spcReports.ts` | a page calls it |

@@ -47,7 +47,7 @@ test("card part: chips, waiting list with verbatim destination or 'destination n
   assert.match(body, /Rule: RULE TEXT/);
   assert.match(body, /CAVEAT TEXT/);
   const radius = anchorageCardPart({ ...ROW, method: "radius", waiting_now: 0, vessels: [], series: [] });
-  assert.match(radius.lines.join("\n"), /radius rule/);
+  assert.match(radius.lines.join("\n"), /ships stopped near the port: no commercial anchorage is charted/);
   assert.match(radius.lines.join("\n"), /No ships waiting at anchor now/);
   assert.equal(anchorageLabelSuffix(ROW), " · 2 at anchor");
   assert.equal(anchorageLabelSuffix(null), "");
@@ -61,7 +61,7 @@ test("formatPortDetail: anchorage section + chips appear only when the feature c
   assert.equal(plain.stats, undefined);
   assert.doesNotMatch(plain.body, /anchor/);
   const card = formatPortDetail({ ...base, anchorage: JSON.stringify(ROW), anchorage_rule: "R", anchorage_caveat: "C" });
-  assert.equal(card.subtitle, "5 vessels in port now · 2 waiting at anchor · 7d window");
+  assert.equal(card.subtitle, "5 ships in port now · 2 waiting at anchor · past 7 days");
   assert.deepEqual(card.stats!.map((s) => s.label), ["WAITING", "AVG WAIT", "LONGEST", "IN PORT"]);
   assert.match(card.body, /Waiting at anchor \(8 NOAA-charted/);
   assert.ok(card.body.indexOf("Waiting at anchor") < card.body.indexOf("DWELL CAVEAT"));
@@ -78,4 +78,12 @@ test("Law IV: declared caps and a teardown that removes every layer and the sour
   disposeAnchorageLayers(map);
   assert.equal(live.size, 0);
   assert.doesNotThrow(() => disposeAnchorageLayers(null));
+});
+
+test("the anchorage note opens in plain words and keeps the rest of the server's note", async () => {
+  const { ANCHORAGE_CAVEAT } = await import("../../../server/portAnchorage");
+  const lines = anchorageCardPart({ id: "x", name: "P", waiting_now: 0, areas: 1, method: "documented", vessels: [], completed_waits: 0, series: [] } as unknown as Parameters<typeof anchorageCardPart>[0], undefined, ANCHORAGE_CAVEAT).lines.join("\n");
+  assert.doesNotMatch(lines, /RAW|predictive claim|archive/);
+  assert.match(lines, /not a forecast\. Waits are lower bounds/);
+  assert.match(lines, /does not separate anchor from berth/);
 });

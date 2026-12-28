@@ -4345,6 +4345,7 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
 // The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
 // page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
 // category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/altimeter"] = { kind: "raw", s: [] }; // plane heights as sent
 FIXTURES["/api/data/airport-wx"] = (req) => {
   const now = Date.now(), M = 60_000;
   const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
@@ -8820,8 +8821,8 @@ async function main() {
         await page.waitForTimeout(200);
         const costNote = await page.evaluate(() => document.querySelector(".vt-cost-note")?.textContent?.trim() || null);
         checks.info.costBudgetBadge = costNote;
-        if (costNote !== "heavy load") {
-          checks.failures.push(`cost-budget: expected 'heavy load' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
+        if (costNote !== "may be slow") {
+          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
         }
         // ── DRAPE-ORDER RATCHET (terrain-lag root cause, probe-proven
         // 2026-07-20): with terrain ON (it is, in this battery), a custom GL
@@ -9836,7 +9837,7 @@ async function main() {
         }
         const note = document.querySelector('[data-testid="plane-estimate"]');
         return { t: performance.now(), zoom: map.getZoom(), plane, by, head, gapPx, gapM, count3d,
-                 dim: mk ? !!mk.estimated : null, note: note ? note.textContent : null };
+                 dim: mk ? !!mk.estimated : null, note: note ? `${note.textContent} (${note.title})` : null };
       };
       // sample every animation frame for ms: [t, lon, lat, gapPx]
       window.__pgSample = (index, ms) => new Promise((resolve) => {
@@ -9894,7 +9895,8 @@ async function main() {
       }
       if (!spot) { pgFailures.push(`planeglide: fixture plane ${hex} never rendered as a clickable symbol`); return false; }
       await page.mouse.click(spot.x, spot.y);
-      const chip = await page.waitForSelector('[data-testid="trail-freshness"]', { timeout: 10000 }).catch(() => null);
+      // a plane with no new report shows its estimate line in place of the age of its last position
+      const chip = await page.waitForSelector('[data-testid="trail-freshness"], [data-testid="plane-estimate"]', { timeout: 10000 }).catch(() => null);
       if (!chip) { pgFailures.push(`planeglide: selecting ${hex} opened no flight card`); return false; }
       // the click eases the camera in (zoom >= 9.2, pitch 55) and locks the follow
       for (let i = 0; i < 30; i++) {
@@ -9980,7 +9982,7 @@ async function main() {
         pgInfo.abc003 = { ageSec: Math.round(age()), movedM: Math.round(movedM), reachM: Math.round(reachM), note: r1.note };
         if (movedM < 0 || movedM > 5) pgFailures.push(`planeglide hold: ${Math.round(age())} s after its last fix the drawn plane still moved ${Math.round(movedM)} m in 2 s (it must hold past 120 s)`);
         if (reachM > V * 121) pgFailures.push(`planeglide hold: the plane is drawn ${Math.round(reachM)} m past its last real fix (limit ${V * 120} m = 120 s straight ahead)`);
-        if (!/held|hold/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
+        if (!/last known position.*held/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
         // phone width: the same plane must still sit at the head of its track
         // (card minimized and layers panel closed so the map is what is shot)
         await page.setViewportSize({ width: 768, height: 1024 });
@@ -10451,7 +10453,7 @@ async function main() {
         }
         if (!want.test(text)) fail(`${what}: the card does not say what the shape is: ${JSON.stringify(text.slice(0, 260))}`);
       };
-      await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 180 m; not this ship's own design/, "ship");
+      await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 591 ft; not this ship's own design/, "ship");
       // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
       const inspect = async (what, size) => {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
@@ -16939,7 +16941,7 @@ async function main() {
     // ── "Replay this voyage" (2026-12-10): the ship half, beside the plane ─────────────────────────────
     // One ship (MMSI 366999001) whose card read holds an older leg, a 7 h hole, then today's voyage:
     // 72 archived positions at the archive's 10-min open-water cadence with a 2 h coverage dropout
-    // inside, the newest fix 2 min ago (still reporting). The ship card must show "▶ Replay this
+    // inside, the newest fix 2 min ago (still reporting). The ship card must show "Replay this
     // voyage" (inside the card and the window; 44 px on a phone); a click opens the Time Machine on
     // the VOYAGE's range (its first fix → now), with that ship focused, every one of its 72 positions
     // drawn, the dropout left a gap (1), and the panel saying "whole voyage shown: 72 archived positions".
@@ -17072,7 +17074,7 @@ async function main() {
             fail(`@${tag}: no enabled "Replay this voyage" on the ship card (${JSON.stringify(card)})`);
             throw new Error("no control");
           }
-          if (card.text !== "▶ Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
+          if (card.text !== "Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
           if (!new RegExp(`${VN} archived positions`).test(card.title || "")) fail(`@${tag}: the control's title does not count the voyage's ${VN} positions ("${card.title}")`);
           const insideC = card.btn && card.card && card.btn.l >= card.card.l - 1 && card.btn.r <= card.card.r + 1;
           if (!insideC || card.btn.r > card.vw + 1 || card.btn.b > card.vh + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card })}`);
@@ -17613,7 +17615,7 @@ async function main() {
         if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
         const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
         dcInfo[`firstRow_${tag}`] = firstRow;
-        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        if (!/PHX to LAS/.test(firstRow) || !/1 h 30 min/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected PHX to LAS, 1 h 30 min)`);
         await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
         await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(250);
@@ -20170,7 +20172,7 @@ async function main() {
         // variable it awaits; a stale-sourced layer carries its freshness-contract chip (server/layerContract.ts)
         const vRow = await page.$eval('[data-vt-layer="vessels"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.vesselRow = vRow;
-        if (!/awaiting API key/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
+        if (!/waiting for access to the source/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
           vmFailures.push(`viewmemory: the keyless ships row does not say it awaits AISSTREAM_KEY: "${vRow}"`);
         const ppChip = await page.$eval('[data-testid="layer-contract-powerplants"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.powerplantsChip = ppChip;

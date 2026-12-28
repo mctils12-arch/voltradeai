@@ -134,7 +134,7 @@ export function assetEventLegendRows(withChanges = false): { icon: string; color
 export type EventProps = Record<string, string | number | boolean | null | undefined>;
 const str = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
 const n0 = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : str(v) != null && Number.isFinite(Number(v)) ? Number(v) : null);
-export interface EventCard { title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl: string }
+export interface EventCard { title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl?: string }
 
 export function incidentDetail(p: EventProps): EventCard {
   const sys: IncidentSystem = p.system === "gt" ? "gt" : "hl";
@@ -177,12 +177,12 @@ export function changeDetail(p: EventProps): EventCard {
   add("Asset", str(p.n));
   add("Before", from);
   add("After", to);
-  add("Between our builds", str(p.prev_build) && str(p.this_build) ? `${str(p.prev_build)} and ${str(p.this_build)}` : null);
+  add("Between our copies of", str(p.prev_build) && str(p.this_build) ? `${str(p.prev_build)} and ${str(p.this_build)}` : null);
   add("Source id", str(p.asset_source));
   return {
-    title: `${what}${str(p.n) ? `: ${str(p.n)}` : ""}`, subtitle: `Detected between two dataset versions · ${str(p.layer) || "assets"}`,
-    body: [RAW_NOTE, "The change happened at some time between the two build dates; the source does not give a closer date.",
+    title: `${what}${str(p.n) ? `: ${str(p.n)}` : ""}`, subtitle: `Changed between two copies of the source's list · ${str(p.layer) || "assets"}`,
+    body: [RAW_NOTE, "It changed some time between the two dates; the source gives no closer one.",
       p.change === "removed" ? "A record leaving the source is not a claim about the asset itself." : null].filter(Boolean).join("\n\n"),
-    facts, sourceTag: "OUR BUILDS", sourceUrl: "https://github.com/mctils12-arch/voltradeai",
+    facts, sourceTag: "OUR RECORDS",
   };
 }

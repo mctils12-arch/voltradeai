@@ -394,7 +394,7 @@ test('shader contract: the mesh is laid out in WORLD space along the track and f
   // the GLSL frame is airAttitudeFrame line for line
   assert.ok(AIR_WORLD_GLSL.includes('vec3 rightW = vec3(cos(h), -sin(h), 0.0);'), 'wings stay level');
   assert.ok(AIR_WORLD_GLSL.includes('vec3 upW = vec3(-sin(h) * sin(g), -cos(h) * sin(g), cos(g));'));
-  assert.ok(AIR_WORLD_GLSL.includes(`clamp(atan(climb) * ${AIR_PITCH_EXAGGERATION.toFixed(2)}, -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}))`),
+  assert.ok(AIR_WORLD_GLSL.includes(`clamp(atan(climb) * mix(${AIR_PITCH_EXAGGERATION.toFixed(2)}, 1.0, smoothstep(60.0, 180.0, 2.0 * pxPerUnit)), -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}))`),
     'pitch = exaggerated flight-path angle, clamped');
   assert.ok(AIR_WORLD_GLSL.includes('vec2 vd = d + vec2(o.x, -o.y) / mPerMerc;'), 'north is -y in mercator');
   assert.ok(AIR_WORLD_GLSL.includes('return vtNear3D(vd, altM + o.z);'),
@@ -420,6 +420,7 @@ test('airAttitudeFrame: orthonormal; nose = track; climb pitches the nose up, de
   assert.ok(climb.fwd[2] > 0 && desc.fwd[2] < 0, 'nose up climbing, down descending');
   const shown = (Math.asin(climb.fwd[2]) * 180) / Math.PI;
   assert.ok(Math.abs(shown - (Math.atan(0.05) * 180 / Math.PI) * AIR_PITCH_EXAGGERATION) < 1e-9, 'exaggerated, stated');
+  assert.ok(Math.abs((Math.asin(airAttitudeFrame(90, 0.05, 200).fwd[2]) * 180) / Math.PI - (Math.atan(0.05) * 180) / Math.PI) < 1e-9, 'up close the true angle');
   assert.ok(Math.abs((Math.asin(airAttitudeFrame(0, 2).fwd[2]) * 180) / Math.PI - AIR_MAX_PITCH_DISPLAY_DEG) < 1e-9, 'clamped');
   assert.equal(airAttitudeFrame(0, 0).fwd[2], 0, 'level / unknown = level');
 });
@@ -551,7 +552,7 @@ for (const [label, gapMs] of [['30 min', 30 * 60_000], ['2 h', 2 * 3_600_000], [
 
 test('wiring: every fresh payload re-anchors the glide beside setInstances', () => {
   const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
-  assert.match(page, /rebuild\(rowsIn\);\s*\n\s*airLayer\.setTickTime\(\);/);
+  assert.match(page, /rebuild\(rowsIn\);\s*\n(\s*if \(activeTrailRangeRef\.current\) showLivePlanes\(false\);.*\n)?\s*airLayer\.setTickTime\(\);/);
   // the 2D icons: a fresh payload restarts their glide from truth too
   assert.match(page, /glideAnchor = performance\.now\(\); \/\/ fresh REAL positions/);
 });
