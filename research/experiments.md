@@ -128078,3 +128078,13 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 11:29 ET) [REPAIR] — A tap asks the map once what is under it, not once per layer (client/src/lib/groundLookups.ts) (v1.0.1877)
+ASK (Mike): the map is still slow; every layer on with no slowdown, same sharpness.
+CAUSE: MapLibre runs one question per clickable layer on every click or tap. With terrain on, each reads the graphics chip back, which waits for the drawing to end. #2254 did this for mouse moves only; a phone sends a mouse move and a click for each tap.
+CHANGED: a click is answered from one question for all layers, asked again after each layer that was hit and whenever a listener moved the view, so what a listener does is seen by the next one. A question about several layers with nothing under it needs no second question.
+MEASURED (Node, MapLibre's own listener code): 48 questions a tap became 1 on empty ground, at most 5 with two layers hit. Not yet timed in Chrome: from the mouse-move timing, about 0.3 s a tap with 24 layers at 2560x1249.
+FALSIFIED BY: a tap that opens something else, or in another order, than without it.
+TESTS: 2 new, 2 sharpened; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.

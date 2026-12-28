@@ -13,12 +13,13 @@
 //     2 s while terrain loads, and the moving ends a dozen times a frame. That
 //     is 0.4 to 2 seconds of standstill at a time, more on a laptop.
 //  B. WHAT IS UNDER THE MOUSE? Each clickable layer asks twice on every mouse
-//     move (is it entered, is it left), and with terrain on each question reads
-//     the graphics chip back, which waits for the drawing to end.
+//     move (is it entered, is it left) and once on every click or tap, and with
+//     terrain on each question reads the graphics chip back, which waits for the
+//     drawing to end.
 //
 // WHAT THIS DOES. A: the deepest zoom in view is kept until the camera, the
 // terrain or its tiles change. B: all layers are asked in one question per mouse
-// move, and one spot's ground is read once. The answers are MapLibre's own.
+// move or tap, and one spot's ground is read once. The answers are MapLibre's own.
 //
 // Numbers: research/followed_plane_2026-12-28.md. It reads MapLibre internals,
 // pinned by groundLookups.test.ts; if one is missing the map behaves as stock.
@@ -82,31 +83,34 @@ export function heightsWithoutTheWalk(terrain: unknown): { forget: Restore; rest
   };
 }
 
-// ── B. what is under the mouse ──────────────────────────────────────────────
+// ── B. what is under the mouse or the finger ────────────────────────────────
 
 interface Feature { layer: { id: string } }
-interface Delegated { layers?: string[]; delegates?: { mousemove?: unknown } }
+interface Delegated { layers?: string[]; delegates?: Record<string, unknown> }
 interface HoverMap {
   fire?(event: unknown, ...rest: unknown[]): unknown;
   queryRenderedFeatures?(where?: unknown, options?: { layers?: unknown }): Feature[];
   getLayer?(id: string): unknown;
   terrain?: TerrainLike | null;
+  transform?: TransformLike;
   _delegatedListeners?: Record<string, Delegated[]>;
 }
 
-/** every layer that some listener asks about on a mouse move, once each */
-export function hoveredLayers(map: HoverMap): string[] {
+/** every layer that some listener asks about on a mouse move (or a click), once each */
+export function hoveredLayers(map: HoverMap, move = "mousemove"): string[] {
   const ids = new Set<string>();
   for (const type in map._delegatedListeners) for (const l of map._delegatedListeners[type]) {
-    if (l.delegates?.mousemove) for (const id of l.layers ?? []) if (map.getLayer!(id)) ids.add(id);
+    if (l.delegates?.[move]) for (const id of l.layers ?? []) if (map.getLayer!(id)) ids.add(id);
   }
   return [...ids];
 }
 
 /**
- * While a mouse move is told to its listeners, a question about some of the
- * hovered layers at the mouse is answered from one question about all of them.
- * Any other question goes to MapLibre as before.
+ * While a mouse move or a click is told to its listeners, a question about some
+ * of the listening layers at that spot is answered from one question about all
+ * of them. Any other question goes to MapLibre as before. A click's listener
+ * does something (opens a card, moves the map), so on a click the answer is
+ * asked for again after each layer that was hit, and when the view has moved.
  */
 export function askOncePerMouseMove(map: unknown): Restore {
   const m = map as HoverMap | null;
@@ -116,28 +120,43 @@ export function askOncePerMouseMove(map: unknown): Restore {
   let inside = false;
   const told = function (this: HoverMap, event: unknown, ...rest: unknown[]): unknown {
     const e = event as { type?: string; point?: { x: number; y: number } } | null;
-    if (inside || e?.type !== "mousemove" || !e.point || !m._delegatedListeners) return fire.call(this, event, ...rest);
-    const point = e.point;
-    let all: Set<string> | null = null;
+    const type = e?.type, click = type === "click";
+    if (inside || !(click || type === "mousemove") || !e!.point || !m._delegatedListeners) return fire.call(this, event, ...rest);
+    const point = e!.point;
+    let all: Set<string> | null = null, seen: number[] = [];
     const found = new Map<string, Feature[]>();
+    const spots = new Map<string, unknown>();
+    const forget = () => { all = null; found.clear(); spots.clear(); };
+    /** on a click: is this still the view the answers were given for? */
+    const look = () => {
+      if (!click || !m.transform) return;
+      const now = VIEW.map((f) => f(m.transform!));
+      if (now.some((n, i) => n !== seen[i])) { forget(); seen = now; }
+    };
     const answer = (where?: unknown, options?: { layers?: unknown }): Feature[] => {
       const ids = options?.layers;
       if (where !== point || !Array.isArray(ids) || !ids.length || Object.keys(options!).length !== 1) return ask.call(m, where, options);
+      look();
       if (!all) {
-        const layers = hoveredLayers(m);
+        const layers = hoveredLayers(m, type);
         for (const f of ask.call(m, point, { layers })) {
           const list = found.get(f.layer.id);
           if (list) list.push(f); else found.set(f.layer.id, [f]);
         }
         all = new Set(layers);
       }
-      // several layers in one question: their common order is MapLibre's to say
-      return ids.length === 1 && all.has(ids[0]) ? found.get(ids[0]) ?? [] : ask.call(m, where, options);
+      if (!ids.every((id) => all!.has(id))) return ask.call(m, where, options);
+      const hit = ids.filter((id) => found.has(id));
+      if (!hit.length) return [];
+      // several layers hit in one question: their common order is MapLibre's to say
+      const list = hit.length === 1 ? found.get(hit[0])! : ask.call(m, where, options);
+      if (click) forget();
+      return list;
     };
     // one spot of the ground is read back from the graphics chip once
     const ground = m.terrain, read = ground?.pointCoordinate;
-    const spots = new Map<string, unknown>();
     const readOnce = function (this: TerrainLike, p: { x: number; y: number }): unknown {
+      look();
       const key = `${p.x},${p.y}`;
       if (!spots.has(key)) spots.set(key, read!.call(this, p));
       return spots.get(key);

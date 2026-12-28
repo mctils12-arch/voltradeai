@@ -90,6 +90,8 @@ function hoverMap(layers: string[], under: () => string[]) {
   class Fake {
     _delegatedListeners: Record<string, unknown[]> = {};
     plain: ((e: unknown) => void)[] = [];
+    clicks: ((e: unknown) => void)[] = [];
+    transform = view(false, 11, 60);
     terrain = Object.create({ pointCoordinate: (p: { x: number; y: number }) => { reads++; return { x: p.x, y: p.y }; } });
     getLayer(id: string) { return layers.includes(id) ? {} : undefined; }
     queryRenderedFeatures(p: { x: number; y: number }, o: { layers: string[] }) {
@@ -100,8 +102,9 @@ function hoverMap(layers: string[], under: () => string[]) {
       const d = make(MouseEv)._createDelegatedListener.call(this, type, ids, f);
       (this._delegatedListeners[type] ||= []).push(d);
       if (d.delegates.mousemove) this.plain.push(d.delegates.mousemove);
+      if (d.delegates.click) this.clicks.push(d.delegates.click);
     }
-    fire(e: { type: string }) { if (e.type === "mousemove") for (const f of this.plain) f(e); return this; }
+    fire(e: { type: string }) { if (e.type === "mousemove") for (const f of this.plain) f(e); if (e.type === "click") for (const f of this.clicks) f(e); return this; }
   }
   return { map: new Fake(), counts: () => ({ asks, reads }), clear: () => { asks = 0; reads = 0; } };
 }
@@ -127,7 +130,48 @@ test("B: the same layers are entered and left at the same moves, in one question
   assert.deepEqual(once.log, stock.log);
   assert.ok(stock.log.includes("in l3") && stock.log.includes("out l3"));
   assert.deepEqual(stock.each[0], [95, 190]);
-  assert.deepEqual(once.each[0], [2, 1], "one for all layers, one for the listener on two layers; one read of the ground");
+  assert.deepEqual(once.each[0], [1, 1], "one question for all layers, one read of the ground");
+  assert.deepEqual(once.each[1], [2, 1], "two layers hit in one question: MapLibre says which is on top");
+});
+
+test("B: a tap opens the same things in the same order, and asks once more after each thing it hit", () => {
+  const ids = Array.from({ length: 47 }, (_, i) => `l${i}`);
+  const taps = [[], ["l3"], ["l9", "l3"], ["l46"], ["gone"]];
+  const run = (once: boolean) => {
+    let now: string[] = [];
+    const log: string[] = [], { map, counts } = hoverMap(ids, () => now);
+    const say = (id: string) => (e: { features: { layer: { id: string } }[] }) => log.push(`${id}: ${e.features.map((f) => f.layer.id).join("+")}`);
+    for (const id of ids) { map.listen("click", [id], say(id)); map.listen("mouseenter", [id], say(id)); }
+    map.listen("click", ["l3", "l9"], say("both"));
+    const undo = once ? askOncePerMouseMove(map) : () => undefined;
+    const each = taps.map((t, i) => { now = t; const a = counts(); map.fire({ type: "click", point: { x: i, y: 2 } } as never); const b = counts(); return [b.asks - a.asks, b.reads - a.reads]; });
+    undo();
+    return { log, each };
+  };
+  const stock = run(false), once = run(true);
+  assert.deepEqual(once.log, stock.log);
+  assert.ok(stock.log.includes("both: l9+l3") && stock.log.includes("l46: l46"));
+  assert.deepEqual(stock.each[0], [48, 96]);
+  assert.deepEqual(once.each[0], [1, 1], "nothing there: one question");
+  assert.ok(once.each.every(([asks]) => asks <= 5), JSON.stringify(once.each));
+});
+
+test("B: a tap whose listener moves the map, or takes a layer off it, is answered from what is there now", () => {
+  const run = (once: boolean) => {
+    const on = ["a", "b", "c", "d"], log: string[] = [];
+    const { map } = hoverMap(on, () => (map.transform.zoom > 12 ? ["b", "d"] : ["a", "c"]).filter((id) => on.includes(id)));
+    map.clicks.push(() => undefined);
+    map.listen("click", ["b"], () => log.push("b"));
+    map.clicks.push(() => map.transform.setZoom(13)); // a plain listener that jumps, between two layers' questions
+    map.listen("click", ["d"], () => { log.push("d"); on.splice(on.indexOf("b"), 1); map.transform.setZoom(11); });
+    for (const id of ["a", "b", "c"]) map.listen("click", [id], () => log.push(id));
+    const undo = once ? askOncePerMouseMove(map) : () => undefined;
+    map.fire({ type: "click", point: { x: 1, y: 1 } } as never);
+    undo();
+    return log;
+  };
+  assert.deepEqual(run(false), ["d", "a", "c"]);
+  assert.deepEqual(run(true), ["d", "a", "c"]);
 });
 
 test("B: other events and other questions go to MapLibre, an error in a listener leaves nothing behind", () => {
@@ -171,6 +215,8 @@ test("contract with the installed maplibre-gl", () => {
   assert.match(map, /this\._delegatedListeners\[type\]\.push\(delegatedListener\)/);
   assert.match(map, /this\.fire\(new Event\('terrain', \{terrain: options\}\)\)/);
   assert.match(ml("ui/handler/map_event.ts"), /mousemove\(e: MouseEvent\) \{[\s\S]{0,140}this\._map\.fire\(new MapMouseEvent\(e\.type, this\._map, e\)\)/);
+  assert.match(ml("ui/handler/map_event.ts"), /click\(e: MouseEvent, point: Point\) \{[\s\S]{0,140}this\._map\.fire\(new MapMouseEvent\(e\.type, this\._map, e\)\)/);
+  assert.match(map, /return \{layers: layerIds, listener, delegates: \{\[type\]: delegate\}\};/);
   assert.match(ml("tile/tile_manager.ts"), /const project = \(point: Point\) => transform\.screenPointToMercatorCoordinate\(point, this\.terrain\);/);
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /installGroundLookups\(map\)/);
