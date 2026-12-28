@@ -533,11 +533,12 @@ export class SatModelLayer implements CustomLayerInterface {
       if (focusDesign && anchor) {
         const size = px * DESIGN_SPAN;
         this.frame.capture(pd, customLayerTransition(this.map, pd));
+        const pose = { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio };
         this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
           this.designs.begin(gl2, args, this.map);
-          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.draw(gl2, focusDesign, pose, now);
           this.designs.end(gl2);
-        });
+        }, this.designs.boxOf(gl2, this.frame, focusDesign, pose));
       }
     }
   }

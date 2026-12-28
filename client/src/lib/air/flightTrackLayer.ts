@@ -1050,7 +1050,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       band: m.onGround || Number.isNaN(m.altM) ? AIR_BAND.GROUND : m.altM < 3000 ? AIR_BAND.LOW : AIR_BAND.CRUISE, paint: m.model.painted?.paint, hi: true, close,
     }], m.mercX, m.mercY);
     this.smooth.at(gl, this.frame, { mercX: m.mercX, mercY: m.mercY, altZ: altM * this.altScale }, px * cssPixelRatio(this.map, bufferW) * 0.95, DEPTH_SLICE_NEAR, wake, () =>
-      this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() }));
+      this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() }), this.craft.boxOf(gl, this.map, this.frame, { altScale: this.altScale, dateMs: Date.now() }));
     this.craftShown = this.craft.size > 0;
     return this.craftShown;
   }

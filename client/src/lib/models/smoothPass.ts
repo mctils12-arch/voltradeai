@@ -33,6 +33,15 @@ export function smoothBox(cx: number, cy: number, half: number, viewW: number, v
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
+/** Pure: the whole-pixel box around projected points (x, y, x, y ...), with a little room for rounding; null = off screen. */
+export function boundsBox(p: readonly number[], viewW: number, viewH: number): PixelBox | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
+  const pad = 4 + 0.02 * Math.max(x1 - x0, y1 - y0);
+  const x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(y0 - pad)), w = Math.min(viewW, Math.ceil(x1 + pad)) - x, h = Math.min(viewH, Math.ceil(y1 + pad)) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
 const _c = new Float64Array(3);
 
 export class SmoothPass {
@@ -44,8 +53,10 @@ export class SmoothPass {
   private vao: WebGLVertexArrayObject | null = null;
   private w = 0; private h = 0; private samples = 0;
 
-  /** Paint a craft standing at a map point, `half` device px around it. `depth` = where it sits in the map's depth range. */
-  at(gl: WebGL2RenderingContext, frame: FrameProjection, p: { mercX: number; mercY: number; altZ: number }, half: number, depth: number, wake: () => void, paint: () => void): void {
+  /** Paint a craft standing at a map point. `box` = the pixels it can touch ("off" = none); without one,
+   *  `half` device px around it. `depth` = where it sits in the map's depth range. */
+  at(gl: WebGL2RenderingContext, frame: FrameProjection, p: { mercX: number; mercY: number; altZ: number }, half: number, depth: number, wake: () => void, paint: () => void, tight: PixelBox | "off" | null = null): void {
+    if (tight) { this.draw(gl, tight === "off" ? null : tight, depth, wake, paint); return; }
     const W = gl.drawingBufferWidth || 1, H = gl.drawingBufferHeight || 1, c = projectFrameClip(frame, p.mercX, p.mercY, p.altZ, _c);
     const box = c[2] > 0 ? smoothBox((c[0] / c[2] * 0.5 + 0.5) * W, (c[1] / c[2] * 0.5 + 0.5) * H, half, W, H) : null;
     this.draw(gl, box, depth, wake, paint);
@@ -90,8 +101,10 @@ export class SmoothPass {
 
   /** buffers big enough for the box, kept while it only changes a little */
   private ensure(gl: WebGL2RenderingContext, box: PixelBox): boolean {
-    const w = Math.ceil(box.w / STEP) * STEP, h = Math.ceil(box.h / STEP) * STEP, samples = w * h > FULL_SAMPLES_PX ? 2 : 4;
-    if (this.fb && samples === this.samples && w <= this.w && h <= this.h && w * h * 3 > this.w * this.h) return true;
+    let w = Math.ceil(box.w / STEP) * STEP, h = Math.ceil(box.h / STEP) * STEP; const need = w * h, samples = need > FULL_SAMPLES_PX ? 2 : 4;
+    if (this.fb && samples === this.samples && w <= this.w && h <= this.h && need * 3 > this.w * this.h) return true;
+    // a turning craft trades width for height: keep the longer sides seen so far, within reason, rather than start over each time
+    if (this.fb && Math.max(w, this.w) * Math.max(h, this.h) < need * 1.8) { w = Math.max(w, this.w); h = Math.max(h, this.h); }
     this.dropGl(gl);
     this.vao = gl.createVertexArray(); this.fb = gl.createFramebuffer(); this.out = gl.createFramebuffer();
     this.color = gl.createRenderbuffer(); this.depth = gl.createRenderbuffer(); this.tex = gl.createTexture();

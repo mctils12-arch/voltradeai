@@ -19,11 +19,12 @@
 
 import { versioned } from "../fileVersions.js";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M } from "../glElev.js";
+import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, projectFrameClip } from "../glElev.js";
 import { subsolarPoint } from "../celestial/ephemeris.js";
 import { PAINT_BYTES, VT_PAINT_GLSL, packPaint, type CraftPaint } from "./airPaint.js";
 import { CRAFT_MATERIAL, VT_CRAFT_GLSL } from "./craftShader.js";
 import { craftShaderKind, sharedProgram } from "./programCache.js";
+import { boundsBox, type PixelBox } from "./smoothPass.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, loadCraftMesh, type CraftMesh } from "./vtm2.js";
 
 /** Aircraft with a tailwheel, which park nose up: [tangent of the parked angle,
@@ -141,6 +142,8 @@ void main() {
   bool ground = i_b.w > 0.5, afloat = i_b.w < -0.5;
   float speed = afloat ? -i_b.w - 1.0 : 0.0;
   if (u_quad.z > u_quad.x && u_cast > 0.5) { flags = 0; mat = 0; }
+  // the depth step (u_cast -1): only what is opaque from both sides. Markings, glass and one-sided panels wait for the real one
+  if (u_cast < -0.5 && ((flags & 5) != 0 || mat == 7 || mat == ${CRAFT_MATERIAL.FOAM})) { hide(); return; }
   if (mat == 7 && ground) { hide(); return; } // the blur of a turning propeller: not on a parked craft
   if ((flags & 2) != 0 && !ground) { hide(); return; }
   if (mat == ${CRAFT_MATERIAL.FOAM} && (speed < 0.02 || u_cast > 0.5)) { hide(); return; }
@@ -250,6 +253,7 @@ float sunlit(vec3 p, vec3 n) {
   return s * 0.125;
 }
 void main() {
+  if (u_cast < -0.5) { o = vec4(0.0); return; } // depth only: the colour is switched off
   if (u_cast > 0.5) {
     float k = u_cast - 1.0;
     if (u_slot >= 0.0) { // read off the sun's view: a crisp shadow with a soft rim, over the dimmer light under the craft
@@ -390,6 +394,40 @@ export function packCraft(items: readonly CraftItem[], refX: number, refY: numbe
   return buf;
 }
 
+const _p = new Float64Array(3), _q = new Float64Array(3);
+export interface CraftView { /** drawing buffer, device px */ w: number; h: number; /** device px per CSS px */ ratio: number; altScale: number; /** direction to the light, east/north/up */ light: readonly number[] }
+
+/** Pure: the whole pixels ONE craft can touch, its shadow on the ground
+ *  included: its box's corners put through the same steps as the vertex
+ *  shader. null = part of it is behind the camera, so there is no such box. */
+export function craftBox(it: CraftItem, q: CraftMesh, frame: FrameProjection, v: CraftView): PixelBox | "off" | null {
+  const ele = it.altM * v.altScale, ext = Math.max(q.solidMax[0] - q.solidMin[0], q.lengthM || q.solidMax[1] - q.solidMin[1], q.solidMax[2] - q.solidMin[2]) * Math.max(it.scaleX, it.scaleY);
+  const a = Array.from(projectFrameClip(frame, it.mercX, it.mercY, ele, _p)); if (!(a[2] > 0)) return null;
+  // clip change per metre east, north and up, over a step of the craft's own size
+  const d = Math.max(ext, 1), k = Math.cosh(Math.PI * (1 - 2 * it.mercY)) / MAPLIBRE_WORLD_CIRCUMFERENCE_M * d;
+  const ax = ([[k, 0, 0], [0, -k, 0], [0, 0, d]] as const).map(([x, y, z]) => Array.from(projectFrameClip(frame, it.mercX + x, it.mercY + y, ele + z, _q), (c, i) => (c - a[i]) / d));
+  const nx = a[0] / a[2], ny = a[1] / a[2];
+  const ppm = Math.max(...ax.map((c) => Math.hypot((c[0] - c[2] * nx) * v.w, (c[1] - c[2] * ny) * v.h) * 0.5 / a[2]));
+  const unit = Math.max(1, it.floorPx / Math.max(ext * ppm, 1e-9)), px = ext * unit * ppm / v.ratio, sit = sitOf(it), h = it.headingDeg * Math.PI / 180;
+  const g = Math.max(-0.5236, Math.min(0.5236, Math.atan(sit?.[0] ?? it.climb) * (sit ? 1 : 2.5 - 1.5 * smooth(60, 180, px)))), sh = Math.sin(h), ch = Math.cos(h), sg = Math.sin(g), cg = Math.cos(g), lift = sit ? -sit[1] * sg : 0;
+  const sc = [it.scaleX, it.scaleY, Math.min(it.scaleX, it.scaleY)], lo = q.bboxMin.map((c, i) => c * sc[i]), hi = q.bboxMax.map((c, i) => c * sc[i]), up = it.ground ? q.groundM * sc[2] : 0;
+  const pts: number[][] = [];
+  for (let i = 0; i < 8; i++) {
+    const x = i & 1 ? hi[0] : lo[0], y = i & 2 ? hi[1] : lo[1], z = (i & 4 ? hi[2] : lo[2]) + up;
+    pts.push([x * ch + y * sh * cg - z * sh * sg, -x * sh + y * ch * cg - z * ch * sg, y * sg + z * cg + lift]);
+  }
+  if ((it.ground || it.water) && v.light[2] > 0.05) { // where it can darken the ground or the water
+    const l = v.light, R = shadowPatch(lo, [hi[0], hi[1], hi[2] + (sit ? hi[1] * sg : 0)], [l[0] * ch - l[1] * sh, l[0] * sh + l[1] * ch, l[2]], it.ground ? -q.groundM : 0);
+    for (const x of [R[0], R[2]]) for (const y of [R[1], R[3]]) pts.push([x * ch + y * sh, -x * sh + y * ch, 0]);
+  }
+  const out: number[] = [];
+  for (const o of pts) {
+    const c = [0, 1, 2].map((i) => a[i] + (ax[0][i] * o[0] + ax[1][i] * o[1] + ax[2][i] * o[2]) * unit); if (!(c[2] > a[2] * 0.02)) return null;
+    out.push((c[0] / c[2] * 0.5 + 0.5) * v.w, (c[1] / c[2] * 0.5 + 0.5) * v.h);
+  }
+  return boundsBox(out, v.w, v.h) ?? "off";
+}
+
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Pure: sort key grouping instances into one draw per mesh and detail level. */
@@ -430,6 +468,7 @@ export class CraftField {
   private instBuf: WebGLBuffer | null = null;
   private meshes = new Map<string, GpuMesh>();
   private groups: DrawGroup[] = [];
+  private only: CraftItem | null = null;
   private data: ArrayBuffer | null = null;
   private dirty = false;
   private refX = 0;
@@ -461,6 +500,14 @@ export class CraftField {
     this.refX = refX; this.refY = refY;
     this.data = list.length ? packCraft(list, refX, refY) : null;
     this.dirty = this.data != null;
+    this.only = list.length === 1 ? list[0] : null;
+  }
+
+  /** The pixels the one craft in this field can touch, for SmoothPass (craftBox). */
+  boxOf(gl: WebGL2RenderingContext, map: MapLibreMap | null, frame: FrameProjection, opts: { altScale?: number; dateMs: number }): PixelBox | "off" | null {
+    const m = this.only && craftMeshNow(craftUrl(this.only.model)); if (!m || !this.only) return null;
+    const c = map?.getCenter(), w = gl.drawingBufferWidth || 1;
+    return craftBox(this.only, m, frame, { w, h: gl.drawingBufferHeight || 1, ratio: cssPixelRatio(map, w), altScale: opts.altScale ?? 1, light: craftLight(sunEnu(c?.lng ?? 0, c?.lat ?? 0, opts.dateMs)) });
   }
 
   draw(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: MapLibreMap | null, frame: FrameProjection, opts: CraftDrawOptions): void {
@@ -525,6 +572,11 @@ export class CraftField {
       gl.uniform1f(u.u_slot!, sh ? slot - 1 : -1);
       gl.uniform1f(u.u_decal!, g.close ? 0.00008 : 0.0008);
       if (sh) { gl.uniformMatrix4fv(u.u_shadowM!, false, sh.m); gl.uniform1f(u.u_shadowBias!, sh.bias); }
+      if (g.close) { // its depth first, so a far wing or an inner wall is never worked out and then painted over
+        gl.colorMask(false, false, false, false); gl.uniform1f(u.u_cast!, -1);
+        this.drawGroup(gl, g);
+        gl.colorMask(true, true, true, true); gl.uniform1f(u.u_cast!, 0);
+      }
       this.drawGroup(gl, g);
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);

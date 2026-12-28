@@ -10,10 +10,11 @@
 // position now, and dim while it is in Earth's shadow.
 
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from "../glElev.js";
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition, projectFrameClip, type FrameProjection } from "../glElev.js";
 import { VT_LIT_GLSL } from "./litShader.js";
 import { craftUrl, requestCraft, sunEnu } from "./craftField.js";
 import { craftShaderKind, sharedProgram } from "./programCache.js";
+import { boundsBox, type PixelBox } from "./smoothPass.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, type CraftMesh } from "./vtm2.js";
 
 /** half the model's longest side, in the same units as the class forms */
@@ -113,6 +114,14 @@ export function satLight(sun: readonly [number, number, number], view: readonly 
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
+/** Pure: a model's box corners on screen, px from its middle (x right, y up), its longest side `px` long. */
+export function satCorners(m: Pick<CraftMesh, "bboxMin" | "bboxMax">, att: ArrayLike<number>, px: number): number[] {
+  const s = [0, 1, 2].map((k) => m.bboxMax[k] - m.bboxMin[k]), k = px / Math.max(...s), out: number[] = [];
+  for (let i = 0; i < 8; i++) { const c = s.map((v, j) => (i >> j & 1 ? 0.5 : -0.5) * v * k); for (const r of [0, 1]) out.push(att[r] * c[0] + att[3 + r] * c[1] + att[6 + r] * c[2]); }
+  return out;
+}
+const _clip = new Float64Array(3);
+
 const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_anchor", "u_mn", "u_mx", "u_att", "u_scaleClip", "u_aspect", "u_unit", "u_view", "u_sun", "u_day"] as const;
 interface GpuMesh { vbo: WebGLBuffer; ibo: WebGLBuffer; mesh: CraftMesh; used: number }
 
@@ -157,6 +166,13 @@ export class SatMeshes {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     gl.depthRange(0, 0.004); // in front of planes and ships (craftField DEPTH_SLICE)
     for (const l of Object.values(this.a)) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribDivisor(l, 0); }
+  }
+
+  /** The pixels this craft can touch, for SmoothPass: its box's corners at the attitude it is drawn in. */
+  boxOf(gl: WebGL2RenderingContext, frame: FrameProjection, model: string, p: SatPose): PixelBox | "off" | null {
+    const m = craftMeshNow(craftUrl(model)), c = projectFrameClip(frame, p.mercX, p.mercY, p.altMeters, _clip); if (!m || !(c[2] > 0)) return null;
+    const w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1, x = (c[0] / c[2] * 0.5 + 0.5) * w, y = (c[1] / c[2] * 0.5 + 0.5) * h;
+    return boundsBox(satCorners(m, satAttitude(p.rot), p.px).map((v, i) => v + (i % 2 ? y : x)), w, h) ?? "off";
   }
 
   draw(gl: WebGL2RenderingContext, model: string, p: SatPose, dateMs: number): void {
