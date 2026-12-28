@@ -7248,7 +7248,7 @@ export default function DataMapPage() {
           { label: "Country (ICAO alloc)", value: countryFromIcao24(hex) ?? countryFromRegistration(p.reg) ?? "—" },
           { label: "ICAO24", value: hex },
         ],
-        sourceTag: p.noSignal?.seed ? "FAA FILED PLAN" : "ARCHIVE",
+        sourceTag: p.noSignal?.seed ? "FILED PLAN" : "ARCHIVE",
         ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
         body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
@@ -7273,7 +7273,7 @@ export default function DataMapPage() {
     setDetail({
       kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
       facts: [{ label: "Filed as", value: o.seed.times.callsign }],
-      sourceTag: "FAA FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+      sourceTag: "FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
     });
   };
   const openFiledPlanRef = useRef(openFiledPlan);
@@ -12251,7 +12251,7 @@ export default function DataMapPage() {
             { label: "ICAO24", value: String(p.icao24 || "—") },
           ],
           sourceTag: "ADS-B",
-          body: `Planned route (gray curtain ahead of the plane): FILED when the FAA SWIM flight plan is available, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
+          body: `Planned route (gray curtain ahead of the plane): FILED when a filed US flight plan is held, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
                 `trail is our own archived feed history — the 3D altitude line + translucent curtain climb at the RECORDED altitude, colored low-teal → cruise-blue → high-violet across this track's altitude range, with the ground trace draped on the terrain (gaps where altitude wasn't broadcast). ` +
                 `Archived history is sampled every 1-5 min, so straight segments join real recorded fixes (never smoothed into invented curves); while this card is open the newest segment extends LIVE at the ~15s feed cadence. ` +
                 `GND SPD is the live broadcast; VERT SPD is the broadcast vertical rate when the selected-plane fast lane has one for the current fix, otherwise (and for replay speeds) derived from consecutive recorded fixes.`,

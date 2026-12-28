@@ -51,7 +51,7 @@ test("no plan on file: NONE and nothing to draw, never a predicted route", () =>
   assert.equal(r.source, "NONE");
   assert.deepEqual(r.points, []);
   assert.equal(r.filed, null);
-  assert.match(r.honesty, /holds no flight plan for N999ZZ/);
+  assert.match(r.honesty, /no US flight plan for N999ZZ is held/);
   const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "filedRoute.ts"), "utf8");
   assert.doesNotMatch(src, /routeDbCandidate|historyCandidate|resolveFlightPlan|fetch\(/);
 });
@@ -89,6 +89,7 @@ test("phases come from the filed times and status, with grace at both ends", () 
 
 test("cancelled plans are never offered", () => {
   assert.equal(filedRoute("N843S", null, deps(store({ flightStatus: "CANCELLED" }))).source, "NONE");
+  assert.equal(filedRoute("N843S", null, deps(store({ flightStatus: "DROPPED" }))).source, "FILED_FAA", "radar updates stopping is the no-signal case itself");
 });
 
 // ── by tail number ──────────────────────────────────────────────────────────

@@ -299,8 +299,18 @@ Returns `source` (`FILED_FAA` \| `HISTORY_PREDICTED` \| `ROUTE_DB_PREDICTED` \|
 `cruiseAltEstimated`, `pathEstimated`, `deviation`, `events`, `ageSec` and
 `honesty`. Everything except a `FILED_FAA` plan is a prediction and is labelled
 so; any altitude not filed or observed has `altEstimated: true`. For an
-aircraft on the FAA's LADD list the FAA-sourced plan is withheld and
+aircraft on the FAA's LADD list the filed plan is withheld and
 `privacy: "LADD"` is set.
+
+Until the FAA's monthly private-aircraft list is in place on the server, filed
+plans are shown for scheduled airline flight numbers only (2026-12-27,
+`server/filedPlanPrivacy.ts`). For any other flight sections 7, 7a and 9 answer
+as if no filed plan were held, `honesty` says why, and `/find` answers
+`filed: "held_private"`. Do not tell the user that the owner asked for privacy:
+that is not known. Show filed plans without calling them FAA data; `FILED_FAA`
+stays as the wire value only.
+The signed-in site owner gets every plan except a LADD aircraft's, so these answers
+can differ by session: they are sent `no-store` and must not be kept or shared.
 
 ### 7a. Filed route of an aircraft with no signal (new, 2026-12-27)
 

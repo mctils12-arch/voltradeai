@@ -50,7 +50,8 @@ The same still view was read back pixel by pixel with MapLibre's own programs an
 - New York, zoom 13, tilted: 0 in every pair.
 - New York, zoom 8, tilted and turned (an earlier build of the same change): 0 in every pair.
 - US: 0.12%, against 0.05% between two readings of the same code (planes move). The first pair read 6.4%.
-- Gulf coast, tilted: 2.6% and 29.9%, against 0 between two readings of the same code. The second was read 0.8 s after the rebuild on a laptop that had become busy. **Not explained yet: the check has to be repeated with a longer wait before this is released.** The laptop's Chrome disconnected before that could be done.
+- Gulf coast, tilted: 2.6% and 29.9%, against 0 between two readings of the same code. The second was read 0.8 s after the rebuild on a laptop that had become busy. That was the ground's imagery still landing: a map just rebuilt was compared before it had settled.
+- Gulf coast again, 2026-12-28, 8:30 AM ET, v1.0.1855, 47 layers with 3D terrain (live and moving layers hidden), each picture read only once two in a row were the same: 0 pixels of 2.2 million (1081 x 2047) and of 2.0 million (1538 x 1305), largest difference 0, in all of: today's code against itself rebuilt, new against today's, new against itself rebuilt, and today's again after undoing it. Every rebuild made 24 graphics programs.
 
 ## Tried and not kept
 
