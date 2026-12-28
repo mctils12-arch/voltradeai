@@ -190,6 +190,20 @@ test("a fast zoom out: MapLibre alone shows holes all the way up, the ground abo
   assert.ok(fill.n - stock.n <= 60, `${stock.n} tiles, ${fill.n} with the ground above`);
 });
 
+test("the same tilted, on a large screen and a phone: nowhere bare, and next to nothing far too soft", async () => {
+  for (const [w, h] of [[2560, 1305], [412, 860]]) for (const [pitch, most] of [[45, 0.03], [60, 0.16]]) {
+    const { tm, answer } = photo(), at = (z: number) => view(-78.9, 38.45, z, pitch, w, h);
+    fillCoarseFirst(tm);
+    for (let i = 0; i < 3; i++) { tm.update(at(16.5), ground); await answer(() => true); }
+    for (let z = 16; z >= 9; z -= 0.5) { // nothing answers on the way
+      const t = at(z); tm.update(t, ground);
+      const l = drawn(tm, t);
+      assert.ok(!l.includes(-1), `bare at ${z}, tilt ${pitch}, ${w}`);
+      assert.ok(l.filter((v) => Math.round(z + 1) - v > 5).length <= most * l.length, `too soft at ${z}, tilt ${pitch}, ${w}`);
+    }
+  }
+});
+
 test("the ground above is small, last in the queue, and stops at the pinned photo", () => {
   for (const [w, h, most] of [[2560, 1305, 60], [412, 780, 27]]) {
     const t = view(-80.2, 34.7, 17, 0, w, h), ideal = tiles(t), above = tilesAbove(ideal[0], t, 0);
