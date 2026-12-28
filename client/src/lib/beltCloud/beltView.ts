@@ -193,7 +193,7 @@ export class HeightScale {
     this.marks.forEach((m, i) => {
       const l = layout?.labels[i] ?? null;
       this.put(m.tick, l && `translate(${l.x}px,${l.y}px)`);
-      this.put(m.lead, l && `translate(${l.x}px,${Math.min(l.y, l.ty)}px) scaleY(${Math.max(1, Math.abs(l.ty - l.y) - 8)})${l.ty < l.y ? " translateY(8px)" : ""}`);
+      this.put(m.lead, l && `translate(${l.x}px,${l.ty < l.y ? l.ty + 8 : l.y}px) scaleY(${Math.max(1, Math.abs(l.ty - l.y) - 8)})`);
       this.put(m.text, l && `translate(${l.tx}px,${l.ty}px)`);
       if (l && m.text.textContent !== l.text) m.text.textContent = l.text;
       if (m.text.style.font !== font) m.text.style.font = font;
