@@ -77,3 +77,10 @@ test("the feeds number is the count of feeds with saved data, never layers added
   assert.ok(!/streams recording/.test(visible));
   assert.ok(!/streams_recording/.test(read("landingStats.ts")));
 });
+
+test("the app's shared heading rule (spaced capitals) does not reach this page", () => {
+  const shared = read("../index.css");
+  assert.match(shared, /h1, h2, h3, \.section-heading \{[^}]*text-transform: uppercase/, "the rule this guards against");
+  const css = read("_landing_styles.css.txt");
+  assert.match(css, /\.vt-landing-root h1, \.vt-landing-root h2, \.vt-landing-root h3 \{ font-family: var\(--sans\); text-transform: none;/);
+});
