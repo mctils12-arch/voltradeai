@@ -17,7 +17,7 @@ from typing import Optional, List, Dict, Any
 @dataclass
 class Quote:
     ticker: str
-    price: float
+    price: Optional[float]
     prev_close: Optional[float] = None
     day_volume: Optional[int] = None
     avg_volume_30d: Optional[int] = None
@@ -48,7 +48,7 @@ class Fundamentals:
     ev_ebitda: Optional[float] = None
     price_sales: Optional[float] = None
     pe_5y_median: Optional[float] = None              # own history, for mean-reversion
-    sector_pe_median: Optional[float] = None
+    sector_pe: Optional[float] = None                 # its sector fund's trailing P/E
 
 
 @dataclass
@@ -84,7 +84,7 @@ class MarketContext:
     yield_10y: Optional[float] = None
     yield_curve_2s10s: Optional[float] = None         # 10y - 2y, negative = inverted
     credit_spread_hy: Optional[float] = None          # high-yield OAS, bps
-    trend_label: str = "neutral"                       # risk_on / neutral / risk_off
+    trend_label: str = "unknown"                       # risk_on / neutral / risk_off / unknown
 
 
 @dataclass
@@ -158,6 +158,10 @@ class Pillar:
     score: Optional[float]  # 0-100, None if no data
     factors: List[Factor] = field(default_factory=list)
     note: str = ""
+    # What this dimension should have weighed but no source gave a figure for,
+    # and the share of its weight that was scored.
+    missing: List[str] = field(default_factory=list)
+    coverage: float = 1.0
 
 
 @dataclass
@@ -215,7 +219,7 @@ class ResearchReport:
     best_horizon: str
     thesis: str
     risks: List[str]
-    data_completeness: float          # 0-1
+    data_completeness: float          # 0-1, share of the score's weight that rests on real figures
     provider: str
     options: Optional[OptionsView] = None
     catalyst: Optional[CatalystView] = None

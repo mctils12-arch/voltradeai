@@ -13,7 +13,7 @@ interface TradePlan {
   per_share_risk: number; risk_amount: number; risk_pct: number; shares: number;
   position_value: number; account_pct: number; reward_risk: number | null;
   daily_vol_pct: number | null; targets: PlanTarget[]; notes: string[]; warnings: string[];
-  live_price: number;
+  live_price: number | null;
 }
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -139,7 +139,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
               Place this yourself with your broker. This page only plans and never places trades.
             </p>
             <div className="vt-h-ledger vt-h-after">
-              <Row label="Live price" value={usd(plan.live_price)} />
+              <Row label="Live price" value={plan.live_price == null ? "Not available" : usd(plan.live_price)} />
               <Row label="Entry" value={usd(plan.entry)} />
               <Row label="Stop-loss" value={`${usd(plan.stop)} (${pct(plan.stop_pct)})`} />
               <Row label="Shares" value={plan.shares} />

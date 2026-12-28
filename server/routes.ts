@@ -469,10 +469,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const cwd = path.resolve(process.cwd(), "alphadesk");
 
     try {
-      const { stdout } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
+      const { stdout, stderr } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
         `python3 -m alphadesk "${ticker.toUpperCase()}" --json ${taxFlags.join(" ")}`.trim(),
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
       ), 5 * 60_000);
+
+      // Which source did not answer (the engine writes the kind of error only, never an address or key).
+      for (const line of String(stderr || "").split("\n").filter((l) => l.startsWith("[alphadesk] ")).slice(0, 12)) {
+        console.warn(`[research] ${ticker.toUpperCase()} ${line.slice(0, 160)}`);
+      }
 
       const output = stdout.trim();
       if (!output) {

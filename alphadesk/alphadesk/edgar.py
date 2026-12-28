@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import urllib.parse
 import urllib.request
 from html import unescape
 from typing import List, Optional
@@ -118,14 +120,58 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
 
 
-def html_to_text(raw: str, cap: int = TEXT_CAP) -> str:
+_MDA_RE = re.compile(r"item\s*(?:2|5|7)\s*[.:]?\s*(?:management.s discussion and analysis|operating and financial review)", re.I)
+_NEXT_ITEM_RE = re.compile(r"item\s*(?:3|6|7a|8)\s*[.:]", re.I)
+
+
+_RESULTS_RE = re.compile(r"results of operations\s+(?=the following tables?\b)", re.I)
+
+
+def report_section(text: str) -> str:
+    """A 10-K, 10-Q or 20-F from the start of management's own account of the
+    results. The table of contents names the same heading a line above the next
+    item, so the section is the first one with real length (or, where its opening
+    already mentions another item, the longest). The whole text when there is none."""
+    found = []
+    for m in _MDA_RE.finditer(text):
+        after = _NEXT_ITEM_RE.search(text, m.end())
+        found.append(((after.start() if after else len(text)) - m.end(), m.start()))
+    start = next((at for length, at in found if length > 3000), None)
+    if start is None and found and max(found)[0] > 300:
+        start = max(found)[1]
+    if start is None:
+        return text
+    section = text[start:]
+    # Some open with pages about products and risks (Rivian's figures start 26,000
+    # characters in): keep the opening, then go straight to the results.
+    results = _RESULTS_RE.search(section, 10_000)
+    return f"{section[:5000]} [...] {section[results.start():]}" if results else section
+
+
+_LINK_RE = re.compile(r"""(?is)<a\b[^>]*?href\s*=\s*["']([^"']+?\.html?)["'][^>]*>(.*?)</a>""")
+
+
+def press_release_url(raw: str, page_url: str) -> Optional[str]:
+    """The address of the press release an 8-K attaches (Exhibit 99.x), from the
+    link in its own exhibit list. Only a document on sec.gov, never another site."""
+    for m in _LINK_RE.finditer(raw):
+        row = html_to_text(raw[max(0, m.start() - 4000):m.start()] + " " + m.group(2))
+        numbers = re.findall(r"(?<![\d.$])(\d{1,3})\.\d{1,2}(?![\d.])", row)
+        if numbers and numbers[-1] == "99":
+            url = urllib.parse.urljoin(page_url, m.group(1))
+            return url if url.startswith("https://www.sec.gov/Archives/") else None
+    return None
+
+
+def html_to_text(raw: str, cap: Optional[int] = TEXT_CAP) -> str:
     """
     Reduce a filing document (HTML or plain text) to collapsed, unescaped plain
     text, truncated to `cap` chars. Good enough for the keyword heuristic and
     cheap to compute. Pure.
     """
-    # Drop script/style blocks wholesale, then all remaining tags.
-    no_blocks = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+    # Drop script/style blocks and the hidden inline-XBRL header (thousands of tag
+    # names that no reader of the document sees), then all remaining tags.
+    no_blocks = re.sub(r"(?is)<(script|style|ix:header)\b[^>]*>.*?</\1>", " ", raw)
     text = _TAG_RE.sub(" ", no_blocks)
     text = unescape(text)
     text = _WS_RE.sub(" ", text).strip()
@@ -135,6 +181,25 @@ def html_to_text(raw: str, cap: int = TEXT_CAP) -> str:
 # --------------------------------------------------------------------------- #
 # Network orchestrator
 # --------------------------------------------------------------------------- #
+def _filing_text(f: Filing, ua: str, timeout: int) -> str:
+    """The part of a filing worth reading: management's discussion in a periodic
+    report; an 8-K with the press release attached to it, where the figures are."""
+    raw = _http_get(f.url, ua, timeout).decode("utf-8", "ignore")
+    form = f.form.split("/")[0]
+    if form in ("10-K", "10-Q", "20-F"):
+        return report_section(html_to_text(raw, cap=None))[:TEXT_CAP]
+    text, url = html_to_text(raw), press_release_url(raw, f.url)
+    if not url:
+        return text
+    try:
+        release = html_to_text(_http_get(url, ua, timeout).decode("utf-8", "ignore"), cap=14_000)
+    except Exception as e:
+        print(f"[alphadesk] edgar exhibit: {type(e).__name__} {getattr(e, 'code', '')}".rstrip(), file=sys.stderr)
+        return text
+    # The release first: the reader takes only the start of each document.
+    return f"Press release (Exhibit 99): {release} Filing: {text}"[:TEXT_CAP]
+
+
 def fetch_filings(
     ticker: str,
     ua: str,
@@ -148,8 +213,8 @@ def fetch_filings(
     Resolve CIK, pull recent submissions, and return the latest `limit` material
     filings. When `fetch_text` is set, download and extract plain text for up to
     `text_docs` of the newest documents (so the filing reasoner reads real
-    content); the rest carry metadata only. Raises on hard failure so the caller
-    can fall back to sample data.
+    content); the rest carry metadata only. Raises on hard failure; the caller then
+    reports that filings are not available.
     """
     tickers_json = json.loads(_http_get("https://www.sec.gov/files/company_tickers.json", ua, timeout))
     cik10 = resolve_cik(ticker, tickers_json)
@@ -164,9 +229,8 @@ def fetch_filings(
             if not f.url:
                 continue
             try:
-                raw = _http_get(f.url, ua, timeout).decode("utf-8", "ignore")
-                f.text = html_to_text(raw)
-            except Exception:
+                f.text = _filing_text(f, ua, timeout)
+            except Exception as e:
                 # best-effort: a single unreadable document shouldn't sink the report
-                pass
+                print(f"[alphadesk] edgar {f.form}: {type(e).__name__} {getattr(e, 'code', '')}".rstrip(), file=sys.stderr)
     return filings

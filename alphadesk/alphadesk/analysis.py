@@ -9,6 +9,7 @@ feature set.
 """
 from __future__ import annotations
 
+import sys
 from typing import List, Optional
 
 from .models import (
@@ -28,6 +29,44 @@ def _band(value: Optional[float], lo: float, hi: float) -> Optional[float]:
     if hi == lo:
         return 50.0
     return _clamp((value - lo) / (hi - lo) * 100.0)
+
+
+# What each pillar weighs, with the weight each factor carries. A factor without
+# a figure is left out of the score and named, never filled in.
+EXPECTED = {
+    "Fundamentals": {"Revenue growth": 1.2, "Gross margin": 0.8, "Operating margin": 1.0, "FCF margin": 1.2,
+                     "Return on invested capital": 1.3, "EPS growth": 1.0, "Leverage (net debt/EBITDA)": 1.1},
+    "Valuation": {"P/E vs 5y median": 1.3, "P/E vs sector": 1.0, "EV/EBITDA": 0.9, "Forward earnings expansion": 0.6},
+    "Supply / Demand": {"Short interest (% float)": 1.0, "Days to cover": 0.8, "Borrow fee": 0.7,
+                        "Insider net buying (6m)": 1.2, "Institutional flow (QoQ)": 1.1},
+    "Market Context": {"Index trend": 1.0, "Breadth": 1.0, "Volatility (VIX)": 0.8, "Credit spreads": 0.9},
+    "Options": {"IV rank": 0.8, "Put/call skew": 0.9, "Implied vs realized": 0.6},
+}
+# As they read in a sentence.
+_IN_WORDS = {
+    "Revenue growth": "revenue growth", "Gross margin": "gross margin", "Operating margin": "operating margin",
+    "FCF margin": "free cash flow margin", "Return on invested capital": "return on invested capital",
+    "EPS growth": "earnings growth", "Leverage (net debt/EBITDA)": "debt against EBITDA",
+    "P/E vs 5y median": "P/E against its own history", "P/E vs sector": "P/E against its sector",
+    "EV/EBITDA": "EV/EBITDA", "Forward earnings expansion": "forward P/E",
+    "Short interest (% float)": "short interest", "Days to cover": "days to cover", "Borrow fee": "borrow fee",
+    "Insider net buying (6m)": "insider buying", "Institutional flow (QoQ)": "institutional flow",
+    "Index trend": "S&P 500 trend", "Breadth": "market breadth", "Volatility (VIX)": "VIX",
+    "Credit spreads": "credit spreads", "IV rank": "IV rank", "Put/call skew": "put/call skew",
+    "Implied vs realized": "implied against realized volatility",
+}
+
+
+def _pillar(name: str, factors: List[Factor], note: str, seen: tuple = ()) -> Pillar:
+    """A pillar whose note says what it is missing. `seen` names factors that had
+    a figure but earned no line (a forward P/E above the trailing one)."""
+    expected = EXPECTED[name]
+    have = {f.name for f in factors} | set(seen)
+    missing = [n for n in expected if n not in have]
+    coverage = round(1 - sum(expected[n] for n in missing) / sum(expected.values()), 2)
+    if missing:
+        note = f"{note} Not available: {', '.join(_IN_WORDS[n] for n in missing)}."
+    return Pillar(name, _weighted(factors), factors, note.strip(), missing, coverage)
 
 
 def _avg(scores: List[Optional[float]]) -> Optional[float]:
@@ -58,34 +97,43 @@ def score_fundamentals(f: Fundamentals) -> Pillar:
                               f"{f.net_debt_to_ebitda:.1f}x (lower is better)"))
 
     score = _weighted(factors)
-    note = ("Quality + growth profile." if score and score >= 60
-            else "Watch profitability/leverage." if score else "Insufficient data.")
-    return Pillar("Fundamentals", score, factors, note)
+    note = ("" if score is None else "Quality + growth profile." if score >= 60
+            else "Watch profitability/leverage.")
+    return _pillar("Fundamentals", factors, note)
 
 
 def score_valuation(f: Fundamentals) -> Pillar:
     """Cheaper vs own history and sector -> higher score (room to re-rate)."""
     factors: List[Factor] = []
-    if f.pe and f.pe_5y_median:
-        rel = f.pe / f.pe_5y_median
+    # A loss has no meaningful P/E (nor negative EBITDA a multiple): scoring one
+    # as a number made loss-making companies look cheap.
+    pe = f.pe if f.pe and f.pe > 0 else None
+    seen = ()
+    if pe and f.pe_5y_median:
+        rel = pe / f.pe_5y_median
         s = _band(-rel, -1.6, -0.6)  # rel<1 (below own median) scores high
         factors.append(Factor("P/E vs 5y median", round(s, 1), 1.3,
-                              f"{f.pe:.0f} vs {f.pe_5y_median:.0f} ({rel:.2f}x)"))
-    if f.pe and f.sector_pe_median:
-        rel = f.pe / f.sector_pe_median
+                              f"{pe:.0f} vs {f.pe_5y_median:.0f} ({rel:.2f}x)"))
+    if pe and f.sector_pe:
+        rel = pe / f.sector_pe
         s = _band(-rel, -1.6, -0.6)
         factors.append(Factor("P/E vs sector", round(s, 1), 1.0,
-                              f"{f.pe:.0f} vs sector {f.sector_pe_median:.0f}"))
-    if f.ev_ebitda is not None:
+                              f"{pe:.0f} vs {f.sector_pe:.0f} for its sector's fund"))
+    if f.ev_ebitda is not None and f.ev_ebitda > 0:
         factors.append(Factor("EV/EBITDA", round(_band(-f.ev_ebitda, -25, -6), 1), 0.9,
                               f"{f.ev_ebitda:.1f}x (lower cheaper)"))
-    if f.forward_pe and f.pe and f.forward_pe < f.pe:
+    if f.forward_pe and f.forward_pe > 0 and pe:
+        seen = ("Forward earnings expansion",)
+    if seen and f.forward_pe < pe:
         factors.append(Factor("Forward earnings expansion", 65.0, 0.6,
-                              f"fwd P/E {f.forward_pe:.0f} < trailing {f.pe:.0f}"))
+                              f"fwd P/E {f.forward_pe:.0f} < trailing {pe:.0f}"))
     score = _weighted(factors)
-    note = ("Looks cheap vs its own history." if score and score >= 60
-            else "Richly valued — needs growth to justify." if score else "No valuation data.")
-    return Pillar("Valuation", score, factors, note)
+    if (f.pe if f.pe is not None else f.eps_ttm or 0) < 0:
+        note = "The company is losing money, so it has no P/E."
+        return _pillar("Valuation", factors, note, seen)
+    note = ("" if score is None else "Looks inexpensive on these measures." if score >= 60
+            else "Fairly to richly valued: needs growth to justify it.")
+    return _pillar("Valuation", factors, note, seen)
 
 
 def score_supply_demand(o: Ownership, q: Quote) -> Pillar:
@@ -119,8 +167,7 @@ def score_supply_demand(o: Ownership, q: Quote) -> Pillar:
         factors.append(Factor("Volume vs 30d avg", round(_band(ratio, 0.5, 2.5), 1), 0.6,
                               f"{ratio:.2f}x average volume"))
 
-    score = _weighted(factors)
-    return Pillar("Supply / Demand", score, factors, _squeeze_note(o))
+    return _pillar("Supply / Demand", factors, _squeeze_note(o))
 
 
 def _squeeze_note(o: Ownership) -> str:
@@ -129,9 +176,11 @@ def _squeeze_note(o: Ownership) -> str:
                 "catalyst hits. Asymmetric, but elevated shorts can also signal a "
                 "broken story — pair with the fundamental read.")
     if o.insider_net_6m and o.insider_net_6m > 5e5:
-        return "Insiders are net buyers — the people with the most information are accumulating."
+        return "Insiders took on more shares than they sold over the last 6 months. The count can include grants and conversions, not only purchases."
     if o.insider_net_6m and o.insider_net_6m < -5e5:
-        return "Insiders are net sellers over the last 6 months — a yellow flag for demand."
+        return "Insiders sold more shares than they bought over the last 6 months. Many such sales are planned well ahead."
+    if o.short_pct_float is None and o.insider_net_6m is None:
+        return ""
     return "Balanced supply/demand; no standout squeeze or accumulation signal."
 
 
@@ -142,16 +191,15 @@ def score_market_context(m: MarketContext) -> Pillar:
                               "S&P above 200dma" if m.spx_above_200dma else "S&P below 200dma"))
     if m.breadth_pct_above_50dma is not None:
         factors.append(Factor("Breadth", round(_band(m.breadth_pct_above_50dma, 0.3, 0.7), 1), 1.0,
-                              f"{m.breadth_pct_above_50dma:.0%} of stocks above 50dma"))
+                              f"{m.breadth_pct_above_50dma:.0%} of the 11 sector funds above 50dma"))
     if m.vix is not None:
         factors.append(Factor("Volatility (VIX)", round(_band(-m.vix, -30, -12), 1), 0.8,
                               f"VIX {m.vix:.0f} (lower calmer)"))
     if m.credit_spread_hy is not None:
         factors.append(Factor("Credit spreads", round(_band(-m.credit_spread_hy, -600, -300), 1), 0.9,
                               f"HY OAS {m.credit_spread_hy:.0f}bps (tighter = risk-on)"))
-    score = _weighted(factors)
-    return Pillar("Market Context", score, factors,
-                  f"Backdrop is {m.trend_label.replace('_', '-')}.")
+    return _pillar("Market Context", factors, "" if m.trend_label == "unknown" else
+                   f"Backdrop is {m.trend_label.replace('_', '-')}.")
 
 
 def score_options(s: OptionsSnapshot) -> Pillar:
@@ -173,9 +221,13 @@ def score_options(s: OptionsSnapshot) -> Pillar:
         factors.append(Factor("Implied vs realized", round(_band(-ratio, -1.6, -0.9), 1), 0.6,
                               f"IV/HV {ratio:.2f} (>1 = options pricing in extra risk)"))
     score = _weighted(factors)
-    note = "Options pricing in elevated risk." if (score is not None and score < 45) else \
-           ("Calm, fairly-priced options." if score is not None else "No options data.")
-    return Pillar("Options", score, factors, note)
+    # The options idea below calls premium expensive or cheap by premium_regime; say the same here.
+    from .options import premium_regime
+    rich = premium_regime(s)[0]
+    note = "" if score is None else "Options pricing in elevated risk." if score < 45 else \
+        "No unusual fear in the options, though they cost more than the stock's recent moves." if rich else \
+        "Calm options pricing."
+    return _pillar("Options", factors, note)
 
 
 # --------------------------------------------------------------------------- #
@@ -194,19 +246,20 @@ class FilingReasoner:
     def __init__(self, llm=None):
         self.llm = llm  # object with .read(filings) -> FilingRead, optional
 
-    def read(self, filings: List[Filing]) -> FilingRead:
+    def read(self, filings: List[Filing]) -> Optional[FilingRead]:
+        if not any((f.text or "").strip() for f in filings):
+            return None  # nothing to read is no reading, not a neutral one
         if self.llm is not None:
             try:
                 return self.llm.read(filings)
-            except Exception:
-                pass  # fall through to heuristic
+            except Exception as e:  # fall through to the word count
+                print(f"[alphadesk] filing reader: {type(e).__name__}", file=sys.stderr)
         blob = " ".join(f.text.lower() for f in filings)
         reds = sorted({w for w in self.RED if w in blob})
         greens = sorted({w for w in self.GREEN if w in blob})
         sentiment = _clamp(50 + 8 * len(greens) - 10 * len(reds), 0, 100) / 50 - 1
-        summary = (f"Heuristic scan of {len(filings)} filings: "
-                   f"{len(greens)} positive vs {len(reds)} cautionary signals. "
-                   "Wire an LLM reader for true narrative analysis.")
+        summary = (f"The filings could not be read in full just now. A word search of the last {len(filings)} "
+                   f"found {len(greens)} positive and {len(reds)} cautionary terms.")
         return FilingRead(
             summary=summary, sentiment=round(sentiment, 2),
             red_flags=[r.title() for r in reds],

@@ -250,7 +250,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
       <Group title="Filings and context">
         {!filing && <ReadRow label="Filings" value="Not available right now" />}
         {filing && <ReadRow label="Filings" value={filingWords(filing.summary)}
-          sub={`Sentiment ${filing?.sentiment}, from -1 to 1. Source: ${filing?.source === "heuristic" ? "keyword scan" : filing?.source}.`} />}
+          sub={`Sentiment ${filing.sentiment}, from -1 to 1. Source: ${filing.source === "heuristic" ? "a count of key words" : "an AI reading of the filings"}.`} />}
         {filing && filing.catalysts?.length > 0 && <ReadRow label="Catalysts" value={tidyText(filing.catalysts.join("; "))} />}
         {filing && filing.red_flags?.length > 0 && <ReadRow label={<Figure tone="bad">Red flags</Figure>} value={tidyText(filing.red_flags.join("; "))} />}
         <ReadRow label="Supply and demand" value={unlessNoted(data.supply_demand_read)} />
