@@ -211,3 +211,45 @@ def test_a_source_that_fails_says_which_and_why_without_its_address(monkeypatch,
     assert live(monkeypatch, Refused()).options("X").iv_30d is None
     err = capsys.readouterr().err
     assert "[alphadesk] option quotes: HTTPError 429" in err and "0 contracts, no volatility" in err and "SECRET" not in err
+
+
+FOLDER = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000105/"
+TOC = "Item 1. Financial Statements 1 Item 2. Management&#8217;s Discussion and Analysis of Financial Condition 17 Item 3. Quantitative 25 "
+TEN_Q = ("<html><ix:header><p>us-gaap:UnfavorableInvestigationOutcomeEUStateAidRulesMember</p></ix:header>" + TOC + "Cover page. " * 400
+         + "<b>Item 2.</b> <b>Management's Discussion and Analysis</b> Total net sales rose 8% to $102.5 billion. " + "Detail. " * 900
+         + "Item 3. Quantitative and Qualitative Disclosures")
+EIGHT_K = ("<p>Item 2.02 Results.</p><table><tr><td>3.1</td><td><a href='bylaws.htm'>Bylaws</a></td></tr>"
+           "<tr><td>99.1</td><td><a href='{}'>Press release dated October 30</a></td></tr>"
+           "<tr><td>104</td><td><a href='cover.htm'>Cover page</a></td></tr></table>")
+
+
+def test_a_periodic_report_is_read_from_managements_own_account(monkeypatch):
+    from alphadesk import edgar
+    monkeypatch.setattr(edgar, "_http_get", lambda url, ua, timeout=20: TEN_Q.encode())
+    text = edgar._filing_text(Filing("AAPL", "10-Q", "2026-10-30", url=FOLDER + "q.htm"), "ua", 5)
+    assert text.startswith("Item 2. Management's Discussion and Analysis Total net sales rose 8%")
+    assert "UnfavorableInvestigation" not in edgar.html_to_text(TEN_Q)  # shown on the site as a red flag, from a tag name
+    early = "Item 7. Management's Discussion and Analysis 20 Item 8. Statements 30 " + "Risk. " * 500 + "Item 7. Management's Discussion and Analysis " + "Read this with Item 1. " * 20 + "See Item 8. Sales rose."
+    assert edgar.report_section(early).endswith("See Item 8. Sales rose.") and edgar.report_section(early).startswith("Item 7. Management's Discussion and Analysis Read")
+    assert edgar.report_section("No such heading here.") == "No such heading here."
+
+
+def test_an_8k_is_read_with_its_press_release(monkeypatch, capsys):
+    from alphadesk import edgar
+    pages = {"8k.htm": EIGHT_K.format("q4pr.htm"), "q4pr.htm": "<p>Record revenue of $102.5 billion.</p>"}
+    monkeypatch.setattr(edgar, "_http_get", lambda url, ua, timeout=20: pages[url[len(FOLDER):]].encode())
+    f = Filing("AAPL", "8-K", "2026-10-30", url=FOLDER + "8k.htm")
+    text = edgar._filing_text(f, "ua", 5)
+    assert text.startswith("Press release (Exhibit 99): Record revenue of $102.5 billion.") and "Item 2.02 Results." in text
+    del pages["q4pr.htm"]  # the release cannot be read: the 8-K itself still is
+    assert edgar._filing_text(f, "ua", 5).startswith("Item 2.02 Results.") and "edgar exhibit: KeyError" in capsys.readouterr().err
+    assert edgar.press_release_url(EIGHT_K.format("https://other.example/x.htm"), f.url) is None
+    assert edgar.press_release_url("<p>Item 5.02</p><a href='bylaws.htm'>3.1 Bylaws</a>", f.url) is None
+
+
+def test_a_word_count_does_not_pass_for_a_reading(capsys):
+    class Broken:
+        def read(self, filings): raise RuntimeError("SECRET")
+    r = analysis.FilingReasoner(llm=Broken()).read([Filing("X", "10-K", "2026-01-01", text="record revenue, litigation")])
+    assert r.source == "heuristic" and r.summary.startswith("The filings could not be read in full just now.")
+    assert "RuntimeError" in capsys.readouterr().err

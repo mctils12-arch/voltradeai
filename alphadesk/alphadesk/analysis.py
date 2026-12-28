@@ -9,6 +9,7 @@ feature set.
 """
 from __future__ import annotations
 
+import sys
 from typing import List, Optional
 
 from .models import (
@@ -251,15 +252,14 @@ class FilingReasoner:
         if self.llm is not None:
             try:
                 return self.llm.read(filings)
-            except Exception:
-                pass  # fall through to heuristic
+            except Exception as e:  # fall through to the word count
+                print(f"[alphadesk] filing reader: {type(e).__name__}", file=sys.stderr)
         blob = " ".join(f.text.lower() for f in filings)
         reds = sorted({w for w in self.RED if w in blob})
         greens = sorted({w for w in self.GREEN if w in blob})
         sentiment = _clamp(50 + 8 * len(greens) - 10 * len(reds), 0, 100) / 50 - 1
-        summary = (f"Heuristic scan of {len(filings)} filings: "
-                   f"{len(greens)} positive vs {len(reds)} cautionary signals. "
-                   "Wire an LLM reader for true narrative analysis.")
+        summary = (f"The filings could not be read in full just now. A word search of the last {len(filings)} "
+                   f"found {len(greens)} positive and {len(reds)} cautionary terms.")
         return FilingRead(
             summary=summary, sentiment=round(sentiment, 2),
             red_flags=[r.title() for r in reds],
