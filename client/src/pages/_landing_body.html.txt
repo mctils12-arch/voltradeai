@@ -94,7 +94,7 @@
 <!-- API section (owner, 2026-12-28: "email address and info for the apis"). It names only data its
      source lets others pass on; server/apiFamilies.test.ts holds that list to the licence marks. -->
 <section class="block" id="api">
-  <div class="container markets">
+  <div class="container api-grid">
     <div>
       <h2>Our data, in your software</h2>
       <p class="lede">A free account comes with API keys. Make one on your profile, send it with each request, and get our records back as JSON.</p>
