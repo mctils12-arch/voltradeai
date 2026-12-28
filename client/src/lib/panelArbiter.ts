@@ -548,6 +548,9 @@ export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[
   const grab = (e: PointerEvent) => {
     const el = (e.target as Element | null)?.closest?.(`[${DISPLACED}]`) as HTMLElement | null;
     if (!el || !root.contains(el)) return;
+    // a phone's selection bar is pressed, never dragged: let go of, it shrank to its text and its x slid under the
+    // finger, so the press did not open the card (page check `detailcard`, 2026-12-28)
+    if (el.classList.contains("vt-card-bar")) return;
     if (el.hasAttribute(FOLDED)) { raisePanel(el); return; } // pressed: it opens where it belongs (the pass on pointerup)
     handOver(el);
   };
