@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import { askOncePerMouseMove, heightsWithoutTheWalk, hoveredLayers, installGroundLookups } from "./groundLookups.ts";
+import { attachLayerInteractions, clickTargetFor } from "./mapInteractions.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -172,6 +173,30 @@ test("B: a tap whose listener moves the map, or takes a layer off it, is answere
   };
   assert.deepEqual(run(false), ["d", "a", "c"]);
   assert.deepEqual(run(true), ["d", "a", "c"]);
+});
+
+test("B: with one decision per tap (tapPick), only the picked thing opens, and the map is still asked once", () => {
+  const ids = Array.from({ length: 24 }, (_, i) => `l${i}`);
+  const run = (once: boolean, picked: string | null) => {
+    const { map, counts } = hoverMap(ids, () => ["l9", "l3"]), log: string[] = [];
+    const real = Object.assign(map, { on: (t: string, id: string, f: unknown) => map.listen(t, [id], f), off: () => undefined, getCanvas: () => ({ style: { cursor: "" } }) });
+    // hooks/useTapPick.tsx: told of the click before the layers, hands it to the one chosen
+    map.clicks.push((e) => { const pick = (e as { originalEvent: { __vtPick?: { id: string } } }).originalEvent.__vtPick; if (pick) clickTargetFor(map, pick.id)!({ ...(e as object), features: [{ layer: { id: pick.id } }], vtChosen: true }); });
+    for (const id of ids) attachLayerInteractions(real as never, id, (e) => log.push(`${id}: ${e.features[0].layer.id}`));
+    const undo = once ? askOncePerMouseMove(map) : () => undefined;
+    const originalEvent = picked ? { __vtPick: { id: picked } } : {};
+    map.fire({ type: "click", point: { x: 1, y: 1 }, originalEvent } as never);
+    undo();
+    return { log, originalEvent, asks: counts().asks };
+  };
+  for (const picked of ["l3", "l9", "l20", null]) {
+    const stock = run(false, picked), once = run(true, picked);
+    assert.deepEqual(once.log, stock.log);
+    assert.deepEqual(once.originalEvent, stock.originalEvent);
+    assert.deepEqual(once.log, picked ? [`${picked}: ${picked}`] : ["l3: l3", "l9: l9"]);
+    assert.equal(stock.asks, 24);
+    assert.ok(once.asks <= 3, String(once.asks));
+  }
 });
 
 test("B: other events and other questions go to MapLibre, an error in a listener leaves nothing behind", () => {
