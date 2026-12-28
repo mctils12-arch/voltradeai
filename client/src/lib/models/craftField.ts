@@ -17,6 +17,7 @@
 // away, so craft are drawn into a thin slice at the very front of the depth
 // range, with depth taken from the model itself.
 
+import { VT_HAZE_GLSL, bindHaze, hazeOf } from "../haze.js";
 import { versioned } from "../fileVersions.js";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, NearFrame, VT_NEAR_GLSL, bindNear, inDoubles } from "../glElev.js";
@@ -228,6 +229,7 @@ precision highp float;
 precision highp sampler2DArrayShadow;
 ${VT_CRAFT_GLSL}
 ${VT_PAINT_GLSL}
+${VT_HAZE_GLSL}
 in vec3 v_nrm; in vec4 v_col; in vec3 v_loc; in vec3 v_pos; in vec3 v_on; in float v_tint; in vec3 v_band;
 flat in ivec4 v_kind; flat in uvec4 v_paint; flat in vec3 v_eye, v_rgt, v_fwd, v_upv; flat in float v_water;
 uniform vec3 u_sun;
@@ -273,7 +275,7 @@ void main() {
   vec3 skin = v_col.rgb;
   if (v_kind.x == 0 && v_kind.z != 4) skin = vtPaint(skin, v_paint, uint(v_kind.w), v_kind.z, v_loc, px);
   o = vtCraft(mix(skin, v_band, v_tint), v_kind.x, v_kind.z, N, Nm, V, u_sun, v_col.a, u_day, sunlit(v_loc, Nm), v_loc, px, min(v_water, 1.0), mat3(v_rgt, v_fwd, v_upv));
-  o.a *= u_alpha;
+  o = vec4(vtHaze(o).rgb, o.a * u_alpha); // far off it lies in the same haze as the ground around it, and stays solid
 }`;
 
 /** depth of one craft seen from the sun, in the craft's own metres */
@@ -413,7 +415,7 @@ function flatClip(M: ArrayLike<number>, x: number, y: number): [number, number, 
   return [0, 1, 2, 3].map((r) => M[r] * x + M[4 + r] * y + M[12 + r]) as [number, number, number, number];
 }
 
-const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ"] as const;
+const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ", "u_haze", "u_hazeFog", "u_hazeSky"] as const;
 const A_MESH = ["a_pos", "a_meta", "a_nrm", "a_col"] as const;
 const A_INST = ["i_a", "i_b", "i_c", "i_body", "i_belly", "i_tail", "i_accent", "i_engine", "i_form"] as const;
 
@@ -485,6 +487,7 @@ export class CraftField {
     const M = (frame.t > 0 ? pd.fallbackMatrix : pd.mainMatrix) as ArrayLike<number>;
     const rc = flatClip(M, this.refX, this.refY);
     bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(inDoubles(map, pd), frame.t, this.refX, this.refY, this.refAltM * (opts.altScale ?? 1)));
+    bindHaze(gl, { haze: u.u_haze ?? null, fog: u.u_hazeFog ?? null, sky: u.u_hazeSky ?? null }, hazeOf(map, frame.t, args.farZ));
     gl.uniform1f(u.u_dt!, opts.dtSec ?? 0);
     gl.uniform1f(u.u_altScale!, opts.altScale ?? 1);
     gl.uniform1f(u.u_cssPx!, cssPixelRatio(map, w));
