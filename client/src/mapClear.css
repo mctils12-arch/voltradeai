@@ -67,6 +67,10 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 .vt-map-page:is([data-vt-edge="ne"], [data-vt-edge="sw"]), .vt-map-page:is([data-vt-edge="ne"], [data-vt-edge="sw"]) * { cursor: nesw-resize !important; }
 .vt-map-page:is([data-vt-edge="nw"], [data-vt-edge="se"]), .vt-map-page:is([data-vt-edge="nw"], [data-vt-edge="se"]) * { cursor: nwse-resize !important; }
 
+/* a scroll bar on the edge would take the press, and the edge could not be dragged */
+.vt-map-page [data-vt-held] * { pointer-events: none; }
+.vt-map-page [data-vt-held="bar"] { overflow: hidden !important; scrollbar-gutter: stable; }
+
 .vt-dock-guide { position: absolute; inset: 0; z-index: 19; pointer-events: none; border: 0 solid var(--accent); }
 .vt-dock-guide[data-edge~="left"] { border-left-width: 3px; }
 .vt-dock-guide[data-edge~="right"] { border-right-width: 3px; }
@@ -128,4 +132,12 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
   /* a plane's folded card with its altitude strip above it: the two round buttons stand clear of both */
   .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-viewfab { bottom: 135px; }
   .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-fab:not(.vt-nav-viewfab) { bottom: 187px; }
+}
+
+/* ── PHONES: no frosted glass over a moving map ────────────────────────────
+   Every blurred box makes the phone blur the live map behind it again for each
+   frame, and the layers list came up empty while it did. Solid boxes instead. */
+@media (max-width: 767px), (hover: none) and (max-height: 500px) {
+  .vt-map-page, .vt-map-page * { backdrop-filter: none !important; }
+  .vt-map-page .vt-layer-panel { background: #08101e; }
 }

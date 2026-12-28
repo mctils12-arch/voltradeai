@@ -127668,6 +127668,25 @@ ASK: found while taking a ships picture for the landing page (#2168); the owner 
 FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not available". The Finnish feed (aisFeed.ts) already turned both into null; the aisstream handler stored them as they came. The map then drew each such ship a heading line sized for 102 kt, about 130 km long, over land. Live at 15:22 ET: 11 of 3,198 ships off Norway, one of them at 102.2 ("102.2 or more").
 CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
 NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
+
+## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1846)
+TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
+ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
+FOUND:
+- Space stopped at the Earth on touch screens. MapLibre sets `touch-action: none` on its canvas only while its own touch zoom is on; entering the space view switches that off, so the phone's browser took every pinch and drag there for the page. In the test browser with real touches the whole page grew to 5x. A mouse never showed it.
+- The fingers that cross the seam were seen by neither side afterwards, so each crossing cost a new pinch.
+- A page left open while the site is updated can't fetch files it had not loaded yet (the old ones are gone): the zoom out then stopped at the Earth without a word. His screenshots are from the minutes around a release, so either can be what he saw.
+- The planes' far fade was remembered, not read, so an icon layer that was put back at rest stood at full strength over a far Earth. No other layer faded at all.
+- On Windows a scroll bar takes the press on a box's right edge and lower right corner, and sends no pointermove: found on the live site after #2203. The harness hides scroll bars, so it never saw it.
+CHANGED:
+- The space view keeps every touch, and the small Earth keeps its ring there until the live map is back on it (its night side was black on black). One pinch goes from the map into space, further out, back in and on over the map.
+- Planes, ships and trains fade between 30,000 and 60,000 km (was 40,000 to 80,000). Past that height all icons, numbers and lines on the ground fade (opacity 0, which MapLibre skips when drawing); borders, day and night, the pictures on the ground, satellites and the picked thing's trail stay.
+- A page that comes back after a minute away takes a new version, unless a card or a tool is open; the zoom out into space takes it at once and goes on into space.
+- Space junk (live since v1.0.1828) and satellites: 12,500 marks painted a small Earth over, one solid disc from about 60,000 km up. Marks near the Earth now get smaller, then see-through, so together they cover about a third of it at any distance (lib/orbital/farCrowd.ts); every mark is still drawn, those far from the Earth keep their look, and a few marks never change.
+- Phones: no blur behind boxes (each blurred box blurs the live map again for every frame), and the layers list has a solid ground.
+CHECKED: new battery `--page spacepinch` fails 6 times on v1.0.1824 and passes here. Numbers in the PR.
+NOT CHECKED: a real phone; whether the empty layers list on his phone was the blur (it fits, it was not reproduced).
+FOR #2207 (new wind layer): its numbers fade with this; its moving arrows are a custom layer and need their own fade below about zoom 0.4.
 ROLLBACK: revert.
 STARVED: no.
 
