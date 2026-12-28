@@ -127309,7 +127309,7 @@ ROLLBACK: revert. The satellites archive written meanwhile stays valid (same rec
 ALSO, on the owner's word the same day ("As many as you need get rid of that rule"): CLAUDE.md's limit of 10 open PRs is removed, there and in research/execution_layer_program.md. The rest of FINISH WHAT WAS STARTED stands.
 NEXT: the owner's list; the old air quality files are his to delete.
 STARVED: no.
-## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.1824)
+## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.1825)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 ASK (Mike): "I was looking at it at some altitudes and its very fragmented like even the high kv ones"; and of the landing picture, "it looks like there not connected".
 CAUSE 1 (data file, not data): power_us.pmtiles (z0-7) and power_europe.pmtiles (z0-8) were cut with tippecanoe --drop-densest-as-needed. Their own metadata: 0.5M to 7.3M features dropped per zoom (US), 2.0M to 9.1M (Europe), tower points and lines alike, to fit 500 KB tiles. Share of the >=230 kV network with a line drawn within two pixels: US 50% at z5, 60% at z7; Europe 58% and 68%. Past the file's max zoom the thinned picture was stretched, so zooming in never filled the gaps.
@@ -127325,7 +127325,7 @@ VISUAL: no browser in this container, so the 390/768/1440 harness was not run he
 ROLLBACK: revert (the four old files are still in the bucket).
 STARVED: yes: TN re-extract, Asia overview.
 
-## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1824)
+## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1825)
 TERRITORY: T-DATACORE tooling + T-CLIENT (one file name in the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 WHY: the entry above left Tennessee short, because power_tn.pmtiles was itself thinned when it was cut and Geofabrik is out of this container's reach. The 50 other state files are whole.
 SOURCE: github.com/lyralai/global-power-lines, commit 4d13792f, geojson/US/regions: every power=line and power=minor_line way in OSM on 2026-07-05/06 (Overpass), same map and same week as our own state files. © OpenStreetMap contributors, ODbL, the credit the layer already carries.
@@ -127337,7 +127337,7 @@ STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below)
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.1824)
+## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.1825)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 WHY: power_asia.pmtiles is whole at z7-8 and thinned below, and its 38 region files are only in the bucket, which this container cannot read.
 SOURCE: the same OSM extract as the Tennessee entry (lyralai/global-power-lines, 4d13792f, ODbL). 11 countries hold every line (BD ID IN JP KR MY PH PK SG TH VN); China's full file is in Git LFS and not served here, so the box around China (73.5-135.1 E, 18-53.6 N) comes from the same repository's 230 kV-and-up file, whose points are rounded to about 110 m (a tenth of a pixel at z6).
@@ -127346,7 +127346,7 @@ STILL OPEN, DATA: Russia north of 53.6 N, Iran, Iraq, the Gulf and Central Asia 
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole below zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.1824)
+## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole below zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.1825)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 SOURCE: the simplified world picture of OSM's lines that MapYourGrid's site draws (open-energy-transition/mapyourgrid f256298c, docs/data/power_lines_high.geojson, CC BY 4.0, file added 2026-05-14). The file does not say it is OSM; the project maps only in OSM and the lines match OSM's, so that is inferred.
 MEASURED BEFORE USE, against OSM's own lines in India and Japan: 60-63% of its 310 kV-and-up length runs within about 1.5 km of a real line, 78-79% within 3 km, 91-93% within 6 km. Tried on the live map in Chrome: at zoom 3.3 the lines join up, at 4.8 the simplified ones sat visibly beside the real ones, so the file holds them at zooms 0-3 only.
