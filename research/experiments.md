@@ -3,6 +3,25 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
+VERSION: v1.0.1833 (main at v1.0.1832).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, 2026-12-27, on a phone): "the sats seem glitchy not just a smooth movement figure this out and the speed thing".
+CAUSES (read in the code, then measured on main's build in the live site, phone size, desktop Chrome):
+1. Close in, the twelve satellites drawn as 3D shapes moved only when a pass landed, about once a second (seen at 0.2, 0.8, 1.9, 3.1, 4.3 and 5.4 s), while their own dots glided on underneath. Filmed: the dot leaves the shape, then the shape jumps to it. This is the visible one.
+2. Those twelve were re-picked from scratch every pass, so shapes swapped with their neighbors about every second.
+3. Further out, the map drew the next frame only after the fastest satellite had moved one whole pixel, measured on the ground. A phone has two or three dots to that pixel, and satellites are nearer to the camera than the ground, so all of them stepped together.
+4. On a device the page has judged overloaded, satellite frames came every 300 ms.
+5. The followed satellite's model was put back to the pass's position for one update a second (as old as the pass took to compute).
+NOT THE CAUSE: the clock (every pass is anchored to the moment it was computed for) and the orbit data refresh. Space junk uses the same dots and had cause 3 and 4, but satellites alone hopped the same way without it.
+CHANGE: the shapes glide on the point layer's own clock and speed; shapes on screen keep their place until another is clearly nearer (half the distance); frames come before anything has moved a quarter pixel, counting nearness and sped-up time; satellites, junk and the junk mark wait for ONE shared frame; the overloaded gap is 120 ms; the followed model is put where it is now.
+COST: more frames while satellites are on and the map is still: at zoom 4.2, 49 a second against 9 to 28 on main, same laptop. The layer itself asks for about 8; MapLibre follows
+each with about 0.15 s of its own label placement passes, so the map now hardly rests while satellites are on. No single frame costs more than before. That is battery on a phone, measured on none.
+MEASURED (phone size, satellites and junk, still map, 95th percentile gap between frames, main then this): zoom 2.4 746 / 134 ms, 4.2 322 / 41, 5 to 5.2 148 / 30, 6 tilted 50 / 27. Single short runs on a shared laptop.
+TESTS: 6 new, 1 changed (the paced-repaint test pinned the one-pixel step this replaces; it now pins a quarter pixel). Client suite passes; tsc ratchet 5 <= 5; counter ratchet passes.
+NOT DONE: a real phone; `npm run visual` (no browser on the build machine).
+ROLLBACK: revert the PR.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — EVERY LAYER ON, ONCE LOADED: about 9 to 20 frames a second on the owner's laptop; lightning was most of a one-second frame (client/src/lib/loadedMap.ts + test, new; lightning.ts + test, riverGauges.ts, airMonitors.ts, refineries.ts, snotel.ts, two lines of client/src/pages/datamap.tsx) (v1.0.1825)
 TERRITORY: T-CLIENT map speed. Builds on the many-layers change (PR #2201) and needs it first. No bot, strategy or measurement code.
 WHY: owner: all layers on, no slowdown. #2201 made opening the map about 3 times faster and left the loaded map as it was.
@@ -127650,7 +127669,7 @@ FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not avai
 CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
 NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
 
-## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1833)
+## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1846)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
 FOUND:
