@@ -4,7 +4,7 @@ Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
 ## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
-VERSION: v1.0.1845 (main read v1.0.1828; open PRs hold numbers up to 1.0.1844).
+VERSION: v1.0.1833 (main at v1.0.1832).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
 ASK (owner, 2026-12-27, on a phone): "the sats seem glitchy not just a smooth movement figure this out and the speed thing".
 CAUSES (read in the code, then measured on main's build in the live site, phone size, desktop Chrome):
@@ -34,6 +34,7 @@ TESTS: 19 new ones; where MapLibre's own classes load under node the patched one
 NOT REACHED: 30 frames a second with everything on. About 60 label and icon layers, 450-650 draws, are what is left.
 PRIOR: 80% that the loaded map with every layer on stays above 15 frames a second on that laptop after deploy.
 ADDED 2026-12-27 21:58 ET: the hurried label placement at rest (manyLayers.ts, installPlacementPace) stops after two rounds. Satellites and planes draw a still map all the time, and every such frame would have been up to twice as long. Tested with a clock, not measured on the live page.
+- ADDED 2026-12-27 22:10 ET: with the new 3D terrain (#2184) merged in: its memory of tile matches (terrainCoordCache) and ours stand in front of the same MapLibre function; a test shows the answers stay MapLibre's in either order. Its sharper photo, finer mesh and relief light go through the paths we handle (read, not measured live: the test computer was offline).
 ROLLBACK: remove installLoadedMap(map) from datamap.tsx; revert for the rest.
 STARVED: no.
 
