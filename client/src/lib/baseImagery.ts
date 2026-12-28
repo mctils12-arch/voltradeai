@@ -260,6 +260,29 @@ export function esriZoomStop(deepest: number): number {
   return deepest - 0.5 - ESRI_ZOOM_STOP_MARGIN;
 }
 
+/** The smallest ground a pixel of the photo shows at a level, in metres, as Esri states it for the
+ *  photo drawn there; null when it states none. */
+export function pickEsriResolution(body: unknown, level: number): number | null {
+  const results = (body as { results?: unknown[] } | null)?.results;
+  let best: number | null = null;
+  for (const r of Array.isArray(results) ? results : []) {
+    const a = ((r as { attributes?: Record<string, unknown> } | null)?.attributes) || {};
+    const lo = parseInt(String(a.MinMapLevel), 10), hi = parseInt(String(a.MaxMapLevel), 10), res = parseFloat(String(a["RESOLUTION (M)"] ?? ""));
+    if (!(level >= lo && level <= hi) || !(res > 0)) continue;
+    if (best == null || res < best) best = res;
+  }
+  return best;
+}
+
+/** One pixel of the photo covers this many of the screen's at the closest zoom. Esri also has
+ *  tiles deeper than its photo is sharp: those are the same picture, enlarged. */
+export const PHOTO_PX_MOST = 2;
+
+/** The map zoom at which a photo of this resolution is as large as it may get. */
+export function photoZoomStop(resM: number, latDeg: number): number {
+  return Math.log2((40_075_016.686 / 512) * Math.cos((latDeg * Math.PI) / 180) * (PHOTO_PX_MOST / resM));
+}
+
 /** The zoom whose imagery is DRAWN: past the stop the view shows the deepest
  *  level's tiles, so its date is the one to show. */
 export function drawnEsriZoom(zoom: number, stop: number | null): number {
