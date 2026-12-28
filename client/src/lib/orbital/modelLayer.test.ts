@@ -109,3 +109,28 @@ test('a satellite drawn as its own design glides with the dots, like the class f
   const p = glideMini(m, 1);
   assert.ok(Math.abs(p.mercX - 0.0001) < 1e-9 && Math.abs(p.mercY - 0.4999) < 1e-9 && p.altMeters === 500_010);
 });
+
+test('the 3D forms glide with their dots between passes (they hopped once a second under dots that never stopped)', () => {
+  const at: number[][] = [];
+  const gl = new Proxy({}, { get(_t, prop) {
+    const p = String(prop);
+    if (p === 'getShaderParameter' || p === 'getProgramParameter') return () => true;
+    if (p === 'getAttribLocation') return () => 0;
+    if (p === 'getUniformLocation') return (_p: unknown, name: string) => ({ name });
+    if (p === 'uniform3f') return (loc: { name: string }, ...v: number[]) => { if (loc.name === 'u_anchor') at.push(v); };
+    if (p === 'createShader' || p === 'createProgram' || p === 'createBuffer') return () => ({});
+    if (p === 'drawingBufferWidth' || p === 'drawingBufferHeight') return 100;
+    return () => undefined;
+  } }) as WebGL2RenderingContext;
+  const args = { shaderData: { variantName: 'm', vertexShaderPrelude: '', define: '' }, defaultProjectionData: {
+    mainMatrix: new Float32Array(16), tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0, fallbackMatrix: new Float32Array(16),
+  } } as any;
+  const layer = new SatModelLayer();
+  layer.onAdd({ triggerRepaint() {}, getZoom: () => 5 } as any, gl);
+  let dt = 0;
+  layer.setMinis([{ index: 7, form: 'bus', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 }], () => dt);
+  for (dt of [0, 0.25, 1]) layer.render(gl, args);
+  assert.equal(at.length, 3);
+  const want = [[0.9999, 0.5, 500_000], [0.99995, 0.499975, 500_002.5], [0.0001, 0.4999, 500_010]];
+  at.forEach((v, i) => v.forEach((x, j) => assert.ok(Math.abs(x - want[i][j]) < 1e-6, `frame ${i}: ${v}`)));
+});

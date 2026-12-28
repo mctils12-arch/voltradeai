@@ -3,6 +3,19 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (follow-up to v1.0.1887, the satellites) [REPAIR] — SATELLITES: no zoom out when one is picked, names make way for the locked one, and a still map draws less (client/src/lib/orbital/{craftCamera,nameShade,glidePace,satLayer,modelLayer}.ts + tests; client/src/pages/datamap.tsx)
+VERSION: v1.0.1897 (main read v1.0.1887; open drafts hold 1.0.1888 to 1.0.1890 and 1.0.1900).
+TERRITORY: T-CLIENT, the satellites layer. No data source, server file or bot code. Draft.
+BACKTEST: N/A.
+1 THE ZOOM. FOUND: picking a satellite kept the zoom NUMBER, but one number stands for a longer way at the equator than in the north or south, and the lock's own count is the equator's. At 46 south 2,821 km became 4,061. The same step came when the followed one was picked again, by its name or in the search. CHANGED: the distance is kept; one the camera is on already opens its card and leaves the view alone. The new test fails on the old camera.
+2 THE NAMES. FOUND: seen in pictures of the space station over Argentina: names on the ground read in pieces through the real gaps between its solar wings, so it looked see-through. CHANGED: while one is locked and drawn, an unseen marker of its size takes part in the map's own spacing of names, four times a second. SEEN in a browser: 3 of 97 names hidden, all behind the craft; steady.
+3 THE FRAMES. FOUND: a gliding satellite makes the whole map draw. The pace came from the worst case anywhere on Earth, and MapLibre placed its labels again after every frame, with frames of its own. CHANGED (glidePace.ts): the pace is the fastest satellite really in view; label rounds that can find nothing new ask for no frames; no passes while the page is hidden, one at once on return.
+MEASURED in the owner's Chrome, still map, live version then this, frames a second: zoom 2.4 13.4 / 4.2, 4.2 27.2 / 15.4, 5 29.2 / 15.2, 7 31.8 / 6.6, 9 31.4 / 1.4. A step of a satellite between two frames: 0.14 px in the middle, 0.32 at the 95th percentile (zoom 4.2), 0.36 and 0.43 (zoom 6). Names after a zoom: the same ones in both. Measured on v1.0.1875; to be repeated on this version, with every layer on.
+FALSIFIED BY: a satellite that moves in visible steps; a name that is missing or late after the map moved; a zoom that changes when a satellite is picked close up; a name read through a locked satellite.
+NOT CHECKED: a real phone; `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
