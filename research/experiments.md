@@ -127888,7 +127888,6 @@ NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
-<<<<<<< HEAD
 ## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1866)
 ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
 FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
@@ -127898,7 +127897,7 @@ PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame i
 TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
 ROLLBACK: revert.
 STARVED: no.
-=======
+
 ## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
 VERSION: v1.0.1857.
 WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
@@ -127909,4 +127908,3 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
->>>>>>> origin/main
