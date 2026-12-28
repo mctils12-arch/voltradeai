@@ -306,12 +306,12 @@ export const CURTAIN_BOTTOM_MUL: [number, number, number] = [0.25, 0.28, 0.45];
 export const TRACE_RGBA: [number, number, number, number] =
   [0x1e / 255, 0x5f / 255, 0xd6 / 255, 1];
 
-/** meters the curtain bottom sits BELOW the terrain surface (drape rule 1:
- *  overlap into the ground so ridges never open gaps). */
-export const CURTAIN_BELOW_TERRAIN_M = 40;
-
-/** meters the ground trace floats above the terrain surface. */
-export const TRACE_ABOVE_TERRAIN_M = 16;
+/** meters the curtain's foot goes below the ground, and the ground line stays above it. Both 0 since 2026-12-28: they
+ *  were 40 and 16, to keep hills from cutting through, but nothing here is hidden by the ground (flightTrackLayer
+ *  selectedTrackDepthTest). So close up a plane on the runway had a wall under it going 40 m into the ground and its
+ *  ground line 16 m up, over its own roof. */
+export const CURTAIN_BELOW_TERRAIN_M = 0;
+export const TRACE_ABOVE_TERRAIN_M = 0;
 
 /** altitude line ribbon width, px (handoff: "~4 px"). */
 export const ALT_LINE_WIDTH_PX = 4;

@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
+ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".
+HOW: the layer's own shaders run on a software graphics chip, five types (A320, G600, Dash 8, Cessna 172, Bell 407), on the ground, climbing, descending and cruising, seven views each, 140 pictures.
+FOUND AND CHANGED: 1) the trail's wall went 40 m into the ground, and the blue ground line and the dot under the plane hung 14 to 16 m over it. That was there to keep hills from cutting through, but the ground hides nothing of a track, so close up a plane on the runway stood on a wall going down into it, with its ground line over its roof. All three are on the ground now. 2) The 3D ground is drawn 1.3 times as tall and planes are not, so a plane low over high ground was put on it: at Denver everything under 496 m above the airport slid along the ground, at Charlotte everything under 69 m. Near the ground a height now counts from the ground as drawn; the lift shrinks with height and is gone at 3,000 m, so cruise is where it was. One rule for plane, tag, trail, filed route and camera.
+TESTS: groundDatum 1 new; five wiring values follow. NOT CHECKED YET: the real map in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (found in the map sweep, 14:58 ET) [REPAIR] — A GROUND PHOTO THAT HAD FADED OUT COMES BACK OVER 3D GROUND (client/src/lib/groundFill.ts)
 TERRITORY: T-CLIENT, the photo under the map.
 FOUND: southeast of Charlotte a flat olive square about eight miles wide lay on the 3D ground for at least 30 s while every photo tile read as loaded. It was the pinned level 5 copy. On the flat map a coarser tile fades out once sharper ones cover it and then counts as not drawable. MapLibre lifts that when the tile is wanted again, but only without 3D terrain (tile_manager.ts: updateFadingTiles is skipped with terrain). The coarser tiles are kept in view on purpose since v1.0.1878, so going from close up and flat to far off and 3D met such a tile.

@@ -1030,7 +1030,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const hasAlt = !Number.isNaN(m.altM);
     const altZ = hasAlt ? m.altM * this.altScale : m.groundZ + TRACE_ABOVE_TERRAIN_M * this.altScale;
     if (this.mU.altZ) gl.uniform1f(this.mU.altZ, altZ);
-    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ + 14 * this.altScale);
+    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ);
     const bearing = this.map?.getBearing() ?? 0;
     if (this.mU.rot) gl.uniform1f(this.mU.rot, ((m.headingDeg - bearing) * Math.PI) / 180);
     if (this.mU.heading) gl.uniform1f(this.mU.heading, (m.headingDeg * Math.PI) / 180);
