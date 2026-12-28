@@ -1,0 +1,148 @@
+{
+ "_doc": "Historic infrastructure events for the /data map (map work order Part 5): major sabotage, cuts and ruptures of pipelines and undersea cables, each as REPORTED by named sources. Nothing here is detected by us. Rows are facts only, each citing the page it was read at (url, publisher, published, read_at). ATTRIBUTION RULE (Part 5): who did it is never stated as fact. Investigation text says 'reported', 'alleged' or names who said it; only a court finding may be stated plainly, and none here is a conviction. POSITIONS: a 'site' with basis 'official' is a position an authority published (the coordinates and the notice are cited); a site with basis 'named_area' sits at the Wikidata coordinate (P625) of the place or sea area the sources name, which is NOT the damage position and is drawn hollow. An event whose sources name nothing gets no site. 'assets' are the things hit, each with its state after the event as reported. 'timeline' is dated steps, each with its own source id. Append new events; never rewrite old rows. 'reviewed' is the date a session last checked every row against its sources; the dataset's age is measured from it.",
+ "compiled": "2026-12-28",
+ "reviewed": "2026-12-28",
+ "sources": {
+  "nato-nsc-2022": {"publisher": "NATO Shipping Centre (MARCOM)", "title": "Nord Stream 1/2 incidents in the Baltic Sea", "url": "https://shipping.nato.int/nsc/operations/news/-2022/nord-stram-12-incidents-in-the-baltic-sea", "published": "2022-09", "read_at": "2026-12-28", "note": "relays Danish NAV WARN 230/22 and 231/22 and Swedish NAV WARN 143/22 and 144/22 with positions"},
+  "wiki-nordstream": {"publisher": "Wikipedia (via Wikiwand)", "title": "2022 Nord Stream pipeline sabotage", "url": "https://www.wikiwand.com/en/2022_Nord_Stream_pipeline_sabotage", "published": null, "read_at": "2026-12-28", "note": "secondary; used for the seismic times, the flow history and the Swedish and Danish closures"},
+  "rferl-2025-10-21": {"publisher": "RFE/RL (Ray Furlong)", "title": "Nord Stream Sabotage Case Back In Court Amid Legal Setbacks, Political Blowback", "url": "https://www.rferl.org/a/nord-stream-sabotage-case-setbacks-political-blowback/33565923.html", "published": "2025-10-21", "read_at": "2026-12-28"},
+  "marex-2025-11-28": {"publisher": "The Maritime Executive", "title": "Accused Coordinator of Nord Stream Pipeline Attack Extradited to Germany", "url": "https://maritime-executive.com/article/accused-coordinator-of-nord-stream-pipeline-attack-extradited-to-germany", "published": "2025-11-28", "read_at": "2026-12-28"},
+  "aljazeera-2023-10-25": {"publisher": "Al Jazeera", "title": "Finland says Chinese vessel's broken anchor caused Balticconnector damage", "url": "https://www.aljazeera.com/news/2023/10/25/finland-pipeline-damage-cause", "published": "2023-10-25", "read_at": "2026-12-28"},
+  "gasgrid-2024-04": {"publisher": "Gasgrid Finland", "title": "Balticconnector in commercial use from Monday 22 April onwards", "url": "https://gasgrid.fi/?p=20388", "published": "2024-04", "read_at": "2026-12-28"},
+  "telegeography-2024-03-05": {"publisher": "TeleGeography (Tim Stronge)", "title": "What We Know (and Don't) About Multiple Cable Faults in the Red Sea", "url": "https://resources.telegeography.com/what-we-know-and-dont-about-multiple-cable-faults-in-the-red-sea", "published": "2024-03-05", "read_at": "2026-12-28"},
+  "gcaptain-2024-03-06": {"publisher": "gCaptain (Bloomberg)", "title": "Rubymar Anchor Seen as Likely Cause of Severed Red Sea Cables", "url": "https://gcaptain.com/rubymar-anchor-seen-as-likely-cause-of-severed-red-sea-cables", "published": "2024-03-06", "read_at": "2026-12-28"},
+  "centcom-2024-03-02": {"publisher": "US Central Command", "title": "Sinking of Motor Vessel Rubymar Risks Environmental Damage", "url": "https://www.centcom.mil/MEDIA/PUBLIC-RELEASES/Article/3693370/sinking-of-motor-vessel-rubymar-risks-environmental-damage/", "published": "2024-03-02", "read_at": "2026-12-28"},
+  "subnet-2024-11": {"publisher": "Submarine Networks", "title": "C-Lion1 Breaks in the Baltic Sea, No Evidence of Intentional Damage", "url": "https://www.submarinenetworks.com/en/systems/intra-europe/sea-lion/c-lion1-breaks-in-the-baltic-sea,-no-evidence-of-intentional-damage", "published": "2024-11", "read_at": "2026-12-28"},
+  "wiki-baltic-2024": {"publisher": "Wikipedia (via Wikiwand)", "title": "2024 Baltic Sea submarine cable disruptions", "url": "https://www.wikiwand.com/en/articles/2024_Baltic_Sea_submarine_cable_disruptions", "published": null, "read_at": "2026-12-28", "note": "secondary; used for the investigations opened and the joint Eurojust investigation"},
+  "rnz-2025-10-04": {"publisher": "RNZ", "title": "Finland dismisses case over Baltic cable cuts", "url": "https://www.rnz.co.nz/news/world/574951/finland-dismisses-case-over-baltic-cable-cuts", "published": "2025-10-04", "read_at": "2026-12-28"}
+ },
+ "events": [
+  {
+   "id": "nord-stream-2022",
+   "name": "Nord Stream 1 and 2 explosions",
+   "kind": "sabotage",
+   "date": "2022-09-26",
+   "where": "Baltic Sea near Bornholm, in the Danish and Swedish exclusive economic zones",
+   "what": "Explosions ruptured three of the four Nord Stream pipeline strings: both Nord Stream 1 lines and Nord Stream 2 line A. Nord Stream 2 line B was left intact. Seismometers on Bornholm recorded events at 02:03 and 19:03 local time (magnitude 2.3 and 2.1). Four leaks were reported; the fourth (Nord Stream 2, Swedish zone) was confirmed by the Swedish Coast Guard on 29 Sep 2022 with no position in the notices we read, so it has no marker.",
+   "attribution": "Reported, not proven: Sweden closed its investigation in Feb 2024 citing lack of jurisdiction, and Denmark said there was no basis for a criminal case. German prosecutors allege a group of divers using a hired yacht planted the explosives; they have charged Ukrainian national Serhii Kuznietsov, who denies involvement. Kyiv denies involvement. No one has been convicted.",
+   "primary_asset": "gas_pipeline",
+   "assets": [
+    {"name": "Nord Stream 1, line A", "type": "gas_pipeline", "state_after": "damaged", "source": "wiki-nordstream"},
+    {"name": "Nord Stream 1, line B", "type": "gas_pipeline", "state_after": "damaged", "source": "wiki-nordstream"},
+    {"name": "Nord Stream 2, line A", "type": "gas_pipeline", "state_after": "damaged", "source": "wiki-nordstream"},
+    {"name": "Nord Stream 2, line B", "type": "gas_pipeline", "state_after": "idle", "note": "intact; never put into service", "source": "wiki-nordstream"}
+   ],
+   "sites": [
+    {"label": "Nord Stream 2 leak, SE of Bornholm", "lat": 54.876667, "lon": 15.41, "basis": "official", "notice": "Danish NAV WARN 230/22 (26 Sep 2022 13:19 UTC); Swedish NAV WARN 143/22", "as_written": "54-52.6N 015-24.6E", "source": "nato-nsc-2022"},
+    {"label": "Nord Stream 1 leak, NE of Bornholm", "lat": 55.535, "lon": 15.698333, "basis": "official", "notice": "Swedish NAV WARN 144/22 (26 Sep 2022 10:52 UTC)", "as_written": "55-32.1N 015-41.9E", "source": "nato-nsc-2022"},
+    {"label": "Nord Stream 1 leak, NE of Bornholm", "lat": 55.556667, "lon": 15.788333, "basis": "official", "notice": "Danish NAV WARN 231/22 (26 Sep 2022 14:26 UTC)", "as_written": "55-33.4N 015-47.3E", "source": "nato-nsc-2022"}
+   ],
+   "timeline": [
+    {"date": "2021-09", "text": "Nord Stream 2 completed; it never entered service.", "source": "wiki-nordstream"},
+    {"date": "2022-02-22", "text": "Germany suspends Nord Stream 2's certification.", "source": "wiki-nordstream"},
+    {"date": "2022-06", "text": "Nord Stream 1 flows cut by more than half.", "source": "wiki-nordstream"},
+    {"date": "2022-08-31", "text": "Nord Stream 1 flow halted indefinitely.", "source": "wiki-nordstream"},
+    {"date": "2022-09-26", "text": "Explosions recorded at 02:03 and 19:03 local time; leaks reported in both pipelines.", "source": "wiki-nordstream"},
+    {"date": "2022-09-29", "text": "Swedish Coast Guard confirms a fourth leak.", "source": "nato-nsc-2022"},
+    {"date": "2024-02", "text": "Sweden closes its investigation (lack of jurisdiction); Denmark closes its own (no basis for a criminal case).", "source": "wiki-nordstream"},
+    {"date": "2025-08", "text": "Serhii Kuznietsov arrested in Italy on a German warrant.", "source": "rferl-2025-10-21"},
+    {"date": "2025-10-17", "text": "A Polish court refuses to extradite a second Ukrainian suspect to Germany.", "source": "rferl-2025-10-21"},
+    {"date": "2025-11-27", "text": "Kuznietsov transferred to German custody; he denies involvement.", "source": "marex-2025-11-28"}
+   ],
+   "sources": ["nato-nsc-2022", "wiki-nordstream", "rferl-2025-10-21", "marex-2025-11-28"]
+  },
+  {
+   "id": "balticconnector-2023",
+   "name": "Balticconnector pipeline and cable damage",
+   "kind": "anchor_damage",
+   "date": "2023-10-08",
+   "where": "Gulf of Finland, on the Balticconnector gas pipeline between Inkoo (Finland) and Paldiski (Estonia)",
+   "what": "Gasgrid Finland and Elering saw a pressure drop in the early hours of 8 Oct 2023 and isolated the pipe; the pipeline had been moved from its buried position. Two telecom cables were damaged too.",
+   "attribution": "Finland's National Bureau of Investigation said the damage was likely caused by the dragged anchor of the Hong Kong-flagged ship Newnew Polar Bear, and that traces on the recovered anchor show contact with the pipeline. Whether it was intentional was not determined in that report. China denies any role.",
+   "primary_asset": "gas_pipeline",
+   "assets": [
+    {"name": "Balticconnector gas pipeline", "type": "gas_pipeline", "state_after": "damaged", "source": "aljazeera-2023-10-25"},
+    {"name": "Two telecom cables (not named in the source)", "type": "telecom_cable", "state_after": "damaged", "source": "aljazeera-2023-10-25"}
+   ],
+   "sites": [
+    {"label": "Gulf of Finland (the sea area the sources name)", "lat": 59.833333, "lon": 26.0, "basis": "named_area", "wd": "Q14686", "source": "aljazeera-2023-10-25"}
+   ],
+   "timeline": [
+    {"date": "2023-10-08", "text": "Pressure drop; the pipeline is isolated.", "source": "gasgrid-2024-04"},
+    {"date": "2023-10-24", "text": "Investigators say a recovered anchor points to Newnew Polar Bear.", "source": "aljazeera-2023-10-25"},
+    {"date": "2024-04-22", "text": "Balticconnector back in commercial use.", "source": "gasgrid-2024-04"}
+   ],
+   "sources": ["aljazeera-2023-10-25", "gasgrid-2024-04"]
+  },
+  {
+   "id": "red-sea-2024",
+   "name": "Red Sea cable cuts",
+   "kind": "anchor_damage",
+   "date": "2024-02-24",
+   "where": "Red Sea, off the west coast of Yemen",
+   "what": "Faults reported on three cables: AAE-1, EIG and SEACOM (also sold as Tata TGN-Eurasia, so some reports counted four).",
+   "attribution": "Reported, not confirmed: the International Cable Protection Committee's general manager said it is generally accepted that the Rubymar, abandoned after a Houthi missile strike on 18 Feb 2024, dragged its anchor across the cables. TeleGeography noted early claims that the Houthis cut the cables had no open-source evidence.",
+   "primary_asset": "telecom_cable",
+   "assets": [
+    {"name": "AAE-1", "type": "telecom_cable", "state_after": "damaged", "source": "telegeography-2024-03-05"},
+    {"name": "EIG", "type": "telecom_cable", "state_after": "damaged", "source": "telegeography-2024-03-05"},
+    {"name": "SEACOM / Tata TGN-Eurasia", "type": "telecom_cable", "state_after": "damaged", "source": "telegeography-2024-03-05"}
+   ],
+   "sites": [
+    {"label": "Red Sea (the sea area the sources name; its catalogued centre, far north of the faults off Yemen)", "lat": 22.0, "lon": 38.0, "basis": "named_area", "wd": "Q23406", "source": "telegeography-2024-03-05"}
+   ],
+   "timeline": [
+    {"date": "2024-02-18", "text": "The bulk carrier Rubymar is struck by a missile and later abandoned.", "source": "centcom-2024-03-02"},
+    {"date": "2024-02-24", "text": "Faults reported on AAE-1, EIG and SEACOM.", "source": "telegeography-2024-03-05"},
+    {"date": "2024-03-02", "text": "Rubymar sinks in the Red Sea.", "source": "centcom-2024-03-02"}
+   ],
+   "sources": ["telegeography-2024-03-05", "gcaptain-2024-03-06", "centcom-2024-03-02"]
+  },
+  {
+   "id": "baltic-cables-2024-11",
+   "name": "Baltic cable cuts: BCS East-West Interlink and C-Lion1",
+   "kind": "cable_cut",
+   "date": "2024-11-17",
+   "where": "Baltic Sea: BCS East-West Interlink between Lithuania and Gotland; C-Lion1 east of Öland in Sweden's economic zone",
+   "what": "BCS East-West Interlink (Lithuania-Gotland) went out of service around 08:00 GMT on 17 Nov 2024; C-Lion1 (Finland-Germany) failed after 02:00 GMT on 18 Nov. Both were repaired by 28 Nov 2024.",
+   "attribution": "Not attributed: Sweden, Finland and Lithuania opened criminal investigations and agreed a joint investigation through Eurojust; Germany's defence minister called it sabotage. Reports named the Chinese bulk carrier Yi Peng 3 as having passed both cables; that is a report, not a finding. Cinia said it could not verify whether the break was sabotage.",
+   "primary_asset": "telecom_cable",
+   "assets": [
+    {"name": "BCS East-West Interlink", "type": "telecom_cable", "state_after": "operational", "note": "repaired 28 Nov 2024", "source": "subnet-2024-11"},
+    {"name": "C-Lion1", "type": "telecom_cable", "state_after": "operational", "note": "repaired 28 Nov 2024", "source": "subnet-2024-11"}
+   ],
+   "sites": [
+    {"label": "Öland (C-Lion1's fault was reported east of the island)", "lat": 56.733333, "lon": 16.666667, "basis": "named_area", "wd": "Q239276", "source": "subnet-2024-11"}
+   ],
+   "timeline": [
+    {"date": "2024-11-17", "text": "BCS East-West Interlink out of service around 08:00 GMT.", "source": "subnet-2024-11"},
+    {"date": "2024-11-18", "text": "C-Lion1 fails after 02:00 GMT; the break is found east of Öland.", "source": "subnet-2024-11"},
+    {"date": "2024-11-26", "text": "Sweden, Finland and Lithuania agree a joint investigation through Eurojust.", "source": "wiki-baltic-2024"},
+    {"date": "2024-11-28", "text": "Both cables repaired.", "source": "subnet-2024-11"}
+   ],
+   "sources": ["subnet-2024-11", "wiki-baltic-2024"]
+  },
+  {
+   "id": "estlink2-2024-12",
+   "name": "Estlink 2 and four telecom cables (Eagle S)",
+   "kind": "anchor_damage",
+   "date": "2024-12-25",
+   "where": "Gulf of Finland, between Finland and Estonia",
+   "what": "The Estlink 2 power cable and four telecom cables between Finland and Estonia were damaged; the anchor of the tanker Eagle S was reported to have dragged about 90 km along the seabed.",
+   "attribution": "Court finding: on about 3 Oct 2025 the Helsinki District Court dismissed the criminal-mischief charges against three officers of the Eagle S, holding that Finnish criminal law did not apply; it found the anchor loss was due to a failure of the anchor securing mechanism. The officers denied the charges. Whether prosecutors appealed was not in the report we read.",
+   "primary_asset": "power_cable",
+   "assets": [
+    {"name": "Estlink 2", "type": "power_cable", "state_after": "damaged", "source": "rnz-2025-10-04"},
+    {"name": "Four Finland-Estonia telecom cables (not named in the source)", "type": "telecom_cable", "state_after": "damaged", "source": "rnz-2025-10-04"}
+   ],
+   "sites": [
+    {"label": "Gulf of Finland (the sea area the sources name)", "lat": 59.833333, "lon": 26.0, "basis": "named_area", "wd": "Q14686", "source": "rnz-2025-10-04"}
+   ],
+   "timeline": [
+    {"date": "2024-12-25", "text": "Estlink 2 and four telecom cables damaged; Eagle S had left Ust-Luga.", "source": "rnz-2025-10-04"},
+    {"date": "2025-10-03", "text": "Helsinki District Court dismisses the case for lack of jurisdiction.", "source": "rnz-2025-10-04"}
+   ],
+   "sources": ["rnz-2025-10-04"]
+  }
+ ]
+}

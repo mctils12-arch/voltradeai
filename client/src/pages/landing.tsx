@@ -163,7 +163,8 @@ export default function LandingPage() {
               layers: [{ id: "space", type: "background", paint: { "background-color": "#04070f" } }],
             } as any,
             center: [-50, 22],
-            zoom: phone ? 1.15 : 1.45,
+            // 1200px and up the slot is only the right side of the section
+            zoom: phone ? 1.15 : window.matchMedia("(min-width: 1200px)").matches ? 1.6 : 1.45,
           });
           globeMap.on("load", async () => {
             if (cancelled) return;
@@ -338,6 +339,22 @@ export default function LandingPage() {
         try { delete (window as any).__vtGlobe; } catch {}
       });
     })();
+
+    // ── STOCKS section backdrop (2026-12-28, marketsEarth.ts): loaded when the
+    // section is near. If it can't start, the plain dark section stays.
+    const earth = document.getElementById("markets-earth") as HTMLCanvasElement | null;
+    if (earth) {
+      const near = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        near.disconnect();
+        import("./marketsEarth")
+          .then((m) => (cancelled ? undefined : m.startMarketsEarth(earth)))
+          .then((stop) => { if (!stop) return; if (cancelled) stop(); else cleanups.push(stop); })
+          .catch(() => { /* the plain dark section stays */ });
+      }, { rootMargin: "500px" });
+      near.observe(earth);
+      cleanups.push(() => near.disconnect());
+    }
 
     return () => {
       cancelled = true;

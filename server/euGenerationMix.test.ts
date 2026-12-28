@@ -315,3 +315,9 @@ test("seen-set bound: the boot seed still dedups the days inside the window", ()
   assert.equal(archiveGenMix(row, base), 0, "a row already on disk from today is seeded and never re-archived after a restart");
   assert.equal(seenGauge().entries, 1);
 });
+
+test("what a plant type consumed is not counted as what it generated", () => {
+  const used = SERIES("B04", PERIOD("2026-12-27T00:00Z", "PT60M", [[1, "15"]])).replaceAll("inBiddingZone_Domain", "outBiddingZone_Domain");
+  const xml = GL(SERIES("B04", PERIOD("2026-12-27T00:00Z", "PT60M", [[1, "900"]])) + used);
+  assert.deepEqual(parseGenMix(xml, "NL", "2026-12-27").map((o) => o.mw), [900]);
+});
