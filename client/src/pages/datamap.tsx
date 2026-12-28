@@ -149,6 +149,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
+import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
@@ -2809,6 +2810,7 @@ const LegendPanel = memo(function LegendPanel({
                   </span>
                 ))}
                 <span className="vt-legend-note">chips decode OUR depth tint (drawn at low opacity); the dominant coloring + ridge texture beneath is GEBCO_2024 shaded relief (15 arc-sec) with its own depth palette — ship soundings + satellite-gravity interpolation; indicative depths, not for navigation · land shows GEBCO's hypsometric tint while drained · turn on Terrain (3D relief) to make the basins physically sink</span>
+                {enabled.submarine_cables && <span className="vt-legend-note">Cables lie at their real depth under clear water: tilt the map and zoom in to see it. The depth is the sea floor's, from NOAA's public ETOPO1 model at each point of the mapped route; the exact depth of a cable isn't published, and it lies on the floor or just under it. Heights are stretched by the terrain setting; the numbers are true.</span>}
               </div>
             </div>
           )}
@@ -4502,6 +4504,7 @@ export default function DataMapPage() {
       return { ...s, [id]: { status, count, note } };
     });
   }, []);
+  useCableDepth({ mapRef, mapReady, enabled: !!(enabled.seafloor && enabled.submarine_cables) });
   useEffect(() => {
     const iv = window.setInterval(() => {
       setRuntime((s) => {

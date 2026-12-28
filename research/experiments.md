@@ -127594,3 +127594,12 @@ NOT CHECKED: the new vendor reads against the real services (no keys here); visu
 ROLLBACK: revert.
 NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
 STARVED: yes — the item under NEXT.
+## 2026-12-27 (owner-asked, evening ET) [PRODUCT] — Submarine cables at the depth they lie at, seen through clear water, when the ocean is drained (client/src/lib/cableDepth/ + hooks/useCableDepth.ts new; three lines in datamap.tsx) (v1.0.1834)
+TERRITORY: T-CLIENT. ASK (Mike, verbatim): "I would like it too as you zoomed out if it was on that ia what I was talking about in the past like everything had it height and was there or under yhe water not sure how this would work". This is the first underwater layer done that way, as an example for him to judge.
+WHAT: Seafloor (drain the ocean) and Submarine cables both on, zoom 6.4 and closer: the sea is put back as clear glass at its real level, each charted cable lies on the 3D sea floor, a faint wall joins it to the surface, and the depth is written along it. No new switch.
+DEPTH: the sea floor's at that point (NOAA ETOPO1 in the open Terrain Tiles, the same source the 3D sea floor uses). A cable's own surveyed depth is not in any of our files; the legend says so. Schematic and approximate routes are left out.
+CHECKED: four depths on MAYA-1 off Grand Cayman against an independent read of the same tiles at three zooms: 4,942 m vs 4,925 to 4,961; 2,783 vs 2,780 to 2,821; 4,022 vs 4,022 to 4,038; 2,151 vs 2,149 to 2,163. Seen on the live map in Chrome on Mike's laptop (Iris Xe), this code loaded into his own tab.
+SPEED there, timed on the graphics chip: 0.8 ms a frame (p95 1.1), 0.6 ms of processor time (p95 1.4). Whole-page frame rate was too noisy that evening to compare (8 to 42 fps with it off).
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone (a phone-sized map in Chrome was); the switch-on through the page itself, since the preview was loaded by hand.
+ROLLBACK: revert. STARVED: no.
+NEXT, if he likes it: pipelines and underwater sensors the same way; earthquakes at their measured depth need a cut into the ground.
