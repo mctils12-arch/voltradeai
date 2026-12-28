@@ -209,7 +209,9 @@ export function decide(all: readonly Candidate[], coarse: boolean, eyeM = Infini
   const points = all.filter((c) => RANK[c.kind] === 0), areas = all.filter((c) => c.kind === "area");
   const lines = all.filter((c) => c.kind === "line" && (!areas.length || c.dist <= R.lineOverArea));
   const p = points[0], l = lines[0];
-  const first = p && !(l && p.dist > R.sure && l.dist + 8 < p.dist) ? points : l ? lines : areas;
+  // a line wins only where it is clearly nearer; what flies over it holds out further: space junk over a sea cable
+  const over = !!l && points.some((c) => c.dist <= R.sure * 1.5 && inFront(c, eyeM) > Math.max(1, inFront(l, eyeM)));
+  const first = p && (over || !(l && p.dist > R.sure && l.dist + 8 < p.dist)) ? points : l ? lines : areas;
   if (!first.length) return null;
   // as near as the best one, as far as a finger can tell; under areas all are
   const close = first === lines ? R.close / 2 : R.close;

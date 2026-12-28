@@ -118,6 +118,17 @@ test("height only settles what a finger can't well tell apart", () => {
   assert.deepEqual([550_000, 10_000, 0, undefined, -4_000].map((height) => inFront({ height }, 9e6)), [3, 2, 1, 1, 0]);
 });
 
+test("space junk over a sea cable or a border: the junk, out to where the finger is plainly on the line", () => {
+  const line = (id: string, props: object) => ({ layer: { id, type: "line" }, properties: props, geometry: { type: "LineString", coordinates: [[1, 0], [1, -2]] } });
+  const map = fake([line("submarine-cables-active", { id: "t:marea:1:0:0" }), line("ne-boundaries", { name: "Canada" })] as never);
+  let off = 0;
+  registerOwnPicker(map, "space_junk", { name: "Space junk", near: (_p, r) => (off <= r ? [{ index: 3, dist: off, label: "DEB 3", height: 800_000 }] : []) });
+  const by = (px: number, coarse: boolean) => { off = px; const d = decide(candidatesAt(map, { x: 100, y: 100 }, coarse, (id) => id), coarse, 9_000_000); return d && d.kind !== "list" ? d.label : name(d); };
+  assert.deepEqual([0, 6, 12, 17].map((px) => by(px, true)), ["DEB 3", "DEB 3", "DEB 3", "DEB 3"], "a finger");
+  assert.deepEqual([0, 4, 8, 10].map((px) => by(px, false)), ["DEB 3", "DEB 3", "DEB 3", "DEB 3"], "a mouse");
+  assert.equal(by(21, true), "Marea", "the finger is on the cable");
+});
+
 test("a second tap on the picked thing lists what else is there", () => {
   const plane = point("aircraft-sym", 102, 100, "UAL1"), ship = point("vessels-sym", 100, 100, "Ship");
   plane.properties = { ...plane.properties, alt: 10_000 };
