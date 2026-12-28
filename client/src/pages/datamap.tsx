@@ -672,6 +672,8 @@ interface LayerMeta {
 type SatLock = "sat" | "ground" | "board";
 /** panels a locked satellite is kept clear of (a phone's full-page card covers the whole map: not one of them) */
 const SAT_VIEW_PANELS = ".vt-site-card:not(.vt-card-full), .vt-card-part, .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
+/** and off this one only where it lies over the middle (it stands beside an open card) */
+const SAT_VIEW_LOOSE = ".vt-legend-float";
 type RuntimeStatus = "off" | "loading" | "active" | "error" | "awaiting_key";
 
 /** One stat chip / details fact (satellite-UX design 2026-07-18 §1). */
@@ -2912,6 +2914,8 @@ export default function DataMapPage() {
   // O6-3 find & group: search focuses via the same path as a click; a group
   // filters the sky by writing the layer's own sentinel into non-members.
   const focusSatByIndexRef = useRef<((index: number) => void) | null>(null);
+  // near the ground the sky is hidden and its positions stand still: this gets a fresh one first, then runs the lock
+  const satWhenLiveRef = useRef<((then: () => void) => void) | null>(null);
   const satGroupMaskRef = useRef<Uint8Array | null>(null);
   const satGroupInfoRef = useRef<{ label: string; count: number } | null>(null);
   // O8 (live report 2026-07-18): the last RAW worker tick buffer, BEFORE the
@@ -8763,6 +8767,7 @@ export default function DataMapPage() {
       satGroupInfoRef.current = null;
       satRawPosRef.current = null;
       satRepushRef.current = null;
+      satWhenLiveRef.current = null;
       setSatGroup(null);
       setSatGroupOrbits(false);
       setSatGroupCount(null);
@@ -8876,12 +8881,10 @@ export default function DataMapPage() {
       layout: () => {
         const box = map.getContainer() as HTMLElement;
         const page = box.closest(".vt-map-page") ?? document;
-        return {
-          map: box.getBoundingClientRect(),
-          panels: Array.from(page.querySelectorAll<HTMLElement>(SAT_VIEW_PANELS))
-            .filter((el) => { const st = getComputedStyle(el); return st.display !== "none" && st.visibility !== "hidden"; })
-            .map((el) => el.getBoundingClientRect()),
-        };
+        const boxes = (which: string) => Array.from(page.querySelectorAll<HTMLElement>(which))
+          .filter((el) => { const st = getComputedStyle(el); return st.display !== "none" && st.visibility !== "hidden"; })
+          .map((el) => el.getBoundingClientRect());
+        return { map: box.getBoundingClientRect(), panels: boxes(SAT_VIEW_PANELS), loose: boxes(SAT_VIEW_LOOSE) };
       },
     });
     craftCamRef.current = host;
@@ -9035,6 +9038,13 @@ export default function DataMapPage() {
       publishOrbitalStatus();
     };
     satRepushRef.current = repushPositions;
+    let onNextTick: (() => void) | null = null;
+    satWhenLiveRef.current = (then) => {
+      const worker = satWorkerRef.current;
+      if (!lodPaused || !worker) { then(); return; }
+      onNextTick = then;
+      worker.postMessage({ type: "tick", timeMs: simNow() });
+    };
     const applyLod = () => {
       const layer = satLayerRef.current;
       if (!layer) return;
@@ -9211,6 +9221,8 @@ export default function DataMapPage() {
                 : tickAnchorFromSimEpoch(m.timeMs, simNowMs(simSt, Date.now()), performance.now(), simSt.rate),
             );
             lastCounts = { shown: m.shown, skipped: m.deepSpaceSkipped + m.invalidSkipped };
+            const waiting = onNextTick; onNextTick = null;
+            waiting?.(); // a satellite picked in the search from near the ground, now that it has a position
             publishOrbitalStatus(); // formats the LOD-paused note when applicable
             followTick(); // O5: keep the followed satellite centered + ringed
             updateMinis(); // O6-2: auto-3D forms in the close-zoom band
@@ -9638,7 +9650,10 @@ export default function DataMapPage() {
         }],
       });
     };
-    focusSatByIndexRef.current = focusSat; // SatFinder's entrance
+    focusSatByIndexRef.current = (index) => { // SatFinder's entrance
+      const go = () => focusSat(index), whenLive = satWhenLiveRef.current;
+      if (whenLive) whenLive(go); else go();
+    };
 
     map.on("click", onClick);
     return () => { map.off("click", onClick); focusSatByIndexRef.current = null; };

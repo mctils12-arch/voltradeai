@@ -26,6 +26,11 @@ TAP OFF IT (owner, Dec 27: "I could click off and get the map feel"): one tap an
 hands the ordinary map back from the same place, its card folded, the other satellites back on screen. It waits out a double tap (320 ms) and the map's
 own click, so a tap that picks another satellite moves the lock instead.
 
+WITH THE NEW MAP PAGE (#2203, merged in): the lock takes over from an object a click centered, starts from a view an open card holds off the middle without a jump, and
+finds its own middle between the panels: a phone's half-height card counts, and the legend when it stands over the middle. A satellite picked in the search from near the
+ground used to open its card and stay put ("no live position"), because positions stand still down there; it asks for a fresh one first and then locks.
+Live in desktop Chrome at 1280x850 and 412x915: search from city height, turn under, tap off, lock again, on board, and from a centered plane straight to the station; no page errors.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".

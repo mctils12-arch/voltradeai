@@ -185,6 +185,10 @@ test("panels: the craft sits in the middle of what they leave free", () => {
   r.cam.setInsets(i); r.step(150);
   assert.ok(Math.abs(r.where()!.y - 280) < 0.5, JSON.stringify(r.where()));
   assert.deepEqual(insetsFrom({ left: 0, top: 0, right: 1440, bottom: 900 }, [{ left: 1060, top: 60, right: 1420, bottom: 700 }]), { left: 0, top: 0, right: 380, bottom: 0 });
+  // the legend beside an open card lies over the middle: the craft moves up, the shortest way off it; at the edge it costs nothing
+  const desk = { left: 0, top: 0, right: 1280, bottom: 850 };
+  assert.deepEqual(insetsFrom(desk, [{ left: 69, top: 66, right: 420, bottom: 284 }], [{ left: 432, top: 395, right: 704, bottom: 786 }]), { left: 0, top: 0, right: 0, bottom: 455 });
+  assert.deepEqual(insetsFrom(desk, [], [{ left: 19, top: 395, right: 290, bottom: 786 }]), { left: 0, top: 0, right: 0, bottom: 0 });
 });
 
 test("Inspect, Orbit, ground lock and on board: the craft (or its ground point) keeps its place through every change", () => {

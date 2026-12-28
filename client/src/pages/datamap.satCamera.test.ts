@@ -57,6 +57,21 @@ test("letting go gives the ordinary map back: the whole sky, the selection kept"
   assert.ok(/const op = craftCamRef\.current\?\.active \? 1 : lodOpacity/.test(page));
 });
 
+test("a satellite picked in the search from near the ground gets a position before the lock", () => {
+  const wait = between(page, "satWhenLiveRef.current = (then) => {", "const applyLod = () => {");
+  assert.ok(/if \(!lodPaused \|\| !worker\) \{ then\(\); return; \}/.test(wait) && /type: "tick", timeMs: simNow\(\)/.test(wait), "positions stand still down there: ask for one now");
+  const tick = between(page, "worker.onmessage = (ev: MessageEvent<SatWorkerOutbound>) => {", 'worker.postMessage({ type: "init", gp })');
+  assert.ok(tick.indexOf("setTickTime(") < tick.indexOf("waiting?.()"), "the lock starts from the new position");
+  assert.ok(/focusSatByIndexRef\.current = \(index\) => \{/.test(page) && /whenLive\(go\)/.test(page), "the search goes through it");
+});
+
+test("the lock and the new page share the middle of the view", () => {
+  const lock = between(page, "const lockSat = useCallback(", "}, []);");
+  assert.ok(/centredRef\.current\) setCentred\(null\)/.test(lock), "what an earlier click centered lets go");
+  assert.ok(/if \(!go && craftCamRef\.current\?\.active\) return;/.test(page), "a card opening never moves the map under the lock");
+  assert.ok(/if \(mode\) viewPadRef\.current = NO_PAD;/.test(page), "after the lock the page starts from no padding");
+});
+
 test("every camera button, key and the dial drive the locked satellite, and the rig writes nothing", () => {
   const frame = between(nav, "const frame = (now: number) => {", "const lc = map.getCenter()");
   assert.ok(/if \(craft\(\)\) \{[\s\S]*return;\s*\}/.test(frame), "the rig's frame ends before its jumpTo");

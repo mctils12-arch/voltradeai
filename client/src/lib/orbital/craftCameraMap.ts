@@ -302,8 +302,13 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
   };
 }
 
-/** How much of the map the panels cover, from their boxes: a wide one takes the top or bottom, a tall one a side. */
-export function insetsFrom(map: { left: number; top: number; right: number; bottom: number }, boxes: { left: number; top: number; right: number; bottom: number }[]): { left: number; top: number; right: number; bottom: number } {
+type Edges = { left: number; top: number; right: number; bottom: number };
+/**
+ * How much of the map the panels cover, from their boxes: a wide one takes the top or bottom, a tall one a side.
+ * `loose` ones (the legend) count only when they lie over the middle that leaves, and then push it off by the
+ * shortest way: up, down or to a side.
+ */
+export function insetsFrom(map: Edges, boxes: Edges[], loose: Edges[] = []): Edges {
   const w = map.right - map.left, h = map.bottom - map.top;
   const out = { left: 0, top: 0, right: 0, bottom: 0 };
   for (const b of boxes) {
@@ -316,6 +321,17 @@ export function insetsFrom(map: { left: number; top: number; right: number; bott
       if ((l + r) / 2 > (map.left + map.right) / 2) { if (map.right - r < 0.2 * w) out.right = Math.max(out.right, map.right - l); }
       else if (l - map.left < 0.2 * w) out.left = Math.max(out.left, r - map.left);
     }
+  }
+  const GAP = 40; // px of clear map wanted around the craft
+  for (const b of loose) {
+    const x = (map.left + out.left + map.right - out.right) / 2, y = (map.top + out.top + map.bottom - out.bottom) / 2;
+    if (b.right - b.left < 2 || b.bottom - b.top < 2 || b.left > x + GAP || b.right < x - GAP || b.top > y + GAP || b.bottom < y - GAP) continue;
+    const ways = [
+      { ...out, bottom: map.bottom - b.top }, { ...out, top: b.bottom - map.top }, { ...out, right: map.right - b.left }, { ...out, left: b.right - map.left },
+    ].filter((o) => w - o.left - o.right > 0.4 * w && h - o.top - o.bottom > 0.4 * h);
+    const moved = (o: Edges) => Math.abs(o.left - out.left - o.right + out.right) + Math.abs(o.top - out.top - o.bottom + out.bottom);
+    ways.sort((p, q) => moved(p) - moved(q));
+    if (ways[0]) Object.assign(out, ways[0]);
   }
   return out;
 }
