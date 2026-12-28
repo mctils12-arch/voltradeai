@@ -233,6 +233,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNot
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installWideTiles } from "@/lib/wideTiles";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installGroundLookups } from "@/lib/groundLookups";
@@ -4772,6 +4773,9 @@ export default function DataMapPage() {
         // The ground's height and what is under the mouse, asked thousands of
         // times, answered once per view and per mouse move (lib/groundLookups.ts).
         installGroundLookups(map);
+        // A fast zoom out: wider tiles of every layer are ready, and the levels on
+        // the way aren't asked for (lib/wideTiles.ts).
+        installWideTiles(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -12123,8 +12127,26 @@ export default function DataMapPage() {
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
+    /** Zoomed out to a wide view: the planes the last wide answer had, now, not after the
+     *  next answer (lib/air/globalFeed.ts atOnce: each row keeps its age). */
+    const showLastWide = () => {
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (!airFeed || !hsrc || opts.fastWhen?.() === true) return; // an open card's plane never goes back in time
+      const b = map.getBounds();
+      const d = airFeed.atOnce({ north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() }, map.getZoom());
+      if (!d) return;
+      const dd = opts.transformData ? opts.transformData(d) : d;
+      lastPayload = dd; vectorsCurrent = false; glideTrimmed = false;
+      glideAnchor = performance.now(); lastGlideDt = -1;
+      const features = opts.toFeatures(dd);
+      hsrc.setData({ type: "FeatureCollection" as const, features });
+      drawnMark = { at: Date.now(), view: "last wide answer", count: features.length, state: "held" }; // any answer is written over it
+      heldNewer = false; heldMark = null;
+      bumpPerf(SOURCE_WRITE_METRIC.written);
+    };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
+      try { showLastWide(); } catch (e) { console.warn(`[${id}] last wide view failed:`, e); }
       moveDebounce = window.setTimeout(() => {
         try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
@@ -12141,7 +12163,7 @@ export default function DataMapPage() {
           if (!isNewQuestion(lastFetch, lastFailedAsk, next)) return;
         } catch {}
         void cycle(false);
-      }, 400);
+      }, airFeed?.isGlobal() ? 150 : 400); // the wide feed answers from the server's memory, and only with what changed
     };
     map.on("moveend", onMove);
     // Lazy vector build: crossing into vector-visible zoom between ticks

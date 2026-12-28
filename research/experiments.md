@@ -128261,3 +128261,17 @@ NOT CHECKED: a real mouse on the live map.
 COST: none.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1908)
+
+**Asked:** "when I zoom back out really fast, it populates everything else".
+
+**Found in the code.** (1) MapLibre keeps no tile wider than those on the screen, and does not look in its own cache for a stand-in. (2) A zoom from 14.5 to 5 in 0.9 s crosses nine levels; on the test bench each layer asks for 62 tiles on the way and gives them up again, so 100 layers ask for about 6,000 before the ones the view ends on. (3) The planes of the wide feed are thrown away when the map zooms in, and asked for again 0.4 s after the zoom has ended.
+
+**Built.** While the map stands still, each still layer's tiles for two wider views (five levels apart) go straight into MapLibre's cache: six at a time, at most 1,800 on a large screen and 500 on a small one, stopped by any movement, without a frame drawn. A missing tile shows the closest wider one. Above five levels a second, tiles that are not there are not asked for until it slows. The planes of the last wide answer are kept up to ten minutes, shown at once with their real age (dimmed past two minutes), and the next ask is only for what has changed since.
+
+**On the test bench** (MapLibre's own tile manager and camera, 1280 x 585, 14.5 to 5 in 0.9 s, nothing answered on the way): stock leaves more than 100 of 144 points of the screen empty; with this none.
+
+**Not measured yet:** the time until everything is back in a real browser, the memory the prepared tiles take, and the frame time while they are prepared. The zoom test is in the shared speed test (`fastZoom`).
+
+**Rollback:** revert; or drop the one line `installWideTiles(map)`.
