@@ -88,3 +88,12 @@ test("reading and tapping on a phone: 11 px and 44 px floors, and a data table i
   assert.match(shared, /\.vt-shortvol-body > \.vt-filings-tablewrap \{ flex: 0 0 auto; max-height: max\(320px, calc\(100dvh - 240px\)\); \}/);
   for (const [, px] of css.matchAll(/(?<!")font-size: ([\d.]+)px/g)) assert.ok(Number(px) >= 11 || px === "8", `${px}px in phoneLayout.css`); // 8 px: the padlock glyph on a tab
 });
+
+test("the map's layers panel on a phone: readable labels, a name a finger can hit, and a tag that is a pill, not a bar", () => {
+  const shared = css.slice(css.indexOf(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`));
+  for (const c of ["vt-kind-badge", "vt-layer-group-count", "vt-layer-contract", "vt-layer-covnote"]) {
+    assert.match(shared, new RegExp(`\\.vt-layer-panel :is\\([^{]*\\.${c}[^{]*\\{ font-size: 11px; \\}`), c);
+  }
+  assert.match(shared, /\.vt-layer-panel \.vt-layer-namebtn \{ min-height: 44px;/);
+  assert.match(read("../index.css"), /\.vt-layer-name \{[^}]*flex-direction: column; align-items: flex-start;/);
+});
