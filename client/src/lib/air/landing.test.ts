@@ -28,6 +28,16 @@ test("on final it has not landed yet; parked is a fact, not an estimate", () => 
   const r = parseLanding({ ...raw, state: "parked", parked_at: T + 3 * 60_000, place: "north hangar ramp", estimate: null }); assert.ok(r);
   assert.equal(landingLines(r, T, clock).arrival, "On the north hangar ramp since T+3");
 });
+test("a private plane's usual ramp is said without a time; an airline's concourse goes beside the countdown", () => {
+  const jet = parseLanding({ ...raw, usual: "north hangar ramp", estimate: null }); assert.ok(jet);
+  assert.deepEqual(landingLines(jet, T + 60_000, clock), { landed: "Landed T+0 on runway 01L, 1 min ago", arrival: "Usual spot: north hangar ramp", estimated: false, detail: "Far runway, by I-485" });
+  // the hangars are not at the terminal, so being between the runways says nothing about a gate
+  assert.equal(landingLines({ ...jet, on_side: true }, T, clock).arrival, "Usual spot: north hangar ramp");
+  const air = parseLanding({ ...raw, usual: "Concourse C" }); assert.ok(air);
+  assert.match(landingLines(air, T, clock).detail ?? "", /^About T\+7\. Usual spot: Concourse C\. Far runway/);
+  const timed = parseLanding({ ...raw, usual: "north hangar ramp", estimate: { ...est, to: "ramp", words: "On the ramp" } }); assert.ok(timed);
+  assert.ok(!landingLines(timed, T, clock).detail?.includes("Usual spot"));
+});
 test("no estimate means no arrival line, and an answer in another form is nothing", () => {
   const l = parseLanding({ ...raw, estimate: null }); assert.ok(l); assert.equal(landingLines(l, T, clock).arrival, null);
   for (const bad of [null, undefined, "x", {}, { ...raw, state: "?" }, { ...raw, down_at: "soon" }]) assert.equal(parseLanding(bad), null);

@@ -90,6 +90,20 @@ test("a visitor is told about airline landings only; the owner about every plane
   }
 });
 
+test("a private plane that parked on the same ramp twice is told its usual spot on the next landing; twice in different places, nothing", () => {
+  const who = { hex: "aae267", reg: "N1", callsign: "N1", type: "C68A" }, GA: [number, number] = [35.2103, -80.9319], NR: [number, number] = [35.2203, -80.9312];
+  for (const [second, want] of [[GA, "general aviation ramp"], [NR, null]] as const) {
+    const tr = new ArrivalTracker(KCLT);
+    for (const [i, g] of [GA, second].entries()) for (const f of fly("36", g as [number, number], { taxiMin: 3, start: T0 + i * 7200_000, who })) tr.push(f);
+    assert.deepEqual(tr.history().map((l) => l.spot?.map((v) => Math.round(v * 1e4) / 1e4)), [GA, second]);
+    const next = fly("18", GA, { start: T0 + 4 * 7200_000, who });
+    for (const f of next.slice(0, 5)) tr.push(f);
+    const v = landingView(tr, who.hex, next[4].t);
+    assert.equal(v?.state, "on_final"); assert.equal(v?.usual, want); assert.equal(v?.estimate, null, "no time before there are timed ramp landings");
+    assert.equal(tellable(tr, who.hex, next[4].t, false), false);
+  }
+});
+
 test("silent after short final while the feed works: it landed, with no taxi time; with the feed down, nothing is claimed", () => {
   for (const feedUp of [true, false]) {
     const closed: Landing[] = [], tr = new ArrivalTracker(KCLT, (l) => closed.push(l));

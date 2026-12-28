@@ -58,6 +58,8 @@ export interface Landing {
   side_at: number | null; side_seen: boolean;
   /** stopped at a gate or on a ramp */
   parked_at: number | null; place: string | null; area: string | null;
+  /** where it stopped, lat lon: a ramp holds several hangars, and a plane's own spot tells them apart later */
+  spot?: [number, number];
   /** seconds from touchdown to the stop; null when either end was not seen */
   taxi_s: number | null;
   /** why there is no taxi time */
@@ -221,6 +223,7 @@ export class ArrivalTracker {
     const at = placeAt(this.spec, s.lat, s.lon);
     if (!at) return;
     l.parked_at = s.since; l.place = at.place; l.area = at.area;
+    l.spot = [Math.round(s.lat * 1e5) / 1e5, Math.round(s.lon * 1e5) / 1e5];
     if (s.hole > MAX_HOLE_MS) this.close(tr, "the stop fell in a gap in the feed");
     else if (l.down_err_s * 2000 > MAX_HOLE_MS) this.close(tr, "the touchdown fell in a gap in the feed");
     else { l.taxi_s = Math.round((s.since - l.down_at) / 1000); this.close(tr, null); }
