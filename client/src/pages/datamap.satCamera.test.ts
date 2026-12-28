@@ -68,7 +68,7 @@ test("a satellite picked in the search from near the ground gets a position befo
 test("space junk: the lock's taps are its own, and once it lets go a piece opens and replaces the satellite", () => {
   const hook = code(readFileSync(join(here, "../hooks/useSpaceJunk.ts"), "utf8"));
   assert.ok(/satCameraHeld: \(\) => craftCamRef\.current\?\.active \?\? false/.test(page), "held = the lock, or the glide back out of it");
-  assert.ok(/hitRef\.current = \(p\) => args\.current\.satCameraHeld\(\) \? null : nearestPick\(/.test(hook), "a folded satellite card alone does not stop the tap");
+  assert.ok(/near: \(p, r, max\) => \(args\.current\.satCameraHeld\(\) \? \[\] : layer\.near\(p, r, max\)\)/.test(hook), "a folded satellite card alone does not stop the tap");
   assert.ok(/openCard: \(card\) => \{ stopSatFocusRef\.current\?\.\(\); setDetail\(card\); \}/.test(page));
 });
 
