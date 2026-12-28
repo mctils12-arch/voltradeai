@@ -3,6 +3,29 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
+VERSION: v1.0.1878 (main at v1.0.1875).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, with a photo of the tilted map following a plane): "It need to render way faster and not show tiles".
+IN THE PHOTO: a staircase of sharp tiles with a flat green sheet behind it, light and dark squares, some blurred ones.
+CAUSES (read in the code and in maplibre-gl 5.24):
+1. The green sheet is the pinned level 5 photo, 5 km a pixel. For a missing tile MapLibre looks for a coarser one only among those on the map: it does not ask for one and does not look in its own cache, so ground that comes into view has nothing else.
+2. A photo tile that had arrived was held back from the 3D ground by our own bake batcher until the camera had been still for 0.3 s, or for 2 s, and then one ground tile every 4 frames. Following a plane the camera never rests.
+3. Tilted 30 to 60 degrees without terrain, full-size tiles were asked for up to the horizon.
+4. From about level 12 on Esri's photo is made of scenes with a tone each; a tilted view shows several levels at once.
+5. MapLibre never asks again for a tile that failed: while testing, the photo server refused a while and whole views stayed green until the camera went elsewhere.
+CHANGED: 1 coarser levels are asked for first, kept, and stand in for whatever is missing; 2 a ground tile whose photo is complete is redrawn on the next frame, two a frame at most, one still filling every 0.4 s, everything else as before; 3 far ground takes larger tiles from 30 degrees on, in windows of a million CSS pixels or more, with half MapLibre's allowance for slant (its own rule left the distance soft); a phone's view stays as it was; 4 each tile from level 12 on takes the broad tone of the coarser one it lies in, one small draw per tile, detail untouched, open water keeps its own blue, and the photo's extra contrast and saturation ease off between zoom 9 and 12; 5 a failed tile in view is asked for again after 1.5, 4, 10, 30 and 60 s, not when the server has none (404).
+SIMULATED (MapLibre's own tile manager and camera, 32 requests at a time, 2560 x 1200, share of the screen with nothing but the level 5 sheet, average over 6 s): 1,500 px/s drag at 400 ms a tile 63% -> 7% (the first 0.4 s only); zoom 11 to 15 17% -> 7%; opening at 55 degrees without terrain 169 -> 91 tiles, all sharp after 2.4 -> 1.2 s. With terrain the coarse tiles add 14% to the load and the last sharp tile comes 0.15 to 0.4 s later.
+LIVE MAP, the owner's computer, 2560 x 1305, this code loaded into the open page, 4 layers on:
+- opening a tilted view (zoom 13, 60 degrees, no terrain), places not seen before, 4 pairs: 272-275 -> 118-128 tiles; green sheet gone never within 6.5 s -> 0.9-1.1 s; all sharp later than 6.5 s -> 4.0-4.4 s; middle frame 73-84 -> 38-50 ms.
+- the same place twice near Charlotte, new code first, so the old one had the browser's cache: all sharp 6.5 -> 3.6 s and 5.9 -> 3.5 s.
+- moving fast (20 times a 200 m/s plane), no terrain: green sheet 20% of the picture on average -> 0; middle frame 108 -> 66 ms.
+- opening with 3D terrain, 3 pairs: sheet gone 5.5-6.2 -> 1.5-2.4 s, all sharp 5.5-6.2 -> 4.6-5.5 s. Moving fast with it: sheet 29% -> 0.3%; middle frame 190 -> 123 ms.
+- phone size (412 x 860, on the computer): 1.0-1.2 s before and 1.2 s after; the far-tile rule was taken out for phones after this, because the distance was softer.
+LOOKED AT: Charleston (sea), Charlotte, Las Vegas, New York, Rocky Mountain National Park, farmland. South of Charlotte and near Atlanta blue, brown and green scenes now read as one ground; a faint line stays where two scenes meet.
+NOT DONE: a real phone; the retry was tested against MapLibre's own tile manager, not against a refusing server.
+ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
@@ -128111,6 +128134,20 @@ TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-28 (owner, 12:40 ET) [REPAIR] — A tap in space stays in space while a satellite has the camera (client/src/lib/tapPick.ts, hooks/{useTapPick.tsx,useSpaceJunk.ts}, pages/datamap.tsx) (v1.0.1882)
+TERRITORY: T-CLIENT, the live map page.
+ASK (owner, verbatim): "So issues with sar hard to click on and it has a different it thinks i click on something else". His photo: a satellite locked over Panama, space junk all around it, and the open card is a bay's name, "Ensenada de Cazones".
+FOUND: while a satellite had the camera, space junk refused every tap, but it was still drawn. So a tap on a dot fell through to what lay behind it, and a place name answers a tap anywhere on its text. The locked satellite's own picture, up to 400 px wide, did not count either: only its middle did.
+CHANGED:
+- While a satellite has the camera, only what is in space answers, within 6 px of a mouse or 9 px of a finger. A piece of junk that opens this way ends the lock, and comes to the middle once the map is back. Anything else opens nothing: off the satellite the tap lets go of it, as before.
+- On the large picture of a picked plane or ship the same holds: what lies behind it does not answer.
+- Opening a card moved the middle of the view off the Legend even when nothing was held there: on a tilted view the whole picture leapt, and a tapped piece of junk went from y 387 to 759 or off the top. It moves now only for something in the middle.
+- A name written on the map (a town, a bay: text without a mark) comes after every mark and line in reach, and before areas.
+CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
+NOT CHECKED: a real mouse on the live map.
+COST: none.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 12:33 ET) [PRODUCT] — Landings at Charlotte Douglas: runway, touchdown, and how long the taxi in takes (server/airportArrivals.ts, arrivalLog.ts, cltGround.ts, datacore/airports/KCLT.json, client AirportArrivals.tsx, lib/air/landing.ts new) (v1.0.1885)
 ASK (Mike): the far runway by I-485 taxis longer; show the arrival time at the terminal, "just times and then have that plot", and which runway each plane landed on.
 METHOD: the runway is read from the plane's own track against the FAA's runway ends. A log keeps one line per landing: runway, touchdown, stop, gate or ramp. A taxi time counts only when neither end fell in a hole of more than 60 s in the signal, so a restart is never counted as taxi time.
@@ -128121,7 +128158,7 @@ PRIOR: 80% that after 7 days 01L's middle touchdown-to-gate time is at least 3 m
 FALSIFIED BY: that difference under 3 min, or fewer than 20 timed taxis on 01L and 36 after 7 days in use.
 CHECK AFTER RELEASE: /api/health aircraft_providers.lanes.adsbfi shows no refusals for clt-ground and no growth for the others; if it grows, 30 s, then off.
 ADDED THE SAME DAY (Mike, 13:27 ET: "use a plate"): the FAA airport diagram the site already serves, placed on the ground (server/airportDiagram.ts), recoloured for the dark card, and laid on the map under the lit landing runway while a plane lands and taxies in (LandingRunway.tsx, lib/air/landingRunwayLayer.ts). It is used only when every published runway end fits it to 2%; otherwise the card keeps the drawn field. FOUND: the shared corner fit (plateGeoref.ts) lost up to 0.6 point on an airport-sized chart to rounding; it is now fitted about the corners' middle.
-CHECKED AGAINST THE REAL CHART THE SAME DAY (AL-78, edition of 24 Dec 2026 to 21 Jan 2027): the FAA's file has no map corners and its grid labels are outlines, so the first version would have refused it. It is now placed as drawn: the black runway strips are matched to the published runway ends, then the printed half-minute grid settles the exact place. RESULT at KCLT: all six published ends within 0.1 page point (about 1 m) of the drawn ones, scale agreeing to 0.3%, and the 100-odd OpenStreetMap gates fall on the drawn concourses. Ramp boxes in datacore/airports/KCLT.json are now traced on this chart and stay clear of taxiways C and D, where a waiting plane would have read as parked; one ramp the first list missed (midfield hangars) is added.
+CHECKED AGAINST THE REAL CHART THE SAME DAY (AL-78, edition of 24 Dec 2026 to 21 Jan 2027): the FAA's file has no map corners and its grid labels are outlines, so the first version would have refused it. It is now placed as drawn: the black runway strips are matched to the published runway ends, then the printed half-minute grid settles the exact place. RESULT at KCLT: all six published ends within 0.1 page point (about 1 m) of the drawn ones, scale agreeing to 0.3%, and the 121 OpenStreetMap gates fall on the drawn concourses. Ramp boxes in datacore/airports/KCLT.json are now traced on this chart and stay clear of taxiways C and D, where a waiting plane would have read as parked; one ramp the first list missed (midfield hangars) is added.
 ADDED, 14:01 ET (Mike: "you know where the private ramps are and hangars based on the plane"): the card says a plane's usual spot from its own past stops (two or more, 60% agreeing), or its airline's concourse; nothing when they don't agree. Private planes on the owner's account only. The log now keeps the stop's position. The 28 recorded days show only 8 private planes parked, so this starts empty and learns.
 NOT CHECKED: the pages in a real browser (pictures were drawn from the components' own markup and rules), and the diagram code against the FAA's own CLT file, which this session can't fetch.
 ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
