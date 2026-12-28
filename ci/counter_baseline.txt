@@ -23,8 +23,8 @@ silent_py_handlers       243      non-increasing
 bare_except              3        non-increasing
 empty_ts_catch           467      non-increasing
 ts_any                   1171     non-increasing
-layers_full_schema       33        non-decreasing
-layers_with_lod          35        non-decreasing
+layers_full_schema       34        non-decreasing
+layers_with_lod          36        non-decreasing
 law_iv_scanned_files     18        non-decreasing
 order_post_sites         6        non-increasing
 design_token_drift       0        non-increasing
