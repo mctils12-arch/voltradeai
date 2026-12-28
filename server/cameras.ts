@@ -181,6 +181,28 @@ export interface CameraServiceOpts {
   /** LRU byte cap for cached stills (Law IV) */
   stillCacheBytes?: number;
   maxStillBytes?: number;
+  /** the last good catalog of each source, kept through a restart (none = memory only) */
+  kept?: KeptCatalogs;
+  /** how long one answer waits for the sources' own servers (ms) */
+  catalogWaitMs?: number;
+}
+
+export interface KeptCatalogs {
+  load(source: string): { at: number; cams: unknown } | null;
+  save(source: string, at: number, cams: readonly IngestedCamera[]): void;
+}
+
+/** An answer never waits longer than this for a source: what is held goes out
+ *  with its true age and `refreshing`, and the fetch finishes behind it. The
+ *  slowest source used to hold back every other one: 8.9 to 11.8 s on the live
+ *  site after a restart or a lapsed catalog (2026-12-28). */
+export const CATALOG_WAIT_MS = 1_500;
+
+/** The rows of a kept catalog that still hold together for this source. */
+export function keptCameras(source: string, cams: unknown): IngestedCamera[] {
+  if (!Array.isArray(cams)) return [];
+  return cams.filter((c): c is IngestedCamera => !!c && typeof c === "object" && c.source === source && typeof c.id === "string"
+    && [c.lat, c.lon, c.src_lat, c.src_lon].every((n) => typeof n === "number" && Number.isFinite(n)));
 }
 
 interface SourceState {
@@ -189,6 +211,12 @@ interface SourceState {
   fetched_at: number | null;
   error: string | null;
   inflight: Promise<void> | null;
+  /** the kept copy was looked for */
+  looked: boolean;
+  /** the rows came from the kept copy: shown at their true age, asked for again at once */
+  fromKept: boolean;
+  /** a failing source is left alone until then while there are kept rows to show */
+  retryAt: number;
 }
 
 export class CameraService {
@@ -202,6 +230,8 @@ export class CameraService {
   private log: (m: string) => void;
   private cap: number;
   private maxStill: number;
+  private kept: KeptCatalogs | null;
+  private wait: number;
   upstreamCalls = 0;
 
   constructor(private adapters: CameraAdapter[], opts: CameraServiceOpts = {}) {
@@ -210,19 +240,35 @@ export class CameraService {
     this.log = opts.log ?? ((m) => console.warn(m));
     this.cap = opts.stillCacheBytes ?? 48 * 1024 * 1024;
     this.maxStill = opts.maxStillBytes ?? 4 * 1024 * 1024;
+    this.kept = opts.kept ?? null;
+    this.wait = opts.catalogWaitMs ?? CATALOG_WAIT_MS;
     for (const a of adapters) {
-      this.st.set(a.id, { cams: [], byId: new Map(), fetched_at: null, error: null, inflight: null });
+      this.st.set(a.id, { cams: [], byId: new Map(), fetched_at: null, error: null, inflight: null, looked: false, fromKept: false, retryAt: 0 });
       this.buckets.set(a.id, new TokenBucket(a.stillRatePerSec, a.stillBurst, this.now));
     }
   }
 
   private adapter(id: string): CameraAdapter | undefined { return this.adapters.find((a) => a.id === id); }
 
+  /** After a restart: the source's last good catalog, dated when it was fetched. */
+  private restore(a: CameraAdapter, s: SourceState): void {
+    if (s.looked) return;
+    s.looked = true;
+    const copy = this.kept?.load(a.id);
+    const cams = copy ? keptCameras(a.id, copy.cams) : [];
+    if (!copy || !cams.length) return;
+    s.cams = cams;
+    s.byId = new Map(cams.map((c) => [c.id, c]));
+    s.fetched_at = copy.at;
+    s.fromKept = true;
+  }
+
   /** Refresh one source's catalog if its TTL lapsed (shared in-flight). */
   private async ensure(a: CameraAdapter): Promise<void> {
     const s = this.st.get(a.id)!;
-    const fresh = s.fetched_at != null && this.now() - s.fetched_at < a.catalogTtlMs;
-    if (fresh) return;
+    this.restore(a, s);
+    const fresh = !s.fromKept && s.fetched_at != null && this.now() - s.fetched_at < a.catalogTtlMs;
+    if (fresh || (s.fromKept && this.now() < s.retryAt)) return;
     if (s.inflight) return s.inflight;
     s.inflight = (async () => {
       try {
@@ -233,10 +279,15 @@ export class CameraService {
         s.byId = new Map(cams.map((c) => [c.id, c]));
         s.fetched_at = this.now();
         s.error = null;
+        s.fromKept = false;
+        if (cams.length) this.kept?.save(a.id, s.fetched_at, cams);
       } catch (e) {
         s.error = e instanceof Error ? e.message : String(e);
         // keep last-known; retry no sooner than a tenth of the TTL
-        s.fetched_at = s.fetched_at == null ? null : this.now() - a.catalogTtlMs + Math.max(60_000, a.catalogTtlMs / 10);
+        // (rows from the kept copy keep their own date: it is hours old, and shown)
+        const pause = Math.max(60_000, a.catalogTtlMs / 10);
+        if (s.fromKept) s.retryAt = this.now() + pause;
+        else s.fetched_at = s.fetched_at == null ? null : this.now() - a.catalogTtlMs + pause;
         this.log(`[cameras] PROVIDER FAILURE ${a.id}: ${s.error} — serving ${s.cams.length} last-known cameras`);
       } finally {
         s.inflight = null;
@@ -246,17 +297,24 @@ export class CameraService {
   }
 
   /** The catalog for the asked sources (all when omitted). Only the asked
-   *  sources are fetched upstream — a sub-layer nobody has on costs nothing. */
-  async catalog(only?: readonly string[]): Promise<{ sources: Array<CameraSourceMeta & { count: number; fetched_at: string | null; error: string | null }>; cameras: CameraRecord[] }> {
+   *  sources are fetched upstream — a sub-layer nobody has on costs nothing.
+   *  A source still fetching after `waitMs` is answered from what is held and
+   *  marked `refreshing`: ask again in a few seconds. */
+  async catalog(only?: readonly string[], waitMs = this.wait): Promise<{ sources: Array<CameraSourceMeta & { count: number; fetched_at: string | null; error: string | null; refreshing: boolean }>; cameras: CameraRecord[] }> {
     const want = only && only.length ? this.adapters.filter((a) => only.includes(a.id)) : this.adapters;
-    await Promise.all(want.map((a) => this.ensure(a)));
+    const all = Promise.all(want.map((a) => this.ensure(a)));
+    if (Number.isFinite(waitMs)) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([all, new Promise<void>((done) => { timer = setTimeout(done, waitMs); })]);
+      clearTimeout(timer);
+    } else await all;
     const cameras: CameraRecord[] = [];
     const sources = want.map((a) => {
       const s = this.st.get(a.id)!;
       for (const c of s.cams) { const { still_url: _omit, ...pub } = c; cameras.push(pub); }
       return {
         id: a.id, label: a.label, credit: a.credit, commercial_ok: a.commercial_ok, terms_url: a.terms_url,
-        count: s.cams.length, fetched_at: s.fetched_at == null ? null : new Date(s.fetched_at).toISOString(), error: s.error,
+        count: s.cams.length, fetched_at: s.fetched_at == null ? null : new Date(s.fetched_at).toISOString(), error: s.error, refreshing: s.inflight != null,
       };
     });
     return { sources, cameras };
@@ -338,7 +396,8 @@ export function registerCameraRoutes(app: Express, svc: CameraService): void {
     try {
       const q = typeof req.query.sources === "string" ? req.query.sources.split(",").map((x) => x.trim()).filter(Boolean) : [];
       const out = await svc.catalog(q);
-      res.set("Cache-Control", "public, max-age=300");
+      // an answer that is about to be replaced is not kept by the browser
+      res.set("Cache-Control", out.sources.some((s) => s.refreshing) ? "no-store" : "public, max-age=300");
       res.json({ kind: "raw", count: out.cameras.length, ...out });
     } catch (e) {
       res.status(500).json({ kind: "raw", error: e instanceof Error ? e.message : String(e), count: 0, sources: [], cameras: [] });
@@ -349,7 +408,7 @@ export function registerCameraRoutes(app: Express, svc: CameraService): void {
   app.get("/api/data/cameras/still/:id", async (req: Request, res: Response) => {
     const id = String(req.params.id || "");
     if (!svc.find(id)) {
-      await svc.catalog([id.split(":")[0]]); // first request after boot may arrive before the catalog
+      await svc.catalog([id.split(":")[0]], Infinity); // first request after boot may arrive before the catalog
       if (!svc.find(id)) return res.status(404).json({ error: "unknown camera" });
     }
     const out = await svc.still(id);
