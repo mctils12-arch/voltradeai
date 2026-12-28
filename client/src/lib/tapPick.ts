@@ -24,6 +24,7 @@
 
 import { clickTargetFor } from "./mapInteractions";
 import { clickTargetCandidates, humanizeLayerId, type LinePickFeature } from "./linePick";
+import { LEAD_ICON, standingLift } from "./standingSymbols";
 
 export interface Pt { x: number; y: number }
 export type PickKind = "own" | "point" | "line" | "name" | "area";
@@ -154,7 +155,8 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     return v;
   };
   const named = (id: string) => !!map.getLayoutProperty(id, "text-field");
-  const onlyName = (id: string) => named(id) && !map.getLayoutProperty(id, "icon-image");
+  // on the tilted map a city's name hangs on a thin line: still only a name
+  const onlyName = (id: string) => { const image = map.getLayoutProperty(id, "icon-image"); return named(id) && (!image || image === LEAD_ICON); };
   const by = new Map<string, Candidate>();
   const add = (c: Candidate) => {
     const was = by.get(c.key);
@@ -172,8 +174,10 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     if (kind === "area") { if (!hit) continue; dist = top * 1e-3; }
     else if (kind === "line") dist = hit ? top * 1e-3 : lineDistance(map, p, f.geometry); // on several: the top one first
     else {
-      const q = g && map.project(g);
-      dist = q ? Math.hypot(q.x - p.x, q.y - p.y) : Infinity;
+      // a standing symbol (lib/standingSymbols.ts) is the line from its spot up to the middle of its sign
+      const q = g && map.project(g), lift = q ? standingLift(f.layer) : 0;
+      dist = q ? Math.hypot(q.x - p.x, Math.max(0, p.y - q.y, q.y - lift - p.y)) : Infinity;
+      if (hit && lift) dist = Math.min(dist, R.close);
       if (hit && kind === "name") dist = top * 1e-3; else if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;

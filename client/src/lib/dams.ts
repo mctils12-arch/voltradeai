@@ -28,6 +28,7 @@
 import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
 import { CFS_TO_M3S, M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
+import { twoToneIcon } from "./mapIcons.ts";
 
 export type DamKind = "embankment" | "concrete" | "arch" | "other";
 export type DamHazard = "H" | "S" | "L" | "U";
@@ -113,12 +114,12 @@ export function damLayerDef(): Record<string, unknown> {
   return {
     id: DAM_LAYER_ID, type: "symbol", source: DAM_SOURCE_ID, "source-layer": DAM_SOURCE_LAYER,
     layout: {
-      "icon-image": damIconExpression(),
+      "icon-image": twoToneIcon(damIconExpression(), damColorExpression()),
       // the biggest dams (gate 0) a little larger; zoom drives the only top-level interpolate (style-spec rule)
       "icon-size": ["interpolate", ["linear"], ["zoom"],
-        2, ["case", ["==", ["get", "zg"], 0], 0.36, 0.28],
-        7, ["case", ["==", ["get", "zg"], 0], 0.5, 0.4],
-        12, ["case", ["==", ["get", "zg"], 0], 0.72, 0.6]],
+        2, ["case", ["==", ["get", "zg"], 0], 0.42, 0.34],
+        7, ["case", ["==", ["get", "zg"], 0], 0.56, 0.46],
+        12, ["case", ["==", ["get", "zg"], 0], 0.8, 0.68]],
       "icon-allow-overlap": ["step", ["zoom"], false, DAM_DECLUTTER_BELOW_ZOOM, true],
       "icon-ignore-placement": ["step", ["zoom"], false, DAM_DECLUTTER_BELOW_ZOOM, true],
       "symbol-sort-key": ["+", ["*", ["get", "zg"], 10], hzRank],

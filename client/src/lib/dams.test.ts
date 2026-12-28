@@ -6,7 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
-import { iconNames } from "./mapIcons.ts";
+import { iconNames, twoToneIcon } from "./mapIcons.ts";
 import {
   DAM_KIND_ORDER, DAM_HAZARD_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_KIND_OF_TYPE,
   DAM_MAX_FEATURES, DAM_LAYER_ID, DAM_SOURCE_ID, DAM_SOURCE_LAYER, DAM_DECLUTTER_BELOW_ZOOM, DAM_ZOOMS, NOT_STATED,
@@ -38,6 +38,10 @@ test("the map expressions are built from the same tables the legend renders", ()
   assert.equal(icon[icon.length - 1], DAM_KIND_ICON.other);
   const color = damColorExpression() as unknown[];
   for (const h of DAM_HAZARD_ORDER) assert.equal(color[color.indexOf(h) + 1], DAM_HAZARD_COLOR[h]);
+  // the picture drawn is the dam's type in its hazard colour, holding blue water: every colour must be #rrggbb
+  const def = damLayerDef() as { layout: Record<string, unknown> };
+  assert.deepEqual(def.layout["icon-image"], twoToneIcon(icon, color));
+  for (const h of DAM_HAZARD_ORDER) assert.match(DAM_HAZARD_COLOR[h], /^#[0-9a-f]{6}$/i);
 });
 
 test("kind decode matches the build's table", () => {
