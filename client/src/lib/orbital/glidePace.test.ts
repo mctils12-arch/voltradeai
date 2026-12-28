@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import type { CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import { fastestOnScreen, restLabels, waitForFrame } from './glidePace.js';
 import { SAT_STRIDE, SENTINEL_SKIP } from './satBuffer.js';
 import { FrameProjection } from '../glElev.js';
@@ -73,8 +74,8 @@ test('waitForFrame: one wait per map, and the layer that needs it first sets it'
 
 // ── the layer on a still map ──
 
-function glStub(): any {
-  return new Proxy({}, {
+function glStub(): WebGL2RenderingContext {
+  return new Proxy({} as WebGL2RenderingContext, {
     get(_t, prop) {
       const p = String(prop);
       if (p === 'getShaderParameter' || p === 'getProgramParameter') return () => true;
@@ -94,14 +95,14 @@ test('a still map with no satellite in view is left alone; one in view sets the 
   };
   const layer = new SatLayer({ now: () => now, setTimeoutFn: (_cb, ms) => timers.push(ms), clearTimeoutFn: () => {} });
   const gl = glStub(), f = flat(0.1);
-  const args: any = {
+  const args = {
     shaderData: { variantName: 'm', vertexShaderPrelude: '', define: '' },
     defaultProjectionData: { mainMatrix: f.main, fallbackMatrix: f.main, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0 },
-  };
+  } as unknown as CustomRenderMethodInput;
   const pass = (row: number[]) => { layer.updatePositions(sats(row), undefined, 1); layer.setTickTime(now); };
   const away = [0.9, 0.5, 5e5, 0, 0.0001, 0, 0], inView = [0.5, 0.5, 5e5, 0, 0.0002, 0, 0];
 
-  layer.onAdd(map as any, gl);
+  layer.onAdd(map as unknown as MapLibreMap, gl);
   pass(away);
   layer.render(gl, args); // the first frame of a camera: not known to be still
   assert.ok(repaints > 0);
@@ -123,18 +124,20 @@ test('a still map with no satellite in view is left alone; one in view sets the 
 
 // ── labels ──
 
+const asMap = (m: object) => m as unknown as MapLibreMap;
+
 function labelMap() {
   const on = new Map<string, Set<() => void>>();
-  const map: any = {
+  const map = {
     on: (e: string, f: () => void) => { if (!on.has(e)) on.set(e, new Set()); on.get(e)!.add(f); },
     off: (e: string, f: () => void) => { on.get(e)?.delete(f); },
     fire: (e: string) => { for (const f of on.get(e) ?? []) f(); },
     listeners: () => [...on.values()].reduce((s, v) => s + v.size, 0),
     _placementDirty: true,
-    style: { pauseablePlacement: { isDone: () => true }, placement: { lastPlacementChangeTime: -1e9, fadeDuration: 150 } },
+    style: { pauseablePlacement: { isDone: () => true }, placement: { lastPlacementChangeTime: -1e9, fadeDuration: 150 } } as Partial<{ pauseablePlacement: { isDone(): boolean }; placement: { lastPlacementChangeTime: number; fadeDuration: number } }>,
   };
   /** a drawn frame; true when MapLibre would ask for another */
-  const frame = () => { map._placementDirty = true; map.fire('render'); return map._placementDirty as boolean; };
+  const frame = () => { map._placementDirty = true; map.fire('render'); return map._placementDirty; };
   const round = (done = true) => { map.style.pauseablePlacement = { isDone: () => done }; };
   return { map, frame, round };
 }
@@ -142,7 +145,7 @@ function labelMap() {
 test('restLabels: extra label frames stop only once a round that began after the last change is through', () => {
   const { map, frame, round } = labelMap();
   let now = 0;
-  const end = restLabels(map, () => now);
+  const end = restLabels(asMap(map), () => now);
   assert.equal(frame(), true, 'the round that stood when we came may be old');
   round(false);
   assert.equal(frame(), true, 'under way');
@@ -156,7 +159,7 @@ test('restLabels: extra label frames stop only once a round that began after the
     round();
     assert.equal(frame(), false);
   }
-  map.style.placement.lastPlacementChangeTime = now = 1000;
+  map.style.placement!.lastPlacementChangeTime = now = 1000;
   assert.equal(frame(), true, 'a label fading in keeps every frame');
   now = 1151;
   assert.equal(frame(), false);
@@ -166,7 +169,7 @@ test('restLabels: extra label frames stop only once a round that began after the
 
 test('restLabels: shared by the layers of one map; a MapLibre without these pieces is left as it is', () => {
   const { map } = labelMap();
-  const a = restLabels(map), b = restLabels(map);
+  const a = restLabels(asMap(map)), b = restLabels(asMap(map));
   assert.equal(map.listeners(), 5);
   a(); a();
   assert.equal(map.listeners(), 5, 'the other still needs it');
@@ -174,7 +177,7 @@ test('restLabels: shared by the layers of one map; a MapLibre without these piec
   assert.equal(map.listeners(), 0);
   const { map: other, frame } = labelMap();
   other.style = {};
-  restLabels(other);
+  restLabels(asMap(other));
   assert.equal(frame(), true);
 });
 
