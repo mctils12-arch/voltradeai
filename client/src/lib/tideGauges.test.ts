@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   residClass, residColor, residLegendRows, tideFeatures, tideLayerDef, upsertTideLayer, removeTideLayer, tideStatusNote, tideCard,
   tracePath, yRange, RESID_BINS, RESID_NONE_COLOR, TIDE_ICON, TIDE_LAYER_ID, TIDE_SOURCE_ID, TIDE_MAX_FEATURES, type TideDetail,
+  tideOpeningCard,
 } from "./tideGauges.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -107,4 +108,27 @@ test("trace helpers: shared y range, scaled into the box", () => {
   const r = yRange([[0, 0], [1, 1]])!;
   assert.ok(r[0] < 0 && r[1] > 1);
   assert.equal(tracePath([[0, 0], [10, 1]], 100, 10, 0, 10, 0, 1), "0.0,9.0 100.0,1.0");
+});
+
+test("a tap opens at once from the row the layer holds: name and reading, nothing called unpublished yet", () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0);
+  const d = { fields: ["id", "name", "lat", "lon", "state", "datum", "t", "v", "pred", "resid", "q", "gl"],
+    rows: [["8443970", "Boston", 42.35, -71.05, "MA", "MLLW", now - 360_000, 2.1, 2.0, 0.1, "p", 0], ["9014070", "Algonac", 42.62, -82.53, "MI", "IGLD", null, null, null, null, null, 1]] };
+  const c = tideOpeningCard("8443970", d, now, "metric")!;
+  assert.equal(c.title, "Boston");
+  assert.deepEqual([c.lat, c.lon], [42.35, -71.05]);
+  assert.equal(c.stats[0].value, "2.10");
+  const gl = tideOpeningCard("9014070", d, now, "metric")!;
+  assert.equal(gl.title, "Algonac");
+  assert.match(gl.facts.find((f) => f.label === "Predicted tide")!.value, /Great Lakes/);
+  for (const x of [c, gl]) assert.ok(!x.facts.some((f) => f.value === "not published"));
+  assert.equal(tideOpeningCard("nope", d, now), null);
+  assert.equal(tideOpeningCard("8443970", null, now), null);
+});
+
+test("the page opens the card before it asks the server, and says so when the server does not answer", () => {
+  const src = fs.readFileSync(path.join(here, "../pages/datamap.tsx"), "utf8");
+  const click = src.slice(src.indexOf("const first = tideOpeningCard("), src.indexOf('setStatus("tide_gauges", "active"'));
+  assert.ok(click.indexOf("setDetail(") < click.indexOf("fetch(`/api/data/tide-gauges/"));
+  assert.match(click, /\.catch\(\(\) => fill\(\{ body: `\$\{TIDE_UNAVAILABLE_NOTE\}/);
 });

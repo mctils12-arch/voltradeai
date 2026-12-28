@@ -128400,3 +128400,15 @@ COST: none.
 ROLLBACK: revert.
 STARVED: no.
 
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome for issues ... the cards should work ui should look correct as a user should", 15:40 ET) [REPAIR] — Map cards, panels and controls: 63 faults found by reading every card and control (v1.0.1889)
+TERRITORY: T-CLIENT, one line in server/dossier.ts, shared last-and-minimal (package.json, research/*). No bot, account, payment, poller or archive code.
+WHY: three read-only audits of the map page: object cards, the panels around the map, the cards of every other layer.
+WORST: a large ocean quake was called a tsunami advisory (the USGS flag only says to look at tsunami.gov); substations and plants of the power grid layers opened nothing; a burned area could not be opened with Active fires on; satellite and ship height, speed and heading froze at the tap while looking live; a ship opened from search said heading 0 and no destination; Ctrl+F, Ctrl+R and Ctrl +/- moved the map; the full screen button opened a blank strip; one Escape in the search box closed four things behind it.
+CHANGED: (cards) lib/shipCard.ts, lib/liveCard.ts, lib/cardChips.ts, lib/cardText.ts, lib/hazardCards.ts, lib/gemCards.ts, lib/gridAreas.ts, lib/militaryCard.ts, lib/siteCard.ts, lib/pickLabels.ts, lib/orbital/satCard.ts; (controls) lib/escOrder.ts, lib/mapKeys.ts, lib/mapFullscreen.ts, lib/yearBar.ts, lib/navMenu.ts, lib/replay/snapshotRead.ts, lib/panelArbiter.ts; (new, small) a "Find a layer" box in the Layers panel, "Turn on Satellites to find ISS" in the search, an arrow back to a ship that left the view. Words: "As reported" and "Our estimate" for RAW and SIGNAL, and lib/plainWords.ts and lib/layerText.ts rewrite layer notes at display only: datacore/layers.json is untouched and no estimate lost its caution.
+AIRPORT TABLE: MTN is Martin State in Baltimore, not Dobbins; Duluth is DLH, not DUL.
+TESTS: about 20 new files; the visual harness text pins follow the new words. tsc 5 as before.
+NOT CHECKED YET: a real browser, at computer and phone width.
+PRIOR: 80% that no visitor-facing control regresses; the likeliest trouble is a tap on a substation area taking the place of a symbol above it.
+ROLLBACK: revert.
+STARVED: no.

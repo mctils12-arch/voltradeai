@@ -18,6 +18,7 @@ import { CELESTRAK_ORIGIN, parseCsvLine, parseGpCsv, type GpRecord, type SatcatR
 import { SAT_STRIDE } from './satBuffer.js';
 import { apsidesKm, orbitalSpeedKmh, periodMinutes } from './satDerived.js';
 import { epochAgeDays } from './propagate.js';
+import { ownerName } from './owners.js';
 import { fmtKm, fmtKmh, fmtSquareMeters, splitUnit } from '../units.js';
 
 export type JunkKind = 'debris' | 'stage';
@@ -214,14 +215,10 @@ export function junkStatusNote(recs: readonly JunkRecord[], shown: number, listA
     + (stale ? ' (CelesTrak is not answering, so this is the last good list)' : '');
 }
 
-/** SATCAT source codes behind 99% of the layer (celestrak.org/satcat/sources.php);
- *  any other code is shown as it is written. */
-const OWNERS: Record<string, string> = {
-  PRC: 'China', CIS: 'Russia / former USSR', US: 'United States', FR: 'France', IND: 'India', JPN: 'Japan',
-  ITSO: 'Intelsat', SEAL: 'Sea Launch', ESA: 'European Space Agency', CHBZ: 'China / Brazil',
-};
-
 export interface JunkCard {
+  /** its words this second (lib/liveCard.ts), and where it is */
+  refresh?: () => Partial<JunkCard>;
+  where?: () => { lon: number; lat: number; altM: number } | null;
   kind: 'space_junk';
   title: string;
   subtitle: string;
@@ -233,12 +230,14 @@ export interface JunkCard {
 }
 
 /**
- * The details card. `altKm` is the height at the tap (null = no position now).
+ * The details card, written at the tap and again while it is open. `altKm` is the
+ * height now (null = no position). `siblings` is sameLaunchCount's answer: it reads
+ * the whole list, so it is counted once and not every second.
  * `sc` is the SATCAT row; `catalog` says why it may be missing.
  */
 export function junkCard(
   r: JunkRecord,
-  recs: readonly JunkRecord[],
+  siblings: number,
   live: { altKm: number | null; nowMs: number },
   sc: SatcatRecord | null,
   catalog: 'loading' | 'ready' | 'error',
@@ -249,7 +248,6 @@ export function junkCard(
   const spd = kmh != null ? splitUnit(fmtKmh(kmh)) : { num: '—', unit: null };
   const per = periodMinutes(r.meanMotion);
   const launch = launchOf(r.intlDes);
-  const siblings = sameLaunchCount(r, recs);
   const ageDays = epochAgeDays(r.epoch, live.nowMs);
   const fact = (label: string, value: string | null) => (value ? { label, value } : null);
 
@@ -261,13 +259,13 @@ export function junkCard(
       { label: `Alt${alt.unit ? ` ${alt.unit}` : ''}`, value: alt.num },
       { label: `Spd${spd.unit ? ` ${spd.unit}` : ''}`, value: spd.num },
       { label: 'Incl', value: r.inclination != null ? `${r.inclination.toFixed(1)}°` : '—' },
-      { label: 'Per min', value: per != null ? per.toFixed(1) : '—' },
+      { label: 'Orbit time, min', value: per != null ? per.toFixed(1) : '—' },
     ],
     facts: [
       fact('Highest', aps ? fmtKm(aps.apogeeKm) : null),
       fact('Lowest', aps ? fmtKm(aps.perigeeKm) : null),
       fact('Launch date', sc?.launchDate ?? null),
-      fact('Owner', sc?.owner ? OWNERS[sc.owner] ?? sc.owner : null),
+      fact('Owner', ownerName(sc?.owner)),
       fact('Radar size', sc?.rcsMeters2 != null ? fmtSquareMeters(sc.rcsMeters2) : null),
       fact('Orbit age', ageDays != null ? fmtAge(ageDays * 86_400_000) : null),
       fact('Designator', r.intlDes),

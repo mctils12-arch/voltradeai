@@ -93,8 +93,8 @@ test("summarizeFurnaceUnits: groups by furnace type, one line per type, with a s
     { furnaceType: "bof", status: "retired", capacityTtpa: 1950 },
   ]);
   assert.equal(lines.length, 2);
-  assert.equal(lines[0], "2x EAF (2 operating), 2,000 ttpa");
-  assert.equal(lines[1], "1x BOF (1 retired), 1,950 ttpa");
+  assert.equal(lines[0], "2x Electric arc furnace (2 operating), 2 million tonnes a year");
+  assert.equal(lines[1], "1x Basic oxygen furnace (1 retired), 1.95 million tonnes a year");
 });
 
 test("summarizeFurnaceUnits: mixed statuses within one furnace type are broken out, never collapsed", () => {
