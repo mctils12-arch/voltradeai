@@ -406,7 +406,7 @@ test("tracked backup: it reserves its turn and waits for it; behind a queue long
   assert.equal(slept.length, 1);
 });
 
-test("production wiring: all four paths draw on the process-wide budget, and no fifth caller of adsb.fi exists", () => {
+test("production wiring: all five paths draw on the process-wide budget, and no sixth caller of adsb.fi exists", () => {
   const src = (f: string) => fs.readFileSync(path.join(HERE, f), "utf8");
   assert.match(src("coverageGapFill.ts"), /deps\.budget !== undefined \? deps\.budget : \(deps\.fetchImpl \? null : providerBudget\(GAPFILL_PROVIDER\)\)/);
   assert.match(src("trackedBackup.ts"), /deps\.budget !== undefined \? deps\.budget : \(deps\.fetchImpl \? null : providerBudget\(TRACKED_BACKUP_PROVIDER\)\)/);
@@ -417,13 +417,14 @@ test("production wiring: all four paths draw on the process-wide budget, and no 
   assert.ok(src("trackedPlanes.ts").includes("createTrackedBackup({ fetchImpl: deps.fetchImpl === fetch ? undefined : deps.fetchImpl, env: deps.env })"));
   assert.match(src("globalAircraft.ts"), /createSweepFailover\(\{\s*env, fetchImpl: deps\.fetchImpl,/);
   assert.ok(src("coverageGapFill.ts").includes("if (!shared) shared = createGapFiller();"));
-  // the modules that name adsb.fi's or airplanes.live's host are these four, each on the budget
+  // the modules that name adsb.fi's or airplanes.live's host are these five, each on the budget
+  // CHANGED ASSERTION 2026-12-28: cltGround.ts (one airport, for its landings) is the fifth
   const naming = fs.readdirSync(HERE)
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .filter((f) => /opendata\.adsb\.fi|api\.airplanes\.live/.test(src(f)))
     .sort();
-  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]);
-  for (const f of ["coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]) assert.ok(src(f).includes("providerBudget("), `${f} takes turns from the budget`);
+  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "cltGround.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]);
+  for (const f of ["cltGround.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]) assert.ok(src(f).includes("providerBudget("), `${f} takes turns from the budget`);
   assert.ok(src("aircraftTiling.ts").includes('budget.acquire("viewport", budgetWaitMs, sleep, now)'), "the viewport route's chain takes them inside fetchDiscs");
 });
 
