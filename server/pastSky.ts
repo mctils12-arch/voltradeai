@@ -33,6 +33,7 @@ import { isScheduledAirlineFlight } from "./filedPlanPrivacy";
 import { hexKey, keyHex, markGaps, parseTraceFile, pieceFixes, scanBlock, SKY_CREDIT, SKY_FLAG, SKY_GAP_SEC, thinTrack, type SkyAlt, type SkyFix, type SkyPart, type SkyPiece, type SourceTrace } from "./skyDay";
 import { CRUISE_HOLE_SEC, CUT_SEC, LOW_FT, joinFlights, pickFlight, splitFlights, type CallFix, type DayFlight, type PastFlight } from "./pastFlights";
 import { airportNear, type PastAirport } from "./pastAirport";
+import { mergeTraces } from "./skyFill";
 import { SkyStore, type OpenDay, type SkyBlockRef } from "./skyStore";
 
 export type PastStatus = "full" | "thin" | "none";
@@ -94,19 +95,22 @@ export class PastSky {
     const k = `${d.h.day}|${hex}`;
     const hit = this.traces.get(k);
     if (hit !== undefined) { this.traces.delete(k); this.traces.set(k, hit); return hit; }
-    const at = await this.store.trace(d, hex);
-    let tr: SourceTrace | null = null;
-    if (at) {
+    const read = async (copy: 1 | 2, parts: SkyPart[]): Promise<SourceTrace | null> => {
+      const at = await this.store.trace(d, hex, copy);
+      if (!at) return null;
       if (at.size > TRACE_MAX_BYTES) throw new Error("trace too large");
       const body: Buffer[] = [];
-      for (const r of partRanges(d.h.source.parts, at.off, at.size)) {
+      for (const r of partRanges(parts, at.off, at.size)) {
         const res = await this.fetchImpl(r.url, { headers: { range: `bytes=${r.from}-${r.to}` }, signal: AbortSignal.timeout(12_000) });
         if (res.status !== 206) { await res.body?.cancel(); throw new Error(`archive answered ${res.status}`); }
         body.push(Buffer.from(await res.arrayBuffer()));
       }
-      tr = parseTraceFile(Buffer.concat(body));
-      if (!tr || tr.hex !== hex) throw new Error("archive returned another aircraft");
-    }
+      const got = parseTraceFile(Buffer.concat(body));
+      if (!got || got.hex !== hex) throw new Error("archive returned another aircraft");
+      return got;
+    };
+    const x = d.h.extra;
+    const tr = x ? mergeTraces(await read(1, d.h.source.parts), await read(2, x.parts), d.h.t0, x.windows) : await read(1, d.h.source.parts);
     this.traces.set(k, tr);
     while (this.traces.size > TRACE_KEEP) this.traces.delete(this.traces.keys().next().value as string);
     return tr;

@@ -6,8 +6,8 @@
 // nothing can move on that. adsb.lol publishes every aircraft of a UTC day,
 // every few seconds, as a free daily archive (ODbL 1.0; about 3.5 GB a day).
 //
-// THE FILE ("YYYY-MM-DD.sky", scripts/sky_day_build.ts makes it, never this
-// server) is read by byte range, so a question about one area and a few hours
+// THE FILE ("YYYY-MM-DD.sky", server/skyBuild.ts makes it, in a
+// process of its own) is read by byte range, so a question about one area and a few hours
 // touches only its own pieces:
 //   magic "VTSKY1\n\0" | u32 header length | header JSON | sections
 //   - hex index: every aircraft of the day -> where its FULL trace lies in the
@@ -68,7 +68,12 @@ export interface SkyHeader {
   hexIndex: { off: number; count: number; fan: number[] };
   fine: SkySection;
   coarse: SkySection;
+  /** the day's second copy, used only for the hours the first one lost (skyFill.ts) */
+  extra?: SkyExtra;
 }
+/** `windows` = [from, to) seconds after t0; `hexIndex` as above, into this copy's own parts */
+export interface SkyExtra { tag: string; parts: SkyPart[]; windows: Array<[number, number]>; hexIndex: { off: number; count: number; fan: number[] } }
+export interface TraceAt { key: number; off: number; size: number }
 
 export const SKY_CREDIT = {
   text: "Recorded positions: adsb.lol contributors",
@@ -365,28 +370,34 @@ export function parseSkyHeader(head: Buffer): { header: SkyHeader; dataOff: numb
   if (h?.v !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(h.day) || Date.parse(`${h.day}T00:00:00Z`) / 1000 !== h.t0) return null;
   if (!Array.isArray(h.source?.parts) || !h.source.parts.every((p) => PART_URL.test(p.url) && p.size > 0)) return null;
   if (!(h.flights?.slots > 0)) return null;
+  if (h.extra && (!Array.isArray(h.extra.parts) || !h.extra.parts.every((p) => PART_URL.test(p.url) && p.size > 0) || h.extra.hexIndex?.fan?.length !== 258 || !Array.isArray(h.extra.windows))) return null;
   if (h.hexIndex?.fan?.length !== 258 || h.fine?.hours?.length !== 25 || h.coarse?.hours?.length !== 25) return null;
   return { header: h, dataOff: 12 + len };
 }
 
+function hexTable(index: TraceAt[]): { buf: Buffer; fan: number[] } {
+  const idx = index.slice().sort((a, b) => hexBucket(a.key) - hexBucket(b.key) || a.key - b.key);
+  const buf = Buffer.alloc(idx.length * SKY_HEX_REC);
+  const fan = new Array<number>(258).fill(0);
+  idx.forEach((r, i) => {
+    buf.writeUInt32LE(r.key, i * SKY_HEX_REC);
+    buf.writeUIntLE(r.off, i * SKY_HEX_REC + 4, 5);
+    buf.writeUIntLE(Math.min(r.size, 0xffffff), i * SKY_HEX_REC + 9, 3);
+    fan[hexBucket(r.key) + 1] = i + 1;
+  });
+  for (let k = 1; k < 258; k++) fan[k] = Math.max(fan[k], fan[k - 1]);
+  return { buf, fan };
+}
+
 /** assemble the file (the builder and the tests). Blocks come already gzipped. */
-export function buildSkyFile(meta: Omit<SkyHeader, "v" | "flights" | "hexIndex" | "fine" | "coarse" | "credit">,
-  index: Array<{ key: number; off: number; size: number }>,
-  fine: Map<number, Buffer>, coarse: Map<number, Buffer>, flights: Buffer[]): Buffer[] {
+export function buildSkyFile(meta: Omit<SkyHeader, "v" | "flights" | "hexIndex" | "fine" | "coarse" | "credit" | "extra">,
+  index: TraceAt[], fine: Map<number, Buffer>, coarse: Map<number, Buffer>, flights: Buffer[],
+  second?: Omit<SkyExtra, "hexIndex"> & { index: TraceAt[] }): Buffer[] {
   // the slot table comes first, so the read that brings the header brings it too
   const table = Buffer.alloc(flights.length * 8);
   let fo = 0;
   flights.forEach((b, i) => { table.writeUInt32LE(fo, i * 8); table.writeUInt32LE(b.length, i * 8 + 4); fo += b.length; });
-  const idx = index.slice().sort((a, b) => hexBucket(a.key) - hexBucket(b.key) || a.key - b.key);
-  const hexBuf = Buffer.alloc(idx.length * SKY_HEX_REC);
-  const fan = new Array<number>(258).fill(0);
-  idx.forEach((r, i) => {
-    hexBuf.writeUInt32LE(r.key, i * SKY_HEX_REC);
-    hexBuf.writeUIntLE(r.off, i * SKY_HEX_REC + 4, 5);
-    hexBuf.writeUIntLE(Math.min(r.size, 0xffffff), i * SKY_HEX_REC + 9, 3);
-    fan[hexBucket(r.key) + 1] = i + 1;
-  });
-  for (let k = 1; k < 258; k++) fan[k] = Math.max(fan[k], fan[k - 1]);
+  const { buf: hexBuf, fan } = hexTable(index);
   const hexOff = table.length + fo;
   let off = hexOff + hexBuf.length;
   const bodies: Buffer[] = [];
@@ -410,9 +421,11 @@ export function buildSkyFile(meta: Omit<SkyHeader, "v" | "flights" | "hexIndex" 
   };
   const f = section(SKY_FINE_DEG, fine), nFine = bodies.length;
   const c = section(SKY_COARSE_DEG, coarse);
-  const header: SkyHeader = { v: 1, ...meta, credit: { ...SKY_CREDIT }, flights: { off: 0, slots: flights.length, body: table.length }, hexIndex: { off: hexOff, count: idx.length, fan }, fine: f.sec, coarse: c.sec };
+  const header: SkyHeader = { v: 1, ...meta, credit: { ...SKY_CREDIT }, flights: { off: 0, slots: flights.length, body: table.length }, hexIndex: { off: hexOff, count: index.length, fan }, fine: f.sec, coarse: c.sec };
+  const more = second ? hexTable(second.index) : null;
+  if (second && more) header.extra = { tag: second.tag, parts: second.parts, windows: second.windows, hexIndex: { off, count: second.index.length, fan: more.fan } };
   const hj = Buffer.from(JSON.stringify(header), "utf8");
   const len = Buffer.alloc(4);
   len.writeUInt32LE(hj.length);
-  return [SKY_MAGIC, len, hj, table, ...flights, hexBuf, f.buf, ...bodies.slice(0, nFine), c.buf, ...bodies.slice(nFine)];
+  return [SKY_MAGIC, len, hj, table, ...flights, hexBuf, f.buf, ...bodies.slice(0, nFine), c.buf, ...bodies.slice(nFine), ...(more ? [more.buf] : [])];
 }

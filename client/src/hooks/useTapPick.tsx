@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
-import { candidatesAt, decide, decideAgain, withPicked, type Candidate, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
+import { candidatesAt, decide, decideAgain, decideHeld, withPicked, type Candidate, type Held, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
 import { outlinePicked } from "@/lib/pickedOutline";
 import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
 import { fmtBandHeight } from "@/lib/heightLegend";
@@ -21,6 +21,8 @@ export interface TapPickArgs {
   layerName: (layerId: string) => string;
   /** the height the registry gives a layer, in metres */
   layerHeight: (layerId: string) => number | undefined;
+  /** something else has this spot: a satellite has the camera, or the picked craft is drawn large here */
+  held: (p: { x: number; y: number }) => Omit<Held, "coarse"> | null;
   /** a line with no card of its own gets the general one */
   openLine: (c: Candidate, e: MapMouseEvent) => void;
   /** the open card, as one string; null when none is open: the mark ends with it */
@@ -74,6 +76,8 @@ export function useTapPick(a: TapPickArgs) {
     const look = (p: { x: number; y: number }, coarse: boolean, picked?: Candidate | null) => {
       try {
         const all = withPicked(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight), picked, spot(picked), p, coarse);
+        const held = args.current.held(p);
+        if (held) return decideHeld(all, { ...held, coarse });
         const km = eyeKm(map);
         return decideAgain(decide(all, coarse, km == null ? Infinity : km * 1000), all, picked);
       }
@@ -127,8 +131,8 @@ export function useTapPick(a: TapPickArgs) {
         timer = 0;
         if (!last || map.isMoving() || args.current.spaceActiveRef.current || menuRef.current) return;
         const p = at(last), pick = look(p, false);
-        if (!pick) hover(null); else if (pick.kind === "list") hover(pick.items[0], p, pick.items.length - 1); else hover(pick, p);
-        map.getCanvas().style.cursor = pick ? "pointer" : "";
+        if (!pick) hover(null); else if (pick.kind === "list") hover(pick.items[0] ?? null, p, pick.items.length - 1); else hover(pick, p);
+        map.getCanvas().style.cursor = pick && !(pick.kind === "list" && !pick.items.length) ? "pointer" : "";
       }, HOVER_MS);
     };
     const onLeave = () => { last = null; hover(null); };
