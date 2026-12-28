@@ -212,6 +212,140 @@ def park_270(b, whole, parts, k):
     return [({**r, **skin}, g, z0, z1) for r, g, z0, z1 in parts]
 
 
+def shard(b, whole, parts, k):
+    """Eight sheets of glass leaning in towards one point, each ending at its own height (235 to 310 m) and standing a little
+    past the next, round a narrower core; open to the sky at the top. The source has them as upright boxes."""
+    glass = {**b, "facade_color": "#b4c6ce", "facade_material": "glass", "wall_kit": KIT["glass_silver"], "roof_shape": None, "bare_roof": True}
+    c, tip, point = whole.centroid, (-5, 3), 344  # where the sheets would meet
+    sheets = [((-21, -16), (-1, -30), 310), ((-1, -30), (17, -18), 254), ((17, -18), (26, 9), 290), ((28, 15), (12, 31), 304), ((13, 33), (-7, 43), 252), ((-7, 43), (-30, 21), 310), ((-29, 21), (-40, -4), 260), ((-40, -4), (-21, -16), 235)]
+    at = lambda p, z, s=1.0: (tip[0] + (p[0] - tip[0]) * s * (1 - z / point), tip[1] + (p[1] - tip[1]) * s * (1 - z / point), z)  # noqa: E731
+    faces, core = [], []
+    for p, q, top in sheets:
+        d = math.dist(p, q)
+        e = ((q[0] - p[0]) / d, (q[1] - p[1]) / d)
+        a, z = (p[0] - e[0] * .7, p[1] - e[1] * .7), (q[0] + e[0] * .7, q[1] + e[1] * .7)
+        out = ((p[0] + q[0]) / 2 - tip[0], (p[1] + q[1]) / 2 - tip[1], 0)
+        faces.append((0, facing([at(a, 0), at(z, 0), at(z, top), at(a, top)], out)))
+        core.append((0, facing([at(p, 0, .93), at(q, 0, .93), at(q, 244, .93), at(p, 244, .93)], out)))
+    core.append((0, facing([at(p, 244, .93) for p, _, _ in sheets], (0, 0, 1))))
+    low = [({**r, "facade_color": "#8fa3ad", "facade_material": "glass"}, g, z0, z1) for r, g, z0, z1 in parts if z1 < 100]
+    return low or [(glass, whole, 0, 4)], c, [(glass, faces), ({**glass, "facade_color": "#7d929c"}, core)]
+
+
+def gherkin(b, whole, parts, k):
+    """30 St Mary Axe: round, widest a third of the way up, closing to a glass dome at 180 m, with dark bands winding round it"""
+    c, n, step = whole.centroid, 36, 7.5
+    radius = [(0, 24.6), (20, 26.4), (45, 28.0), (68, 28.2), (90, 27.4), (112, 25.2), (132, 21.8), (148, 17.4), (160, 12.8), (170, 7.8), (177, 3.4), (180, .3)]
+
+    def r(z):
+        for (z0, r0), (z1, r1) in zip(radius, radius[1:]):
+            if z <= z1:
+                return r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+        return radius[-1][1]
+    ring_ = lambda j: [(r(j * step) * math.cos((i + j * .5) * 2 * math.pi / n), r(j * step) * math.sin((i + j * .5) * 2 * math.pi / n), j * step) for i in range(n)]  # noqa: E731
+    light, dark = [], []
+    for j in range(int(180 / step)):
+        lo, hi = ring_(j), ring_(j + 1)
+        for i in range(n):
+            q = (i + 1) % n
+            to = dark if i % 6 < 2 else light
+            for tri in ((lo[i], lo[q], hi[i]), (lo[q], hi[q], hi[i])):
+                mid = [sum(p[m] for p in tri) / 3 for m in (0, 1)]
+                to.append((0, facing(list(tri), (*mid, .2))))
+    skin = {**b, "facade_material": "glass", "roof_shape": None, "bare_roof": True}
+    return [({**skin, "facade_color": "#9db3bd", "wall_kit": KIT["glass_blue"]}, ring(c, 24.2 * k, 24), 0, 4)], c, [
+        ({**skin, "facade_color": "#a3bac4", "wall_kit": KIT["glass_blue"]}, light), ({**skin, "facade_color": "#2c363c", "wall_kit": KIT["glass_dark"]}, dark)]
+
+
+def leadenhall(b, whole, parts, k):
+    """122 Leadenhall Street: a glass wedge whose south face leans back all the way to 224.5 m, against an upright core"""
+    glass = {**b, "facade_color": "#93a9b4", "facade_material": "glass", "wall_kit": KIT["glass_blue"], "roof_shape": None, "bare_roof": True}
+    c, x, s, n0, foot, top = whole.centroid, 24.0, -28.0, 9.5, 28.5, 224.5
+    faces = [(0, facing([(-x, s, foot), (x, s, foot), (x, n0, top), (-x, n0, top)], (0, -1, .1)))]
+    for e in (-1, 1):
+        faces.append((0, facing([(e * x, s, foot), (e * x, n0, foot), (e * x, n0, top)], (e, 0, 0))))
+    out = [({**r, "facade_color": "#8c9aa1" if z1 > 200 else "#c2a64b" if z1 > 60 else "#93a9b4", "facade_material": "glass"}, g, z0, z1) for r, g, z0, z1 in parts if not (z0 > 20 and z1 > 200)]
+    return out, c, [(glass, faces)]
+
+
+def st_pauls(b, whole, parts, k):
+    """Portland stone, and the lead dome: a smooth curve with ribs, 85 m up to the stone lantern"""
+    stone = {"facade_color": "#d4d1c8", "facade_material": "stone", "wall_kit": KIT["cathedral"]}
+    lead = {**b, "facade_color": "#7f8b92", "facade_material": "metal", "wall_kit": KIT["shed"], "roof_shape": None, "bare_roof": True}
+    c, dome = whole.centroid, max((p for p in parts if 80 < p[3] < 92), key=lambda p: p[1].area)
+    x, y, r0 = (dome[1].centroid.x - c.x) / k, (dome[1].centroid.y - c.y) / k, math.sqrt(dome[1].area / math.pi) / k
+    curve = [(r0 * f, z) for f, z in ((1.0, 64.5), (.99, 67), (.955, 70), (.90, 73), (.82, 76), (.71, 79), (.57, 82), (.40, 84.4), (.28, 85.6))]
+    ribs, n = [], 32
+    for (a0, z0), (a1, z1) in zip(curve, curve[1:]):
+        for i in range(n):
+            t0, t1, t2 = ((i + f) * 2 * math.pi / n for f in (0, .5, 1))
+            u = [(math.cos(t), math.sin(t)) for t in (t0, t1, t2)]
+            for (p, d0), (q, d1) in (((u[0], 1.0), (u[1], .965)), ((u[1], .965), (u[2], 1.0))):  # a shallow groove between ribs
+                quad = [(x + p[0] * a0 * d0, y + p[1] * a0 * d0, z0), (x + q[0] * a0 * d1, y + q[1] * a0 * d1, z0), (x + q[0] * a1 * d1, y + q[1] * a1 * d1, z1), (x + p[0] * a1 * d0, y + p[1] * a1 * d0, z1)]
+                for tri in (quad[:3], [quad[0], *quad[2:]]):
+                    ribs.append((0, facing(tri, (p[0] + q[0], p[1] + q[1], .5))))
+    small = {**stone, "wall_kit": KIT["shed"]}
+    out = [({**r, **(small if g.area < 60 * k * k else stone)}, g, z0, z1) for r, g, z0, z1 in parts if not (z1 == dome[3] and g.area == dome[1].area)]
+    return out, c, [(lead, ribs)]
+
+
+def westminster(b, whole, parts, k):
+    """The Palace of Westminster and its clock tower: honey stone with buttresses and pointed windows, the gilding left as it is"""
+    stone = {"facade_color": "#d2b887", "facade_material": "stone"}
+    out = []
+    for r, g, z0, z1 in parts:
+        if (r.get("facade_color") or "#f0d0a0").lower() == "#f0d0a0":  # the source's one color for all its stone
+            r = {**r, **stone, "wall_kit": KIT["gothic" if g.area > 12 * k * k and z1 - z0 > 4 else "shed"]}
+        else:
+            r = {**r, "wall_kit": KIT["shed"]}
+        out.append((r, g, z0, z1))
+    return out
+
+
+def big_ben(b, whole, parts, k):
+    """The Elizabeth Tower: a honey stone shaft, four white dials 7 m across, the belfry, an iron roof in two steps and a gilded
+    lantern between them, 96 m to the tip"""
+    skin = {**b, "facade_material": "stone", "roof_shape": None, "bare_roof": True}
+    stone, plain = {**skin, "facade_color": "#d2b887", "wall_kit": KIT["gothic"]}, {**skin, "facade_color": "#d2b887", "wall_kit": KIT["shed"]}
+    iron, gold = {**plain, "facade_color": "#59616a", "facade_material": "metal"}, {**plain, "facade_color": "#c79a3a"}
+    white, black, dark = {**plain, "facade_color": "#f3f0e4"}, {**plain, "facade_color": "#1c2433"}, {**plain, "facade_color": "#2a2724"}
+    box = max((p for p in parts if p[3] > 40 and p[2] < 30), key=lambda p: p[1].area, default=(None, whole))[1].minimum_rotated_rectangle.exterior.coords
+    c, a = whole.centroid, math.atan2(box[1][1] - box[0][1], box[1][0] - box[0][0])
+    turn = [a + q * math.pi / 2 for q in range(4)]
+    sq = lambda w, z: [(math.cos(t + math.pi / 4) * w * math.sqrt(2), math.sin(t + math.pi / 4) * w * math.sqrt(2), z) for t in turn]  # noqa: E731
+    got = {"plain": [], "iron": [], "gold": [], "white": [], "black": [], "dark": []}
+
+    def frustum(to, w0, z0, w1, z1):
+        lo, hi = sq(w0, z0), sq(w1, z1)
+        for i in range(4):
+            q = (i + 1) % 4
+            got[to].append((0, facing([lo[i], lo[q], hi[q], hi[i]] if w1 > .05 else [lo[i], lo[q], hi[i]], (lo[i][0] + lo[q][0], lo[i][1] + lo[q][1], (w0 - w1) / (z1 - z0) * w0))))
+        if w1 > .3:
+            got[to].append((0, facing(hi, (0, 0, 1))))
+    for part in (("plain", 6.6, 47.2, 7.0, 48.4), ("plain", 6.5, 48.4, 6.5, 60.2), ("gold", 6.9, 60.2, 6.9, 60.7), ("plain", 6.7, 60.7, 6.7, 61.8), ("dark", 5.7, 61.8, 5.7, 66.0), ("plain", 6.4, 66.0, 6.6, 66.8),
+                 ("iron", 6.3, 66.8, 3.5, 76.0), ("gold", 3.7, 76.0, 3.7, 76.4), ("dark", 2.5, 76.4, 2.5, 79.6), ("gold", 3.1, 79.6, 3.1, 80.1), ("iron", 2.9, 80.1, .45, 91.5), ("gold", .5, 91.5, .5, 92.1), ("gold", .22, 92.1, .01, 96.0)):
+        frustum(*part)
+    for u in turn:
+        disc = lambda r, d, n=28: facing([p for p in upright(u, d, [(r * math.cos(q * 2 * math.pi / n), 55 + r * math.sin(q * 2 * math.pi / n)) for q in range(n)])], (math.cos(u), math.sin(u), 0))  # noqa: E731,B023
+        bar = lambda t, r0, r1, w, d: facing(upright(u, d, [(math.sin(t) * r + math.cos(t) * o, 55 + math.cos(t) * r - math.sin(t) * o) for r, o in ((r0, -w), (r1, -w), (r1, w), (r0, w))]), (math.cos(u), math.sin(u), 0))  # noqa: E731,B023
+        got["gold"].append((0, disc(4.1, 6.56)))
+        got["black"].append((0, disc(3.75, 6.62)))
+        got["white"].append((0, disc(3.45, 6.68)))
+        got["black"] += [(0, bar(q * math.pi / 6, 2.45, 3.2, .13, 6.74)) for q in range(12)]
+        got["black"] += [(0, bar(math.radians(304), -.5, 1.95, .19, 6.80)), (0, bar(math.radians(48), -.7, 3.05, .11, 6.86))]  # hands as at ten past ten
+        for s in (-4.4, -2.65, -.9, .9, 2.65, 4.4):  # belfry piers in front of the dark
+            got["plain"].append((0, facing(upright(u, 6.35, [(s - .33, 61.8), (s + .33, 61.8), (s + .33, 66), (s - .33, 66)]), (math.cos(u), math.sin(u), 0))))
+        for e in (-1, 1):  # corner pinnacles
+            for v in (0, math.pi / 2):
+                m = [math.cos(u) * 6.4 - math.sin(u) * e * 6.4, math.sin(u) * 6.4 + math.cos(u) * e * 6.4]
+                got["plain"].append((0, facing([(m[0] + math.cos(u + v) * w - math.sin(u + v) * h, m[1] + math.sin(u + v) * w + math.cos(u + v) * h, z) for w, h, z in ((.4, -.4, 60.7), (.4, .4, 60.7), (0, 0, 70.5))], (math.cos(u + v), math.sin(u + v), .1))))
+        for s in (-2.4, 0, 2.4):  # small gables on the iron roof
+            got["gold"].append((0, facing(upright(u, 5.85, [(s - .55, 68.6), (s + .55, 68.6), (s, 70.6)]), (math.cos(u), math.sin(u), 0))))
+    foot = shapely.geometry.Polygon([(c.x + x * k, c.y + y * k) for x, y, _ in sq(6.1, 0)])
+    looks = {"plain": plain, "iron": iron, "gold": gold, "white": white, "black": black, "dark": dark}
+    return [(stone, foot, 0, 47.2)], c, [(looks[n], f) for n, f in got.items()]
+
+
 # Tall buildings whose wall the source leaves out: a point inside, the material, its colour in daylight. From common knowledge of
 # each building, not measured from a picture. A colour the source gives always wins.
 WALLS = [
@@ -251,4 +385,11 @@ SHAPES = {
     "48adbd06-e787-40ef-b0f4-8dacaa147f8c": moma_tower,
     "9db46552-ccf9-4f62-89eb-3e60fcdac5ca": one_vanderbilt,
     "e5eede9f-7aee-4ea8-8b8b-71840ddb232b": park_270,
+    "313f7446-64ca-4905-a0a0-656792d9b100": shard,
+    "8d4dfacf-e9c9-4365-93ca-24372344ad0f": gherkin,
+    "17479afa-8363-40f3-8acc-6088bbfcd900": leadenhall,
+    "551debe5-6bb3-4c63-809d-c861141916dd": st_pauls,
+    "e8b13135-30b4-49d6-944f-0dca6cd2cd6d": big_ben,
+    "358eb2c0-fa53-4607-a2cb-c2c4ba4e60a9": westminster,
+    "5ee0a505-c938-45d6-9908-67aa4eefcb53": westminster,
 }

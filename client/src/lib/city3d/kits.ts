@@ -11,7 +11,7 @@ export const KITS: readonly Kit[] = [
   K("glass_home", 1.7, 3.3, 0.30, SHOP), K("shop", 3.6, 5.0, 0.12), K("stock_brick", 2.7, 3.2, 0.10), K("portland", 3.1, 3.8, 0.12, SHOP), K("mansion_red", 2.8, 3.3, 0.10, SHOP), K("council", 3.3, 2.8, 0.10),
   K("new_brick", 2.6, 3.1, 0.18, SHOP), K("blank_brick", 3.0, 3.4, 0), K("shed", 3.0, 3.4, 0),
   // one building each, named by the tile file
-  K("empire", 5.9, 3.66, 0.14, -1), K("steel_mast", 2.4, 4.0, 0.30, -1), K("empire_base", 5.9, 5.6, 0.14, -1), K("ribs", 3.0, 4.4, 0.02, -1), K("pale_bands", 1.5, 4.8, 0.40, -1), K("bronze_fins", 1.5, 5.4, 0.30, -1),
+  K("empire", 5.9, 3.66, 0.14, -1), K("steel_mast", 2.4, 4.0, 0.30, -1), K("empire_base", 5.9, 5.6, 0.14, -1), K("ribs", 3.0, 4.4, 0.02, -1), K("pale_bands", 1.5, 4.8, 0.40, -1), K("bronze_fins", 1.5, 5.4, 0.30, -1), K("cathedral", 6.2, 14, 0.08, -1), K("gothic", 3.4, 7.2, 0.10, -1),
 ];
 export const kitAt = (id: string): number => KITS.findIndex((k) => k.id === id);
 const [RED, TAN, WHITE, LIME, LOFT, GRID, RIBBON, BLUE, DARK, SILVER, HOME, , STOCK, PORTLAND, MANSION, COUNCIL, NEW, BLANK, SHED] = KITS.map((_, i) => i);

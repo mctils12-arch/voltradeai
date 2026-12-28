@@ -268,6 +268,48 @@ def bronze_fins(M):
     for j in range(4): k.box(0, k.W, j * 5.4 + 1.2, j * 5.4 + 1.38, -.12, .12, br)
     return k
 
+def arched(k, M, cx, w, z0, z1, y, m, frame, pointed=False, seen=True, cols=3, bar=.9):
+    """a window with a round or pointed head: the hole is cut square and its corners filled with stone in thin steps"""
+    a, b, r, n = cx - w / 2, cx + w / 2, w * (.95 if pointed else .5), 14
+    for q in range(n):
+        u0, u1 = (q / n, (q + 1) / n)  # up the head, 0 to 1
+        half = w / 2 * (1 - ((u0 + u1) / 2) ** 1.7) if pointed else w / 2 * math.sqrt(max(0, 1 - ((u0 + u1) / 2) ** 2))
+        lo, hi = z1 - r + r * u0, z1 - r + r * u1
+        k.box(a, cx - half, lo, hi, .0, y + .1, m); k.box(cx + half, b, lo, hi, .0, y + .1, m)
+    if seen: sash(k, M, a, b, z0, z1, y, frame, max(2, round((z1 - z0) / bar)), cols, .07, .0)
+    else: k.box(a, b, z0, z1, y, y + .1, m)
+    return a, b, z0, z1
+@kit
+def cathedral(M):
+    """St Paul's: Portland stone in two orders, paired pilasters, a tall round headed window, a blind niche with a gable over it"""
+    k = Kit(6.2, 14.0, 53); st = stone("s", "#cfc9ba", "#c4bdad", 1.5, .55); tr = plain("t", "#d9d4c7"); holes = []
+    for j in range(4):
+        z = j * 14.0
+        for i in range(4):
+            c = (i + .5) * 6.2
+            holes.append(arched(k, M, c, 2.1, z + 1.9, z + 6.3, .55, st, M["dark"])); holes.append(arched(k, M, c, 1.5, z + 9.0, z + 11.6, .5, st, M["dark"], seen=False))
+            for e in (-1, 1):
+                for o in (2.45, 1.72): k.box(c + e * o - .27, c + e * o + .27, z + .9, z + 6.9, -.24, .1, tr); k.box(c + e * o - .34, c + e * o + .34, z + 6.5, z + 6.95, -.32, .1, tr); k.box(c + e * o - .25, c + e * o + .25, z + 8.2, z + 12.4, -.20, .1, tr); k.box(c + e * o - .32, c + e * o + .32, z + 12.0, z + 12.45, -.27, .1, tr)
+                k.box(c + e * 1.12 - .12, c + e * 1.12 + .12, z + 1.7, z + 5.5, -.12, .1, tr)
+            for q in range(6): k.box(c - 1.25 + q * .2, c + 1.25 - q * .2, z + 11.75 + q * .09, z + 11.84 + q * .09, -.26, .1, tr)
+            k.box(c - 1.25, c + 1.25, z + 1.5, z + 1.75, -.22, .1, tr)
+        for lo, hi, out in ((0, .8, .18), (7.0, 7.25, .2), (7.6, 7.95, .5), (12.5, 12.8, .2), (13.2, 13.6, .6)): k.box(0, k.W, z + lo, z + hi, -out, .1, tr)
+        for q in range(48): k.box(q * k.W / 48 + .1, q * k.W / 48 + .34, z + 13.0, z + 13.2, -.4, .1, tr)
+    k.wall(holes, st, .9); return k
+@kit
+def gothic(M):
+    """the Palace of Westminster: honey stone, a buttress a bay, pointed windows in pairs, carved panels between the floors"""
+    k = Kit(3.4, 7.2, 55); st = stone("s", "#c6ad7f", "#b89f72", 1.1, .4); tr = plain("t", "#d0b88a", amount=.35); holes = []
+    for j in range(4):
+        z = j * 7.2
+        for i in range(4):
+            c = (i + .5) * 3.4
+            for e in (-1, 1): holes.append(arched(k, M, c + e * .58, .98, z + 1.9, z + 6.2, .32, st, tr, True, cols=2, bar=1.6))
+            for q in range(6): x = c - 1.05 + q * .42; k.box(x - .05, x + .05, z + .35, z + 1.6, -.10, .1, tr)
+        for i in range(4): k.box(i * 3.4 - .3, i * 3.4 + .3, z, z + 7.2, -.42, .1, tr); k.box(i * 3.4 - .1, i * 3.4 + .1, z + 1.8, z + 6.6, -.50, .1, tr)
+        for lo, hi, out in ((0, .25, .3), (1.6, 1.8, .25), (6.6, 6.75, .22), (6.95, 7.2, .3)): k.box(0, k.W, z + lo, z + hi, -out, .1, tr)
+    k.wall(holes, st, .6); return k
+
 def world(col, strength=1, grad=False):
     w = bpy.data.worlds.new("w"); S.world = w; w.use_nodes = True; t = w.node_tree; b = t.nodes["Background"]; b.inputs[1].default_value = strength; b.inputs[0].default_value = (*col, 1)
     if grad:
