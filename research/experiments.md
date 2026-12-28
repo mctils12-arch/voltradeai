@@ -127629,7 +127629,7 @@ DOWNSTREAM: (1) returning visitors make fewer requests -> request-log counts of 
 CI FIX CARRIED HERE: the typecheck gate failed this PR at random (scripts/tsc_ratchet.sh piped into `grep -q` under pipefail, so an early match read as "tsc did not run"); now a here-string, with a test that fails on the old line every time.
 ROLLBACK: revert the commit. If only the worker misbehaves after it is switched on: set DEVICE_STORE_DEFAULT_ON false; sw.js is served no-cache, so a fixed or empty worker reaches every device on its next visit.
 
-## 2026-12-27 (owner session, 17:30 ET) [REPAIR] — US planes minutes old on the zoomed-out map: adsb.fi refused us at half its own limit. One send lane per provider, one shared backoff, and empty ocean asked less often (v1.0.1850; draft, `manual-review`)
+## 2026-12-27 (owner session, 17:30 ET) [REPAIR] — US planes minutes old on the zoomed-out map: adsb.fi refused us at half its own limit. One send lane per provider, one shared backoff, and empty ocean asked less often (v1.0.1852; draft, `manual-review`)
 TERRITORY: T-DATACORE (server/providers/aircraft/lane.ts and backoff.ts new; sweepFailover.ts, trackedBackup.ts, coverageGapFill.ts, aircraftTiling.ts, aircraftViewportRoute.ts, globalSweep.ts SweepScheduler options, providers/aircraft/{health,budget,adsbfi}.ts; tests) + shared (package.json, research/*). No open PR touches these files. Nothing of the bot's is touched.
 MEASURED ON PRODUCTION (2026-12-27, 21:50Z, 16 min after a restart, zoomed-out map in use): adsb.fi asked 38 times by the sweep failover, 29 answered, 9 refused (429). Of 7,314 aircraft over the US, median age 29 s, 10% older than 487 s, 958 older than 5 min; anything older than 10 min has already been dropped, so the picture is kinder than the feed.
 CAUSE (inferred from the logs; adsb.fi does not say why it refuses):
@@ -127810,3 +127810,26 @@ NOTHING LIVE CHANGED. ROLLBACK: revert.
 FOR MIKE (no new decision): the three reaction-speed choices stay his (wishlist 2026-12-16 + UPDATEs: F3 trend halving, the calm-market cap, the after-tax band).
 NEXT: (ll1) save the log window monthly (retention 30 days); (ll2) the floor trigger's first determined verdict ~2027-02-05; rg1-judge 2027-03-24; e4c small tooling.
 STARVED: no — the queue left waits on Mike's calls and on dates, not on capacity.
+
+## 2026-12-27 (owner's thread, 21:25 ET) [REPAIR] — Google 3D sharp instead of far-away and blurry; a refused piece is asked for again (client/src/lib/google3d.ts, Google3dView.tsx, google3d.test.ts) (v1.0.1850)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner's phone picture of uptown Charlotte, 19:48 ET: towers with no windows, a missing piece at the lower left.
+FOUND in the code: 1 a phone accepted an error of 28, and the renderer counts that in CSS pixels (setResolutionFromRenderer reads getSize), so on a 3x screen a feature 80 real pixels wide could stay a blur. 2 the renderer marks a piece failed for good after one bad answer, and the site's own copying guard answers 429 above 150 requests in 10 s; the coarse piece above it then stays. 3 textures had no anisotropic filtering, so walls and streets seen at a slant smear.
+CHANGED: 1 error 28 to 10 on phones, 16 to 8 elsewhere; pixel ratio up to 2 on phones (was 1.5); tile memory 256 to 512 MB on phones, 768 to 1,024 elsewhere. 2 a 429, 502, 503 or 504 for a piece is asked again after 1, 3 and 8 s. 3 anisotropy up to 8.
+NEEDS #2215 with it, which takes Google 3D pieces out of the copying guard. Without it the finer view asks for more pieces and meets the guard sooner.
+COST: none added. Google bills the root request only; pieces inside a session are free.
+MEASURED 21:40 ET on real tiles over uptown Charlotte, in the owner's signed-in Chrome (Intel Iris Xe) on the live site, at a phone's size (360x780), the live view's own error target changed by hand. At 28: 205 pieces, 0 failed, 119 MB, windows visible. At 10: 255 requests in under 10 s, the site's own guard answered 429 to 13 and 403 to 82, 95 pieces failed for good and the ground had blue holes like the ones in the owner's picture. 231 MB, 99 pieces drawn; settled at about 50 frames a second, 23 to 32 while loading.
+CORRECTED: the guard makes the holes; the error target alone does not explain them. Do not release this before #2215.
+NOT CHECKED: this branch's build itself on real tiles, 10 with no request refused, and a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 (owner's thread, 21:20 ET) [REPAIR] — Layers panel on phones: labels at 11 px or more, names a finger can hit, the RAW tag a pill again (client/src/phoneLayout.css, index.css, lib/phoneLayout.test.ts) (v1.0.1851)
+TERRITORY: styles of the map's layers panel only.
+ASK: "Keep going see what needs fixed", on the phone version of the site.
+FOUND on the live map in the owner's Chrome with phone size and phone rules imposed on the page (360x780): every row's RAW tag was drawn as a bar across the panel, on desktop too, because the name's column stretches its children; its text was 8.5 px, the group counts and freshness lines 10, status lines 10.5; a layer's name, which opens its description, was 17 px tall.
+CHANGED: 1 a row's tag keeps its own width at every size. 2 on a phone, labels are 11 px or more, names 14.5 px, and a name's press area is 44 px with no added row height beyond 8 px of padding.
+CHECKED on the same page with the same rules applied: no text under 11 px left in the panel.
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
+ROLLBACK: revert.
+STARVED: no.
