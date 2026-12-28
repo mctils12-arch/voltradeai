@@ -12,6 +12,8 @@ export interface PhotoCam {
   url: string; width: number; height: number; x: number; y: number; z: number; yaw: number; pitch: number; roll: number; f: number; k: number; cx: number; cy: number;
   /** haze per metre, how bright the haze is, brightness, and how much this photo is liked against the others (1: as it comes) */
   haze?: number; veil?: number; gain?: number; like?: number; tint?: [number, number, number];
+  /** right of this part of its width the photo is not used */
+  right?: number;
 }
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
@@ -19,12 +21,14 @@ export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
 export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[] } {
   return {
-    cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like }; }),
+    cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like, right: p.right }; }),
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign, plain: g.plain })),
   };
 }
 /** The pictures, px x px each: `plain` one after another, four bytes a dot, or `packed` (bc7.ts), one stack of copies a photo, where the graphics card reads those: a quarter of the size, so twice as sharp a photo fits. */
 export type PhotoPictures = { px: number } & ({ plain: Uint8Array } | { packed: Uint8Array[] });
+/** a photo taken from lower than this was taken from the water or its edge: trees, boats and piers then hide what stands lower than SHORE_M, metres above the sea */
+export const WATER_M = 60, SHORE_M = 26;
 export const PLAIN_PX = 2048, PACKED_PX = 3840;
 /** the plan of what lies flat, roofs and streets: seen from straight above, this far around the anchor, this many dots a side */
 const LAY_M = 1950, LAY_PX = 2048;
@@ -62,7 +66,7 @@ export class PhotoSet {
     const w = 2048, h = 1536; this.seen = new WebGLArrayRenderTarget(w, h, n, { type: HalfFloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     this.cams = photos.slice(0, n).map((p, i) => {
       const v = photoVectors(p), c = new PerspectiveCamera(), A = new Vector3(x + p.x, y + p.y, p.z), tan = [OVER / v.lens.x, OVER / v.lens.y], mid = [p.cx / p.f, -p.cy / p.f];
-      u.uCamAt.value[i].set(A.x, A.y, A.z, p.like ?? 1); u.uCamR.value[i].copy(v.r); u.uCamU.value[i].copy(v.u); u.uCamF.value[i].copy(v.f); u.uLens.value[i].copy(v.lens); u.uMid.value[i].set((2 * p.cx) / p.width, (-2 * p.cy) / p.height, p.f, 0); u.uTone.value[i].set(p.haze ?? 0, p.veil ?? 0.7, p.gain ?? 1, 0);
+      u.uCamAt.value[i].set(A.x, A.y, A.z, p.like ?? 1); u.uCamR.value[i].copy(v.r); u.uCamU.value[i].copy(v.u); u.uCamF.value[i].copy(v.f); u.uLens.value[i].copy(v.lens); u.uMid.value[i].set((2 * p.cx) / p.width, (-2 * p.cy) / p.height, p.f, p.right ?? 1); u.uTone.value[i].set(p.haze ?? 0, p.veil ?? 0.7, p.gain ?? 1, 0);
       c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; c.matrix.set(v.r.x, v.u.x, -v.f.x, A.x, v.r.y, v.u.y, -v.f.y, A.y, v.r.z, v.u.z, -v.f.z, A.z, 0, 0, 0, 1); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert();
       c.projectionMatrix.set(1 / tan[0], 0, -mid[0] / tan[0], 0, 0, 1 / tan[1], -mid[1] / tan[1], 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR), 0, 0, -1, 0); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       return c;
@@ -103,12 +107,14 @@ const COMMON = `
 uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN;
 ${NOT}
 const float ROW = ${ROW_M.toFixed(1)};
+const float WATER = ${WATER_M.toFixed(1)}, SHORE = ${SHORE_M.toFixed(1)};
 vec2 along(vec3 n) { return vec2(-n.y, n.x) / max(length(n.xy), 1e-4); }
 vec2 inPhoto(int i, vec3 d) { float w = max(dot(d, uCamF[i]), 0.01); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; return (q * uLens[i].xy * (1.0 + uLens[i].z * dot(q, q)) + uMid[i].xy) * 0.5 + 0.5; }
 /** is p, on a face looking along n, in plain sight of photo i? */
 float inSight(int i, vec3 p, vec3 n, bool soft) {
+  if (uCamAt[i].z < WATER && p.z < SHORE) return 0.0;
   vec3 d = p - uCamAt[i].xyz; float w = dot(d, uCamF[i]); if (w < 26.0 || w > 2600.0) return 0.0; float face = dot(n, -d) / length(d); if (face < 0.02) return 0.0;
-  vec2 c = inPhoto(i, d), e = min(c, 1.0 - c); if (min(e.x, e.y) < 0.004) return 0.0;
+  vec2 c = inPhoto(i, d), e = min(c, 1.0 - c); if (min(e.x, e.y) < 0.004 || c.x > uMid[i].w) return 0.0;
   vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w, s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float slack = 1.8 + 2.4 * (1.0 - face) + w * 0.005;
   if (!soft) { float z = textureLod(uSeen, vec3(s, float(i)), 0.0).r; return z <= 0.0 || abs(w - z) < slack * 1.6 ? 1.0 : 0.0; }
   vec2 px = 1.0 / vec2(textureSize(uSeen, 0).xy); float far = 0.0; for (int k = 0; k < 4; k++) { float z = textureLod(uSeen, vec3(s + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 2.4 * px, float(i)), 0.0).r; far += z <= 0.0 || w < z + slack ? 0.25 : 0.0; }
@@ -127,7 +133,11 @@ const SKY = `
 uniform highp sampler2DArray uPhotos;
 /** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
 bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; bool fog = uTone[i].x > 0.0005; if (d.z < (fog ? -0.07 : -0.012) * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; if (fog && min(t.r, t.b) > 0.5) return true; // a foggy day's sky is white
-  return (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); }
+  bool blue = (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); if (!blue || uCamAt[i].z > WATER) return blue;
+  // from the water every tower stands higher than the camera, and glass is as blue as the sky it mirrors: the sky is also plain, without the lines of floors
+  vec2 s = uLens[i].xy * ROW * 0.2 / max(dot(d, uCamF[i]), 1.0); float lo = 1.0, hi = 0.0;
+  for (int k = 0; k < 9; k++) { vec2 a = c + s * vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * vec2(0.6, 1.0); float l = dot(textureLod(uPhotos, vec3(a.x, 1.0 - a.y, float(i)), 0.5).rgb, vec3(0.3, 0.59, 0.11)); lo = min(lo, l); hi = max(hi, l); }
+  return hi - lo < 0.03; }
 `;
 /** draws the plan: a wall's own coordinates in the plan become the place on the picture */
 export const PLAN_VERT = `precision highp float; precision highp int;

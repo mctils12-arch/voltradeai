@@ -10,6 +10,8 @@ export interface CityPhoto {
   /** metres east and north of the set's anchor, height above the sea; yaw, pitch, roll in degrees; focal length in pixels, lens bend, lens middle off the picture's in pixels */
   cam: readonly [x: number, y: number, z: number, yaw: number, pitch: number, roll: number, f: number, k: number, cx: number, cy: number];
   haze?: number; veil?: number; gain?: number; like?: number;
+  /** right of this part of its width the photo is not used: a tree or a post stands in front there */
+  right?: number;
 }
 /** a place that has changed since these photos: x, y, r in metres; `stands`: something stood there already that hid what is behind it */
 export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
@@ -65,6 +67,24 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { id: "ws26", title: "Millwall Dock and Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "9/96/Millwall_Dock_and_Canary_Wharf_2026-07-08.jpg", width: 4032, height: 3024, cam: [213.0251, -2278.0723, 316.1715, -2.3965, -8.9447, -0.6609, 6952.9825, 0.0041, 1.653, 0.3248], haze: 0.00006, veil: 0.6 },
   ],
   gaps: [],
+}, {
+  // four views from the rivers on three days of October 2023, and one from a helicopter
+  id: "downtown", lng: -74.0110, lat: 40.7080, reach: 2200,
+  photos: [
+    { id: "dw23", title: "View of Manhattan from Liberty Island ferry, 1627 2026 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "8/87/View_of_Manhattan_from_Liberty_Island_ferry%2C_NYC%2C_20231003_1627_2026.jpg", width: 5820, height: 2756, cam: [-1360.91, -1181.47, 10.62, 39.4733, -0.0042, -0.3705, 6946.9, 0.0005, -364.3, 570.4], haze: 0.00006, veil: 0.6 },
+    { id: "ds23", title: "View of Manhattan from Staten Island Ferry, 1652 1818 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "7/79/View_of_Manhattan_from_Staten_Island_Ferry%2C_NYC%2C_20231002_1652_1818.jpg", width: 4790, height: 2385, cam: [-707.52, -1385.13, 21.77, 18.5918, 0.0317, -0.6002, 4141, -0.0069, -673, 47.2], haze: 0.00006, veil: 0.6 },
+    { id: "de23", title: "View of Manhattan from Brooklyn Bridge Park, 0856 2141 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "5/58/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0856_2141.jpg", width: 5340, height: 2528, cam: [1130.74, -1273.21, 10.87, -44.8813, 0.0383, -0.6778, 6071, -0.009, -159.8, 495.6], haze: 0.00006, veil: 0.6 },
+    { id: "dn23", title: "View of Manhattan from Brooklyn Bridge Park, 0912 2144 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "6/60/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0912_2144.jpg", width: 5719, height: 3818, cam: [1180.04, -794.73, 2.76, -65.4109, 0.044, -0.3896, 5918.8, -0.0001, -131.6, 62.7], haze: 0.00006, veil: 0.6, right: 0.79 },
+    { id: "dh18", title: "Downtown Manhattan, views (2018)", by: "subherwal", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2018, file: "9/92/Downtown_Manhattan%2C_views_%2840324359112%29.jpg", width: 5110, height: 3406, cam: [-400.32, -1725.7, 322.36, 19.5065, -4.3109, -1.4179, 4191.3, -0.0032, -71.1, -42.5], haze: 0.00006, veil: 0.6, like: 0.6 },
+  ],
+  gaps: [
+    { x: -241, y: 80, r: 22, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "8 Carlisle Street, 2026" },
+    { x: -13, y: 464, r: 40, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "2 World Trade Center, being built" },
+    { x: -150, y: 120, r: 22, photos: ["dh18"], what: "125 Greenwich Street, 2025" },
+    { x: 522, y: -274, r: 18, photos: ["dh18"], what: "161 Maiden Lane, built after the photo" },
+    { x: 400, y: 126, r: 24, photos: ["dh18"], what: "130 William Street, 2020" },
+    { x: -212, y: -66, r: 18, photos: ["dh18"], what: "77 Greenwich Street, 2022" },
+  ],
 }];
 
 /** The photos for a camera that looks at this place. Those already on stay a good way past their reach, so that a look back never fetches them again, but give way once another set is clearly nearer. */

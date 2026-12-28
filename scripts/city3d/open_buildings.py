@@ -51,6 +51,8 @@ HEIGHTS = {
     "abbf168e-bd47-4658-80c5-cb0f5d2da0e2": 104,
     "362eb072-7da0-4b30-a066-b34b7036398f": 83,
     "44d6fcce-172b-4d76-a1c9-013d90c0a0fa": 20,  # the foot of 8 Canada Square, whose tower is an outline of its own
+    "3fd45293-7399-325f-96b3-64c1646046be": 328.9,  # 3 World Trade Center's top, published: the source counts masts that were never built
+    "162a9010-f6fe-3ff8-80ff-83ab6b320221": 297.7,  # 4 World Trade Center, published
     # New York towers still going up, listed at their finished height: about how high they stood in December 2026. Look again each release of the source.
     "6b866d52-0bec-433a-b189-aa300a8b8426": 25,  # 2 World Trade Center (373.7 when done, 2031)
     "a1f728b8-882a-4323-8845-5a9001a0472f": 165,  # 740 Eighth Avenue (314 when done, 2028)

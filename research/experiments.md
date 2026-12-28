@@ -128460,3 +128460,16 @@ KNOWN: seen from the west and the south only; the east and north sides repeat wh
 FALSIFIED BY: Canary Wharf full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
 ROLLBACK: revert; the drawn walls come back.
 STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on Lower Manhattan's towers (v1.0.1914)
+TERRITORY: T-CLIENT, the 3D cities. Stands on Canary Wharf's photos and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: One World Trade Center to the Battery is what people look at first in New York after Midtown; its four sides but the north can be seen from the water, and those photos are sharper than any openly licensed one from the air.
+SHIPPED: a fourth set in shared/cityPhotoSets.ts: four photos by Jakub Halun of October 2 to 5, 2023 (two ferries, two from Brooklyn Bridge Park, CC BY 4.0) and one from a helicopter by subherwal, February 2018 (CC BY 2.0). New in photo.ts for photos taken from the water: nothing under 26 m above the sea is taken from them (boats, piers, Battery Park's trees), and blue counts as open sky only where it is plain, since from below every glass tower stands against the sky and mirrors it. `right` leaves out the edge of one photo where a tree stands in front. The other sets, all from the air, are untouched. 3 World Trade Center is 328.9 m, not 352 (the source counts masts that were never built), 4 World Trade Center 297.7, not 310: both published, and both what the photos show.
+GAPS: 8 Carlisle Street (2026) and 2 World Trade Center (being built) keep our own drawing; four more towers do so for the 2018 photo.
+CHECKED: cameras solved from each photo's own place and lens plus 12 to 15 tower corners; most corners within 3 dots in a picture 1,490 across, the rest within 9 where our roof heights are a few meters off. Outlines of the finished tiles drawn from all five cameras and held against the photos by eye. downtownPhotos.test.ts puts One World Trade Center's tip where each photo shows it. The shaders compile.
+NOT CHECKED: a browser. The last fine fit, the colors and the time a frame are done there. Until then this stays a draft.
+KNOWN: no openly licensed sharp view from the north yet, so north sides repeat what is seen of the same building. The ferry photos are from the afternoon, Brooklyn's from the morning.
+FALSIFIED BY: Lower Manhattan full screen over 10% slower a frame than Midtown with its photos on the same laptop, sky or a neighbor's windows on a wall, or a glass tower that stays drawn.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.

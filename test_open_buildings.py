@@ -47,7 +47,7 @@ def test_a_tower_the_source_has_wrong_gets_its_published_height():
     pinnacle = "48368bf5-55ba-41c3-a258-75d51b54dc60"
     assert B.height_of({"id": pinnacle, "height": 26.7, "num_floors": 75}) == (233.2, "height")
     assert drawn([row(pinnacle, 0, 0, 2, 2, height=26.7)], [])[pinnacle] == [(0, 233.2)]
-    assert all(len(k) == 36 and 15 < v < 240 for k, v in B.HEIGHTS.items())
+    assert all(len(k) == 36 and 15 < v < 330 for k, v in B.HEIGHTS.items())
 
 
 def test_a_guess_is_the_middle_of_the_near_known_ones_of_its_size():
