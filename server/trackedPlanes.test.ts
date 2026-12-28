@@ -88,8 +88,8 @@ test("pollTrackedOnce: upstream error throws (caller treats a cycle as a missed 
   );
 });
 
-test("traceUrl: tar1090 sharding by the LAST two hex chars", () => {
-  assert.equal(traceUrl("AB8C8E"), "https://adsb.lol/data/traces/8e/trace_full_ab8c8e.json");
+test("traceUrl: the provider's documented API, by lower-case hex", () => {
+  assert.equal(traceUrl("AB8C8E"), "https://api.adsb.lol/1/trace/full/ab8c8e");
 });
 
 test("parseTrace: real trace shape -> timestamped fixes (ground + altitude + junk rows)", () => {

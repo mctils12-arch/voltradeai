@@ -28,6 +28,8 @@ export interface FiledTimes {
 export const NOT_LIVE_BADGE = "NO LIVE SIGNAL";
 export const NOT_LIVE_LABEL = "FILED PLAN, NOT LIVE";
 export const NOT_LIVE_NOTE = "This is the filed flight plan. It does not show where the plane is now. Not for navigation or flight safety.";
+/** Under Details, for a flight number nobody hears: why, and what happens next. */
+export const NO_SIGNAL_WHY = "The plane may be out of receiver range or on the ground. This card turns live as soon as its signal is back.";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
