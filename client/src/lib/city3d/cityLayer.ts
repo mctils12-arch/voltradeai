@@ -20,7 +20,7 @@ import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees, type TreePhoto } from "./treeTile.ts";
-import { CITY_PHOTO_SETS, type CityPhotoSet } from "@shared/cityPhotoSets";
+import { photoSetFor, type CityPhotoSet } from "@shared/cityPhotoSets";
 import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
 export const CITY_LAYER_ID = "vt-city3d";
@@ -206,10 +206,9 @@ export class CityLayer implements CustomLayerInterface {
   /** Real photos for the walls, where a set was taken. Drawn walls stand until they are here, and stay if they never come. Not on phones: they take more memory than a phone's share. */
   private lookPhotos(lng: number, lat: number): void {
     if (this.phone || !this.draw) return;
-    const far = (s: CityPhotoSet) => Math.hypot((lng - s.lng) * Math.cos((s.lat * Math.PI) / 180), lat - s.lat) * 111_320, p = this.photos;
-    if (p && far(p.set) > p.set.reach * 1.5) { p.ctl.abort(); this.draw.dropPhotos(); this.photos = null; }
+    const p = this.photos, set = photoSetFor(lng, lat, p?.set);
+    if (p && set !== p.set) { p.ctl.abort(); this.draw.dropPhotos(); this.photos = null; }
     if (this.photos) { const q = this.photos; if (q.failedAt && this.clock - q.failedAt > RETRY_MS * 10) this.photos = null; return; }
-    const set = CITY_PHOTO_SETS.find((s) => far(s) < s.reach);
     if (set) void this.loadPhotos((this.photos = { set, ctl: new AbortController(), on: false, failedAt: 0 }));
   }
   private async loadPhotos(p: NonNullable<CityLayer["photos"]>): Promise<void> {

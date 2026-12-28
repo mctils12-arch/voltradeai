@@ -53,7 +53,26 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { id: "ls26", title: "The Shard and London Bridge station (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "c/cd/The_Shard_and_London_Bridge_station_2026-07-08.jpg", width: 4032, height: 3024, cam: [165.3703, -306.357, 335.2135, -176.6936, -19.7016, -4.199, 4063.3217, 0.0348, -12.5754, 2.8143], haze: 0.00006, veil: 0.6 },
   ],
   gaps: [],
+}, {
+  // the same flight over Canary Wharf, from the west and the south
+  id: "canary", lng: -0.0190, lat: 51.5035, reach: 2300,
+  photos: [
+    { id: "wt26", title: "Canary Wharf tower cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/04/Canary_Wharf_tower_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-778.397, -550.3628, 308.8235, 52.4941, -11.4344, -1.4972, 4397.5322, -0.0032, 1.5606, 0.0291], haze: 0.00006, veil: 0.6 },
+    { id: "wd26", title: "Canary Wharf and Docklands (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/5a/Canary_Wharf_and_Docklands_2026-07-08.jpg", width: 4032, height: 3024, cam: [-844.4431, -141.9855, 316.4054, 79.2417, -11.9179, -0.7266, 4057.2555, 0.0039, 6.3142, -0.319], haze: 0.00006, veil: 0.6 },
+    { id: "wb26", title: "Canary Wharf building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "d/df/Canary_Wharf_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-1083.557, 12.7631, 316.4523, 97.738, -15.3842, -0.5415, 3512.3583, 0.0105, 7.4741, 2.3536], haze: 0.00006, veil: 0.6 },
+    { id: "wc26", title: "Close-up of Canary Wharf building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/0e/Close-up_of_Canary_Wharf_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-992.0607, -136.5916, 314.3197, 80.9651, -10.9949, 1.73, 7494.1568, 0.0022, -6.6474, -1.7212], haze: 0.00006, veil: 0.6 },
+    { id: "wp26", title: "Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "3/3c/Canary_Wharf_2026-07-08.jpg", width: 3024, height: 4032, cam: [-788.3331, -401.1409, 311.1376, 52.6597, -12.0161, -0.2344, 5555.2728, -0.0046, -4.312, -3.1427], haze: 0.00006, veil: 0.6 },
+    { id: "ws26", title: "Millwall Dock and Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "9/96/Millwall_Dock_and_Canary_Wharf_2026-07-08.jpg", width: 4032, height: 3024, cam: [213.0251, -2278.0723, 316.1715, -2.3965, -8.9447, -0.6609, 6952.9825, 0.0041, 1.653, 0.3248], haze: 0.00006, veil: 0.6 },
+  ],
+  gaps: [],
 }];
+
+/** The photos for a camera that looks at this place. Those already on stay a good way past their reach, so that a look back never fetches them again, but give way once another set is clearly nearer. */
+export function photoSetFor(lng: number, lat: number, on?: CityPhotoSet): CityPhotoSet | undefined {
+  const far = (s: CityPhotoSet) => Math.hypot((lng - s.lng) * Math.cos((s.lat * Math.PI) / 180), lat - s.lat) * 111_320;
+  const next = CITY_PHOTO_SETS.filter((s) => far(s) < s.reach).sort((a, b) => far(a) - far(b))[0];
+  return on && far(on) <= on.reach * 1.5 && !(next && far(next) < far(on) * 0.6) ? on : next;
+}
 
 /** the file a photo is fetched as: Commons serves a few fixed widths, and the original when it is no larger than that */
 export function commonsUrl(p: Pick<CityPhoto, "file" | "width">, px: 1920 | 3840): string {
