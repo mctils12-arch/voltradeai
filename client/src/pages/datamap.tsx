@@ -209,6 +209,8 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -4624,6 +4626,10 @@ export default function DataMapPage() {
         // Perceived speed: raise the tile-fetch concurrency ceiling (default 16)
         // so imagery/DEM/GIBS fill faster on pan and zoom. Global to maplibre.
         try { (maplibregl as any).setMaxParallelImageRequests?.(32); } catch {}
+        // MANY LAYERS (lib/manyLayers.ts): one background worker prepared the
+        // tiles of every layer; must be set before the map is created.
+        maplibregl.setWorkerCount?.(mapWorkerCount(navigator.hardwareConcurrency,
+          (navigator as { deviceMemory?: number }).deviceMemory, maplibregl.getWorkerCount?.() ?? 1));
         // pmtiles:// protocol (single static file on our origin, range
         // requests — powers the OSM grid layer; registration is idempotent)
         try {
@@ -4732,6 +4738,20 @@ export default function DataMapPage() {
         // Every source added from here on shows only its on-screen credit
         // (datacore/attributions.json); the rest live on /credits.
         installCreditFilter(map as unknown as Parameters<typeof installCreditFilter>[0]);
+        // MANY LAYERS (lib/manyLayers.ts): working out which tiles are in view
+        // costs every source a tree walk per frame; spend a fixed time on it,
+        // the base imagery always first. Nothing is dropped, only spread out.
+        // And a layer being added is checked without copying the whole style.
+        installFastValidation(map);
+        // Labels: a landed tile rewrites its own layer's labels, not every layer's.
+        installLabelUpdateFilter(map);
+        installPlacementPace(map);
+        installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
+        (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
+          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+        // Once everything has loaded: a frame costs what is in view, not what is
+        // switched on (lib/loadedMap.ts).
+        installLoadedMap(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -4794,7 +4814,15 @@ export default function DataMapPage() {
             // fast path only; the wall-clock timer below is the guarantee
             window.setTimeout(() => { if (!cancelled) { bootComplete(BOOT_STORE); bmark("healthy-idle"); } }, 8000);
           });
-          window.setTimeout(() => { if (!cancelled) setMapSettled(true); }, 4000);
+          window.setTimeout(() => {
+            if (cancelled) return;
+            // MANY LAYERS (lib/manyLayers.ts): until its first idle MapLibre
+            // places every label again on every frame, and a map that is moved
+            // while its saved layers load may never idle. End that here, just
+            // before the heavy layers mount.
+            endFirstPaintPlacement(map);
+            setMapSettled(true);
+          }, 4000);
         };
         map.once("load", ready);
         map.once("idle", ready);
@@ -19084,7 +19112,7 @@ export default function DataMapPage() {
         )}
         {!panelOpen ? (
           <button className="vt-map-fab" aria-label="Open layers panel"
-                  onClick={() => { setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
+                  onClick={() => { letPagePaintFirst(mapRef.current); setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
             <LayersIcon size={19} />
           </button>
         ) : (
@@ -19131,6 +19159,9 @@ export default function DataMapPage() {
             {/* [REPAIR 2026-10-14] the registry load failed and is retrying.
                 Before this, the panel quietly showed no layer groups. Shown
                 only after a real failure, so a normal load never flashes it. */}
+            {layers.length === 0 && registryRetry === 0 && (
+              <div className="vt-layer-desc vt-registry-loading" role="status">Loading the layer list…</div>
+            )}
             {layers.length === 0 && registryRetry > 0 && (
               <div className="vt-skew-note vt-registry-note" role="status" data-vt-registry-retry>
                 <span>

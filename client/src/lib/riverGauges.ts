@@ -83,7 +83,9 @@ function importance(r: NationalRow): number {
 
 /** Decode + cap. Props omit absent readings (MapLibre `coalesce` handles it);
  *  `sk` is the symbol-sort-key — lower places first, so at low zoom the
- *  collision pass keeps the corridor and the largest rivers. */
+ *  collision pass keeps the corridor and the largest rivers. In decades of flow:
+ *  MapLibre draws each distinct sort key of a tile separately, and one
+ *  key per gauge cost 660-980 draws a frame (2026-12-27). */
 export function decodeNational(rows: NationalRow[]): {
   fc: { type: "FeatureCollection"; features: Array<{ type: "Feature"; geometry: { type: "Point"; coordinates: [number, number] }; properties: GaugeProps }> };
   total: number; dropped: number;
@@ -95,7 +97,7 @@ export function decodeNational(rows: NationalRow[]): {
   const rank = new Array<number>(cap.kept.length);
   order.forEach((o, k) => { rank[o.i] = k; });
   const features = cap.kept.map((r, i) => {
-    const p: GaugeProps = { site: r[0], name: r[1], prov: r[8], corridor: r[9], st: r[10], sk: -importance(r), rk: rank[i] };
+    const p: GaugeProps = { site: r[0], name: r[1], prov: r[8], corridor: r[9], st: r[10], sk: -Math.round(importance(r)), rk: rank[i] };
     if (r[4] != null) { p.flow = r[4]; p.flowT = r[5] ?? undefined; }
     if (r[6] != null) { p.stage = r[6]; p.stageT = r[7] ?? undefined; }
     return { type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [r[2], r[3]] as [number, number] }, properties: p };
