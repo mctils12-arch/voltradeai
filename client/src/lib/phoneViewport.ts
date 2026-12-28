@@ -22,3 +22,14 @@ export function isPhoneViewport(win: Win | undefined = typeof window === "undefi
   if (win.innerWidth < PHONE_MAX_W) return true;
   return typeof win.matchMedia === "function" && win.matchMedia(PHONE_LANDSCAPE_QUERY).matches;
 }
+
+/**
+ * A phone or a tablet, for what a device can carry: how sharp 3D pictures are and how many are kept. The height of the
+ * window says nothing about that. The owner's PC (1920 x 1080 at 150%) has 1280 x 551 left inside the browser, and
+ * "under 700 px on the short side" gave it a phone's quality (2026-12-28). So: held upright and narrow, or driven by a
+ * finger. A laptop whose screen can also be touched answers "fine", because the mouse is its main pointer.
+ */
+export function isHandheld(win: Win | undefined = typeof window === "undefined" ? undefined : window): boolean {
+  if (!win) return false;
+  return win.innerWidth < PHONE_MAX_W || (typeof win.matchMedia === "function" && win.matchMedia("(pointer: coarse)").matches);
+}

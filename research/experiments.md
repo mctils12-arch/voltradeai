@@ -128446,3 +128446,11 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 [REPAIR] A short window on a PC no longer gets a phone's Google 3D (v1.0.1921)
+ASK: the owner's Chrome window is 1280 x 551 inside (1920 x 1080 at 150%). The 3D city called every window under 700 px on the short side a phone; find every other place that does.
+FOUND, all of client/src: one more. Google 3D: `Math.min(width, height) < 700` gave that PC the phone's detail (10 px of error in place of 8) and half the memory for pieces (512 MB in place of 1,024). The 3D city's own line is changed in its own pull request.
+LOOKED AT AND LEFT: the button column (index.css, under 655 and 574 px) drops its three words and shrinks the dial because the whole column does not fit; no button is lost. The plane's timeline stands beside the card under 800 px, made for this window. The phone layout and the phone card need under 768 px of width, or a finger and under 500 px of height. Moon, planets, terrain, planes: by graphics chip, memory and cores. Far photos (groundFill) by area, for speed: a window under a million pixels keeps the sharper distance.
+CHANGED: `isHandheld()` in lib/phoneViewport.ts: narrow, or driven by a finger. Google 3D uses it.
+TESTS: 4 new, one of them reads every source file for a test of the window's height and fails on a new one.
+RISK: more pieces to load on that PC. ROLLBACK: revert.
