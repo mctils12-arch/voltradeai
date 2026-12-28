@@ -127995,3 +127995,14 @@ LIMITS, SEEN: the photos are from 2009 to 2023, so towers finished since (270 Pa
 FALSIFIED BY: a wall that shows sky or another building; a frame that costs over 10% more with photos than with drawn walls in the same view.
 ROLLBACK: revert; or empty CITY_PHOTO_SETS, and the drawn walls stand.
 STARVED: no.
+
+## 2026-12-28 (map wish list, owner-asked; ~12:00 ET) [PRODUCT] — 3D New York and London, odd spots: no cut-up lettering, the Chrysler Building in one stone, One Vanderbilt and 270 Park with their own shape, and London's landmarks (lib/city3d/photo.ts, buildingShader.ts, kits.ts; shared/cityPhotoSets.ts; scripts/city3d) (v1.0.1881)
+TERRITORY: the 3D city layer only. DRAFT until the owner has seen it.
+SEEN in the pictures sent to the owner: the MetLife sign repeated in broken letters down its walls; a flat white patch with hard edges on the Chrysler shaft; One Vanderbilt and 270 Park as plain walls.
+CAUSE: 1 a wall that a photo saw only in part borrows rows from what was seen, so a sign row was borrowed too. 2 The source cuts the Chrysler shaft into 79 upright slivers, and from the Empire State deck only its top two photo rows show, so those two were repeated all the way down. 3 Both new towers were finished after most of the photos.
+FIX: 1 a photo set can name a sign's place and heights; those rows are read as the plain floors below, borrowed columns never take a wall's top three rows, and a tall wall needs three seen rows. 2 One outline per setback, drawn and not photographed. 3 landmarks.py builds both towers, with two new rendered wall types.
+LONDON: the Shard, the Gherkin, 122 Leadenhall Street, the dome of St Paul's, the Elizabeth Tower with its dials, and the Palace of Westminster; two new rendered wall types, classical and gothic stone. Shapes are our own, from published heights and the open footprints; no photo was used.
+COST: two texture layers and about 160 KB more pictures. Frame time NOT yet measured again in Chrome after these changes.
+FALSIFIED BY: a sign still cut up in Midtown, or over 10% more time a frame than the numbers in the entry above.
+ROLLBACK: revert.
+STARVED: no.

@@ -159,3 +159,27 @@ def test_the_chrysler_building_has_whole_walls_not_slivers():
     out = L.chrysler({"id": "x"}, box(-30, -20, 30, 20), slivers, 1.0)[0]
     shaft = [g for _, g, z0, z1 in out if (z0, z1) == (60, 199)]
     assert len(shaft) == 1 and len(shaft[0].exterior.coords) == 5
+
+
+def test_the_shard_and_big_ben_have_their_own_shape_and_faces_look_outwards():
+    foot = box(-35, -35, 35, 35)
+    _, _, sheets = L.shard({"id": "x"}, foot, [], 1.0)
+    tops = sorted(max(p[2] for p in f) for _, f in sheets[0][1])
+    assert len(tops) == 8 and tops[0] == 235 and tops[-1] == 310
+    for _, f in sheets[0][1]:  # every sheet leans in: narrower at the top than at the foot
+        assert np.hypot(f[0][0] - f[1][0], f[0][1] - f[1][1]) != np.hypot(f[2][0] - f[3][0], f[2][1] - f[3][1])
+    low, _, solid = L.big_ben({"id": "x"}, box(-6, -6, 6, 6), [], 1.0)
+    assert [(z0, z1) for _, _, z0, z1 in low] == [(0, 47.2)]
+    assert max(p[2] for _, faces in solid for _, f in faces for p in f) == 96
+    dials = next(faces for r, faces in solid if r["facade_color"] == "#f3f0e4")
+    assert len(dials) == 4
+    for _, f in dials:
+        a, b, c = (np.array(p) for p in f[:3])
+        assert np.cross(b - a, c - a) @ np.append(np.mean(f, 0)[:2], 0) > 0
+
+
+def test_westminster_keeps_its_gilding_and_gets_gothic_walls():
+    gold, stone = {"facade_color": "#DDBB55"}, {"facade_color": "#F0D0A0"}
+    out = L.westminster({"id": "x"}, box(0, 0, 90, 40), [(stone, box(0, 0, 90, 40), 0, 25), (stone, box(0, 0, 2, 2), 0, 30), (gold, box(9, 9, 20, 20), 25, 40)], 1.0)
+    kits = [r["wall_kit"] for r, *_ in out]
+    assert kits[0] == L.KIT["gothic"] and kits[1] == kits[2] == L.KIT["shed"] and out[2][0]["facade_color"] == "#DDBB55"
