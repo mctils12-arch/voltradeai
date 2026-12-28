@@ -195,6 +195,11 @@ export function arc(p: Spot, q: Spot): Line {
   }
   return out;
 }
+/** From one airport to the other in one clean curve, bowed to the north: a picture of the trip, not the way flown. */
+export function bow(p: Spot, q: Spot): Line {
+  const my = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)), dx = ((q.lon - p.lon - Math.round((q.lon - p.lon) / 360) * 360) * Math.PI) / 180, a = my(p.lat), dy = my(q.lat) - a, side = dx < 0 ? -0.2 : 0.2, n = 24;
+  return Array.from({ length: n + 1 }, (_, i): [number, number] => { const u = i / n, k = 4 * u * (1 - u) * side, y = a + dy * u + dx * k; return [p.lon + ((dx * u - dy * k) * 180) / Math.PI, (2 * Math.atan(Math.exp(y)) * 180) / Math.PI - 90]; });
+}
 /** Every stretch without signal as a line: the shortest way between its two ends. */
 export const gapLines = (f: Flight): Line[] => f.breaks.map((b) => arc(f.samples[b - 1], f.samples[b]));
 

@@ -128056,3 +128056,17 @@ TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts
 LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 11:40 ET) [PRODUCT] — The plane page looks like its design: Map, Fleet and Schedule, every airport, state names, no banners (client/src/planeapp, client/planeapp/public, vite.planeapp.config.ts, scripts/planeapp_pictures.ts, scripts/planeapp_lines.py) (v1.0.1874)
+TERRITORY: T-CLIENT, the plane page only. No server file and no file of the main site changes.
+WHY: the owner on the live page, 2026-12-28: "get rid of credits and the have the states as well and like airport names and fleet tracking show me first how it would look like"; "Why does the plane tracker not look like what was rendered"; then on the first pictures "So I just wanted to see all airports not have big banners"; on the second set "Yes, put it live", once tested.
+SCREENS: (1) Map: a one-line card says how many of the owner's planes are flying and pulls up to where they are going. (2) Fleet: the saved list with a picture of each type, its route and landing time; add and remove; past flights with arcs between known airports. (3) Schedule: what the site recorded and what is filed with the FAA, and a line that says no trip schedule is connected. The saved list still goes only to the signed-in owner; visitors get "Sign in" and no tail numbers.
+MAP: every airport of the site's list except helipads (5,271 large and medium in airports.json, about 44,000 fields in fields.json, both written at build time). Dots from far out, names of the busiest first, then the large, then public fields, then private strips. The small fields are a GeoJSON address given to the map, so the map's own worker reads them, and only from zoom 4.5. Names people use ("Lincolnton", not "Lincolnton Lincoln County Regional Airport"). All 50 states and 13 provinces have a name: the place tiles drop some of them at low zoom. Finer borders from zoom 5 (Natural Earth 1:10m, public domain, lines.json).
+LABELS: no boxes. The owner's planes carry a white mark and a small plain tail number, and leave the ordinary icons. The map's names lie over the planes and stay out from under the page's own text and buttons: clear squares in a symbol layer, placed first, moved at most once a second.
+CREDITS: the box is gone. One line folds into an "i" with the whole list, because Esri, adsb.fi, OpenStreetMap and GeoNames require one.
+DATA FAULTS FOUND: a recorded flight names the airport nearest its first and last fix, also when the plane was high above it, and its length is only the recorded piece. The page trusts an end only where the recording's own quality says it was seen near the ground, joins pieces of one flight within 4 hours, and gives "Landed", "Left" or "Seen" with one time where it can't give a duration.
+PICTURES: 244 types drawn from client/public/models by scripts/planeapp_pictures.ts, about 10 KB each.
+TESTS: client/src/planeapp/planeapp.test.ts, 29 (12 new). The page itself was also run in jsdom with saved real answers, 13 checks, signed in and as a visitor, and its map style passed MapLibre's validator.
+LIMITS: not seen on a phone. Frame rate with today's 9,000 planes is timed in Chrome before release; result added below.
+ROLLBACK: revert.
+STARVED: no.

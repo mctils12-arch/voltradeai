@@ -101,6 +101,7 @@ export class FleetCore {
   private areaWait = 0;
   private world: { at: number; rows: AdaptedAircraft[] } | null = null;
   private hidden: string | null = null;
+  private own: ReadonlySet<string> = new Set();
   private seq = 0;
   private prev: { inst: Float32Array; at: number; index: Map<string, number> } | null = null;
   private drawn = new Map<number, { fleet: AdaptedAircraft[]; air: AdaptedAircraft[] }>();
@@ -167,7 +168,7 @@ export class FleetCore {
   }
   private pack(): void {
     const now = this.sec(), show = this.hidden ? this.rows.filter((a) => a.icao24 !== this.hidden) : this.rows;
-    const p = packFleet(show, now, this.receivedAt, this.prev);
+    const flat = this.own.size ? show.filter((a) => !this.own.has(a.icao24!)) : show, p = packFleet(flat, now, this.receivedAt, this.prev);
     this.prev = { inst: p.inst, at: now, index: p.index };
     // the close 3D shapes: only what is around the view, moved up to this moment
     const v = this.view;
@@ -178,11 +179,12 @@ export class FleetCore {
       air.inst[i * n] += air.inst[i * n + 6] * age; air.inst[i * n + 1] += air.inst[i * n + 7] * age;
     });
     const seq = ++this.seq;
-    this.drawn.set(seq, { fleet: show, air: air.rows as AdaptedAircraft[] }); this.drawn.delete(seq - 3);
-    this.out({ seq, inst: p.inst.slice(), count: show.length, air: air.inst, airGroups: air.groups, up: p.up, at: now });
+    this.drawn.set(seq, { fleet: flat, air: air.rows as AdaptedAircraft[] }); this.drawn.delete(seq - 3);
+    this.out({ seq, inst: p.inst.slice(), count: flat.length, air: air.inst, airGroups: air.groups, up: p.up + (flat === show ? 0 : show.filter((a) => this.own.has(a.icao24!) && !a.on_ground).length), at: now });
   }
-  /** the selected plane is drawn by its own track, so it leaves this set */
-  hide(hex: string | null): void { if (hex === this.hidden) return; this.hidden = hex; if (this.rows.length) this.pack(); }
+  /** the selected plane is drawn by its own track, so it leaves this set. The owner's planes have a
+   *  mark of their own on the flat map; the close 3D shapes keep them */
+  hide(hex: string | null, own: readonly string[] = []): void { if (hex === this.hidden && own.length === this.own.size && own.every((h) => this.own.has(h))) return; this.hidden = hex; this.own = new Set(own); if (this.rows.length) this.pack(); }
   row(seq: number, kind: "fleet" | "air", i: number): AdaptedAircraft | null { return this.drawn.get(seq)?.[kind][i] ?? null; }
   /** the whole world once, for search */
   async everyone(): Promise<number> {

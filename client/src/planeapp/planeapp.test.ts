@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { ahead, arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { ahead, arc, bow, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
 import { backSteps } from "./back";
+import { airportName, fieldsJson, findAirports, shortCode, type AirportRow } from "./airports";
+import { CREDITS, CREDIT_LINE } from "./credits";
+import { STATES, coverPoints, detailLayers } from "./details";
+import { flying, legOf, legWords, myFleet, openTrip, pastEnds, recorded, restsAt, stops, tripState, tripTime, tripWords } from "./myFleet";
+import { pictureOf, typeOfModel } from "./pictures";
 import { PLAN_HELD_NOTE } from "../../../server/filedPlanPrivacy";
 import { LADD_WITHHELD_NOTE } from "../../../server/laddRegistry";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
@@ -145,4 +150,75 @@ test("a filed route the server holds back is never called missing", () => {
   assert.match(noRoute(`x ${PLAN_HELD_NOTE}`), /airline flights only/);
   assert.match(noRoute(`x ${LADD_WITHHELD_NOTE}`), /owner keeps/);
   assert.match(noRoute("nothing on file"), /No filed route/);
+});
+
+// ── airports, names and lines ──
+const PORTS: AirportRow[] = [["KCLT", "Charlotte", 35.2, -80.9, 2], ["KCHS", "Charleston", 32.9, -80, 1], ["KRIC", "Richmond", 37.5, -77.3, 1], ["K14A", "Lake Norman Airpark", 35.6, -80.9, 0]];
+test("airports go by the name people use, and are found by it or by either code", () => {
+  const said: [string, string, string][] = [
+    ["KCLT", "Charlotte Douglas International Airport", "Charlotte"], ["KIPJ", "Lincolnton Lincoln County Regional Airport", "Lincolnton"], ["KLKR", "Lancaster County-Mc Whirter Field", "Lancaster County"],
+    ["KUZA", "Rock Hill - York County Airport", "Rock Hill"], ["KEHO", "Shelby-Cleveland County Regional Airport", "Shelby"], ["KRDU", "Raleigh Durham International Airport", "Raleigh Durham"], ["KVUJ", "Stanly County Airport", "Stanly County"],
+  ];
+  for (const [code, official, name] of said) assert.equal(airportName(code, official), name);
+  assert.deepEqual(findAirports(PORTS, "char").map((a) => a[0]), ["KCLT", "KCHS"]);
+  assert.equal(findAirports(PORTS, "clt")[0][0], "KCLT"); assert.equal(findAirports(PORTS, "KCLT")[0][0], "KCLT"); assert.deepEqual(findAirports(PORTS, "ch"), []); assert.equal(shortCode("KCLT"), "CLT"); assert.equal(shortCode("MKJS"), "MKJS");
+});
+test("every field of the site's list is on the map: the large ones by name first, small ones closer, no helipads", () => {
+  const all = (JSON.parse(readFileSync("datacore/aircraft/airports_min.json", "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string }[] }).airports;
+  const small = JSON.parse(fieldsJson(all)).features as { properties: { c: string; n: string } }[], big = all.filter((a) => a.ty === "L" || a.ty === "M");
+  assert.equal(small.length + big.length, all.filter((a) => a.ty !== "H").length); assert.ok(small.every((f) => f.properties.n && f.properties.c));
+  const layers = detailLayers() as { id: string; minzoom?: number }[], at = (id: string) => layers.findIndex((l) => l.id === id);
+  assert.ok(layers[at("airports-dot")].minzoom! <= 2); assert.ok(at("airports-name") > at("home-state") && at("home-state") > at("places-city"), "airports claim their room before states and towns"); assert.equal(at("cover"), layers.length - 1);
+});
+test("all 50 states and the 13 provinces and territories have a name", () => {
+  assert.equal(STATES.length, 63); assert.equal(new Set(STATES.map((s) => s.short)).size, 63);
+  assert.ok(STATES.every((s) => s.name && s.at.every(Number.isFinite) && s.at[0] < -50 && s.at[1] > 18));
+});
+test("the closer lines hold the borders on land and the states, fine enough to follow the line south of Charlotte", () => {
+  const f = JSON.parse(readFileSync("client/planeapp/public/lines.json", "utf8")).features as { properties: { k: string }; geometry: { coordinates: [number, number][][] } }[];
+  assert.deepEqual(f.map((x) => x.properties.k), ["border", "state"]);
+  assert.ok(f[1].geometry.coordinates.flat().filter(([x, y]) => x > -81.1 && x < -80.7 && y > 34.8 && y < 35.2).length > 12);
+});
+test("clear squares fill a label's box, so no name of the map shares it", () => {
+  const p = coverPoints([[10, 10, 80, 26]]); assert.ok(p.length >= 3 && p.every(([x, y]) => x >= 10 && x <= 80 && y === 18)); assert.ok(p[0][0] - 12 <= 10 && p[p.length - 1][0] + 12 >= 80);
+});
+test("the sources that ask for credit get it", () => { assert.match(CREDIT_LINE, /Powered by Esri/); assert.match(CREDIT_LINE, /adsb\.fi/); for (const who of [/esri/i, /adsb\.fi/, /adsb\.lol/, /OpenStreetMap|openstreetmap/, /GeoNames/i]) assert.ok(CREDITS.some((c) => who.test(`${c.who} ${c.url}`)), String(who)); });
+
+// ── the owner's planes (made-up tail numbers) ──
+const port = (id: string, n: string, la: number, lo: number) => ({ id, n, la, lo }), CLTP = port("KCLT", "Charlotte Douglas International Airport", 35.21, -80.94), DFWP = port("KDFW", "Dallas Fort Worth International Airport", 32.9, -97.04), LGAP = port("KLGA", "LaGuardia Airport", 40.78, -73.87);
+const rec = (start_t: number, end_t: number, quality: string, from_airport: unknown, to_airport: unknown, from = [0, 0], to = [0, 0]) => ({ start_t, end_t, duration_s: end_t - start_t, is_flight: true, callsigns: ["TST1"], quality, from_airport, to_airport, from: { la: from[0], lo: from[1] }, to: { la: to[0], lo: to[1] } });
+test("a recording that starts or stops in the air never passes for the whole flight", () => {
+  const [late, early, whole] = recorded([rec(1000, 9000, "complete", DFWP, CLTP), rec(100000, 102000, "signal_lost_airborne", CLTP, LGAP), rec(200000, 202500, "partial_start", LGAP, DFWP, [33.9, -94.9])]);
+  // the site names the airport nearest the first fix, even when the plane was high above it
+  assert.equal(late.from_airport, null); assert.equal(tripWords(late), "To Dallas/Fort Worth"); assert.match(tripTime(late), /^Landed \d/); assert.match(tripState(late), /^Landed\. First seen \d/);
+  assert.equal(early.to_airport, null); assert.equal(tripWords(early), "From Charlotte"); assert.match(tripTime(early), /^Left \d/); assert.match(tripState(early), /^Landing not recorded/);
+  assert.equal(tripWords(whole), "Dallas/Fort Worth to Charlotte"); assert.match(tripTime(whole), /^2 h 13 min$/);
+});
+test("pieces of one flight are joined, and a flight first heard beside the airport the plane last landed at left from there", () => {
+  const joined = recorded([rec(1000, 4000, "signal_lost_airborne", DFWP, null), rec(6000, 9000, "partial_start", null, CLTP)]); assert.equal(joined.length, 1); assert.equal(tripWords(joined[0]), "Dallas/Fort Worth to Charlotte"); assert.ok(joined[0].began && joined[0].ended);
+  const next = recorded([rec(1000, 9000, "complete", DFWP, CLTP), rec(50000, 60000, "partial_start", null, LGAP, [35.3, -80.8])])[0]; assert.equal(tripWords(next), "Charlotte to LaGuardia"); assert.match(tripTime(next), /^Landed/, "when it left is still not known");
+  assert.equal(tripWords(recorded([rec(1000, 9000, "complete", DFWP, CLTP), rec(50000, 60000, "partial_start", null, LGAP, [37, -80])])[0]), "To LaGuardia");
+});
+test("the fleet: the public gets no list, the owner's planes come flying first with where they are going", () => {
+  assert.equal(myFleet({ planes: [], owner_only: true }, null, () => ""), null);
+  const now = 2_000_000_000, tracked = { planes: [{ reg: "N1TEST", hex: "a00001", last_seen: now - 9e6 }, { reg: "N2TEST", hex: "a00002", last_seen: now }] };
+  const f = myFleet(tracked, { aircraft: [{ tail: "N1TEST", hex: "a00001", live: null, flights: [rec(1000, 9000, "complete", DFWP, CLTP)] }, { tail: "N2TEST", hex: "a00002", live: { seen_t: now / 1000, lat: 36, lon: -85, alt_m: 11000, on_ground: false, gs_ms: 230, track_deg: 60, callsign: "TST2" }, flights: [rec(now / 1000 - 5000, now / 1000 - 60, "signal_lost_airborne", DFWP, null)] }] }, () => "FA7X")!;
+  assert.deepEqual(f.map((p) => p.reg), ["N2TEST", "N1TEST"]); assert.deepEqual(flying(f).map((p) => p.reg), ["N2TEST"]); assert.ok(openTrip(f[0])); assert.equal(restsAt(f[1])!.lat, 35.21); assert.equal(pastEnds(f).length, 1);
+  const plan = { hex: "a00002", callsign: "TST2", source: "FILED_FAA", label: "FILED", origin: { icao: "KDFW", iata: "DFW", name: "Dallas", lat: 32.9, lon: -97.04, elevM: 0 }, destination: { icao: "KLGA", iata: "LGA", name: "LaGuardia Airport", lat: 40.78, lon: -73.87, elevM: 0 }, cruiseAltFt: 36000, points: [{ lat: 32.9, lon: -97.04, altM: 0 }, { lat: 40.78, lon: -73.87, altM: 0 }], events: [], deviation: { state: "ON_PLAN" } };
+  const leg = legOf(f[0], plan, now)!; assert.equal(legWords(leg), "Dallas/Fort Worth to LaGuardia"); assert.ok(leg.landsMs! > now && leg.landsMs! < now + 3 * 3600e3);
+  const s = stops(f, new Map([["N2TEST", leg]]), [{ reg: "N1TEST", hex: "a00001", from: "Charlotte", to: "LaGuardia", leavesMs: now + 3600e3, landsMs: null }]); assert.deepEqual(s.map((x) => x.state), ["done", "air", "filed"]);
+});
+test("a past trip is one clean curve between its two airports", () => {
+  const l = bow({ lat: 32.9, lon: -97 }, { lat: 40.8, lon: -73.9 }); assert.ok(Math.abs(l[0][0] + 97) < 1e-9 && Math.abs(l[24][1] - 40.8) < 1e-6); const mid = l[12]; assert.ok(mid[1] > 37.5, "bowed to the north");
+  const back = bow({ lat: 40.8, lon: -73.9 }, { lat: 32.9, lon: -97 }); assert.ok(back[12][1] > 37.5);
+});
+test("the owner's planes leave the ordinary icons, and stay among the close 3D shapes", async () => {
+  const out: (FleetFrame | null)[] = [], core = new FleetCore(async () => ({ aircraft: [plane({ lat: 35.2, lon: -80.9 }), plane({ icao24: "a00003", lat: 35.3 })] }), Date.now(), (f) => out.push(f));
+  core.view = { bounds: { north: 35.6, south: 34.8, east: -80.6, west: -81.3 }, zoom: 9, lat: 35.2, lon: -80.9 }; core.tick(10_000); await wait(5);
+  core.hide(null, ["ab8c8e"]); const f = out[out.length - 1]!; assert.equal(f.count, 1); assert.equal(f.up, 2, "still counted as in the air"); assert.equal(f.airGroups.reduce((n, g) => n + g.count, 0), 2);
+  const n = out.length; core.hide(null, ["ab8c8e"]); assert.equal(out.length, n, "the same list again does no work");
+});
+test("each picture a card can ask for is there", () => {
+  for (const t of ["FA7X", "GLF6", "GA6C", "PC12", "A321", "B38M", "C172", "H60"]) { const p = pictureOf(t); if (p) assert.ok(existsSync(`client/planeapp/public/${p.replace("/planeapp/", "")}`), `${t}: ${p}`); }
+  assert.ok(pictureOf("FA7X") && pictureOf("GLF6") && pictureOf("PC12")); assert.equal(pictureOf(""), null); assert.equal(typeof typeOfModel("Falcon 7X"), "string");
 });

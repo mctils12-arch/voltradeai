@@ -8,7 +8,8 @@ import { airportCode, type PlanAirport } from "@/lib/air/flightPlan";
 import { headingAt, type RawTrackPoint } from "@/lib/air/trackModel";
 import { frameCore } from "@/render/frameCore";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
-import { list, record, type Fetcher } from "./api";
+import { record, type Fetcher } from "./api";
+import { recorded } from "./myFleet";
 import { KT_PER_MS, buildFlight, decodeLive, decodeTrack, fillFixes, gapLines, leadIn, mergeFixes, readingAt, trackGeometry, type Flight, type LiveRow } from "./data";
 import { mercOf, type MapView, type Port } from "./map";
 
@@ -16,7 +17,8 @@ export const LIVE_POLL_MS = 2500, TRACK_POLL_MS = 60_000, DAY_POLL_MS = 4 * 60_0
 /** the whole track is rebuilt at most this often; the newest stretch is drawn from the live fixes */
 export const REBUILD_MS = 20_000;
 export interface TripPort { id?: string; n?: string; la?: number; lo?: number }
-export interface Trip { start_t: number; end_t: number; duration_s: number; from_airport: TripPort | null; to_airport: TripPort | null; is_flight?: boolean; callsigns?: string[] }
+/** began, ended: false when the recording starts or stops in the air, so that end's time is only when the plane was seen */
+export interface Trip { start_t: number; end_t: number; duration_s: number; from_airport: TripPort | null; to_airport: TripPort | null; is_flight?: boolean; callsigns?: string[]; began?: boolean; ended?: boolean }
 const tripPort = (p: TripPort | null | undefined): Port | null => (p && typeof p.la === "number" && typeof p.lo === "number" ? { code: p.id ?? "", name: p.n ?? "", lat: p.la, lon: p.lo } : null);
 const portOf = (a: PlanAirport | null | undefined): Port | null => (a ? { code: airportCode(a) ?? "", name: a.name ?? "", lat: a.lat, lon: a.lon } : null);
 export interface PlaneSeed { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; row?: AdaptedAircraft | null; note?: string | null }
@@ -151,8 +153,7 @@ export class Plane {
     try {
       const d = record(await this.get(`/api/data/aircraft/trips/${this.hex}`, this.ac.signal));
       if (this.stopped) return;
-      this.trips = (list(d.trips) as Trip[]).filter((t) => t.is_flight !== false && Number.isFinite(t.start_t) && Number.isFinite(t.end_t))
-        .sort((a, b) => b.start_t - a.start_t);
+      this.trips = recorded(d.trips);
       // nothing flown in the last day: show the newest flight on record
       if (this.trackState === "none" && !this.past && this.trips![0]) void this.showTrip(this.trips![0]);
       this.lines(); this.changed();
