@@ -96,8 +96,8 @@ float inSight(int i, vec3 p, vec3 n, bool soft) {
   vec3 d = p - uCamAt[i].xyz; float w = dot(d, uCamF[i]); if (w < 26.0 || w > 2600.0) return 0.0; float face = dot(n, -d) / length(d); if (face < 0.02) return 0.0;
   vec2 c = inPhoto(i, d), e = min(c, 1.0 - c); if (min(e.x, e.y) < 0.004) return 0.0;
   vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w, s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float slack = 1.8 + 2.4 * (1.0 - face) + w * 0.005;
-  if (!soft) { float z = texture(uSeen, vec3(s, float(i))).r; return z <= 0.0 || abs(w - z) < slack * 1.6 ? 1.0 : 0.0; }
-  vec2 px = 1.0 / vec2(textureSize(uSeen, 0).xy); float far = 0.0; for (int k = 0; k < 4; k++) { float z = texture(uSeen, vec3(s + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 2.4 * px, float(i))).r; far += z <= 0.0 || w < z + slack ? 0.25 : 0.0; }
+  if (!soft) { float z = textureLod(uSeen, vec3(s, float(i)), 0.0).r; return z <= 0.0 || abs(w - z) < slack * 1.6 ? 1.0 : 0.0; }
+  vec2 px = 1.0 / vec2(textureSize(uSeen, 0).xy); float far = 0.0; for (int k = 0; k < 4; k++) { float z = textureLod(uSeen, vec3(s + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 2.4 * px, float(i)), 0.0).r; far += z <= 0.0 || w < z + slack ? 0.25 : 0.0; }
   return smoothstep(0.4, 0.9, far);
 }
 /** how good photo i is for a face there: how large, how square on, how much liked */
@@ -109,6 +109,12 @@ vec3 borrowed(int face, vec3 p, vec3 n, vec4 mate, float k, float f, out vec3 m)
   m = vec3(s * (face == 2 ? 1.0 : -1.0), 0.0); float t = -h + mod(k * mate.w, max(2.0 * h - mate.w, 0.5)) + f * mate.w; return vec3(mate.xy + m.xy * mate.z + along(m) * t, p.z);
 }
 `;
+const SKY = `
+uniform highp sampler2DArray uPhotos;
+/** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
+bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; bool fog = uTone[i].x > 0.0005; if (d.z < (fog ? -0.07 : -0.012) * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; if (fog && min(t.r, t.b) > 0.5) return true; // a foggy day's sky is white
+  return (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); }
+`;
 /** draws the plan: a wall's own coordinates in the plan become the place on the picture */
 export const PLAN_VERT = `precision highp float; precision highp int;
 in vec3 position; in float aGround; in vec4 aNormal, aMate, aRect; in vec2 aPlan; uniform mat4 modelMatrix; uniform vec2 uPlanSize; out vec3 vTrue; out vec3 vN; out vec2 vPlan; flat out vec4 vRect; flat out vec4 vMate;
@@ -116,10 +122,8 @@ void main() { vec4 w = modelMatrix * vec4(position.xy, position.z + aGround, 1.0
 export const PLAN_FRAG = `precision highp float; precision highp int; precision highp sampler2DArray;
 in vec3 vTrue; in vec3 vN; in vec2 vPlan; flat in vec4 vRect; flat in vec4 vMate; out vec4 outColor;
 ${COMMON}
-uniform highp sampler2DArray uPhotos;
+${SKY}
 vec2 S; float cw;
-/** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
-bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; if (d.z < -0.012 * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; return min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015; }
 /** one piece of a wall, all of it in sight? */
 bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); return inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5; }
 void main() {
@@ -142,7 +146,8 @@ void main() {
       for (int g = 0; g < 9; g++) { float c = g == 0 ? 0.0 : float((g + 1) / 2) * ((g & 1) == 1 ? 1.0 : -1.0) * (g > 4 ? 1.5 : 1.0); c = floor(c); if (col + c < 0.0 || col + c >= cols) continue;
         float seen = 0.0; for (float r = rows > 2.0 ? 1.0 : 0.0; r < min(rows, 26.0); r += 1.0) { vec3 m, q = borrowed(face, p + vec3(S * c * cw, (row - r) * ROW), n, vMate, col + c, 0.5, m); if (!whole(i, q, m)) break; seen += 1.0; }
         if (seen > most) { most = seen; from = c; } if (most >= need) break; }
-      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, 2.0) && most > 0.0) { float r = row < first ? row : first + mod(row - first, most); best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
+      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, 2.0) && most > 0.0) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat
+        float r = row; if (row >= first + most) { float top = most > 6.0 ? 3.0 : most > 3.0 ? 1.0 : 0.0; r = first + top + mod(row - first - most, most - top); } best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
   }
   outColor = pick / 255.0;
 }`;
@@ -152,16 +157,14 @@ ${COMMON}
 /** the haze between that camera and the wall taken out, then all photos to one brightness */
 vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); return clamp((c - t.y * (1.0 - k)) / k * t.z, 0.0, 1.0); }
 vec3 shot(int i, vec3 p, vec3 dx, vec3 dy) { vec3 d = p - uCamAt[i].xyz; vec2 c = inPhoto(i, d), a = inPhoto(i, d + dx) - c, b = inPhoto(i, d + dy) - c; return clear_(i, textureGrad(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), vec2(a.x, -a.y), vec2(b.x, -b.y)).rgb, length(d)); }
-/** roofs, streets and shaped buildings: the best photo that has this very point in sight */
-vec4 photoAt(vec3 p, vec3 n) {
-  vec3 dx = dFdx(p), dy = dFdy(p);
-  if (n.z > 0.5) { vec4 t = textureLod(uLayMap, (p.xy - uLay.xy) / uLay.z, 0.0); int i = int(t.r * 255.0 + 0.5) - 1; return i < 0 ? vec4(0.0) : vec4(shot(i, p, dx, dy), t.g); }
-  int best = -1; float top = 0.0, sure = 0.0; for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0) continue; best = i; top = v; sure = s; }
-  return best < 0 ? vec4(0.0) : vec4(shot(best, p, dx, dy), sure * smoothstep(0.02, 0.12, top));
+/** roofs and streets: the photo picked for this place from above. How p changes from pixel to pixel (dx, dy) is worked out by the caller, before any branch: a driver that finds it inside one runs both sides of it for every pixel */
+vec4 photoAt(vec3 p, vec3 dx, vec3 dy) {
+  vec4 t = textureLod(uLayMap, (p.xy - uLay.xy) / uLay.z, 0.0); int i = int(t.r * 255.0 + 0.5) - 1; if (i < 0) return vec4(0.0);
+  return vec4(shot(i, p, dx, dy), t.g);
 }
 /** a wall by its plan: rgb, and 1 when there is one */
-vec4 photoWall(vec3 p, vec3 n, vec2 plan, vec4 rect, vec4 mate) {
-  vec3 dx = dFdx(p), dy = dFdy(p); vec2 cell = clamp(floor(plan), rect.xy, rect.xy + rect.zw - 1.0); vec4 t = floor(texelFetch(uPlan, ivec2(cell), 0) * 255.0 + 0.5); if (t.a < 1.0) return vec4(0.0);
+vec4 photoWall(vec3 p, vec3 n, vec2 plan, vec4 rect, vec4 mate, vec3 dx, vec3 dy) {
+  vec2 cell = clamp(floor(plan), rect.xy, rect.xy + rect.zw - 1.0); vec4 t = floor(texelFetch(uPlan, ivec2(cell), 0) * 255.0 + 0.5); if (t.a < 1.0) return vec4(0.0);
   int code = int(t.r), i = (code & 15) - 1, face = code >> 4; float c = t.b - 128.0; vec2 s = along(n); vec3 m, q = borrowed(face, vec3(p.xy + s * c * mate.w, p.z + (t.g - 128.0) * ROW), n, mate, cell.x - rect.x + c, plan.x - cell.x, m); vec2 r = along(m);
   if (face != 0) { dx = vec3(r * dot(dx.xy, s), dx.z); dy = vec3(r * dot(dy.xy, s), dy.z); } return vec4(shot(i, q, dx, dy), 1.0);
 }
@@ -177,9 +180,10 @@ void main() { if (newer(vAt, uWhich) == 1) discard; outColor = vec4(vW, 0.0, 0.0
 
 export const LAY_FRAG = `precision highp float; precision highp int; precision highp sampler2DArray; in float vW; in vec2 vAt; in float vZ; out vec4 outColor;
 ${COMMON}
+${SKY}
 void main() {
   vec3 p = vec3(vAt, vZ), n = vec3(0.0, 0.0, 1.0); int best = -1; float top = 0.0, sure = 0.0;
-  for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0) continue; best = i; top = v; sure = s; }
+  for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0 || sky(i, p)) continue; best = i; top = v; sure = s; }
   outColor = vec4(float(best + 1) / 255.0, sure * smoothstep(0.02, 0.12, top), 0.0, 1.0);
 }`;
 

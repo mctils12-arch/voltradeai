@@ -69,8 +69,9 @@ vec3 mirrored(vec3 d, vec3 p, vec3 n) {
 }
 void main() {
   vec3 n = normalize(vN), view = normalize(vPos - uCam); if (!gl_FrontFacing) n = -n;
+  vec3 px_ = dFdx(vTrue), py_ = dFdy(vTrue); vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   if (uPhotoOn > 0.5) {
-    vec4 ph = vRect.z > 0.0 ? photoWall(vTrue, n, vPlan, vRect, vMate) : (vStyle & 8) == 0 || n.z > 0.5 ? photoAt(vTrue, n) : vec4(0.0);
+    vec4 ph = vec4(0.0); if (vRect.z > 0.0) ph = photoWall(vTrue, n, vPlan, vRect, vMate, px_, py_); else if (n.z > 0.5) ph = photoAt(vTrue, px_, py_);
     if (ph.a > 0.3) { outColor = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 1.0); return; }
   }
   vec3 c; float sunN = max(dot(n, uSun), 0.0), sky = skyAt(vPos, n), sun = sunN > 0.0 ? sunAt(vPos, n) : 0.0;
@@ -79,7 +80,7 @@ void main() {
     vec3 a;
     if (uHasRoof > 0.5 && (vStyle & 4) == 0) {
       // the photo has its own sun and shadow in it: keep the roof's shade and marks, take most of its light and tint out
-      vec3 t = linear(texture(uRoof, vec2(vUv.x, 1.0 - vUv.y)).rgb); float l = dot(t, vec3(0.30, 0.59, 0.11)), flat_ = 0.30 * pow(l + 0.004, 0.46); t.g = min(t.g, (t.r + t.b) * 0.51); t.b = min(t.b, t.r * 1.25 + 0.004); a = mix(vec3(l), t, 0.60) / (l + 0.01) * flat_ * vec3(1.02, 1.0, 0.98);
+      vec3 t = linear(textureGrad(uRoof, vec2(vUv.x, 1.0 - vUv.y), vec2(ux.x, -ux.y), vec2(uy.x, -uy.y)).rgb); float l = dot(t, vec3(0.30, 0.59, 0.11)), flat_ = 0.30 * pow(l + 0.004, 0.46); t.g = min(t.g, (t.r + t.b) * 0.51); t.b = min(t.b, t.r * 1.25 + 0.004); a = mix(vec3(l), t, 0.60) / (l + 0.01) * flat_ * vec3(1.02, 1.0, 0.98);
     }
     else {
       float k = hash(vec2(vSeed, 5.0)); a = k < 0.42 ? vec3(0.20, 0.19, 0.175) : k < 0.76 ? vec3(0.10, 0.098, 0.095) : k < 0.86 ? vec3(0.36, 0.35, 0.33) : vec3(0.17, 0.11, 0.085);
@@ -91,7 +92,7 @@ void main() {
     vec3 wall = linear(vWall), glow = SKY * sky * (0.78 + 0.22 * n.z) + STREET * (1.0 - 0.5 * clamp(vH / 120.0, 0.0, 1.0)) * (0.35 + 0.65 * sky);
     float bake = 2.0 * sunN * sun;
     if (vUv.x >= 0.0 && uHasWalls > 0.5 && vH > -0.5) {
-      float layer = float(vKit); vec2 p = vUv / 4.0 + floor(vec2(mod(vSeed, 4.0), mod(vSeed, 3.0))) * 0.25, dx = dFdx(vUv) / 4.0, dy = dFdy(vUv) / 4.0; float mirror = kit.z, floors = 0.0;
+      float layer = float(vKit); vec2 p = vUv / 4.0 + floor(vec2(mod(vSeed, 4.0), mod(vSeed, 3.0))) * 0.25, dx = ux / 4.0, dy = uy / 4.0; float mirror = kit.z, floors = 0.0;
       if (kit.w >= 0.0 && vH < 5.0 && vTop > 9.0) { vec4 b = uKit[int(kit.w)]; layer = kit.w; vec2 s = vec2(kit.x / b.x, kit.y / b.y); p = vec2(vUv.x * s.x / 4.0 + mod(vSeed, 4.0) * 0.25, (vH / b.y + mod(vSeed, 4.0)) / 4.0); dx *= s; dy *= s; mirror = b.z; }
       // every four bays and four floors start somewhere else in the picture, so its blinds and lamps do not line up in rows
       vec2 lot = floor(p); p += floor(vec2(hash(lot + vSeed), hash(lot + vSeed + 41.0)) * 4.0) * 0.25;
@@ -120,7 +121,7 @@ void main() {
     if ((vStyle & 8) == 0) c *= 0.62 + 0.38 * smoothstep(0.0, 5.0, vH);
   }
   outColor = vec4(srgb(film(haze(c, vPos))), 1.0);
-  if (uPhotoOn > 0.5) { vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, 0.90) * vec3(0.92, 0.90, 0.87); }
+  if (uPhotoOn > 0.5) { vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, 0.90) * vec3(0.92, 0.90, 0.87); float l = dot(outColor.rgb, vec3(0.3, 0.59, 0.11)); outColor.rgb *= mix(1.0, 0.60 / max(l, 0.01), 0.8 * smoothstep(0.56, 0.80, l)); }
 }`;
 
 /** heights from above and depth from the sun: the two small pictures the light is worked out from */
@@ -139,7 +140,7 @@ export const SHADE_FRAG = `${HEAD}
 in vec3 vPos; in vec3 vTrue; out vec4 outColor; uniform float uPhotoOn;
 ${LIGHT}
 ${PHOTO_GLSL}
-void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 ph = uPhotoOn > 0.5 ? photoAt(vTrue, n) : vec4(0.0); vec4 real = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 0.0); if (ph.a > 0.97) { outColor = real; return; }
+void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec3 px_ = dFdx(vTrue), py_ = dFdy(vTrue); vec4 ph = vec4(0.0); if (uPhotoOn > 0.5) ph = photoAt(vTrue, px_, py_); vec4 real = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 0.0); if (ph.a > 0.97) { outColor = real; return; }
   float s = sunAt(vPos, n), k = skyAt(vPos + vec3(0.0, 0.0, 0.5), n); 
   vec2 e = min((vPos.xy - uHighBox.xy) * uHighBox.zw, 1.0 - (vPos.xy - uHighBox.xy) * uHighBox.zw); float in_ = smoothstep(0.0, 0.06, min(e.x, e.y)), built = 0.0;
   for (int i = 0; i < 4; i++) { vec2 q = vPos.xy + (i == 0 ? vec2(17.0, 9.0) : i == 1 ? vec2(-9.0, 17.0) : i == 2 ? vec2(-17.0, -9.0) : vec2(9.0, -17.0)); built += smoothstep(3.0, 14.0, textureLod(uHigh, (q - uHighBox.xy) * uHighBox.zw, 1.5).r - vPos.z); }

@@ -10,7 +10,7 @@ import { buildMesh, STYLE_ROOF } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import { growTrees, parseTrees } from "./treeTile.ts";
-import { MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
+import { lookedAt, MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
 import { verifyLayerContract } from "../../render/layerContract.ts";
 
 const dir = new URL("../../../public/city3d/", import.meta.url);
@@ -124,6 +124,15 @@ test("what is asked for: nearest first, inside the step's limits, nothing when z
   }
   assert.deepEqual(wanted(grid, { ...v, zoom: MIN_ZOOM - 0.1 }, STEPS[4]), []);
   assert.deepEqual(wanted({ base: "/", tiles: {} }, v, STEPS[4]), []);
+});
+
+test("a low camera that looks along the streets keeps the city it stands in", () => {
+  const eye = { lng: -73.985, lat: 40.75, altM: 230 }, mid = { lng: -73.985, lat: 40.79 }, a = lookedAt(mid, 14, eye);
+  assert.ok(Math.abs((a.lat - eye.lat) * 111_320 - 800) < 1 && a.lng === mid.lng && a.zoom > 16 && a.zoom < 17);
+  const near = { lng: -73.985, lat: 40.754 };
+  assert.deepEqual(lookedAt(near, 15, eye), { ...near, zoom: 15 });
+  assert.deepEqual(lookedAt(mid, 14), { ...mid, zoom: 14 });
+  assert.deepEqual(lookedAt({ lng: -73.985, lat: 40.765 }, 14, { ...eye, altM: 1000 }), { lng: -73.985, lat: 40.765, zoom: 14 }); // an ordinary tilt is left as it is
 });
 
 test("nothing off the screen is asked for", () => {

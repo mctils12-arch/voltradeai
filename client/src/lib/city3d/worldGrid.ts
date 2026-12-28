@@ -40,6 +40,16 @@ export function tileInView(m: ArrayLike<number>, x: number, y: number, unitsPerM
   return !(l === 8 || r === 8 || b === 8 || t === 8 || back === 8);
 }
 
+/** What the picture is about. The map counts from the point in the middle of the screen, and a low camera that looks along
+ *  the streets puts that point miles past the buildings it stands among: never further ahead than twice the camera's height. */
+export function lookedAt(c: { lng: number; lat: number }, zoom: number, eye?: { lng: number; lat: number; altM: number }): { lng: number; lat: number; zoom: number } {
+  if (!eye || !(eye.altM > 0)) return { lng: c.lng, lat: c.lat, zoom };
+  const k = 111_320, away = Math.hypot((c.lng - eye.lng) * Math.cos((c.lat * Math.PI) / 180), c.lat - eye.lat) * k, most = Math.max(800, eye.altM * 2);
+  if (!(away > most)) return { lng: c.lng, lat: c.lat, zoom };
+  const f = most / away;
+  return { lng: eye.lng + (c.lng - eye.lng) * f, lat: eye.lat + (c.lat - eye.lat) * f, zoom: zoom + Math.log2(Math.hypot(away, eye.altM) / Math.hypot(most, eye.altM)) };
+}
+
 /** The tiles this picture needs, nearest first, inside the quality step's limits. Nothing off screen is asked for. */
 export function wanted(index: GridIndex, v: View, q: Quality): Want[] {
   if (v.zoom < MIN_ZOOM) return [];

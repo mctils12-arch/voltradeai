@@ -27,9 +27,9 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { id: "n09", title: "Rockefeller Center (2009)", by: "Peter Salanki", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2009, file: "8/86/Rockefeller_Center_3877274356_fc73530654.jpg", width: 5616, height: 3744, cam: [559.8152, 1185.755, 282.8152, 22.3964, -2.71, -0.7323, 3688.886, -0.1549, 18.748, -40.9029], haze: 0.00008, veil: 0.85, gain: 1.2 },
   ],
   gaps: [
-    { x: 590, y: 487, r: 42, photos: ["b09", "n09", "s13"], what: "One Vanderbilt, 2020" },
+    { x: 592, y: 495, r: 58, photos: ["b09", "n09", "s13"], what: "One Vanderbilt, 2020" },
     { x: 438, y: 680, r: 24, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "520 Fifth Avenue, 2025" },
-    { x: -80, y: 363, r: 34, photos: ["b09", "n09"], what: "a tower at Broadway and 37th Street" },
+    { x: -80, y: 363, r: 34, photos: ["b09", "n09", "s13"], what: "a tower at Broadway and 37th Street" },
     { x: 665, y: 650, r: 48, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "343 Madison Avenue, being built" },
     { x: 182, y: 497, r: 16, photos: ["b09", "n09", "s13"], what: "The Bryant, 2018" },
     { x: -171, y: 1208, r: 44, photos: ["b09", "n09", "s13", "e23", "nw23", "n23"], what: "740 Eighth Avenue, being built" },

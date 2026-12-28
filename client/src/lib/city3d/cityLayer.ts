@@ -21,7 +21,7 @@ import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees } from "./treeTile.ts";
 import { CITY_PHOTO_SETS, type CityPhotoSet } from "@shared/cityPhotoSets";
-import { MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
+import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
 export const CITY_LAYER_ID = "vt-city3d";
 /** hard cap on buildings' parts held (150 tiles at the average of the densest city measured) */
@@ -99,19 +99,24 @@ export class CityLayer implements CustomLayerInterface {
     this.onStatus(this.status);
   }
 
+  private at(): ReturnType<typeof lookedAt> {
+    const t = this.map.transform, c = this.map.getCenter();
+    try { const e = t.getCameraLngLat(); return lookedAt(c, this.map.getZoom(), { lng: e.lng, lat: e.lat, altM: t.getCameraAltitude() }); } catch { return lookedAt(c, this.map.getZoom()); /* a map with no camera of its own */ }
+  }
+
   private look(dt: number): void {
     if (this.disposed || !this.gl) return;
     this.clock += dt;
     if ((this.since += dt) < LOOK_EVERY_MS) return;
     const step = this.since; this.since = 0;
-    const zoom = this.map.getZoom();
+    const c = this.at(), zoom = c.zoom;
     if (zoom < MIN_ZOOM - 0.3) {
       if (this.held.size && (this.away += step) > KEEP_AWAY_MS) { this.dropAll(); this.say(); }
       return;
     }
     this.away = 0;
     if (!this.index) { void this.loadIndex(); return; }
-    const c = this.map.getCenter(), at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
+    const at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
     const tx = Math.floor(at.x * 2 ** TILE_Z), ty = Math.floor(at.y * 2 ** TILE_Z);
     this.regions?.step(tx, ty, Math.ceil(q.radiusM * at.unitsPerM * 2 ** TILE_Z) + 1, this.clock).catch((e: unknown) => { this.error = `part of the 3D city list did not load (${e instanceof Error ? e.message : String(e)})`; this.say(); });
     const by = this.photos?.on ? [...new Set(this.photos.set.photos.map((p) => `${p.by} (${p.license})`))].join(", ") : "";
@@ -282,7 +287,8 @@ export class CityLayer implements CustomLayerInterface {
     if (cam !== this.lastCam && this.governor.frame(dt, now)) this.say();
     this.lastCam = cam;
     this.draw.simple = this.governor.step < 2;
-    if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(this.map.getCenter().lng, this.map.getCenter().lat))) this.repaint();
+    const c = this.at();
+    if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(c.lng, c.lat))) this.repaint();
   }
 
   private free(): void {
