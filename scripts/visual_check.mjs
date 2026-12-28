@@ -8820,8 +8820,8 @@ async function main() {
         await page.waitForTimeout(200);
         const costNote = await page.evaluate(() => document.querySelector(".vt-cost-note")?.textContent?.trim() || null);
         checks.info.costBudgetBadge = costNote;
-        if (costNote !== "heavy load") {
-          checks.failures.push(`cost-budget: expected 'heavy load' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
+        if (costNote !== "may be slow") {
+          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
         }
         // ── DRAPE-ORDER RATCHET (terrain-lag root cause, probe-proven
         // 2026-07-20): with terrain ON (it is, in this battery), a custom GL
@@ -20170,7 +20170,7 @@ async function main() {
         // variable it awaits; a stale-sourced layer carries its freshness-contract chip (server/layerContract.ts)
         const vRow = await page.$eval('[data-vt-layer="vessels"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.vesselRow = vRow;
-        if (!/awaiting API key/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
+        if (!/waiting for access to the source/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
           vmFailures.push(`viewmemory: the keyless ships row does not say it awaits AISSTREAM_KEY: "${vRow}"`);
         const ppChip = await page.$eval('[data-testid="layer-contract-powerplants"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.powerplantsChip = ppChip;

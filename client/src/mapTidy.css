@@ -39,3 +39,32 @@ body.vt-map-fullscreen .vt-map-search-menu { display: none; }
   .vt-layer-find { height: 44px; }
   .vt-layer-find input { font-size: 16px; } /* smaller, and an iPhone zooms the page in on a tap */
 }
+
+/* ── line icons where a typed sign stood: centred on the words beside them ── */
+.vt-layer-group-chev { display: inline-flex; align-items: center; flex: none; }
+.vt-map-page :is(.vt-preset-pill, .vt-satfinder-chip, .vt-time-axis-badge-live):has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.vt-g3d-close, .vt-cam-btn:has(> svg), .vt-wall-cap button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+
+/* ── TEXT FLOOR ON A LARGE SCREEN: 11 px. index.css raises these on a phone only; at a desk they were 8.5 to 10.5 px.
+   One plain class each, so the bigger sizes phoneLayout.css sets on a phone stand. ── */
+.vt-kind-badge, .vt-cost-note, .vt-layer-status, .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src,
+.vt-layer-group-head, .vt-layer-group-count, .vt-layer-onnow-head, .vt-streams-launch-sub, .vt-field-note, .vt-gibs-scrubber-date,
+.vt-legend-note, .vt-legend-sec-head, .vt-legend-basis, .vt-legend-fullcov-head, .vt-satfinder-chip, .vt-satfinder-id,
+.vt-map-statusbar, .vt-time-axis-badge, .vt-time-axis-badge-live, .vt-aero-card, .vt-aero-card-note, .vt-nav-lbl, .vt-rp-sub, .vt-rp-inset,
+.vt-analyst-title-sub, .vt-analyst-chip, .vt-analyst-trace-btn, .vt-analyst-trace-row, .vt-analyst-foot, .vt-analyst-state-sub, .vt-analyst-skel-note, .vt-analyst-charcount,
+.vt-timescrub-cov-label, .vt-timescrub-overlays-label, .vt-timescrub-gnss-legend, .vt-timescrub-note, .vt-timescrub-ca-empty, .vt-timescrub-ca-basis, .vt-ca-conf { font-size: 11px; }
+.vt-legend-sst-ticks span, .vt-field-slider span, .vt-restriction-history .vt-legend-note, .vt-restriction-history-list strong { font-size: 11px; }
+.vt-legend-sst-ticks span { line-height: 1.1; }
+.vt-legend-note a { color: var(--accent); }
+/* words now, not a code: no wide letters */
+.vt-kind-badge { font-weight: 600; letter-spacing: 0.01em; }
+/* the cluster keeps its height (lib/viewSwitch.test.ts has the sums): 11 px on the line the 9 px had */
+.vt-nav-lbl { line-height: 14.4px; letter-spacing: 0.6px; }
+/* the longest of these names needs the gap beside the play button too */
+.vt-timescrub-cov-label { margin-left: -8px; }
+
+/* ── the map controls' own small buttons under a finger: 32 px each, inside the box that is drawn ── */
+@media (pointer: coarse) {
+  .vt-nav-grip { gap: 0; padding: 2px; }
+  .vt-nav-gripbtn { width: 32px; height: 32px; margin-block: -7px; }
+}

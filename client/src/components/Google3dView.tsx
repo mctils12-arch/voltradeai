@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color, type Mesh, type MeshBasicMaterial, type Object3D } from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
@@ -197,7 +198,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
   return createPortal(
     <div className="vt-g3d" role="dialog" aria-label="Google 3D view" data-vt-google3d={problem ? "refused" : ready ? "ready" : "loading"}>
       <div className="vt-g3d-canvas" ref={holder} />
-      <button type="button" className="vt-g3d-close" onClick={() => onClose(whereRef.current())} aria-label="Close 3D and go back to the map">✕ Map</button>
+      <button type="button" className="vt-g3d-close" onClick={() => onClose(whereRef.current())} aria-label="Close 3D and go back to the map"><X size={16} aria-hidden /> Map</button>
       {problem ? (
         <div className="vt-g3d-msg" role="alert"><b>3D is not available</b><span>{problem}</span></div>
       ) : !ready ? (

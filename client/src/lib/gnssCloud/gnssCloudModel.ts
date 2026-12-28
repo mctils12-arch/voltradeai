@@ -233,9 +233,9 @@ function fmtAge(sec: number): string {
 }
 
 const CLASS_WORDS: Record<GnssClass, string> = {
-  high: `over ${GNSS_HIGH_SHARE * 100}% of aircraft at NIC 0`,
-  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% of aircraft at NIC 0`,
-  low: `under ${GNSS_MID_SHARE * 100}% of aircraft at NIC 0`,
+  high: `over ${GNSS_HIGH_SHARE * 100}% of aircraft reporting no GPS accuracy`,
+  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% of aircraft reporting no GPS accuracy`,
+  low: `under ${GNSS_MID_SHARE * 100}% of aircraft reporting no GPS accuracy`,
   thin: `not enough data (fewer than ${GNSS_MIN_AIRCRAFT} aircraft)`,
 };
 export const CLASS_LEGEND: ReadonlyArray<readonly [GnssClass, string]> = [
