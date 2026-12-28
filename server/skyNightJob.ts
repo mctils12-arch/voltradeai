@@ -1,6 +1,6 @@
 // skyNightJob.ts: the night step's own process (skyNight.ts starts it and says when).
 //
-// One run is one day: clear the bucket's day files older than KEEP_DAYS, stop if the
+// One run is one day: clear the bucket's day files older than NIGHT_KEEP_DAYS, stop if the
 // bucket is near the free limit, make the newest missing day, store it, check it.
 // skyNight.ts runs it again while days are missing, so the first nights fill the 30. It writes only sky/YYYY-MM-DD.sky and deletes only those names; the
 // rest of the bucket (the site's archive) is counted and never touched.
@@ -9,9 +9,9 @@ import { createR2Client, r2ConfigFromEnv, type R2Client } from "./r2Client";
 import { buildDay } from "./skyBuild";
 
 export const SKY_KEY = /^sky\/(\d{4}-\d{2}-\d{2})\.sky$/;
-export const KEEP_DAYS = 30;
+export const NIGHT_KEEP_DAYS = 30;
 /** missing days are made this far back; one more would be deleted the next night */
-export const FILL_DAYS = KEEP_DAYS - 1;
+export const FILL_DAYS = NIGHT_KEEP_DAYS - 1;
 /** R2's free storage is 10 GB for the whole account; the step stops short of it */
 export const STOP_AT_BYTES = 9_500_000_000;
 /** the account's other bucket (map tiles, about 1.35 GB), which this key does not list */
@@ -28,7 +28,7 @@ const full = (used: number): string => `no day added: storage is at ${gb(used)}`
 export function planNight(objects: ReadonlyArray<{ key: string; size: number }>, nowMs: number, tried: readonly string[] = [], whole = true): NightPlan {
   // a list that was cut short says neither how full the bucket is nor what is missing
   if (!whole) return { drop: [], make: null, more: false, stop: "the bucket's list was cut short", used: 0 };
-  const held = new Set<string>(tried), drop: string[] = [], missing: string[] = [], oldest = dayAt(nowMs - KEEP_DAYS * DAY);
+  const held = new Set<string>(tried), drop: string[] = [], missing: string[] = [], oldest = dayAt(nowMs - NIGHT_KEEP_DAYS * DAY);
   let used = OTHER_BYTES;
   for (const o of objects) {
     const day = SKY_KEY.exec(o.key)?.[1];
@@ -50,7 +50,7 @@ export async function runDay(client: R2Client, o: { nowMs?: number; tried?: read
   let gone = "";
   if (p.drop.length) {
     const d = await client.deleteObjects(p.drop);
-    gone = d.ok ? `, ${p.drop.length} older than ${KEEP_DAYS} days removed` : `, removing old days failed: ${d.error}`;
+    gone = d.ok ? `, ${p.drop.length} older than ${NIGHT_KEEP_DAYS} days removed` : `, removing old days failed: ${d.error}`;
   }
   if (p.stop) return { status: "skipped", line: p.stop + gone };
   const day = p.make;

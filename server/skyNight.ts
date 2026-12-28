@@ -20,7 +20,7 @@ import { HELPER_ENV } from "./skyHelper";
 import type { DayResult } from "./skyNightJob";
 
 export const SKY_NIGHT_JOB = "sky_day_nightly";
-export const TICK_MS = 10 * 60_000;
+export const SKY_TICK_MS = 10 * 60_000;
 /** minutes after midnight, New York */
 export const OPEN_MIN = 10;
 export const CLOSE_MIN = 3 * 60;
@@ -116,7 +116,7 @@ export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
   booted = true;
   let running = false, waited = "";
   const say = (r: { status: string; line: string }) => console.log(`[sky-night] ${r.status}: ${r.line}`);
-  const heap = () => Math.round(process.memoryUsage().heapUsed / 1048576), jobs = () => heartbeatStore().snapshot().jobs;
+  const heap = () => Math.round(process.memoryUsage().heapUsed / (1024 * 1024)), jobs = () => heartbeatStore().snapshot().jobs;
   const deps: NightDeps = {
     run: (tried) => runChild({ tried }), notNow: () => notNow(Date.now(), jobs(), memoryCeiling(), heap()),
     open: () => inSkyNightWindow(Date.now()), wait: (ms) => new Promise((ok) => { setTimeout(ok, ms).unref?.(); }),
@@ -144,5 +144,5 @@ export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
       beat("sky_day_nightly", "finish", "error", e instanceof Error ? e.message : String(e));
     } finally { running = false; }
   };
-  setInterval(() => { void tick(); }, TICK_MS).unref?.();
+  setInterval(() => { void tick(); }, SKY_TICK_MS).unref?.();
 }
