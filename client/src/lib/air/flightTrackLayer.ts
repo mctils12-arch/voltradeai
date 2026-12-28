@@ -5,16 +5,15 @@
 // One MapLibre CustomLayerInterface (satLayer/airLayer/arcLayer are the
 // template: same projection prelude, variant caching, failure latch) that
 // draws, in order:
-//   1. GROUND TRACE — the track draped on the topography (terrain +16 m),
+//   1. GROUND TRACE — the track draped on the topography,
 //      a screen-space extruded ribbon ~3 px, #1e5fd6. Drawn through
 //      altitude gaps (position history is real even when altitude wasn't
 //      broadcast).
 //   2. THE CURTAIN — one vertical world-space strip: top edge = the flight
 //      path at its REAL recorded altitude, bottom edge = the terrain under
-//      the track MINUS 40 m (drape rule: overlap into the ground so ridges
-//      never open gaps — the old builder clamped bottoms TO the ground and
-//      relied on sea-level fallbacks, which is exactly what broke over
-//      relief). Vertex colors: the altitude ramp at 34% opacity on top,
+//      the track (it went 40 m into it until 2026-12-28, a wall under every
+//      plane on a runway; the ground hides nothing of a track, so there is
+//      no gap to seal). Vertex colors: the altitude ramp at 34% opacity on top,
 //      the same color × [0.25, 0.28, 0.45] at the bottom.
 //   3. ALTITUDE LINE — the track at altitude, ~4 px ribbon, vertex-colored
 //      by the ramp (teal→blue→violet, min→max across the visible track).
@@ -1030,7 +1029,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const hasAlt = !Number.isNaN(m.altM);
     const altZ = hasAlt ? m.altM * this.altScale : m.groundZ + TRACE_ABOVE_TERRAIN_M * this.altScale;
     if (this.mU.altZ) gl.uniform1f(this.mU.altZ, altZ);
-    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ + 14 * this.altScale);
+    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ);
     const bearing = this.map?.getBearing() ?? 0;
     if (this.mU.rot) gl.uniform1f(this.mU.rot, ((m.headingDeg - bearing) * Math.PI) / 180);
     if (this.mU.heading) gl.uniform1f(this.mU.heading, (m.headingDeg * Math.PI) / 180);

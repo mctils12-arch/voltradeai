@@ -131,7 +131,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   const mode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const smootherRef = useRef(new EtaSmoother());
   const [eta, setEta] = useState<EtaReadout | null>(null);
-  const plan = st.status === "ok" ? st.plan : null;
+  const plan = st.status === "ok" && !st.landed ? st.plan : null; // landed: no time of arrival left
   useEffect(() => {
     if (!active || !plan || !sel) { setEta(null); smootherRef.current.reset(); handleRef.current?.setEtaText(null); return; }
     const destZone = plan.destination ? zoneAt(plan.destination.lat, plan.destination.lon) : null;
@@ -224,7 +224,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
     const off = plan.deviation.state === "OFF_PLAN";
     // terminal-area vectoring: the connector from the plane is ATC vectors,
     // not the plan — said on the row, not only drawn dotted
-    const vectors = planVectoringText(plan);
+    const vectors = st.landed ? null : planVectoringText(plan);
     tip = [plan.label, plan.honesty, estAlt ? "Dashed top edge = estimated altitude." : "",
       vectors ? "Faint dotted connector = ATC vectors, not the planned route." : ""]
       .filter(Boolean).join(" — ");
@@ -238,8 +238,8 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       </div>,
       <div key="d" style={line}>
         <span data-vt-plan-vectoring={vectors ? "" : undefined}
-              style={{ color: off || vectors ? "var(--accent-orange)" : "var(--flight-ink)" }}>
-          {vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
+              style={{ color: vectors || (off && !st.landed) ? "var(--accent-orange)" : "var(--flight-ink)" }}>
+          {st.landed ? "Landed, nothing left ahead" : vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
         </span>
         {wasReplanned(plan) && " · re-planned"}
         {" · "}{fmtAgeShort(age)} old{st.refreshFailed && " · refresh failed"}
@@ -251,7 +251,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
         </div>
       ) : (
         <div key="b" style={line}>
-          {estAlt ? "est. altitudes · " : ""}{plan.label}
+          {estAlt && !st.landed ? "est. altitudes · " : ""}{plan.label}
         </div>
       ),
     ];

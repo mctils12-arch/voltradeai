@@ -58,9 +58,9 @@ const vertAt = (v: Float32Array, i: number) =>
 test('one segment with altitude → trace + curtain + line quads, in that draw order', () => {
   const v = buildTrackVertices(input2(), 1.3);
   assert.equal(v.length / FT_VERT_STRIDE / FT_VERTS_PER_SEG, 3, 'three quads: trace, curtain, line');
-  // quad 0 = trace ribbon at ground + 16m (scaled by altScale)
+  // quad 0 = trace ribbon on the ground
   const t0 = vertAt(v, 0);
-  near(t0[2], 260 + TRACE_ABOVE_TERRAIN_M * 1.3, 1e-3, 'trace z = groundZ + 16·exag');
+  near(t0[2], 260 + TRACE_ABOVE_TERRAIN_M * 1.3, 1e-3, 'trace z = groundZ');
   near(t0[9], TRACE_RGBA[0], 1e-6, 'trace color #1e5fd6 (float32-packed)');
   assert.equal(t0[8], TRACE_WIDTH_PX, 'trace width 3px');
   // quad 2 = altitude line at alt·exag with 4px width
@@ -69,7 +69,7 @@ test('one segment with altitude → trace + curtain + line quads, in that draw o
   assert.equal(l0[8], ALT_LINE_WIDTH_PX, 'altitude line width 4px');
 });
 
-test('THE CURTAIN: top at altitude, bottom 40m BELOW terrain (exaggeration-aware), 34% alpha, darkened bottom', () => {
+test('THE CURTAIN: top at altitude, bottom ON the ground, 34% alpha, darkened bottom', () => {
   const exag = 1.3;
   const v = buildTrackVertices(input2(), exag);
   // quad 1 = curtain: [top_i, bottom_i, top_j, bottom_j]
@@ -77,7 +77,7 @@ test('THE CURTAIN: top at altitude, bottom 40m BELOW terrain (exaggeration-aware
   const botI = vertAt(v, 5);
   near(topI[2], 1000 * exag, 1e-3, 'curtain top = altM × exag');
   near(botI[2], 260 - CURTAIN_BELOW_TERRAIN_M * exag, 1e-3,
-    'curtain bottom = groundZ − 40·exag (BELOW terrain — the drape fix, never clamped to top)');
+    'curtain bottom = groundZ, never clamped to top');
   // wall vertices: side/dir/width all 0 (world-space quad, no rim fade)
   assert.deepEqual([topI[6], topI[7], topI[8]], [0, 0, 0]);
   // colors: top = ramp(alt) at 34% alpha; bottom = top × [.25,.28,.45], same alpha

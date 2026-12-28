@@ -63,7 +63,7 @@ test("the page: a long drag frees, the arrow resumes, both via the frame loop / 
   assert.match(page, /isDeliberatePan\(e\.clientX - start\.x, e\.clientY - start\.y, box\.clientWidth, box\.clientHeight\)/);
   assert.match(page, /window\.addEventListener\("pointermove", onMove/);
   assert.match(page, /frameCore\(\)\.register\(\(_dt, nowMs\) => \{\s*const el = selArrowRef\.current;/);
-  assert.match(page, /onClick=\{resumeFollow\}/);
+  assert.match(page, /onClick=\{\(\) => resumeFollow\(\)\}/);
   const rel = page.slice(page.indexOf("const releaseToFreeLook = () => {"), page.indexOf("// back to FOLLOW"));
   assert.doesNotMatch(rel, /setDetail\(null\)|clearTrail/, "free look never drops the selection");
 });
