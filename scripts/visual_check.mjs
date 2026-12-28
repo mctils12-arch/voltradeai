@@ -8479,6 +8479,8 @@ async function main() {
               const ii = (l.layout || {})["icon-image"];
               if (!ii) continue;
               if (typeof ii === "string") { used.add(ii); continue; }
+              // two-tone symbols: ["concat", <name>, "~", <colour>] (mapIcons twoToneIcon)
+              if (Array.isArray(ii) && ii[0] === "concat" && typeof ii[1] === "string") { used.add(ii[1]); continue; }
               if (Array.isArray(ii) && ii[0] === "get") {
                 const prop = ii[1];
                 try {
