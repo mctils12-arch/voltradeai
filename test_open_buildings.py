@@ -139,3 +139,23 @@ def test_the_tower_on_53rd_street_leans_in_all_the_way_up():
     pts = [p for _, faces in solid for _, f in faces for p in f]
     wide = lambda z: max(abs(x) for x, _, h in pts if h == z)  # noqa: E731
     assert max(p[2] for p in pts) == 320 and wide(40) > wide(150) > wide(245) > wide(320) > 3
+
+
+def test_one_vanderbilt_is_four_leaning_blocks_with_flat_walls_and_a_needle():
+    out, _, solid = L.one_vanderbilt({"id": "x"}, box(-30, -30, 30, 30), [], 1.0)
+    assert [(z0, z1) for _, _, z0, z1 in out] == [(0, 12)]
+    walls = [f for _, faces in solid[:2] for _, f in faces]
+    assert max(p[2] for f in walls for p in f) == 399 and max(p[2] for _, faces in solid for _, f in faces for p in f) == 427
+    for f in walls:  # a bent wall would open cracks at its corners
+        a, b, c, d = (np.array(p) for p in f)
+        n = np.cross(b - a, c - a)
+        assert abs(n @ (d - a)) / np.linalg.norm(n) < .05
+    wide = lambda z: max(abs(p[0]) for f in walls for p in f if abs(p[2] - z) < .5)  # noqa: E731
+    assert wide(12) > wide(312) > 10
+
+
+def test_the_chrysler_building_has_whole_walls_not_slivers():
+    slivers = [({}, box(x, -14, x + 7, 14), 0, 230) for x in (-14, -7.2, -.4, 6.4)] + [({}, box(-30, -20, 30, 20), 0, 60)]
+    out = L.chrysler({"id": "x"}, box(-30, -20, 30, 20), slivers, 1.0)[0]
+    shaft = [g for _, g, z0, z1 in out if (z0, z1) == (60, 199)]
+    assert len(shaft) == 1 and len(shaft[0].exterior.coords) == 5

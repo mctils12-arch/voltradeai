@@ -38,11 +38,11 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 
 ### Famous buildings and the look of the walls
 
-- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center, 53 West 53rd) and a list of about thirty
+- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center, 53 West 53rd, One Vanderbilt, 270 Park) and a list of about thirty
   more whose wall colour the source leaves out. Heights and shapes come from published descriptions. Openly licensed photos
   were looked at to judge colour and proportion; no photo or model is copied into anything. Shapes upright blocks cannot give
   are written as a small `s` file (`VTM1`) beside the tile's `o` file.
-- `facades.py FOLDER` renders the 23 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
+- `facades.py FOLDER` renders the 25 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
   no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
 
 ### Real photos on the walls (Midtown)

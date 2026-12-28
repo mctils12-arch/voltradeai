@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { buildMesh } from "./meshTile.ts";
-import { COL_M, photoVectors, PLAN_FRAG, PLAN_W, PHOTO_GLSL, LAY_FRAG, ROW_M, SEEN_FRAG, type PhotoCam } from "./photo.ts";
+import { COL_M, NOT_MAX, photoCams, photoVectors, PLAN_FRAG, PLAN_W, PHOTO_GLSL, LAY_FRAG, ROW_M, SEEN_FRAG, type PhotoCam } from "./photo.ts";
+import { CITY_PHOTO_SETS } from "@shared/cityPhotoSets";
 
 const cam = (o: Partial<PhotoCam>): PhotoCam => ({ url: "", width: 4000, height: 3000, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, f: 3000, k: 0, cx: 0, cy: 0, ...o });
 const near = (a: { x: number; y: number; z: number }, b: number[]) => assert.ok(Math.hypot(a.x - b[0], a.y - b[1], a.z - b[2]) < 1e-9, `${a.x},${a.y},${a.z} is not ${b}`);
@@ -40,4 +41,11 @@ test("photo shaders: a photo is only believed where its camera had plain sight",
   assert.ok(/bool whole\([^)]*\) \{ if \(sky\(i, q\)\) return false;/.test(PLAN_FRAG), "open sky above a real roof is never a wall");
   assert.ok(PHOTO_GLSL.includes("textureLod(uLayMap"), "roofs and streets look their photo up instead of trying every one");
   assert.ok(!/dFd[xy]\(|[^a-zA-Z]texture\(/.test(PHOTO_GLSL), "nothing in here needs neighbouring pixels: inside a branch that makes a driver run both sides");
+});
+
+test("lettering is told to the shaders by its heights, and never covers for a missing photo", () => {
+  const set = CITY_PHOTO_SETS[0], { not } = photoCams(set, 2048), signs = not.filter((g) => g.sign);
+  assert.ok(signs.length > 0 && signs.length === set.gaps.filter((g) => g.sign).length && not.length <= NOT_MAX);
+  for (const g of signs) assert.ok(g.photos.length === 0 && g.sign![1] - g.sign![0] > ROW_M);
+  assert.ok(PLAN_FRAG.includes("down = under(p)"));
 });

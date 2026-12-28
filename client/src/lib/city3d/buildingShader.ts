@@ -1,6 +1,7 @@
 // THE LOOK OF A WALL. Pictures of real-sized wall pieces (kits.ts) carry the material, the window reveals and the rooms;
 // light is worked out per pixel: sun with its shadow (cityLight.ts), sky light that fades in narrow streets, panes that
 // mirror sky and clouds, and haze with distance. From afar the pictures shrink to their average instead of flickering.
+import { kitAt } from "./kits.ts";
 import { PHOTO_GLSL } from "./photo.ts";
 export const KIT_MAX = 32;
 
@@ -121,7 +122,7 @@ void main() {
     if ((vStyle & 8) == 0) c *= 0.62 + 0.38 * smoothstep(0.0, 5.0, vH);
   }
   outColor = vec4(srgb(film(haze(c, vPos))), 1.0);
-  if (uPhotoOn > 0.5) { vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, 0.90) * vec3(0.92, 0.90, 0.87); float l = dot(outColor.rgb, vec3(0.3, 0.59, 0.11)); outColor.rgb *= mix(1.0, 0.60 / max(l, 0.01), 0.8 * smoothstep(0.56, 0.80, l)); }
+  if (uPhotoOn > 0.5) { bool own = vKit >= ${kitAt("pale_bands")} && (vStyle & 128) == 0; vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, own ? 1.0 : 0.90) * vec3(0.92, 0.90, 0.87); float l = dot(outColor.rgb, vec3(0.3, 0.59, 0.11)); outColor.rgb *= mix(1.0, 0.60 / max(l, 0.01), 0.8 * smoothstep(0.56, 0.80, l)); }
 }`;
 
 /** heights from above and depth from the sun: the two small pictures the light is worked out from */

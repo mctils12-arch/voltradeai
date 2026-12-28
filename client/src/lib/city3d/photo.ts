@@ -12,13 +12,13 @@ export interface PhotoCam {
   haze?: number; veil?: number; gain?: number; like?: number; tint?: [number, number, number];
 }
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
-export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean }
+export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number] }
 export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
 export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[] } {
   return {
     cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like }; }),
-    not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands })),
+    not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign })),
   };
 }
 /** the plan of what lies flat, roofs and streets: seen from straight above, this far around the anchor, this many dots a side */
@@ -60,7 +60,7 @@ export class PhotoSet {
       c.projectionMatrix.set(1 / tan[0], 0, -mid[0] / tan[0], 0, 0, 1 / tan[1], -mid[1] / tan[1], 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR), 0, 0, -1, 0); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       return c;
     });
-    not.slice(0, NOT_MAX).forEach((q, i) => { u.uNot.value[i].set(x + q.x, y + q.y, q.r, q.blocks ? 1 : 0); u.uNotFor.value[i].set(q.photos.reduce((a, b) => a + 2 ** b, 0), 0, 0, 0); });
+    not.slice(0, NOT_MAX).forEach((q, i) => { u.uNot.value[i].set(x + q.x, y + q.y, q.r, q.blocks ? 1 : 0); u.uNotFor.value[i].set(q.photos.reduce((a, b) => a + 2 ** b, 0), q.sign?.[0] ?? 0, q.sign?.[1] ?? 0, 0); });
     u.uPhotos.value = t; u.uSeen.value = this.seen.texture; u.uLay.value.set(x - LAY_M, y - LAY_M, 2 * LAY_M); u.uLayMap.value = this.lay.texture;
     this.above.position.set(x, y, 2500); this.above.updateMatrixWorld(); this.above.matrixAutoUpdate = this.above.matrixWorldAutoUpdate = false;
   }
@@ -124,11 +124,14 @@ in vec3 vTrue; in vec3 vN; in vec2 vPlan; flat in vec4 vRect; flat in vec4 vMate
 ${COMMON}
 ${SKY}
 vec2 S; float cw;
+/** how many pieces down the plain floors under a sign begin; 0 where there is no lettering */
+float under(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (uNotFor[j].z > 0.0 && distance(p.xy, uNot[j].xy) < uNot[j].z && p.z + ROW * 0.5 > uNotFor[j].y && p.z < uNotFor[j].z) return ceil((p.z + ROW * 0.5 - uNotFor[j].y) / ROW); } return 0.0; }
 /** one piece of a wall, all of it in sight? */
 bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); return inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5; }
 void main() {
   vec3 n = normalize(vN); vec2 cell = floor(vPlan); cw = vMate.w; S = along(n); float col = cell.x - vRect.x, row = cell.y - vRect.y, cols = vRect.z, rows = vRect.w; vec2 f = vPlan - cell; outColor = vec4(0.0);
   vec3 p = vTrue; // the middle of this piece
+  float down = under(p); if (row + down >= rows) down = 0.0; p.z -= down * ROW; row += down;
   float best = -1.0; vec4 pick = vec4(0.0);
   for (int face = 0; face < 4; face++) {
     if (face > 0 && (vMate.z <= 0.0 || best > 0.0)) break;
@@ -146,16 +149,17 @@ void main() {
       for (int g = 0; g < 9; g++) { float c = g == 0 ? 0.0 : float((g + 1) / 2) * ((g & 1) == 1 ? 1.0 : -1.0) * (g > 4 ? 1.5 : 1.0); c = floor(c); if (col + c < 0.0 || col + c >= cols) continue;
         float seen = 0.0; for (float r = rows > 2.0 ? 1.0 : 0.0; r < min(rows, 26.0); r += 1.0) { vec3 m, q = borrowed(face, p + vec3(S * c * cw, (row - r) * ROW), n, vMate, col + c, 0.5, m); if (!whole(i, q, m)) break; seen += 1.0; }
         if (seen > most) { most = seen; from = c; } if (most >= need) break; }
-      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, 2.0) && most > 0.0) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat
-        float r = row; if (row >= first + most) { float top = most > 6.0 ? 3.0 : most > 3.0 ? 1.0 : 0.0; r = first + top + mod(row - first - most, most - top); } best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
+      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, rows > 12.0 ? 3.0 : 2.0) && most > 0.0) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat, and half a word borrowed from the next piece reads as nonsense
+        float r = row; if (row >= first + most) { float top = most > 6.0 ? 3.0 : most > 3.0 ? 1.0 : 0.0; r = first + top + mod(row - first - most, most - top); }
+        else if (from != 0.0 && most > 5.0 && row < 3.0) r = row + 3.0; best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
   }
-  outColor = pick / 255.0;
+  pick.y -= down; outColor = pick / 255.0;
 }`;
 export const PHOTO_GLSL = `
 uniform highp sampler2DArray uPhotos; uniform highp sampler2D uPlan, uLayMap; uniform vec3 uLay;
 ${COMMON}
 /** the haze between that camera and the wall taken out, then all photos to one brightness */
-vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); return clamp((c - t.y * (1.0 - k)) / k * t.z, 0.0, 1.0); }
+vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); c = max((c - t.y * (1.0 - k)) / k * t.z, 0.0); float l = max(c.r, max(c.g, c.b)), top = l < 0.68 ? l : 0.68 + 0.24 * (1.0 - exp((0.68 - l) / 0.24)); return c * (top / max(l, 0.001)); } // sunlit stone keeps its marks: no flat white
 vec3 shot(int i, vec3 p, vec3 dx, vec3 dy) { vec3 d = p - uCamAt[i].xyz; vec2 c = inPhoto(i, d), a = inPhoto(i, d + dx) - c, b = inPhoto(i, d + dy) - c; return clear_(i, textureGrad(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), vec2(a.x, -a.y), vec2(b.x, -b.y)).rgb, length(d)); }
 /** roofs and streets: the photo picked for this place from above. How p changes from pixel to pixel (dx, dy) is worked out by the caller, before any branch: a driver that finds it inside one runs both sides of it for every pixel */
 vec4 photoAt(vec3 p, vec3 dx, vec3 dy) {

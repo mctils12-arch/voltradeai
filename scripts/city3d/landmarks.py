@@ -11,6 +11,7 @@ import math
 import os
 import re
 
+import shapely
 from shapely.geometry import Point, Polygon, shape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -85,10 +86,15 @@ def spire(steps, n=8, turn=0.0):
 def chrysler(b, whole, parts, k):
     """Pale grey brick up to 199 m, then the crown: seven steel arches a side, each narrower and set further back, vaults
     crossing in the middle, three-cornered windows between the arches, eagles at the corners and the needle up to 319 m."""
-    brick = {**b, "facade_color": "#98948a", "facade_material": "brick", "wall_kit": KIT["limestone"], "roof_shape": None}
+    brick = {**b, "facade_color": "#d6d3c9", "facade_material": "brick", "wall_kit": KIT["limestone"], "roof_shape": None}
     steel = {**b, "facade_color": "#5b6166", "facade_material": "metal", "wall_kit": KIT["ribs"], "bare_roof": True, "roof_shape": None, "subtype": None}
     bright, dark, plain = {**steel, "facade_color": "#737a7f", "wall_kit": KIT["shed"]}, {**steel, "facade_color": "#1b2024", "wall_kit": KIT["shed"]}, {**steel, "wall_kit": KIT["shed"]}
-    out = [({**r, **{q: brick[q] for q in ("facade_color", "facade_material", "wall_kit", "roof_shape")}}, g, z0, min(z1, 199)) for r, g, z0, z1 in parts if z0 < 199]
+    # the source cuts the building into 79 upright slivers; one outline per setback gives whole walls, that a photo can fit
+    skin = {**b, **{q: brick[q] for q in ("facade_color", "facade_material", "wall_kit", "roof_shape")}}
+    out, tops = [], sorted({min(round(p[3]), 199) for p in parts if p[2] < 199})
+    for z0, z1 in zip([0, *tops], tops):
+        level = shapely.union_all([g for _, g, low, top in parts if low < z1 and min(top, 199) >= z1 - .5]).buffer(2.6 * k, join_style=2).buffer(-2.6 * k, join_style=2)
+        out.append((skin, max(getattr(level, "geoms", [level]), key=lambda g: g.area).simplify(1.0 * k), z0, z1))
     shaft = max((p for p in parts if p[2] < 1 and 190 < p[3] < 240), key=lambda p: p[3])[1]
     box = shaft.minimum_rotated_rectangle.exterior.coords
     c, a = shaft.centroid, math.atan2(box[1][1] - box[0][1], box[1][0] - box[0][0])
@@ -168,6 +174,44 @@ def moma_tower(b, whole, parts, k):
     return [(skin, whole, 0, 40)], c, [({**skin, "bare_roof": True}, faces)]
 
 
+def one_vanderbilt(b, whole, parts, k):
+    """Four tapering glass blocks grown into one another, each leaning in on its outer sides and cut off at a slant: 312, 334,
+    356 and 399 m, with a needle to 427 m. The source has the outline and the tops, as upright boxes."""
+    skin = {**b, "facade_color": "#a9b8c0", "facade_material": "glass", "wall_kit": KIT["pale_bands"], "roof_shape": None, "bare_roof": True}
+    crown, needle = {**skin, "facade_color": "#ccd6db"}, {**skin, "facade_color": "#c9ced1", "facade_material": "metal", "wall_kit": KIT["shed"]}
+    c = whole.centroid
+    ux, uy = .8767, -.4810  # along 42nd Street
+    # west, east, south, north on the ground and at `full` metres; the slanted top's west and east edge
+    blocks = [((-30, 29, -30.5, 19.5), (-17.6, 12.5, -18, 15.6), 315, 312, 312), ((-6, 32.7, -21, 24.7), (2, 22.5, -15.3, 17.6), 330, 322, 334),
+              ((-17.4, 16.5, -12, 25.8), (-12, 6, -8.2, 21), 350, 340, 356), ((-7, 17, -7, 17), (-2, 12.3, -2, 12.6), 397, 386, 399)]
+    low, high = [], []
+    for foot, head, full, west, east in blocks:
+        def at(i, z, foot=foot, head=head, full=full):  # corner i, counter-clockwise from south-west, at height z
+            q = [f + (h - f) * z / full for f, h in zip(foot, head)]
+            u, v = q[(0, 1, 1, 0)[i]], q[(2, 2, 3, 3)[i]]
+            return (u * ux - v * uy, u * uy + v * ux, z)
+        tops = [west, east, east, west]
+        for z0, z1, to in ((12, [312] * 4, low), (312, tops, high)):
+            if max(z1) <= z0:
+                continue
+            for i in range(4):
+                j = (i + 1) % 4
+                quad = [at(i, z0), at(j, z0), at(j, z1[j]), at(i, z1[i])]
+                mid = [sum(p[n] for p in quad) / 4 - sum(at(q, z0)[n] for q in range(4)) / 4 for n in (0, 1)]
+                to.append((0, facing(quad, (*mid, 0))))
+        (high if max(tops) > 312 else low).append((0, facing([at(i, tops[i]) for i in range(4)], (0, 0, 1))))
+    u, v = 5.2, 5.3  # the needle stands on the highest block
+    tip = spire([(1.5, 390), (1.3, 402), (.8, 412), (.12, 427)], 8)
+    tip = [(kind, [(x + u * ux - v * uy, y + u * uy + v * ux, z) for x, y, z in pts]) for kind, pts in tip]
+    return [(skin, whole, 0, 12)], c, [(skin, low), (crown, high), (needle, tip)]
+
+
+def park_270(b, whole, parts, k):
+    """Bronze fins over dark glass on the source's own nine steps"""
+    skin = {"facade_color": "#6a5a4a", "facade_material": "glass", "wall_kit": KIT["bronze_fins"], "roof_shape": None, "bare_roof": True}
+    return [({**r, **skin}, g, z0, z1) for r, g, z0, z1 in parts]
+
+
 # Tall buildings whose wall the source leaves out: a point inside, the material, its colour in daylight. From common knowledge of
 # each building, not measured from a picture. A colour the source gives always wins.
 WALLS = [
@@ -205,4 +249,6 @@ SHAPES = {
     "fe60f143-3e28-4128-838a-4288974ebb9b": chrysler,
     "c77ac43c-4f32-4dfe-bdfa-dd85e001bf67": citigroup,
     "48adbd06-e787-40ef-b0f4-8dacaa147f8c": moma_tower,
+    "9db46552-ccf9-4f62-89eb-3e60fcdac5ca": one_vanderbilt,
+    "e5eede9f-7aee-4ea8-8b8b-71840ddb232b": park_270,
 }

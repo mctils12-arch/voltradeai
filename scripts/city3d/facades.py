@@ -256,6 +256,18 @@ def ribs(M):
     for j in range(4): k.box(0, k.W, j * 4.4, j * 4.4 + .08, -.05, .1, m)
     k.wall([], m, .25); return k
 
+@kit
+def pale_bands(M):
+    """One Vanderbilt: clear glass, a band of pale glazed terracotta over every floor, thin mullions"""
+    return curtain(M, M["alu"], 1.5, 4.8, 1.25, plain("sp", "#c9d0d3", .3, amount=.12), .07, .12, .05, seed=49, blind=.22)
+@kit
+def bronze_fins(M):
+    """270 Park Avenue: dark glass between deep bronze fins, a bronze band at every floor"""
+    br = plain("bf", "#7a6349", .4, .3, amount=.15)
+    k = curtain(M, br, 1.5, 5.4, 1.35, plain("sp", "#40342a", .4, amount=.12), .20, .42, .07, seed=51, blind=.18)
+    for j in range(4): k.box(0, k.W, j * 5.4 + 1.2, j * 5.4 + 1.38, -.12, .12, br)
+    return k
+
 def world(col, strength=1, grad=False):
     w = bpy.data.worlds.new("w"); S.world = w; w.use_nodes = True; t = w.node_tree; b = t.nodes["Background"]; b.inputs[1].default_value = strength; b.inputs[0].default_value = (*col, 1)
     if grad:
