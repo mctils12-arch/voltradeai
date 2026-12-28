@@ -185,14 +185,23 @@ export function trackBounds(points: readonly RawTrackPoint[]): [[number, number]
 }
 
 export interface Free { left: number; top: number; right: number; bottom: number }
-/** the camera that has the whole trip in the part of the map the card and the time bar leave free */
-export function tripView(b: [[number, number], [number, number]], view: { w: number; h: number }, pad: Free, maxZoom = 11): { center: [number, number]; zoom: number } {
+/** The camera that has the whole trip in view. `pad` is what the card and the time bar take, `clear` what stands along
+ *  the edges of the rest (a phone's search field and way back, its Legend button and scale). A tilted map draws its
+ *  near half larger than its far half, so the trip's middle is not the middle of its picture: on a phone Miami lay
+ *  behind the time bar (seen 2026-12-28). The camera stands 1.5 map heights off, the map library's own lens. */
+export function tripView(b: [[number, number], [number, number]], view: { w: number; h: number }, pad: Free, o: { pitch?: number; clear?: Free; maxZoom?: number } = {}): { center: [number, number]; zoom: number } {
   const y = (lat: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360)) / (2 * Math.PI);
-  const y0 = y(b[1][1]), y1 = y(b[0][1]), dx = Math.max(1e-9, (b[1][0] - b[0][0]) / 360), dy = Math.max(1e-9, y1 - y0);
-  // room for the tag, the plane's own size and the tilt
-  const w = Math.max(80, view.w - pad.left - pad.right) * 0.8, h = Math.max(80, view.h - pad.top - pad.bottom) * 0.74;
-  const zoom = Math.min(maxZoom, Math.log2(Math.min(w / dx, h / dy) / 512));
-  const lat = (Math.atan(Math.exp((0.5 - (y0 + y1) / 2) * 2 * Math.PI)) * 360) / Math.PI - 90;
-  const lng = (b[0][0] + b[1][0]) / 2;
+  const c = o.clear ?? { left: 0, top: 0, right: 0, bottom: 0 }, y0 = y(b[1][1]), y1 = y(b[0][1]);
+  const dx = Math.max(1e-9, (b[1][0] - b[0][0]) / 360), dy = Math.max(1e-9, y1 - y0);
+  const p = ((o.pitch ?? 0) * Math.PI) / 180, D = 1.5 * Math.max(1, view.h);
+  // from the middle of the free part up and down to the trip's two ends on screen: room for the tag and the plane itself
+  const half = Math.max(40, view.h - pad.top - pad.bottom) / 2, up = Math.max(30, half - c.top) * 0.86, down = Math.max(30, half - c.bottom) * 0.86;
+  const side = Math.max(40, (view.w - pad.left - pad.right) / 2 - Math.max(c.left, c.right)) * 0.8;
+  // the same two ends on the ground, in pixels of a flat map
+  const north = (up * D) / Math.max(1, D * Math.cos(p) - up * Math.sin(p)), south = (down * D) / (D * Math.cos(p) + down * Math.sin(p));
+  const near = D / Math.max(1, D - south * Math.sin(p)); // how much larger the near end is drawn
+  const zoom = Math.min(o.maxZoom ?? 11, Math.log2(Math.min((2 * side) / near / dx, (north + south) / dy) / 512));
+  const mid = y0 + (dy * north) / (north + south);
+  const lat = (Math.atan(Math.exp((0.5 - mid) * 2 * Math.PI)) * 360) / Math.PI - 90, lng = (b[0][0] + b[1][0]) / 2;
   return { center: [((lng + 540) % 360) - 180, lat], zoom: Math.max(1, zoom) };
 }

@@ -96,6 +96,13 @@ test("the whole trip fits the free part of the map, also over the date line and 
   const px = (lat: number) => (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * 512 * 2 ** v.zoom;
   assert.ok(px(25.8) - px(40.8) <= 460 && px(25.8) - px(40.8) > 300, "tall trip: height decides");
   assert.ok(Math.abs(px(v.center[1]) - (px(25.8) + px(40.8)) / 2) < 0.01, "its middle on screen, not its middle latitude");
+  // tilted, on a phone: both ends where they can be seen, by the map's own perspective
+  const box = { w: 360, h: 636 }, pad = { left: 0, top: 0, right: 0, bottom: 136 }, clear = { left: 0, top: 130, right: 0, bottom: 84 }, pitch = 30;
+  const t = tripView(b, box, pad, { pitch, clear }), S = 512 * 2 ** t.zoom, D = 1.5 * box.h, tilt = (pitch * Math.PI) / 180;
+  const my = (lat: number) => (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * S;
+  const at = (lat: number) => { const g = my(lat) - my(t.center[1]); return (box.h - pad.bottom) / 2 + (g * Math.cos(tilt) * D) / (D - g * Math.sin(tilt)); };
+  assert.ok(at(40.8) > 130 && at(25.8) < box.h - pad.bottom - 84, `the ends stand at ${at(40.8).toFixed()} and ${at(25.8).toFixed()} of ${box.h}`);
+  assert.ok(at(25.8) - at(40.8) > 200, "and fill what is free");
   const d = trackBounds([{ la: 35, lo: 170 }, { la: 40, lo: -170 }])!;
   assert.deepEqual(d, [[170, 35], [190, 40]]);
   assert.equal(Math.abs(tripView(d, { w: 1280, h: 720 }, { left: 0, top: 0, right: 0, bottom: 0 }).center[0]), 180);

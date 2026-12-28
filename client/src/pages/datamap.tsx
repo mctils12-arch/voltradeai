@@ -1139,6 +1139,8 @@ interface PastShown {
 interface ViewBefore { center: { lng: number; lat: number }; zoom: number; pitch: number; bearing: number; follow: boolean; centred: boolean }
 const LIVE_PLANE_LAYERS = ["aircraft-sym", "aircraft-sym-lo", "aircraft-veclines", "aircraft-3d"];
 const PAST_PITCH = 30;
+// what stands along the edges of the map while a past flight shows: its bar on top, the scale (a phone: and the Legend) below
+const PAST_CLEAR = { left: 0, top: 62, right: 0, bottom: 34 }, PAST_CLEAR_PHONE = { left: 0, top: 130, right: 0, bottom: 84 };
 
 const HAZARD_RADIUS_PRESETS_KM = [10, 25, 50, 100, 200];
 const HAZARD_RADIUS_KM_DEFAULT = 50;
@@ -5410,6 +5412,7 @@ export default function DataMapPage() {
   const centreHoldRef = useRef<CentreHold | null>(null);
   const viewPadRef = useRef<Pad>(NO_PAD);
   const padSlideRef = useRef(false); // the view is sliding to its new middle
+  const seenWholeRef = useRef<{ v: { center: [number, number]; zoom: number }; see: () => void } | null>(null); // the past flight as it was framed
   const flightInRef = useRef<(() => void) | null>(null); // the click's flight, waiting for its card
   useEffect(() => {
     const map = mapRef.current;
@@ -5999,6 +6002,9 @@ export default function DataMapPage() {
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }
+      // a past flight seen whole stays whole when the time bar or the card changes size, until the view is moved
+      const whole = seenWholeRef.current, c = map.getCenter();
+      if (whole && !heldTarget() && Math.abs(map.getZoom() - whole.v.zoom) < 0.02 && Math.abs(c.lat - whole.v.center[1]) < 0.02 && Math.abs(c.lng - whole.v.center[0]) < 0.02) { whole.see(); return; }
       if (spaceActive) { map.setPadding(pad); return; }
       // a held object slides to the new middle; a free view keeps its picture as near as it can
       const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
@@ -7326,6 +7332,7 @@ export default function DataMapPage() {
     }
   };
   const endPastSky = () => {
+    seenWholeRef.current = null;
     if (!pastSkyRef.current) return;
     customLayerRegistryRef.current.delete(pastSkyRef.current.layer.id); // the layer keeper must not bring it back
     pastSkyRef.current.stop();
@@ -7340,6 +7347,7 @@ export default function DataMapPage() {
     }
     // the camera lets go: this flight is seen whole first, and Follow rides it when pressed
     pendingFollowRef.current = null;
+    seenWholeRef.current = null;
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
     if (centredRef.current) setCentred(null);
     const range = { from: row.start_t, to: row.end_t };
@@ -7368,10 +7376,13 @@ export default function DataMapPage() {
       if (raw.length < 2) { say({ state: "failed" }); return; }
       const t0 = raw[0].t as number, t1 = raw[raw.length - 1].t as number, b = trackBounds(raw);
       flightClockRef.current = { t: t0, live: false, playing: false };
-      flightInRef.current = b ? () => { // leaves with the time bar, for the part of the map it and the card leave free
+      const see = b ? () => { // leaves with the time bar, for the part of the map it and the card leave free
         const box = m.getContainer();
-        m.easeTo({ ...tripView(b, { w: box.clientWidth, h: box.clientHeight }, viewPadRef.current), pitch: PAST_PITCH, bearing: 0, duration: 1400, padding: viewPadRef.current });
+        const v = tripView(b, { w: box.clientWidth, h: box.clientHeight }, viewPadRef.current, { pitch: PAST_PITCH, clear: box.clientWidth < 768 ? PAST_CLEAR_PHONE : PAST_CLEAR });
+        m.easeTo({ ...v, pitch: PAST_PITCH, bearing: 0, duration: seenWholeRef.current ? 400 : 1400, padding: viewPadRef.current });
+        seenWholeRef.current = { v, see: see! };
       } : null;
+      flightInRef.current = see;
       archivedTrackRef.current = { kind: "aircraft", id: hex, raw };
       paintTrack("aircraft", raw);
       updateFlightMarker();
@@ -19365,7 +19376,7 @@ export default function DataMapPage() {
 
       {/* the one search field (GridVision C3, first slice, 2026-12-10) */}
       {mapReady && !spaceActive && (
-        <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
+        <MapSearch noteOver={tripReplay != null} getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
                    airFilter={airFilter} setAirFilter={setAirFilter}
                    onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb}
                    onOpenShip={openShipCb}
