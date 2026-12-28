@@ -8930,17 +8930,21 @@ export default function DataMapPage() {
       const f = satFollowRef.current;
       if (!f) return;
       const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
+      // where it is NOW, as smoothFollowFrame has it: the pass is as old as it took to
+      // compute, and putting the model back there for a frame is a twitch every second
+      const g = t ? orbitalGpRef.current?.[f.index] : null, p = g ? propagate(g, simNow()) : null;
+      const at = p ? lonLatToMercator(p.lonDeg, p.latDeg) : null;
       // O5-2b + O6 ring fix: the 3D form AND the focus ring both ride the
       // anchor (rendered at true altitude — no more ground-point parallax);
       // null sentinel tick = both hidden, never a guessed placement.
       satModelLayerRef.current?.setAnchor(
-        t ? { mercX: t.mercX, mercY: t.mercY, altMeters: t.altKm * 1000 } : null);
+        t ? { mercX: at?.x ?? t.mercX, mercY: at?.y ?? t.mercY, altMeters: (p?.altKm ?? t.altKm) * 1000 } : null);
       // O6 tools: the GROUND-SPOT marker — the exact point the object is
       // passing over right now (its nadir; a real geodetic fact).
       try {
         const nsrc: any = map.getSource("sat-nadir");
         if (showNadirRef.current && t) {
-          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [t.lonDeg, t.latDeg] }, properties: {} }] };
+          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p?.lonDeg ?? t.lonDeg, p?.latDeg ?? t.latDeg] }, properties: {} }] };
           if (nsrc) nsrc.setData(fc);
           else {
             map.addSource("sat-nadir", { type: "geojson", data: fc as any });
@@ -9175,6 +9179,7 @@ export default function DataMapPage() {
     // in the close-zoom band without a click — catalogued classes only.
     let miniForms: (FormKind | null)[] | null = null;
     let miniCount = 0;
+    let minisDrawn: ReadonlySet<number> = new Set();
     const updateMinis = () => {
       const modelLayer = satModelLayerRef.current;
       const layer = satLayerRef.current;
@@ -9202,9 +9207,11 @@ export default function DataMapPage() {
           undefined, satFollowRef.current?.index ?? -1,
           pixelToleranceToMercUnits(34, map.getZoom() ?? 0),
           followT ? { x: followT.mercX, y: followT.mercY } : null,
+          minisDrawn,
         );
         miniCount = minis.length;
-        modelLayer.setMinis(minis);
+        minisDrawn = new Set(minis.map((m) => m.index));
+        modelLayer.setMinis(minis, () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
     };
     const publishOrbitalStatus = () => {
