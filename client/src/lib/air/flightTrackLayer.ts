@@ -61,9 +61,14 @@ import {
   TZ_MARK_WIDTH_PX,
   altRampColor,
 } from './trackModel.js';
-import { AIR_MESHES, AIR_MESH_STRIDE, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import type { TierReading } from '../deviceTier.js';
+import { SmoothPass } from '../models/smoothPass.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
+import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
-import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
+import { lonLatToMercator } from '../orbital/satBuffer.js';
+import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -152,9 +157,13 @@ export interface TrackGeomInput {
   /** ground elevation per sample in the DISPLAY datum (queryTerrainElevation
    *  output — ALREADY exaggeration-scaled; 0 = terrain off / sea level). */
   groundZ: Float32Array;
-  /** ramp domain over the visible track (REAL meters). */
+  /** colour ramp domain (metres; trackModel.TRACK_ALT_DOMAIN_M). */
   altMin: number;
   altMax: number;
+  /** the altitude each sample is COLOURED by (true MSL) where altM is a
+   *  display height (above a flat map, lifted over the terrain mesh).
+   *  Default: altM. */
+  colorAltM?: Float32Array;
   /** REAL meters the curtain bottom sits below groundZ — the drape overlap.
    *  Callers pass CURTAIN_BELOW_TERRAIN_M with terrain ON (scaled by
    *  altScale internally so it stays 40 real meters under the exaggerated
@@ -274,6 +283,7 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
   };
 
   const { merc, altM, groundZ, altMin, altMax } = input;
+  const tint = input.colorAltM ?? altM;
   const traceLift = TRACE_ABOVE_TERRAIN_M * altScale;
   const curtainDrop = (input.drapeBelowM ?? CURTAIN_BELOW_TERRAIN_M) * altScale;
 
@@ -291,8 +301,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     const topA = altM[i] * altScale, topB = altM[i + 1] * altScale;
     const botA = groundZ[i] - curtainDrop, botB = groundZ[i + 1] - curtainDrop;
     // side/dir/width all 0: side 0 zeroes the screen extrusion (world-space
@@ -312,8 +322,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     ribbon(ax, ay, altM[i] * altScale, bx, by, altM[i + 1] * altScale,
       ALT_LINE_WIDTH_PX, [ca[0], ca[1], ca[2], 1], [cb[0], cb[1], cb[2], 1]);
   }
@@ -341,6 +351,8 @@ export interface TrackTail {
   fromMercX: number; fromMercY: number; fromAltM: number; fromGroundZ: number;
   toMercX: number; toMercY: number; toAltM: number; toGroundZ: number;
   altMin: number; altMax: number;
+  /** the altitudes the two ends are coloured by (TrackGeomInput.colorAltM) */
+  fromColorAltM?: number; toColorAltM?: number;
   drapeBelowM?: number;
   /** TERRAIN-FOLLOWING (2026-09-30): interior points between from and to,
    *  each with the RENDERED ground under it, so a long tail's trace and
@@ -356,20 +368,25 @@ export interface TrackTail {
 export const TRACK_ESTIMATED_ALPHA = 0.45;
 
 /** Pure: tail → the same packed layout as buildTrackVertices (≤3 quads per
- *  piece; 1 piece + one per inner point). */
-export function buildTailVertices(tail: TrackTail, altScale: number): Float32Array {
+ *  piece; 1 piece + one per inner point). With an origin its x, y are the way
+ *  from there: the tail ends at the plane, and in whole-earth numbers of 32
+ *  bits that end jumps a metre at a time. */
+export function buildTailVertices(tail: TrackTail, altScale: number, originX = 0, originY = 0): Float32Array {
   const inner = tail.inner ?? [];
   const n = inner.length + 2;
   const merc = new Float32Array(n * 2);
   const altM = new Float32Array(n);
   const groundZ = new Float32Array(n);
-  merc[0] = tail.fromMercX; merc[1] = tail.fromMercY; altM[0] = tail.fromAltM; groundZ[0] = tail.fromGroundZ;
+  merc[0] = tail.fromMercX - originX; merc[1] = tail.fromMercY - originY; altM[0] = tail.fromAltM; groundZ[0] = tail.fromGroundZ;
   inner.forEach((p, k) => {
-    merc[(k + 1) * 2] = p.mercX; merc[(k + 1) * 2 + 1] = p.mercY; altM[k + 1] = p.altM; groundZ[k + 1] = p.groundZ;
+    merc[(k + 1) * 2] = p.mercX - originX; merc[(k + 1) * 2 + 1] = p.mercY - originY; altM[k + 1] = p.altM; groundZ[k + 1] = p.groundZ;
   });
-  merc[(n - 1) * 2] = tail.toMercX; merc[(n - 1) * 2 + 1] = tail.toMercY; altM[n - 1] = tail.toAltM; groundZ[n - 1] = tail.toGroundZ;
+  merc[(n - 1) * 2] = tail.toMercX - originX; merc[(n - 1) * 2 + 1] = tail.toMercY - originY; altM[n - 1] = tail.toAltM; groundZ[n - 1] = tail.toGroundZ;
+  const cFrom = tail.fromColorAltM, cTo = tail.toColorAltM;
+  const colorAltM = cFrom != null && cTo != null && Number.isFinite(cFrom) && Number.isFinite(cTo)
+    ? Float32Array.from({ length: n }, (_, k) => cFrom + ((cTo - cFrom) * k) / (n - 1)) : undefined;
   const out = buildTrackVertices(
-    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM },
+    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM, colorAltM },
     altScale,
   );
   if (tail.estimated) {
@@ -383,19 +400,22 @@ export function buildTailVertices(tail: TrackTail, altScale: number): Float32Arr
 export const FT_VERT_SRC = (prelude: string, define: string): string => `#version 300 es
 ${prelude}
 ${define}
-${VT_PROJ_ELEV_GLSL}
-${VT_PROJECT_3D_GLSL}
+${VT_NEAR_GLSL}
 in vec3 a_pos;
 in vec3 a_other;
 in vec3 a_ext;    // x: side (-1|0|+1; 0 = world-space wall vertex), y: dirSign, z: widthPx
 in vec4 a_color;
 uniform vec2 u_viewport;
 uniform float u_minWidthPx; // ribbon floor, drawing-buffer px (TRACK_MIN_LINE_CSS_PX × DPR)
+uniform vec4 u_way;         // from a vertex's own x, y to its way from the near point: - xy, + zw
+uniform float u_nearW;      // nothing nearer to the camera than this is drawn
 out vec4 v_color;
 out float v_cull;
 out float v_edge;
 void main() {
   v_cull = 0.0;
+  // up close the big numbers have to cancel before anything is worked out (glElev VT_NEAR_GLSL)
+  vec2 d = (a_pos.xy - u_way.xy) + u_way.zw;
 #ifdef GLOBE
   // far-side test — identical to satLayer/airLayer/arcLayer (0.998001 =
   // OCCLUSION_RADIUS²), flagged to the FRAGMENT stage: ribbons/walls fade
@@ -403,7 +423,7 @@ void main() {
   // the WHOLE globe↔mercator transition, not just full globe (same fix as
   // satLayer v1.0.563 — the transition is zoom-driven and PERSISTENT).
   if (u_projection_transition > 0.0 && u_projection_clipping_plane.w < 0.0) {
-    vec3 satPos = projectToSphere(a_pos.xy) * (1.0 + a_pos.z / GLOBE_RADIUS);
+    vec3 satPos = projectToSphere(u_vtRef.xy + d) * (1.0 + a_pos.z / GLOBE_RADIUS);
     vec3 cam = u_projection_clipping_plane.xyz * (-1.0 / u_projection_clipping_plane.w);
     vec3 v = satPos - cam;
     float t = -dot(cam, v) / dot(v, v);
@@ -413,8 +433,12 @@ void main() {
     }
   }
 #endif
-  vec4 self = vtProject3D(a_pos.xy, a_pos.z);
-  vec4 other = vtProject3D(a_other.xy, a_other.z);
+  vec4 self = vtNear3D(d, a_pos.z);
+  vec4 other = vtNear3D((a_other.xy - u_way.xy) + u_way.zw, a_other.z);
+  // a line that runs past the camera is cut there, so its width keeps the right direction
+  float nw = u_nearW;
+  if (self.w < nw && other.w > nw) self = mix(other, self, (other.w - nw) / (other.w - self.w));
+  else if (other.w < nw && self.w > nw) other = mix(self, other, (self.w - nw) / (self.w - other.w));
   vec2 ndcSelf = self.xy / max(abs(self.w), 1e-9);
   vec2 ndcOther = other.xy / max(abs(other.w), 1e-9);
   vec2 dirPx = (ndcOther - ndcSelf) * a_ext.y * u_viewport;
@@ -424,6 +448,9 @@ void main() {
   float widthPx = max(a_ext.z, u_minWidthPx);
   vec2 offs = normalPx * (widthPx * 0.5) * 2.0 / u_viewport;
   gl_Position = self + vec4(offs * self.w, 0.0, 0.0);
+  // MapLibre's own near plane stands 1/50 of the view's height in map pixels off: 150 m for a jet up high,
+  // which cut the line off the plane when zoomed in on it. Depth is not tested here, so z only does the cutting.
+  gl_Position.z = gl_Position.w - 1.999 * nw;
   v_color = a_color;
   v_edge = a_ext.x;
 }`;
@@ -450,8 +477,7 @@ void main() {
 export const FT_MARKER_VERT_SRC = (prelude: string, define: string): string => `#version 300 es
 ${prelude}
 ${define}
-${VT_PROJ_ELEV_GLSL}
-${VT_PROJECT_3D_GLSL}
+${VT_NEAR_GLSL}
 ${AIR_WORLD_GLSL}
 in vec4 a_local;           // glyph: AIR_MESHES vertex (x, y, z, shade); dot: px (x, y) [z=0, w=1 defaults]
 in float a_altFrac;
@@ -460,7 +486,7 @@ uniform float u_climb;     // climbRatio() tangent, for the world-space attitude
 uniform float u_pxPerUnit; // device px per mesh unit (world path)
 uniform float u_mppSeed;   // metres per device px at the view centre (world path step seed)
 uniform vec2 u_viewportPx; // drawing buffer px (world path)
-uniform vec2 u_anchor;     // normalized mercator
+uniform vec2 u_anchor;     // way from the near point (glElev VT_NEAR_GLSL), mercator
 uniform float u_altZ;      // altitude end, display-datum meters
 uniform float u_groundZ;   // ground end, display-datum meters
 uniform float u_rot;       // radians: heading - map bearing (fallback nose only)
@@ -476,7 +502,7 @@ void main() {
   // v1.0.563 fix) — the marker anchor must not draw as a far-side ghost
   // mid-transition either.
   if (u_projection_transition > 0.0 && u_projection_clipping_plane.w < 0.0) {
-    vec3 satPos = projectToSphere(u_anchor) * (1.0 + u_altZ / GLOBE_RADIUS);
+    vec3 satPos = projectToSphere(u_vtRef.xy + u_anchor) * (1.0 + u_altZ / GLOBE_RADIUS);
     vec3 cam = u_projection_clipping_plane.xyz * (-1.0 / u_projection_clipping_plane.w);
     vec3 v = satPos - cam;
     float t = -dot(cam, v) / dot(v, v);
@@ -490,22 +516,22 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = vtProject3D(u_anchor, mix(u_groundZ, u_altZ, a_altFrac));
+  vec4 anchor = vtNear3D(u_anchor, mix(u_groundZ, u_altZ, a_altFrac));
   // PATH-FOLLOWING NOSE — the same fix and reasoning as airLayer's shader
   // (2026-10-13): point the glyph along the SCREEN PROJECTION of its 3D
   // path (heading + climb), not a bearing-only screen rotation that drifts
   // under pitch/pan. u_rot stays as the degenerate-case fallback.
   vec2 stepXY = vec2(sin(u_heading), -cos(u_heading))
-    * (${AIR_DIR_STEP_M.toFixed(1)} * cosh(3.14159265 * (1.0 - 2.0 * u_anchor.y)) / 40075016.686);
+    * (${AIR_DIR_STEP_M.toFixed(1)} * cosh(3.14159265 * (1.0 - 2.0 * (u_vtRef.y + u_anchor.y))) / 40075016.686);
   float baseZ = mix(u_groundZ, u_altZ, a_altFrac);
   float stepZ = ${AIR_DIR_STEP_M.toFixed(1)} * u_climbZ * a_altFrac;
   vec2 aNdc = anchor.xy / anchor.w;
-  vec4 ahead = vtProject3D(u_anchor + stepXY, baseZ + stepZ);
+  vec4 ahead = vtNear3D(u_anchor + stepXY, baseZ + stepZ);
   vec2 dScr = vec2(0.0);
   if (ahead.w > 0.0) {
     dScr = ahead.xy / ahead.w - aNdc;
   } else {
-    vec4 behind = vtProject3D(u_anchor - stepXY, baseZ - stepZ);
+    vec4 behind = vtNear3D(u_anchor - stepXY, baseZ - stepZ);
     if (behind.w > 0.0) dScr = aNdc - behind.xy / behind.w;
   }
   dScr.x *= u_aspect;
@@ -526,6 +552,7 @@ void main() {
                                  u_pxPerUnit, u_mppSeed, u_viewportPx);
     v_color.rgb *= a_local.w;
   }
+  gl_Position.z = 0.0; // depth is not tested: never cut by the map's near plane, 150 m off for a jet up high
 }`;
 
 const FT_MARKER_FRAG_SRC = `#version 300 es
@@ -550,6 +577,10 @@ export interface TrackMarker {
   /** AIR_SHAPE code — the selected aircraft's class silhouette
    *  (symbols-not-dots holds for the marker too). */
   shape: number;
+  /** the aircraft type's 3D model; null = the class silhouette above */
+  model?: AirModel | null;
+  /** standing on the ground (wheels down) */
+  onGround?: boolean;
   /** the position is an ESTIMATE or held (no real fix for over 30 s): the
    *  glyph, drop line and ground dot are drawn at TRACK_ESTIMATED_ALPHA */
   estimated?: boolean;
@@ -603,6 +634,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** the last tail input (getTailEnd — the planned-route seam source). */
   private tail: TrackTail | null = null;
   private marker: TrackMarker | null = null;
+  /** the selected plane as its own type's model */
+  private readonly craft = new CraftField({ meshBudgetMB: 4 });
+  private readonly smooth = new SmoothPass();
+  private craftShown = false;
   private altScale = 1;
   private dirty = false;
   private tailDirty = false;
@@ -619,10 +654,16 @@ export class FlightTrackLayer implements CustomLayerInterface {
   // last frame's projection (for CPU screen-projection of the floating tag
   // — the pickNearestAircraftScreen precedent, extended to mercator via the
   // prelude's own formula: matrix × [mercX, mercY, elevationMeters, 1])
-  private lastMainMatrix: Float32Array | null = null;
+  private lastMainMatrix: Float64Array | null = null;
   /** this frame's projection as drawn (band-blended), for the tag */
   private readonly frame = new FrameProjection();
   private lastTransition = 0;
+  /** the point everything here is drawn from: the plane, else the live end of its line, else the middle of the view */
+  private readonly near = new NearFrame();
+  private uNear: NearUniforms | null = null;
+  private mNear: NearUniforms | null = null;
+  private uWay: WebGLUniformLocation | null = null;
+  private uNearW: WebGLUniformLocation | null = null;
   /** the card's "Flown track" toggle is off */
   private trackHidden = false;
 
@@ -670,6 +711,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
           this.mGlyphBuffer, this.mDotBuffer, this.mLineBuffer]) if (b) gl.deleteBuffer(b);
       }
     } catch { /* context gone — handles are already invalid */ }
+    this.craft.dropGl(gl ? (gl as WebGL2RenderingContext) : null);
+    this.smooth.dropGl(gl ?? null);
     this.program = this.mProgram = null;
     this.buffer = this.indexBuffer = this.tailBuffer = this.tailIndexBuffer = null;
     this.mGlyphBuffer = this.mDotBuffer = this.mLineBuffer = null;
@@ -709,7 +752,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** Update the live moving tail only (cheap per-glide-tick path). */
   setTail(tail: TrackTail | null): void {
     this.tail = tail;
-    this.tailVerts = tail ? buildTailVertices(tail, this.altScale) : null;
+    this.tailVerts = tail ? buildTailVertices(tail, this.altScale, tail.toMercX, tail.toMercY) : null;
     this.tailIndices = this.tailVerts && this.tailVerts.length
       ? buildQuadIndices(this.tailVerts.length / FT_VERT_STRIDE / FT_VERTS_PER_SEG)
       : null;
@@ -806,9 +849,11 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (this.failStreak >= FlightTrackLayer.MAX_FAIL_STREAK) return;
     const hasGeom = !this.trackHidden && this.verts != null && this.verts.length > 0;
     const hasTail = !this.trackHidden && this.tailVerts != null && this.tailVerts.length > 0;
-    if (!hasGeom && !hasTail && !this.marker) return; // nothing set → zero cost
+    if (!hasGeom && !hasTail && !this.marker && !this.tag) return; // nothing set → zero cost
     try {
+      this.captureFrame(args);
       this.renderInner(gl as WebGL2RenderingContext, args, hasGeom, hasTail);
+      this.placeTag(); // after the plane: with this frame's view, and at the size its model was drawn
       this.failStreak = 0; // a clean frame ends any failure streak
     } catch (e) {
       this.failStreak++;
@@ -818,6 +863,48 @@ export class FlightTrackLayer implements CustomLayerInterface {
         `FlightTrackLayer: render failure ${this.failStreak}/${FlightTrackLayer.MAX_FAIL_STREAK} ` +
         '(GL objects dropped for a clean retry; map continues):', e);
     }
+  }
+
+  // ── the callsign tag over the plane (lib/air/planeTag.ts has the why) ──
+  private tag: { mercX: number; mercY: number; altM: number } | null = null;
+  private tagSink: ((p: { x: number; y: number } | null, markerPx: number) => void) | null = null;
+  /** The tag stands over this point. `place` is called from inside every frame the layer draws, with where the
+   *  point is in THAT frame (null = behind the camera or off screen); null takes the tag away. */
+  setTag(at: { mercX: number; mercY: number; altM: number } | null, place: typeof this.tagSink = null): void {
+    this.tag = at;
+    this.tagSink = at ? place : null;
+    if (at) this.repaint();
+  }
+  private placeTag(): void {
+    const t = this.tag, el = this.map?.getCanvas();
+    if (!t || !this.tagSink || !el) return;
+    this.tagSink(this.projectToScreen(t.mercX, t.mercY, t.altM, el.clientWidth || 1, el.clientHeight || 1), this.getMarkerPx());
+  }
+
+  /** this frame's projection, kept for the CPU (the tag, picks). In doubles, as MapLibre hands it over. */
+  private captureFrame(args: CustomRenderMethodInput): void {
+    const pd0 = args.defaultProjectionData;
+    if (!this.lastMainMatrix) this.lastMainMatrix = new Float64Array(16);
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    this.lastTransition = customLayerTransition(this.map, pd0);
+    const exact = inDoubles(this.map, pd0);
+    this.lastMainMatrix.set(exact.mainMatrix);
+    this.frame.capture(exact, this.lastTransition);
+    const m = this.marker, t = this.tail, alt = (a: number): number => (Number.isFinite(a) ? a * this.altScale : 0);
+    if (m) this.near.aim(exact, this.lastTransition, m.mercX, m.mercY, alt(m.altM));
+    else if (t && this.tailVerts) this.near.aim(exact, this.lastTransition, t.toMercX, t.toMercY, alt(t.toAltM));
+    else {
+      const c = this.map?.getCenter?.(), q = lonLatToMercator(c?.lng ?? 0, c?.lat ?? 0);
+      this.near.aim(exact, this.lastTransition, q.x, q.y, 0);
+    }
+  }
+
+  /** a strip's own x, y (whole-earth numbers, or the way from `ox`, `oy`) as the way from the near point */
+  private bindWay(gl: WebGL2RenderingContext, ox: number | null, oy = 0): void {
+    if (!this.uWay) return;
+    const [x, y] = this.near.ref, fx = Math.fround(x), fy = Math.fround(y);
+    if (ox == null) gl.uniform4f(this.uWay, fx, fy, fx - x, fy - y);
+    else gl.uniform4f(this.uWay, 0, 0, ox - x, oy - y);
   }
 
   private renderInner(
@@ -834,14 +921,6 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.mGlyphShape = -1;
     }
     if (this.program == null || this.mProgram == null) return;
-
-    // cache this frame's projection for the tag's CPU screen-projection
-    const pd0 = args.defaultProjectionData;
-    if (!this.lastMainMatrix) this.lastMainMatrix = new Float32Array(16);
-    this.lastMainMatrix.set(pd0.mainMatrix as ArrayLike<number>);
-    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
-    this.lastTransition = customLayerTransition(this.map, pd0);
-    this.frame.capture(pd0, this.lastTransition);
 
     // THE CRITICAL FIX (c), amended 2026-07-20 (probe-bisected): WITHOUT
     // terrain the depth buffer is the normal cleared-far one — depth-test
@@ -868,6 +947,9 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (hasGeom || hasTail) {
       gl.useProgram(this.program);
       this.bindProjection(gl, args, this.geomProj);
+      if (this.uNear) bindNear(gl, this.uNear, this.near);
+      const n = this.near, w = n.flat[3] + (n.globe[3] - n.flat[3]) * this.lastTransition;
+      if (this.uNearW) gl.uniform1f(this.uNearW, Math.max(1e-6, Math.abs(w) * 0.02));
       if (this.uViewport) {
         gl.uniform2f(this.uViewport, gl.drawingBufferWidth || 1, gl.drawingBufferHeight || 1);
       }
@@ -878,6 +960,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       if (hasGeom) {
         if (!this.buffer) this.buffer = gl.createBuffer();
         if (!this.indexBuffer) this.indexBuffer = gl.createBuffer();
+        this.bindWay(gl, null);
         this.drawGeom(gl, this.buffer, this.indexBuffer, this.verts as Float32Array,
           this.indices as Uint32Array, this.dirty);
         this.dirty = false;
@@ -885,6 +968,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       if (hasTail) {
         if (!this.tailBuffer) this.tailBuffer = gl.createBuffer();
         if (!this.tailIndexBuffer) this.tailIndexBuffer = gl.createBuffer();
+        this.bindWay(gl, (this.tail as TrackTail).toMercX, (this.tail as TrackTail).toMercY);
         this.drawGeom(gl, this.tailBuffer, this.tailIndexBuffer, this.tailVerts as Float32Array,
           this.tailIndices as Uint32Array, this.tailDirty);
         this.tailDirty = false;
@@ -928,12 +1012,13 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const m = this.marker as TrackMarker;
     gl.useProgram(this.mProgram);
     this.bindProjection(gl, args, this.markerProj);
+    if (this.mNear) bindNear(gl, this.mNear, this.near); // aimed at the plane itself (captureFrame)
 
     const h = gl.drawingBufferHeight || 1;
     const w = gl.drawingBufferWidth || 1;
     if (this.mU.scaleClip) gl.uniform1f(this.mU.scaleClip, 2 / h);
     if (this.mU.aspect) gl.uniform1f(this.mU.aspect, w / h);
-    if (this.mU.anchor) gl.uniform2f(this.mU.anchor, m.mercX, m.mercY);
+    if (this.mU.anchor) gl.uniform2f(this.mU.anchor, 0, 0);
     const hasAlt = !Number.isNaN(m.altM);
     const altZ = hasAlt ? m.altM * this.altScale : m.groundZ + TRACE_ABOVE_TERRAIN_M * this.altScale;
     if (this.mU.altZ) gl.uniform1f(this.mU.altZ, altZ);
@@ -972,6 +1057,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.mGlyphShape = shape;
     }
 
+    // standing on the ground as a full-size model: nothing to drop a line to
+    if (m.onGround && this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : 0, w)) return;
     // 1) AGL drop line (only when altitude is known — never invent AGL)
     if (hasAlt) {
       if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_LINE_RGBA));
@@ -990,6 +1077,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
     gl.enableVertexAttribArray(this.mALocal);
     gl.vertexAttribPointer(this.mALocal, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, DOT_SEGS * 3);
+    if (this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : altZ / (this.altScale || 1), w)) {
+      gl.disableVertexAttribArray(this.mALocal);
+      return;
+    }
     // 3) the aircraft at altitude (altFrac 1): world-space 3D mesh, nose
     // along the track, pitched by the climb (airLayer's airWorldVertex)
     if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_GLYPH_RGBA));
@@ -1001,6 +1092,51 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (this.mU.world) gl.uniform1f(this.mU.world, 0);
     gl.disableVertexAttribArray(this.mALocal);
   }
+
+  /** True when the selected plane's own model was drawn. While it is still
+   *  downloading (or the type has none) the class silhouette stands in. */
+  private drawMarkerModel(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, m: TrackMarker, altM: number, bufferW: number): boolean {
+    this.craftShown = false;
+    const wake = () => { this.map?.triggerRepaint(); };
+    if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, this.map, wake)) return false;
+    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
+    const px = Math.max(floorCss, m.model.lengthM * this.pxPerMetre(m.mercX, m.mercY, altM * this.altScale));
+    const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
+    this.craftPx = px;
+    const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(m.model.model), () => this.map?.triggerRepaint());
+    this.craft.setItems([{
+      model: m.model.model, mercX: m.mercX, mercY: m.mercY, altM, headingDeg: m.headingDeg,
+      climb: Number.isFinite(m.climb) ? (m.climb as number) : 0, velX: 0, velY: 0, ground: !!m.onGround, scaleX: 1, scaleY: 1,
+      floorPx: floorCss * cssPixelRatio(this.map, bufferW),
+      band: m.onGround || Number.isNaN(m.altM) ? AIR_BAND.GROUND : m.altM < 3000 ? AIR_BAND.LOW : AIR_BAND.CRUISE, paint: m.model.painted?.paint, hi: true, close,
+    }], m.mercX, m.mercY, altM);
+    this.smooth.at(gl, this.frame, { mercX: m.mercX, mercY: m.mercY, altZ: altM * this.altScale }, px * cssPixelRatio(this.map, bufferW) * 0.95, DEPTH_SLICE_NEAR, wake, () =>
+      this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() }));
+    this.craftShown = this.craft.size > 0;
+    return this.craftShown;
+  }
+
+  /** CSS px a metre covers at this place in this frame. Not the map's zoom: for a plane up high that is the ground's. */
+  private pxPerMetre(x: number, y: number, z: number): number {
+    const el = this.map?.getCanvas?.(), W = el?.clientWidth || 1, H = el?.clientHeight || 1;
+    const at = projectFrameToScreen(this.frame, x, y, z, W, H);
+    if (!at) return 0;
+    const m = mercatorZFromAltitude(1, y);
+    return Math.max(...[[m, 0, 0], [0, m, 0], [0, 0, 1]].map(([a, b, c]) => {
+      const q = projectFrameToScreen(this.frame, x + a, y + b, z + c, W, H);
+      return q ? Math.hypot(q.x - at.x, q.y - at.y) : 0;
+    }));
+  }
+
+  private craftPx = 0;
+  private inspect: InspectSize | null = null;
+  /** Inspect: the selected plane fills the view and grows with the zoom; null = back to its tapped size */
+  setInspect(size: InspectSize | null): void { this.inspect = size; this.repaint(); }
+  /** how long the selected plane's model is on screen, CSS px (0 = the plain shape) */
+  getMarkerPx(): number { return this.craftShown ? this.craftPx : 0; }
+
+  /** the selected plane was drawn as its own type's model (harness seam) */
+  isMarkerModelShown(): boolean { return this.craftShown; }
 
   private bindProjection(
     gl: WebGL2RenderingContext,
@@ -1069,6 +1205,9 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.uViewport = gl.getUniformLocation(gp, 'u_viewport');
     this.uMinWidth = gl.getUniformLocation(gp, 'u_minWidthPx');
     this.geomProj = proj(gp);
+    this.uNear = nearUniforms(gl, gp);
+    this.uWay = gl.getUniformLocation(gp, 'u_way');
+    this.uNearW = gl.getUniformLocation(gp, 'u_nearW');
 
     const mp = link(FT_MARKER_VERT_SRC(prelude, define), FT_MARKER_FRAG_SRC);
     this.mProgram = mp;
@@ -1091,6 +1230,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       color: gl.getUniformLocation(mp, 'u_color'),
     };
     this.markerProj = proj(mp);
+    this.mNear = nearUniforms(gl, mp);
     this.cachedVariant = variant;
   }
 }
@@ -1102,4 +1242,4 @@ export class FlightTrackLayer implements CustomLayerInterface {
 // (≤ 25 pieces). 2048 is the full-tier ceiling (terrainFollow.trackBudget). maxFeatures counts TRAIL POINTS,
 // not aircraft — this layer draws one selected aircraft's history.
 export const maxFeatures = FT_MAX_FEATURES;
-export const vramBudget = 2; // MB
+export const vramBudget = 2 + 4; // MB: track strips, then the selected plane's model

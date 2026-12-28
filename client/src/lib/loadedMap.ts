@@ -35,10 +35,17 @@
 //  G. writeChangedLabels(): after each round of placement (about three a
 //     second) the visibility of every label of every layer was written and
 //     uploaded again. Now a tile's labels are, when one of them changed.
+//  L. installGroundPictures() (./groundPictures.ts): the ground pictures still
+//     in view are kept, however many a tilted view needs.
+//  M. installIconsTogether() (./iconsTogether.ts): icons with a draw order are
+//     drawn a tile at a time, not one by one.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
+
+import { installGroundPictures } from "./groundPictures.ts";
+import { installIconsTogether } from "./iconsTogether.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -652,7 +659,7 @@ export function letPagePaintFirst(map: unknown, frame: (f: () => void) => unknow
 
 interface HeightView { getAllTiles?(): HeightTile[] }
 
-/** Install A-J. The terrain, the height tiles and the first labels come later
+/** Install A-J, L and M. The terrain, the height tiles and the first labels come later
  *  than the map, so A, D, E, G, H and J look for them before each frame until they
  *  have been seen once. */
 export function installLoadedMap(map: unknown): Restore {
@@ -660,11 +667,11 @@ export function installLoadedMap(map: unknown): Restore {
   if (!m?.style || !m.painter) return none;
   const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter)];
   let ground: ReturnType<typeof terrainDataOnce> | null = null;
-  let terrain = false, heights = false, labels = false, order: TileOrder | null = null;
+  let terrain = false, heights = false, labels = false, icons = false, order: TileOrder | null = null;
   const painter = m.painter, stock = painter.render;
   if (typeof stock !== "function") return () => undo.forEach((f) => f());
   const wrapped = function (this: PainterLike, ...args: unknown[]): unknown {
-    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture)); }
+    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture)); }
     if (!order) for (const id in m.style?.tileManagers) {
       if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore); break; }
     }
@@ -678,17 +685,22 @@ export function installLoadedMap(map: unknown): Restore {
       const tile = (tm._inViewTiles as HeightView | undefined)?.getAllTiles?.().find((t) => t.dem && t.demTexture);
       if (tile) { heights = true; undo.push(uploadHeightsOnce(tile)); break; }
     }
+    if (!icons) for (const id in m.style?.tileManagers) {
+      const tile = (m.style!.tileManagers![id]._inViewTiles as HeightView | undefined)?.getAllTiles?.()[0];
+      if (tile) { icons = true; undo.push(installIconsTogether(m.painter, tile)); break; }
+    }
     try {
       return ground ? ground.drawing(() => stock.apply(this, args)) : stock.apply(this, args);
     } finally { order?.release(); }
   };
-  // label placement comes right before drawing, in the same go
+  // label placement comes right before drawing, in the same go; labels over 3D
+  // ground ask for the terrain under them too
   const st = m.style as StyleLike & { _updatePlacement?(...a: unknown[]): unknown };
   const place = st._updatePlacement;
   if (typeof place === "function") {
     const placing = function (this: unknown, ...args: unknown[]): unknown {
       order?.hold();
-      try { return place.apply(this, args); } catch (e) { order?.release(); throw e; }
+      try { return ground ? ground.drawing(() => place.apply(this, args)) : place.apply(this, args); } catch (e) { order?.release(); throw e; }
     };
     st._updatePlacement = placing;
     undo.push(() => { if (st._updatePlacement === placing) st._updatePlacement = place; });

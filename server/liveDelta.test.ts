@@ -120,3 +120,12 @@ test("shouldRebuildSnapshot + sinceUnchanged compose into a real unchanged respo
   assert.equal(shouldRebuildSnapshot(hit, t1, VESSEL_SNAPSHOT_TTL_MS), false, "cache still fresh at t1");
   assert.equal(sinceUnchanged(hit.data, snap0.time), true, "client's since= (from the first response) now matches");
 });
+
+test("buildVesselSnapshot: heading and hull size ride along only when the ship sent them", () => {
+  const positions = new Map<string, LiveVesselPos>([["a", pos({ hdg: 143 })], ["b", pos({ lon: -79 })]]);
+  const statics = new Map<string, LiveVesselStatic>([["a", { shiptype: 60, destination: null, name: "X", len: 203, beam: 31 }]]);
+  const { vessels } = buildVesselSnapshot(positions, statics, { lamin: 25, lamax: 35, lomin: -85, lomax: -75 }, NOW);
+  const a = vessels.find((v) => v.mmsi === "a")!, b = vessels.find((v) => v.mmsi === "b")!;
+  assert.deepEqual([a.hdg, a.len, a.beam], [143, 203, 31]);
+  assert.ok(!("hdg" in b) && !("len" in b) && !("beam" in b), "no empty fields on the wire");
+});

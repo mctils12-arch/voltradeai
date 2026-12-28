@@ -60,6 +60,8 @@ export interface FlightProfilePanelProps {
    *  "if it passed a time zone display it on the slider") — amber vertical
    *  marks with the offset-change label. */
   tzMarks?: { t: number; label: string }[];
+  /** set while a past flight is shown: LIVE leaves it (it used to jump to that old flight's last position) */
+  onBackToLive?: () => void;
 }
 
 const CW = 1000;
@@ -79,6 +81,15 @@ export function replaySpeed(spanSec: number): number {
  *  the live rule squeezed it into ~13% of the chart (2026-08-11 report). */
 export function profileEdgeSec(historical: boolean | undefined, t1Sec: number, nowSec: number): number {
   return historical ? t1Sec : Math.max(t1Sec, nowSec);
+}
+
+/** Altitude gridlines: the base step (5,000 ft / 2,000 m), doubled until at
+ *  most `maxLines` fit, so their labels never touch in an 84 to 118 px chart.
+ *  At cruise the 5,000 ft step drew seven labels 12 px apart. */
+export function gridStepM(yMaxM: number, baseStepM: number, maxLines = 4): number {
+  let step = baseStepM;
+  while (yMaxM / step > maxLines + 1) step *= 2;
+  return step;
 }
 
 // LOCAL TIME (human directive 2026-08-11: "normal time not zulu... based on
@@ -102,6 +113,7 @@ export default function FlightProfilePanel({
   sourceNote,
   historical,
   tzMarks,
+  onBackToLive,
 }: FlightProfilePanelProps) {
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
@@ -124,8 +136,9 @@ export default function FlightProfilePanel({
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<SVGGElement | null>(null);
-  const phDotRef = useRef<SVGCircleElement | null>(null);
+  const phDotRef = useRef<SVGGElement | null>(null);
   const clockElRef = useRef<HTMLSpanElement | null>(null);
+  const zuluElRef = useRef<HTMLSpanElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const t0 = samples.length ? samples[0].t : 0;
@@ -148,6 +161,7 @@ export default function FlightProfilePanel({
   // tz marks sit OUTSIDE dataG (text must not distort under the domain
   // compression) — repositioned by ref alongside the tail each tick
   const tzMarkRefs = useRef<(SVGGElement | null)[]>([]);
+  const tzLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const axisEndRef = useRef<HTMLSpanElement | null>(null);
   const liveEdgeRef = useRef(t1);
   const extOf = () => (historical ? span : Math.max(span, liveEdgeRef.current - t0));
@@ -237,7 +251,7 @@ export default function FlightProfilePanel({
   // unit-aware gridlines: 5,000 ft (imperial) / 2,000 m (metric)
   const grid = useMemo(() => {
     const imperial = getUnits() === "imperial";
-    const stepM = imperial ? 5000 * M_PER_FT : 2000;
+    const stepM = gridStepM(yMaxM, imperial ? 5000 * M_PER_FT : 2000);
     const out: { y: number; label: string }[] = [];
     for (let m = stepM; m < yMaxM; m += stepM) {
       out.push({
@@ -250,17 +264,23 @@ export default function FlightProfilePanel({
   }, [yMaxM, getUnits()]);
 
   // ── the shared clock ───────────────────────────────────────────────────
+  /** both readings of the ONE clock, together: the Zulu time in brackets was
+   *  written by React renders only, so it stood still while the local time
+   *  ticked (3:26:47 PM beside 20:26:27Z on production, 2026-12-27) */
+  const paintClock = (tSec: number) => {
+    if (clockElRef.current) clockElRef.current.textContent = localT(tSec);
+    if (zuluElRef.current) zuluElRef.current.textContent = `(${zuluT(tSec)})`;
+  };
   const paintHead = (tSec: number) => {
     const ph = playheadRef.current;
     const dot = phDotRef.current;
-    const ck = clockElRef.current;
     if (ph) ph.setAttribute("transform", `translate(${XT(tSec)},0)`);
     if (dot) {
       const s = sampleAt(samples, tSec);
-      dot.setAttribute("cy", s && !s.gap ? String(Y(s.altM)) : String(Y(0)));
+      dot.setAttribute("transform", `translate(0,${Y(s && !s.gap ? s.altM : 0)})`);
       dot.style.display = s && !s.gap ? "" : "none";
     }
-    if (ck) ck.textContent = localT(tSec);
+    paintClock(tSec);
   };
 
   /** One live-edge tick: extend the axis to NOW, compress the sample
@@ -296,18 +316,20 @@ export default function FlightProfilePanel({
     if (tzMarks?.length) {
       for (let i = 0; i < tzMarks.length; i++) {
         tzMarkRefs.current[i]?.setAttribute("transform", `translate(${XT(tzMarks[i].t)},0)`);
+        const lb = tzLabelRefs.current[i];
+        if (lb) lb.style.left = `${XT(tzMarks[i].t) / (CW / 100)}%`;
       }
     }
     // the head/clock belong to the live edge ONLY while pinned live — a
     // scrubbed head is re-placed by the caller under the new domain
     if (clockRef.current.live) {
-      const ph = playheadRef.current, dot = phDotRef.current, ck = clockElRef.current;
+      const ph = playheadRef.current, dot = phDotRef.current;
       if (ph) ph.setAttribute("transform", `translate(${CW},0)`);
       if (dot) {
-        dot.setAttribute("cy", String(Y(lastS.gap ? 0 : lastS.altM)));
+        dot.setAttribute("transform", `translate(0,${Y(lastS.gap ? 0 : lastS.altM)})`);
         dot.style.display = lastS.gap ? "none" : "";
       }
-      if (ck) ck.textContent = localT(historical ? t1 : nowSec);
+      paintClock(historical ? t1 : nowSec);
     }
     if (axisEndRef.current) axisEndRef.current.textContent = localT(historical ? t1 : nowSec);
   };
@@ -453,11 +475,12 @@ export default function FlightProfilePanel({
           )}
         </button>
         <div className="vt-flight-profile-title">
-          ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src">({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
+          ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src" ref={zuluElRef}>({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
           <span className="vt-flight-profile-src"> · {sourceNote || "ADS-B track (our archive + live)"}</span>
-          {!live && (
-            <button className="vt-flight-live-btn" onClick={backToLive} title="Snap back to the latest position">
-              ● LIVE
+          {(onBackToLive || !live) && (
+            <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
+                    title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
+              {onBackToLive ? "BACK TO LIVE" : "● LIVE"}
             </button>
           )}
         </div>
@@ -476,7 +499,12 @@ export default function FlightProfilePanel({
                   savePanelPrefs("flight-profile", { min: !v });
                   if (v && window.innerWidth < 768) onPhoneExpand?.();
                 }}>
-          {expanded ? "▾" : "▴"}
+          {/* a drawn chevron at the button's own size: the 12px ▾ glyph was
+              near-invisible at the bar's far end */}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"
+               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={expanded ? "M5 9l7 7 7-7" : "M5 15l7-7 7 7"} />
+          </svg>
         </button>
       </div>
       {expanded && (
@@ -486,10 +514,7 @@ export default function FlightProfilePanel({
                onPointerUp={onScrubUp} onPointerCancel={onScrubUp}>
             <svg className="vt-flight-chart" viewBox={`0 0 ${CW} ${CH}`} preserveAspectRatio="none">
               {grid.map((g) => (
-                <g key={g.y}>
-                  <line x1="0" y1={g.y} x2={CW} y2={g.y} stroke="rgba(130,170,230,.12)" strokeDasharray="3 5" />
-                  <text x="6" y={g.y - 3} fontSize="8.5" fill="#8fa3bf" fontFamily="var(--font-mono)">{g.label}</text>
-                </g>
+                <line key={g.y} x1="0" y1={g.y} x2={CW} y2={g.y} stroke="rgba(130,170,230,.12)" strokeDasharray="3 5" />
               ))}
               {/* sample paths live in the t0..t1 domain; the group transform
                   compresses them as the live edge extends the axis to NOW
@@ -529,15 +554,28 @@ export default function FlightProfilePanel({
                    transform={`translate(${XT(m.t)},0)`}>
                   <line x1="0" y1={PAD_T} x2="0" y2={CH - PAD_B}
                         stroke="#ffcc66" strokeWidth="1.5" strokeDasharray="2 3" opacity="0.85" />
-                  <text x="0" y={PAD_T + 8} fontSize="7.5" fill="#ffcc66"
-                        textAnchor="middle" fontFamily="var(--font-mono)">{m.label}</text>
                 </g>
               ))}
               <g ref={playheadRef}>
                 <line x1="0" y1="0" x2="0" y2={CH} stroke="rgba(223,232,245,.85)" strokeWidth="1" />
-                <circle ref={phDotRef} cx="0" cy="0" r="4" fill="#fff" stroke="#4da3ff" strokeWidth="2" />
+                {/* the dot: zero-length round-capped strokes, so it stays a
+                    circle whatever the chart's width (a <circle> was an
+                    ellipse in this stretched viewBox) */}
+                <g ref={phDotRef}>
+                  <path d="M0 0h0.01" stroke="#4da3ff" strokeWidth="12" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                  <path d="M0 0h0.01" stroke="#fff" strokeWidth="8" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                </g>
               </g>
             </svg>
+            {/* labels as HTML: inside the stretched SVG they were squeezed to
+                a third of their width on a phone and stretched on a desktop */}
+            {grid.map((g) => (
+              <span key={g.y} className="vt-flight-gridlabel" style={{ top: `${(g.y / CH) * 100}%` }}>{g.label}</span>
+            ))}
+            {tzMarks?.map((m, i) => (
+              <span key={`${m.t}-${m.label}`} className="vt-flight-tzlabel" ref={(el) => { tzLabelRefs.current[i] = el; }}
+                    style={{ left: `${XT(m.t) / (CW / 100)}%` }}>{m.label}</span>
+            ))}
           </div>
           <div className="vt-flight-axis">
             <span>{localT(t0)}</span>

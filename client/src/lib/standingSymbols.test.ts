@@ -53,6 +53,12 @@ test("a symbol that points somewhere stays flat; one that only turned with the m
   assert.equal(planes, null);
 });
 
+test("standing symbols that may overlap are drawn near over far; a layer that hides some keeps its ranking", () => {
+  const def = (overlap: unknown) => standingLayout(get({ id: "g", type: "symbol", layout: { "icon-image": "vt-gauge", "symbol-sort-key": ["get", "f"], "icon-allow-overlap": overlap }, paint: { "icon-color": "#ffffff" } }))!;
+  assert.equal(def(true)["symbol-z-order"], "viewport-y");
+  assert.equal("symbol-z-order" in def(false), false);
+});
+
 test("a colour that changes with zoom or on hover keeps its layer flat, so no picture is painted per frame", () => {
   const layout = { "icon-image": "vt-quake" };
   assert.equal(standingLayout(get({ id: "a", type: "symbol", layout, paint: { "icon-color": ["interpolate", ["linear"], ["zoom"], 2, "#111111", 9, "#ffffff"] } })), null);

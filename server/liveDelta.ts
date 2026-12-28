@@ -16,12 +16,17 @@ export interface LiveVesselPos {
   cog: number | null;
   name: string;
   at: number;
+  /** true heading, degrees; absent when the ship does not send one */
+  hdg?: number | null;
 }
 
 export interface LiveVesselStatic {
   shiptype: number | null;
   destination: string | null;
   name: string | null;
+  /** broadcast hull size, metres (aisFeed.aisSize) */
+  len?: number | null;
+  beam?: number | null;
 }
 
 export interface VesselBbox {
@@ -88,6 +93,10 @@ export interface VesselSnapshot {
     cog: number | null;
     shiptype: number | null;
     destination: string | null;
+    /** each only when the ship broadcasts it, so most rows stay small */
+    hdg?: number;
+    len?: number;
+    beam?: number;
   }>;
 }
 
@@ -115,6 +124,9 @@ export function buildVesselSnapshot(
       sog: v.sog, cog: v.cog,
       shiptype: st?.shiptype ?? null,
       destination: st?.destination ?? null,
+      ...(v.hdg != null ? { hdg: v.hdg } : {}),
+      ...(st?.len != null ? { len: st.len } : {}),
+      ...(st?.beam != null ? { beam: st.beam } : {}),
     });
   });
   const capped = totalInView > vessels.length;
