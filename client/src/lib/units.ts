@@ -199,11 +199,12 @@ export function fmtCelsius(c: number | null | undefined, digits = 1, system: Uni
     : `${Number(c).toFixed(digits)} °C`;
 }
 
-/** Floor / footprint area in m² → "6,000 m²" | "64,600 sq ft" (3 significant figures; data-centers layer, 2026-12-16). */
+/** Floor / footprint area in m² → "6,000 m²" | "64,600 sq ft" (3 significant figures; data-centers layer, 2026-12-16).
+ *  Under 10 it keeps 2 significant figures: a tracked fragment's radar size is often 0.02 m² (space junk layer). */
 export function fmtSquareMeters(m2: number | null | undefined, system: UnitSystem = current): string {
   if (bad(m2)) return "no data";
   const v = system === "imperial" ? Number(m2) / (M_PER_FT * M_PER_FT) : Number(m2);
-  const r = v >= 1000 ? Number(v.toPrecision(3)) : Math.round(v);
+  const r = v >= 1000 ? Number(v.toPrecision(3)) : v >= 10 ? Math.round(v) : Number(v.toPrecision(2));
   return `${r.toLocaleString("en-US")} ${system === "imperial" ? "sq ft" : "m²"}`;
 }
 
