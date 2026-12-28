@@ -1,0 +1,189 @@
+// groundLookups — asking the 3D terrain how high the ground is, and what is
+// under the mouse, without working out the whole view again for every question.
+//
+// WHY (owner, 2026-12-28, following a plane over tilted terrain: "everything is
+// very laggy"). Two questions the page asks often were each answered from
+// scratch, thousands of times in a row:
+//
+//  A. HOW HIGH IS THE GROUND HERE? MapLibre first finds which ground tiles are
+//     in view (coveringTiles, the whole tile tree) only to learn their deepest
+//     zoom, then reads one number. 0.1 to 0.35 ms a question on a fast server.
+//     The followed plane's track asks up to 6,000 times each time a new position
+//     is added (every 5 s or more), its planned route up to 1,536 times every
+//     2 s while terrain loads, and the moving ends a dozen times a frame. That
+//     is 0.4 to 2 seconds of standstill at a time, more on a laptop.
+//  B. WHAT IS UNDER THE MOUSE? Each clickable layer asks twice on every mouse
+//     move (is it entered, is it left), and with terrain on each question reads
+//     the graphics chip back, which waits for the drawing to end.
+//
+// WHAT THIS DOES. A: the deepest zoom in view is kept until the camera, the
+// terrain or its tiles change. B: all layers are asked in one question per mouse
+// move, and one spot's ground is read once. The answers are MapLibre's own.
+//
+// Numbers: research/followed_plane_2026-12-28.md. It reads MapLibre internals,
+// pinned by groundLookups.test.ts; if one is missing the map behaves as stock.
+
+type Restore = () => void;
+const none: Restore = () => undefined;
+
+// ── A. the height of the ground ─────────────────────────────────────────────
+
+interface TransformLike {
+  center: { lng: number; lat: number }; zoom: number; pitch: number; bearing: number; roll?: number;
+  elevation: number; width: number; height: number; fov?: number; centerOffset?: { x: number; y: number }; isGlobeRendering?: boolean;
+}
+interface TerrainLike {
+  exaggeration?: number;
+  tileManager?: { minzoom: number; maxzoom: number };
+  getElevationForLngLat?(p: unknown, tr: TransformLike): number;
+  getElevationForLngLatZoom?(p: unknown, zoom: number): number;
+  pointCoordinate?(p: { x: number; y: number }): unknown;
+}
+
+/** What the tiles in view depend on, as numbers (compared, never joined into text: this runs thousands of times). */
+const VIEW: ((t: TransformLike) => number)[] = [
+  (t) => t.center.lng, (t) => t.center.lat, (t) => t.zoom, (t) => t.pitch, (t) => t.bearing, (t) => t.roll ?? 0,
+  (t) => t.elevation, (t) => t.width, (t) => t.height, (t) => t.fov ?? 0, (t) => t.centerOffset?.x ?? 0, (t) => t.centerOffset?.y ?? 0,
+  (t) => (t.isGlobeRendering ? 1 : 0),
+];
+
+/**
+ * Patch the terrain's class. `forget()` is called when ground tiles arrive: a
+ * tile's height decides whether it is in view.
+ */
+export function heightsWithoutTheWalk(terrain: unknown): { forget: Restore; restore: Restore } {
+  const nothing = { forget: none, restore: none };
+  const proto = terrain ? (Object.getPrototypeOf(terrain) as TerrainLike) : null;
+  const stock = proto?.getElevationForLngLat;
+  if (!proto || typeof stock !== "function" || typeof proto.getElevationForLngLatZoom !== "function") return nothing;
+  let owner: TerrainLike | null = null, seen: TransformLike | null = null, exaggeration: number | undefined, zoom = -1;
+  const at: number[] = [];
+  const same = (terr: TerrainLike, t: TransformLike): boolean => {
+    if (zoom < 0 || owner !== terr || seen !== t || exaggeration !== terr.exaggeration) return false;
+    for (let i = 0; i < VIEW.length; i++) if (at[i] !== VIEW[i](t)) return false;
+    return true;
+  };
+  const height = function (this: TerrainLike, p: unknown, t: TransformLike): number {
+    if (same(this, t)) return this.getElevationForLngLatZoom!(p, zoom);
+    // MapLibre's own answer, and the zoom it found on the way
+    const byZoom = this.getElevationForLngLatZoom, own = Object.prototype.hasOwnProperty.call(this, "getElevationForLngLatZoom");
+    let found = -1;
+    this.getElevationForLngLatZoom = function (this: TerrainLike, q: unknown, z: number) { found = z; return byZoom!.call(this, q, z); };
+    try { return stock.call(this, p, t); } finally {
+      if (own) this.getElevationForLngLatZoom = byZoom; else delete this.getElevationForLngLatZoom;
+      owner = this; seen = t; exaggeration = this.exaggeration; zoom = found;
+      for (let i = 0; i < VIEW.length; i++) at[i] = VIEW[i](t);
+    }
+  };
+  proto.getElevationForLngLat = height;
+  return {
+    forget: () => { zoom = -1; },
+    restore: () => { if (proto.getElevationForLngLat === height) proto.getElevationForLngLat = stock; },
+  };
+}
+
+// ── B. what is under the mouse ──────────────────────────────────────────────
+
+interface Feature { layer: { id: string } }
+interface Delegated { layers?: string[]; delegates?: { mousemove?: unknown } }
+interface HoverMap {
+  fire?(event: unknown, ...rest: unknown[]): unknown;
+  queryRenderedFeatures?(where?: unknown, options?: { layers?: unknown }): Feature[];
+  getLayer?(id: string): unknown;
+  terrain?: TerrainLike | null;
+  _delegatedListeners?: Record<string, Delegated[]>;
+}
+
+/** every layer that some listener asks about on a mouse move, once each */
+export function hoveredLayers(map: HoverMap): string[] {
+  const ids = new Set<string>();
+  for (const type in map._delegatedListeners) for (const l of map._delegatedListeners[type]) {
+    if (l.delegates?.mousemove) for (const id of l.layers ?? []) if (map.getLayer!(id)) ids.add(id);
+  }
+  return [...ids];
+}
+
+/**
+ * While a mouse move is told to its listeners, a question about some of the
+ * hovered layers at the mouse is answered from one question about all of them.
+ * Any other question goes to MapLibre as before.
+ */
+export function askOncePerMouseMove(map: unknown): Restore {
+  const m = map as HoverMap | null;
+  const { fire, queryRenderedFeatures: ask } = m ?? {};
+  if (!m || typeof fire !== "function" || typeof ask !== "function" || typeof m.getLayer !== "function") return none;
+  const ownFire = Object.prototype.hasOwnProperty.call(m, "fire");
+  let inside = false;
+  const told = function (this: HoverMap, event: unknown, ...rest: unknown[]): unknown {
+    const e = event as { type?: string; point?: { x: number; y: number } } | null;
+    if (inside || e?.type !== "mousemove" || !e.point || !m._delegatedListeners) return fire.call(this, event, ...rest);
+    const point = e.point;
+    let all: Set<string> | null = null;
+    const found = new Map<string, Feature[]>();
+    const answer = (where?: unknown, options?: { layers?: unknown }): Feature[] => {
+      const ids = options?.layers;
+      if (where !== point || !Array.isArray(ids) || !ids.length || Object.keys(options!).length !== 1) return ask.call(m, where, options);
+      if (!all) {
+        const layers = hoveredLayers(m);
+        for (const f of ask.call(m, point, { layers })) {
+          const list = found.get(f.layer.id);
+          if (list) list.push(f); else found.set(f.layer.id, [f]);
+        }
+        all = new Set(layers);
+      }
+      // several layers in one question: their common order is MapLibre's to say
+      return ids.length === 1 && all.has(ids[0]) ? found.get(ids[0]) ?? [] : ask.call(m, where, options);
+    };
+    // one spot of the ground is read back from the graphics chip once
+    const ground = m.terrain, read = ground?.pointCoordinate;
+    const spots = new Map<string, unknown>();
+    const readOnce = function (this: TerrainLike, p: { x: number; y: number }): unknown {
+      const key = `${p.x},${p.y}`;
+      if (!spots.has(key)) spots.set(key, read!.call(this, p));
+      return spots.get(key);
+    };
+    inside = true;
+    m.queryRenderedFeatures = answer;
+    if (ground && typeof read === "function" && !Object.prototype.hasOwnProperty.call(ground, "pointCoordinate")) ground.pointCoordinate = readOnce;
+    try { return fire.call(this, event, ...rest); } finally {
+      inside = false;
+      if (m.queryRenderedFeatures === answer) delete m.queryRenderedFeatures;
+      if (ground && ground.pointCoordinate === readOnce) delete ground.pointCoordinate;
+    }
+  };
+  if (Object.prototype.hasOwnProperty.call(m, "queryRenderedFeatures")) return none; // someone else answers
+  m.fire = told;
+  return () => { if (m.fire === told) { if (ownFire) m.fire = fire; else delete m.fire; } };
+}
+
+// ── both, on one map ────────────────────────────────────────────────────────
+
+interface MapLike {
+  on?(type: string, f: (e: never) => void): unknown;
+  off?(type: string, f: (e: never) => void): unknown;
+  terrain?: object | null;
+  setTerrain?: unknown;
+}
+
+/** Install A and B. The terrain comes later than the map, so A waits for the first one. */
+export function installGroundLookups(map: unknown): Restore {
+  const m = map as MapLike | null;
+  if (!m || typeof m.on !== "function" || typeof m.off !== "function") return none;
+  const undoHover = askOncePerMouseMove(map);
+  let heights: ReturnType<typeof heightsWithoutTheWalk> | null = null;
+  const onTerrain = () => {
+    if (!heights && m.terrain) heights = heightsWithoutTheWalk(m.terrain);
+    heights?.forget();
+  };
+  // tiles of any source: cheap to forget, and the terrain's own are among them
+  const onData = (e: { tile?: unknown }) => { if (e.tile) heights?.forget(); };
+  m.on("terrain", onTerrain);
+  m.on("data", onData as (e: never) => void);
+  onTerrain();
+  return () => {
+    m.off!("terrain", onTerrain);
+    m.off!("data", onData as (e: never) => void);
+    heights?.restore();
+    undoHover();
+  };
+}

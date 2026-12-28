@@ -128,7 +128,7 @@ import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import {
   applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
-  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, PHOTO_TONE, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
 } from "@/lib/terrainLook";
 import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
@@ -228,7 +228,11 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { installGroundFill } from "@/lib/groundFill";
+import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
+import { installGroundLookups } from "@/lib/groundLookups";
+import { installViewOnce } from "@/lib/viewOnce";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -386,6 +390,9 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
+import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
+import { useTapPick } from "@/hooks/useTapPick";
+import { nearInLayer } from "@/lib/orbital/spaceJunkLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
@@ -2928,11 +2935,6 @@ export default function DataMapPage() {
   const sinceRef = useRef<Record<string, string>>({});
   // the view (the ask's bbox string) each cursor above was issued for
   const sinceViewRef = useRef<Record<string, string>>({});
-  // EARTH TWIN E3 follow-up: hover tooltip for the 3D aircraft silhouettes
-  // (altitude label on hover — deferred from the E3 polish slice). Updated
-  // imperatively (direct style/text writes, no setState) so cursor movement
-  // never triggers a React re-render of this large component.
-  const airHoverTipRef = useRef<HTMLDivElement | null>(null);
   // ORBITAL O2: the satellite worker + GPU layer live across renders so the
   // enable/disable effect can tear both down cleanly (zero-cost-when-off).
   const satWorkerRef = useRef<Worker | null>(null);
@@ -4705,9 +4707,9 @@ export default function DataMapPage() {
               // resolve; the parent is always present underneath, so the fade
               // costs no blankness. Saturation/contrast lift unchanged.
               { id: "imagery-pin", type: "raster", source: "imagery-pin",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
               { id: "imagery", type: "raster", source: "imagery",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
             ],
           },
           // A1: the camera this browser left the map in, else the US default
@@ -4748,12 +4750,17 @@ export default function DataMapPage() {
         installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
         (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
           installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+        // Which ground is in view: once per frame, not once per layer (lib/viewOnce.ts).
+        installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
         installLoadedMap(map);
         // While layers arrive: their data goes to the map workers in one copy and
         // the graphics programs are built beside the page (lib/mapOpening.ts).
         installMapOpening(map);
+        // The ground's height and what is under the mouse, asked thousands of
+        // times, answered once per view and per mouse move (lib/groundLookups.ts).
+        installGroundLookups(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -4776,7 +4783,11 @@ export default function DataMapPage() {
         // are queued and re-baked once the camera is still (or after 2 s at
         // most) instead of each one re-baking terrain on the next frame. The
         // previous bake stays on screen meanwhile; nothing is dropped.
-        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        // The photo is drawn the moment it is there, also while the camera moves.
+        // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
+          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
           (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },
@@ -4886,6 +4897,21 @@ export default function DataMapPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // ONE DECISION PER TAP (owner 2026-12-27: "it click on the wrong thing"): lib/tapPick.ts measures all that is drawn
+  // near the finger and picks; the layers' own handlers below answer only when they are what was picked.
+  const layerName = useMemo(() => layerNamer(layers), [layers]);
+  const layerHeight = useMemo(() => layerHeights(layers), [layers]);
+  const tapPick = useTapPick({
+    mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
+    openLine: (c, e) => {
+      const card = describeLine(c.layerId, c.features ?? []);
+      if (!card) return;
+      (e.originalEvent as PickedEvent).__vtFeatClaim = true;
+      setDetail(card);
+    },
+    card: detail ? `${detail.kind}|${detail.title}` : null,
+  });
+
   // TAP-AWAY DISMISS (2026-07-18 directive §1): a map click that NO layer
   // handler claims closes the open card — same teardown as the ✕. MapLibre
   // dispatches all click handlers synchronously, and every handler that
@@ -4896,7 +4922,8 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const onClick = () => {
+    const onClick = (e: { originalEvent?: PickedEvent }) => {
+      if (e.originalEvent?.__vtPick) return; // not empty ground (its card may be open already: it is told first)
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
         if (detailSeqRef.current !== seq) return; // a handler claimed the click
@@ -4928,7 +4955,7 @@ export default function DataMapPage() {
     const onDown = (ev: PointerEvent) => { downX = ev.clientX; downY = ev.clientY; };
     canvasEl?.addEventListener("pointerdown", onDown, { capture: true });
     const onClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       // a drag that surfaced as a click (nav rig) is navigation, not a pick
@@ -4936,7 +4963,7 @@ export default function DataMapPage() {
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
         try {
-          if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return; // a feature handler won
+          if (taken(oe)) return; // the tap picked something, or a feature handler won
           if (detailSeqRef.current !== seq) return;          // something opened/closed a card
           if (spaceActiveRef.current) return;
           const hit = pickLine(map as any, point, linePickRadii());
@@ -5013,13 +5040,19 @@ export default function DataMapPage() {
     const onDown = (ev: PointerEvent) => { downX = ev.clientX; downY = ev.clientY; };
     canvasEl?.addEventListener("pointerdown", onDown, { capture: true });
     const onClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       if (oe && Math.abs((oe.clientX ?? downX) - downX) + Math.abs((oe.clientY ?? downY) - downY) > 6) return;
       window.setTimeout(() => {
         try {
           if (spaceActiveRef.current) return;
+          const pick = oe?.__vtPick;
+          if (pick) {
+            if (pick.kind === "line") tracer.trace(pick.layerId, pick.features as any);
+            else if (pick.kind !== "list") tracer.clear();
+            return;
+          }
           if (oe?.__vtAirClaim) { tracer.clear(); return; }
           // a clickable point (its own card) under the tap wins over the line beneath it
           const pts: Array<{ layer: { id: string; type: string } }> = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]]);
@@ -5675,11 +5708,12 @@ export default function DataMapPage() {
       if (moved) return;
       window.setTimeout(() => {
         try {
-          if (oe?.__vtAirClaim) return; // the plane won this click
+          const pick = (oe as PickedEvent | undefined)?.__vtPick;
+          if (oe?.__vtAirClaim || pick?.kind === "list") return; // the plane won this click, or the reader is being asked
           const det = detailRef.current;
           const planeSelected = det?.trailKind === "aircraft" || !!airCrumbsRef.current.id;
           if (!planeSelected) return;
-          if (oe?.__vtFeatClaim) { clearTrail(); return; } // curtain goes; the new card stays
+          if (oe?.__vtFeatClaim || pick) { clearTrail(); return; } // curtain goes; the new card stays
           // SELECTION IS STICKY (owner 2026-12-15): empty ground folds the plane's
           // card to its bar; the plane, its curtain and its follow stay until
           // "Clear selection"
@@ -9640,13 +9674,13 @@ export default function DataMapPage() {
 
   // ── space junk (RAW): the switch, the read, the tap and the card are all in
   // hooks/useSpaceJunk. Its own instances of the satellites' drawing parts. ──
-  const junkOwnsTapRef = useSpaceJunk({
+  useSpaceJunk({
     mapRef, mapReady, enabled: !!enabled["space_junk"], setStatus,
     lod: (layers.find((l) => l.id === "space_junk") as any)?.lod,
     // like a plane's: its card replaces a satellite's, whose ring, orbit line and tools go with it
     openCard: (card) => { stopSatFocusRef.current?.(); setDetail(card); },
     cardKind: detail?.kind ?? null, registryRef: customLayerRegistryRef,
-    satLayerRef, satGpRef: orbitalGpRef, satCameraHeld: () => craftCamRef.current?.active ?? false,
+    satCameraHeld: () => craftCamRef.current?.active ?? false,
     satcat: { row: (id) => satcatByNorad?.get(id) ?? null, state: () => satcatState, ensure: ensureSatcat },
   });
 
@@ -9673,7 +9707,9 @@ export default function DataMapPage() {
     const onClick = (e: any) => {
       // aircraft click claim (2026-07-21): a picked 3D plane owns the click
       if (e?.originalEvent?.__vtAirClaim) return;
-      if (e?.point && junkOwnsTapRef.current(e.point)) return; // a piece of space junk is drawn nearer to this tap
+      const own = ownPick(e?.originalEvent, "orbital_sats");
+      if (own != null) { focusSat(own, e); return; }
+      if (own === null) return; // this tap picked something else
       const layer = satLayerRef.current;
       const gp = orbitalGpRef.current;
       if (!layer || !gp || !gp.length) return;
@@ -9934,7 +9970,11 @@ export default function DataMapPage() {
     };
 
     map.on("click", onClick);
-    return () => { map.off("click", onClick); focusSatByIndexRef.current = null; };
+    const unregister = registerOwnPicker(map, "orbital_sats", {
+      name: "Satellites",
+      near: (p, r, max) => nearInLayer(satLayerRef.current, orbitalGpRef.current, map, p, r, max, (g) => g.name ?? `NORAD ${g.noradId}`),
+    });
+    return () => { unregister(); map.off("click", onClick); focusSatByIndexRef.current = null; };
   }, [enabled["orbital_sats"], mapReady, setDetail]);
 
   // ── country borders (RAW; Natural Earth 1:110m admin-0, PUBLIC DOMAIN —
@@ -11527,6 +11567,7 @@ export default function DataMapPage() {
     const onClickLayer = (e: any) => {
       // aircraft click claim (2026-07-21): a picked 3D plane owns the click
       if (e?.originalEvent?.__vtAirClaim) return;
+      if (e?.originalEvent?.__vtPick && !e.vtChosen) return; // one decision per tap (lib/tapPick.ts)
       const f = e.features?.[0];
       if (f) {
         // feature claim (round 16): a landed live-point click keeps its own
@@ -11549,9 +11590,11 @@ export default function DataMapPage() {
     const onLeave = () => { map.getCanvas().style.cursor = ""; };
 
     let unregisterVec: (() => void) | undefined;
+    let unregisterSym: Array<() => void> = [];
     const teardown = () => {
       stop = true;
       unregisterVec?.(); unregisterVec = undefined;
+      unregisterSym.forEach((u) => u()); unregisterSym = [];
       // Clear the delta cursor: a re-enabled layer must fetch a FULL
       // snapshot. With a stale ?since= the server answers {unchanged:true}
       // and the early return skips addSource/addLayer entirely — the layer
@@ -11641,6 +11684,7 @@ export default function DataMapPage() {
     let lastGoodCount = 0;
     // set by an answer that carried rows AND a refresh error (see load)
     let failedWithRows: { count: number; note: string } | null = null;
+    let glideTrimmed = false; // the glide has left only one view's rows in the source
     /** `newView`: the camera settled on a view the last good answer does not
      *  cover (the camera-settle reload). That is a new question: during a plain
      *  backoff it may ask once at once (at most one per 5 s); during a wait the
@@ -11758,7 +11802,7 @@ export default function DataMapPage() {
           // and written once it could be SEEN to differ.
           if (shouldWriteLivePoints(drawnMark, mark, writeHoldMs(), normalMs())) {
             src.setData(fc);
-            drawnMark = mark; heldNewer = false; heldMark = null;
+            drawnMark = mark; glideTrimmed = false; heldNewer = false; heldMark = null;
             if (id === "aircraft") applyFeedCredit(src, dd.aircraft);
             bumpPerf(SOURCE_WRITE_METRIC.written);
           } else {
@@ -11807,6 +11851,7 @@ export default function DataMapPage() {
             map.on("click", l, onClickLayer);
             map.on("mouseenter", l, onEnter);
             map.on("mouseleave", l, onLeave);
+            unregisterSym.push(registerClickTarget(map, l, onClickLayer));
           }
         }
         // PERF session #2: the vector pass (a second full iteration + a
@@ -11960,6 +12005,7 @@ export default function DataMapPage() {
         lastGlideEmpty = glided.length === 0;
         const gliddedPayload = g.withRows(lastPayload, glided);
         src.setData({ type: "FeatureCollection", features: opts.toFeatures(gliddedPayload) });
+        glideTrimmed = true;
         // draped-write guard (2026-07-31 probe): with a terrain mesh active,
         // ANY setData on a draped (line) source bumps the revision inside
         // maplibre's RTT fingerprint (webgl/render_to_texture.ts) and clears
@@ -11983,14 +12029,17 @@ export default function DataMapPage() {
      *  about to go out (its answer is drawn at once, as a new view), so a
      *  settle never writes twice. Runs from the settle debounce (a timer). */
     const writeHeldAtSettle = () => {
-      if (!lastPayload || !heldMark || !heldWriteIsDue(drawnMark, heldNewer, writeHoldMs(), Date.now())) return;
+      // the glide writes only the rows of the view it was in: a view that opens up again (a card closed after the
+      // camera flew in) needs all of them back, or the planes outside that view stay away until the next answer
+      const held = !!heldMark && heldWriteIsDue(drawnMark, heldNewer, writeHoldMs(), Date.now());
+      if (!lastPayload || !(held || glideTrimmed)) return;
       const c = map.getCenter();
       const nb = map.getBounds();
       if (needsRefetch(lastFetch, fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest()))) return;
       const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
       if (!hsrc) return;
       hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
-      drawnMark = heldMark; heldNewer = false; heldMark = null;
+      drawnMark = heldMark ?? drawnMark; heldNewer = false; heldMark = null; glideTrimmed = false;
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
@@ -12067,7 +12116,6 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.aircraft) {
-      if (airHoverTipRef.current) airHoverTipRef.current.style.display = "none";
       try {
         if (map.getLayer("aircraft-sym")) map.removeLayer("aircraft-sym");
         if (map.getLayer("aircraft-sym-lo")) map.removeLayer("aircraft-sym-lo");
@@ -12359,7 +12407,7 @@ export default function DataMapPage() {
     // altitude — ground-mercator picking never registered the click).
     // Globe mode projects instances with the frame matrix (screen-space);
     // mercator mode keeps the ground pick.
-    const pickAir = (e: any, tolPx: number): number => {
+    const pickAir = (e: { point: { x: number; y: number } }, tolPx: number, skip?: ReadonlySet<number>): number => {
       // pick at the GLIDED position — the pixels are dead-reckoned up to
       // MAX_AIR_GLIDE_SEC ahead of the poll positions (many px at z8+)
       const dtSec = airLayer.getGlideDtSec();
@@ -12368,7 +12416,7 @@ export default function DataMapPage() {
       if (matrix) {
         return pickNearestAircraftScreen(
           airLayer.getInstances(), matrix, e.point.x, e.point.y,
-          canvas.clientWidth || 1, canvas.clientHeight || 1, tolPx, dtSec);
+          canvas.clientWidth || 1, canvas.clientHeight || 1, tolPx, dtSec, skip);
       }
       // MERCATOR screen pick (2026-07-20: "you cant click on planes … they
       // only work on an overhead view") — at tilt the silhouette renders
@@ -12379,13 +12427,32 @@ export default function DataMapPage() {
         return pickNearestAircraftScreenMercator(
           airLayer.getInstances(), mercMatrix, airLayer.getAltScale(),
           e.point.x, e.point.y,
-          canvas.clientWidth || 1, canvas.clientHeight || 1, tolPx, dtSec);
+          canvas.clientWidth || 1, canvas.clientHeight || 1, tolPx, dtSec, skip);
       }
       const ll = map.unproject(e.point);
       const merc = lonLatToMercator(ll.lng, ll.lat);
       return pickNearestAircraft(airLayer.getInstances(), merc.x, merc.y, pixelToleranceToMercUnits(tolPx, map.getZoom()), dtSec);
     };
+    const unregisterAir = registerOwnPicker(map, "aircraft3d", {
+      name: "Aircraft",
+      near: (point, reach, max) => {
+        if (map.getZoom() < AIR_3D_MIN_ZOOM) return [];
+        const out: OwnHit[] = [], seen = new Set<number>();
+        for (let px = 4; px <= reach && out.length < max; px = Math.min(px + 4, reach)) {
+          for (let i = pickAir({ point }, px, seen); i >= 0 && out.length < max; i = pickAir({ point }, px, seen)) {
+            seen.add(i);
+            const a = airRows[i];
+            if (!a) continue;
+            out.push({ index: i, dist: px - 2, label: a.callsign || a.icao24 || "Aircraft", height: a.on_ground ? 0 : a.altitude_m ?? undefined });
+          }
+          if (px >= reach) break;
+        }
+        return out;
+      },
+    });
     const onAir3dClick = (e: any) => {
+      const own = ownPick(e?.originalEvent, "aircraft3d");
+      if (own === null) return; // this tap picked something else
       // the selected plane is the track layer's marker, not an instance of
       // this buffer: a click ON it claims the click (the selection stays)
       // instead of falling through to the click-off deselect
@@ -12414,7 +12481,7 @@ export default function DataMapPage() {
       // plane overlapping a marker goes to the plane — the thing drawn on
       // top is the thing you clicked.
       const ll = map.unproject(e.point);
-      const idx = pickAir(e, 14);
+      const idx = own ?? pickAir(e, 14);
       if (idx < 0) return;
       const a = airRows[idx];
       if (!a) return;
@@ -12435,34 +12502,6 @@ export default function DataMapPage() {
       }, ll);
     };
     map.on("click", onAir3dClick);
-    // altitude-on-hover (E3 follow-up, deferred from the original polish
-    // slice): same CPU-nearest pick + precedence rule as the click handler
-    // above, rAF-throttled so a fast mousemove stream never re-picks more
-    // than once per frame. Writes the tooltip DOM node directly (no
-    // setState) — see airHoverTipRef's declaration for why.
-    let hoverFrame: number | null = null;
-    const hideHoverTip = () => { if (airHoverTipRef.current) airHoverTipRef.current.style.display = "none"; };
-    const onAir3dMove = (e: any) => {
-      if (hoverFrame != null) return;
-      hoverFrame = requestAnimationFrame(() => {
-        hoverFrame = null;
-        const tip = airHoverTipRef.current;
-        if (!tip) return;
-        if (map.getZoom() < AIR_3D_MIN_ZOOM) { hideHoverTip(); return; }
-        // no feature-precedence guard — same reasoning as the click handler
-        const idx = pickAir(e, 10);
-        const a = idx >= 0 ? airRows[idx] : null;
-        if (!a) { hideHoverTip(); return; }
-        const alt = a.on_ground ? "on ground" : (a.altitude_m != null ? fmtMeters(a.altitude_m) : "alt unknown");
-        tip.textContent = `${a.callsign || a.icao24 || "aircraft"} · ${alt}`;
-        const oe = e.originalEvent as MouseEvent | undefined;
-        tip.style.left = `${(oe?.clientX ?? e.point.x) + 14}px`;
-        tip.style.top = `${(oe?.clientY ?? e.point.y) + 14}px`;
-        tip.style.display = "block";
-      });
-    };
-    map.on("mousemove", onAir3dMove);
-    map.on("mouseout", hideHoverTip);
     // 3D glide low-rate repaint (~3.3Hz): re-evaluates u_dtSec between polls
     // at z8+ where the silhouettes own the map; the layer upgrades itself to
     // per-frame self-repaint at close zooms (shouldGlidePerFrame) and stops
@@ -12514,10 +12553,7 @@ export default function DataMapPage() {
       offPlaneFrame();
       airDrawnGlideSecRef.current = () => 0;
       try { map.off("click", onAir3dClick); } catch {}
-      try { map.off("mousemove", onAir3dMove); } catch {}
-      try { map.off("mouseout", hideHoverTip); } catch {}
-      if (hoverFrame != null) cancelAnimationFrame(hoverFrame);
-      hideHoverTip();
+      unregisterAir();
       try { delete (window as any).__vtAir; } catch {}
       airRebuildRef.current = null;
       airPayloadRef.current = [];
@@ -13293,12 +13329,12 @@ export default function DataMapPage() {
     // AFTER every feature handler has had its say (the meteor bursts' rule):
     // the surface outline's own handler claims its taps first.
     const onColumnClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
-        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (taken(oe)) return;
         if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
         const c = columnLayer.pickAt(point.x, point.y);
         const row = c ? flightRestrictionRowsRef.current.rows.get(c.rowId) : undefined;
@@ -13388,12 +13424,12 @@ export default function DataMapPage() {
     const seam = window as unknown as { __vtClassAirspace?: ClassAirspaceLayer | null };
     seam.__vtClassAirspace = columnLayer; // harness seam (prod-inert, like __vtTfrColumns)
     const onColumnClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
-        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (taken(oe)) return;
         if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
         const c = columnLayer.pickAt(point.x, point.y);
         if (!c) return;
@@ -13465,12 +13501,12 @@ export default function DataMapPage() {
     const seam = window as unknown as { __vtGnssCloud?: GnssCloudLayer | null };
     seam.__vtGnssCloud = layer; // harness seam (prod-inert, like __vtAir)
     const onClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
-        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (taken(oe)) return;
         if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
         const slab = layer.pickAt(point.x, point.y);
         const data = layer.getState().data;
@@ -16248,13 +16284,13 @@ export default function DataMapPage() {
     // feature handler has had its say (the GPS cloud's rule): the oval spans
     // a whole region and must never swallow a plane's or a marker's click.
     const onClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       const seq = detailSeqRef.current;
       const lngLat = e.lngLat;
       window.setTimeout(() => {
-        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (taken(oe)) return;
         if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
         const cell = layer.pickAt(point.x, point.y);
         if (!cell || !latest) return;
@@ -16447,12 +16483,12 @@ export default function DataMapPage() {
     // drew, AFTER every feature handler has had its say (the aurora shell's
     // rule): the ground symbol's own handler claims its taps first.
     const onBurstClick = (e: MapMouseEvent) => {
-      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } & PickedEvent) | undefined;
       const point = e.point;
       if (!point) return;
       const seq = detailSeqRef.current;
       window.setTimeout(() => {
-        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (taken(oe)) return;
         if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
         const b = burstLayer.pickAt(point.x, point.y);
         if (!b) return;
@@ -19040,12 +19076,7 @@ export default function DataMapPage() {
         </div>
       )}
 
-      {/* EARTH TWIN E3 follow-up: 3D aircraft hover tooltip (altitude on
-          hover). Always mounted (so the ref is live before the aircraft
-          effect ever fires) but hidden by default; the aircraft effect
-          below writes text/position/display directly, never via setState —
-          pointer-events:none keeps it from stealing map interaction. */}
-      <div ref={airHoverTipRef} className="vt-air-hover-tip" style={{ display: "none" }} />
+      {tapPick}
 
       {/* COMBINED BOTTOM STATUS BAR (human 2026-07-22): our own scale bar +
           zoom + the imagery capture date, fused into ONE compact element at
