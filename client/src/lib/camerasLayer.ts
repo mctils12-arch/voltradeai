@@ -35,6 +35,11 @@ interface CamMap {
   easeTo?(o: { center: [number, number]; zoom: number }): void;
 }
 
+/** The server answers at once with what it holds and marks a source it is still
+ *  fetching; ask again after this long, at most this many times in a row. */
+export const CAMERAS_ASK_AGAIN_MS = 6_000;
+export const CAMERAS_ASK_AGAIN_MAX = 5;
+
 const IDS = cameraLayerIds();
 
 export function disposeCameraLayers(map: CamMap | null | undefined): void {
@@ -82,11 +87,16 @@ export function useCamerasLayer(
     let stop = false;
     let detach = () => {};
     let attached = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    let asked = 0;
     const load = async () => {
       try {
         const r = await fetch(`/api/data/cameras?sources=${encodeURIComponent([...want].join(","))}`);
         const d = await r.json() as { cameras?: Camera[]; sources?: CameraSource[] };
         if (stop) return;
+        clearTimeout(again);
+        if ((d.sources || []).some((x) => x.refreshing) && asked < CAMERAS_ASK_AGAIN_MAX) { asked++; again = setTimeout(load, CAMERAS_ASK_AGAIN_MS); }
+        else asked = 0;
         const cams = (d.cameras || []).filter((c) => want.has(c.source) && Number.isFinite(c.lat) && Number.isFinite(c.lon))
           .slice(0, maxFeatures);
         rememberCameras(cams);
@@ -124,7 +134,8 @@ export function useCamerasLayer(
         for (const s of want) {
           const meta = (d.sources || []).find((x) => x.id === s);
           const n = cams.filter((c) => c.source === s).length;
-          if (meta?.error && !n) setStatus(cameraLayerId(s), "error", 0, meta.error);
+          if (meta?.refreshing && !n && asked) setStatus(cameraLayerId(s), "loading");
+          else if (meta?.error && !n) setStatus(cameraLayerId(s), "error", 0, meta.error);
           else setStatus(cameraLayerId(s), "active", n, meta ? `${meta.credit}${meta.error ? " · last-known (source failing)" : ""}` : undefined);
         }
       } catch {
@@ -134,7 +145,7 @@ export function useCamerasLayer(
     void load();
     // catalog changes slowly (server TTL 1 h); a 10-min client poll, hidden-tab gated
     const iv = pollWhenVisible(load, 10 * 60_000);
-    return () => { stop = true; iv(); detach(); };
+    return () => { stop = true; clearTimeout(again); iv(); detach(); };
   }, [map, mapReady, key, setStatus]);
   return sources;
 }

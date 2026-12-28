@@ -61,6 +61,8 @@ export interface CameraSource {
   count: number;
   fetched_at: string | null;
   error: string | null;
+  /** the server is still fetching this source: what came is the last held copy, or nothing yet */
+  refreshing?: boolean;
 }
 
 /** Sub-layer ids are `cameras_<source id>` (one panel toggle per source,

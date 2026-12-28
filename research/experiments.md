@@ -127943,3 +127943,14 @@ NOT CHECKED: this branch's build itself on real tiles, and a real phone.
 COST: none. Google bills the root request only.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 10:21 ET) [REPAIR] — The cameras answer at once: one slow source no longer holds back the rest, and the list lives through a restart (server/cameras.ts, server/cameraAdapters/index.ts, client/src/lib/camerasLayer.ts; server/camerasAtOnce.test.ts new) (v1.0.1876)
+ASK: Mike, "Still slow" (10:21 ET, his phone). The request log of that visit: the cameras answer took 10.1 s (436 KB), most others under 0.2 s.
+CAUSE: the catalogs were held in memory only, so every release emptied them, and the first visit after it waited until the slowest of the asked sources had answered. The river cameras alone wait up to 8 s for water levels (their own deadline) after a list of about 2 s. The same wait came back each time a catalog lapsed (15 min to a day).
+CHANGE: an answer waits 1.5 s at most. What is held goes out with its own date, the source is marked `refreshing`, and the map asks again after 6 s (five times at most). Each source's last good catalog is kept on the data volume (derivedSnapshot.ts, 7 days at most) and replaced on the first ask after a restart. Not re-stamped. A failing source with kept rows is asked again after a pause, not on every request.
+NOT CHECKED: the live server. That the 8 s are the river levels is read from the code and the total, not from a timing of each source.
+PRIOR: 90% that the first cameras answer after a restart takes under 2 s in the request log.
+FALSIFIED BY: a cameras answer over 2.5 s in the log, or a camera layer that stays "loading" while the source works.
+TESTS: 6 new; the 86 other camera tests unchanged and passing.
+ROLLBACK: revert; the kept files are ignored and can stay.
+STARVED: no.
