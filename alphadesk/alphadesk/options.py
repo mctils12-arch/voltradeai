@@ -101,7 +101,7 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
         return OptionsStrategy(
             structure="No options idea",
             direction=direction,
-            rationale=("Implied volatility isn't available for this symbol, so there is no way to "
+            rationale=("Implied volatility isn't available right now, so there is no way to "
                        "tell whether its options are cheap or expensive."),
         )
 

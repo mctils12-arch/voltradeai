@@ -48,7 +48,7 @@ class Fundamentals:
     ev_ebitda: Optional[float] = None
     price_sales: Optional[float] = None
     pe_5y_median: Optional[float] = None              # own history, for mean-reversion
-    sector_pe_median: Optional[float] = None
+    sector_pe: Optional[float] = None                 # its sector fund's trailing P/E
 
 
 @dataclass

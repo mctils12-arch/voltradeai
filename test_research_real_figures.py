@@ -36,6 +36,7 @@ class Market:
     def polygon_reference(self, t): return {"share_class_shares_outstanding": 14.5e9}
     def polygon_index_value(self, t="I:VIX"): return None
     def price_history(self, t, days=365): return [PriceBar(str(i), 300 + i * 0.1 + (i % 3)) for i in range(days)]
+    def price_histories(self, tickers, days): return {t: [b.close for b in self.price_history(t, 300)] for t in tickers}
     def option_snapshots(self, t, spot):
         out = {}
         for side, deltas in (("C", (0.5, 0.25)), ("P", (-0.5, -0.25))):
@@ -111,7 +112,7 @@ def test_unread_filings_are_no_reading_not_a_neutral_one():
 
 
 def test_a_loss_maker_is_not_scored_as_cheap():
-    p = analysis.score_valuation(Fundamentals("X", pe=-4.0, forward_pe=-9.0, ev_ebitda=-6.0, pe_5y_median=20, sector_pe_median=20))
+    p = analysis.score_valuation(Fundamentals("X", pe=-4.0, forward_pe=-9.0, ev_ebitda=-6.0, pe_5y_median=20, sector_pe=20))
     assert p.score is None and p.factors == [] and "losing money" in p.note
 
 
@@ -153,3 +154,60 @@ def test_no_keys_still_means_live_not_sample(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     assert providers.make_provider().name == "live"
     assert providers.make_provider(force_sample=True).name == "sample"
+
+
+def test_the_options_note_agrees_with_the_options_idea():
+    note = lambda iv: analysis.score_options(OptionsSnapshot("X", iv_30d=iv, hv_30d=0.20, put_call_skew=0.04)).note  # noqa: E731
+    assert "cost more than" in note(0.232)  # AAPL 2026-12-28: "expensive" in the idea, "fairly-priced" in the note
+    assert note(0.19).startswith("Calm options pricing.") and note(0.40).startswith("Options pricing in elevated risk.")
+
+
+def test_the_sector_figure_is_its_funds_own_pe(monkeypatch):
+    asked = []
+    def info(t):
+        asked.append(t)
+        return {"trailingPE": 41.2} if t == "XLK" else {**YAHOO, "sector": "Technology"}
+    assert lines(analyze("AAPL", provider=live(monkeypatch, Market(), info=info)))["P/E vs sector"] == "38 vs 41 for its sector's fund"
+    assert sorted(asked) == ["AAPL", "XLK"]
+    # No P/E of its own (a loss), or no answer for the fund: no line and no figure.
+    class Loss(Market):
+        def finnhub_metric_response(self, t): return {"metric": {"peTTM": -4.0}}
+    assert live(monkeypatch, Loss(), info=info).fundamentals("X").sector_pe is None
+    down = lambda t: {**YAHOO, "sector": "Technology"} if t == "AAPL" else 1 / 0  # noqa: E731
+    assert live(monkeypatch, Market(), info=down).fundamentals("AAPL").sector_pe is None
+
+
+def test_price_history_is_adjusted_for_splits(monkeypatch):
+    from alphadesk import market
+    seen = []
+    monkeypatch.setattr(market, "_get_json", lambda url, headers=None: seen.append(url) or {"bars": [{"t": "2026-12-24T05:00:00Z", "c": 10}]})
+    assert market.MarketAdapter(KEYS).price_history("NFLX", 60)[0].close == 10
+    assert "adjustment=split" in seen[0]
+
+
+def test_market_prices_take_one_request_and_a_count_of_11_needs_all_11(monkeypatch):
+    from alphadesk import market, market_context as mc
+    seen = []
+    def answer(url, headers=None):
+        seen.append(url)
+        page = {"next_page_token": "2"} if len(seen) == 1 else {}
+        return {"bars": {t: [{"c": 100 + i + 150 * (len(seen) - 1)} for i in range(150)] for t in ("SPY", *mc.SECTOR_ETFS)}, **page}
+    monkeypatch.setattr(market, "_get_json", answer)
+    p = live(monkeypatch, market.MarketAdapter(KEYS))
+    p.keys = Keys(alpaca_key="k", alpaca_secret="s")
+    got = p.market_context()
+    assert got.spx_above_200dma is True and got.breadth_pct_above_50dma == 1.0 and got.trend_label == "risk_on"
+    assert len(seen) == 2 and "adjustment=split" in seen[0]
+    # The first live report (2026-12-28) had read one fund and said "0% of the 11".
+    class OneFund(Market):
+        def price_histories(self, tickers, days): return {"XLK": [200.0 - i for i in range(60)]}
+    assert live(monkeypatch, OneFund()).market_context().breadth_pct_above_50dma is None
+
+
+def test_a_source_that_fails_says_which_and_why_without_its_address(monkeypatch, capsys):
+    import urllib.error
+    class Refused(Market):
+        def option_snapshots(self, t, spot): raise urllib.error.HTTPError("https://v.example/?k=SECRET", 429, "SECRET", None, None)
+    assert live(monkeypatch, Refused()).options("X").iv_30d is None
+    err = capsys.readouterr().err
+    assert "[alphadesk] option quotes: HTTPError 429" in err and "0 contracts, no volatility" in err and "SECRET" not in err

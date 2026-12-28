@@ -127594,3 +127594,12 @@ NOT CHECKED: the new vendor reads against the real services (no keys here); visu
 ROLLBACK: revert.
 NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
 STARVED: yes — the item under NEXT.
+
+## 2026-12-27 (owner-asked site review, 20:00 ET) [REPAIR] — Research report: market prices in one request, no "0% of the 11 funds" from one fund, split-adjusted history, sector P/E from the sector's fund (alphadesk/ market.py, providers.py, yahoo.py, analysis.py, models.py, options.py wording; server/routes.ts log lines; test_research_real_figures.py +5) (v1.0.1841)
+TERRITORY: the alphadesk/ package and the research route's logging. No bot file.
+FOUND on the live site after #2214 (AAPL read 00:50Z, RIVN 00:53Z, SPY 00:55Z): AAPL had no implied volatility and "0% of the 11 sector funds above 50dma"; RIVN three minutes later had 61% implied and 45%. Cause: the 00:49Z restart. The bot's warm-up spends the shared Alpaca limit (429s in the log at 00:50:50 to :53), so most of the report's 13 price requests and its option quotes were refused, and the funds that did answer were counted as if they were all 11. The gap was then kept for 5 minutes. At 00:57Z AAPL read again: 23% implied, 4-point skew, 45%. SPY correctly gets no verdict; a loss-maker (RIVN) correctly says it has no P/E.
+CHANGED: 1 SPY and the 11 sector funds come in one request instead of 12, which also leaves the bot more of the shared limit. 2 The sector-fund count is shown only when all 11 were read. 3 Daily closes are split-adjusted: a raw split read as a crash in realized volatility and the averages. 4 P/E against the sector is the State Street sector fund's own trailing P/E from Yahoo. 5 Insider lines no longer claim more than the count says (it includes grants and conversions). 6 A source that fails is named in the server log with its HTTP code. 7 The options note no longer says "fairly-priced" above an idea that calls the same options expensive.
+EFFECT ON VERDICTS: small; one more valuation line, and no false low market reading after a restart.
+NOT CHECKED: the one-request read and the fund P/E against the live services (no keys here).
+ROLLBACK: revert.
+STARVED: no.

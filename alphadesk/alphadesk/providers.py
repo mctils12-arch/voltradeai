@@ -21,7 +21,6 @@ import hashlib
 import statistics
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import List, Optional, Protocol
 
@@ -95,7 +94,7 @@ class SampleProvider:
             ev_ebitda=round(_between(t, "ev", 6, 28), 1),
             price_sales=round(_between(t, "ps", 0.8, 14), 1),
             pe_5y_median=round(pe * _between(t, "pem", 0.7, 1.3), 1),
-            sector_pe_median=round(_between(t, "spe", 12, 30), 1),
+            sector_pe=round(_between(t, "spe", 12, 30), 1),
         )
 
     def ownership(self, ticker: str) -> Ownership:
@@ -221,7 +220,7 @@ class LiveProvider:
         try:
             return fn(*a)
         except Exception as e:
-            print(f"[alphadesk] {what}: {type(e).__name__}", file=sys.stderr)
+            print(f"[alphadesk] {what}: {type(e).__name__} {getattr(e, 'code', '')}".rstrip(), file=sys.stderr)
             return None
 
     def _yahoo_info(self, ticker: str) -> dict:
@@ -242,7 +241,14 @@ class LiveProvider:
             raw = self._read("finnhub metrics", self.market.finnhub_metric_response, ticker) or {}
             _map_finnhub_metrics(raw.get("metric") or {}, out)
             out.pe_5y_median = pe_median((raw.get("series") or {}).get("annual") or {})
-        yahoo.map_info(self._yahoo_info(ticker), out, Ownership(ticker=ticker.upper()))
+        info = self._yahoo_info(ticker)
+        yahoo.map_info(info, out, Ownership(ticker=ticker.upper()))
+        # The sector's P/E is its fund's own trailing P/E, a weighted figure for the
+        # companies it holds. A company at a loss has no P/E to set beside it.
+        fund = yahoo.SECTOR_FUNDS.get(str(info.get("sector")))
+        if fund and out.pe and out.pe > 0:
+            fund_pe = yahoo.num(self._yahoo_info(fund), "trailingPE")
+            out.sector_pe = fund_pe if fund_pe and fund_pe > 0 else None
         return out
 
     def ownership(self, ticker: str) -> Ownership:
@@ -277,11 +283,11 @@ class LiveProvider:
         out = MarketContext()
         if not self.market:
             return out
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            spy, *sectors = pool.map(lambda a: self.price_history(*a),
-                                     [("SPY", 400)] + [(etf, 80) for etf in mc.SECTOR_ETFS])
-        out.spx_above_200dma = mc.above_sma([b.close for b in spy], 200)
-        breadth = mc.breadth_fraction([[b.close for b in s] for s in sectors], 50)
+        closes = self._read("market prices", self.market.price_histories, ["SPY", *mc.SECTOR_ETFS], 400) or {}
+        out.spx_above_200dma = mc.above_sma(closes.get("SPY", []), 200)
+        sectors = [closes.get(etf, []) for etf in mc.SECTOR_ETFS]
+        # A count of 11 funds needs the 11 funds: one read out of 11 once showed as "0% of the 11".
+        breadth = mc.breadth_fraction(sectors, 50) if all(len(c) >= 50 for c in sectors) else None
         out.breadth_pct_above_50dma = None if breadth is None else round(breadth, 2)
         if self.keys.have_polygon:
             v = self._read("vix", self.market.polygon_index_value, "I:VIX")
@@ -303,6 +309,8 @@ class LiveProvider:
         if closes:
             chain = self._read("option quotes", self.market.option_snapshots, ticker, closes[-1]) or {}
             out.iv_30d, out.put_call_skew = opt.implied_from_snapshots(chain)
+            if out.iv_30d is None:
+                print(f"[alphadesk] option quotes: {len(chain)} contracts, no volatility in them", file=sys.stderr)
         vol = out.iv_30d or out.hv_30d
         out.expected_move_30d = opt.expected_move(vol, 30) if vol else None
         return out
