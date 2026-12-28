@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Copyrights, GOOGLE_ROOT, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
+import { Copyrights, GOOGLE_ROOT, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
 import { is3dTilesUrl } from "../../../server/tiles3dProxy";
 
 const ROOT = { root: { children: [{ children: [{ content: { uri: "/v1/3dtiles/datasets/CgA/files/x.json?session=S1" } }] }] } };
@@ -41,6 +41,31 @@ test("root goes to our root route, tiles to the proxy; a refusal says Google's w
   await assert.rejects(no(GOOGLE_ROOT));
   assert.match(said, /404.*NOT_FOUND.*active billing/);
   assert.match(refusalWords(429, null), /free limit/);
+});
+
+test("a busy answer for a tile is asked again, later each time, and is not a refusal", async () => {
+  __clearRoot();
+  const waits: number[] = [];
+  let left = 2, asked = 0;
+  const net = (async (u: string) => {
+    if (String(u).endsWith("/root")) return new Response(JSON.stringify(ROOT));
+    asked++;
+    return new Response("x", { status: left-- > 0 ? 429 : 200 });
+  }) as unknown as typeof fetch;
+  const go = google3dFetch(net, () => assert.fail("no refusal"), async (ms) => { waits.push(ms); });
+  const tile = "https://tile.googleapis.com/v1/3dtiles/datasets/CgA/files/y.glb";
+  assert.equal((await go(tile)).status, 200);
+  assert.deepEqual(waits, [1000, 3000]);
+  left = 99; asked = 0;
+  assert.equal((await go(tile)).status, 429, "it gives up in the end");
+  assert.equal(asked, 4);
+  __clearRoot();
+});
+
+test("a phone is asked for detail that shows windows, not the far-away version", () => {
+  assert.ok(detailFor(true).errorTarget <= 12);
+  assert.ok(detailFor(false).errorTarget <= detailFor(true).errorTarget);
+  assert.ok(detailFor(true).maxMB < detailFor(false).maxMB);
 });
 
 test("every data provider on screen is credited once, most used first", () => {
