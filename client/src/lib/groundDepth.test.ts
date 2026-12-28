@@ -71,6 +71,13 @@ test("a window that changes size, a small one, and a terrain that is switched of
     const depth = terrain._fboDepthTexture, c = terrain.getFramebuffer("coords");
     assert.deepEqual([c.width, c.height, terrain._fboDepthTexture], [w, h, depth]);
   }
+  // the browser's own zoom: the same screen pixels, another ratio
+  (globalThis as { devicePixelRatio?: number }).devicePixelRatio = 1.25;
+  painter.drawFunctions.terrainDepth(painter, terrain);
+  assert.deepEqual(drawn.at(-1), [1024, 520]);
+  const zoomed = terrain._fboDepthTexture, c = terrain.getFramebuffer("coords");
+  assert.deepEqual([c.width, c.height, terrain._fboDepthTexture], [2048, 1040, zoomed]);
+  (globalThis as { devicePixelRatio?: number }).devicePixelRatio = 1;
   terrain.destroy();
   const next: Any = ground(painter);
   painter.drawFunctions.terrainDepth(painter, next);

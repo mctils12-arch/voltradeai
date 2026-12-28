@@ -35,7 +35,7 @@ interface TerrainLike {
 }
 interface MeshLike { indexBuffer?: { buffer?: unknown } }
 interface PainterLike {
-  width: number; height: number;
+  width: number; height: number; pixelRatio?: number;
   drawFunctions?: { terrainDepth?(p: PainterLike, t: TerrainLike): void };
   terrainFacilitator?: { depthDirty: boolean };
   context: {
@@ -49,7 +49,7 @@ interface PainterLike {
 const drop = (t: Target | null | undefined): void => { t?.destroy(); };
 
 /** A. Wrap the painter's depth drawing. */
-export function depthsAtHalfSize(painter: PainterLike | null | undefined, dpr: () => number = () => globalThis.devicePixelRatio || 1): Restore {
+export function depthsAtHalfSize(painter: PainterLike | null | undefined): Restore {
   const fns = painter?.drawFunctions, stock = fns?.terrainDepth;
   if (!painter || !fns || typeof stock !== "function" || typeof painter.context?.viewport?.set !== "function") return none;
   let own: Pick<TerrainLike, "_fbo" | "_fboCoordsTexture" | "_fboDepthTexture"> = {}, of: TerrainLike | null = null;
@@ -57,21 +57,23 @@ export function depthsAtHalfSize(painter: PainterLike | null | undefined, dpr: (
   const free = () => { drop(own._fbo); drop(own._fboCoordsTexture); own = {}; of = null; };
   const whole = (t: TerrainLike) => { drop(t._fboDepthTexture); drop(t._fbo); drop(t._fboCoordsTexture); delete t._fbo; delete t._fboCoordsTexture; delete t._fboDepthTexture; };
   const half = (p: PainterLike, t: TerrainLike): void => {
-    const w = p.width, h = p.height, r = dpr();
-    if (Math.max(w, h) / r < HALF_FROM_PX) {
+    const w = p.width, h = p.height;
+    if (Math.max(w, h) / (p.pixelRatio || 1) < HALF_FROM_PX) {
       if (of) { free(); whole(t); }
       stock(p, t);
       return;
     }
     if (of !== t) { free(); whole(t); of = t; }
-    // MapLibre throws both pictures away when the window changes size: the whole one goes here, before it can take the half one along
-    if (t._fbo && (t._fbo.width !== w / r || t._fbo.height !== h / r)) { drop(t._fbo); drop(t._fboCoordsTexture); delete t._fbo; delete t._fboCoordsTexture; }
-    const seen = { fbo: t._fbo, coords: t._fboCoordsTexture };
+    const seen: { fbo?: Target | null; coords?: Target | null } = { fbo: t._fbo, coords: t._fboCoordsTexture };
     const put = (k: "_fbo" | "_fboCoordsTexture" | "_fboDepthTexture", v: Target | null | undefined) => { if (v) t[k] = v; else delete t[k]; };
     put("_fbo", own._fbo); put("_fboCoordsTexture", own._fboCoordsTexture); put("_fboDepthTexture", own._fboDepthTexture);
-    p.width = Math.ceil(w / 2); p.height = Math.ceil(h / 2);
+    const pw = Math.ceil(w / 2), ph = Math.ceil(h / 2);
+    p.width = pw; p.height = ph;
     try { stock(p, t); } finally {
       own = { _fbo: t._fbo, _fboCoordsTexture: t._fboCoordsTexture, _fboDepthTexture: t._fboDepthTexture };
+      // MapLibre throws both pictures away when the window changes size: a whole one of another size goes here, before it can take the half one along
+      const now = t._fbo;
+      if (seen.fbo && now && (Math.abs(seen.fbo.width! - now.width! * w / pw) > 0.01 || Math.abs(seen.fbo.height! - now.height! * h / ph) > 0.01)) { drop(seen.fbo); drop(seen.coords); seen.fbo = seen.coords = null; }
       put("_fbo", seen.fbo); put("_fboCoordsTexture", seen.coords); // the depths stay where the labels look for them
       p.width = w; p.height = h;
       p.context.viewport.set([0, 0, w, h]);
