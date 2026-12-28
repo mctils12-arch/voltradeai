@@ -95,7 +95,7 @@ export function anchorageCardPart(a: AnchoragePortRow, rule?: string, caveat?: s
   ];
   const method = a.method === "documented"
     ? `Waiting at anchor (${a.areas} NOAA-charted anchorage area${a.areas === 1 ? "" : "s"})`
-    : "Waiting at anchor (radius rule — no commercial anchorage charted for this port)";
+    : "Waiting at anchor (ships stopped near the port: no commercial anchorage is charted for it)";
   const lines: string[] = [method + ":"];
   if (a.waiting_now === 0) lines.push("  No ships waiting at anchor now");
   else {
@@ -113,7 +113,8 @@ export function anchorageCardPart(a: AnchoragePortRow, rule?: string, caveat?: s
     : "  Daily series: recording started — no full day yet");
   if (generatedAt) lines.push(`  As of ${fmtDateTime(Date.parse(generatedAt))}`); // the Local / Zulu setting applies (lib/timeDisplay.ts)
   if (rule) lines.push(`\nRule: ${rule}`);
-  if (caveat) lines.push(caveat);
+  if (caveat) lines.push(caveat.replace("RAW counts from our own terrestrial-AIS archive, no predictive claim.",
+    "Counted from the ship positions we receive ourselves. This is a reported reading, not a forecast."));
   return { stats, lines };
 }
 

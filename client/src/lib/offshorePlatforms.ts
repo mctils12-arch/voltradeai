@@ -17,6 +17,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/offshorePlatforms.test.ts`.
 
+import { notPublishedRow } from "./cardText.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, statusIconExpression, statusIconName, type AssetStatus } from "./assetStatus.ts";
 
@@ -134,15 +135,18 @@ export function platformDetail(p: PlatformProps, units: UnitSystem = getUnits())
   const status: PlatformStatus = isStatus(p.st) ? p.st : "unknown";
   const src: PlatformSource = p.s === "boem" || p.s === "sodir" ? p.s : "osm";
   const facts: { label: string; value: string }[] = [];
-  const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
+  const missing: string[] = [];
+  const add = (label: string, value: string | null | undefined) => {
+    if (value === NOT_IN_SOURCES) missing.push(label.toLowerCase()); else if (value) facts.push({ label, value });
+  };
 
   add("What it is", PLATFORM_KIND_LABEL[kind]);
   add(src === "boem" ? "Structures (BOEM type codes)" : "Structure type", str(p.ty));
   if (src === "boem" && Number(p.ns) > 1) add("Structures in this complex", String(p.ns));
-  add("OSM category", str(p.ca));
+  add("Listed as", str(p.ca));
   const statusWords = src === "sodir" && str(p.ph) ? `${str(p.ph)} (Sodir)`
     : src === "boem" ? "Standing: no removal recorded (BOEM); BOEM's register does not state whether it is producing"
-    : status === "unknown" ? "Mapped; no lifecycle tag in OSM, so its status is not stated" : `${PLATFORM_STATUS_LABEL[status]} (OSM tag)`;
+    : status === "unknown" ? "Not stated in OpenStreetMap" : `${PLATFORM_STATUS_LABEL[status]} (OSM tag)`;
   add("Status", statusWords);
   add("Operator", str(p.op) ? `${str(p.op)}${src === "osm" ? " (OSM)" : src === "boem" ? " (BOEM)" : " (Sodir)"}` : NOT_IN_SOURCES);
   add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : NOT_IN_SOURCES);
@@ -160,6 +164,8 @@ export function platformDetail(p: PlatformProps, units: UnitSystem = getUnits())
   add("Surface facility", yn(p.sf));
   add("Shelf / nation", str(p.na));
   if (str(p.on)) add("Name in OSM", str(p.on));
+  const none = notPublishedRow(missing);
+  if (none) facts.push(none);
   add("Source", PLATFORM_SOURCE_LABEL[src] + (str(p.o) && src !== "osm" ? " + OpenStreetMap" : ""));
 
   const osmUrl = str(p.o) ? `https://www.openstreetmap.org/${str(p.o)}` : null;
