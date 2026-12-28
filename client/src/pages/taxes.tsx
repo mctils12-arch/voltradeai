@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Calculator, Plus, Trash2, Scale } from "lucide-react";
+import { Calculator, Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
+import { STATES, STATE_RATES_AS_OF, stateListWord, stateNote } from "@/lib/stateTax";
+import { countedTrades, incomeToFix, tradesToFix, uncertainTrades } from "@/lib/taxTrades";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 type Account =
@@ -54,38 +57,6 @@ const ACCOUNTS: { id: Account; label: string; sheltered: boolean }[] = [
   { id: "hsa", label: "HSA", sheltered: true },
 ];
 
-// State individual income tax — representative top marginal rate (2025 est.).
-// Most states tax capital gains as ordinary income; user can override. No-income-
-// tax states are 0. Estimates — verify for your situation.
-const STATES: { code: string; name: string; rate: number }[] = [
-  { code: "AL", name: "Alabama", rate: 5.0 }, { code: "AK", name: "Alaska", rate: 0 },
-  { code: "AZ", name: "Arizona", rate: 2.5 }, { code: "AR", name: "Arkansas", rate: 3.9 },
-  { code: "CA", name: "California", rate: 13.3 }, { code: "CO", name: "Colorado", rate: 4.4 },
-  { code: "CT", name: "Connecticut", rate: 6.99 }, { code: "DE", name: "Delaware", rate: 6.6 },
-  { code: "DC", name: "District of Columbia", rate: 10.75 }, { code: "FL", name: "Florida", rate: 0 },
-  { code: "GA", name: "Georgia", rate: 5.39 }, { code: "HI", name: "Hawaii", rate: 11.0 },
-  { code: "ID", name: "Idaho", rate: 5.8 }, { code: "IL", name: "Illinois", rate: 4.95 },
-  { code: "IN", name: "Indiana", rate: 3.05 }, { code: "IA", name: "Iowa", rate: 3.8 },
-  { code: "KS", name: "Kansas", rate: 5.7 }, { code: "KY", name: "Kentucky", rate: 4.0 },
-  { code: "LA", name: "Louisiana", rate: 3.0 }, { code: "ME", name: "Maine", rate: 7.15 },
-  { code: "MD", name: "Maryland", rate: 5.75 }, { code: "MA", name: "Massachusetts", rate: 5.0 },
-  { code: "MI", name: "Michigan", rate: 4.25 }, { code: "MN", name: "Minnesota", rate: 9.85 },
-  { code: "MS", name: "Mississippi", rate: 4.7 }, { code: "MO", name: "Missouri", rate: 4.8 },
-  { code: "MT", name: "Montana", rate: 5.9 }, { code: "NE", name: "Nebraska", rate: 5.84 },
-  { code: "NV", name: "Nevada", rate: 0 }, { code: "NH", name: "New Hampshire", rate: 0 },
-  { code: "NJ", name: "New Jersey", rate: 10.75 }, { code: "NM", name: "New Mexico", rate: 5.9 },
-  { code: "NY", name: "New York", rate: 10.9 }, { code: "NC", name: "North Carolina", rate: 4.5 },
-  { code: "ND", name: "North Dakota", rate: 2.5 }, { code: "OH", name: "Ohio", rate: 3.5 },
-  { code: "OK", name: "Oklahoma", rate: 4.75 }, { code: "OR", name: "Oregon", rate: 9.9 },
-  { code: "PA", name: "Pennsylvania", rate: 3.07 }, { code: "RI", name: "Rhode Island", rate: 5.99 },
-  { code: "SC", name: "South Carolina", rate: 6.4 }, { code: "SD", name: "South Dakota", rate: 0 },
-  { code: "TN", name: "Tennessee", rate: 0 }, { code: "TX", name: "Texas", rate: 0 },
-  { code: "UT", name: "Utah", rate: 4.55 }, { code: "VT", name: "Vermont", rate: 8.75 },
-  { code: "VA", name: "Virginia", rate: 5.75 }, { code: "WA", name: "Washington", rate: 0 },
-  { code: "WV", name: "West Virginia", rate: 4.82 }, { code: "WI", name: "Wisconsin", rate: 7.65 },
-  { code: "WY", name: "Wyoming", rate: 0 },
-];
-
 const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -125,6 +96,10 @@ export function TaxesBody() {
   const [result, setResult] = useState<TaxResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState<string | null>(null);
+  // The figures shown belong to these inputs; anything changed since is said.
+  const inputs = JSON.stringify([status, state, stateRate, w2, inc1099, other, trades]);
+  const [resultFor, setResultFor] = useState("");
 
   const setTrade = (i: number, patch: Partial<TradeRow>) =>
     setTrades(ts => ts.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
@@ -132,8 +107,10 @@ export function TaxesBody() {
   const removeTrade = (i: number) => setTrades(ts => ts.filter((_, idx) => idx !== i));
 
   async function calculate() {
-    setBusy(true);
     setError(null);
+    const toFix = incomeToFix({ w2, inc1099, stateRate }) ?? tradesToFix(trades);
+    if (toFix) { setResult(null); setError(toFix); return; }
+    setBusy(true);
     try {
       const payload = {
         profile: {
@@ -144,10 +121,9 @@ export function TaxesBody() {
           income_1099: parseFloat(inc1099) || 0,
           other_income: parseFloat(other) || 0,
         },
-        trades: trades
-          .filter(t => t.sell_date && (t.proceeds || t.cost_basis))
+        trades: countedTrades(trades)
           .map(t => ({
-            symbol: t.symbol || "—",
+            symbol: t.symbol.trim(),
             account: t.account,
             buy_date: t.buy_date,
             sell_date: t.sell_date,
@@ -157,8 +133,11 @@ export function TaxesBody() {
       };
       const res = await apiRequest("POST", "/api/tax/estimate", payload);
       setResult(await res.json());
-    } catch (e: any) {
-      setError(e?.message || "Calculation failed.");
+      setResultFor(inputs);
+      setUncertain(uncertainTrades(trades));
+    } catch (e) {
+      setResult(null); // the figures below would be for the inputs before this change
+      setError(extractErrorMessage(e, "The estimate could not be worked out. Try again in a moment."));
     } finally {
       setBusy(false);
     }
@@ -172,7 +151,7 @@ export function TaxesBody() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+    <form noValidate onSubmit={e => { e.preventDefault(); if (!busy) void calculate(); }} style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       {/* Profile */}
       <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Your profile</div>
@@ -197,6 +176,7 @@ export function TaxesBody() {
                 const hit = STATES.find(s => s.code.toLowerCase() === v.trim().toLowerCase()
                   || s.name.toLowerCase() === v.trim().toLowerCase());
                 if (hit) { setState(hit.code); setStateRate(String(hit.rate)); }
+                else if (state) { setState(""); setStateRate("0"); } // the rate belonged to the state just cleared
               }}
               onFocus={() => setShowStates(true)}
               onBlur={() => setTimeout(() => setShowStates(false), 150)}
@@ -211,9 +191,9 @@ export function TaxesBody() {
                     onMouseEnter={e => (e.currentTarget.style.background = "rgba(77,159,255,0.12)")}
                     onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                   >
-                    <span>{s.code} — {s.name}</span>
+                    <span>{s.name} ({s.code})</span>
                     <span style={{ color: s.rate === 0 ? "#30d158" : "#7e8ca0", fontFamily: "Geist Mono, monospace" }}>
-                      {s.rate === 0 ? "no tax" : `${s.rate}%`}
+                      {stateListWord(s)}
                     </span>
                   </div>
                 ))}
@@ -237,13 +217,18 @@ export function TaxesBody() {
             <input style={input} type="number" placeholder="0" value={other} onChange={e => setOther(e.target.value)} />
           </div>
         </div>
+        <p style={{ color: "#7e8ca0", fontSize: 11, lineHeight: 1.5, margin: "12px 0 0" }}>
+          Your income decides the rate on your gains, so fill it in. Picking a state fills in its top rate as of {STATE_RATES_AS_OF}.
+          Most people pay less than the top rate, so change it if you know yours.
+          {stateNote(state) && <> {stateNote(state)}</>}
+        </p>
       </section>
 
       {/* Trades */}
       <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Realized trades</div>
-          <button onClick={addTrade} style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(77,159,255,0.12)", color: "#4d9fff", border: "1px solid rgba(77,159,255,0.3)", borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+          <button type="button" onClick={addTrade} style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(77,159,255,0.12)", color: "#4d9fff", border: "1px solid rgba(77,159,255,0.3)", borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
             <Plus size={13} /> Add trade
           </button>
         </div>
@@ -277,7 +262,7 @@ export function TaxesBody() {
                     <td data-label="Cost basis" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 100 }} type="number" placeholder="0" value={t.cost_basis} onChange={e => setTrade(i, { cost_basis: e.target.value })} /></td>
                     <td className="vt-tax-remove" style={{ padding: "3px 4px" }}>
                       {trades.length > 1 && (
-                        <button onClick={() => removeTrade(i)} aria-label={`Remove trade ${i + 1}`} style={{ background: "none", border: "none", color: "#ff6b5a", cursor: "pointer", padding: 4 }}><Trash2 size={14} /></button>
+                        <button type="button" onClick={() => removeTrade(i)} aria-label={`Remove trade ${i + 1}`} style={{ background: "none", border: "none", color: "#ff6b5a", cursor: "pointer", padding: 4 }}><Trash2 size={14} /></button>
                       )}
                     </td>
                   </tr>
@@ -287,19 +272,22 @@ export function TaxesBody() {
           </table>
         </div>
         <p style={{ color: "#5d6b80", fontSize: 11, marginTop: 10 }}>
-          Held &gt; 365 days = long-term (lower rate). Gains in Roth/IRA/HSA are sheltered. Enter a sell date for a trade to be counted.
+          Only sales in 2026 count. Held more than a year is long-term, at a lower rate. Gains in a Roth, IRA or HSA are not taxed now.
+          If you sold at a loss and bought the same stock within 30 days before or after, add that purchase too. For shares you still hold,
+          enter the symbol, account and buy date, and leave the rest empty.
         </p>
       </section>
 
-      <button onClick={calculate} disabled={busy} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 7, background: "#4d9fff", color: "#050a13", border: "none", borderRadius: 8, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
+      <button type="submit" disabled={busy} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 7, background: "#4d9fff", color: "#050a13", border: "none", borderRadius: 8, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
         <Calculator size={16} /> {busy ? "Calculating…" : "Estimate my taxes"}
       </button>
 
-      {error && <div style={{ color: "#ff6b5a", fontSize: 13 }}>{error}</div>}
+      {error && <div role="alert" style={{ color: "#ff6b5a", fontSize: 13 }}>{error}</div>}
 
       {/* Result */}
       {result && (
         <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {resultFor !== inputs && <div role="status" style={{ color: "#f5c97a", fontSize: 13 }}>You changed something since this estimate. Press Estimate my taxes again.</div>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
             <Stat label="Estimated tax on gains" value={usd(result.total_tax)} accent="#ff6b5a" big />
             <Stat label="After-tax gain" value={usd(result.after_tax_gain)} accent="#30d158" big />
@@ -309,21 +297,22 @@ export function TaxesBody() {
           <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Breakdown</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px 28px", fontSize: 13 }}>
-              <Line label={`Short-term gain (taxed at ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
+              <Line label={`Short-term gain (top bracket reached: ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
               <Line label="Federal tax on short-term" value={usd(result.federal_st_tax)} sub />
               <Line label="Long-term gain (0/15/20%)" value={usd(result.long_term_gain)} />
               <Line label="Federal tax on long-term" value={usd(result.federal_lt_tax)} sub />
               <Line label="NIIT (3.8% surtax)" value={usd(result.niit)} />
-              <Line label={`State tax${result.filing_status ? "" : ""}`} value={usd(result.state_tax)} />
+              <Line label={"State tax"} value={usd(result.state_tax)} />
               {result.sheltered_gain !== 0 && <Line label="Sheltered in Roth/IRA/HSA (untaxed)" value={usd(result.sheltered_gain)} good />}
               {result.se_tax !== 0 && <Line label="Self-employment tax (1099, est.)" value={usd(result.se_tax)} />}
-              {result.wash_sale_disallowed !== 0 && <Line label="Wash-sale losses disallowed" value={usd(result.wash_sale_disallowed)} />}
+              {result.wash_sale_disallowed !== 0 && <Line label="Wash-sale losses not counted when sold" value={usd(result.wash_sale_disallowed)} />}
             </div>
           </div>
 
+          {uncertain && <div style={{ color: "#f5c97a", fontSize: 12.5 }}>{uncertain}</div>}
           {(result.flags.length > 0) && (
             <div style={{ background: "rgba(245,166,35,0.07)", border: "1px solid rgba(245,166,35,0.35)", borderRadius: 8, padding: "12px 16px" }}>
-              {result.flags.map((f, i) => <div key={i} style={{ color: "#f5c97a", fontSize: 12.5, lineHeight: 1.5 }}>⚠ {f}</div>)}
+              {result.flags.map((f, i) => <div key={i} style={{ color: "#f5c97a", fontSize: 12.5, lineHeight: 1.5 }}>{f}</div>)}
             </div>
           )}
           <div style={{ color: "#5d6b80", fontSize: 11, lineHeight: 1.5 }}>
@@ -331,7 +320,7 @@ export function TaxesBody() {
           </div>
         </section>
       )}
-    </div>
+    </form>
   );
 }
 
@@ -344,8 +333,8 @@ export default function TaxesPage() {
           <Calculator size={18} /> Tax Estimator
         </div>
         <p style={{ color: "#7e8ca0", fontSize: 12.5, margin: "6px 0 0", maxWidth: 720, lineHeight: 1.5 }}>
-          Estimate the tax on your realized trades — short vs long-term, NIIT, state, wash sales, and which
-          gains are sheltered in a Roth/IRA/HSA. Tax-year 2025 brackets. Estimate for planning only — not tax advice.
+          Estimate the tax on the trades you closed in 2026: short-term and long-term gains, the 3.8% surtax, state tax and wash sales.
+          It uses the 2026 federal brackets. This is an estimate for planning, not tax advice.
         </p>
       </div>
       <TaxesBody />
