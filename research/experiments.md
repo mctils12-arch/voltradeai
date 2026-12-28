@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1889; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
+TERRITORY: T-CLIENT, the selected plane's trail. Draft: the owner sees it before it goes live.
+FOUND: a jet landing at CLT had a hole of about nine minutes in its trail and its altitude chart, right before the landing. The server holds a plane's day for ten minutes, so a plane picked again got a day that ended up to ten minutes ago; our own fixes begin when it is picked, and the page read the day once and never again.
+CHANGED: when the day ends more than three minutes before our own fixes begin, it is read again once the server would answer afresh, at most three times for one plane, because those reads count against a daily limit. TESTS: wholeFlight 1 new.
+SEEN IN THE OWNER'S BROWSER (14:57 to 15:04 ET, 2560 x 1249 and 360 x 700, live planes), for the two entries below: a jet that had just landed at CLT is level on the 3D ground, "On the ground", 0 ft above it; the far trail fades with the ground; Inspect, Stand back and Follow work on a jet at 34,000 ft.
+STILL OPEN: a trail shows through a mountain in front of it. Real sizes for planes and ships on the ground come from a change that joins this one.
+ROLLBACK: revert.
+
 ## 2026-12-28 (found in the map sweep) [REPAIR] — A FLIGHT OVER THE DATE LINE IS DRAWN ONCE, THE SHORT WAY (client/src/lib/air/trackModel.ts)
 TERRITORY: T-CLIENT, the selected plane's track. No data source or server file.
 FOUND: positions between two recorded ones were taken straight from 180 to -180, the long way around: a flight to Tokyo got a second line around the whole earth, and its replay crossed Africa for that stretch (a made up track of ten positions: 353 of 3,358 samples nowhere near the date line).

@@ -173,7 +173,7 @@ import {
 } from "@/lib/air/trackModel";
 import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfilePanel";
 import { usePlannedRoute } from "@/components/PlannedRoute";
-import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
+import { breakSilences, currentFlight, dayTraceDue, fillFixes, loadDayTrace, type DayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
 import PastFlightBar, { pastFlightName } from "@/components/PastFlightBar";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
@@ -7215,14 +7215,17 @@ export default function DataMapPage() {
    *  clobbered a clicked replay within <=30s, reverting the curtain to the
    *  trimmed recent read: trailLen 581->500 with zero user input) */
   const activeTrailRangeRef = useRef<{ from: number; to: number } | null>(null);
-  /** the selected plane's day trace: asked for once per selection, again while it came back empty */
-  const dayTraceRef = useRef<{ id: string; pts: TrackPoint[] } | null>(null);
+  /** the selected plane's day trace: asked for once per selection, again while it came back empty or ends before our own fixes begin */
+  const dayTraceRef = useRef<{ id: string; day: DayTrace; reads: number } | null>(null);
   const dayAskRef = useRef<string | null>(null);
   const askDayTrace = (id: string, own: TrackPoint[]) => {
-    if (dayTraceRef.current?.id === id || dayAskRef.current === id) return;
+    const held = dayTraceRef.current?.id === id ? dayTraceRef.current : null;
+    if (dayAskRef.current === id || (held && !dayTraceDue(own, held.day, held.reads))) return;
     dayAskRef.current = id;
-    loadDayTrace(id).then((pts) => {
-      if (pts.length) dayTraceRef.current = { id, pts: pts as TrackPoint[] };
+    loadDayTrace(id).then((day) => {
+      const { pts } = day;
+      if (held) held.reads++; // an answer with nothing in it leaves the day we have
+      if (pts.length) dayTraceRef.current = { id, day, reads: held?.reads ?? 1 };
       const at = archivedTrackRef.current;
       if (!pts.length || activeTrailRangeRef.current || at?.kind !== "aircraft" || at.id !== id) return;
       at.raw = fillFixes(own, pts) as TrackPoint[];
@@ -7247,7 +7250,7 @@ export default function DataMapPage() {
       const own = (d.points || []) as TrackPoint[];
       // where it came from: the day as the whole receiver network recorded it, where our archive has nothing
       const whole = kind === "aircraft" && !range;
-      const raw = whole && dayTraceRef.current?.id === id ? fillFixes(own, dayTraceRef.current.pts) as TrackPoint[] : own;
+      const raw = whole && dayTraceRef.current?.id === id ? fillFixes(own, dayTraceRef.current.day.pts) as TrackPoint[] : own;
       if (whole) askDayTrace(id, own);
       const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
