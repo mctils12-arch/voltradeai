@@ -270,6 +270,7 @@ import { PLAN_LAYER_ID } from "@/lib/air/planRouteController";
 import { getWatchlist, watchPlane, unwatchPlane, isWatched, subscribeWatchlist } from "@/lib/air/watchlist";
 import { planeActionRow, cardRoomAbove, panelBesideCard } from "@/lib/planeCardActions";
 import { startSelectedFastLane } from "@/lib/air/selectedFastLane";
+import { mslOf, refreshPressure } from "@/lib/air/pressure";
 import { intentStatusParts, type IntentViewWire } from "@/lib/air/intentStatus";
 import { IntentStatusRow } from "@/components/IntentStatus";
 import { cumulativeAlongM, currentDeviceTier, GROUND_TOL_M, lerpPoints, refineForGround, subdivisionCount, trackBudget } from "@/lib/air/terrainFollow";
@@ -6605,7 +6606,9 @@ export default function DataMapPage() {
         // requested window — never re-trim it; otherwise prefer the newest
         // block WITH airborne fixes so a parked plane still shows its last
         // flight (the taxi-sliver bug that read as "curtain disappeared").
-        const flight = activeTrailRangeRef.current ? raw : breakSilences(currentFlight(raw));
+        // heights as sent -> above the sea, with today's pressures: a past flight keeps its own (lib/air/pressure)
+        const flight = activeTrailRangeRef.current ? raw
+          : breakSilences(currentFlight(raw)).map((p) => (p.al == null ? p : { ...p, al: mslOf(p.al, p.lo, p.la) }));
         const { samples, altMin, altMax } = buildTrackSamples(flight);
         const n = samples.length;
         // TIME-ZONE CROSSINGS (human 2026-08-11): where the local clock
@@ -6794,6 +6797,9 @@ export default function DataMapPage() {
     } catch { return undefined; }
   };
 
+  /** a fix with its height above the sea in place of the height as sent (lib/air/pressure) */
+  const aboveSea = (f: Crumb): Crumb => (f.al == null ? f : { ...f, al: mslOf(f.al, f.lo, f.la) });
+
   /** The moving LIVE tail: last real fix → the plane's glided position (the
    *  same broadcast-velocity dead-reckoning the plane itself renders with,
    *  same MAX_AIR_GLIDE_SEC cap; altitude held at the last broadcast value —
@@ -6809,11 +6815,11 @@ export default function DataMapPage() {
    *  true when the fix was taken. */
   const ingestSelectedLiveFix = (
     fid: string,
-    fix: Crumb,
+    sent: Crumb,
     row: { lat: number; heading: number | null; velocity_ms: number | null; on_ground: boolean },
     opts: { ageMs: number; vsFpm?: number | null },
   ): boolean => {
-    const cur = airFollowLiveRef.current;
+    const cur = airFollowLiveRef.current, fix = aboveSea(sent); // the crumbs keep the height as sent, like the archive
     if (cur && cur.id === fid && fix.t < cur.fix.t - 0.5) return false;
     const nowMs = performance.now();
     const anchorMs = nowMs - Math.max(0, opts.ageMs);
@@ -6841,7 +6847,7 @@ export default function DataMapPage() {
     if (opts.vsFpm != null) lastLiveVsRef.current = { t: fix.t, fpm: opts.vsFpm };
     syncSignalRef.current(); // back this instant, not at the next second's check
     const before = airCrumbsRef.current.crumbs;
-    const after = pushCrumb(before, fix);
+    const after = pushCrumb(before, sent);
     // "last position Xs ago" follows EVERY newer real fix (the breadcrumb
     // buffer keeps its own ≥5 s spacing; the card's age must not)
     if (fix.t > (detailRef.current?.trailId === fid ? (detailRef.current.trailLastT ?? 0) : 0) + 0.5) {
@@ -7031,7 +7037,7 @@ export default function DataMapPage() {
           // the SAME point the tail ends at: the motion model's drawn position
           lon = tailEnd ? tailEnd.lon : lv.motion.lon;
           lat = tailEnd ? tailEnd.lat : lv.motion.lat;
-          alt = lv.fix.al == null ? NaN : lv.fix.al; // the card reads the REAL last altitude
+          alt = lv.fix.al == null ? NaN : lv.fix.al; // the card reads the last fix's own height, above the sea
           headingDeg = tailEnd?.headingDeg ?? lastLiveHeadingRef.current; // eased toward the broadcast track
           gsKt = lastLiveKtsRef.current; // broadcast (real feed value)
           // broadcast rate (fast lane) while it belongs to the current fix,
@@ -7552,10 +7558,10 @@ export default function DataMapPage() {
           const meta = airPayloadMetaRef.current;
           const ageMs = (meta ? feedRowAgeMs(meta, row, Date.now()) : null) ?? 0;
           const tFeed = meta ? feedRowFixTimeSec(meta, row) : null;
-          const fix: Crumb = { lo: row.lon, la: row.lat, al: row.on_ground ? 0 : (row.altitude_m ?? null), t: tFeed ?? (Date.now() - ageMs) / 1000 };
+          const fix = aboveSea({ lo: row.lon, la: row.lat, al: row.on_ground ? 0 : (row.altitude_m ?? null), t: tFeed ?? (Date.now() - ageMs) / 1000 });
           const v = glideDegPerSec(row.lat, row.heading, row.velocity_ms, row.on_ground);
           const g = v ? airDrawnGlideSecRef.current() : 0;
-          const motion = createPlaneMotion(motionFixFromRow(row), nowMs - ageMs, nowMs,
+          const motion = createPlaneMotion({ ...motionFixFromRow(row), altM: fix.al }, nowMs - ageMs, nowMs,
             { lon: row.lon + (v?.dLon ?? 0) * g, lat: row.lat + (v?.dLat ?? 0) * g });
           airFollowLiveRef.current = { id: detailTrailId, fix, motion };
         } else if (watchedSeedRef.current && watchedSeedRef.current.id === String(detailTrailId).toLowerCase()) {
@@ -7564,7 +7570,8 @@ export default function DataMapPage() {
           // anchored at the fix's own age
           const ws = watchedSeedRef.current;
           const ageMs = Math.max(0, Date.now() - ws.fix.t * 1000);
-          airFollowLiveRef.current = { id: detailTrailId, fix: ws.fix, motion: createPlaneMotion(ws.mfix, nowMs - ageMs, nowMs) };
+          const fix = aboveSea(ws.fix);
+          airFollowLiveRef.current = { id: detailTrailId, fix, motion: createPlaneMotion({ ...ws.mfix, altM: fix.al }, nowMs - ageMs, nowMs) };
         } else {
           airFollowLiveRef.current = null;
         }
@@ -12198,6 +12205,20 @@ export default function DataMapPage() {
   // EARTH TWIN E3: at/above AIR_3D_MIN_ZOOM the icons hand off to 3D
   // heading-oriented silhouettes at REAL baro altitude — with pitch +
   // terrain, planes fly above the ground instead of being painted on it) ──
+  // the air pressure that sets plane heights right, read with the planes and again every ten minutes
+  useEffect(() => {
+    if (!enabled.aircraft || !mapReady) return;
+    const read = () => {
+      if (document.visibilityState === "hidden") return;
+      refreshPressure().then((fresh) => { if (fresh) { airRebuildRef.current?.(); repaintTrail3d(); } })
+        .catch((e: unknown) => bmark("pressure-failed", { err: String(e).slice(0, 80) }));
+    };
+    read();
+    const every = setInterval(read, 60_000);
+    return () => clearInterval(every);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled.aircraft, mapReady]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -12279,7 +12300,7 @@ export default function DataMapPage() {
           const hide = hiddenIconHexRef.current;
           const shown = hide ? rowsNow.filter((a) => a?.icao24 !== hide) : rowsNow;
           const built = buildAircraftInstances(shown, worldwide ? undefined : {
-            displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, altM, lon, lat, onGround, false),
+            displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, onGround ? altM : mslOf(altM, lon, lat), lon, lat, onGround, false),
           });
           airRows = built.rows;
           airLayer.setInstances(built.inst, built.groups, built.models);

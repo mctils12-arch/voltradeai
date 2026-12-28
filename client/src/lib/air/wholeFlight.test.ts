@@ -138,6 +138,6 @@ test("wiring: the selected plane asks for its day, a replayed trip never does", 
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /const whole = kind === "aircraft" && !range;/);
   assert.match(page, /if \(whole\) askDayTrace\(id, own\);/);
-  assert.match(page, /activeTrailRangeRef\.current \? raw : breakSilences\(currentFlight\(raw\)\)/);
+  assert.match(page, /activeTrailRangeRef\.current \? raw\s+: breakSilences\(currentFlight\(raw\)\)/);
   assert.match(page, /detail\?\.kind === "aircraft" && tripReplay == null \? String\(detail\.trailId/);
 });
