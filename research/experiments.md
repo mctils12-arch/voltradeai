@@ -127583,6 +127583,33 @@ NOT CHECKED: a real phone; this build on the live site with live planes; signed-
 OVERLAP: #2186 (satellite camera) and #2190 (followed planes) rewrite the same follow code in MapNavCluster.tsx. Whichever is released second needs a merge by hand.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (owner-asked site review, 18:45 ET) [REPAIR] — Research report and trade planner: a figure no source gives is "not available", never a sample value (alphadesk/ providers.py, analysis.py, options.py, engine.py, market.py, new yahoo.py; planner.tsx, research.tsx one line each; test_research_real_figures.py new) (v1.0.1825)
+TERRITORY: the alphadesk/ package and two client lines. No bot file: nothing in bot.ts, bot_engine.py or the daemon imports alphadesk or calls /api/research or /api/plan (searched).
+FOUND: LiveProvider started every object from SampleProvider (hash of the ticker) and only overwrote what a source gave, so gaps were shown and scored as live. On the live AAPL report of 2026-12-27, 16 of 23 scored lines were sample values: FCF margin, leverage, P/E vs own history, P/E vs sector, EV/EBITDA, forward P/E, short interest, days to cover, borrow fee, insider net, institutional flow, VIX, credit spreads, IV rank, put/call skew, implied vs realized. An unknown symbol got a whole invented company. A failed EDGAR read got invented filing text, and a failed quote gave the planner an invented price.
+CHANGED: 1 LiveProvider never touches SampleProvider; make_provider returns it only for --sample. 2 Real sources added: Yahoo (short interest, days to cover, forward P/E, EV/EBITDA, free cash flow, debt), Finnhub (insider net shares over 6 months, five-year P/E history), Alpaca indicative option quotes (implied volatility, 25-delta skew). 3 Still without a source we may show: borrow fee, institutional flow, sector P/E, IV rank, credit spreads, VIX (ICE and CBOE data are marked restricted in fredMacro.ts). 4 The score leaves a missing figure out, names it in the part's note, and weighs each part by the share it has. Under 40% there is no verdict, only a sentence. 5 A negative P/E or EV/EBITDA scored 100 ("cheap"); a loss-maker now has no P/E. 6 No options idea without an implied volatility. 7 Conviction is 0 to 100 and was printed "/10". 8 The sources are read side by side.
+EFFECT ON VERDICTS: they will change, because most of the old inputs were invented. Funds such as SPY have too few company figures and get no verdict.
+TESTS: test_research_real_figures.py 10 new (any use of SampleProvider by a live report fails). alphadesk selftest 80 of 80. Silent-handler pin for providers.py 6 to 0.
+NOT CHECKED: the new vendor reads against the real services (no keys here); visual harness not run. Check AAPL, a loss-maker and SPY on the live site after release.
+ROLLBACK: revert.
+NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
+STARVED: yes — the item under NEXT.
+## 2026-12-27 (owner's thread, 17:40 ET) [REPAIR] — Landing headings read as approved, and the globe clears the counters (_landing_styles.css.txt, landing.tsx, landingClaims.test.ts) (v1.0.1827)
+TERRITORY: landing page styles only.
+FOUND on the live page minutes after #2168: index.css sets h1-h3 in spaced Inter capitals and spaces all body text. The preview the owner approved did not load index.css, so it showed "The whole world, open to everyone." in Geist and normal case.
+CHANGED: the landing root resets letter spacing, and its headings reset font, case and color. A test pins it against the shared rule. From 1200px up the live globe sits in the empty right side instead of turning under the record count; narrower screens keep it dimmed behind.
+CHECKED on the live page in the owner's Chrome with the same styles applied locally, at 1280px and in a 390px column.
+ROLLBACK: revert.
+STARVED: no.
+## 2026-12-27 (owner's thread, 15:45 ET) [REPAIR] — Ships with an unknown speed no longer draw a long false line across the map (client/src/lib/vesselLine.ts new; server/aisFeed.ts, routes.ts, datamap.tsx) (v1.0.1827)
+TERRITORY: ships layer only. Beside #2170 (Norwegian ship feed), which edits other lines of the same aisstream handler in routes.ts.
+ASK: found while taking a ships picture for the landing page (#2168); the owner has asked for what is broken on the site to be fixed.
+FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not available". The Finnish feed (aisFeed.ts) already turned both into null; the aisstream handler stored them as they came. The map then drew each such ship a heading line sized for 102 kt, about 130 km long, over land. Live at 15:22 ET: 11 of 3,198 ships off Norway, one of them at 102.2 ("102.2 or more").
+CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
+NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (owner-asked, 15:45 ET) [PRODUCT] — Space junk: a map layer of tracked debris and dead rocket stages on their real orbits, tap one for its details and path (client/src/lib/orbital/spaceJunk.ts + spaceJunkLayer.ts + spaceJunkWorker.ts + hooks/useSpaceJunk.ts new; datamap.tsx, propagate.ts, units.ts, datacore/layers.json) (v1.0.1805)
 TERRITORY: T-CLIENT, orbital. Satellite camera, selection and motion belong to another task open today and are not touched. SHARED: propagate.ts (speed only, same numbers), units.ts (small areas), datamap.tsx, layers.json.
 ASK (Mike, verbatim, his part of a longer message): "add space junk as well as a layer".
