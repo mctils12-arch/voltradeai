@@ -29,12 +29,14 @@ export function airportName(code: string, official: string): string {
 
 /** the code as people type it: CLT for KCLT, and the full one too */
 const codes = (id: string): string[] => (/^[KC][A-Z]{3}$/.test(id) ? [id, id.slice(1)] : [id]);
+/** the names of a list in capitals, worked out once: it is searched at every letter typed */
+const capitals = new WeakMap<readonly AirportRow[], string[]>();
 export function findAirports(rows: readonly AirportRow[], query: string, max = 4): AirportRow[] {
   const q = query.trim().toUpperCase();
   if (q.length < 3) return [];
-  const scored: [number, AirportRow][] = [];
-  for (const r of rows) {
-    const n = r[1].toUpperCase(), s = codes(r[0]).includes(q) ? 0 : n.startsWith(q) ? 1 : n.split(/[\s/-]+/).some((w) => w.startsWith(q)) ? 2 : -1;
+  const scored: [number, AirportRow][] = [], names = capitals.get(rows) ?? rows.map((r) => r[1].toUpperCase()); capitals.set(rows, names);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i], n = names[i], s = codes(r[0]).includes(q) ? 0 : n.startsWith(q) ? 1 : n.includes(q) && n.split(/[\s/-]+/).some((w) => w.startsWith(q)) ? 2 : -1;
     if (s >= 0) scored.push([s * 10 - r[4], r]);
   }
   return scored.sort((a, b) => a[0] - b[0]).slice(0, max).map((x) => x[1]);
