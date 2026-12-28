@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type maplibregl from "maplibre-gl";
 import { apiRequest } from "@/lib/queryClient";
+import { groundElevationSync } from "@/lib/elevation";
 import { CITY3D_MIN_ZOOM, googleRoot, pauseMap } from "@/lib/google3d";
 import type { Place } from "./Google3dView";
 import "./google3dView.css";
@@ -29,8 +30,13 @@ export default function Google3dButton({ map }: { map: maplibregl.Map }) {
   useEffect(() => (open ? pauseMap(map) : undefined), [open, map]);
 
   const shown = isOwner && !!(status.data as { enabled?: boolean } | undefined)?.enabled;
-  // the viewer's own code is fetched once the button is on screen, so a tap does not wait for it
-  useEffect(() => { if (shown && close) void loadView().catch(() => {}); }, [shown, close]);
+  // the viewer's code and the ground height here are fetched once the button is on screen: a tap waits for neither
+  useEffect(() => {
+    if (!shown || !close) return;
+    void loadView().catch(() => {});
+    const c = map.getCenter();
+    groundElevationSync(c.lng, c.lat);
+  }, [shown, close, map]);
 
   if (!shown) return null;
   return (

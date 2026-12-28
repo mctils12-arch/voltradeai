@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3, type Object3D } from "three";
-import { FIRST_PASS, setLean } from "./google3d";
+import { LoadSteps } from "./google3d";
 
 const g = globalThis as unknown as Record<string, unknown>;
 let frames: Array<(t: number) => void> = [];
@@ -23,7 +23,7 @@ function piece(x: number, y: number, s: number, d: number): Piece {
   };
 }
 
-async function visit(mode: "everything" | "lean" | "onlyInView", firstPass: number) {
+async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "sharp" | "end" = "end") {
   const { TilesRenderer } = await import("3d-tiles-renderer/three");
   let fetched = 0, clock = 0;
   const waiting: Array<[number, () => void]> = [];
@@ -50,8 +50,14 @@ async function visit(mode: "everything" | "lean" | "onlyInView", firstPass: numb
   look(0, 0);
   tiles.setCamera(cam);
   tiles.setResolution(cam, 360, 780);
-  tiles.errorTarget = SHARP * firstPass;
-  tiles.addEventListener("tiles-load-end", () => { tiles.errorTarget = SHARP; });
+  let ends = 0, sharp = 0, sharpFetched = 0;
+  const steps = mode === "steps" ? new LoadSteps(tiles, SHARP) : null;
+  if (!steps) tiles.errorTarget = SHARP * 3;
+  if (mode === "onlyInView") tiles.loadAncestors = tiles.loadSiblings = false;
+  tiles.addEventListener("tiles-load-end", () => {
+    if (++ends === 2) { sharp = clock; sharpFetched = fetched; }
+    if (steps) steps.loaded(); else tiles.errorTarget = SHARP;
+  });
 
   /** The share of the ground on screen with no piece drawn on it. */
   const empty = () => {
@@ -68,34 +74,32 @@ async function visit(mode: "everything" | "lean" | "onlyInView", firstPass: numb
     }
     return bare / all;
   };
-  let still = 0;
-  const frame = async (moving: boolean) => {
-    still = moving ? 0 : still + 1;
-    if (mode === "onlyInView") setLean(tiles, true);
-    if (mode === "lean") setLean(tiles, tiles.errorTarget === SHARP && still > 5);
+  const frame = async () => {
     tiles.update();
     const run = frames; frames = []; clock++;
     for (const f of run) f(0);
     for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i][0] <= clock) waiting.splice(i, 1)[0][1]();
     for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
   };
-  const settle = async () => { for (let calm = 0, n = 0; calm < 12 && n < 3000; n++) { await frame(false); calm = (tiles as unknown as { isLoading: boolean }).isLoading ? 0 : calm + 1; } };
-  await settle();
-  const opened = { fetched, at: clock, empty: empty(), shown: tiles.stats.visible };
+  const settle = async (untilSharp = false) => { for (let calm = 0, n = 0; calm < 12 && n < 3000 && !(untilSharp && sharp); n++) { await frame(); calm = (tiles as unknown as { isLoading: boolean }).isLoading ? 0 : calm + 1; } };
   let emptyWhileMoving = 0;
-  for (let i = 1; i <= 30; i++) { look(i * 12, i * 6); await frame(true); emptyWhileMoving = Math.max(emptyWhileMoving, empty()); }
+  await settle(touchAt === "sharp");
+  const opened = { sharp, sharpFetched, fetched, empty: empty(), shown: tiles.stats.visible };
+  steps?.touched();
+  for (let i = 1; i <= 30; i++) { look(i * 12, i * 6); await frame(); emptyWhileMoving = Math.max(emptyWhileMoving, empty()); }
   await settle();
   const moved = { fetched, empty: empty() };
   tiles.dispose();
   return { opened, emptyWhileMoving, moved };
 }
 
-test("Google 3D at rest fetches only what is in view, and moving never shows bare ground", async () => {
-  const before = await visit("everything", 3), lean = await visit("lean", FIRST_PASS), bare = await visit("onlyInView", FIRST_PASS);
-  assert.equal(lean.opened.shown, before.opened.shown, "just as sharp");
-  assert.ok(lean.opened.fetched < before.opened.fetched * 0.75, `${lean.opened.fetched} of ${before.opened.fetched} pieces`);
-  assert.ok(lean.opened.at < before.opened.at * 0.8, `${lean.opened.at} of ${before.opened.at} frames`);
-  assert.ok(lean.moved.fetched < before.moved.fetched, `${lean.moved.fetched} of ${before.moved.fetched} pieces after a move`);
-  assert.equal(lean.opened.empty + lean.emptyWhileMoving + lean.moved.empty, 0);
-  assert.ok(bare.emptyWhileMoving > 0.2, "why the neighbours are fetched while moving");
+test("Google 3D is sharp after fewer pieces, and moving never shows bare ground", async () => {
+  const before = await visit("everything"), steps = await visit("steps"), early = await visit("steps", "sharp"), bare = await visit("onlyInView");
+  assert.equal(steps.opened.shown, before.opened.shown, "just as sharp");
+  assert.ok(steps.opened.sharpFetched < before.opened.sharpFetched * 0.9, `${steps.opened.sharpFetched} of ${before.opened.sharpFetched} pieces`);
+  assert.ok(steps.opened.sharp < before.opened.sharp * 0.9, `${steps.opened.sharp} of ${before.opened.sharp} frames`);
+  assert.equal(steps.opened.fetched, before.opened.fetched, "in the end the same pieces are ready for a move");
+  assert.equal(steps.opened.empty + steps.emptyWhileMoving + steps.moved.empty, 0);
+  assert.equal(early.opened.empty + early.emptyWhileMoving + early.moved.empty, 0, "a touch as soon as it is sharp");
+  assert.ok(bare.emptyWhileMoving > 0.2, "why the neighbours are fetched too");
 });

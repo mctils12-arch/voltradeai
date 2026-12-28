@@ -119,17 +119,36 @@ export function detailFor(small: boolean, w: number, h: number): { errorTarget: 
   const fit = Math.sqrt((w * h) / 16_000);
   return small ? { errorTarget: Math.max(10, fit), pixelRatio: 2, maxMB: 512 } : { errorTarget: Math.max(8, fit), pixelRatio: 2, maxMB: 1024 };
 }
-/** The whole view is filled at this many times the final error first, then sharpened. */
-export const FIRST_PASS = 6;
-/** The camera has to rest this long before only the pieces in view are fetched. */
-export const LEAN_AFTER_MS = 300;
-/** Lean: only the pieces in view are fetched. Not lean: every coarser version and every neighbour too, so
- *  that a new part of the city shows at once while the camera moves. True when this changed something. */
-export function setLean(tiles: { loadAncestors: boolean; loadSiblings: boolean }, on: boolean): boolean {
-  if (tiles.loadAncestors === !on) return false;
-  tiles.loadAncestors = tiles.loadSiblings = !on;
-  return true;
+/** How the view loads, one step after the other, each when the one before is done:
+ *  1. the whole view, rough, with every neighbour: the picture that a move falls back on;
+ *  2. sharp, and only what is on screen;
+ *  3. the sharp neighbours, then 4. the versions in between, so that a move shows no hole and no blur.
+ *  A touch goes straight to the last step. `error` multiplies the final error in pixels. */
+export const LOAD_STEPS = [
+  { error: 3, siblings: true, ancestors: true },
+  { error: 1, siblings: false, ancestors: false },
+  { error: 1, siblings: true, ancestors: false },
+  { error: 1, siblings: true, ancestors: true },
+] as const;
+export class LoadSteps {
+  private step = 0;
+  constructor(private tiles: { errorTarget: number; loadSiblings: boolean; loadAncestors: boolean }, private finalError: number) { this.go(0); }
+  /** The step's pieces are all here. True when there is a next step to choose pieces for. */
+  loaded(): boolean { return this.go(this.step + 1); }
+  touched(): boolean { return this.go(LOAD_STEPS.length - 1); }
+  private go(to: number): boolean {
+    const s = LOAD_STEPS[to];
+    if (!s || (to > 0 && to <= this.step)) return false;
+    this.step = to;
+    this.tiles.errorTarget = this.finalError * s.error;
+    this.tiles.loadSiblings = s.siblings;
+    this.tiles.loadAncestors = s.ancestors;
+    return true;
+  }
 }
+/** The view opens on the map's ground height. It moves to Google's own only when that is this share of the
+ *  camera distance away: a move chooses and fetches the pieces again. */
+export const GROUND_OFF = 0.03;
 
 /** When a costly step runs: only after something changed, not sooner than `gapMs` after the last run;
  *  after a costly run it rests `share` times as long as that run took. */

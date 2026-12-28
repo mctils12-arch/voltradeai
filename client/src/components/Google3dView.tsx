@@ -12,7 +12,8 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, FIRST_PASS, GOOGLE_ROOT, LEAN_AFTER_MS, Pace, detailFor, google3dFetch, rangeForZoom, setLean, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import "./google3dView.css";
@@ -45,7 +46,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     scene.background = new Color(0x9cc3e6);
     const camera = new PerspectiveCamera(50, 1, 1, 1e8);
     const tiles = new TilesRenderer(GOOGLE_ROOT);
-    tiles.errorTarget = detail.errorTarget * FIRST_PASS; // the whole view first, sharp second
+    const steps = new LoadSteps(tiles, detail.errorTarget);
     tiles.lruCache.maxBytesSize = detail.maxMB * MB;
     tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
     tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
@@ -83,27 +84,32 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
 
     const controls = new GlobeControls(scene, camera, renderer.domElement);
     controls.enableDamping = true;
+    // The first pieces are whole states, whose flat faces lie kilometres above the city: the controls would
+    // lift the camera over them, everything would load for that height, and then again for the real view.
+    controls.adjustHeight = false;
     controls.setEllipsoid(tiles.ellipsoid, tiles.group);
     tiles.setCamera(camera);
 
     // the camera looks at the map's centre along the map's bearing
     const ell = tiles.ellipsoid;
     const east = new Vector3(), north = new Vector3(), up = new Vector3(), target = new Vector3(), dir = new Vector3();
+    const far = rangeForZoom(start.zoom, start.lat, el.clientHeight);
     const place = (groundM: number) => {
       const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), brg = MathUtils.degToRad(start.bearing);
-      const range = rangeForZoom(start.zoom, start.lat, el.clientHeight), tilt = MathUtils.degToRad(PITCH_DEG);
+      const tilt = MathUtils.degToRad(PITCH_DEG);
       ell.getEastNorthUpAxes(lat, lon, east, north, up);
       ell.getCartographicToPosition(lat, lon, groundM, target);
       dir.copy(north).multiplyScalar(Math.cos(brg)).addScaledVector(east, Math.sin(brg));
-      camera.position.copy(target).addScaledVector(up, range * Math.cos(tilt)).addScaledVector(dir, -range * Math.sin(tilt));
+      camera.position.copy(target).addScaledVector(up, far * Math.cos(tilt)).addScaledVector(dir, -far * Math.sin(tilt));
       camera.up.copy(up);
       camera.lookAt(target);
       camera.updateMatrixWorld();
     };
-    // ground height is unknown until tiles arrive: start from sea level, then settle once on the real ground
-    place(0);
+    // start on the map's own ground height, then settle once on Google's if that is well off
+    const ground = groundElevationSync(start.lng, start.lat) ?? 0;
+    place(ground);
     let touched = false, settled = false;
-    const onTouch = () => { touched = true; };
+    const onTouch = () => { touched = true; if (steps.touched()) choose.dirty = true; };
     renderer.domElement.addEventListener("pointerdown", onTouch);
     renderer.domElement.addEventListener("wheel", onTouch, { passive: true });
     const ray = new Raycaster();
@@ -117,10 +123,15 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     };
     tiles.addEventListener("tiles-load-end", () => {
       setReady(true);
-      if (tiles.errorTarget !== detail.errorTarget) { tiles.errorTarget = detail.errorTarget; choose.dirty = true; }
-      if (settled || touched) return;
-      const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
-      if (g != null) { settled = true; place(g); }
+      controls.adjustHeight = true;
+      choose.dirty = true;
+      if (!settled && !touched) {
+        const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
+        settled = g != null;
+        // a new place has no rough picture under it yet: load that with the rest, not only what is on screen
+        if (g != null && Math.abs(g - ground) > far * GROUND_OFF) { place(g); steps.touched(); return; }
+      }
+      steps.loaded();
     });
     tiles.addEventListener("load-error", (e: unknown) => { if ((e as { tile?: unknown }).tile == null) setProblem((p) => p ?? "Google 3D did not load. Check your connection and try again."); });
 
@@ -138,7 +149,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     };
 
     const seen = new Matrix4(), seenLens = new Matrix4();
-    let resized = true, movedAt = 0;
+    let resized = true;
     const size = () => {
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
       renderer.setSize(w, h);
@@ -156,8 +167,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       controls.update(Math.min(dt, 64) / 1000);
       camera.updateMatrixWorld();
       const moved = resized || !seen.equals(camera.matrixWorld) || !seenLens.equals(camera.projectionMatrix);
-      if (moved) { seen.copy(camera.matrixWorld); seenLens.copy(camera.projectionMatrix); choose.dirty = true; resized = false; movedAt = now; }
-      if (setLean(tiles, tiles.errorTarget === detail.errorTarget && now - movedAt > LEAN_AFTER_MS)) choose.dirty = true;
+      if (moved) { seen.copy(camera.matrixWorld); seenLens.copy(camera.projectionMatrix); choose.dirty = true; resized = false; }
       const t0 = performance.now();
       chose = false;
       tiles.update();
