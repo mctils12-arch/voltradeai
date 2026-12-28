@@ -1,9 +1,11 @@
-// The desktop drop-downs open under the pointer and on a press. A mouse press
-// arrives after the hover that opened the menu, so a plain open/closed switch
-// closed it again under the finger.
+// THE TOP MENUS (Trade, Data): which one is open and what opened it (2026-12-28 audit: a click on "Data" closed the menu
+// the pointer had just opened by resting on it, so a click seemed to do nothing). A press always leaves its menu open,
+// unless a press had opened it: then it closes. On a touch screen the browser sends the "pointer is over it" first and
+// the press right after, so a first tap opens too.
+export interface OpenMenu<Id extends string> { id: Id; by: "hover" | "press" }
 
-/** Which menu is open after a press on `id`. `pressed` is the menu an earlier
- *  press settled (null while the pointer alone has it open). */
-export function menuAfterPress<Id extends string>(id: Id, open: Id | null, pressed: Id | null): Id | null {
-  return open === id && pressed === id ? null : id;
-}
+export const menuOnHover = <Id extends string>(cur: OpenMenu<Id> | null, id: Id): OpenMenu<Id> =>
+  cur?.id === id ? cur : { id, by: "hover" };
+
+export const menuOnPress = <Id extends string>(cur: OpenMenu<Id> | null, id: Id): OpenMenu<Id> | null =>
+  cur?.id === id && cur.by === "press" ? null : { id, by: "press" };

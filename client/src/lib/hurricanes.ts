@@ -196,6 +196,12 @@ export function pickStormHit<T extends { properties?: Record<string, unknown> | 
   return best;
 }
 
+/** The feature a tap on a storm means: the most specific of what is painted at that pixel and what the tap picker handed
+ *  over (`handed`). A finger beside a thin track line hits nothing at the exact pixel, or only the wide cone under it. */
+export function stormHitForTap<T extends { properties?: Record<string, unknown> | null }>(atPixel: readonly T[] | null | undefined, handed: readonly T[] | null | undefined): T | null {
+  return pickStormHit([...(handed ?? []), ...(atPixel ?? [])]);
+}
+
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export function compass(deg: number | null | undefined): string | null {
   if (deg == null || !Number.isFinite(deg)) return null;

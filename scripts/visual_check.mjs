@@ -8859,8 +8859,8 @@ async function main() {
         await page.waitForTimeout(200);
         const costNote = await page.evaluate(() => document.querySelector(".vt-cost-note")?.textContent?.trim() || null);
         checks.info.costBudgetBadge = costNote;
-        if (costNote !== "heavy load") {
-          checks.failures.push(`cost-budget: expected 'heavy load' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
+        if (costNote !== "may be slow") {
+          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
         }
         // ── DRAPE-ORDER RATCHET (terrain-lag root cause, probe-proven
         // 2026-07-20): with terrain ON (it is, in this battery), a custom GL
@@ -10490,7 +10490,7 @@ async function main() {
         }
         if (!want.test(text)) fail(`${what}: the card does not say what the shape is: ${JSON.stringify(text.slice(0, 260))}`);
       };
-      await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 180 m; not this ship's own design/, "ship");
+      await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 591 ft; not this ship's own design/, "ship");
       // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
       const inspect = async (what, size) => {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
@@ -16978,7 +16978,7 @@ async function main() {
     // ── "Replay this voyage" (2026-12-10): the ship half, beside the plane ─────────────────────────────
     // One ship (MMSI 366999001) whose card read holds an older leg, a 7 h hole, then today's voyage:
     // 72 archived positions at the archive's 10-min open-water cadence with a 2 h coverage dropout
-    // inside, the newest fix 2 min ago (still reporting). The ship card must show "▶ Replay this
+    // inside, the newest fix 2 min ago (still reporting). The ship card must show "Replay this
     // voyage" (inside the card and the window; 44 px on a phone); a click opens the Time Machine on
     // the VOYAGE's range (its first fix → now), with that ship focused, every one of its 72 positions
     // drawn, the dropout left a gap (1), and the panel saying "whole voyage shown: 72 archived positions".
@@ -17111,7 +17111,7 @@ async function main() {
             fail(`@${tag}: no enabled "Replay this voyage" on the ship card (${JSON.stringify(card)})`);
             throw new Error("no control");
           }
-          if (card.text !== "▶ Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
+          if (card.text !== "Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
           if (!new RegExp(`${VN} archived positions`).test(card.title || "")) fail(`@${tag}: the control's title does not count the voyage's ${VN} positions ("${card.title}")`);
           const insideC = card.btn && card.card && card.btn.l >= card.card.l - 1 && card.btn.r <= card.card.r + 1;
           if (!insideC || card.btn.r > card.vw + 1 || card.btn.b > card.vh + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card })}`);
@@ -20209,7 +20209,7 @@ async function main() {
         // variable it awaits; a stale-sourced layer carries its freshness-contract chip (server/layerContract.ts)
         const vRow = await page.$eval('[data-vt-layer="vessels"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.vesselRow = vRow;
-        if (!/awaiting API key/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
+        if (!/waiting for access to the source/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
           vmFailures.push(`viewmemory: the keyless ships row does not say it awaits AISSTREAM_KEY: "${vRow}"`);
         const ppChip = await page.$eval('[data-testid="layer-contract-powerplants"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.powerplantsChip = ppChip;

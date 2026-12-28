@@ -129,3 +129,15 @@ export function portCountNote(ports: readonly PortNow[]): string {
     + (newest ? ` The newest one is from ${dayWords(fmtDateTime(Date.parse(newest)))}.` : "")
     + " Visits and stays cover the positions we did receive.";
 }
+
+/** The server's own honesty note, said for a reader: the same facts (lower bounds, thin history, no forecast) without
+ *  the working words. The number of visits comes from the server's text; a text this does not know passes through. */
+export function dwellCaveatText(caveat: string | null | undefined): string | undefined {
+  const text = String(caveat ?? "").trim();
+  if (!text) return undefined;
+  const min = /below (\d+) completed calls per port/.exec(text)?.[1];
+  if (!min || !/lower bounds/.test(text) || !/began 2026-07-03/.test(text)) return text;
+  return "Counted from the ship positions we have received ourselves since Jul 3, 2026. " +
+    "A stay can be longer than shown: when a ship's signal drops out, one visit counts as two shorter ones. " +
+    `Unusually long stays are only pointed out once a port has ${min} finished visits. This is a reported reading, not a forecast.`;
+}

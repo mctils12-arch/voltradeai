@@ -127,3 +127,11 @@ test("a hotspot (or any other point symbol) over a perimeter owns the click; the
   assert.equal(pointFeatureOwnsClick([{ layer: { id: "states-line", type: "line" } }]), false);
   assert.equal(pointFeatureOwnsClick(null), false);
 });
+
+test("a perimeter the tap picker chose opens, whatever symbol is under the finger", async () => {
+  const { perimeterAnswers } = await import("./firePerimeters.ts");
+  const hotspot = () => [{ layer: { id: "fires-sym", type: "symbol" } }];
+  assert.equal(perimeterAnswers({ vtChosen: true }, () => { throw new Error("not asked again"); }), true);
+  assert.equal(perimeterAnswers({}, hotspot), false, "without a decision the hotspot keeps its tap");
+  assert.equal(perimeterAnswers({}, () => []), true);
+});

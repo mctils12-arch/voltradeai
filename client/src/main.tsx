@@ -3,6 +3,7 @@ import App from "./App";
 import "./index.css";
 import "./phoneLayout.css";
 import "./mapClear.css";
+import "./mapTidy.css";
 import "./house.css";
 import "./house.site.css";
 import { startDeviceStore } from "./lib/deviceStore/client";

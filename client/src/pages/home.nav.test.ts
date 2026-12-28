@@ -48,7 +48,7 @@ test("the drop-downs are buttons a keyboard can work, and claim no menu keys the
   assert.doesNotMatch(nav, /role="menu(item)?"|aria-haspopup/);
   assert.match(nav, /aria-expanded=\{isOpen\}/);
   assert.match(nav, /onClick=\{\(\) => pressMenu\(menu\.id\)\}/);
-  assert.match(nav, /e\.key !== "Escape" \|\| !isOpen[\s\S]{0,200}setOpenMenuId\(null\);\s*e\.currentTarget\.querySelector<HTMLElement>\("button"\)\?\.focus\(\);/, "Escape closes it and the focus goes back to its button");
+  assert.match(nav, /e\.key !== "Escape" \|\| !isOpen[\s\S]{0,200}setMenuOpen\(null\);\s*e\.currentTarget\.querySelector<HTMLElement>\("button"\)\?\.focus\(\);/, "Escape closes it and the focus goes back to its button");
   assert.match(nav, /onBlur=\{\(e\) => \{ if \(e\.relatedTarget instanceof Node && !e\.currentTarget\.contains\(e\.relatedTarget\)\)/, "leaving with Tab closes it");
 });
 

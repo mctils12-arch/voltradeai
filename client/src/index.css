@@ -2697,6 +2697,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    phone the control is a full 44px tap target */
 .vt-satfinder-chip:disabled { cursor: default; opacity: 0.7; }
 @media (max-width: 767px) { .vt-replay-flight-chip { min-height: 44px; } }
+/* a line icon in front of a button's or link's words */
+.vt-btn-icon { display: inline-block; vertical-align: -1.5px; margin-right: 5px; }
+.vt-link-icon { display: inline-block; vertical-align: -1px; margin-left: 4px; }
 /* "Take me there" on an airline: the cluster readout and its Next control
    under the airline chips (AirlineGroupNav.tsx); 44px tap target on a phone */
 .vt-fleet-nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
@@ -2807,10 +2810,18 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-site-card-body { font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); margin: 10px 0 0; }
 /* stat-chip row (design 1a: ALT · SPEED · INCL · PERIOD family) */
 .vt-card-stats {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  display: flex; flex-wrap: wrap;
   gap: 6px; padding: 12px 14px 0; flex: 0 0 auto;
 }
+/* a box is as wide as its own words (lib/cardChips.ts gives both widths; --vt-chip-k is the phone's larger type).
+   Side by side while the row fits; the moment it does not, the middle value jumps and every box takes half a line.
+   Values wrap, they are never cut. */
 .vt-card-stat {
+  flex: 1 1 clamp(
+    var(--vt-chip-w, 0px) * var(--vt-chip-k, 1),
+    (var(--vt-chip-row, 0px) * var(--vt-chip-k, 1) - 100%) * 999,
+    50% - 3px);
+  max-width: 100%;
   background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
   border-radius: 8px; padding: 7px 8px 8px;
   display: flex; flex-direction: column; gap: 3px; min-width: 0;
@@ -2818,11 +2829,11 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-card-stat-l {
   font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
   color: #6d87b8; text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .vt-card-stat-v {
   font-family: var(--font-mono); font-size: 12.5px; color: #dbe7ff;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 /* live-trail freshness line — compact-card honesty (amber caveat family
    from the design doc's provenance lines) */
@@ -2876,6 +2887,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   color: #6d87b8; text-transform: uppercase; margin-bottom: 3px;
 }
 .vt-card-fact-v { font-family: var(--font-mono); font-size: 12.5px; color: #d6e4ff; overflow-wrap: anywhere; }
+/* the figures only a specialist needs, folded at the end of the facts */
+.vt-card-technical { margin-top: 12px; }
+.vt-card-technical > summary {
+  display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; list-style: none;
+  font-size: 12px; font-weight: 600; color: #7f9cc9;
+}
+.vt-card-technical > summary::-webkit-details-marker { display: none; }
+.vt-card-technical[open] > summary .vt-link-icon { transform: rotate(180deg); }
+.vt-card-technical > .vt-card-facts { margin-top: 8px; }
 /* bottom-sheet drag handle — phone only (design 1c/1d) */
 .vt-card-handle { display: none; }
 @media (max-width: 767px) {
@@ -6508,6 +6528,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-l { font-size: 11px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-v,
   .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat { --vt-chip-k: 1.16; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-body { font-size: 14px; line-height: 1.6; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
   .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
@@ -6913,6 +6934,13 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 .vt-map-search-opt-on { background: rgba(77, 159, 255, 0.14); }
 .vt-map-search-opt-title { color: var(--text-primary); font-size: 13px; }
 .vt-map-search-opt-sub { color: var(--text-tertiary); font-size: 11px; }
+/* "Delta only": the airline filter in force, inside the field (an open card stands right under it), with its way out */
+.vt-map-search-only {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 7px 0 10px; margin-right: 6px;
+  border-radius: 999px; border: 1px solid var(--accent); background: rgba(77, 159, 255, 0.14);
+  color: var(--text-primary); font-size: 12px; font-weight: 600; font-family: var(--font-body); white-space: nowrap; cursor: pointer;
+}
+@media (max-width: 767px), (pointer: coarse) { .vt-map-search-only { min-height: 40px; } }
 .vt-map-search-status {
   margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.4;
   background: rgba(8, 16, 30, 0.94); color: var(--text-secondary); border: 1px solid rgba(77, 159, 255, 0.15);

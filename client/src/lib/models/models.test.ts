@@ -15,6 +15,7 @@ import { SAT_MODEL_IDS, satDesignFor, satDesignLabel } from "./satDesigns.js";
 import { CRAFT_STRIDE_BYTES, inspectView, selectedPx, TAIL_SIT, craftFloorPx, craftLight, craftTriangleBudget, dayFactor, packCraft, planCraft, shadowPatch, sunEnu, viewMargin, type CraftItem } from "./craftField.js";
 import { noseForward, satAttitude, satLight, satSunlight } from "./satMesh.js";
 import { planShips, symbolHandover } from "../vesselLayer.js";
+import { setUnits } from "../units.js";
 import { VT_LIT_GLSL } from "./litShader.js";
 import { buildShips } from "../vesselLayer.js";
 import { rotationMat3 } from "../orbital/model3d.js";
@@ -135,7 +136,10 @@ test("ships: the class comes from the AIS type, never more than that is claimed"
     [37, "X", 10, "ship_motorboat"], [37, "X", 30, "ship_yacht"], [37, "X", 90, "ship_superyacht"], [36, "X", 12, "ship_sail"], [40, "X", 40, "ship_hsc"],
   ] as const) assert.equal(shipModelFor(type, name, len)?.model, id, `${type} ${name} ${len}`);
   for (const t of [null, undefined, 0, 20, 99, 57]) assert.equal(shipModelFor(t), null);
+  setUnits("metric");
   assert.match(shipModelLabel(80, "X", 250, 44), /General tanker shape, sized to this ship's broadcast 250 m; not this ship's own design/);
+  setUnits("imperial");
+  assert.match(shipModelLabel(80, "X", 250, 44), /sized to this ship's broadcast 820 ft; not/, "the size follows the unit setting");
   assert.match(shipModelLabel(70, "X", 180, 30), /^General cargo ship shape \(drawn as a bulk carrier with cranes\), sized to/, "AIS says cargo; the sort is only how it is drawn");
   assert.match(shipModelLabel(null), /does not say what type/);
 });

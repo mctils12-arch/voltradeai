@@ -24,7 +24,7 @@ test("the satellite follow never writes MapLibre's camera itself", () => {
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(|setCenterElevation|setCenterClampedToGround|isZooming/.test(follow), "only the host moves the camera");
   assert.ok(/craftCamRef\.current\?\.frame\(c, frameCore\(\)\.now\(\)\)/.test(follow), "the host gets the craft's position every frame, at the frame's own time");
   assert.ok(!/dragstart/.test(follow), "a drag turns the view; it never ends the lock");
-  const focus = between(page, "const focusSat = (", "const aps = apsidesKm(");
+  const focus = between(page, "const focusSat = (", "const face = () => satCardFace(");
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(/.test(focus) && /lockSat\("craft", true\)/.test(focus), "a click hands the glide to the host too");
 });
 

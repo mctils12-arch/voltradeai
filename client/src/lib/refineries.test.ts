@@ -78,9 +78,11 @@ test("Baytown card: EIA's published capacities verbatim, units through the forma
   const c = refineryDetail(f.properties, doc.meta.as_of, "metric");
   const x = facts(c);
   assert.match(x["Crude distillation, operable"], /564,500 barrels\/calendar day · 588,000 barrels\/stream day \(as of January 1, 2026\)/);
-  assert.equal(x["Operator (as EIA lists it)"], "EXXONMOBIL REFINING & SUPPLY CO");
+  assert.equal(x.Operator, "ExxonMobil Refining & Supply Co");
+  assert.equal(x["Parent company"], "Exxon Mobil Corp");
+  assert.equal(x.Region, "Gulf Coast · Texas Gulf Coast", "PADD 3 by its name");
   assert.equal(x["Throughput / utilisation"], `${NOT_PUBLISHED_BY_EIA} per refinery`);
-  assert.match(c.body, /Cat cracking: fresh feed: 204,500 b\/cd · 220,000 b\/sd/);
+  assert.match(c.body, /Cat cracking: fresh feed: 204,500 barrels\/calendar day · 220,000 barrels\/stream day/);
   assert.match(c.body, /Sulfur: 1,828 short tons\/day/);
   assert.match(c.body, /No emissions figure is inferred/);
   assert.match(c.body, /km\b/);
@@ -98,7 +100,7 @@ test("MapLibre-stringified nested properties still render the unit and pipeline 
   const a = refineryDetail(f.properties, doc.meta.as_of, "metric");
   const b = refineryDetail(flat, doc.meta.as_of, "metric");
   assert.equal(a.body, b.body);
-  assert.match(b.body, /Petroleum products line \(Bengal Pipeline, SHELL MIDSTREAM PARTNERS\)/);
+  assert.match(b.body, /Petroleum products line \(Bengal Pipeline, Shell Midstream Partners\)/);
 });
 
 test("a plant with no crude unit says so instead of a zero", () => {

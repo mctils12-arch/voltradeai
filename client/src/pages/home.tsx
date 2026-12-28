@@ -10,6 +10,9 @@ import type { AnalyzeSectionId, TradeTab } from "@/trade/zones";
 // and the ETF builder are its panels; the old page components stay as the
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
+import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
+import { forgetChat } from "@/lib/analystChat";
+import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
 import DataMapPage from "./datamap";
 import { useToast } from "@/hooks/use-toast";
 import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
@@ -23,7 +26,6 @@ import { paneIdFromHash } from "../bot/popout";
 import LoginPage from "./login";
 import { SignInOverMap } from "../components/SignInOverMap";
 import { keepsShellUnderSignIn, tabAfterSignIn } from "../lib/signInReturn";
-import { menuAfterPress } from "../lib/navMenu";
 
 type TabId = "analyze" | "research" | "scanner" | "news" | "watchlist" | "data" | "planner" | "taxes" | "forecast" | "brain" | "dossier" | "bot";
 
@@ -246,43 +248,35 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // Desktop hover dropdowns — which top-nav menu (NavMenuId) is open, with
   // a small close delay so the pointer can travel button → menu without it
   // snapping shut. Only one menu is open at a time.
-  const [openMenuId, setOpenMenuId] = useState<null | NavMenuId>(null);
+  const [menuOpen, setMenuOpen] = useState<OpenMenu<NavMenuId> | null>(null);
   const menuCloseTimer = useRef<number | null>(null);
-  /** the menu a press has settled: hovering opens a menu, and the press that
-   *  follows must keep it open, not close what the hover just opened */
-  const pressedMenu = useRef<NavMenuId | null>(null);
-  useEffect(() => { if (!openMenuId) pressedMenu.current = null; }, [openMenuId]);
   // Escape puts away a menu the pointer opened (one that holds the focus answers for itself, below)
   useEffect(() => {
-    if (!openMenuId) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpenMenuId(null); };
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(null); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openMenuId]);
+  }, [menuOpen]);
 
-  const openMenu = (id: NavMenuId) => {
+  const keepMenu = () => {
     if (menuCloseTimer.current) {
       window.clearTimeout(menuCloseTimer.current);
       menuCloseTimer.current = null;
     }
-    setOpenMenuId(id);
   };
+  const openMenu = (id: NavMenuId) => { keepMenu(); setMenuOpen((cur) => menuOnHover(cur, id)); };
   const closeMenu = (delay = 120) => {
     if (menuCloseTimer.current) window.clearTimeout(menuCloseTimer.current);
-    menuCloseTimer.current = window.setTimeout(() => setOpenMenuId(null), delay);
+    menuCloseTimer.current = window.setTimeout(() => setMenuOpen(null), delay);
   };
-  const pressMenu = (id: NavMenuId) => {
-    const open = menuAfterPress(id, openMenuId, pressedMenu.current);
-    pressedMenu.current = open;
-    if (open) openMenu(open); else setOpenMenuId(null);
-  };
+  const pressMenu = (id: NavMenuId) => { keepMenu(); setMenuOpen((cur) => menuOnPress(cur, id)); };
 
   // Execute a nav-menu leaf's action. Tab actions honor auth gating via
   // handleTabClick; hash actions open a datamap overlay (its hashchange listener
   // reacts, and the hash-sync effect below won't stomp a "#/data/..." subpath);
   // route actions navigate a wouter page. Closes any open menu after.
   const runNavAction = (action: NavAction) => {
-    setOpenMenuId(null);
+    setMenuOpen(null);
     if (action.kind === "route") { navigate(action.route); return; }
     if (action.kind === "hash") {
       window.location.hash = action.hash; // fires hashchange → datamap opens overlay
@@ -319,6 +313,12 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     if (!authRef.current) return;
     setPendingTab(tabRef.current);
     setSessionNotice(SESSION_EXPIRED_NOTICE);
+    setShowLogin(true);
+  }), []);
+
+  // a panel of the map asks for the sign-in view (lib/askSignIn): it is drawn over the map, which stays as it is
+  useEffect(() => onAskSignIn(() => {
+    if (authRef.current) setSessionNotice(SESSION_EXPIRED_NOTICE);
     setShowLogin(true);
   }), []);
 
@@ -403,6 +403,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setShowLogin(false);
     setActiveTab(tabAfterSignIn(pendingTab, activeTab));
     setPendingTab(null);
+    announceSignedIn();
   };
 
   const handleLogout = async () => {
@@ -413,6 +414,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       toast({ title: "You are still signed in", description: "The sign-out didn't go through. Try again in a moment.", variant: "destructive" });
       return;
     }
+    forgetChat();
     // nothing the account could see stays behind for whoever uses this browser next
     queryClient.setQueryData(["/api/auth/me"], { authenticated: false });
     setActiveTab("analyze");
@@ -495,18 +497,18 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               instead of four direct buttons. Menu leaves run NavActions. */}
           {(isOwner ? [...NAV_MENUS, ENGINE_MENU] : NAV_MENUS).map(menu => {
             const menuActive = MENU_TABS[menu.id].has(activeTab);
-            const isOpen = openMenuId === menu.id;
+            const isOpen = menuOpen?.id === menu.id;
             return (
               <div
                 key={menu.id}
                 className="analyze-dropdown-wrapper"
                 onMouseEnter={() => openMenu(menu.id)}
                 onMouseLeave={() => closeMenu(120)}
-                onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpenMenuId((cur) => (cur === menu.id ? null : cur)); }}
+                onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setMenuOpen((cur) => (cur?.id === menu.id ? null : cur)); }}
                 onKeyDown={(e) => {
                   if (e.key !== "Escape" || !isOpen) return;
                   e.stopPropagation(); // the map's own Escape is for its cards
-                  setOpenMenuId(null);
+                  setMenuOpen(null);
                   e.currentTarget.querySelector<HTMLElement>("button")?.focus();
                 }}
               >

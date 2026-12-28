@@ -212,7 +212,7 @@ export function snowDetail(r: SnowRow | null | undefined, trend?: DailyPoint[] |
       { label: "NRCS station page", href: `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(r.id)}` },
     ],
     sourceTag: "USDA NRCS SNOTEL",
-    sourceUrl: "https://wcc.sc.egov.usda.gov/awdbRestApi/swagger-ui/index.html",
+    sourceUrl: "https://www.nrcs.usda.gov/",
   };
 }
 
