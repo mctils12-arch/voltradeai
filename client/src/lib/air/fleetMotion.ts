@@ -19,6 +19,10 @@ export interface FleetRow {
   gap?: boolean;
 }
 
+/** A feed answer as the page gets it: more fields than these, passed on untouched. */
+export type LiveAirRow = FleetRow & Record<string, unknown>;
+export interface LiveAirAnswer { aircraft?: LiveAirRow[]; global?: unknown; time?: unknown }
+
 /** a correction never takes longer, and one that would is closed in FLEET_CATCHUP_SEC */
 export const FLEET_EASE_MAX_SEC = 12;
 export const FLEET_EASE_MIN_SEC = 1.5;
