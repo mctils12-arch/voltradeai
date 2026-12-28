@@ -127632,6 +127632,8 @@ FOUND in the code: 1 a phone accepted an error of 28, and the renderer counts th
 CHANGED: 1 error 28 to 10 on phones, 16 to 8 elsewhere; pixel ratio up to 2 on phones (was 1.5); tile memory 256 to 512 MB on phones, 768 to 1,024 elsewhere. 2 a 429, 502, 503 or 504 for a piece is asked again after 1, 3 and 8 s. 3 anisotropy up to 8.
 NEEDS #2215 with it, which takes Google 3D pieces out of the copying guard. Without it the finer view asks for more pieces and meets the guard sooner.
 COST: none added. Google bills the root request only; pieces inside a session are free.
-NOT CHECKED: real tiles, frame rate and memory. The view opens only for the signed-in owner, and no signed-in browser with 3D graphics was at hand. The numbers above are chosen, not measured.
+MEASURED 21:40 ET on real tiles over uptown Charlotte, in the owner's signed-in Chrome (Intel Iris Xe) on the live site, at a phone's size (360x780), the live view's own error target changed by hand. At 28: 205 pieces, 0 failed, 119 MB, windows visible. At 10: 255 requests in under 10 s, the site's own guard answered 429 to 13 and 403 to 82, 95 pieces failed for good and the ground had blue holes like the ones in the owner's picture. 231 MB, 99 pieces drawn; settled at about 50 frames a second, 23 to 32 while loading.
+CORRECTED: the guard makes the holes; the error target alone does not explain them. Do not release this before #2215.
+NOT CHECKED: this branch's build itself on real tiles, 10 with no request refused, and a real phone.
 ROLLBACK: revert.
 STARVED: no.
