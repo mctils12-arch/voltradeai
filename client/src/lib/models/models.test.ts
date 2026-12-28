@@ -322,8 +322,8 @@ test("satellites: the drawn size follows the real one, and the card says the rea
   const share = (id: string) => satSizeShare(id);
   assert.ok(share("nasa_iss") > share("sat_tiangong") * 1.001 && share("sat_tiangong") > share("sat_starlink_v2") && share("sat_starlink_v2") > share("sat_gps_iii") && share("sat_gps_iii") > share("sat_oneweb") && share("sat_oneweb") > share("sat_superdove"));
   const of = (name: string) => satDesignFor({ name, objectType: "PAYLOAD", rcsSize: "LARGE", altKm: 500 })!;
-  assert.equal(satSizeText(of("ISS (ZARYA)")), "358 ft (109 m) at its longest");
-  assert.equal(satSizeText(of("STARLINK-31234")), "92 ft (28 m) at its longest");
+  assert.equal(satSizeText(of("ISS (ZARYA)")), "358 ft at its longest");
+  assert.equal(satSizeText(of("STARLINK-31234")), "92 ft at its longest");
   assert.equal(satSizeText(of("SOMETHING NEW")), null, "a general shape: nobody told us its size");
   assert.equal(satSizeText(of("THEMIS A")), null, "its long booms are cut short in the model");
 });
