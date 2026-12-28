@@ -127833,7 +127833,7 @@ CHECKED on the same page with the same rules applied: no text under 11 px left i
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
 ROLLBACK: revert.
 STARVED: no.
-## 2026-12-28 (owner-directed session, Sunday evening ET, market closed) [REPAIR] — the freshness table called the satellite archive dead while it was being written (v1.0.1852)
+## 2026-12-28 (owner-directed session, Sunday evening ET, market closed) [REPAIR] — the freshness table called the satellite archive dead while it was being written (v1.0.1853)
 ASK: Mike, 2026-12-27, "all fix them" and "Release them"; this is what the live check after #2185 found.
 TERRITORY: datacore/manifests/satellites.json (one line), server/streamsInventory.test.ts, server/airQuality.ts + test. No bot, strategy or measurement code.
 FOUND, 2026-12-28 00:02-00:07Z: /api/data/satellites served all four groups from the new source (17 / 11,153 / 40 / 556) with no write error in the logs, yet /api/data/freshness still read archive:satellites "dead". The archive keeps one folder per group; the inventory scan looks inside folders only when the manifest says "layout": "per_entity_dirs", and this manifest did not.
