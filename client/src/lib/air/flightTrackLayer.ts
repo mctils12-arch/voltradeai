@@ -61,7 +61,11 @@ import {
   TZ_MARK_WIDTH_PX,
   altRampColor,
 } from './trackModel.js';
-import { AIR_MESHES, AIR_MESH_STRIDE, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import type { TierReading } from '../deviceTier.js';
+import { SmoothPass } from '../models/smoothPass.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
+import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
@@ -152,9 +156,13 @@ export interface TrackGeomInput {
   /** ground elevation per sample in the DISPLAY datum (queryTerrainElevation
    *  output — ALREADY exaggeration-scaled; 0 = terrain off / sea level). */
   groundZ: Float32Array;
-  /** ramp domain over the visible track (REAL meters). */
+  /** colour ramp domain (metres; trackModel.TRACK_ALT_DOMAIN_M). */
   altMin: number;
   altMax: number;
+  /** the altitude each sample is COLOURED by (true MSL) where altM is a
+   *  display height (above a flat map, lifted over the terrain mesh).
+   *  Default: altM. */
+  colorAltM?: Float32Array;
   /** REAL meters the curtain bottom sits below groundZ — the drape overlap.
    *  Callers pass CURTAIN_BELOW_TERRAIN_M with terrain ON (scaled by
    *  altScale internally so it stays 40 real meters under the exaggerated
@@ -274,6 +282,7 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
   };
 
   const { merc, altM, groundZ, altMin, altMax } = input;
+  const tint = input.colorAltM ?? altM;
   const traceLift = TRACE_ABOVE_TERRAIN_M * altScale;
   const curtainDrop = (input.drapeBelowM ?? CURTAIN_BELOW_TERRAIN_M) * altScale;
 
@@ -291,8 +300,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     const topA = altM[i] * altScale, topB = altM[i + 1] * altScale;
     const botA = groundZ[i] - curtainDrop, botB = groundZ[i + 1] - curtainDrop;
     // side/dir/width all 0: side 0 zeroes the screen extrusion (world-space
@@ -312,8 +321,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     ribbon(ax, ay, altM[i] * altScale, bx, by, altM[i + 1] * altScale,
       ALT_LINE_WIDTH_PX, [ca[0], ca[1], ca[2], 1], [cb[0], cb[1], cb[2], 1]);
   }
@@ -341,6 +350,8 @@ export interface TrackTail {
   fromMercX: number; fromMercY: number; fromAltM: number; fromGroundZ: number;
   toMercX: number; toMercY: number; toAltM: number; toGroundZ: number;
   altMin: number; altMax: number;
+  /** the altitudes the two ends are coloured by (TrackGeomInput.colorAltM) */
+  fromColorAltM?: number; toColorAltM?: number;
   drapeBelowM?: number;
   /** TERRAIN-FOLLOWING (2026-09-30): interior points between from and to,
    *  each with the RENDERED ground under it, so a long tail's trace and
@@ -368,8 +379,11 @@ export function buildTailVertices(tail: TrackTail, altScale: number): Float32Arr
     merc[(k + 1) * 2] = p.mercX; merc[(k + 1) * 2 + 1] = p.mercY; altM[k + 1] = p.altM; groundZ[k + 1] = p.groundZ;
   });
   merc[(n - 1) * 2] = tail.toMercX; merc[(n - 1) * 2 + 1] = tail.toMercY; altM[n - 1] = tail.toAltM; groundZ[n - 1] = tail.toGroundZ;
+  const cFrom = tail.fromColorAltM, cTo = tail.toColorAltM;
+  const colorAltM = cFrom != null && cTo != null && Number.isFinite(cFrom) && Number.isFinite(cTo)
+    ? Float32Array.from({ length: n }, (_, k) => cFrom + ((cTo - cFrom) * k) / (n - 1)) : undefined;
   const out = buildTrackVertices(
-    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM },
+    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM, colorAltM },
     altScale,
   );
   if (tail.estimated) {
@@ -550,6 +564,10 @@ export interface TrackMarker {
   /** AIR_SHAPE code — the selected aircraft's class silhouette
    *  (symbols-not-dots holds for the marker too). */
   shape: number;
+  /** the aircraft type's 3D model; null = the class silhouette above */
+  model?: AirModel | null;
+  /** standing on the ground (wheels down) */
+  onGround?: boolean;
   /** the position is an ESTIMATE or held (no real fix for over 30 s): the
    *  glyph, drop line and ground dot are drawn at TRACK_ESTIMATED_ALPHA */
   estimated?: boolean;
@@ -603,6 +621,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** the last tail input (getTailEnd — the planned-route seam source). */
   private tail: TrackTail | null = null;
   private marker: TrackMarker | null = null;
+  /** the selected plane as its own type's model */
+  private readonly craft = new CraftField({ meshBudgetMB: 4 });
+  private readonly smooth = new SmoothPass();
+  private craftShown = false;
   private altScale = 1;
   private dirty = false;
   private tailDirty = false;
@@ -670,6 +692,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
           this.mGlyphBuffer, this.mDotBuffer, this.mLineBuffer]) if (b) gl.deleteBuffer(b);
       }
     } catch { /* context gone — handles are already invalid */ }
+    this.craft.dropGl(gl ? (gl as WebGL2RenderingContext) : null);
+    this.smooth.dropGl(gl ?? null);
     this.program = this.mProgram = null;
     this.buffer = this.indexBuffer = this.tailBuffer = this.tailIndexBuffer = null;
     this.mGlyphBuffer = this.mDotBuffer = this.mLineBuffer = null;
@@ -972,6 +996,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.mGlyphShape = shape;
     }
 
+    // standing on the ground as a full-size model: nothing to drop a line to
+    if (m.onGround && this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : 0, w)) return;
     // 1) AGL drop line (only when altitude is known — never invent AGL)
     if (hasAlt) {
       if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_LINE_RGBA));
@@ -990,6 +1016,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
     gl.enableVertexAttribArray(this.mALocal);
     gl.vertexAttribPointer(this.mALocal, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, DOT_SEGS * 3);
+    if (this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : altZ / (this.altScale || 1), w)) {
+      gl.disableVertexAttribArray(this.mALocal);
+      return;
+    }
     // 3) the aircraft at altitude (altFrac 1): world-space 3D mesh, nose
     // along the track, pitched by the climb (airLayer's airWorldVertex)
     if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_GLYPH_RGBA));
@@ -1001,6 +1031,39 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (this.mU.world) gl.uniform1f(this.mU.world, 0);
     gl.disableVertexAttribArray(this.mALocal);
   }
+
+  /** True when the selected plane's own model was drawn. While it is still
+   *  downloading (or the type has none) the class silhouette stands in. */
+  private drawMarkerModel(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, m: TrackMarker, altM: number, bufferW: number): boolean {
+    this.craftShown = false;
+    const wake = () => { this.map?.triggerRepaint(); };
+    if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, wake)) return false;
+    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
+    const px = Math.max(floorCss, m.model.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
+    const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
+    this.craftPx = px;
+    const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(m.model.model), () => this.map?.triggerRepaint());
+    this.craft.setItems([{
+      model: m.model.model, mercX: m.mercX, mercY: m.mercY, altM, headingDeg: m.headingDeg,
+      climb: Number.isFinite(m.climb) ? (m.climb as number) : 0, velX: 0, velY: 0, ground: !!m.onGround, scaleX: 1, scaleY: 1,
+      floorPx: floorCss * cssPixelRatio(this.map, bufferW),
+      band: m.onGround || Number.isNaN(m.altM) ? AIR_BAND.GROUND : m.altM < 3000 ? AIR_BAND.LOW : AIR_BAND.CRUISE, paint: m.model.painted?.paint, hi: true, close,
+    }], m.mercX, m.mercY);
+    this.smooth.at(gl, this.frame, { mercX: m.mercX, mercY: m.mercY, altZ: altM * this.altScale }, px * cssPixelRatio(this.map, bufferW) * 0.95, DEPTH_SLICE_NEAR, wake, () =>
+      this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() }));
+    this.craftShown = this.craft.size > 0;
+    return this.craftShown;
+  }
+
+  private craftPx = 0;
+  private inspect: InspectSize | null = null;
+  /** Inspect: the selected plane fills the view and grows with the zoom; null = back to its tapped size */
+  setInspect(size: InspectSize | null): void { this.inspect = size; this.repaint(); }
+  /** how long the selected plane's model is on screen, CSS px (0 = the plain shape) */
+  getMarkerPx(): number { return this.craftShown ? this.craftPx : 0; }
+
+  /** the selected plane was drawn as its own type's model (harness seam) */
+  isMarkerModelShown(): boolean { return this.craftShown; }
 
   private bindProjection(
     gl: WebGL2RenderingContext,
@@ -1102,4 +1165,4 @@ export class FlightTrackLayer implements CustomLayerInterface {
 // (≤ 25 pieces). 2048 is the full-tier ceiling (terrainFollow.trackBudget). maxFeatures counts TRAIL POINTS,
 // not aircraft — this layer draws one selected aircraft's history.
 export const maxFeatures = FT_MAX_FEATURES;
-export const vramBudget = 2; // MB
+export const vramBudget = 2 + 4; // MB: track strips, then the selected plane's model
