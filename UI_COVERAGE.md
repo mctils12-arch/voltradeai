@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 320 | 5 | 2 | 25 | 11 |
+| HTTP routes | 320 | 5 | 2 | 26 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -85,7 +85,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/shorts/dashboard` | `server/routes.ts` | pre-refocus route; no page reads it. Removal candidate. |
 | route | `GET /api/trades/history` | `server/routes.ts` | pre-refocus route. Removal candidate. |
 
-## Plumbing: not user features (39)
+## Plumbing: not user features (40)
 
 | Kind | Item | Why |
 |---|---|---|
@@ -103,6 +103,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `POST /api/bot/refresh-signals` | operator action |
 | route | `GET /api/data/aircraft/plan-status` | flight-plan pipeline status; belongs in Pipeline health if anywhere |
 | route | `GET /api/data/aircraft/intent-coverage` | coverage counters for the intent join |
+| route | `GET /sitemap.xml` | crawler file: the open pages and newsletter issues |
 | route | `GET /api/data/polar/status` | What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10). |
 | route | `GET /api/data/procedures/status` | procedures loader status |
 | route | `GET /robots.txt` | crawler file |
