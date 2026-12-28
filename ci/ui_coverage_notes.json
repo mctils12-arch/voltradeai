@@ -184,6 +184,10 @@
   "GET /api/data/disruptions": [
    "missing",
    "RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet."
+  ],
+  "GET /api/data/vessels": [
+   "surfaced",
+   "The map's ships layer. datamap.tsx builds the address from the layer's id, so no page names it in full; the front page stopped reading it on 2026-12-28 (GET /api/public/globe)."
   ]
  },
  "probes": {

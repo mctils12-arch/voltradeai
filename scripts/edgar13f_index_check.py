@@ -118,8 +118,8 @@ def next_page_url(route: str, page: dict) -> str | None:
 
 # ── network ────────────────────────────────────────────────────────────────
 
-def _get(url: str, ua: str, timeout: float = 60.0) -> tuple[int, str]:
-    req = urllib.request.Request(url, headers={"User-Agent": ua})
+def _get(url: str, ua: str, timeout: float = 60.0, own_site: bool = False) -> tuple[int, str]:
+    req = urllib.request.Request(url, headers={"User-Agent": ua, **({"x-diag-token": os.environ["DIAG_TOKEN"]} if own_site and os.environ.get("DIAG_TOKEN") else {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "replace")
@@ -154,7 +154,7 @@ def fetch_held(base: str, frm: str, to: str, ua: str) -> tuple[set[str], dict]:
     route = f"{base}/api/data/filings13f/history"
     url = f"{route}?from={frm}&to={to}&limit=500"
     while url:
-        code, text = _get(url, ua, timeout=120.0)
+        code, text = _get(url, ua, timeout=120.0, own_site=True)
         if code != 200:
             raise RuntimeError(f"history: HTTP {code} for {url}")
         page = json.loads(text)
