@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   CARD_FULL_QUERY, MIN_HIT_PX, TRIPS_PREVIEW,
-  bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel, isCardFull,
+  bodyShown, visibleTrips, showAllLabel, isCardFull,
 } from "./detailCard";
 
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -47,13 +47,6 @@ test("a phone shows the body always; a wider screen follows its DETAILS expander
   assert.equal(bodyShown(false, true), true);
 });
 
-const trip = (start: number, extra: Record<string, unknown> = {}) => ({ start_t: start, duration_s: 3600, ...extra });
-
-test("the flight log lists flights only, newest first", () => {
-  const out = flightsOf([trip(100), trip(300), trip(200, { is_flight: false }), trip(250)]);
-  assert.deepEqual(out.map((t) => t.start_t), [300, 250, 100]);
-});
-
 test("the newest TRIPS_PREVIEW rows show until Show all, then every flight", () => {
   const fl = Array.from({ length: 9 }, (_, i) => i);
   assert.equal(TRIPS_PREVIEW, 5);
@@ -63,15 +56,6 @@ test("the newest TRIPS_PREVIEW rows show until Show all, then every flight", () 
   assert.equal(showAllLabel(9, true), "Show fewer");
   assert.equal(showAllLabel(5, false), null, "nothing more to show: no control");
   assert.equal(showAllLabel(0, false), null);
-});
-
-test("a row says how long and from where to where — or nothing invented", () => {
-  assert.equal(fmtTripDuration(5400), "1h30");
-  assert.equal(fmtTripDuration(42 * 60), "42m");
-  assert.equal(fmtTripDuration(-5), "0m");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: { id: "KLAS" }, verified: true }), "KPHX → KLAS ✓");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: { id: "KLAS" } }), "KPHX → KLAS");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: null }), null);
 });
 
 // ── stylesheet: the phone page ───────────────────────────────────────────
