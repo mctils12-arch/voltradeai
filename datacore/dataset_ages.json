@@ -1,6 +1,13 @@
 {
  "_doc": "Generated from datacore/dataset_manifests.json by scripts/dataset_manifest.py write_ages(); never hand-edited. The fields shared/datasetFreshness.ts reads, per served dataset.",
  "datasets": {
+  "asset_events": {
+   "dataset_id": "asset_events",
+   "version": "20261228T000427Z-ff4fc468",
+   "built_at": "2026-12-28T00:04:27Z",
+   "source_date": "2026-02-27",
+   "feature_count": 7846
+  },
   "boundaries": {
    "dataset_id": "boundaries",
    "version": "20260704T213214Z-95828f37",

@@ -127899,3 +127899,14 @@ CHANGED: one picture of the live map's own space junk layer over satellite image
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
+VERSION: v1.0.1857.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
+DATA: 7,846 PHMSA operator reports, 2010-01-01 to 2026-01-31: 5,850 hazardous liquid, 1,996 gas transmission or gathering; 77 with a death or an in-patient injury. Every row has a position and a date.
+FOUND AND FIXED: (1) the source date was the download day. It is now the date of PHMSA's file inside the zip, 2026-02-27, so the layer says STALE: the DOT portal's copy is ten months behind. (2) three gas reports carry a positive longitude that puts Louisiana and Alabama pipelines in Asia; the sign is restored, the card says so, confidence "derived". Guam and the Marianas are exempt.
+PAGE: one effect, a legend block, a facilities row. Below zoom 4 only reports with a death or injury are drawn. The "status changed" legend row appears only when the file holds such changes (none yet: that needs two builds of the asset layers).
+CHECKED: every feature through scripts/tileset_bake.py; builder and client tests.
+FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
+STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
+ROLLBACK: revert.
