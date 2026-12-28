@@ -35,8 +35,12 @@ export interface MoonSource {
   minZ: number;
   maxZ: number;
   bbox: BboxDeg | null;
-  /** multiplies the tile's grey into the WAC mosaic's scale; 0 = match each tile to the WAC under it. */
+  /** multiplies the tile's grey (0..1) into the WAC mosaic's scale. */
   gain: number;
+  /** close-up strips only: the grey is raised to this power before the gain. */
+  pow?: number;
+  /** close-up strips only: longitudes the strip is used between, where its mosaic has a join on either side. */
+  cut?: readonly [lonMin: number, lonMax: number];
   credit: string;
 }
 
@@ -56,17 +60,33 @@ const NAC_AREAS: readonly (readonly [label: string, maxZ: number, lonMin: number
   ["LRO_NAC_Mosaic_0_82mpp_Shioli", 15, 25.060, -14.173, 25.844, -12.587],     // SLIM's landing site
 ];
 
+/** gain and power that take each strip's greys to Kaguya's (in the WAC scale), fitted over 140 to 1100 cells of 700 m on
+ *  2026-12-27; what is left over is 1 to 10%, and changes slowly. One curve for a whole mosaic: matching tile by tile
+ *  instead drew every tile as a faint square, because a crater shades differently in the two pictures. */
+const STRIP_TONE: Record<string, readonly [gain: number, pow: number]> = {
+  apollo11: [0.352, 0.656], apollo12: [0.642, 0.828], apollo14: [0.495, 0.747], apollo15: [0.508, 0.753],
+  apollo16: [0.988, 0.567], apollo17: [0.412, 0.448],
+  LRO_NAC_Mosaic_19N005E_50cmp: [0.331, 0.786], LRO_NAC_Mosaic_0_82mpp_Shioli: [0.796, 0.881],
+};
+const tone = (id: string): { gain: number; pow: number } => ({ gain: STRIP_TONE[id][0], pow: STRIP_TONE[id][1] });
+/** The Apollo 17 mosaic is several strips side by side; the landing valley is inside the middle one. */
+const A17_CUT = [30.585, 30.965] as const;
+
 /** Coarse to fine. WAC and Kaguya cover the whole Moon; the NAC strips cover the Apollo sites.
  *  Kaguya's gain is measured: 60 Trek tiles spread over the sphere sat at 1/1.13 of the WAC tile under them. */
 export const MOON_SOURCES: readonly MoonSource[] = [
   { id: "wac", scheme: MOON_TREK, minZ: FIRST_TILE_LEVEL, maxZ: 8, bbox: null, gain: 1, credit: "NASA LRO WAC" },
   { id: "kaguya", scheme: KAGUYA_SCHEME, minZ: 9, maxZ: 10, bbox: null, gain: 1.13, credit: "JAXA/SELENE Kaguya" },
-  ...APOLLO_NAC_SITES.map((s) => ({
-    id: s.id, scheme: s.scheme, minZ: 11, maxZ: s.scheme.maxZ, bbox: s.bbox, gain: 0, credit: "NASA LRO NAC",
-  })),
+  ...APOLLO_NAC_SITES.map((s) => {
+    const cut = s.id === "apollo17" ? A17_CUT : undefined;
+    return {
+      id: s.id, scheme: s.scheme, minZ: 11, maxZ: s.scheme.maxZ, credit: "NASA LRO NAC", ...tone(s.id), cut,
+      bbox: cut ? { ...s.bbox, lonMin: cut[0], lonMax: cut[1] } : s.bbox,
+    };
+  }),
   ...NAC_AREAS.map(([label, maxZ, lonMin, latMin, lonMax, latMax]) => ({
     id: label, scheme: { baseUrl: `https://trek.nasa.gov/tiles/Moon/EQ/${label}/1.0.0/default/default028mm`, tilePx: 256, maxZ, ext: "png" as const },
-    minZ: 11, maxZ, bbox: { lonMin, lonMax, latMin, latMax }, gain: 0, credit: "NASA LRO NAC",
+    minZ: 11, maxZ, bbox: { lonMin, lonMax, latMin, latMax }, credit: "NASA LRO NAC", ...tone(label),
   })),
 ];
 
@@ -250,6 +270,12 @@ export function canSplit(t: TileId): boolean {
   if (t.level + 1 <= WHOLE_MOON_LEVEL) return true;
   const b = tileBbox(t);
   return MOON_SOURCES.some((s) => !!s.bbox && t.level + 1 <= s.maxZ && overlaps(s.bbox, b));
+}
+
+/** Any close-up strip reaches into this tile. */
+export function onStrip(t: TileId): boolean {
+  const b = tileBbox(t);
+  return MOON_SOURCES.some((s) => !!s.bbox && overlaps(s.bbox, b));
 }
 
 // ── arrival ─────────────────────────────────────────────────────────────────

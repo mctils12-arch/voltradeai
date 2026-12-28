@@ -11,7 +11,7 @@
 
 import {
   FIRST_TILE_LEVEL, HEIGHT, MOON_RADIUS_M, PATCH_SEGS, SPLIT_TEXEL_PX,
-  WHOLE_MOON_LEVEL, moonTileUrl, sampleHeightM, selectTiles, sourceForTile, type MoonView,
+  WHOLE_MOON_LEVEL, moonTileUrl, onStrip, sampleHeightM, selectTiles, sourceForTile, type MoonView,
 } from "./moonGlobeMath.ts";
 import {
   NodeState, TileStreamer, isLowPowerDevice, parentOf, tileKey, uvSubsetIn,
@@ -112,12 +112,12 @@ in vec2 vD; in vec3 vN; in vec3 vPos; in float vDist; in float vExp; in float vL
 uniform vec4 uPatch; uniform vec3 uSun, uEye, uEarth;   // directions in patch axes
 uniform sampler2D uHeight, uSlope, uHeightG, uSlopeG, uWac, uColor, uTone, uA, uB;
 ${FINE_UV}
-uniform float uFine, uMatch;   // uMatch: the level of uB that averages the ground one level-5 texel of uA covers
-uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain (0 = match), weight
+uniform float uFine; uniform vec4 uStrip;   // uA is a close-up strip: its tone curve's power (0 = not a strip), the longitudes and the distance it is used within
+uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain, weight
 uniform float uRelief, uMap, uReal, uSunlit, uPxRad;
 uniform vec2 uNearFar;   // this patch reaches into the near look / the far look (0 or 1)
 out vec4 frag;
-const float RKM=1737.4;
+const float RKM=1737.4, FADE=.0003;   // a strip cut at a longitude fades over half a kilometre
 vec2 guv(float lon,float lat){ return vec2(lon*.15915494309+.5, .5-lat*.31830988618); }
 float dec(float v){ float s=(v-.5)*2.; return s*abs(s); }
 // elevation at a map position: the fine patch where it reaches, the global grid beyond it
@@ -142,17 +142,18 @@ void main(){
   float nearW=uNearFar.x>0.?1.-smoothstep(.8,3.2,vDist*uPxRad*RKM):0.;
   vec3 alb=vec3(0.);
   if(uNearFar.x>0.){
-    float g=.5; bool whole=uHas.x>=1.&&uGain.x>0.;      // the top image is opaque and carries its own tone
+    float g=.5; bool whole=uHas.x>=1.&&uStrip.x<=0.;      // the top image is opaque and carries its own tone
     if(!whole){ g=texture(uWac,q).r; if(uHas.y>0.) g=mix(g,texture(uB,tileUv(uUvB)).r*uGain.y,uHas.y); }
     if(uHas.x>0.){
       vec2 p=tileUv(uUvA); vec4 s=texture(uA,p);
-      if(uGain.x>0.) g=mix(g,s.r*uGain.x,uHas.x);
+      if(uStrip.x<=0.) g=mix(g,s.r*uGain.x,uHas.x);
       else {
-        // a close-up strip: its broad brightness is taken from the picture under it, both averaged over the same
-        // ground (see-through ground is black in the file, so every average is divided by how much of it is there), and its edge melts into that picture
-        vec4 m=textureLod(uA,p,5.);
-        float under=uHas.y>0.?textureLod(uB,tileUv(uUvB),uMatch).r*uGain.y:textureLod(uWac,q,0.).r;
-        g=mix(g,s.r/max(s.a,.02)*clamp(under/max(m.r/max(m.a,.02),.06),.3,3.),s.a*smoothstep(.45,.98,m.a)*uHas.x);
+        // a close-up strip: one curve per mosaic takes its greys to those of the picture under it (moonGlobeMath, STRIP_TONE),
+        // and its edge melts into that picture. See-through ground is black in the file: divide by how much is there
+        float ea=textureLod(uA,p,5.).a, w=s.a*smoothstep(.45,.98,ea)*uHas.x;
+        w*=smoothstep(uStrip.y,uStrip.y+FADE,lon)*(1.-smoothstep(uStrip.z-FADE,uStrip.z,lon));
+        w*=1.-smoothstep(.86*uStrip.w,.98*uStrip.w,vDist);   // farther patches are too coarse for it: be gone before they begin
+        g=mix(g,uGain.x*pow(max(s.r/max(s.a,.02),.002),uStrip.x),w);
       }
     }
     // the mosaics are close to linear light: a sunlit massif reads 200 beside ground at 55. Shown as they are, every
@@ -234,9 +235,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     cam: U("uCam"), axes: U("uAxes"), patch: U("uPatch"), proj: U("uProj"), depth: U("uDepth"), relief: U("uRelief"), hlod: U("uHLod"),
     sun: U("uSun"), eye: U("uEye"), earth: U("uEarth"), uvA: U("uUvA"), uvB: U("uUvB"), gain: U("uGain"), has: U("uHas"),
     map: U("uMap"), real: U("uReal"), sunlit: U("uSunlit"), pxRad: U("uPxRad"), under: U("uUnder"), nearFar: U("uNearFar"),
-    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"), match: U("uMatch"),
+    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"), strip: U("uStrip"),
   });
   let u: ReturnType<typeof locate> | null = null;
+  let stripReach = 9, reachAt = 0;
   let broken = false;
   /** the program's uniforms once the compiler is done; null until then. */
   function program(): ReturnType<typeof locate> | null {
@@ -598,6 +600,12 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     finest = 0;
     onScreen.clear();
     let fading = relief > 0 && relief < 1;
+    // the nearest patch that lies on a close-up strip but is too coarse to show it; when it recedes the strip follows gently
+    let reach = 9;
+    for (const t of tiles) if (t.id.level <= WHOLE_MOON_LEVEL && t.id.level >= FIRST_TILE_LEVEL && t.dist < reach && onStrip(t.id)) reach = t.dist;
+    stripReach = Math.min(reach, stripReach * Math.pow(2, Math.min(100, t0 - reachAt) / 150));
+    reachAt = t0;
+    if (stripReach < reach * 0.999) fading = true;
     const ax = new Float32Array(9);
     const D = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number => a.x * b.x + a.y * b.y + a.z * b.z;
     const setLayer = (hit: { node: TileNode; uv: UVSubset } | null, unit: number, uvLoc: WebGLUniformLocation | null): [number, number] => {
@@ -656,7 +664,8 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       // strip over strip: the new one would fade in from the far coarser picture, so it takes over at once
       const from = strip ? parentOf(a!.node.id) : null, over = from ? streamer.drawableFor(from) : null;
       gl.uniform2f(u.has, over && isStrip(over.node.id) ? 1 : wA, wB);
-      if (strip) gl.uniform1f(u.match, Math.max(0, 5 - (a!.node.id.level - (under?.node.id.level ?? 0))));
+      const src = strip ? sourceForTile(a!.node.id) : null, cut = src?.cut;
+      gl.uniform4f(u.strip, src?.pow ?? 0, cut ? (cut[0] * Math.PI) / 180 : -9, cut ? (cut[1] * Math.PI) / 180 : 9, stripReach);
       gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
       drawn++;
     }

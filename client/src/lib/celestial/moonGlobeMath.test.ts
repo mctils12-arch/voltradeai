@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FIRST_TILE_LEVEL, HEIGHT, MOON_RADIUS_M, SPLIT_TEXEL_PX, bodyToLonLat, canSplit, finestMetresPerTexel, litArrivalDir, lonLatToBody,
-  minAltitudeM, moonTileUrl, patchFrame, patchOffset, sampleHeightM, selectTiles, sourceForTile, tileBbox, worldToBody,
+  minAltitudeM, MOON_SOURCES, moonTileUrl, onStrip, patchFrame, patchOffset, sampleHeightM, selectTiles, sourceForTile, tileBbox, worldToBody,
   type MoonView, type Vec3,
 } from "./moonGlobeMath.ts";
 import { heightRanges, rangeOf } from "./moonRelief.ts";
@@ -146,4 +146,24 @@ test("the baked maps are in the repo, at the sizes the renderer expects, and sma
   assert.ok(existsSync(resolve(dir, "tone_1k.webp")));
   const total = ["height_2k", "slope_4k", "wac_4k", "color_4k", "tone_1k"].reduce((n, f) => n + statSync(resolve(dir, `${f}.webp`)).size, 0);
   assert.ok(total < 8.5e6, `${total} bytes`);
+});
+
+test("every close-up strip has one tone curve of its own, and Apollo 17 is used only between the joins of its mosaic", () => {
+  const strips = MOON_SOURCES.filter((q) => q.bbox);
+  assert.equal(strips.length, 8);
+  for (const q of strips) {
+    assert.ok(q.pow! > 0.3 && q.pow! < 1.2 && q.gain > 0.2 && q.gain < 1.2, q.id);
+    const mid = q.gain * Math.pow(0.35, q.pow!);      // an average grey lands in the range Kaguya shows
+    assert.ok(mid > 0.1 && mid < 0.7, `${q.id} ${mid}`);
+  }
+  for (const q of MOON_SOURCES.filter((m) => !m.bbox)) assert.equal(q.pow, undefined, q.id);
+  const a17 = strips.find((q) => q.id === "apollo17")!;
+  assert.deepEqual([a17.bbox!.lonMin, a17.bbox!.lonMax], a17.cut);
+  assert.ok(a17.cut![0] < 30.77 && a17.cut![1] > 30.78, "the landing site is inside");
+});
+
+test("onStrip: a coarse tile over a landing site is on a strip, one on the far side is not", () => {
+  const at = (level: number, lon: number, lat: number) => ({ level, x: Math.floor((lon + 180) / (180 / 2 ** level)), y: Math.floor((90 - lat) / (180 / 2 ** level)) });
+  assert.equal(onStrip(at(10, 30.77, 20.19)), true);
+  assert.equal(onStrip(at(10, 120, -40)), false);
 });
