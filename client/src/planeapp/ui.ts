@@ -31,6 +31,7 @@ const BAR = 64;
 const JET = `<svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><path d="M32 5c3 4 3.5 9 3.5 19L58 39v5l-22.500-7-1 14 8.500 6v3l-11-3-11 3v-3l8.500-6-1-14L6 44v-5l22.500-15C28.500 14 29 9 32 5z"/></svg>`;
 const SHELL = `
 <div id="map"></div><div id="notes"></div>
+<button id="toApp" hidden>${ic(ICON.back, 18)}<span>Flight Department</span></button>
 <button id="find" class="glass">${ic(ICON.search)}<span>Tail number, flight or airport</span></button>
 <div id="count" class="glass" role="status">Loading planes</div>
 <button id="close" class="glass sq" aria-label="Back to the map" hidden>${ic(ICON.back)}</button>
@@ -150,7 +151,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   /** what is on the screen beside the map: it depends on the plane, its card and the screen that is open */
   const chrome = () => {
     const onMap = !plane && (screens?.tab ?? "map") === "map", top = !!plane && snap === "full";
-    const free = onMap || box.wide;
+    const free = onMap || box.wide; appBar();
     $("find").hidden = $("count").hidden = !free; $("tools").hidden = $("info").hidden = plane ? top : !free;
     $("close").hidden = !plane; $("here").hidden = !plane; $("tabs").hidden = !!plane; $("mine").hidden = !onMap;
     document.body.classList.toggle("under", !!plane); // the plane's card covers the screen it was opened from
@@ -158,6 +159,15 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     if (can) { const on = screens!.saved(reg); $("star").setAttribute("aria-pressed", String(on)); $("star").setAttribute("aria-label", on ? "Saved to your fleet" : "Save to your fleet"); }
     if (top || !(free || plane)) { box$("layerBox", "layers", false); box$("credits", "info", false); }
   };
+  /** opened from the Flight Department app: a slim bar that goes back to it, and everything else moves down by it.
+   *  Started from an icon of its own there is nothing to go back to, and no bar. */
+  const APP_BAR = 40;
+  const appBar = () => {
+    const on = !!screens?.readOnly && (opts.history as { length?: number } | undefined)?.length !== 1; if (on === !$("toApp").hidden) return;
+    const s = document.documentElement.style, at = cssPx("--sat"); $("toApp").hidden = !on; $("toApp").style.paddingTop = `${on ? at : 0}px`; s.setProperty("--sat", `${at + (on ? APP_BAR : -APP_BAR)}px`);
+    setSnap(snap, false);
+  };
+  $("toApp").onclick = () => opts.history?.go(-(back?.held() ?? 0) - 1);
   const box$ = (id: string, by: string, on: boolean) => { $(id).hidden = !on; $(by).setAttribute("aria-expanded", String(on)); };
   // The card follows the finger from its head, and from its body once that is scrolled to
   // the top. Let go, it settles on the size it was heading for. Pulled all the way down it

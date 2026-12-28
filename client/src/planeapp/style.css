@@ -138,3 +138,4 @@ body.wide #search{right:auto;width:calc(var(--panel) - 1px);background:var(--rai
 @media (hover:hover){button{cursor:pointer}.plane:hover,.flight:hover,.row:hover{background:rgba(77,159,255,.07)}.glass:hover,.stop:hover{border-color:#33486a}}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
 .lent{margin:14px 0 8px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}.lent p{margin:0 0 6px}.lent button{color:var(--accent);font-weight:600;font-size:14px;height:40px;margin-right:22px}
+#toApp{position:fixed;z-index:5;left:0;right:0;top:0;height:var(--sat);display:flex;align-items:center;gap:6px;padding:0 14px;background:var(--bg);border-bottom:1px solid var(--line);color:var(--text);font-size:14px;font-weight:600;text-align:left}#toApp svg{color:var(--bright)}

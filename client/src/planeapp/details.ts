@@ -17,13 +17,13 @@ const HALO = "rgba(3,7,13,0.95)";
 type Expr = unknown[];
 const shown: Expr = ["<=", ["to-number", ["get", "r"], 9], ["zoom"]];
 /** water waits three zooms longer than on the site's map: around Charlotte its coves and creeks took the room of the towns */
-const SMALL_WATER = ["Cove", "Creek", "Branch", "Slough", "Pond", "Hole", "Fork", "Run", "Gut"];
+const SMALL_WATER = ["Cove", "Creek", "Branch", "Slough", "Pond", "Hole", "Fork", "Run", "Gut", "Lagoon"];
 const wet: Expr = ["all", ["<=", ["to-number", ["get", "r"], 9], ["-", ["zoom"], 3]], ["any", [">=", ["zoom"], 12], ["!", ["any", ...SMALL_WATER.map((w) => ["in", ` ${w}`, ["to-string", ["get", "name"]]])]]]];
 /** towns wait one zoom longer than on the site's map: here the airports come first */
 const town: Expr = ["<=", ["+", 1, ["to-number", ["get", "r"], 9]], ["zoom"]];
 const kind = (...k: string[]): Expr => ["match", ["get", "kind"], k, true, false];
 /** small river islands wait two zooms longer than towns, and islands that are no more are left out */
-const standing: Expr = ["any", kind("city"), ["all", ["<=", ["+", 2, ["to-number", ["get", "r"], 9]], ["zoom"]], ["!", ["in", "(historical)", ["to-string", ["get", "name"]]]]]];
+const standing: Expr = ["any", kind("city"), ["all", ["<=", ["+", 4, ["to-number", ["get", "r"], 9]], ["zoom"]], ["!", ["in", "(historical)", ["to-string", ["get", "name"]]]]]];
 const text = (color: string) => ({ "text-color": color, "text-halo-color": HALO, "text-halo-width": 1.3 });
 const place = { source: "places", "source-layer": "places" };
 const name = {
@@ -64,7 +64,9 @@ const statePaint = { "text-color": "rgba(214,224,240,0.86)", "text-halo-color": 
 
 /** bottom to top */
 export function detailLayers(water: PlacesWaterData | null = null): LayerSpecification[] {
-  const roads = roadLayerDefs().filter((d) => [ROAD_CASING_LAYER_ID, ROAD_LAYER_ID, ROAD_LABEL_LAYER_ID].includes(String(d.id)));
+  const roads = roadLayerDefs().filter((d) => [ROAD_CASING_LAYER_ID, ROAD_LAYER_ID, ROAD_LABEL_LAYER_ID].includes(String(d.id)))
+    // from far out, a whole flight on the screen, the main roads were the loudest thing on the map
+    .map((d): Record<string, unknown> => ({ ...d, minzoom: Math.max(6, Number(d.minzoom ?? 0)) }));
   return [
     // the finer lines take over up close, where these would cut corners
     { id: "states", type: "line", source: "states", minzoom: 2, filter: ["any", ["<", ["zoom"], NEAR_FROM], ["!", ["in", ["get", "iso3"], ["literal", ["USA", "CAN", "MEX"]]]]], paint: { "line-color": "rgba(214,224,240,0.6)", "line-width": ["interpolate", ["linear"], ["zoom"], 2.5, 0.6, 5, 0.9, 8, 1.3], "line-opacity": ["interpolate", ["linear"], ["zoom"], 2, 0, 2.6, 0.75, 4, 1] } },
