@@ -54,13 +54,13 @@ export function myFleet(trackedAnswer: unknown, fleetAnswer: unknown, typeOf: (h
   return list(t.planes).map((x): MyPlane => {
     const p = record(x), reg = String(p.reg ?? ""), m = more.get(reg) ?? {}, live = record(m.live), pos = record(p.last_pos);
     const hex = (String(m.hex ?? p.hex ?? "").toLowerCase() || null), has = num(live.lat) != null; // the site keeps a position for ten minutes
-    const altM = num(live.alt_m), seen = num(live.seen_t);
+    const altM = num(live.alt_m), seen = num(live.seen_t), flights = recorded(m.flights);
     return {
       hex, reg, type: (hex ? typeOf(hex) : "") || String(m.type ?? ""), state: !has ? "quiet" : live.on_ground === true ? "ground" : "air",
       lat: num(live.lat) ?? num(pos.la), lon: num(live.lon) ?? num(pos.lo), altFt: altM == null ? null : Math.round(altM / M_PER_FT / 25) * 25,
       trackDeg: num(live.track_deg), gsMs: num(live.gs_ms), callsign: String(live.callsign ?? "").trim(),
-      seenMs: Math.max(seen == null ? 0 : seen * 1000, num(p.last_seen) ?? 0) || null,
-      flights: recorded(m.flights),
+      seenMs: Math.max(seen == null ? 0 : seen * 1000, num(p.last_seen) ?? 0, (flights[0]?.end_t ?? 0) * 1000) || null,
+      flights,
     };
   }).filter((p) => p.reg).sort((a, b) => rank[a.state] - rank[b.state] || (b.seenMs ?? 0) - (a.seenMs ?? 0) || a.reg.localeCompare(b.reg));
 }

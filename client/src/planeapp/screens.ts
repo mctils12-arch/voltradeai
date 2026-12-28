@@ -84,7 +84,7 @@ export function startScreens(d: ScreensDeps) {
     if (next) return row(picture(p.type), p.reg, `${next.from} to ${next.to}`, "Filed", "", `Leaves ${next.leavesMs < dayStart(now, 1) ? "" : `${dayWord(next.leavesMs, now)}, `}${clock(next.leavesMs)}`, k);
     const seen = p.seenMs ? ago(now - p.seenMs) : "";
     if (p.state === "ground") return row(picture(p.type), p.reg, spot ? `At ${spot}` : name || "On the ground", "On the ground", "", seen && `Seen ${seen}`, k);
-    return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : name || "No flights seen yet", spot ? "Landed" : p.seenMs ? "Last seen" : name ? "No flights seen yet" : "", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
+    return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : last ? tripWords(last) : name || (flightsIn ? "No flights seen yet" : ""), spot ? "Landed" : p.seenMs ? "Last seen" : name && flightsIn ? "No flights seen yet" : "", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
   };
   const mineRow = (p: MyPlane, now: number): string => { const leg = legs.get(p.reg); return row(picture(p.type), p.reg, leg ? legWords(leg) : modelName(p.type), leg?.landsMs ? clock(leg.landsMs) : p.altFt != null ? feet(p.altFt * M_PER_FT) : "In flight", "num", leg?.landsMs ? `lands in ${duration((leg.landsMs - now) / 1000)}` : "", `data-reg="${esc(p.reg)}"`); };
   const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;
