@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
+ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".
+HOW: the layer's own shaders run on a software graphics chip, five types (A320, G600, Dash 8, Cessna 172, Bell 407), on the ground, climbing, descending and cruising, seven views each, 140 pictures.
+FOUND AND CHANGED: 1) the trail's wall went 40 m into the ground, and the blue ground line and the dot under the plane hung 14 to 16 m over it. That was there to keep hills from cutting through, but the ground hides nothing of a track, so close up a plane on the runway stood on a wall going down into it, with its ground line over its roof. All three are on the ground now. 2) The 3D ground is drawn 1.3 times as tall and planes are not, so a plane low over high ground was put on it: at Denver everything under 496 m above the airport slid along the ground, at Charlotte everything under 69 m. Near the ground a height now counts from the ground as drawn; the lift shrinks with height and is gone at 3,000 m, so cruise is where it was. One rule for plane, tag, trail, filed route and camera.
+TESTS: groundDatum 1 new; five wiring values follow. NOT CHECKED YET: the real map in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1889; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
 TERRITORY: T-CLIENT, the selected plane's trail. Draft: the owner sees it before it goes live.
 FOUND: a jet landing at CLT had a hole of about nine minutes in its trail and its altitude chart, right before the landing. The server holds a plane's day for ten minutes, so a plane picked again got a day that ended up to ten minutes ago; our own fixes begin when it is picked, and the page read the day once and never again.

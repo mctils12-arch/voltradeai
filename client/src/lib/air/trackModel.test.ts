@@ -139,11 +139,12 @@ test('ramp stops are the exact handoff colors: #38d1c1 → #4da3ff → #a06bff',
   assert.deepEqual(altRampColor(500, 500, 500), RAMP_MID);
 });
 
-test('curtain constants are the handoff values (34% alpha, ×[.25,.28,.45] bottom, 40m drape, 16m trace)', () => {
+test('curtain constants are the handoff values (34% alpha, ×[.25,.28,.45] bottom); its foot and the ground line lie on the ground', () => {
   assert.equal(CURTAIN_ALPHA, 0.34);
   assert.deepEqual(CURTAIN_BOTTOM_MUL, [0.25, 0.28, 0.45]);
-  assert.equal(CURTAIN_BELOW_TERRAIN_M, 40);
-  assert.equal(TRACE_ABOVE_TERRAIN_M, 16);
+  // nothing of the track is hidden by the ground, so anything under or over it shows: a wall into the runway, a line over the roof
+  assert.equal(CURTAIN_BELOW_TERRAIN_M, 0);
+  assert.equal(TRACE_ABOVE_TERRAIN_M, 0);
 });
 
 test('sampleAt: time interpolation, clamped ends, gap-aware readouts', () => {

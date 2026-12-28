@@ -166,7 +166,7 @@ import { ArcLayer } from "@/lib/orbital/arcLayer";
 // 34% alpha, double-sided, depth-test-no-write), altitude line on the
 // teal→blue→violet ramp, and the selected-flight marker/drop-line/tag.
 import { FlightTrackLayer, FT_MAX_FEATURES, TRACK_ESTIMATED_ALPHA, type TrackGeomInput } from "@/lib/air/flightTrackLayer";
-import { GroundHold, holdGroundZ, resolveGroundDisplayZ } from "@/lib/air/groundDatum";
+import { GroundHold, holdGroundZ, overStretchedGround, resolveGroundDisplayZ } from "@/lib/air/groundDatum";
 import {
   buildTrackSamples, trimToCurrentFlight, sampleAt as trackSampleAt, headingAt as trackHeadingAt,
   CURTAIN_BELOW_TERRAIN_M, decimateForCap, distMeters, remapIndices, TRACK_ALT_DOMAIN_M, type TrackSample,
@@ -6496,14 +6496,15 @@ export default function DataMapPage() {
       // TRUE-ALTITUDE DATUM (human 2026-07-21 round 16: "the plane shoots
       // way up visually in the sky i dont want that … but it also doesn't
       // need to hit terrain"): exaggeration lifts the TERRAIN, never the
-      // aircraft. Return real MSL meters, clamped above the EXAGGERATED
-      // mesh (groundDisplayAt is already in display/exaggerated meters) so
-      // a plane can never render inside a stretched mountain. Every 3D
+      // aircraft. Real MSL meters, but near the ground counted from the
+      // EXAGGERATED mesh (groundDisplayAt is already in display meters), so
+      // a plane never renders inside a stretched mountain and an approach
+      // still comes down to its runway (overStretchedGround). Every 3D
       // renderer consumes this value with altScale pinned to 1.
       const scale = terrainExagRef.current > 0 ? terrainExagRef.current : 1;
       if (onGround) return groundDisplayAt(map, lon, lat);
       if (altM >= 9000 * scale) return altM; // above the tallest possible display mesh — clamp provably identity
-      return Math.max(altM, groundDisplayAt(map, lon, lat));
+      return overStretchedGround(altM, groundDisplayAt(map, lon, lat), scale);
     }
     if (onGround) return 0;
     // the selected plane (fetchOnMiss) keeps the last ground it had while the next tile is on its way
@@ -6687,7 +6688,7 @@ export default function DataMapPage() {
           // above the EXAGGERATED mesh (groundZ is display meters) — the
           // curtain top no longer scales with the exag slider; the base
           // (groundZ inside the geometry) rides the displayed terrain.
-          const v = terrainOn ? Math.max(a, groundZ[i])
+          const v = terrainOn ? overStretchedGround(a, groundZ[i], altScale)
             : Math.max(0, a - trackGround.read(samples[i].lon, samples[i].lat, groundElevationSync(samples[i].lon, samples[i].lat)));
           altDisp[i] = v;
         }

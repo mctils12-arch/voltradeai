@@ -51,7 +51,7 @@ import {
   type PlanLocation,
   type PlanSeam,
 } from './planCurtainLayer.js';
-import { resolveGroundDisplayZ } from './groundDatum.js';
+import { overStretchedGround, resolveGroundDisplayZ } from './groundDatum.js';
 import { CURTAIN_BELOW_TERRAIN_M, distMeters } from './trackModel.js';
 import { lonLatToMercator, mercatorToLonLat } from '../orbital/satBuffer.js';
 import type { FrameLoop } from '../../render/frameCore.js';
@@ -182,7 +182,7 @@ export function computePlanDatum(
       if (!mesh) meshMissing++;
       const g = resolveGroundDisplayZ(mesh, gEst, exag).g;
       groundZ[i] = g;
-      altDisp[i] = Number.isNaN(alt) ? NaN : Math.max(alt, g);
+      altDisp[i] = Number.isNaN(alt) ? NaN : overStretchedGround(alt, g, exag);
     } else {
       groundZ[i] = 0;
       altDisp[i] = Number.isNaN(alt) ? NaN : Math.max(0, alt - gEst);
