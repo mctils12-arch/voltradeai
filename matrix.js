@@ -1,0 +1,19 @@
+window.trial = async (RAW, kind, o, settle = 4500, ms = 4500) => {
+  const F = window.__F ??= window.fetch.bind(window), W = window.__W ??= window.Worker, GE = window.__GE ??= WebGL2RenderingContext.prototype.getExtension;
+  const SS = window.__SS ??= WebGL2RenderingContext.prototype.texSubImage2D, GM = window.__GM ??= WebGL2RenderingContext.prototype.generateMipmap;
+  window.fetch = (u, q) => { const s = String(u), i = s.indexOf('/space/moon/'); return F(i >= 0 && !s.includes('raw.githubusercontent') ? RAW + s.slice(i + 1).split('?')[0] : u, q); };
+  WebGL2RenderingContext.prototype.getExtension = function (n) { return o.noKHR && n === 'KHR_parallel_shader_compile' ? null : GE.call(this, n); };
+  const wsrc = window.__wsrc ??= await (await F(RAW + 'new/moonReliefWorker.js')).text();
+  window.Worker = function (u, q) {
+    if (!String(u).includes('moonReliefWorker')) return new W(u, q);
+    if (o.noWorker) throw new Error('no worker');
+    return new W(URL.createObjectURL(new Blob(['const F=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");' + (o.noFine ? 'if(s.includes("/relief/"))return Promise.reject(new Error("off"));' : '') + 'return F(i>=0?"' + RAW + '"+s.slice(i+1).split("?")[0]:u,o)};\n' + wsrc], { type: 'text/javascript' })));
+  };
+  const V = (window.__V ??= {}); if (!V[kind]) { (0, eval)((await (await F(RAW + kind + '/vtsf.js')).text()) + ';window.VTSF=VTSF'); V[kind] = window.VTSF; }
+  document.body.innerHTML = '<div id=c style="position:fixed;inset:0;background:#000"></div>'; document.body.style.margin = 0;
+  const fr = V[kind].mountSpaceFrame(document.getElementById('c'), { timeMs: Date.UTC(2026, 11, 27, 20, 0), scale: { c: 0, s: 1 }, getMapSeam: () => ({ zoom: .6, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() {}, recenterMap() {}, onExitToMap() {}, getTimeRate: () => 1 });
+  window.__fr = fr; await new Promise(r => setTimeout(r, settle));
+  const r = await window.moonFly(o.site ?? 'apollo15', ms, kind);
+  const out = [kind + JSON.stringify(o), r.p95, 'n50 ' + r.over50, 'lost ' + r.lost, r.worst.split(' | ').slice(0, 5).join(' | '), 'LT ' + r.lt, fr.getState().focusId, /relief":true/.test(r.moon)].join(' / ');
+  fr.dispose(); await new Promise(r => setTimeout(r, 700)); return out;
+};
