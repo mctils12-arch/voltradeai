@@ -127797,6 +127797,8 @@ COST: none added. Google bills the root request only; pieces inside a session ar
 MEASURED 21:40 ET on real tiles over uptown Charlotte, in the owner's signed-in Chrome (Intel Iris Xe) on the live site, at a phone's size (360x780), the live view's own error target changed by hand. At 28: 205 pieces, 0 failed, 119 MB, windows visible. At 10: 255 requests in under 10 s, the site's own guard answered 429 to 13 and 403 to 82, 95 pieces failed for good and the ground had blue holes like the ones in the owner's picture. 231 MB, 99 pieces drawn; settled at about 50 frames a second, 23 to 32 while loading.
 CORRECTED: the guard makes the holes; the error target alone does not explain them. Do not release this before #2215.
 NOT CHECKED: this branch's build itself on real tiles, 10 with no request refused, and a real phone.
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-27 (owner's thread, 21:20 ET) [REPAIR] — Layers panel on phones: labels at 11 px or more, names a finger can hit, the RAW tag a pill again (client/src/phoneLayout.css, index.css, lib/phoneLayout.test.ts) (v1.0.1851)
 TERRITORY: styles of the map's layers panel only.
@@ -127805,6 +127807,5 @@ FOUND on the live map in the owner's Chrome with phone size and phone rules impo
 CHANGED: 1 a row's tag keeps its own width at every size. 2 on a phone, labels are 11 px or more, names 14.5 px, and a name's press area is 44 px with no added row height beyond 8 px of padding.
 CHECKED on the same page with the same rules applied: no text under 11 px left in the panel.
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
-
 ROLLBACK: revert.
 STARVED: no.
