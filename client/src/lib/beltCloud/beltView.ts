@@ -163,7 +163,7 @@ export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: num
   const phone = w < 600;
   ctx.font = `${phone ? 11 : 12}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
   let shown = 0;
-  const ends = [1e9, 1e9, 1e9, 1e9], step = phone ? 20 : 18; // where each row of text ends: above, below, further above, further below
+  const ends = Array<number>(6).fill(1e9), step = phone ? 20 : 18; // where each row of text ends: above, below, further above, further below...
   const units = getUnits();
   for (const m of HEIGHT_MARKS) {
     const p = at(m.km);
@@ -171,10 +171,14 @@ export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: num
     if (m.minor && len < 1400) continue; // hard against the ground until close in
     ctx.beginPath(); ctx.moveTo(p.x - nx * 5, p.y - ny * 5); ctx.lineTo(p.x + nx * 5, p.y + ny * 5); ctx.stroke();
     // text starts at its mark and runs outward, clear of the globe, on the first free row
-    const counted = phone ? null : markReading(m, reading), text = markText(m, units, phone) + (counted ? ` · ${counted}` : ""), tw = ctx.measureText(text).width, tx = Math.max(6, p.x - tw + 4);
-    const row = Math.max(0, ends.findIndex((e) => e > tx + tw)), side = row % 2 ? 1 : -1;
+    const counted = phone ? null : markReading(m, reading), name = markText(m, units, phone);
+    const place = (text: string): { text: string; tx: number; tw: number; row: number } => { const tw = ctx.measureText(text).width, tx = Math.max(6, p.x - tw + 4); return { text, tx, tw, row: ends.findIndex((e) => e > tx + tw) }; };
+    let l = place(counted ? `${name} · ${counted}` : name);
+    if (l.row < 0 && counted) l = place(name);
+    if (l.row < 0) continue; // no free row: left out, never written over another
+    const { text, tx, row } = l, side = row % 2 ? 1 : -1;
     ends[row] = tx - 12;
-    const ty = p.y + side * step * (row < 2 ? 1 : 2);
+    const ty = p.y + side * step * (1 + (row >> 1));
     ctx.beginPath(); ctx.moveTo(p.x, p.y + side * 6); ctx.lineTo(p.x, ty - side * 8); ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = "rgba(4,8,16,0.8)"; ctx.strokeText(text, tx, ty);
     ctx.fillStyle = "rgba(232,240,252,0.95)"; ctx.fillText(text, tx, ty);

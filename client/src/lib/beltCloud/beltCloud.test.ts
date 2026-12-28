@@ -116,7 +116,7 @@ test("the row says what was counted, by whom and when, and what the model fills 
 });
 
 test("the heights carry the counts made there", () => {
-  assert.deepEqual(HEIGHT_MARKS.map((m) => markReading(m, reading)), [null, "like a typical day, Dec 24", "0.8 times a typical day, Dec 24", "radiation raised today"]);
+  assert.deepEqual(HEIGHT_MARKS.map((m) => markReading(m, reading)), [null, "typical, Dec 24", "0.8× typical, Dec 24", "radiation raised today"]);
   assert.deepEqual(HEIGHT_MARKS.map((m) => markReading(m, null)), [null, null, null, null]);
 });
 

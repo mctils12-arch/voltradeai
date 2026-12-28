@@ -253,7 +253,7 @@ export function beltStatusNote(r: BeltReading | null, nowMs: number, why: "below
 /** What the satellites counted, for a height label; null with no reading. */
 export function markReading(m: HeightMark, r: BeltReading | null): string | null {
   const day = r?.metop?.day, v = m.reads === "inner" ? r?.metop?.protons : m.reads === "outer" ? r?.metop?.electrons.outer : null;
-  if (day && v != null) return `${timesText(v)}, ${dayText(day)}`;
+  if (day && v != null) return `${v >= 0.9 && v <= 1.1 ? "typical" : `${v < 10 ? v.toFixed(1) : Math.round(v)}× typical`}, ${dayText(day)}`;
   const level = m.reads === "goes" ? beltLevel(r?.electrons) : null;
   return level ? `radiation ${level} today` : null;
 }
