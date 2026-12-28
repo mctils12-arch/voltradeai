@@ -144,7 +144,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     $("find").hidden = !onMap; $("count").hidden = !onMap; $("tools").hidden = $("info").hidden = plane ? top : !onMap;
     $("close").hidden = !plane; $("here").hidden = !plane; $("tabs").hidden = !!plane; $("mine").hidden = !onMap;
     document.body.classList.toggle("under", !!plane); // the plane's card covers the screen it was opened from
-    const reg = plane?.reg ?? "", can = !!plane && !!opts.save && !!screens?.fleet && /^[A-Z0-9-]{2,10}$/.test(reg); $("star").hidden = !can || top;
+    const reg = plane?.reg ?? "", can = !!plane && !!opts.save && !!screens?.fleet && !screens.readOnly && /^[A-Z0-9-]{2,10}$/.test(reg); $("star").hidden = !can || top;
     if (can) { const on = screens!.saved(reg); $("star").setAttribute("aria-pressed", String(on)); $("star").setAttribute("aria-label", on ? "Saved to your fleet" : "Save to your fleet"); }
     if (top || !(onMap || plane)) { box$("layerBox", "layers", false); box$("credits", "info", false); }
   };

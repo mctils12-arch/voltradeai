@@ -25,6 +25,7 @@ import {
   airportRefFromIdent, capPoints, filedCandidate, type AirportRef, type FlightPlanResponse,
 } from "./flightPlans";
 import { LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { passReads } from "./planePass";
 import { holdFor, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { estimateVerticalProfile, polylineLengthNm, typicalCruiseFt } from "../shared/flightPlanGeometry";
 
@@ -105,7 +106,7 @@ export function registerFiledRoute(app: Express, deps: FiledRouteDeps): void {
     if (hexRaw && !/^[0-9a-f]{6}$/.test(hexRaw)) return res.status(400).json({ error: "hex must be a 6-digit ICAO address" });
     res.set("Cache-Control", "no-store");
     try {
-      res.json(filedRoute(q.ident, hexRaw || null, { ...deps, hold: holdFor(req, deps.hold) }));
+      res.json(filedRoute(q.ident, hexRaw || null, { ...deps, hold: passReads(req, { reg: q.ident }) ? undefined : holdFor(req, deps.hold) }));
     } catch (e: unknown) {
       console.error("[filedRoute]", e instanceof Error ? e.message : String(e));
       res.status(500).json({ error: "the filed route could not be built" });

@@ -14,7 +14,8 @@ import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
 import { ownerAccess } from "./ownerAccess";
-import { requireOwner } from "./auth";
+import { db, requireOwner } from "./auth";
+import { createPlanePass } from "./planePass";
 import { registerRobots } from "./robots";
 import { registerAdminStats } from "./adminStats";
 import { registerTerms } from "./terms";
@@ -38,6 +39,8 @@ app.use(securityHeaders());
 startVisitHistory(); // persisted daily visit ledger fed by requestLog (server/visitHistory.ts)
 app.use(requestLog());
 app.use(ownerAccess(requireOwner)); // the signed-in owner is not limited by the next two
+const planePass = createPlanePass({ db }); // the plane page opened from the Flight Department app; off without its key
+app.use(planePass.recognise);
 app.use(globalRateLimit());
 app.use(antiScraping());
 const strictAuth = createStrictAuthLimiter();
@@ -143,6 +146,7 @@ app.use(servingStatsMiddleware());
   const assets = await preloadLazyAssets();
   log(describePreload(assets), "lazyAssets");
 
+  planePass.register(app); // /planeapp/enter: one sign-in with the Flight Department app (planePass.ts)
   await registerRoutes(httpServer, app);
   markBootStage("routes_registered");
 

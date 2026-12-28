@@ -2,7 +2,7 @@
 // the map, the Fleet screen and the Schedule screen.
 import { typeInfo } from "@/lib/air/planeIdentity";
 import { M_PER_FT } from "@/lib/units";
-import { ApiError, list, record, type Fetcher, type Saver } from "./api";
+import { ApiError, httpLeave, list, record, type Fetcher, type Saver } from "./api";
 import { MY_FLEET_POLL_MS, carried, filedAhead, flying, legOf, legWords, myFleet, openTrip, pastEnds, pastFlights, portLabel, restsAt, stops, tripState, tripTime, tripWords, type Filed, type Leg, type MyFleet, type MyPlane, type Stop } from "./myFleet";
 import { pictureOf, typeOfModel } from "./pictures";
 import { ago, duration, feet } from "./data";
@@ -50,6 +50,8 @@ export function startScreens(d: ScreensDeps) {
 
   // ── the list ──
   let tracked: unknown = null, history: unknown = null;
+  /** opened from the Flight Department app: the list can be read here, not changed */
+  const readOnly = () => mine !== null && record(tracked).read_only === true;
   const build = () => { mine = myFleet(tracked, history, (hex) => types[hex] ?? ""); };
   const load = async (): Promise<void> => {
     clearTimeout(timer);
@@ -88,6 +90,7 @@ export function startScreens(d: ScreensDeps) {
   };
   const mineRow = (p: MyPlane, now: number): string => { const leg = legs.get(p.reg); return row(picture(p.type), p.reg, leg ? legWords(leg) : modelName(p.type), leg?.landsMs ? clock(leg.landsMs) : p.altFt != null ? feet(p.altFt * M_PER_FT) : "In flight", "num", leg?.landsMs ? `lands in ${duration((leg.landsMs - now) / 1000)}` : "", `data-reg="${esc(p.reg)}"`); };
   const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;
+  const lent = () => (readOnly() ? `<div class="lent"><p>Opened from the Flight Department app. Sign in to VolTradeAI to add or remove planes.</p><button data-signin>Sign in</button><button data-leave>Sign out here</button></div>` : "");
   function paint() {
     const now = Date.now(), up = flying(mine).sort((a, b) => (legs.get(a.reg)?.landsMs ?? Infinity) - (legs.get(b.reg)?.landsMs ?? Infinity));
     // the card on the map
@@ -96,12 +99,12 @@ export function startScreens(d: ScreensDeps) {
       : `<div class="grip"></div><div class="top"><button data-pull aria-expanded="${wide}"><h2>${title}</h2></button>${mine === null ? `<button data-signin>Sign in</button>` : `<button data-go="fleet">Fleet</button>`}</div>`
       + (wide ? up.slice(0, 3).map((p) => mineRow(p, now)).join("") : ""));
     // the Fleet screen
-    $("add").hidden = !mine || !d.save; $("seg").hidden = !mine?.length;
+    $("add").hidden = !mine || !d.save || readOnly(); $("seg").hidden = !mine?.length;
     for (const b of document.querySelectorAll<HTMLElement>("#seg button")) b.setAttribute("aria-pressed", String(b.dataset.seg === seg));
     const past = pastFlights(mine);
     html("planes", state === "loading" ? `<div class="msg">Loading your planes</div>` : state === "error" ? `<div class="msg">Can't reach your site. Trying again.</div>` : mine === null ? signIn
-      : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>Tap the plus to add a tail number.</p></div>`
-      : seg === "planes" ? mine.map((p) => line(p, now)).join("")
+      : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>${readOnly() ? "Sign in to VolTradeAI to add a tail number." : "Tap the plus to add a tail number."}</p></div>${lent()}`
+      : seg === "planes" ? mine.map((p) => line(p, now)).join("") + lent()
       : past.length ? past.map(({ plane: p, trip: t }, i) => `<button class="flight" data-past="${i}"><span class="day">${esc(dayWord(t.start_t * 1000, now))}</span><span class="who"><b>${esc(t === openTrip(p) && legs.get(p.reg) ? legWords(legs.get(p.reg)!) : tripWords(t))}</b><span class="num">${esc(p.reg)}</span></span><span class="when">${esc(t === openTrip(p) ? "Flying" : tripTime(t))}</span></button>`).join("")
       : `<div class="msg">${flightsIn ? "No flights recorded for these planes yet." : "Loading past flights"}</div>`);
     paintDay(now);
@@ -133,6 +136,7 @@ export function startScreens(d: ScreensDeps) {
   const tap = (e: Event) => {
     const b = (e.target as Element).closest<HTMLElement>("button"); if (!b) return; const x = b.dataset;
     if (x.signin != null) return window.location.assign(`/login?next=${encodeURIComponent("/planeapp/")}`);
+    if (x.leave != null) return void httpLeave().then(load).catch((err) => console.warn("planes: signing out here failed", err));
     if (x.pull != null) { if (!pulled) { wide = !wide; paint(); } return; }
     if (x.go) return show(x.go as Tab);
     if (x.tab) return show(x.tab as Tab);
@@ -161,7 +165,7 @@ export function startScreens(d: ScreensDeps) {
   void load(); paint();
   return {
     show, save, learn, reload: load, repaint: paint, seedOf, line: (p: MyPlane) => line(p, Date.now()),
-    get tab() { return tab; }, get fleet() { return mine; }, get known() { return state === "ok"; },
+    get tab() { return tab; }, get fleet() { return mine; }, get known() { return state === "ok"; }, get readOnly() { return readOnly(); },
     saved: (reg: string) => !!mine?.some((p) => p.reg === reg),
     /** the owner's planes in the air, for the labels on the map */
     tags: () => flying(mine).map((p) => ({ p, at: carried(p, Date.now()), to: legs.get(p.reg)?.to ?? "" })),

@@ -121,3 +121,4 @@ dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:0}dt{font-siz
 #nogl{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:40px;color:var(--soft)}
 .maplibregl-control-container{display:none}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}
+.lent{margin:14px 0 8px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}.lent p{margin:0 0 6px}.lent button{color:var(--accent);font-weight:600;font-size:14px;height:40px;margin-right:22px}

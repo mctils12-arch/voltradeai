@@ -128124,3 +128124,14 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 13:29 ET) [PRODUCT] — The plane page accepts a sign-in handed over by the Flight Department app (server/planePass.ts new, server/trackedAccess.ts, client/src/planeapp/screens.ts) (v1.0.1888)
+WHY: the owner: "so on the flight app and site i want one login for the app not seaprate ones". The Flight Department app links to the plane page, which is on another site, so its saved list asked for a second sign-in.
+WHAT: that site's server signs a note (HMAC-SHA256, a key both servers keep in their settings) that lasts 60 seconds and works once. /planeapp/enter takes it out of the address, POST /api/planeapp/handover swaps it for a pass on that phone: 30 days, HttpOnly, only its hash stored. The pass reads the saved planes, their flights and their filed plans. Everything else treats it as signed out. auth.ts and billing.ts are not touched.
+OFF BY DEFAULT: without PLANE_HANDOVER_KEY the swap answers 503 and no pass is accepted, so this changes nothing until the owner sets the key on both sites.
+THE PAGE: with a pass the Fleet screen has no plus and no star, says where it was opened from, and offers "Sign in" and "Sign out here".
+AFTER #2239 (accounts): its account check needs one more condition, `hasPlanePass(req) && passOpens(path)`, or the pass opens the list and not the page.
+TESTS: server/planePass.test.ts, 4: what a note must say, one use also when sent twice at once, reading only, how a pass ends, which addresses it opens.
+NOT CHECKED: together with the Flight Department site, and on a phone.
+ROLLBACK: remove the key, or revert.
+STARVED: no.
