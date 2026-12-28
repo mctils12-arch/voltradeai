@@ -53,6 +53,13 @@ export interface AisFix {
 const COG_NA = 360;
 const SOG_NA = 102.3;
 
+/** Speed over ground in knots, or null when the ship reports none. */
+export const aisSog = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v < SOG_NA ? v : null;
+/** Course over ground in degrees, or null when the ship reports none. */
+export const aisCog = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v < COG_NA ? v : null;
+
 const cleanStr = (v: unknown): string | null => {
   if (typeof v !== "string") return null;
   const s = v.trim();
@@ -105,16 +112,14 @@ export function mapDigitrafficAis(
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
-    const sogRaw = typeof p.sog === "number" ? p.sog : null;
-    const cogRaw = typeof p.cog === "number" ? p.cog : null;
     const m = meta.get(String(mmsi));
     // timestampExternal is epoch ms of the fix; fall back to now when absent
     const tMs = typeof p.timestampExternal === "number" ? p.timestampExternal : null;
     out.push({
       mmsi: String(mmsi),
       lat, lon,
-      sog: sogRaw == null || sogRaw >= SOG_NA ? null : sogRaw,
-      cog: cogRaw == null || cogRaw >= COG_NA ? null : cogRaw,
+      sog: aisSog(p.sog),
+      cog: aisCog(p.cog),
       name: m?.name ?? null,
       shiptype: m?.shiptype ?? null,
       destination: m?.destination ?? null,

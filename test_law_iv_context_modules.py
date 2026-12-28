@@ -100,6 +100,11 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
                 "modelLayer.ts",
+                # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
+                # offscreen WebGL2 canvas spaceFrame.ts composites. Declares
+                # maxFeatures / vramBudget; dispose() frees every texture,
+                # buffer and program and aborts its loads
+                "moonGlobe.ts",
                 "planCurtainLayer.ts",
                 # 2026-09-30: instrument-procedure path + georeferenced plate
                 # raster (lib/air/procedureLayer.ts) — declares maxFeatures /
@@ -107,6 +112,10 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "procedureLayer.ts",
                 "satLayer.ts",
                 "spaceFrame.ts",
+                # 2026-12-27: tracked debris + dead rocket stages. Owns no GL
+                # code: it holds two SatLayers and an ArcLayer, and dispose()
+                # frees them with its worker, timer, frame hook and listeners
+                "spaceJunkLayer.ts",
             ],
             "Law IV context-acquiring module set changed (a new mount*() module "
             "or *Layer.ts file appeared or disappeared). Update this list "

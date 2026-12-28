@@ -1,0 +1,157 @@
+{
+"source": "Railway RailQL logs{\"[BOT] DAILY\"} and logs{\"[BOT] FLOOR\"} (FLOOR-TRACKING rows), production, read 2026-12-28T02:39Z, retention back to 2026-11-28",
+"rows": [
+[
+"2026-12-24 18:20:59.456",
+"[BOT] DAILY-LINE: 2026-12-24 acct +0.49% vs SPY +0.76% (-0.27pp) | since 05-06 -16.26% vs +0.86% (-17.12pp); 30d +1.81% vs +2.94% (-1.14pp) | floor 0.64x SPY (target 0.64x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-23 line +0.46% vs Alpaca close +0.48% (-0.02pp)"
+],
+[
+"2026-12-23 21:23:51.519",
+"[BOT] DAILY-LINE: 2026-12-23 acct +0.46% vs SPY +0.80% (-0.34pp) | since 05-06 -16.68% vs +0.10% (-16.78pp); 30d +0.83% vs +1.65% (-0.82pp) | floor 0.64x SPY (target 0.64x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-22 line -0.21% vs Alpaca close -0.19% (-0.02pp)"
+],
+[
+"2026-12-22 21:20:51.287",
+"[BOT] DAILY-LINE: 2026-12-22 acct -0.21% vs SPY -0.40% (+0.19pp) | since 05-06 -17.08% vs -0.70% (-16.38pp); 30d +3.25% vs +5.49% (-2.24pp) | floor 0.52x SPY (target 0.51x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-21 line +0.31% vs Alpaca close +0.30% (+0.01pp)"
+],
+[
+"2026-12-21 21:22:09.544",
+"[BOT] DAILY-LINE: 2026-12-21 acct +0.31% vs SPY +0.58% (-0.27pp) | since 05-06 -16.90% vs -0.30% (-16.60pp); 30d +3.47% vs +5.92% (-2.45pp) | floor 0.52x SPY (target 0.45x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-18 line +0.57% vs Alpaca close +0.61% (-0.04pp)"
+],
+[
+"2026-12-18 21:22:55.620",
+"[BOT] DAILY-LINE: 2026-12-18 acct +0.57% vs SPY +1.15% (-0.58pp) | since 05-06 -17.19% vs -0.88% (-16.31pp); 30d -0.75% vs -0.41% (-0.33pp) | floor 0.52x SPY (target 0.45x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-17 line +1.64% vs Alpaca close +1.68% (-0.04pp)"
+],
+[
+"2026-12-17 21:23:36.156",
+"[BOT] DAILY-LINE: 2026-12-17 acct +1.64% vs SPY +3.30% (-1.66pp) | since 05-06 -17.69% vs -2.00% (-15.68pp); 30d -1.70% vs -1.82% (+0.12pp) | floor 0.52x SPY (target 0.50x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-16 line +0.57% vs Alpaca close +0.55% (+0.02pp)"
+],
+[
+"2026-12-16 21:21:19.063",
+"[BOT] DAILY-LINE: 2026-12-16 acct +0.57% vs SPY +1.10% (-0.53pp) | since 05-06 -19.00% vs -5.13% (-13.87pp); 30d -3.55% vs -5.94% (+2.39pp) | floor 0.51x SPY (target 0.50x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-15 line -0.65% vs Alpaca close -0.65% (+0.00pp)"
+],
+[
+"2026-12-15 21:21:19.437",
+"[BOT] DAILY-LINE: 2026-12-15 acct -0.65% vs SPY -1.27% (+0.62pp) | since 05-06 -19.46% vs -6.17% (-13.29pp); 30d -5.27% vs -8.72% (+3.45pp) | floor 0.50x SPY (target 0.49x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-14 line -0.52% vs Alpaca close -0.56% (+0.04pp)"
+],
+[
+"2026-12-14 21:25:03.886",
+"[BOT] DAILY-LINE: 2026-12-14 acct -0.52% vs SPY -1.13% (+0.61pp) | since 05-06 -18.91% vs -4.96% (-13.95pp); 30d -4.62% vs -7.54% (+2.92pp) | floor 0.51x SPY (target 0.50x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-11 line +0.15% vs Alpaca close +0.13% (+0.02pp)"
+],
+[
+"2026-12-11 21:25:02.785",
+"[BOT] DAILY-LINE: 2026-12-11 acct +0.15% vs SPY +0.27% (-0.12pp) | since 05-06 -18.46% vs -3.87% (-14.58pp); 30d -4.21% vs -7.17% (+2.96pp) | floor 0.51x SPY (target 0.50x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-10 line -1.46% vs Alpaca close -1.48% (+0.02pp)"
+],
+[
+"2026-12-10 21:22:11.854",
+"[BOT] DAILY-LINE: 2026-12-10 acct -1.46% vs SPY -2.92% (+1.46pp) | since 05-06 -18.56% vs -4.13% (-14.44pp); 30d -3.87% vs -6.20% (+2.33pp) | floor 0.51x SPY (target 0.52x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-09 line +0.02% vs Alpaca close +0.03% (-0.01pp)"
+],
+[
+"2026-12-09 21:20:48.064",
+"[BOT] DAILY-LINE: 2026-12-09 acct +0.02% vs SPY +0.01% (+0.01pp) | since 05-06 -17.37% vs -1.25% (-16.12pp); 30d -2.67% vs -3.73% (+1.07pp) | floor 0.52x SPY (target 0.52x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-08 line +0.19% vs Alpaca close +0.20% (-0.01pp)"
+],
+[
+"2026-12-08 21:22:54.515",
+"[BOT] DAILY-LINE: 2026-12-08 acct +0.19% vs SPY +0.48% (-0.29pp) | since 05-06 -17.39% vs -1.25% (-16.14pp); 30d -1.04% vs -1.47% (+0.43pp) | floor 0.43x SPY (target 0.49x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-07 line -0.41% vs Alpaca close -0.41% (+0.00pp)"
+],
+[
+"2026-12-07 21:24:04.308",
+"[BOT] DAILY-LINE: 2026-12-07 acct -0.41% vs SPY -0.97% (+0.56pp) | since 05-06 -17.54% vs -1.73% (-15.81pp); 30d -1.22% vs -1.95% (+0.72pp) | floor 0.43x SPY (target 0.50x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-04 line -0.63% vs Alpaca close -0.66% (+0.03pp)"
+],
+[
+"2026-12-04 21:21:38.120",
+"[BOT] DAILY-LINE: 2026-12-04 acct -0.63% vs SPY -1.47% (+0.84pp) | since 05-06 -17.18% vs -0.76% (-16.42pp); 30d -5.72% vs -5.03% (-0.69pp) | floor 0.44x SPY (target 0.44x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-03 line +0.03% vs Alpaca close +0.03% (+0.00pp)"
+],
+[
+"2026-12-03 21:21:40.451",
+"[BOT] DAILY-LINE: 2026-12-03 acct +0.03% vs SPY +0.03% (+0.00pp) | since 05-06 -16.66% vs +0.72% (-17.37pp); 30d -6.43% vs -2.03% (-4.39pp) | floor 0.44x SPY (target 0.43x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-02 line -0.01% vs Alpaca close +0.00% (-0.01pp)"
+],
+[
+"2026-12-02 21:21:48.487",
+"[BOT] DAILY-LINE: 2026-12-02 acct -0.01% vs SPY -0.04% (+0.03pp) | since 05-06 -16.68% vs +0.69% (-17.37pp); 30d -6.31% vs -1.75% (-4.56pp) | floor 0.44x SPY (target 0.43x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 12-01 line +0.35% vs Alpaca close +0.36% (-0.01pp)"
+],
+[
+"2026-12-01 21:21:27.044",
+"[BOT] DAILY-LINE: 2026-12-01 acct +0.35% vs SPY +0.96% (-0.61pp) | since 05-06 -16.68% vs +0.73% (-17.42pp); 30d -6.58% vs -2.19% (-4.39pp) | floor 0.44x SPY (target 0.43x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 11-30 line +0.32% vs Alpaca close +0.31% (+0.01pp)"
+],
+[
+"2026-11-30 21:21:45.268",
+"[BOT] DAILY-LINE: 2026-11-30 acct +0.32% vs SPY +0.45% (-0.13pp) | since 05-06 -16.97% vs -0.22% (-16.74pp); 30d -6.90% vs -3.12% (-3.78pp) | floor 0.44x SPY (target 0.43x) | options +$0 = fills +$0 + direction +$0 (0/0 fills priced) | opening-window blocks 0 (manager 0, POS-KILL 0) | 11-27 line +0.73% vs Alpaca close +0.70% (+0.03pp)"
+],
+[
+"2026-12-24 18:20:59.598",
+"[BOT] FLOOR-TRACKING: 2026-12-24 floor +0.57% vs rule +0.57% (0.75x of SPY +0.76%): tracking -0.00pp | last 20 of 20 sessions +0.15pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst +0.42pp, 2026-11-23 to 2026-12-21; 14 windows); drawdown -5.99% in 34 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $17474 core traded"
+],
+[
+"2026-12-23 21:23:51.633",
+"[BOT] FLOOR-TRACKING: 2026-12-23 floor +0.56% vs rule +0.61% (0.76x of SPY +0.80%): tracking -0.05pp | last 20 of 20 sessions +0.15pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst +0.42pp, 2026-11-23 to 2026-12-21; 13 windows); drawdown -5.99% in 33 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $17474 core traded"
+],
+[
+"2026-12-22 21:20:51.671",
+"[BOT] FLOOR-TRACKING: 2026-12-22 floor -0.24% vs rule -0.24% (0.60x of SPY -0.40%): tracking -0.01pp | last 20 of 20 sessions +0.11pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst +0.42pp, 2026-11-23 to 2026-12-21; 12 windows); drawdown -5.99% in 32 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $20909 core traded"
+],
+[
+"2026-12-21 21:22:09.544",
+"[BOT] FLOOR-TRACKING: 2026-12-21 floor +0.36% vs rule +0.31% (0.53x of SPY +0.58%): tracking +0.04pp | last 20 of 20 sessions +0.42pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst +0.42pp, 2026-11-23 to 2026-12-21; 11 windows); drawdown -5.99% in 31 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $20909 core traded"
+],
+[
+"2026-12-18 21:22:55.648",
+"[BOT] FLOOR-TRACKING: 2026-12-18 floor +0.69% vs rule +0.60% (0.52x of SPY +1.15%): tracking +0.09pp | last 20 of 20 sessions +0.32pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst +0.32pp, 2026-11-20 to 2026-12-18; 10 windows); drawdown -5.99% in 30 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-17 21:23:36.435",
+"[BOT] FLOOR-TRACKING: 2026-12-17 floor +1.97% vs rule +1.92% (0.58x of SPY +3.30%): tracking +0.05pp | last 20 of 20 sessions +0.04pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 9 windows); drawdown -5.99% in 29 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-16 21:21:19.252",
+"[BOT] FLOOR-TRACKING: 2026-12-16 floor +0.65% vs rule +0.65% (0.59x of SPY +1.10%): tracking +0.00pp | last 20 of 20 sessions -0.03pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 8 windows); drawdown -5.99% in 28 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-15 21:21:19.437",
+"[BOT] FLOOR-TRACKING: 2026-12-15 floor -0.76% vs rule -0.74% (0.58x of SPY -1.27%): tracking -0.02pp | last 20 of 20 sessions -0.13pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 7 windows); drawdown -5.99% in 27 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-14 21:25:03.926",
+"[BOT] FLOOR-TRACKING: 2026-12-14 floor -0.68% vs rule -0.66% (0.58x of SPY -1.13%): tracking -0.02pp | last 20 of 20 sessions -0.24pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 6 windows); drawdown -5.99% in 26 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-11 21:25:02.785",
+"[BOT] FLOOR-TRACKING: 2026-12-11 floor +0.16% vs rule +0.16% (0.59x of SPY +0.27%): tracking +0.00pp | last 20 of 20 sessions -0.25pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 5 windows); drawdown -5.99% in 25 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-10 21:22:11.854",
+"[BOT] FLOOR-TRACKING: 2026-12-10 floor -1.78% vs rule -1.79% (0.61x of SPY -2.92%): tracking +0.01pp | last 20 of 20 sessions -0.28pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.28pp, 2026-11-12 to 2026-12-10; 4 windows); drawdown -5.99% in 24 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-09 21:20:48.064",
+"[BOT] FLOOR-TRACKING: 2026-12-09 floor +0.01% vs rule +0.00% (0.61x of SPY +0.01%): tracking +0.00pp | last 20 of 20 sessions -0.21pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.24pp, 2026-11-09 to 2026-12-07; 3 windows); drawdown -5.99% in 23 of 63 sessions (limit -14.64%) | turnover: 3 rebalance sessions in 20 (study pace 1.9 per 20), $28044 core traded"
+],
+[
+"2026-12-08 21:22:54.515",
+"[BOT] FLOOR-TRACKING: 2026-12-08 floor +0.25% vs rule +0.28% (0.58x of SPY +0.48%): tracking -0.03pp | last 20 of 20 sessions -0.24pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.24pp, 2026-11-09 to 2026-12-07; 2 windows); drawdown -5.99% in 22 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-12-07 21:24:04.308",
+"[BOT] FLOOR-TRACKING: 2026-12-07 floor -0.50% vs rule -0.57% (0.58x of SPY -0.97%): tracking +0.07pp | last 20 of 20 sessions -0.24pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking within 3 pp over 20 sessions (worst -0.24pp, 2026-11-09 to 2026-12-07; 1 window); drawdown -5.99% in 21 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 20 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-12-04 21:21:38.472",
+"[BOT] FLOOR-TRACKING: 2026-12-04 floor -0.76% vs rule -0.76% (0.52x of SPY -1.47%): tracking -0.00pp | last 19 of 20 sessions -0.31pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking: 19 measured sessions, a window needs 20 in a row; -0.31pp so far; drawdown -5.99% in 20 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 19 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-12-03 21:21:40.548",
+"[BOT] FLOOR-TRACKING: 2026-12-03 floor +0.01% vs rule +0.01% (0.50x of SPY +0.03%): tracking +0.00pp | last 18 of 20 sessions -0.31pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking: 18 measured sessions, a window needs 20 in a row; -0.31pp so far; drawdown -5.99% in 19 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 18 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-12-02 21:21:48.487",
+"[BOT] FLOOR-TRACKING: 2026-12-02 floor -0.02% vs rule -0.02% (0.50x of SPY -0.04%): tracking -0.00pp | last 17 of 20 sessions -0.31pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking: 17 measured sessions, a window needs 20 in a row; -0.31pp so far; drawdown -5.99% in 18 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 17 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-12-01 21:21:27.044",
+"[BOT] FLOOR-TRACKING: 2026-12-01 floor +0.49% vs rule +0.49% (0.51x of SPY +0.96%): tracking +0.01pp | last 16 of 20 sessions -0.31pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking: 16 measured sessions, a window needs 20 in a row; -0.31pp so far; drawdown -5.99% in 17 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 16 (study pace 1.9 per 20), $20800 core traded"
+],
+[
+"2026-11-30 21:21:45.268",
+"[BOT] FLOOR-TRACKING: 2026-11-30 floor +0.23% vs rule +0.22% (0.50x of SPY +0.45%): tracking +0.01pp | last 15 of 20 sessions -0.32pp | entry 11-06 -0.72pp (in no window) | rollback trigger undetermined: tracking: 15 measured sessions, a window needs 20 in a row; -0.32pp so far; drawdown -5.99% in 16 of 63 sessions (limit -14.64%) | turnover: 2 rebalance sessions in 15 (study pace 1.9 per 20), $20800 core traded"
+]
+]
+}

@@ -1300,7 +1300,9 @@ function eciToGeodetic(pos: Vec3, gmst: number): { latDeg: number; lonDeg: numbe
   for (let i = 0; i < 20; i++) {
     const sinLat = Math.sin(lat);
     C = 1.0 / Math.sqrt(1.0 - e2 * sinLat * sinLat);
-    lat = Math.atan2(pos.z + a * C * e2 * sinLat, R);
+    const next = Math.atan2(pos.z + a * C * e2 * sinLat, R);
+    if (next === lat) break; // at its fixed point: further turns repeat the same numbers
+    lat = next;
   }
   const altKm = R / Math.cos(lat) - a * C;
 
@@ -1320,6 +1322,37 @@ export function isDeepSpace(gp: GpRecord): boolean {
   if (gp.meanMotion == null || gp.meanMotion <= 0) return false;
   const noKozai = gp.meanMotion / XPDOTP; // rad/min
   return TWO_PI / noKozai >= DEEPSPACE_PERIOD_MIN;
+}
+
+/**
+ * The one-time half of SGP4/SDP4 for a record: parsing its epoch and the ~100
+ * constants sgp4init derives from its elements. It used to run on every call,
+ * so a worker pass over a population redid it twice per object per pass.
+ * Nothing after init changes those constants (sgp4 and dspace only read them),
+ * so the kept copy gives the same numbers to the last bit, pinned by test. A
+ * record's elements are never edited in place; new elements are new records.
+ */
+const INIT = new WeakMap<GpRecord, { epochMs: number; s: Satrec } | null>();
+
+function initOnce(gp: GpRecord): { epochMs: number; s: Satrec } | null {
+  const kept = INIT.get(gp);
+  if (kept !== undefined) return kept;
+  const epochMs = epochToMs(gp.epoch);
+  const noKozai = gp.meanMotion! / XPDOTP; // rad/min
+  const made = epochMs == null || !(noKozai > 0) ? null : {
+    epochMs,
+    s: sgp4init(epochMs, {
+      inclo: gp.inclination! * DEG2RAD,
+      nodeo: gp.raan! * DEG2RAD,
+      argpo: gp.argp! * DEG2RAD,
+      mo: gp.meanAnomaly! * DEG2RAD,
+      ecco: gp.ecc!,
+      noKozai,
+      bstar: gp.bstar ?? 0,
+    }),
+  };
+  INIT.set(gp, made);
+  return made;
 }
 
 /**
@@ -1343,21 +1376,9 @@ export function propagate(
   ) {
     return null;
   }
-  const epochMs = epochToMs(gp.epoch);
-  if (epochMs == null) return null;
-
-  const noKozai = gp.meanMotion / XPDOTP; // rad/min
-  if (!(noKozai > 0)) return null;
-
-  const s = sgp4init(epochMs, {
-    inclo: gp.inclination * DEG2RAD,
-    nodeo: gp.raan * DEG2RAD,
-    argpo: gp.argp * DEG2RAD,
-    mo: gp.meanAnomaly * DEG2RAD,
-    ecco: gp.ecc,
-    noKozai,
-    bstar: gp.bstar ?? 0,
-  });
+  const ready = initOnce(gp);
+  if (!ready) return null;
+  const { epochMs, s } = ready;
 
   const tsince = (dateMs - epochMs) / 60000.0; // minutes
   const rv = sgp4(s, tsince);

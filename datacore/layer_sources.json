@@ -61,6 +61,12 @@
    "cadence_min": 120,
    "note": "browser fetches CelesTrak GP+SATCAT; fallback /api/data/orbital/catalog relays the 6h GitHub mirror; server archive:satellites is dead (CelesTrak firewalls Railway)"
   },
+  "space_junk": {
+   "source": "client",
+   "provider": "celestrak.org",
+   "cadence_min": 120,
+   "note": "browser reads CelesTrak GP by name (DEB, R/B) at most every 12 h and keeps its last good list; no server copy (the GitHub mirror holds only the active group and SATCAT)"
+  },
   "flight_restrictions": {
    "source": "row",
    "row": "archive:flightrestrictions",
@@ -1014,6 +1020,11 @@
    "row": "dataset:pipelines",
    "note": "/tiles/pipelines.pmtiles + pipelines.meta.json + pipelines_gem.json (owner and status facts the tiles index into)"
   },
+  "infra_events": {
+   "source": "row",
+   "row": "dataset:infra_events",
+   "note": "client fetches /infra/infra_events.json, built by scripts/infra_events_build.py from datacore/infra_events.json"
+  },
   "offshore_platforms": {
    "source": "row",
    "row": "dataset:offshore_platforms",
@@ -1307,6 +1318,11 @@
    "source": "row",
    "row": "dataset:wind_turbines",
    "note": "client reads /tiles/wind_turbines.pmtiles + wind_turbines.meta.json (scripts/wind_turbines_build.py; USWTDB V9.1, 2026-09-28)"
+  },
+  "asset_events": {
+   "source": "row",
+   "row": "dataset:asset_events",
+   "note": "client reads /tiles/asset_events.pmtiles + asset_events.meta.json (scripts/asset_events_build.py; US PHMSA incident reports)"
   },
   "dams": {
    "source": "row",
