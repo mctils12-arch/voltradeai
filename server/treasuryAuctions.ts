@@ -42,7 +42,9 @@ export interface AuctionRec {
   reopening: boolean | null;
   bid_to_cover: number | null;
   high_yield: number | null;           // notes/bonds/TIPS
-  high_discount_rate: number | null;   // bills
+  high_discount_rate: number | null;
+  /** floating rate notes only: paid on top of the 13-week bill's rate, in percent */
+  high_discount_margin?: number | null;   // bills
   high_investment_rate: number | null; // bills, coupon-equivalent
   avg_median_yield: number | null;
   avg_median_discount_rate: number | null;
@@ -138,6 +140,7 @@ export function parseAuctions(json: any, rt: string): AuctionRec[] {
       bid_to_cover: b2c,
       high_yield: num(r?.highYield),
       high_discount_rate: num(pick(r, "highRate", "highDiscountRate")),
+      high_discount_margin: num(pick(r, "highDiscountMargin")),
       high_investment_rate: num(pick(r, "investmentRate", "highInvestmentRate")),
       avg_median_yield: num(pick(r, "medianYield", "averageMedianYield")),
       avg_median_discount_rate: num(pick(r, "medianRate", "averageMedianDiscountRate")),

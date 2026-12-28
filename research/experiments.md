@@ -128034,3 +128034,22 @@ NOT CHANGED: every old "/app#…" link works as before; the address bar still sh
 NOT CHECKED: `npm run visual`.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 11:00 ET) [REPAIR] — Live figures held against their publishers: nine were wrong (v1.0.1861)
+TERRITORY: data pages + their server modules (shared, minimal). No bot, strategy or measurement code, no map layer, no poller schedule.
+HOW: 22 pages of the live site read on Dec 28, about 9 AM ET, 3 to 5 figures each, against the publisher's own page or file. Matching: FRED, ECB, Treasury daily statement, CFTC (both reports), FINRA short volume and short interest, OCC, VIX, NRC, FDIC, drought, crops.
+WRONG, AND FIXED:
+1. European day-ahead prices mixed other auctions for the same hours (Germany's highest 136.21 where the auction's was 88.25; Spain showed negative prices it never had). Now asked for day-ahead contracts only, and only the main exchange is read. New points are marked; older saved ones are shown only where they agree.
+2. JODI writes a total of 0 when a country's parts are blank. "Mexico 0, -100%" is now Mexico's last real month; a real 0 (Iceland) stays.
+3. "Within 1.2% of the EIA's" is an average over the record; September 2026 differed by 8.0%. Said so.
+4. Days to cover: FINRA's ceiling is 999.99, not 1,000, so the "or more" never showed.
+5. Floating rate notes had no rate: their discount margin is read now.
+6. US grid demand: the EIA fills a missing demand with the forecast, so an equal pair is a forecast. The page hid the forecast and kept the "demand"; it is now the other way round.
+7. Off-exchange large trades: each row's size of trade was dropped, so one venue stood there up to six times with different totals. It has a column now.
+8. Rail: the file's dates are the Wednesdays reports are due; the carloads end the Saturday before. The page names the week.
+9. Vogtle has four reactors, not two: 4,530 MW (EIA).
+ALSO: short volume is of trades reported to FINRA, not of the whole market; CFTC counts are usually, not always, on Tuesday.
+NOT CHECKED: which auction each saved point of the past came from (the archive keeps them as they are, unmarked); the live answers after the change, to be read after release.
+PRIOR: 90% that Germany's highest price matches the auction's after release.
+ROLLBACK: revert.
+STARVED: no.

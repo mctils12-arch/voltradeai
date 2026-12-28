@@ -26,7 +26,7 @@ interface AtsSymbolSummary {
   top_otc_by_symbol: SymbolRow[];
 }
 interface BlockVenueRow {
-  mpid: string; name: string; block_quantity: number; block_count: number;
+  mpid: string; name: string; size_band?: string; block_quantity: number; block_count: number;
   average_block_size: number; ats_share_percent: number; ats_block_share_rank: number;
 }
 interface AtsBlocksSummary { month_start: string; records: number; venues?: number; top_venues_by_block_volume: BlockVenueRow[]; }
@@ -176,7 +176,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
                   <table className="vt-filings-table">
                     <thead>
                       <tr>
-                        <th>Rank</th><th>Venue (FINRA code)</th><th className="num">Shares in large trades</th>
+                        <th>Rank</th><th>Venue (FINRA code)</th><th>Trade size</th><th className="num">Shares in large trades</th>
                         <th className="num">Large trades</th><th className="num">Average size</th><th className="num">ATS share</th>
                       </tr>
                     </thead>
@@ -185,6 +185,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
                         <tr key={`${v.mpid}|${i}`}>
                           <td data-l="Rank">#{v.ats_block_share_rank || "—"}</td>
                           <td data-l="Venue"><span className="vt-filings-ticker">{v.mpid}</span>{v.name ? ` ${v.name}` : ""}</td>
+                          <td data-l="Trade size">{v.size_band || "—"}</td>
                           <td data-l="Shares" className="num">{num(v.block_quantity)}</td>
                           <td data-l="Large trades" className="num">{num(v.block_count)}</td>
                           <td data-l="Average size" className="num">{num(Math.round(v.average_block_size))}</td>

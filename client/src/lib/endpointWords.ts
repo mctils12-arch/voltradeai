@@ -51,7 +51,7 @@ const WORDS: Record<string, string> = {
   "data/cot": "Who holds which side of commodity futures, by type of trader. The CFTC publishes it every Friday, as of Tuesday.",
   "data/cot-history": "The commodity futures reports we have saved, week by week. Search for a market or ask for one by its code.",
   "data/contracts": "The newest US government contract awards of $25,000 and up, with the winner's ticker when the match is certain.",
-  "data/short-volume": "The share of each day's trading that was sold short, for the whole market and for the stocks with the highest share. It is not short interest.",
+  "data/short-volume": "The share of each day's trading that was sold short, for all trades reported to FINRA and for the stocks with the highest share. It is not short interest.",
   "data/short-volume-history": "The daily short-sale share we have saved, for the market or for one ticker.",
   "data/short-interest": "Shares sold short and not yet bought back, published twice a month, and stocks with lasting delivery failures.",
   "data/ats-summary": "Trading in private venues, also called dark pools: weekly and monthly volume by stock, and the largest venues.",

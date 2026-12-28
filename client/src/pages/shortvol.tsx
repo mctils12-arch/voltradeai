@@ -98,12 +98,12 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">{today ? `whole market, ${dayWords(today.date)}` : "whole market, newest day"}</div>
+              <div className="vt-shortvol-statlabel">{today ? `all trades reported to FINRA, ${dayWords(today.date)}` : "all trades reported to FINRA, newest day"}</div>
               <div className="vt-shortvol-statval">{today ? pct(today.agg_short_ratio) : "—"}</div>
             </div>
             <div className="vt-shortvol-trendblock">
               <FeedBody feed={trendFeed}>
-                <div className="vt-shortvol-statlabel">whole market, {trend.length} day{trend.length === 1 ? "" : "s"} on record</div>
+                <div className="vt-shortvol-statlabel">all trades reported to FINRA, {trend.length} day{trend.length === 1 ? "" : "s"} on record</div>
                 <Sparkline points={trendVals} />
                 <div className="vt-shortvol-trendnote">
                   {trend.length > 0 ? `From ${dayWords(trend[0].date)} to ${dayWords(trend[trend.length - 1].date)}. One point is added each trading day.` : "The record starts with the next trading day."}

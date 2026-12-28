@@ -76,7 +76,7 @@ export default function TffView({ onBack }: { onBack: () => void }) {
       {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            Positions are as of Tuesday and come out on Friday. Futures only, options are not included. Leveraged funds are
+            Positions are usually as of Tuesday and come out on Friday. Around a holiday both can be a day off. Futures only, options are not included. Leveraged funds are
             mostly hedge funds. A negative number means that the group holds more short contracts than long ones.
           </div>
           <div className="vt-filings-sub">

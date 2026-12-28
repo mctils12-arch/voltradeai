@@ -21,6 +21,7 @@ interface AuctionRec {
   bid_to_cover: number | null;
   high_yield: number | null;
   high_discount_rate: number | null;
+  high_discount_margin?: number | null;
   total_accepted: number | null;
   competitive_accepted: number | null;
   primary_dealer_accepted: number | null;

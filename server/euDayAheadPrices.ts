@@ -107,6 +107,9 @@ export interface PriceObs {
   unit: string;            // e.g. "MWH" — read from price_Measure_Unit.name, never assumed
   res: string;              // publication resolution ("PT15M"|"PT30M"|"PT60M"|...)
   rt: string;               // as-seen UTC date
+  /** on every point read since 2026-12-28: the main day-ahead auction and no other. A point
+   *  without it comes from an answer in which other auctions could be mixed. */
+  auction?: "day-ahead";
 }
 
 const RES_MINUTES: Record<string, number> = { PT15M: 15, PT30M: 30, PT60M: 60, P1D: 1440 };
@@ -129,6 +132,8 @@ export function priceUrl(eic: string, key: string, startMs: number, endMs: numbe
     `?securityToken=${encodeURIComponent(key)}` +
     "&documentType=A44" +
     `&in_Domain=${encodeURIComponent(eic)}&out_Domain=${encodeURIComponent(eic)}` +
+    // A01 = day ahead. Without it the answer also holds the intraday auctions (A07) for the same hours.
+    "&contract_MarketAgreement.type=A01" +
     `&periodStart=${periodStamp(startMs)}&periodEnd=${periodStamp(endMs)}`;
 }
 
@@ -152,13 +157,25 @@ export function parseAck(xml: string): string | null {
   return (tagText(reason, "text") || tagText(reason, "code") || "unknown acknowledgement").slice(0, 200);
 }
 
+/** The series of the main day-ahead auction. One answer can hold several
+ *  auctions for the same hours: intraday ones (contract type A07), and a second
+ *  day-ahead exchange, which Germany's zone has and which is numbered 2 where
+ *  the main one is 1. Mixed together they made Germany's highest price 136.21
+ *  on a day the auction cleared at 88.25 (read 2026-12-28), and Spain showed
+ *  negative prices that its auction never had. */
+function mainAuction(series: string[]): string[] {
+  const dayAhead = series.filter((s) => (tagText(s, "contract_MarketAgreement\\.type") ?? "A01") === "A01");
+  const position = (s: string) => tagText(s, "classificationSequence_AttributeInstanceComponent\\.position");
+  return dayAhead.some((s) => position(s) === "1") ? dayAhead.filter((s) => (position(s) ?? "1") === "1") : dayAhead;
+}
+
 /** Publication_MarketDocument -> PriceObs[]. currency_Unit.name /
  *  price_Measure_Unit.name are read per-TimeSeries (a series missing
  *  either is stored with an empty string, never a guessed "EUR"/"MWH"). */
 export function parsePrices(xml: string, zone: string, rt: string): PriceObs[] {
   if (!/Publication_MarketDocument/i.test(xml)) return [];
   const out: PriceObs[] = [];
-  for (const series of tagBlocks(xml, "TimeSeries")) {
+  for (const series of mainAuction(tagBlocks(xml, "TimeSeries"))) {
     const currency = tagText(series, "currency_Unit\\.name") || "";
     const unit = tagText(series, "price_Measure_Unit\\.name") || "";
     for (const period of tagBlocks(series, "Period")) {
@@ -176,7 +193,7 @@ export function parsePrices(xml: string, zone: string, rt: string): PriceObs[] {
         const n = v == null || v === "" ? null : parseFloat(v);
         const ts = new Date(startMs + (pos - 1) * stepMin * 60_000)
           .toISOString().slice(0, 16);
-        out.push({ zone, ts, price: n != null && Number.isFinite(n) ? n : null, currency, unit, res, rt });
+        out.push({ zone, ts, price: n != null && Number.isFinite(n) ? n : null, currency, unit, res, rt, auction: "day-ahead" });
       }
     }
   }
@@ -241,7 +258,7 @@ const seenObs = new Set<string>();
 trackSet("euDayAheadPrices.seenObs", seenObs); // memory audit 2026-11-03 A0
 let seeded = false;
 
-const obsKey = (o: PriceObs) => `${o.zone}|${o.ts}|${o.res}|${o.price}`;
+const obsKey = (o: PriceObs) => `${o.zone}|${o.ts}|${o.res}|${o.price}${o.auction ? `|${o.auction}` : ""}`;
 
 function priceDir(baseDir?: string): string {
   return path.join(baseDir || archiveBaseDir(), "eudayaheadprices");
@@ -451,6 +468,22 @@ export function readRecentArchivedPrices(baseDir?: string, nowMs?: number, lookb
   return out;
 }
 
+/** Saved points that are safe to show: marked ones, or, for a zone that has
+ *  none yet, the old ones if no hour carries two prices. A zone whose old
+ *  points disagree is left out rather than shown with another auction's price. */
+export function oneAuctionOnly(obs: PriceObs[]): PriceObs[] {
+  const byZone = new Map<string, PriceObs[]>();
+  for (const o of obs) byZone.set(o.zone, [...(byZone.get(o.zone) ?? []), o]);
+  const out: PriceObs[] = [];
+  byZone.forEach((rows) => {
+    const marked = rows.filter((o) => o.auction);
+    if (marked.length) { out.push(...new Map(marked.map((o) => [`${o.ts}|${o.res}`, o])).values()); return; }
+    const price = new Map<string, number | null>();
+    if (rows.every((o) => { const k = `${o.ts}|${o.res}`; const same = !price.has(k) || price.get(k) === o.price; price.set(k, o.price); return same; })) out.push(...rows);
+  });
+  return out;
+}
+
 export async function refreshPrices(fetchImpl: FetchFn = fetch as any,
                                     env: NodeJS.ProcessEnv = process.env,
                                     nowMs?: number, baseDir?: string,
@@ -462,7 +495,7 @@ export async function refreshPrices(fetchImpl: FetchFn = fetch as any,
       archivePrices(obs, baseDir);
       cache = { at: Date.now(), stats: computePriceStats(obs), issues: sweepIssues(), obs };
     } else if (!cache) {
-      const archived = readRecentArchivedPrices(baseDir, nowMs);
+      const archived = oneAuctionOnly(readRecentArchivedPrices(baseDir, nowMs));
       if (archived.length) {
         cache = { at: Date.now(), stats: computePriceStats(archived), issues: sweepIssues(), obs: archived };
       }

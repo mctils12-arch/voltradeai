@@ -53,6 +53,15 @@ export function signedPct(p: number | null | undefined): string {
   return `${p > 0 ? "+" : ""}${p.toFixed(1)}%`;
 }
 
+/** The Saturday that ends the week a rail report covers. The dates in the
+ *  regulator's file are the Wednesdays the reports are due, and the carloads run
+ *  from Sunday to the Saturday before (49 CFR 1250.1). */
+export function railWeekEnd(reportDay: string): string {
+  const t = Date.parse(`${reportDay}T00:00:00Z`);
+  if (!Number.isFinite(t)) return reportDay;
+  return new Date(t - (new Date(t).getUTCDay() + 1) * 86400000).toISOString().slice(0, 10);
+}
+
 /** Days between the newest archived week and now: the rail archive is
  *  rebuilt by hand from STB's weekly file, so the page states its lag. */
 export function weeksBehind(latestWeek: string | null | undefined, nowMs: number): number | null {

@@ -98,8 +98,9 @@ export default function JodiOilStocksView({ onBack }: { onBack: () => void }) {
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
             This shows the reported numbers. It is not a forecast. Stocks here are crude oil, natural gas liquids and
-            other crude together. Countries report their own figures about two months later. The United States figures come
-            within 1.2% of the EIA's. We tested whether rising stocks in oil-exporting countries predict oil fund prices.
+            other crude together. Countries report their own figures about two months later. Over the whole record the
+            United States figures come within 1.2% of the EIA's on average, but a single month can differ by 8%. A total that
+            JODI shows as 0 because a country's parts are not in yet is left out. We tested whether rising stocks in oil-exporting countries predict oil fund prices.
             They did not (August 2026).
           </div>
 

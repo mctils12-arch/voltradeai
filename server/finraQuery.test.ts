@@ -343,7 +343,8 @@ test("summarizeAtsBlocks: ranks venues by block quantity, null on empty", () => 
 });
 
 test("summarizeAtsBlocks: a venue with several rows is one venue", () => {
-  const s = summarizeAtsBlocks([BLK_ROW("ONE"), BLK_ROW("ONE", { ATSBlockQuantity: 5 }), BLK_ROW("TWO")])!;
+  const s = summarizeAtsBlocks([BLK_ROW("ONE", { summaryTypeDescription: "2K to <10K" }), BLK_ROW("ONE", { ATSBlockQuantity: 5 }), BLK_ROW("TWO")])!;
+  assert.ok(s.top_venues_by_block_volume.some((r) => r.size_band === "2K to <10K"));
   assert.deepEqual([s.records, s.venues, s.top_venues_by_block_volume.length], [3, 2, 3]);
 });
 

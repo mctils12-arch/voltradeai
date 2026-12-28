@@ -277,3 +277,9 @@ test("turn of the year: a new-year file with only its header falls back to last 
   assert.deepEqual(await fetchReactorStatus(feed(() => ({ ok: false, status: 503, text: async () => "" })) as any, now), []);
   assert.equal(asked.length, 1, "an outage is not answered with last year's file");
 });
+
+test("a plant that gained reactors after the registry was taken has its present capacity", () => {
+  const row = (name: string, mw: number) => [name, mw, "nuclear", "o", 0, 0, 1] as [string, number, string, string, number, number, number];
+  assert.deepEqual(loadRegistryNuclearPlants([row("Vogtle", 2430), row("Surry", 1695)]).map((p) => p.mw), [4530, 1695]);
+  assert.equal(loadRegistryNuclearPlants([row("Vogtle", 4600)])[0].mw, 4600, "a refreshed registry wins");
+});

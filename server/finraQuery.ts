@@ -478,14 +478,14 @@ export interface AtsBlocksSummary {
   records: number;
   venues: number;
   top_venues_by_block_volume: Array<{
-    mpid: string; name: string; block_quantity: number; block_count: number;
+    mpid: string; name: string; /** the size of trade the row counts, in FINRA's words ("2K to <10K" shares) */ size_band: string; block_quantity: number; block_count: number;
     average_block_size: number; ats_share_percent: number; ats_block_share_rank: number;
   }>;
 }
 
-/** blocksSummary is single-key. A month holds several rows per venue (about
- *  192 rows for some 32 venues), and the fields we keep do not say how they
- *  differ, so rows are ranked as rows and never added up or counted as venues. */
+/** blocksSummary is single-key. A month holds one row per venue AND size of
+ *  trade (about 192 rows for some 32 venues); summaryTypeDescription names the
+ *  size. The sizes overlap, so rows are never added up or counted as venues. */
 export function summarizeAtsBlocks(rows: any[]): AtsBlocksSummary | null {
   if (!rows.length) return null;
   const top = rows
@@ -493,6 +493,7 @@ export function summarizeAtsBlocks(rows: any[]): AtsBlocksSummary | null {
     .map((r) => ({
       mpid: r.MPID as string,
       name: r.marketParticipantName || "",
+      size_band: String(r.summaryTypeDescription || r.summaryTypeCode || ""),
       block_quantity: Number(r.ATSBlockQuantity) || 0,
       block_count: Number(r.ATSBlockCount) || 0,
       average_block_size: Number(r.averageBlockSize) || 0,

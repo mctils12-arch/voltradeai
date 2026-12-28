@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fuelName, fuelPart, hourLabel, newestHoursLine, noWeatherLine, refreshFailedLine, strainPct, strainWithheld, unreadLine, usableForecast, FUEL_NAMES, STRAIN_WITHHELD_WORDS } from "./gridWords";
+import { fuelName, fuelPart, hourLabel, newestHoursLine, noWeatherLine, refreshFailedLine, strainPct, strainWithheld, unreadLine, reportedDemand, FUEL_NAMES, STRAIN_WITHHELD_WORDS } from "./gridWords";
 import { fmtDateTime } from "./timeDisplay";
 import type { PollState } from "../../../server/eia930CatchUp";
 import { STRAIN_WITHHELD_REASON } from "../../../server/gridStress";
@@ -34,9 +34,11 @@ test("forecast strain: withheld by the same server rule as the grid stress page"
 
 test("a forecast that only repeats the demand figure is not a 0.0% strain", () => {
   assert.equal(strainPct(75000, 75000, null), null);
-  assert.equal(usableForecast(75000, 75000), null);
-  assert.equal(usableForecast(75000, 74000), 74000);
-  assert.equal(usableForecast(null, null), null);
+  // the EIA fills a missing demand with the forecast: it is the demand that is not there
+  assert.equal(reportedDemand(75000, 75000), null);
+  assert.equal(reportedDemand(75000, 74000), 75000);
+  assert.equal(reportedDemand(75000, null), 75000);
+  assert.equal(reportedDemand(null, 74000), null);
 });
 
 test("the reason a visitor reads names no file and no code word", () => {

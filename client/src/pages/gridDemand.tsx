@@ -7,7 +7,7 @@ import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
 import { dayWords } from "@/lib/dayWords";
-import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, unreadLine, usableForecast } from "@/lib/gridWords";
+import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, unreadLine, reportedDemand } from "@/lib/gridWords";
 
 interface RespondentStat {
   respondent: string;
@@ -81,8 +81,8 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
           {unread && <div className="vt-filings-sub" role="note">{unread}</div>}
           <div className="vt-filings-sub">
             This shows the reported numbers. It is not our own forecast. The day-ahead forecast column is the EIA's own,
-            for the same hour as the demand. A dash means it isn't out yet or only repeats the demand figure. For the
-            lower 48 it fills in as operators report, so it can be too low for the newest hours.
+            for the same hour as the demand. Until an operator's own
+            figure is in, the EIA fills the demand with the forecast. We show a dash for demand then. For the lower 48 it fills in as operators report, so it can be too low for the newest hours.
           </div>
           <div className="vt-filings-sub">
             Forecast strain is how far demand ran above or below that forecast.{" "}
@@ -113,8 +113,8 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
                           {RESPONDENT_LABELS[r.respondent] && <span> ({RESPONDENT_LABELS[r.respondent]})</span>}
                         </td>
                         <td data-l="Latest hour (UTC)" className="num">{hourLabel(r.latest_period)}</td>
-                        <td data-l="Demand (MWh)" className="num">{num(r.latest_mwh)}</td>
-                        <td data-l="Day-ahead forecast (MWh)" className="num">{num(usableForecast(r.latest_mwh, r.latest_forecast_mwh))}</td>
+                        <td data-l="Demand (MWh)" className="num">{num(reportedDemand(r.latest_mwh, r.latest_forecast_mwh))}</td>
+                        <td data-l="Day-ahead forecast (MWh)" className="num">{num(r.latest_forecast_mwh)}</td>
                         <td data-l="Forecast strain" className="num">{withheld ? "Withheld" : strain == null ? "—" : `${strain > 0 ? "+" : ""}${strain.toFixed(1)}%`}</td>
                         <td data-l="Hours of data" className="num">{num(r.hours_in_window)}</td>
                       </tr>

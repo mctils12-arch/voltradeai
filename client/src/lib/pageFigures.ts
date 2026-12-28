@@ -8,10 +8,11 @@ export function signedWhole(n: number): string {
   return r === 0 ? "0" : `${r > 0 ? "+" : ""}${r}`;
 }
 
-/** FINRA writes no days-to-cover figure above this one. */
-export const DAYS_TO_COVER_CAP = 1000;
+/** FINRA writes no days-to-cover figure above this one: thousands of rows carry
+ *  exactly 999.99, some of them for stocks that would take 1,500 days. */
+export const DAYS_TO_COVER_CAP = 999.99;
 export const daysToCoverText = (n: number): string =>
-  n >= DAYS_TO_COVER_CAP ? `${DAYS_TO_COVER_CAP.toLocaleString("en-US")} or more` : n.toFixed(1);
+  n >= DAYS_TO_COVER_CAP ? "1,000 or more" : n.toFixed(1);
 
 // ── swaps: the source's name field ─────────────────────────────────────────
 
@@ -79,8 +80,9 @@ export function auctionLabel(a: AuctionKind & { term: string | null; reopening: 
 }
 
 /** The rate set at the sale and which kind it is. A sale without one says "n/a". */
-export function auctionRateText(a: AuctionKind & { high_yield: number | null; high_discount_rate: number | null }): string {
+export function auctionRateText(a: AuctionKind & { high_yield: number | null; high_discount_rate: number | null; /** floating rate notes: what is paid on top of the 13-week bill's rate */ high_discount_margin?: number | null }): string {
   if (a.high_yield != null) return `${a.high_yield.toFixed(3)}%${isInflationProtected(a) ? " real yield" : ""}`;
+  if (a.high_discount_margin != null) return `${a.high_discount_margin.toFixed(3)}% over the 13-week bill`;
   return a.high_discount_rate != null ? `${a.high_discount_rate.toFixed(3)}% discount` : "n/a";
 }
 

@@ -17,7 +17,7 @@ export function blockRowsLine(rows: number, venues: number | undefined): string 
   if (venues == null) return `${rows.toLocaleString()} rows.`;
   const n = `${venues.toLocaleString()} venue${venues === 1 ? "" : "s"} reported`;
   return rows <= venues ? `${n}.`
-    : `${n}, in ${rows.toLocaleString()} rows. FINRA files several rows for a venue, so the same one can appear more than once here. Don't add its rows together.`;
+    : `${n}, in ${rows.toLocaleString()} rows. FINRA files one row for each size of trade, so a venue can appear more than once. The sizes overlap (K is thousands of shares or dollars), so don't add its rows together.`;
 }
 
 /** Under a chart whose points add up one figure per company. */

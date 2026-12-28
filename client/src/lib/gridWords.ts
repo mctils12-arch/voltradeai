@@ -48,9 +48,11 @@ export function strainPct(demand: number | null, forecast: number | null, reason
   return ((demand - forecast) / forecast) * 100;
 }
 
-/** The forecast as published, or null where it only repeats the demand figure. */
-export const usableForecast = (demand: number | null, forecast: number | null): number | null =>
-  forecast != null && forecast === demand ? null : forecast;
+/** The demand as reported, or null where it is only the forecast. The EIA puts
+ *  the forecast in the demand column while an operator's own figure is missing
+ *  (its page on the data, "Imputation"), so two equal figures are one forecast. */
+export const reportedDemand = (demand: number | null, forecast: number | null): number | null =>
+  demand != null && demand === forecast ? null : demand;
 
 /** Under the weather tile when the weather record does not reach the day shown. */
 export const noWeatherLine = (date: string): string => `The weather figure for ${dayWords(date)} isn't out yet.`;

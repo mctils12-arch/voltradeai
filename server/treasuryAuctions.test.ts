@@ -261,6 +261,7 @@ test("parseAuctions: an inflation-protected note is marked by any of the source'
   assert.equal(mark({ type: "TIPS" }), true);
   assert.equal(mark({ refCpiOnIssueDate: "331.20000", inflationIndexSecurity: "" }), true);
   assert.equal(parseAuctions([{ ...NOTE_V2, floatingRate: "Yes" }], "x")[0].floating_rate, true);
+  assert.equal(parseAuctions([{ ...NOTE_V2, type: "FRN", highDiscountMargin: "0.075" }], "x")[0].high_discount_margin, 0.075);
   assert.equal(parseAuctions([{ ...NOTE_V2, type: "FRN" }], "x")[0].floating_rate, true);
   assert.equal(parseAuctions([NOTE_V2], "x")[0].floating_rate, null);
 });

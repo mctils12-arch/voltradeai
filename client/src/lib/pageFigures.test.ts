@@ -10,7 +10,7 @@ test("a change that rounds to nothing is 0, with no sign", () => {
 });
 
 test("FINRA's cap reads as a lower bound", () => {
-  assert.equal(daysToCoverText(1000), "1,000 or more");
+  assert.equal(daysToCoverText(999.99), "1,000 or more"); // what FINRA prints for every row past its ceiling
   assert.equal(daysToCoverText(999.9), "999.9");
   assert.equal(daysToCoverText(12.34), "12.3");
 });
@@ -53,6 +53,7 @@ test("an inflation-protected note is told apart, and a sale without a rate says 
   assert.equal(auctionRateText({ ...note, type: "Bill", high_yield: null, high_discount_rate: 3.91 }), "3.910% discount");
   assert.equal(auctionLabel({ ...note, reopening: false, floating_rate: true }), "Note 10-Year, floating rate");
   assert.equal(auctionRateText({ ...note, high_yield: null }), "n/a");
+  assert.equal(auctionRateText({ ...note, high_yield: null, high_discount_margin: 0.075 }), "0.075% over the 13-week bill");
 });
 
 test("a country that stopped reporting years ago is listed apart, newest first", () => {

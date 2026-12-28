@@ -10,7 +10,7 @@ test("a quarter that is all there needs no line; a part of one says which part",
 });
 
 test("rows of the large-trade file are not called venues", () => {
-  assert.equal(blockRowsLine(192, 32), "32 venues reported, in 192 rows. FINRA files several rows for a venue, so the same one can appear more than once here. Don't add its rows together.");
+  assert.equal(blockRowsLine(192, 32), "32 venues reported, in 192 rows. FINRA files one row for each size of trade, so a venue can appear more than once. The sizes overlap (K is thousands of shares or dollars), so don't add its rows together.");
   assert.equal(blockRowsLine(32, 32), "32 venues reported.");
   assert.equal(blockRowsLine(192, undefined), "192 rows.", "an answer saved before venues were counted");
 });
