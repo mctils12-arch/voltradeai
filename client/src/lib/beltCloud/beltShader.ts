@@ -146,10 +146,10 @@ uniform vec3 u_up0;    // the same
 uniform vec3 u_deep0;  // dot(point - cam0, deep0) = 1 on the plane of fwd0
 uniform sampler2D u_front;
 uniform sampler2D u_back;
-vec4 soft(sampler2D s, vec2 uv) { // two neighbours, each already a mix of four: takes the walk's grain out
-  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = vec2(0.75, 0.25) * px;
+vec4 soft(sampler2D s, vec2 uv) { // four neighbours: takes the walk's grain out
+  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = 0.75 * px;
   uv = min(uv * u_part, u_part - 1.5 * px); // never past the part drawn
-  return 0.5 * (texture(s, uv + d) + texture(s, uv - d));
+  return 0.25 * (texture(s, uv + d) + texture(s, uv - d) + texture(s, uv + vec2(d.x, -d.y)) + texture(s, uv + vec2(-d.x, d.y)));
 }
 void main() {
   vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up), ro = u_cam - u_earth;

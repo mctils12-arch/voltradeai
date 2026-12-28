@@ -116,7 +116,7 @@ export class BeltView implements CustomLayerInterface {
       if ("drawBuffers" in gl) { this.onMap = new BeltRenderer(gl); this.error = this.onMap.error; } else this.error = "no WebGL2";
       if (this.error) { console.warn("[VT] radiation belts:", this.error); this.onHidden(this.hidden ?? null); return; } // the row says so
     }
-    this.work(this.onMap);
+    if (this.onMap) this.work(this.onMap);
   }
 
   /** the cloud and its heights, over the layers drawn before it */
