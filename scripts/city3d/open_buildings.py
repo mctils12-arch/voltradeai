@@ -51,6 +51,10 @@ HEIGHTS = {
     "abbf168e-bd47-4658-80c5-cb0f5d2da0e2": 104,
     "362eb072-7da0-4b30-a066-b34b7036398f": 83,
     "44d6fcce-172b-4d76-a1c9-013d90c0a0fa": 20,  # the foot of 8 Canada Square, whose tower is an outline of its own
+    # New York towers still going up, listed at their finished height: about how high they stood in December 2026. Look again each release of the source.
+    "6b866d52-0bec-433a-b189-aa300a8b8426": 25,  # 2 World Trade Center (373.7 when done, 2031)
+    "a1f728b8-882a-4323-8845-5a9001a0472f": 165,  # 740 Eighth Avenue (314 when done, 2028)
+    "ffec60a8-2077-431d-ae3b-56758ef8f776": 60,  # 343 Madison Avenue (257 when done)
 }
 # Towers drawn in the source as wide as their whole block: where the tower itself stands (lng, lat), and how high the rest is, off the same photos.
 WINGS = {
