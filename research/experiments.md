@@ -11,6 +11,19 @@ CHANGED: 1 the photos are fetched and unpacked in a worker, 48 at a time, each o
 MEASURED WITH THIS BUILD: @@
 TESTS: 9 new. In the test of a fast zoom out from 16.5 to 9, more than 72 of 144 points of the view were bare with MapLibre alone, 0 now.
 FALSIFIED BY: refusals from the photo server (429 or 403) in ordinary use, or a hole in a zoom out over ground that stood sharp before.
+
+## 2026-12-28 (owner-asked, by voice 15:17 ET) [REPAIR] — THE 3D GROUND'S UNSEEN DEPTH PICTURE AT HALF SIZE (client/src/lib/groundDepth.ts + test new; loadedMap.ts) (v1.0.1902)
+TERRITORY: T-CLIENT, how the ground is drawn with 3D terrain on. No layer, data source or server file. Takes over #2274 (its groundDepth.ts and measurements).
+ASK: 3D terrain is "a huge issue ... from the beginning ... are we doing the things in the most efficient way". The sharpness stays as it is.
+CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill.
+CHANGED: that picture has half the width and height on windows of 1,200 page pixels and up; labels look it up by share of the screen. The browser's own zoom (Ctrl and +) keeps it.
+MEASURED on the live page, owner's PC on power, 2026-12-28 16:31 to 16:45 ET, 1920x826, the chip's own timers, side by side, medians: close and tilted 75: chip 9.1 to 8.4 ms; zoom 10: 4.7 to 4.1; zoom 12.3 tilted 65: 7.1 to 6.4; about 70 layers on, with the nearest tile first as well: 9.4 to 8.8, frame 34 to 32.5. Page's own thread: no change. Earlier by #2274 at 2560x1305, not on power: depths 9.2 to 4.3 ms.
+THE SAME PICTURE: 0.032% of pixels differ by more than 8 of 255 with the change, 0.039% between two frames with nothing changed (planes move).
+TRIED AND LEFT OUT, same session: handing over only the blocks of a tile in view (chip -0.6 ms, page's thread +1.4 ms: a loss); the nearest tile first (-0.3 ms alone, nothing on top of this); triangles in bands (nothing at this size); each tile manager's drawable tiles and the terrain data remembered for a frame (nothing).
+WHERE THE TIME IS: 3D terrain cost 3 ms a frame in the heaviest view (19.9 against 16.8) and nothing measurable at zoom 12.3. With about 70 layers on, 29.5 of 34 ms are the page's own thread: drawing calls 16, tile updates 6.8, label placement 3.8. The next gain is there, not in the ground.
+NOT CHECKED: this build itself on the live page; a real phone.
+FALSIFIED BY: a label that shows through a hill or fades in the open.
+TESTS: 5 new.
 ROLLBACK: revert.
 
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
