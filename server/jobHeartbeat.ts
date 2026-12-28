@@ -454,12 +454,12 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
   },
   {
     // skyNight.ts bootSkyNight (2026-12-28), OFF unless SKY_NIGHT=1: 10-min
-    // tick, one run per ET night inside 00:10-03:00, in a process of its own.
-    // It waits while a bot job runs or memory is short, and beats "skipped"
+    // tick, one night's run inside 00:10-03:00 ET, one process a day made: up to
+    // six while the last 30 days fill in, then one (about 5 min). It waits while a bot job runs or memory is short, and beats "skipped"
     // when the night closes on it. The detail names the day and what is stored.
     id: "sky_day_nightly", label: "Recorded sky: yesterday's planes, one file a day (nightly, 00:10-03:00 ET)",
     source: "server/skyNight.ts", kind: "daily", tz: "America/New_York", dueMin: 10,
-    graceMs: 200 * MIN, maxRunMs: 30 * MIN, tradingDaysOnly: false,
+    graceMs: 200 * MIN, maxRunMs: 200 * MIN, tradingDaysOnly: false,
     enabledWhen: (env) => (env.SKY_NIGHT ?? "").trim() === "1",
     disabledReason: "SKY_NIGHT not set to 1",
   },

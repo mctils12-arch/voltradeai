@@ -1,8 +1,8 @@
 // skyNightJob.ts: the night step's own process (skyNight.ts starts it and says when).
 //
-// One run: clear the bucket's day files older than KEEP_DAYS, stop if the bucket is
-// near the free limit, make the newest missing day (and one more a missed night
-// left behind), store it, check it, say so in one line. It writes only sky/YYYY-MM-DD.sky and deletes only those names; the
+// One run is one day: clear the bucket's day files older than KEEP_DAYS, stop if the
+// bucket is near the free limit, make the newest missing day, store it, check it.
+// skyNight.ts runs it again while days are missing, so the first nights fill the 30. It writes only sky/YYYY-MM-DD.sky and deletes only those names; the
 // rest of the bucket (the site's archive) is counted and never touched.
 import os from "node:os";
 import { createR2Client, r2ConfigFromEnv, type R2Client } from "./r2Client";
@@ -10,9 +10,8 @@ import { buildDay } from "./skyBuild";
 
 export const SKY_KEY = /^sky\/(\d{4}-\d{2}-\d{2})\.sky$/;
 export const KEEP_DAYS = 30;
-/** a missed night is made up on the next ones: this far back, this many a night */
-export const LOOK_BACK_DAYS = 3;
-export const MAKE_A_NIGHT = 2;
+/** missing days are made this far back; one more would be deleted the next night */
+export const FILL_DAYS = KEEP_DAYS - 1;
 /** R2's free storage is 10 GB for the whole account; the step stops short of it */
 export const STOP_AT_BYTES = 9_500_000_000;
 /** the account's other bucket (map tiles, about 1.35 GB), which this key does not list */
@@ -22,13 +21,14 @@ export const ROOM_BYTES = 150_000_000;
 const DAY = 86_400_000;
 const dayAt = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-export interface NightPlan { drop: string[]; make: string[]; stop: string | null; used: number }
-const full = (used: number): string => `storage is at ${(used / 1e9).toFixed(1)} of 10 GB, so no new day was added`;
-/** Pure: what this night does with what the bucket holds */
-export function planNight(objects: ReadonlyArray<{ key: string; size: number }>, nowMs: number, whole = true): NightPlan {
+export interface NightPlan { drop: string[]; make: string | null; more: boolean; stop: string | null; used: number }
+const gb = (used: number): string => `${(used / 1e9).toFixed(1)} of 10 GB`;
+const full = (used: number): string => `no day added: storage is at ${gb(used)}`;
+/** Pure: what this run does with what the bucket holds; `tried` = days this night has already been at */
+export function planNight(objects: ReadonlyArray<{ key: string; size: number }>, nowMs: number, tried: readonly string[] = [], whole = true): NightPlan {
   // a list that was cut short says neither how full the bucket is nor what is missing
-  if (!whole) return { drop: [], make: [], stop: "the bucket's list was cut short", used: 0 };
-  const held = new Set<string>(), drop: string[] = [], make: string[] = [], oldest = dayAt(nowMs - KEEP_DAYS * DAY);
+  if (!whole) return { drop: [], make: null, more: false, stop: "the bucket's list was cut short", used: 0 };
+  const held = new Set<string>(tried), drop: string[] = [], missing: string[] = [], oldest = dayAt(nowMs - KEEP_DAYS * DAY);
   let used = OTHER_BYTES;
   for (const o of objects) {
     const day = SKY_KEY.exec(o.key)?.[1];
@@ -36,46 +36,42 @@ export function planNight(objects: ReadonlyArray<{ key: string; size: number }>,
     used += o.size;
     if (day) held.add(day);
   }
-  for (let k = 1; k <= LOOK_BACK_DAYS && make.length < MAKE_A_NIGHT; k++) { const d = dayAt(nowMs - k * DAY); if (!held.has(d)) make.push(d); }
-  return { drop, make, stop: make.length && used + ROOM_BYTES > STOP_AT_BYTES ? full(used) : null, used };
+  for (let k = 1; k <= FILL_DAYS; k++) { const d = dayAt(nowMs - k * DAY); if (!held.has(d)) missing.push(d); }
+  return { drop, make: missing[0] ?? null, more: missing.length > 1, stop: missing.length && used + ROOM_BYTES > STOP_AT_BYTES ? full(used) : null, used };
 }
 
-export type NightResult = { status: "ok" | "skipped" | "error"; line: string };
-export async function runNight(client: R2Client, o: { nowMs?: number; build?: typeof buildDay } = {}): Promise<NightResult> {
+/** `day` = the day this run was at; `more` = others are still missing */
+export interface DayResult { status: "ok" | "skipped" | "error"; line: string; day?: string; stored?: boolean; more?: boolean }
+export async function runDay(client: R2Client, o: { nowMs?: number; tried?: readonly string[]; build?: typeof buildDay } = {}): Promise<DayResult> {
   if (!client.configured) return { status: "skipped", line: "no storage bucket is set up" };
   const list = await client.listObjects("", { maxPages: 60 });
   if (!list.ok) return { status: "error", line: `the bucket could not be listed: ${list.error}` };
-  const p = planNight(list.objects, o.nowMs ?? Date.now(), !list.truncated), lines: string[] = [];
-  const say = (status: NightResult["status"], line: string): NightResult => ({ status, line: [...lines, line].filter(Boolean).join("; ") });
+  const p = planNight(list.objects, o.nowMs ?? Date.now(), o.tried, !list.truncated);
+  let gone = "";
   if (p.drop.length) {
     const d = await client.deleteObjects(p.drop);
-    lines.push(d.ok ? `${p.drop.length} older than ${KEEP_DAYS} days removed` : `removing old days failed: ${d.error}`);
+    gone = d.ok ? `, ${p.drop.length} older than ${KEEP_DAYS} days removed` : `, removing old days failed: ${d.error}`;
   }
-  if (p.stop) return say("skipped", p.stop);
-  if (!p.make.length) return say("ok", `the last ${LOOK_BACK_DAYS} days are all stored`);
-  let used = p.used, stored = 0;
-  for (const day of p.make) {
-    if (used + ROOM_BYTES > STOP_AT_BYTES) { lines.push(full(used)); break; }
-    const made = await (o.build ?? buildDay)(day, { workers: 1 });
-    if (!made) { lines.push(`${day} is not published yet`); continue; }
-    if (used + made.bytes > STOP_AT_BYTES) { lines.push(full(used)); break; }
-    const key = `sky/${day}.sky`, put = await client.putObject(key, Buffer.concat(made.file.splice(0), made.bytes), "application/octet-stream");
-    if (!put.ok) return say("error", `${day} was made but not stored: ${put.error}`);
-    const head = await client.headObject(key);
-    if (!head.ok || head.size !== made.bytes) {
-      await client.deleteObject(key); // half a day would answer wrongly; the next try makes it again
-      return say("error", `${day} did not arrive whole; taken back`);
-    }
-    used += made.bytes; stored++;
-    const s = made.summary;
-    lines.push(`${day} stored, ${s.file_mb} MB, ${s.aircraft} aircraft, ${s.seconds} s, ${s.peak_rss_mb} MB of memory${s.filled.length ? `, ${s.filled.join(" and ")} from the second copy` : ""}${s.still_thin.length ? `, thin at ${s.still_thin.join(" and ")}` : ""}`);
+  if (p.stop) return { status: "skipped", line: p.stop + gone };
+  const day = p.make;
+  if (!day) return { status: "ok", line: `every day is stored${gone}` };
+  const at = { day, more: p.more }, made = await (o.build ?? buildDay)(day, { workers: 1 });
+  if (!made) return { ...at, status: "skipped", line: `${day} is not published${gone}` };
+  if (p.used + made.bytes > STOP_AT_BYTES) return { status: "skipped", line: full(p.used) + gone };
+  const key = `sky/${day}.sky`, put = await client.putObject(key, Buffer.concat(made.file.splice(0), made.bytes), "application/octet-stream");
+  if (!put.ok) return { ...at, status: "error", line: `${day} was made but not stored: ${put.error}${gone}` };
+  const head = await client.headObject(key);
+  if (!head.ok || head.size !== made.bytes) {
+    await client.deleteObject(key); // half a day would answer wrongly; the next night makes it again
+    return { ...at, status: "error", line: `${day} did not arrive whole and was taken back${gone}` };
   }
-  return say(stored ? "ok" : "skipped", stored ? `storage ${(used / 1e9).toFixed(1)} of 10 GB` : "");
+  const s = made.summary;
+  return { ...at, stored: true, status: "ok", line: `${day} stored (${s.file_mb} MB, ${s.seconds} s, ${s.peak_rss_mb} MB of memory${s.filled.length ? `, ${s.filled.join(" and ")} from the second copy` : ""}${s.still_thin.length ? `, thin at ${s.still_thin.join(" and ")}` : ""}, storage ${gb(p.used + made.bytes)})${gone}` };
 }
 
 if (process.env.SKY_NIGHT_CHILD === "1") {
-  const end = (r: NightResult) => { if (process.send) process.send(r, undefined, undefined, () => process.exit(0)); else { console.log(r.line); process.exit(0); } };
+  const end = (r: DayResult) => { if (process.send) process.send(r, undefined, undefined, () => process.exit(0)); else { console.log(r.line); process.exit(0); } };
   process.on("disconnect", () => process.exit(0)); // the server is gone: so is this
   if (os.getPriority() < 10) end({ status: "error", line: "not started at low priority; nothing was done" });
-  else runNight(createR2Client(r2ConfigFromEnv(), { timeoutMs: 5 * 60_000, maxRetries: 1 })).then(end, (e: unknown) => end({ status: "error", line: e instanceof Error ? e.message : String(e) }));
+  else runDay(createR2Client(r2ConfigFromEnv(), { timeoutMs: 5 * 60_000, maxRetries: 1 }), { tried: (process.env.SKY_NIGHT_TRIED ?? "").split(",").filter(Boolean) }).then(end, (e: unknown) => end({ status: "error", line: e instanceof Error ? e.message : String(e) }));
 }
