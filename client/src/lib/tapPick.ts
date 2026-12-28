@@ -23,7 +23,8 @@
 // Pure: the map and the custom layers come in as small interfaces.
 
 import { clickTargetFor } from "./mapInteractions";
-import { clickTargetCandidates, humanizeLayerId, type LinePickFeature } from "./linePick";
+import { clickTargetCandidates, humanizeLayerId, isNotAPick, type LinePickFeature } from "./linePick";
+import { pickLabel } from "./pickLabels";
 
 export interface Pt { x: number; y: number }
 export type PickKind = "own" | "point" | "line" | "name" | "area";
@@ -161,7 +162,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   };
   for (const f of near) {
     const id = f.layer?.id ?? "", type = f.layer?.type ?? "";
-    if (!id || NOT_THINGS.test(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
+    if (!id || NOT_THINGS.test(id) || isNotAPick(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
     const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
@@ -176,7 +177,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
       if (hit && kind === "name") dist = top * 1e-3; else if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
-    const label = featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
+    const label = pickLabel(id, f.properties) || featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
     add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
   }
   own.get(map)?.forEach((picker, id) => {
