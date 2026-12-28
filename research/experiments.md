@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner, 14:29 ET, passed on) [REPAIR] — A TRAIL FAR AWAY LIES IN THE HAZE, LIKE THE GROUND UNDER IT (client/src/lib/haze.ts + test new; air/flightTrackLayer.ts, planCurtainLayer.ts, airLayer.ts)
+TERRITORY: T-CLIENT, the selected plane's trail, the filed route and the plain plane shapes. No data source, server file or layer. Draft: the owner sees it first.
+ASK: a trail that runs far off looks as if it floats, because it skips the haze.
+FOUND: on 3D ground MapLibre mixes the photo with the sky's haze by distance from 60 degrees of tilt on. Nothing we draw over it did, and a trail was as wide 60 miles off as beside the camera.
+CHANGED: vtHaze is MapLibre's own sum with its own numbers, for a custom layer's fragment shader; a line keeps a third of its color at the horizon, so it can still be read. Beyond the middle of the view trail and route thin out, to half. Where the ground has no haze (flat map, globe, under 60 degrees) no color changes.
+SEEN: the layer's real shaders on a software graphics chip over a drawn ground with MapLibre's haze, 66 to 74 degrees of tilt, before and after. NOT CHECKED YET: in a browser.
+STILL OPEN: 3D plane models, ships and our 3D buildings skip the haze too and can take the same helper. A trail also shows through a mountain in front of it, because MapLibre gives custom layers no depth of its 3D ground.
+TESTS: 3 new.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".

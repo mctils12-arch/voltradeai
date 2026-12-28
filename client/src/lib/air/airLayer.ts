@@ -36,6 +36,7 @@ import type {
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
+import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
 import { isOverloaded, type TierReading } from '../deviceTier.js';
@@ -672,10 +673,11 @@ void main() {
 }`;
 
 const AIR_FRAG_SRC = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec4 v_color;
 out vec4 o;
-void main() { o = v_color; }`;
+${VT_HAZE_GLSL}
+void main() { o = vtHaze(v_color); }`;
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -748,6 +750,7 @@ export class AirLayer implements CustomLayerInterface {
   private readonly near = new NearFrame();
   private uNear: NearUniforms | null = null;
   private lastTransition = 0;
+  private uHaze: HazeUniforms | null = null;
   // GLIDE anchor: clock reading (this.now domain, ms) at which the current
   // instance buffer's positions were received — set by the parent via
   // setTickTime() beside setInstances. null = glide not wired: u_dtSec
@@ -1029,6 +1032,7 @@ export class AirLayer implements CustomLayerInterface {
       bindNear(gl, this.uNear, this.near.aim(exact, trans, Math.fround(((m.x % 1) + 1) % 1), Math.fround(m.y), 0));
     }
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
+    bindHaze(gl, this.uHaze, hazeOf(this.map, trans, args.farZ));
 
     if (this.uAltScale) gl.uniform1f(this.uAltScale, this.altScale);
     // GLIDE: capped seconds since the poll anchor (0 when the parent hasn't
@@ -1224,6 +1228,7 @@ export class AirLayer implements CustomLayerInterface {
     this.uProjTrans = gl.getUniformLocation(p, 'u_projection_transition');
     this.uProjFallback = gl.getUniformLocation(p, 'u_projection_fallback_matrix');
     this.uNear = nearUniforms(gl, p);
+    this.uHaze = hazeUniforms(gl, p);
   }
 }
 
