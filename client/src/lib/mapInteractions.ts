@@ -16,6 +16,15 @@ export interface InteractiveMap {
   getCanvas(): { style: { cursor: string } };
 }
 
+/** Where a clicked POINT feature really is, left on the click for the camera
+ *  that centers it (datamap: "center what a click opened"). Lines and areas
+ *  leave nothing: the clicked spot itself is centered. First handler wins. */
+export function stampClickedPoint(oe: { __vtFeatPoint?: [number, number] }, feature: unknown): void {
+  const g = (feature as { geometry?: { type?: string; coordinates?: unknown } } | undefined)?.geometry;
+  const c = g?.type === "Point" ? (g.coordinates as number[]) : null;
+  if (c && !oe.__vtFeatPoint && Number.isFinite(c[0]) && Number.isFinite(c[1])) oe.__vtFeatPoint = [c[0], c[1]];
+}
+
 // CLICK-TARGET REGISTRY (2026-12-10, "click a line and it tells you what it
 // is"): every layer handler bound here is also recorded per map, so the
 // tolerant line picker (lib/linePick.ts) can hand a near-miss on a 1px line
@@ -54,7 +63,12 @@ export function attachLayerInteractions(
     // click-off handler clears the plane's trail WITHOUT closing the card
     // this handler just opened (layer-scoped listeners only fire when the
     // layer was genuinely hit)
-    try { if (e?.originalEvent) e.originalEvent.__vtFeatClaim = true; } catch {}
+    try {
+      if (e?.originalEvent) {
+        e.originalEvent.__vtFeatClaim = true;
+        stampClickedPoint(e.originalEvent, e.features?.[0]);
+      }
+    } catch {}
     onClick(e);
   };
   const onEnter = () => { map.getCanvas().style.cursor = "pointer"; };

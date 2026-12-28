@@ -127223,8 +127223,13 @@ SECOND PASS, same day, before going live (Mike: "Can we get it faster and what a
 - That also removed ground nobody sees: every patch used to count as if it might hold the Moon's highest peak. Patches drawn at 1280 x 529, Apollo 15: arrival 51 -> 42, 18 km 78 -> 53, 7 km 111 -> 62. Over the patch budget the leftovers used to stay at the coarsest level wherever they were on screen; now sharpness drops a little everywhere until the view fits.
 - FINER GROUND: 23 squares of 11.25 degrees at 333 m a pixel (16x the global grid) around the landing sites and the best known craters, baked from the same LOLA cube, 0.4 to 0.75 MB each, fetched one at a time when the camera is within reach, at most 6 held (34 MB). Heights, slopes, cast shadows, labels and the camera floor all use them. Their outer 64 pixels ease into the global grid, so there is no edge.
 - LOADING: the maps and the elevation are fetched, decoded and unpacked in a worker (about 0.7 s of work in Node on this container that used to sit on the page), textures are sent in pieces of at most 1 MB and 4 ms a sixtieth of a second, and the shader compile is waited for without asking the driver (KHR_parallel_shader_compile), which used to stop the page.
-- NOT MEASURED: frame times after this pass. The laptop was on its last 10% of battery and so loaded that a bare counting loop paused for 485 ms; old and new were both unusable there. No phone.
-- LOOKED AT AND LEFT OUT: 40 more LROC close-up mosaics on NASA Trek answer to level 14 or 15 (Tycho, Aristarchus, Chang'e 4 and others). The one around Hadley is badly pieced together (strips about 700 m apart, black shadows), so none goes in until each has been looked at.
+- LOADING, continued: every smaller level of a map is averaged in the worker too. On Windows the driver does generateMipmap on the processor when the picture came as plain bytes.
+- MEASURED, the owner's laptop (Intel Iris Xe, plugged in, 1280 x 529 at 1.5x), first flight to Apollo 15 just after the space view opens, first version -> this one, two runs each on the quiet machine: frames over 50 ms 4 and 4 -> 1 and 1; time lost to late frames 325 and 557 ms -> 171 and 396; worst frame 89 and 96 -> 66 and 86. p95 is about the same (21 and 34 -> 20 and 29). Later flights between sites: p95 17 to 32 ms, 0 to 2 frames over 50. Two later runs on a busy machine were unusable for both and are not counted. A page whose worker cannot start prepares the maps itself and stops four times for 0.3 to 0.7 s, as before.
+- NOT MEASURED: any phone.
+- CLOSE-UP STRIPS: what lies under a strip is the finest picture that covers the whole Moon (Kaguya, level 10), its brightness is matched to that picture over the same ground, and its edge melts into it. See-through ground is black in the files, so every sample is divided by how much of it is there; without that each edge had a dark line.
+- 40 more LROC close-up mosaics on NASA Trek answer to level 14 or 15; every one was looked at. Most are strips of different days side by side, with a step in light or place at each join. Two went in: Ina and SLIM's landing site. Tycho and Aristarchus were tried on the globe and look better with Kaguya's single picture.
+- Dark seas are lifted more close up (exposure limit 1.7 -> 2.6): Apollo 11 and 12 were a flat dark grey.
+- Moon map files carry their version in the address now (script/fileVersions.ts), so a browser keeps them for good.
 - The WAC mosaic itself changes its light from west to east at longitude 180: a line beside Chang'e 4 that is in NASA's picture.
 NEXT: terrain on Earth (same directive), its own PR.
 
@@ -127585,3 +127590,21 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+
+## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — The map page is kept clear: a banner that hides, boxes that resize and pin, clicks that center without locking, and no more "Render resolution lowered" box (client/src/lib/{topBanner,panelFrames,centreHold,cardSheet,deviceTier,panelLayout,panelArbiter}.ts, client/src/components/{MapBanner,PanelGrip,DeviceMark,MapNavCluster}.tsx, client/src/mapClear.css, client/src/pages/datamap.tsx) (v1.0.1824)
+TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
+ASK (Mike, verbatim): "the page we want to keep open for the map so maybe the banner up top goes away only when your mouse is on the top it pops open and other blocks that pop up dont block things and can be resized and pin to the edges and when you click on an object it sends you to it but does not lock you to it but if you zoom out your still centered on it"; and, of the box that announced a lower render resolution, "Get rid of this resolution thing here not a good fix and its too large should be small but this would be a last resort".
+CHANGED:
+- Banner: put away while the map is in front; the mouse at the top edge, the tab there, the keyboard, or on a phone the menu button in the search field brings it back, and the page slides down with it so nothing is covered.
+- Boxes: every one drags, resizes from its edges, pins to an edge and stays off the others. On a small screen a box with no room folds to its title bar until pressed. The grip works from the keyboard (arrows pin, Shift+arrows resize, Home resets).
+- Clicks: a plane, a plant or a line is flown to and held in the middle of what its card leaves free. Zoom, turn and tilt keep it there; a plane is ridden along with; the first drag lets go. FOLLOW is only its button now (it used to start with the click, owner 2026-07-20).
+- A phone's card opens over the lower half, with a handle up to the full page. This changes the full-page default of 2026-12-15: a page that hides the map cannot show the thing it was flown to.
+- Sharpness: the box is gone. One small mark in the corner says what was eased when it is pressed. Canvas pixels are given up only after 60 s (was 30) under about 11 fps, never in the first 90 s, are taken back at once if that did not make frames a fifth faster, and return to full in one step after 15 s at 22 fps or better (was 60 s at 33 fps for each notch, so a map at 20 to 30 fps stayed soft for good). A 3x phone drawn at 2x no longer announces itself at every load.
+MEASURED on the owner's laptop (Iris Xe, 1.5x screen, live site, Houston at z8.2, pitch 50, 46 layers on, moving, 4.5 s a run, 10 runs): median frame 50 ms at 1.5x, 1.25x and 1x alike (two of the four 1.5x runs read 66 ms, one screen refresh more). So lowering the sharpness bought at most one refresh and usually nothing: the time is not spent filling pixels.
+MEASURED in the test browser: moving the map with 52 more layers on took the same time per frame as before this change (median 17 ms, p95 187 vs 193).
+CHECKED: see the PR for the test, type, counter and page-check numbers.
+NOT CHECKED: a real phone; this build on the live site with live planes; signed-in owner pages.
+OVERLAP: #2186 (satellite camera) and #2190 (followed planes) rewrite the same follow code in MapNavCluster.tsx. Whichever is released second needs a merge by hand.
+ROLLBACK: revert.
+STARVED: no.
