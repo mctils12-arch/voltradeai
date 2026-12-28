@@ -10,7 +10,12 @@
 //   1. the nearest point wins (a moving one is given 3 px),
 //   2. a line wins over a point only when it is clearly nearer,
 //   3. an area wins only when no point and no line is near.
-// Two about as near as each other: the reader is asked, never guessed for.
+// Several about as near as each other: where they are at different heights the
+// one in front is meant, the one nearest the eye on the way down. From space
+// that is a satellite, from above the clouds a plane, close in what stands on
+// the ground; what flies above the eye comes last. Several at one height: the
+// reader is asked, never guessed for. A second tap on the picked thing lists
+// what else is there.
 // The decision travels on the browser's own event (`__vtPick`); each layer's
 // handler answers only when it is the one chosen.
 //
@@ -40,6 +45,10 @@ export interface Candidate {
   at?: [number, number];
   /** the tap is on its picture, not just near it */
   on?: boolean;
+  /** metres above the ground or the sea; below it is negative, unknown is the ground */
+  height?: number;
+  /** the height is its own, not only its layer's */
+  measured?: boolean;
 }
 /** the decision on the event: one thing, or a list the reader chooses from */
 export type TapPick = Candidate | { kind: "list"; items: Candidate[] };
@@ -54,7 +63,7 @@ export function ownPick(oe: PickedEvent | undefined | null, id: string): number 
 }
 
 // ── custom layers (planes in 3D, satellites, space junk) ──
-export interface OwnHit { index: number; dist: number; label: string }
+export interface OwnHit { index: number; dist: number; label: string; height?: number }
 type OwnPicker = { name: string; near: (p: Pt, r: number, max: number) => OwnHit[] };
 const own = new WeakMap<object, Map<string, OwnPicker>>();
 export function registerOwnPicker(map: object, id: string, picker: OwnPicker): () => void {
@@ -73,8 +82,8 @@ export interface PickMap {
   unproject(p: [number, number]): { lng: number; lat: number };
 }
 export const reach = (coarse: boolean) => coarse
-  ? { point: 22, line: 18, lineOverArea: 9, close: 5, sure: 12 }
-  : { point: 11, line: 10, lineOverArea: 5, close: 3, sure: 7 };
+  ? { point: 22, line: 18, lineOverArea: 9, close: 5, lead: 6, sure: 12 }
+  : { point: 11, line: 10, lineOverArea: 5, close: 3, lead: 4, sure: 7 };
 
 const NOT_THINGS = /^(vt-trace|vt-picked|trail-)|-veclines$/; // a trail, and the line from a plane or ship to where it is heading
 /** lines that cross everything: the line picker still names them where nothing else is near */
@@ -88,7 +97,9 @@ const NAME_KEYS = ["callsign", "name", "Name", "NAME", "title", "label", "headli
 export function featureLabel(p: Record<string, unknown> | null | undefined): string {
   for (const k of NAME_KEYS) { const s = str(p?.[k]); if (s) return s.length > 60 ? `${s.slice(0, 57)}…` : s; }
   const id = str(p?.id);
-  return /[a-z]/i.test(id) ? id : ""; // a bare number names nothing
+  const cable = /^t:([a-z][\w-]*):/.exec(id)?.[1]; // a sea cable's id holds its name: "t:marea:197:0:0"
+  if (cable) return cable[0].toUpperCase() + cable.slice(1).replace(/-/g, " ");
+  return /[a-z]/i.test(id) && !id.includes(":") ? id : ""; // a bare number names nothing
 }
 
 /** Distance from the tap to a line, in pixels, on the map's own slope there. */
@@ -121,8 +132,14 @@ const ids = new WeakMap<object, number>();
 let nextId = 1;
 const handlerId = (h: object | undefined): number => { if (!h) return 0; let n = ids.get(h); if (!n) ids.set(h, (n = nextId++)); return n; };
 
+/** a plane's own broadcast height (lib/air: `alt` in metres, `ground`); undefined for everything else */
+function ownHeight(id: string, p: Record<string, unknown> | null | undefined): number | undefined {
+  if (!id.startsWith("aircraft")) return undefined;
+  return p?.ground === true ? 0 : typeof p?.alt === "number" ? p.alt : undefined;
+}
+
 /** Everything that can be picked near `p`, nearest first within its kind. */
-export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (layerId: string) => string): Candidate[] {
+export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (layerId: string) => string, layerHeight?: (layerId: string) => number | undefined): Candidate[] {
   const R = reach(coarse), r = Math.max(R.point, R.line);
   const near = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]) ?? [];
   // painted at the very spot, the top one first
@@ -157,13 +174,20 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
       if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
-    const label = featureLabel(f.properties), layer = layerName(id);
-    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit });
+    const label = featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
+    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
   }
   own.get(map)?.forEach((picker, id) => {
-    for (const h of picker.near(p, R.point, 6)) add({ kind: "own", layerId: id, dist: h.dist, moving: true, key: `${id}#${h.index}`, label: h.label, layer: picker.name, index: h.index });
+    for (const h of picker.near(p, R.point, 6)) add({ kind: "own", layerId: id, dist: h.dist, moving: true, key: `${id}#${h.index}`, label: h.label, layer: picker.name, index: h.index, height: h.height ?? layerHeight?.(id), measured: h.height !== undefined });
   });
   return Array.from(by.values()).sort((a, b) => RANK[a.kind] - RANK[b.kind] || score(a) - score(b));
+}
+
+/** The picked thing stands where its ring is, `q`: an icon is not found again until the map has placed it after a move. */
+export function withPicked(all: Candidate[], picked: Candidate | null | undefined, q: Pt | null, p: Pt, coarse: boolean): Candidate[] {
+  const dist = q ? Math.hypot(q.x - p.x, q.y - p.y) : Infinity;
+  if (!picked || dist > reach(coarse).sure || all.some((c) => c.key === picked.key)) return all;
+  return [...all, { ...picked, dist }].sort((a, b) => RANK[a.kind] - RANK[b.kind] || score(a) - score(b));
 }
 
 const RANK: Record<PickKind, number> = { own: 0, point: 0, line: 1, area: 2 };
@@ -172,8 +196,15 @@ const propsKey = (f: LinePickFeature): string => JSON.stringify(f.properties ?? 
 const sameThing = (f: LinePickFeature): string => `${f.layer?.id}|${propsKey(f)}`;
 export const MAX_LIST = 8;
 
+/** How far in front a thing is for an eye `eyeM` above the ground: in space 3, in the air 2, on the ground 1, under it 0; above the eye -1. */
+export function inFront(c: Pick<Candidate, "height">, eyeM: number): number {
+  const h = c.height ?? 0;
+  if (h > 100 && h > eyeM) return -1;
+  return h >= 100_000 ? 3 : h > 100 ? 2 : h >= 0 ? 1 : 0;
+}
+
 /** One thing, a list to choose from, or null: nothing that can be picked is near. */
-export function decide(all: readonly Candidate[], coarse: boolean): TapPick | null {
+export function decide(all: readonly Candidate[], coarse: boolean, eyeM = Infinity): TapPick | null {
   const R = reach(coarse);
   const points = all.filter((c) => RANK[c.kind] === 0), areas = all.filter((c) => c.kind === "area");
   const lines = all.filter((c) => c.kind === "line" && (!areas.length || c.dist <= R.lineOverArea));
@@ -181,10 +212,24 @@ export function decide(all: readonly Candidate[], coarse: boolean): TapPick | nu
   const first = p && !(l && p.dist > R.sure && l.dist + 8 < p.dist) ? points : l ? lines : areas;
   if (!first.length) return null;
   // as near as the best one, as far as a finger can tell; under areas all are
-  const tied = first.filter((c) => score(c) - score(first[0]) < (first === lines ? R.close / 2 : R.close));
-  if (tied.length === 1) return tied[0];
-  const rest = [...points, ...lines, ...areas].filter((c) => !tied.includes(c));
-  return { kind: "list", items: [...tied, ...rest].slice(0, MAX_LIST) };
+  const close = first === lines ? R.close / 2 : R.close;
+  const everything = [...points, ...lines, ...areas], front = (c: Candidate) => inFront(c, eyeM);
+  // areas cover each other whole, so all of them are offered, the one in front first
+  if (first === areas) return areas.length === 1 ? areas[0] : listOf([...areas].sort((a, b) => front(b) - front(a)), everything);
+  // what is in front may be a little further from the finger than what it flies over: the two pictures overlap
+  const near = first.filter((c) => c === first[0] || (c.dist <= R.sure && c.dist - first[0].dist < (first === lines ? close : R.lead)));
+  const top = Math.max(...near.map(front)), leader = near.find((c) => front(c) === top)!;
+  const tied = first.filter((c) => front(c) >= top && Math.abs(score(c) - score(leader)) < close);
+  return tied.length === 1 ? tied[0] : listOf(tied, everything);
+}
+
+function listOf(first: Candidate[], all: readonly Candidate[]): TapPick {
+  return { kind: "list", items: [...first, ...all.filter((c) => !first.includes(c))].slice(0, MAX_LIST) };
+}
+/** A second tap on what is already picked: all that is there, or the same thing when it stands alone. */
+export function decideAgain(pick: TapPick | null, all: readonly Candidate[], picked: Candidate | null | undefined): TapPick | null {
+  if (!pick || pick.kind === "list" || !picked || pick.key !== picked.key || all.length < 2) return pick;
+  return listOf([pick], all);
 }
 
 /** map layers whose ids don't start with their registry layer's id */
@@ -195,14 +240,26 @@ const NAMED_FOR: Record<string, string> = {
   storm_outlook: "storm_reports",
 };
 
+interface RegistryLayer { id: string; name: string; band?: { floorM?: number | null; ceilM?: number | null } }
 /** The registry layer a map layer belongs to: the longest id it starts with. */
-export function layerNamer(registry: ReadonlyArray<{ id: string; name: string }>): (layerId: string) => string {
+function layerFinder(registry: ReadonlyArray<RegistryLayer>): (layerId: string) => RegistryLayer | undefined {
   return (layerId) => {
     const flat = layerId.replace(/-/g, "_");
     const starts = (id: string) => flat.startsWith(id) && (flat.length === id.length || flat[id.length] === "_");
     const alias = NAMED_FOR[Object.keys(NAMED_FOR).find(starts) ?? ""];
-    let best: { id: string; name: string } | undefined;
+    let best: RegistryLayer | undefined;
     for (const l of registry) if (l.id === alias || (!alias && starts(l.id) && l.id.length > (best?.id.length ?? 0))) best = l;
-    return best?.name.replace(/\s*\(.*$/, "") ?? humanizeLayerId(layerId.replace(/-(sym|sym-lo|pt|pts|fill|line|outline|circle|dots?|icons?|clusters?)$/, ""));
+    return best;
+  };
+}
+/** The height the registry gives a layer's things: its ceiling, or its floor for what lies under the ground or the sea. */
+export function layerHeights(registry: ReadonlyArray<RegistryLayer>): (layerId: string) => number | undefined {
+  const find = layerFinder(registry);
+  return (layerId) => { const b = find(layerId)?.band; return b?.ceilM === 0 && (b.floorM ?? 0) < 0 ? b.floorM! : b?.ceilM ?? undefined; };
+}
+export function layerNamer(registry: ReadonlyArray<RegistryLayer>): (layerId: string) => string {
+  const find = layerFinder(registry);
+  return (layerId) => {
+    return find(layerId)?.name.replace(/\s*\(.*$/, "") ?? humanizeLayerId(layerId.replace(/-(sym|sym-lo|pt|pts|fill|line|outline|circle|dots?|icons?|clusters?)$/, ""));
   };
 }

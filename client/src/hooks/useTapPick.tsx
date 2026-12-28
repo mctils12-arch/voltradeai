@@ -5,8 +5,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
-import { candidatesAt, decide, type Candidate, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
+import { candidatesAt, decide, decideAgain, withPicked, type Candidate, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
 import { outlinePicked } from "@/lib/pickedOutline";
+import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
+import { fmtBandHeight } from "@/lib/heightLegend";
+import { getUnits } from "@/lib/units";
 
 type Ref<T> = { readonly current: T };
 type Event = MouseEvent & PickedEvent & { pointerType?: string };
@@ -16,6 +19,8 @@ export interface TapPickArgs {
   /** the space view has its own taps */
   spaceActiveRef: Ref<boolean>;
   layerName: (layerId: string) => string;
+  /** the height the registry gives a layer, in metres */
+  layerHeight: (layerId: string) => number | undefined;
   /** a line with no card of its own gets the general one */
   openLine: (c: Candidate, e: MapMouseEvent) => void;
   /** the open card, as one string; null when none is open: the mark ends with it */
@@ -24,6 +29,16 @@ export interface TapPickArgs {
 /** a card may open this long after the tap (its data is fetched first) */
 const CARD_MS = 4000;
 const HOVER_MS = 70;
+/** how high the camera is, by the map's height on the page: the canvas has two or three times as many pixels on a phone */
+const eyeKm = (map: MapLibreMap): number | null => {
+  const height = map.getCanvas().clientHeight || map.getCanvas().height;
+  return cameraAltitudeKmFromMap({ getZoom: () => map.getZoom(), getCenter: () => map.getCenter(), getPitch: () => map.getPitch(), getVerticalFieldOfView: () => map.getVerticalFieldOfView(), getCanvas: () => ({ height }) } as MapLike);
+};
+/** "Live aircraft, 34k ft up": the height only where the thing's own is known */
+const about = (c: Candidate): string => {
+  const h = !c.measured || c.height == null ? "" : c.height < 1 ? "on the ground" : `${fmtBandHeight(c.height, getUnits())} up`;
+  return [c.label === c.layer ? "" : c.layer, h].filter(Boolean).join(", ");
+};
 
 export function useTapPick(a: TapPickArgs) {
   const args = useRef(a);
@@ -51,8 +66,17 @@ export function useTapPick(a: TapPickArgs) {
     if (!map || !a.mapReady) return;
     const el = map.getCanvasContainer();
     setBox(map.getContainer());
-    const look = (p: { x: number; y: number }, coarse: boolean) => {
-      try { return decide(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName), coarse); }
+    const spot = (c: Candidate | null | undefined) => {
+      if (!c?.at || map.transform.isLocationOccluded?.({ lng: c.at[0], lat: c.at[1] } as never)) return null;
+      return map.project(c.at);
+    };
+    // `picked`: a tap on what is already picked asks what else is there
+    const look = (p: { x: number; y: number }, coarse: boolean, picked?: Candidate | null) => {
+      try {
+        const all = withPicked(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight), picked, spot(picked), p, coarse);
+        const km = eyeKm(map);
+        return decideAgain(decide(all, coarse, km == null ? Infinity : km * 1000), all, picked);
+      }
       catch (err) { console.warn("[VT] tap pick skipped:", err); return null; } // style mid-swap: every layer answers for itself, as before
     };
     const at = (e: MouseEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -66,7 +90,7 @@ export function useTapPick(a: TapPickArgs) {
       if (args.current.spaceActiveRef.current) return;
       // the end of a drag that surfaced as a click picks nothing
       if (Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 6) { e.__vtPick = { kind: "list", items: [] }; return; }
-      const pick = look(at(e), coarse(e));
+      const pick = look(at(e), coarse(e), marked.current?.c);
       if (pick) e.__vtPick = pick;
     };
     const onClick = (e: MapMouseEvent) => {
@@ -90,7 +114,7 @@ export function useTapPick(a: TapPickArgs) {
       if (t) {
         t.hidden = !c;
         if (c && p) {
-          t.textContent = more ? `${c.label} and ${more} more here` : c.label === c.layer ? c.label : `${c.label} · ${c.layer}`;
+          t.textContent = more ? `${c.label} and ${more} more here` : [c.label, about(c)].filter(Boolean).join(" · ");
           t.style.transform = `translate(${Math.min(p.x + 14, el.clientWidth - 40)}px, ${p.y + 16}px)`;
         }
       }
@@ -110,10 +134,6 @@ export function useTapPick(a: TapPickArgs) {
     const onLeave = () => { last = null; hover(null); };
 
     // the ring stays on the thing while the map moves; a moving thing is looked up again when its layer has news
-    const spot = (c: Candidate | null | undefined) => {
-      if (!c?.at || map.transform.isLocationOccluded?.({ lng: c.at[0], lat: c.at[1] } as never)) return null;
-      return map.project(c.at);
-    };
     place.current = () => {
       const r = ring.current;
       if (!r) return;
@@ -130,7 +150,8 @@ export function useTapPick(a: TapPickArgs) {
       if (now && now.geometry.type === "Point") { c.at = now.geometry.coordinates as [number, number]; place.current(); }
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && menuRef.current) { e.stopPropagation(); setMenu(null); } };
-    const shut = () => { if (menuRef.current) setMenu(null); };
+    // a hand on the map closes the list; a camera riding along with a picked plane does not
+    const shut = (e: { originalEvent?: unknown }) => { if (menuRef.current && e.originalEvent) setMenu(null); };
 
     el.addEventListener("pointerdown", onDown, { capture: true });
     el.addEventListener("click", before as EventListener, { capture: true });
@@ -178,7 +199,10 @@ export function useTapPick(a: TapPickArgs) {
   };
 
   if (!box) return null;
-  const W = 260, rows = menu?.items.length ?? 0, H = 40 + rows * 46;
+  // the list stays in the part of the map that shows: under the search bar, above the tabs or an open card's sheet
+  const W = 260, rows = menu?.items.length ?? 0, top = 64, bottom = box.clientHeight - Math.max(72, menu ? (a.mapRef.current?.getPadding().bottom ?? 0) : 0);
+  const H = Math.min(42 + rows * 46, Math.max(130, bottom - top)), y = menu?.y ?? 0;
+  const listTop = y + 18 + H <= bottom ? y + 18 : y - 18 - H >= top ? y - 18 - H : Math.max(top, bottom - H);
   return createPortal(
     <div className="vt-pick" data-vt-pick-layer="">
       <div ref={ring} className="vt-pick-ring" hidden />
@@ -186,13 +210,13 @@ export function useTapPick(a: TapPickArgs) {
       {menu && (
         <div
           className="vt-pick-menu" role="menu" aria-label="Several things are here"
-          style={{ left: Math.max(8, Math.min(menu.x - W / 2, box.clientWidth - W - 8)), top: Math.max(64, menu.y + 18 + H > box.clientHeight - 72 ? menu.y - H - 18 : menu.y + 18), width: W }}
+          style={{ left: Math.max(8, Math.min(menu.x - W / 2, box.clientWidth - W - 8)), top: listTop, width: W, maxHeight: H }}
         >
           <div className="vt-pick-head">{rows} things here</div>
           {menu.items.map((c) => (
             <button key={c.key} type="button" role="menuitem" onClick={() => choose(c)}>
               <b>{c.label}</b>
-              {c.label !== c.layer && <span>{c.layer}</span>}
+              {about(c) && <span>{about(c)}</span>}
             </button>
           ))}
         </div>

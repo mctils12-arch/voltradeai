@@ -372,7 +372,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
-import { layerNamer, ownPick, registerOwnPicker, taken, type PickedEvent } from "@/lib/tapPick";
+import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
 import { nearInLayer } from "@/lib/orbital/spaceJunkLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
@@ -4914,8 +4914,9 @@ export default function DataMapPage() {
   // ONE DECISION PER TAP (owner 2026-12-27: "it click on the wrong thing"): lib/tapPick.ts measures all that is drawn
   // near the finger and picks; the layers' own handlers below answer only when they are what was picked.
   const layerName = useMemo(() => layerNamer(layers), [layers]);
+  const layerHeight = useMemo(() => layerHeights(layers), [layers]);
   const tapPick = useTapPick({
-    mapRef, mapReady, spaceActiveRef, layerName,
+    mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
     openLine: (c, e) => {
       const card = describeLine(c.layerId, c.features ?? []);
       if (!card) return;
@@ -12350,14 +12351,13 @@ export default function DataMapPage() {
       name: "Aircraft",
       near: (point, reach, max) => {
         if (map.getZoom() < AIR_3D_MIN_ZOOM) return [];
-        const out: Array<{ index: number; dist: number; label: string }> = [], seen = new Set<number>();
+        const out: OwnHit[] = [], seen = new Set<number>();
         for (let px = 4; px <= reach && out.length < max; px = Math.min(px + 4, reach)) {
           for (let i = pickAir({ point }, px, seen); i >= 0 && out.length < max; i = pickAir({ point }, px, seen)) {
             seen.add(i);
             const a = airRows[i];
             if (!a) continue;
-            const alt = a.on_ground ? "on ground" : a.altitude_m != null ? fmtMeters(a.altitude_m) : "altitude unknown";
-            out.push({ index: i, dist: px - 2, label: `${a.callsign || a.icao24 || "Aircraft"}, ${alt}` });
+            out.push({ index: i, dist: px - 2, label: a.callsign || a.icao24 || "Aircraft", height: a.on_ground ? 0 : a.altitude_m ?? undefined });
           }
           if (px >= reach) break;
         }

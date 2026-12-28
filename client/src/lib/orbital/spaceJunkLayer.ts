@@ -73,12 +73,12 @@ export function pickInLayer(
 export function nearInLayer(
   layer: SatLayer | null, recs: readonly GpRecord[] | null, map: MapLibreMap, p: { x: number; y: number }, r: number, max: number, name: (g: GpRecord) => string,
 ): OwnHit[] {
-  const out: OwnHit[] = [], seen = new Set<number>();
+  const out: OwnHit[] = [], seen = new Set<number>(), pos = layer?.getPositions(), stride = layer?.getStride() ?? 0;
   while (out.length < max) {
     const h = pickInLayer(layer, recs, map, p.x, p.y, r, seen);
     if (!h) break;
     seen.add(h.index);
-    out.push({ index: h.index, dist: h.distPx ?? 0, label: name(h.gp) });
+    out.push({ index: h.index, dist: h.distPx ?? 0, label: name(h.gp), height: pos?.[h.index * stride + 2] });
   }
   return out;
 }

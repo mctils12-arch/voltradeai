@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { candidatesAt, decide, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
+import { candidatesAt, decide, decideAgain, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
 import { attachLayerInteractions, registerClickTarget } from "./mapInteractions";
 import type { LinePickFeature } from "./linePick";
 
@@ -90,6 +90,56 @@ test("planes, satellites and junk drawn by their own layers are measured with th
   assert.ok(taken({ __vtPick: p }) && taken({ __vtAirClaim: true }) && !taken({}));
   off();
   assert.equal(name(at(map, 114, 100)), "Site");
+});
+
+test("at different heights the one in front of the eye is meant, and what flies above the eye comes last", () => {
+  const plane = point("aircraft-sym", 102, 100, "UAL1"), ship = point("vessels-sym", 100, 100, "Ship"), site = point("sites-pt", 99, 100, "Site");
+  plane.properties = { ...plane.properties, alt: 10_000 };
+  const map = fake([ship, plane, site]);
+  const off = registerOwnPicker(map, "orbital_sats", { name: "Satellites", near: () => [{ index: 3, dist: 4, label: "SAT 3", height: 550_000 }] });
+  const all = candidatesAt(map, { x: 100, y: 100 }, true, (id) => id);
+  const from = (eyeM: number) => name(decide(all, true, eyeM));
+  assert.equal(from(9_000_000), "SAT 3", "from space");
+  assert.equal(from(300_000), "UAL1", "under the satellites, above the planes");
+  assert.deepEqual(from(5_000), ["Ship", "Site", "UAL1", "SAT 3"], "close in: two things on the ground, then what is overhead");
+  off();
+  assert.equal(name(at(fake([plane]), 102, 100)), "UAL1", "overhead and alone, it is still picked");
+  plane.properties = { ...plane.properties, ground: true };
+  assert.equal(name(decide(candidatesAt(fake([ship, plane]), { x: 100, y: 100 }, true, (id) => id), true, 300_000))?.length, 2, "a parked plane is on the ground");
+});
+
+test("height only settles what a finger can't well tell apart", () => {
+  const map = fake([point("vessels-sym", 100, 100, "Ship")]);
+  registerOwnPicker(map, "orbital_sats", { name: "Satellites", near: () => [{ index: 3, dist: 12, label: "SAT 3", height: 550_000 }] });
+  assert.equal(name(decide(candidatesAt(map, { x: 101, y: 100 }, true, (id) => id), true, 9_000_000)), "Ship");
+  const plane = point("aircraft-sym", 109, 100, "UAL1"); plane.properties = { ...plane.properties, alt: 10_000 };
+  const over = (x: number) => name(decide(candidatesAt(fake([point("sites-pt", 100, 100, "Site"), plane]), { x, y: 100 }, true, (id) => id), true, 300_000));
+  assert.deepEqual([over(97), over(102), over(105)], ["Site", "UAL1", "UAL1"], "on the site's far side it is the site");
+  assert.deepEqual([550_000, 10_000, 0, undefined, -4_000].map((height) => inFront({ height }, 9e6)), [3, 2, 1, 1, 0]);
+});
+
+test("a second tap on the picked thing lists what else is there", () => {
+  const plane = point("aircraft-sym", 102, 100, "UAL1"), ship = point("vessels-sym", 100, 100, "Ship");
+  plane.properties = { ...plane.properties, alt: 10_000 };
+  const all = candidatesAt(fake([ship, plane]), { x: 100, y: 100 }, true, (id) => id), first = decide(all, true, 300_000) as Candidate;
+  assert.equal(first.label, "UAL1");
+  assert.deepEqual(name(decideAgain(first, all, first)), ["UAL1", "Ship"]);
+  assert.equal(decideAgain(first, all, null), first);
+  assert.equal(decideAgain(first, [first], first), first, "nothing else there");
+  // straight after a move the map does not find the icon under its own ring
+  const gone = candidatesAt(fake([ship]), { x: 100, y: 100 }, true, (id) => id), back = withPicked(gone, first, { x: 101, y: 100 }, { x: 100, y: 100 }, true);
+  assert.deepEqual(name(decideAgain(decide(back, true, 300_000), back, first)), ["UAL1", "Ship"]);
+  assert.equal(withPicked(gone, first, { x: 140, y: 100 }, { x: 100, y: 100 }, true), gone, "the ring is elsewhere");
+});
+
+test("a sea cable is named from its id, and a bare id names nothing", () => {
+  assert.deepEqual(["t:marea:197:0:0", "t:grace-hopper:5:1", "e:shomcables:476", 12, "KJFK"].map((id) => featureLabel({ id })), ["Marea", "Grace hopper", "", "", "KJFK"]);
+});
+
+test("heights come from the registry", () => {
+  const h = layerHeights(JSON.parse(readFileSync("datacore/layers.json", "utf8")).layers);
+  assert.deepEqual([h("vessels-sym"), h("aircraft-sym-lo"), h("submarine-cables-active"), h("something-new-pt")], [0, 18288, -8000, undefined]);
+  assert.ok(h("orbital_sats")! > 1e8);
 });
 
 test("a layer's own handler answers only when it was picked", () => {

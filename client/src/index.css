@@ -6537,12 +6537,6 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page.vt-profile-open .vt-site-card:not(.vt-card-closed):not(.vt-site-card-min):not(.vt-space-card) {
     max-height: min(85vh, var(--vt-card-room, 85vh));
   }
-  /* the floating Legend (bottom-left) covered the card's lower half and its
-     controls: while a card sits in its default spot the Legend steps to the
-     right of it (a dragged card or Legend keeps the user's placement) */
-  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-space-card):not([style*="left:"])) .vt-legend-float:not([style*="left:"]) {
-    left: 432px;
-  }
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-detbody,
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-trips-list,
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-trips.vt-card-trips-list {
