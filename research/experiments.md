@@ -127615,6 +127615,6 @@ CHANGED: one 1240 px column, large titles, one typeface, sentence case, hairline
 ALSO: the phone menu's padlock, the camera viewer and the 3D view use icons; pricing drops its capitals; a table on a data page keeps a readable height on a short window instead of being squeezed between the notes.
 LEFT ALONE: the sign-in page (the owner wants it as it is), the landing page, the map and its panels (typed symbols there follow after #2203).
 TESTS: houseStyle.test.ts now covers the 11 redrawn pages and both new Trade files; one new test for the regime words, and the dossier tile's expected text follows it ("Risk on"). No assertion weakened.
-LIMITS: every data page looked at in a real Chrome with sample data at 360 and 1440 px (the company aircraft page only in its waiting state); the visual harness was not run (CI does not run it, and this machine has no browser).
+LIMITS: every data page looked at in a real Chrome with sample data at 360 and 1440 px (the company aircraft page with the live site's own answer); the visual harness was not run (CI does not run it, and this machine has no browser).
 SCROLLBARS: the blue 6 px thumb from the 2026 map design doc becomes the neutral one Trade uses, on every page.
 ROLLBACK: revert.

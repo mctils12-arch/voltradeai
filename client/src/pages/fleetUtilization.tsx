@@ -168,9 +168,10 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
                   {ranked.map(({ o, t }) => (
                     <tr key={o.owner}>
                       <td data-l="Operator or owner">
-                        <span className="vt-filings-ticker">{o.owner}</span>
+                        {/* one piece: on a phone the cell is a row, and loose pieces squeeze each other */}
+                        <span><span className="vt-filings-ticker">{o.owner}</span>
                         {o.group !== o.owner && <span> ({o.group})</span>}
-                        {o.trustee_airframes > 0 && <span title="At least one aircraft is registered to a trustee or leasing company"> · held by a trustee</span>}
+                        {o.trustee_airframes > 0 && <span title="At least one aircraft is registered to a trustee or leasing company"> · held by a trustee</span>}</span>
                       </td>
                       <td data-l="Named by">{basisLabel(o)}</td>
                       <td data-l="Aircraft seen" className="num">{num(o.n_airframes)}</td>
