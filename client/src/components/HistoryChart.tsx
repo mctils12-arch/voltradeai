@@ -10,6 +10,7 @@
 // directional meaning.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { shapeSeries, type SeriesPoint } from "@/lib/historySeries";
+import { dayWords } from "@/lib/dayWords";
 
 /** Reads a history route's `trend` array. `state` is what the panel says
  *  while there is no chart: a failed read says so, it is never an empty
@@ -74,7 +75,7 @@ export default function HistoryChart({
     <div className="vt-hist" data-vt-hist>
       <div className="vt-hist-head">
         <span className="vt-hist-title">{title}</span>
-        {s && <span className="vt-hist-last" data-vt-hist-last>{format(s.last.value)} · {s.last.label}</span>}
+        {s && <span className="vt-hist-last" data-vt-hist-last>{format(s.last.value)} · {dayWords(s.last.label)}</span>}
       </div>
       {!s ? (
         <div className="vt-shortvol-spark-empty" data-vt-hist-empty>
@@ -83,7 +84,7 @@ export default function HistoryChart({
       ) : (
         <>
           <svg className="vt-hist-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-               aria-label={`${title}: ${format(s.first.value)} on ${s.first.label} to ${format(s.last.value)} on ${s.last.label}; low ${format(s.lo)}, high ${format(s.hi)}`}>
+               aria-label={`${title}: ${format(s.first.value)} on ${dayWords(s.first.label)} to ${format(s.last.value)} on ${dayWords(s.last.label)}; low ${format(s.lo)}, high ${format(s.hi)}`}>
             {s.segments.map((d, i) => (
               <path key={i} d={d} fill="none" stroke="var(--accent-bright)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
             ))}
@@ -92,7 +93,7 @@ export default function HistoryChart({
             ))}
           </svg>
           <div className="vt-hist-foot">
-            <span>{s.first.label}: {format(s.first.value)}</span>
+            <span>{dayWords(s.first.label)}: {format(s.first.value)}</span>
             <span>low {format(s.lo)} · high {format(s.hi)}</span>
             <span data-vt-hist-count>
               {s.present} {unit}{s.present === 1 ? "" : "s"}

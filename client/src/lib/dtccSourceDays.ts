@@ -5,6 +5,8 @@
 // as complete as the list of files read. The line states that list's counts
 // as the server holds them: nothing is inferred here.
 
+import { dayWords } from "./dayWords";
+
 export interface DtccSourceDaysSummary {
   enabled: boolean;
   floor: string;
@@ -31,8 +33,8 @@ export function dtccSourceDaysLine(s: DtccSourceDaysSummary | null | undefined):
   if (!s || !s.through || !(s.expected > 0)) return null;
   const whole = s.pending === 0 && s.unavailable === 0;
   const parts: string[] = [whole
-    ? `We have every daily file from ${s.floor} to ${s.through}.`
-    : `We have the files for ${n(s.read)} of ${days(s.expected)} from ${s.floor} to ${s.through}.`];
+    ? `We have every daily file from ${dayWords(s.floor)} to ${dayWords(s.through)}.`
+    : `We have the files for ${n(s.read)} of ${days(s.expected)} from ${dayWords(s.floor)} to ${dayWords(s.through)}.`];
   if (s.pending > 0) parts.push(`${days(s.pending)} ${s.pending === 1 ? "is" : "are"} still missing${s.enabled ? ", and we are filling them in" : ""}.`);
   if (s.unavailable > 0) parts.push(`DTCC did not provide ${days(s.unavailable)}.`);
   if (s.refilledDays > 0) parts.push(`${days(s.refilledDays)} came in late (${n(s.refilledRows)} reports).`);
@@ -45,7 +47,7 @@ export function dtccSourceDaysLine(s: DtccSourceDaysSummary | null | undefined):
 export function dtccEdgeLine(s: DtccSourceDaysSummary | null | undefined): string | null {
   const e = s?.edge;
   if (!e || !(e.days > 0) || !e.oldest || !e.newest) return null;
-  const span = e.oldest === e.newest ? e.oldest : `${e.oldest} to ${e.newest}`;
+  const span = e.oldest === e.newest ? dayWords(e.oldest) : `${dayWords(e.oldest)} to ${dayWords(e.newest)}`;
   return `DTCC removes a file two years after writing it. We saved ${days(e.days)} just before that: ${span}, ${n(e.rows)} reports.`
     + (e.enabled ? "" : " We are not saving more of these now.");
 }

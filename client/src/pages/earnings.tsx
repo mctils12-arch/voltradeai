@@ -13,6 +13,7 @@ import { FeedBody } from "@/lib/feed";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { useFilingHistory } from "@/lib/useFilingHistory";
+import { dayWords } from "@/lib/dayWords";
 
 interface EarningsRow {
   accession: string;
@@ -71,7 +72,7 @@ function EarningsView({ onBack, retry }: { onBack: () => void; retry: () => void
           <div className="vt-filings-sub">
             {rows === null ? null : <>{filings.length.toLocaleString()} {filings.length === 1 ? "release" : "releases"}, shown as filed.{" "}</>}
             {covered ? <><span data-vt-coverage>{covered}</span> (counted by the day we saved them, UTC).{" "}</> : null}
-            Our records start on {first?.archive_start || "2026-07-04"}. These are the written statements only, because
+            Our records start on {dayWords(first?.archive_start || "2026-07-04")}. These are the written statements only, because
             companies almost never file the question and answer part.{" "}
             <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K" target="_blank" rel="noreferrer">Source: SEC EDGAR</a>
           </div>
@@ -107,7 +108,7 @@ function EarningsView({ onBack, retry }: { onBack: () => void; retry: () => void
                 <li key={r.accession} className="vt-earnings-card" ref={(el) => { if (el) cards.current.set(r.accession, el); else cards.current.delete(r.accession); }}>
                   <div className="vt-earnings-card-head">
                     <span className="vt-earnings-company">{r.companyName}</span>
-                    <span className="vt-earnings-date">{r.filedAt || "—"}</span>
+                    <span className="vt-earnings-date">{dayWords(r.filedAt) || "—"}</span>
                   </div>
                   <div className="vt-earnings-tags">
                     {r.itemCodes.map((c) => <span key={c} className="vt-earnings-itemtag">Item {c}</span>)}

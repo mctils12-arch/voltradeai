@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Cloud, ExternalLink } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface AssetStat {
   assetId: string;
@@ -30,7 +31,7 @@ const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
 ];
 
 const KIND_LABEL: Record<AssetStat["kind"], string> = { oil_gas_extraction: "Oil/gas extraction", coal_mine: "Coal mine" };
-const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "—");
+const day = (iso: string | null) => dayWords(iso?.slice(0, 10)) || "—";
 const rate = (n: number | null) => (n == null ? "—" : `${n < 10 ? n.toFixed(2) : n.toFixed(1)}/yr`);
 const kgHr = (n: number | null) => (n == null ? "—" : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} kg/hr`);
 

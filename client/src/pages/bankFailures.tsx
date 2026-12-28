@@ -22,6 +22,7 @@ import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface BankFailure {
   cert: number | null;
@@ -111,7 +112,7 @@ export default function BankFailuresView({ onBack }: { onBack: () => void }) {
                 <tbody>
                   {failures.map((f) => (
                     <tr key={`${f.cert ?? f.name}-${f.fail_date}`}>
-                      <td data-l="Date failed">{f.fail_date}</td>
+                      <td data-l="Date failed">{dayWords(f.fail_date)}</td>
                       <td data-l="Bank">{f.name}</td>
                       <td data-l="State">{f.state || "—"}</td>
                       <td data-l="Type">{TYPE_WORDS[f.restype ?? ""] ?? f.restype ?? "—"}</td>

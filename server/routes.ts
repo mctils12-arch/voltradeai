@@ -3130,8 +3130,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // unsourced. See datacore/signal_ladder.json's gem_methane_plume_proximity
   // entry for the full account.
   app.get("/api/data/methane-plumes", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemMethaneProximity();
+    // a "still loading" answer must not be kept for a day (same in the seven routes like it below)
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Methane Emitters Tracker (GMET)",
@@ -3194,8 +3195,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // client map layer itself is a separate follow-up (same earthquakes/
   // buoys/GMET-plumes precedent).
   app.get("/api/data/coal-mine-features", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemCoalMineFeatures();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Coal Mine Boundaries and Methane Sources",
@@ -3225,8 +3226,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // named gas_pipelines/gas_finance as the still-unrouted half — this is
   // a separate, previously-unrouted registry it did not name).
   app.get("/api/data/coal-terminals", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemCoalTerminals();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Coal Terminals Tracker",
@@ -3256,8 +3257,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // session's own backlog survey named (chemicals/iron_steel_plants/
   // iron_ore_mines — research/open_questions.md's dated GEM-suite entry).
   app.get("/api/data/iron-ore-mines", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemIronOreMines();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Iron Ore Mines Tracker",
@@ -3287,8 +3288,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // PRODUCT session's own backlog survey named (chemicals/
   // iron_steel_plants/iron_ore_mines).
   app.get("/api/data/iron-steel-plants", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemIronSteelPlants();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Iron and Steel Tracker",
@@ -3323,8 +3324,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // session's own backlog survey named (chemicals/iron_steel_plants/
   // iron_ore_mines — research/open_questions.md's dated GEM-suite entry).
   app.get("/api/data/chemicals", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemChemicals();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Chemicals Inventory",
@@ -3359,9 +3360,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // full name-join account). STATIC reference dataset, same ~2x/year
   // re-ingest cadence as the rest of the GEM family.
   app.get("/api/data/steel-raw-materials", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemSteelRawMaterials();
     const geo = cachedSteelRawMaterialsGeoJSON();
+    res.set("Cache-Control", hit && geo ? "public, max-age=86400" : "no-cache");
     if (!hit || !geo) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Production-Consumption of Met Coal & Iron Ore by Steel Industry",
@@ -3405,8 +3406,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // for the full live-verified reasoning (32 distinct yard coordinates
   // across 1,125 located carriers, one shipbuilder per coordinate).
   app.get("/api/data/lng-shipyards", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemLngShipyards();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global LNG Carrier Tracker (by shipyard)",

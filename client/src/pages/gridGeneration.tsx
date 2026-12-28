@@ -4,6 +4,7 @@
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
+import { dayWords } from "@/lib/dayWords";
 import { fuelPart, hourLabel, newestHoursLine, unreadLine } from "@/lib/gridWords";
 
 interface FuelMixEntry { fueltype: string; latest_mwh: number | null }
@@ -64,7 +65,7 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Electric grid generation by fuel (EIA)</div>
           <div className="vt-filings-sub">
             Hourly electricity generated from each fuel, as the EIA publishes it. {newestHoursLine(respondents.map((r) => r.latest_period))}{" "}
-            {data?.time ? <>We last checked for newer hours at {fmtDateTime(data.time)}. </> : null}
+            {data?.time ? <>We last checked for newer hours at {dayWords(fmtDateTime(data.time))}. </> : null}
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>

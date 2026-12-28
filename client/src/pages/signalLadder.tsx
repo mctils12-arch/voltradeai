@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, RefreshCw, TrendingUp } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { STAGES, categoryWords, entryWords, ladderSummaryLine, lastUpdated, statusWords } from "@/lib/signalLadderWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface LadderRoot {
   id: string;
@@ -152,7 +153,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
                       <div className="vt-ladder-row-foot">
                         <span>{categoryWords(r.category)}</span>
                         <span>·</span>
-                        <span>updated {r.last_update_date}</span>
+                        <span>updated {dayWords(r.last_update_date)}</span>
                         {r.detail_route && (
                           <>
                             <span>·</span>

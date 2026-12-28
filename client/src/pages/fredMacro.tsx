@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Percent } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { spreadDateNote } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface FredObsPoint { d: string; v: number }
 interface FredSeriesSnapshot {
@@ -155,7 +156,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
                     <div className="vt-gridstress-tile-label">{s.label}</div>
                     <div className="vt-gridstress-tile-value">{s.latest ? fmtVal(s.latest.v, s.unit) : "—"}</div>
                     <div className="vt-gridstress-tile-sub">
-                      {s.cadence.charAt(0).toUpperCase() + s.cadence.slice(1)}. {s.latest ? `Figure for ${s.latest.d}.` : ""}{" "}
+                      {s.cadence.charAt(0).toUpperCase() + s.cadence.slice(1)}. {s.latest ? `Figure for ${dayWords(s.latest.d)}.` : ""}{" "}
                       {s.latest && s.prev ? `Change from the figure before: ${fmtDelta(s.latest, s.prev, s.unit)}.` : ""}{" "}
                       {spreadDateNote(s.id, series)}
                     </div>

@@ -10,6 +10,7 @@ import {
   LOOKUP_WORDS, missingCountsLine, periodLabel, periodWithEnd, revisionPct, runLine,
   type CompanyPayload, type FundamentalsPayload, type LookupProblem,
 } from "../lib/fundamentalsView";
+import { dayWords } from "@/lib/dayWords";
 
 const FIELD_STYLE = { background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text-primary)", padding: "5px 8px" } as const;
 const REVISIONS_SHOWN = 25;
@@ -130,7 +131,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
                     const [was, now] = amountPair(r.prev_val, r.val, r.unit);
                     return (
                     <tr key={`${r.seen}-${r.cik}-${r.tag}-${r.period}`}>
-                      <td data-l="Seen">{r.seen.slice(0, 10)}</td>
+                      <td data-l="Seen">{dayWords(r.seen.slice(0, 10))}</td>
                       <td data-l="Company">{r.name ?? `CIK ${r.cik}`}{r.ticker ? ` (${r.ticker})` : ""}</td>
                       <td data-l="Item">{conceptLabel(r.tag, concepts)}</td>
                       <td data-l="Period">{periodWithEnd(r.period, r.end)}</td>

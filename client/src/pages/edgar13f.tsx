@@ -28,6 +28,7 @@ import { MAY_MISS_FILINGS, coverageWords, filedDayFirstQuery, filedDayState, fil
 import { dayFilingsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown, showMoreLabel } from "@/lib/filingDayGroups";
 import { FeedBody } from "@/lib/feed";
 import { heldAmountText } from "@/lib/dataPageWords";
+import { dayWords } from "@/lib/dayWords";
 import { noHoldingsReason } from "@/lib/pageFigures";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
@@ -141,7 +142,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
             {loaded ? <>{filings.length.toLocaleString()} {filings.length === 1 ? "filing" : "filings"}.{" "}</> : null}
             {covered ? <><span data-vt-coverage>{covered}</span> ({byFiledDay ? "days filed" : "UTC archive days"}).{" "}</> : null}
             {daysSummary ? <><span data-vt-filed-summary>{daysSummary}</span>.{" "}</> : null}
-            Our records start on {data?.archive_start || "2026-07-05"}. Managers have 45 days after a quarter ends to file, so
+            Our records start on {dayWords(data?.archive_start || "2026-07-05")}. Managers have 45 days after a quarter ends to file, so
             these holdings may have changed since. This is not a forecast.{" "}
             <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=13F-HR" target="_blank" rel="noreferrer">
               Source: SEC EDGAR <ExternalLink size={11} />
@@ -184,7 +185,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                                     onClick={() => toggleDay(g.day, !open)}>
                               {g.rows.length > 0 && (open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />)}
                               <span>
-                                <span className="vt-filings-dayrow-day">Filed {g.day || "on an unstated day"}</span>
+                                <span className="vt-filings-dayrow-day">Filed {dayWords(g.day) || "on an unstated day"}</span>
                                 <span data-vt-day-rows> · {dayFilingsWords(st ? st.filings : null, g.rows.length)}</span>
                                 <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : MAY_MISS_FILINGS}</span>
                               </span>
@@ -208,7 +209,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                             ) : null}
                           </td>
                           <td data-l="Quarter ended">{f.periodOfReport || "—"}</td>
-                          <td data-l="Filed">{f.filedAt ? f.filedAt.slice(0, 10) : "—"}</td>
+                          <td data-l="Filed">{dayWords(f.filedAt?.slice(0, 10)) || "—"}</td>
                           <td data-l="Positions" className="num">
                             {none ? (none === "notice" ? "notice only" : "no holdings listed") : f.entryTotal != null ? f.entryTotal.toLocaleString() : "—"}
                             {f.holdingsOmitted ? " (total only)" : ""}

@@ -4,6 +4,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { extractErrorMessage } from "@/lib/errorText";
 import { Button, Figure, Notice } from "@/components/house";
 import "../house.account.css";
+import { dayWords } from "@/lib/dayWords";
 
 /**
  * /account/api-keys — self-serve preview API key management (PLATFORM
@@ -263,10 +264,10 @@ function UsageHistoryPanel({ state }: { state: UsageHistory | "loading" | "error
       <div className="vt-h-acct-bars">
         <div>
           {state.history.map((d) => (
-            <div key={d.date} className="vt-h-acct-bar" title={`${d.date}: ${d.count.toLocaleString()} requests`}>
+            <div key={d.date} className="vt-h-acct-bar" title={`${dayWords(d.date)}: ${d.count.toLocaleString()} requests`}>
               <b>{d.count.toLocaleString()}</b>
               <i><u style={{ height: `${Math.max(2, (d.count / max) * 100)}%` }} /></i>
-              <span>{d.date.slice(5)}</span>
+              <span>{dayWords(d.date)}</span>
             </div>
           ))}
         </div>

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dtccSourceDaysLine, dtccEdgeLine, type DtccSourceDaysSummary } from "./dtccSourceDays";
+import { dayWords } from "./dayWords";
 
 const base: DtccSourceDaysSummary = {
   enabled: true, floor: "2026-08-21", through: "2026-11-24", expected: 96, read: 96,
@@ -15,12 +16,12 @@ test("no summary, or no file read yet: no line", () => {
 });
 
 test("every day read and none missed: says so, and only then", () => {
-  assert.equal(dtccSourceDaysLine(base), "We have every daily file from 2026-08-21 to 2026-11-24.");
+  assert.equal(dtccSourceDaysLine(base), `We have every daily file from ${dayWords("2026-08-21")} to ${dayWords("2026-11-24")}.`);
 });
 
 test("days still to check: 'every daily file' is NOT said while any day is unchecked", () => {
   const line = dtccSourceDaysLine({ ...base, read: 3, pending: 93 })!;
-  assert.match(line, /^We have the files for 3 of 96 days from 2026-08-21 to 2026-11-24\./);
+  assert.ok(line!.startsWith(`We have the files for 3 of 96 days from ${dayWords("2026-08-21")} to ${dayWords("2026-11-24")}.`), line!);
   assert.match(line, /93 days are still missing, and we are filling them in\.$/);
   assert.doesNotMatch(line, /every daily file/);
 });
@@ -50,9 +51,9 @@ test("edge line: nothing until a day at the vendor's two-year limit has been rea
   assert.equal(dtccEdgeLine({ ...base, edge: { enabled: true, days: 0, rows: 0, oldest: null, newest: null } }), null);
   assert.equal(
     dtccEdgeLine({ ...base, edge: { enabled: true, days: 1, rows: 64749, oldest: "2024-11-25", newest: "2024-11-25" } }),
-    "DTCC removes a file two years after writing it. We saved 1 day just before that: 2024-11-25, 64,749 reports.",
+    "DTCC removes a file two years after writing it. We saved 1 day just before that: Nov 25, 2024, 64,749 reports.",
   );
   const many = dtccEdgeLine({ ...base, edge: { enabled: false, days: 3, rows: 130000, oldest: "2024-11-24", newest: "2024-11-26" } })!;
-  assert.match(many, /We saved 3 days just before that: 2024-11-24 to 2024-11-26, 130,000 reports\./);
+  assert.ok(many!.includes("We saved 3 days just before that: Nov 24, 2024 to Nov 26, 2024, 130,000 reports."), many!);
   assert.match(many, /We are not saving more of these now\.$/);
 });

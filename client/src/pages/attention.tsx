@@ -16,6 +16,7 @@ import { ArrowLeft, ExternalLink, Eye, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { completeDayTotal, throughCompleteDay } from "@/lib/dataPageWords";
 import { scrollToDetails } from "@/lib/scrollToDetails";
+import { dayWords } from "@/lib/dayWords";
 
 interface TickerRow { ticker: string; article: string; views: number; }
 interface Today { date: string; symbols?: number; count?: number; seed_size?: number; tickers?: TickerRow[]; warming_up?: boolean; }
@@ -80,7 +81,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Company attention on Wikipedia</div>
           <div className="vt-filings-sub">
             How many people read each company's Wikipedia article each day.
-            {today ? ` ${today.count ?? ranked.length} of ${today.seed_size ?? ranked.length} companies reported on ${today.date}.` : ""}{" "}
+            {today ? ` ${today.count ?? ranked.length} of ${today.seed_size ?? ranked.length} companies reported on ${dayWords(today.date)}.` : ""}{" "}
             <a href="https://wikimedia.org/api/rest_v1/" target="_blank" rel="noreferrer">Source: Wikimedia pageviews API <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -95,7 +96,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day{completeDay ? ` (${completeDay})` : ""}</div>
+              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day{completeDay ? ` (${dayWords(completeDay)})` : ""}</div>
               <div className="vt-shortvol-statval">{fmt(completeDayTotal(trend, completeDay))}</div>
             </div>
             <div className="vt-shortvol-trendblock">
@@ -149,7 +150,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
                       <tbody>
                         {[...series].reverse().map((p) => (
                           <tr key={p.date}>
-                            <td data-l="Date">{p.date}</td>
+                            <td data-l="Date">{dayWords(p.date)}</td>
                             <td data-l="Views" className="num">{fmt(p.views)}</td>
                           </tr>
                         ))}
@@ -163,7 +164,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           )}
 
           <div className="vt-filings-sub vt-shortvol-topheader">
-            Most read first{today ? `, ${today.date}` : ""}. This is a short list we chose, not the whole market.
+            Most read first{today ? `, ${dayWords(today.date)}` : ""}. This is a short list we chose, not the whole market.
           </div>
           <FeedBody feed={live}>
           {today && ranked.length === 0 && <div className="vt-filings-state">No view counts have come in for this day yet.</div>}

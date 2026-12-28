@@ -10,6 +10,7 @@ import { etfSourceLine } from "@/lib/etfWords";
 import { Button, Explain, Facts, Figure, Group, Meter, Notice, Range, Row, Segmented, type Tone } from "@/components/house";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import "@/house.etf.css";
+import { dayWords } from "@/lib/dayWords";
 
 // Types: mirror etf_analyzer.py output
 
@@ -404,7 +405,7 @@ function HoldingDetail({ h }: { h: Holding }) {
         </div>
         <div className="vt-h-etf-rows">
           <h4 className="vt-h-etf-sub">Listing</h4>
-          <DetailRow label="First trade date" value={h.first_trade_date} />
+          <DetailRow label="First trade date" value={dayWords(h.first_trade_date)} />
           <DetailRow label="Years listed" value={h.listing_age_years != null ? `${h.listing_age_years} yrs` : null} />
           <Row label="SPAC check" value={h.is_spac_heuristic ? "Flagged by name pattern" : "No match"} tone={h.is_spac_heuristic ? "warn" : "quiet"} />
           <DetailRow label="Headquarters" value={h.headquarters} />
@@ -534,7 +535,7 @@ function ETFHeader({ info, holdingsCount }: { info: ETFInfo; holdingsCount: numb
           <Row label="Yield, last 12 months" value={fmtPct(info.yield)} tone={info.yield == null ? "quiet" : undefined} />
           <DetailRow label="Assets in the fund" value={fmtBigMoney(info.total_assets)} />
           <Row label="Holdings shown" value={holdingsCount} />
-          <DetailRow label="Inception" value={info.inception_date} />
+          <DetailRow label="Inception" value={dayWords(info.inception_date)} />
         </div>
         <div className="vt-h-etf-rows">
           <Row label="Management" value={isPassive ? "Passive" : "Active"} />

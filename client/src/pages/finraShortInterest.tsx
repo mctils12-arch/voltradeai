@@ -16,6 +16,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { DAYS_TO_COVER_CAP, daysToCoverText } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface DaysToCoverRow { symbol: string; name: string; days_to_cover: number; short_qty: number; adv: number; }
 interface ChangePctRow { symbol: string; name: string; change_pct: number; short_qty: number; }
@@ -68,7 +69,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
           <div className="vt-filings-sub">
             How many shares of each stock are sold short, counted twice a month, and stocks whose sales keep failing to
             settle.
-            {data?.si ? ` Newest count is for ${data.si.settlement_date}.` : ""}{" "}
+            {data?.si ? ` Newest count is for ${dayWords(data.si.settlement_date)}.` : ""}{" "}
             <a href="https://api.finra.org" target="_blank" rel="noreferrer">Source: FINRA Query API <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -103,7 +104,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
             data.si && data.si.top_days_to_cover.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  Counted on {data.si.settlement_date} for {data.si.records.toLocaleString()} stocks. Days to cover is how many
+                  Counted on {dayWords(data.si.settlement_date)} for {data.si.records.toLocaleString()} stocks. Days to cover is how many
                   days of normal trading it would take to buy back every share sold short. Stocks that trade fewer than{" "}
                   {num(data.si.adv_floor)} shares a day are left out. FINRA writes nothing above {num(DAYS_TO_COVER_CAP)} days.
                 </div>
@@ -133,7 +134,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
             data.si && data.si.top_change_pct.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  Change since the count before {data.si.settlement_date}. Only stocks with at least{" "}
+                  Change since the count before {dayWords(data.si.settlement_date)}. Only stocks with at least{" "}
                   {num(data.si.position_floor)} shares sold short in both counts are ranked.
                 </div>
                 <div className="vt-filings-tablewrap">
@@ -161,7 +162,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
             data.threshold && data.threshold.symbols.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  {data.threshold.count.toLocaleString()} stocks on FINRA's threshold list for {data.threshold.trade_date}. A stock
+                  {data.threshold.count.toLocaleString()} stocks on FINRA's threshold list for {dayWords(data.threshold.trade_date)}. A stock
                   joins it when many sales have failed to deliver shares for several days running. FINRA's list covers stocks
                   that are not on an exchange. The exchanges publish their own.
                 </div>

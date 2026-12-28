@@ -4,6 +4,7 @@
 import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { OIL_STOCKS_CURRENT_MONTHS, splitByMonthAge } from "@/lib/pageFigures";
+import { monthWords } from "@/lib/dayWords";
 
 interface JodiRow {
   area: string;
@@ -52,7 +53,7 @@ function StocksTable({ rows }: { rows: JodiRow[] }) {
           {rows.map((row) => (
             <tr key={row.area}>
               <td data-l="Country">{row.name}</td>
-              <td data-l="Month">{row.period}</td>
+              <td data-l="Month">{monthWords(row.period)}</td>
               <td data-l="Stocks (thousand barrels)" className="num">{level(row.levelKbbl)}</td>
               <td data-l="Compared with">{row.priorPeriod ?? "—"}</td>
               <td data-l="Change (thousand barrels)" className="num">{delta(row.deltaKbbl)}</td>

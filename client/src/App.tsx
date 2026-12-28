@@ -14,6 +14,7 @@ import NewsletterPage from "@/pages/newsletter";
 import NewsletterIssuePage from "@/pages/newsletter-issue";
 import CareersPage from "@/pages/careers";
 import ContactPage from "@/pages/contact";
+import NotFoundPage from "@/pages/not-found";
 import CreditsPage from "@/pages/credits";
 import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
@@ -165,8 +166,8 @@ function AppShell() {
       <Route path="/cameras" component={CameraWallPage} />
       <Route path="/app" component={AppDashboard} />
       <Route path="/app/:rest*" component={AppDashboard} />
-      {/* Fallback — anything else returns to landing */}
-      <Route component={LandingPage} />
+      {/* Anything else says so; it used to show the front page with no word */}
+      <Route component={NotFoundPage} />
     </Switch>
   );
 }

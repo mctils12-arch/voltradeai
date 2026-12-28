@@ -44,7 +44,10 @@ export function pageName(path: string, hash: string, ticker?: string | null): st
     if (!name) return null;
     return name === "Trade" && ticker ? `${ticker} · Trade` : name;
   }
-  return ROUTES[path.replace(/\/$/, "")] ?? null;
+  const flat = path.replace(/\/$/, "");
+  // the front page keeps its own title; an issue of the newsletter names itself
+  if (!flat || flat.startsWith("/newsletter/")) return null;
+  return ROUTES[flat] ?? "Page not found";
 }
 
 export function pageTitle(path: string, hash: string, ticker?: string | null): string | null {

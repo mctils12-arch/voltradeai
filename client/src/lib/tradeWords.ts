@@ -167,11 +167,4 @@ export function spreadAgainstRead(action: string | null | undefined, spreadType:
   return `This spread gains if the stock ${needs}, which is not what the read above expects. Spreads are scored on option prices, quotes and odds, not on direction.`;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** ISO days in a server line, the way people write them: 2026-11-05 becomes Nov 5; another year keeps its year. */
-export function dayWords(text: string | null | undefined, year = new Date().getFullYear()): string {
-  return String(text ?? "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (all, y: string, m: string, d: string) => {
-    const mon = MONTHS[Number(m) - 1];
-    return mon ? `${mon} ${Number(d)}${Number(y) === year ? "" : `, ${y}`}` : all;
-  });
-}
+export { dayWords } from "./dayWords";

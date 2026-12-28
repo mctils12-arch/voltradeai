@@ -5,6 +5,7 @@
 import { ArrowLeft, Zap, AlertTriangle, RefreshCw } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { STRAIN_WITHHELD_WORDS, noWeatherLine, refreshFailedLine } from "@/lib/gridWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface GridStressReading {
   date: string;
@@ -119,7 +120,7 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
         <div>
           <div className="vt-filings-title">Grid stress, Texas (ERCOT)</div>
           <div className="vt-filings-sub">
-            {reading ? `Reading for ${reading.date}. We hold ${data?.history_depth_days ?? 0} days in all.` : "How busy the Texas grid is for the time of year."}
+            {reading ? `Reading for ${dayWords(reading.date)}. We hold ${data?.history_depth_days ?? 0} days in all.` : "How busy the Texas grid is for the time of year."}
           </div>
         </div>
         <button className="vt-icon-btn" aria-label="Refresh reading" onClick={feed.retry}

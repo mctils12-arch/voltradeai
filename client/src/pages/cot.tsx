@@ -13,6 +13,7 @@ import { ArrowLeft, ExternalLink, Scale, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { marketMatchesLine } from "@/lib/dataPageWords";
 import { scrollToDetails } from "@/lib/scrollToDetails";
+import { dayWords } from "@/lib/dayWords";
 
 interface MarketRow {
   code: string;
@@ -101,7 +102,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Futures positions by trader type (CFTC)</div>
           <div className="vt-filings-sub">
             Who holds futures contracts, from the CFTC's weekly Commitments of Traders report.
-            {today ? ` ${today.count} markets, positions as of ${today.report_date}.` : ""}{" "}
+            {today ? ` ${today.count} markets, positions as of ${dayWords(today.report_date)}.` : ""}{" "}
             <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">Source: CFTC Public Reporting <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -190,7 +191,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
                       <tbody>
                         {[...series].reverse().map((p) => (
                           <tr key={p.report_date}>
-                            <td data-l="Report date">{p.report_date}</td>
+                            <td data-l="Report date">{dayWords(p.report_date)}</td>
                             <td data-l="Open contracts" className="num">{fmt(p.open_interest)}</td>
                             <td data-l="Bets on a rise" className="num">{fmt(p.m_money_long)}</td>
                             <td data-l="Bets on a fall" className="num">{fmt(p.m_money_short)}</td>
@@ -209,7 +210,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
           )}
 
           <div className="vt-filings-sub vt-shortvol-topheader">
-            Markets where managed money leans most to one side{today ? `, ${today.report_date}` : ""}. Net share is their bets
+            Markets where managed money leans most to one side{today ? `, ${dayWords(today.report_date)}` : ""}. Net share is their bets
             on a rise minus their bets on a fall, as a share of all open contracts. Markets with fewer than{" "}
             {OI_FLOOR.toLocaleString()} open contracts are left out.
           </div>

@@ -3,6 +3,7 @@
 // Pure and tested; the pages only lay the sentences out. Each was missing or
 // misleading on the site review of 2026-12-28.
 import { fmtDateTime, type ClockOpts } from "./timeDisplay";
+import { dayWords } from "./dayWords";
 
 export const listWords = (w: readonly string[]): string =>
   w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`;
@@ -11,7 +12,7 @@ export const listWords = (w: readonly string[]): string =>
  *  read the source. "" when the answer carries no time. */
 export function readAtLine(head: string, at: number | string | null | undefined, o: ClockOpts = {}): string {
   const ms = typeof at === "string" ? Date.parse(at) : at;
-  return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? `${head} ${fmtDateTime(ms, o)}.` : "";
+  return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? `${head} ${dayWords(fmtDateTime(ms, o))}.` : "";
 }
 
 /** Said in place of a time when the source did not answer after a restart and

@@ -6,6 +6,8 @@
 // compare; this says so in words and gives the hours since the latest break,
 // which do. Pure: the page passes in the payload's `coverage` and an owner.
 
+import { dayWords } from "./dayWords";
+
 export interface CoverageBreak { first_week_after: string; ratio: number }
 
 export interface FleetCoveragePayload {
@@ -28,14 +30,14 @@ export function breakLine(c: FleetCoveragePayload | null | undefined): { kind: "
   const bs = c.breaks ?? [];
   if (!bs.length) {
     const from = c.weeks?.[0];
-    return { kind: "none", text: `We see about as many flights every week${from ? ` since ${from}` : ""}, so weeks compare with each other.` };
+    return { kind: "none", text: `We see about as many flights every week${from ? ` since ${dayWords(from)}` : ""}, so weeks compare with each other.` };
   }
   const last = bs[bs.length - 1];
   const since = last.first_week_after;
   const seen = bs.length > 1
-    ? `How many flights we see changed on ${bs.map((b) => b.first_week_after).join(" and ")}, so hours before and after those dates don't compare.`
-    : `We see ${last.ratio >= 1 ? "more" : "fewer"} flights since ${since}, so hours before and after don't compare.`;
-  return { kind: "break", text: `${seen} To compare companies over time, use "Hours since ${since}".` };
+    ? `How many flights we see changed on ${bs.map((b) => dayWords(b.first_week_after)).join(" and ")}, so hours before and after those dates don't compare.`
+    : `We see ${last.ratio >= 1 ? "more" : "fewer"} flights since ${dayWords(since)}, so hours before and after don't compare.`;
+  return { kind: "break", text: `${seen} To compare companies over time, use "Hours since ${dayWords(since)}".` };
 }
 
 /** Raw airborne hours in the weeks on or after `from` (null when no break). */

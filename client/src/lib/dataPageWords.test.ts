@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import {
   airReadingLines, completeDayTotal, cropMissingLine, cropsToShow, heldAmountText, listWords, marketMatchesLine, noReadingLine, readAtLine, throughCompleteDay,
 } from "./dataPageWords";
+import { dayWords } from "./dayWords";
 
 test("a list says when it was read, from a number or a date text, and says nothing without a time", () => {
   const at = Date.UTC(2026, 11, 28, 16, 40);
-  assert.equal(readAtLine("List last read", at, { mode: "zulu" }), "List last read 2026-12-28 16:40Z.");
-  assert.equal(readAtLine("Detections as of", new Date(at).toISOString(), { mode: "local", localZone: "America/New_York" }), "Detections as of 2026-12-28 11:40 AM EST.");
+  assert.equal(readAtLine("List last read", at, { mode: "zulu" }), `List last read ${dayWords("2026-12-28")} 16:40Z.`);
+  assert.equal(readAtLine("Detections as of", new Date(at).toISOString(), { mode: "local", localZone: "America/New_York" }), `Detections as of ${dayWords("2026-12-28")} 11:40 AM EST.`);
   for (const none of [undefined, null, NaN, 0, "soon"]) assert.equal(readAtLine("List last read", none), "");
 });
 

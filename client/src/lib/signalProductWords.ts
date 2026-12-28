@@ -8,7 +8,7 @@ export interface ProductWords { product: string; measures: string; found: string
 const WORDS: Record<string, ProductWords> = {
   gnss_integrity_adsb: {
     product: "GPS interference over the Baltic Sea",
-    measures: "How often aircraft near Gdańsk, Bornholm and Gotland report that they have lost GPS accuracy, compared with aircraft near New York and Paris. It comes from the signals the aircraft themselves send.",
+    measures: "How often aircraft near Gdańsk and Gotland report that they have lost GPS accuracy, compared with aircraft near New York and Paris. It comes from the signals the aircraft themselves send.",
     found: "The rate is higher at cruising and middle heights, and not near the ground. A jammer on the ground would cause exactly that, and we wrote the expectation down before the test. A Danish monitoring station confirms interference in the area, though not day by day.",
     refresh: "Worked out again every 10 minutes from up to 21 days of flights.",
   },

@@ -4,6 +4,7 @@
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { OCC_BASIS, customerCallShare } from "@/lib/occBasis";
+import { dayWords } from "@/lib/dayWords";
 
 interface UnderlyingStat {
   underlying: string;
@@ -42,7 +43,7 @@ export default function OccVolumeView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Options volume by who traded (OCC)</div>
           <div className="vt-filings-sub">
             Contracts cleared in one trading day, published the night after.{" "}
-            {data?.report_date ? `Report of ${data.report_date}. ` : ""}
+            {data?.report_date ? `Report of ${dayWords(data.report_date)}. ` : ""}
             <a href="https://marketdata.theocc.com/volume-query" target="_blank" rel="noreferrer">OCC volume query <ExternalLink size={11} /></a>
           </div>
         </div>

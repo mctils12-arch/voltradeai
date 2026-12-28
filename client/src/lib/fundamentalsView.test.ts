@@ -4,6 +4,7 @@ import {
   ageLabel, amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, countText, factRows, fmtAmount, fmtPct, periodLabel, periodOrder, periodWithEnd,
   LOOKUP_WORDS, lookupProblem, missingCountsLine, revisionPct, runLine, type FundamentalsPayload,
 } from "./fundamentalsView";
+import { dayWords } from "./dayWords";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 const CONCEPTS = [
@@ -54,9 +55,9 @@ test("age is said in hours, then days", () => {
 
 test("the run line states what was read, how old it is, and when a read was not whole", () => {
   assert.equal(runLine({ last_run: null }, NOW), "No read has run yet. The first one runs tonight between 02:00 and 05:00 ET.");
-  assert.equal(runLine({ last_run: run() }, NOW), "Last read 2026-11-21 (4 h ago): 89 of 96 tables read, 7 not published by SEC yet. 7,606 companies on record.");
+  assert.equal(runLine({ last_run: run() }, NOW), `Last read ${dayWords("2026-11-21")} (4 h ago): 89 of 96 tables read, 7 not published by SEC yet. 7,606 companies on record.`);
   assert.match(runLine({ last_run: run({ frames: { roster: 96, read: 86, not_published: 7, failed: 3 } }) }, NOW), /3 failed and will be read again tonight/);
-  assert.match(runLine({ last_run: run({ status: "skipped_low_disk" }) }, NOW), /^The read on 2026-11-21 \(4 h ago\) did not run, because our server was short of storage space\.$/);
+  assert.match(runLine({ last_run: run({ status: "skipped_low_disk" }) }, NOW), new RegExp(`^The read on ${dayWords("2026-11-21")} \\(4 h ago\\) did not run, because our server was short of storage space\\.$`));
   assert.match(runLine({ last_run: run({ status: "refused", frames: { roster: 96, read: 4, not_published: 0, failed: 1 } }) }, NOW), /SEC refused the request\. 4 of 96/);
 });
 
@@ -97,9 +98,9 @@ test("a company's numbers are grouped by concept, newest period first", () => {
 });
 
 test("a period with its end date names that date, not the end of a calendar quarter still running", () => {
-  assert.equal(periodWithEnd("CY2026Q4I", "2026-11-30"), "balance on 2026-11-30");
-  assert.equal(periodWithEnd("CY2026Q4", "2026-11-30"), "three months to 2026-11-30");
-  assert.equal(periodWithEnd("CY2025", "2025-09-30"), "year to 2025-09-30");
+  assert.equal(periodWithEnd("CY2026Q4I", "2026-11-30"), `balance on ${dayWords("2026-11-30")}`);
+  assert.equal(periodWithEnd("CY2026Q4", "2026-11-30"), `three months to ${dayWords("2026-11-30")}`);
+  assert.equal(periodWithEnd("CY2025", "2025-09-30"), `year to ${dayWords("2025-09-30")}`);
   assert.equal(periodWithEnd("CY2026Q4I", ""), "calendar Q4 2026 balance");
   for (const p of ["CY2026Q4", "CY2026Q4I"]) assert.doesNotMatch(periodLabel(p), /end of/);
 });

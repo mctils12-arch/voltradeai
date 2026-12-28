@@ -6,6 +6,7 @@ import { ArrowLeft, TrendingUp } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { relativeAge } from "@/lib/signalProducts";
 import { MIN_DAYS_DEFAULT, attentionHeadline, attentionStatus, scoreText } from "@/lib/wikiAttentionWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface TickerRow {
   ticker: string; article: string; cap_tier: "small_mid" | "mega";
@@ -79,7 +80,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
                     <tr key={t.ticker}>
                       <td data-l="Ticker"><span className="vt-filings-ticker">{t.ticker}</span></td>
                       <td data-l="Company size">{t.cap_tier === "mega" ? "very large" : "small or mid-size"}</td>
-                      <td data-l="Latest day">{t.latest_date || "—"}</td>
+                      <td data-l="Latest day">{dayWords(t.latest_date) || "—"}</td>
                       <td data-l="Views" className="num">{fmt(t.current_views)}</td>
                       <td data-l="Normal" className="num">
                         {fmt(t.baseline_mean)}
@@ -106,7 +107,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
             <div className="vt-quality-section-head">
               <span>What happened after such days in the past</span>
               <span className="vt-quality-section-sub">
-                {data.validated_effect?.study_date ? `study of ${data.validated_effect.study_date}, ` : ""}leaving out days with company news
+                {data.validated_effect?.study_date ? `study of ${dayWords(data.validated_effect.study_date)}, ` : ""}leaving out days with company news
               </span>
             </div>
             <div className="vt-filings-tablewrap">

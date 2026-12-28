@@ -6,6 +6,7 @@ import { ArrowLeft, ExternalLink, TrendingUp, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { historyCount, noHistoryLine } from "@/lib/shortVolumeWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface TopRatioRow { symbol: string; short_ratio: number; total_vol: number; market: string; }
 interface Summary {
@@ -71,7 +72,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Short-sale volume (FINRA)</div>
           <div className="vt-filings-sub">
             The share of each day's volume that was sold short. This is not short interest.{" "}
-            {today ? `${today.symbols.toLocaleString()} stocks and funds on ${today.date}. ` : ""}
+            {today ? `${today.symbols.toLocaleString()} stocks and funds on ${dayWords(today.date)}. ` : ""}
             <a href="https://cdn.finra.org/equity/regsho/daily/" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -86,7 +87,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">{today ? `whole market, ${today.date}` : "whole market, newest day"}</div>
+              <div className="vt-shortvol-statlabel">{today ? `whole market, ${dayWords(today.date)}` : "whole market, newest day"}</div>
               <div className="vt-shortvol-statval">{today ? pct(today.agg_short_ratio) : "—"}</div>
             </div>
             <div className="vt-shortvol-trendblock">
@@ -94,7 +95,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
                 <div className="vt-shortvol-statlabel">whole market, {trend.length} day{trend.length === 1 ? "" : "s"} on record</div>
                 <Sparkline points={trendVals} />
                 <div className="vt-shortvol-trendnote">
-                  {trend.length > 0 ? `From ${trend[0].date} to ${trend[trend.length - 1].date}. One point is added each trading day.` : "The record starts with the next trading day."}
+                  {trend.length > 0 ? `From ${dayWords(trend[0].date)} to ${dayWords(trend[trend.length - 1].date)}. One point is added each trading day.` : "The record starts with the next trading day."}
                 </div>
               </FeedBody>
             </div>
@@ -135,7 +136,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
                       <tbody>
                         {[...series].reverse().map((p) => (
                           <tr key={p.date}>
-                            <td data-l="Date">{p.date}</td>
+                            <td data-l="Date">{dayWords(p.date)}</td>
                             <td data-l="Sold short" className="num">{pct(p.short_ratio)}</td>
                             <td data-l="Total volume" className="num">{p.total_vol.toLocaleString()}</td>
                             <td data-l="Reported to">{p.market || "—"}</td>
@@ -153,12 +154,12 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
           <FeedBody feed={dayFeed}>
           {today && (
             <div className="vt-filings-sub vt-shortvol-topheader">
-              The highest short shares on {today.date}, among stocks and funds with at least {today.floor_total_vol.toLocaleString()} shares
+              The highest short shares on {dayWords(today.date)}, among stocks and funds with at least {today.floor_total_vol.toLocaleString()} shares
               reported. Up to {today.top_cap} are listed. Choose a row to see its history.
             </div>
           )}
           {!today && <div className="vt-filings-state">No day is on file yet.</div>}
-          {today && today.top_ratio.length === 0 && <div className="vt-filings-state">No stock reached the minimum volume on {today.date}.</div>}
+          {today && today.top_ratio.length === 0 && <div className="vt-filings-state">No stock reached the minimum volume on {dayWords(today.date)}.</div>}
           {today && today.top_ratio.length > 0 && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">

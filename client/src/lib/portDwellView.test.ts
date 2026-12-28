@@ -6,6 +6,7 @@ import {
   sortPortsByActivity, totalAnomalies, workedOutLine,
 } from "./portDwellView";
 import { computePortDwell } from "../../../server/portDwell";
+import { dayWords } from "./dayWords";
 
 const base = (over: Partial<{ name: string; in_port_now: number; visits_completed: number; anomaly_count: number }> = {}) => ({
   name: "Port", in_port_now: 0, visits_completed: 0, anomaly_count: 0, ...over,
@@ -72,7 +73,7 @@ test("the note says why there is no count, with the newest position, and is empt
   const silent = { in_port_now: 0, in_port_known: false, last_position_at: "2026-12-25T10:15:00.000Z" };
   const all = portCountNote([silent, { ...silent, last_position_at: "2026-12-26T21:40:00.000Z" }]);
   assert.match(all, /isn't available now/);
-  assert.ok(all.includes(`The newest one is from ${fmtDateTime(Date.parse("2026-12-26T21:40:00Z"))}.`), all);
+  assert.ok(all.includes(`The newest one is from ${dayWords(fmtDateTime(Date.parse("2026-12-26T21:40:00Z")))}.`), all);
   assert.match(portCountNote([silent, { in_port_now: 0, in_port_known: true }]), /1 of the 2 ports/);
   assert.equal(portCountNote([{ in_port_now: 0, in_port_known: true }]), "");
   assert.equal(portCountNote([]), "");
@@ -111,6 +112,6 @@ test("a short list of long stays says how many there are in all", () => {
 
 test("the page says when the figures were worked out", () => {
   const iso = "2026-12-28T10:15:00.000Z";
-  assert.equal(workedOutLine(iso), `Worked out ${fmtDateTime(Date.parse(iso))}.`);
+  assert.equal(workedOutLine(iso), `Worked out ${dayWords(fmtDateTime(Date.parse(iso)))}.`);
   assert.equal(workedOutLine(undefined), "");
 });

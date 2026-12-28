@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Scale } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface TffMarket {
   report_date: string;
@@ -63,7 +64,7 @@ export default function TffView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Financial futures: who holds what (CFTC)</div>
           <div className="vt-filings-sub">
             Positions of dealers and leveraged funds in stock index, interest rate and currency futures.{" "}
-            {data?.report_date ? `${data.count ?? 0} markets as of ${data.report_date}. ` : ""}
+            {data?.report_date ? `${data.count ?? 0} markets as of ${dayWords(data.report_date)}. ` : ""}
             <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">CFTC Public Reporting <ExternalLink size={11} /></a>
           </div>
         </div>

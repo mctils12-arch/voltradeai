@@ -31,6 +31,7 @@ import { MAY_MISS_FILINGS, coverageWords, filedDayFirstQuery, filedDayState, fil
 import { FeedBody } from "@/lib/feed";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { useFilingHistory } from "@/lib/useFilingHistory";
+import { dayWords } from "@/lib/dayWords";
 
 interface FilingRow {
   issuer: string;
@@ -106,7 +107,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
   }, [loaded, filings]);
   const covered = coverageWords(coverage);
   const olderLabel = loadOlderLabel(coverage, loadingOlder);
-  const archiveStart = first?.archive_start || "2026-07-04";
+  const archiveStart = dayWords(first?.archive_start || "2026-07-04");
   const byFiledDay = coverage?.by === "filed_day";
   const daysSummary = byFiledDay ? filedDaysSummary(filedDays) : "";
 
@@ -193,7 +194,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
                                   onClick={() => toggleDay(g.day, !open)}>
                             {g.rows.length > 0 && (open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />)}
                             <span>
-                              <span className="vt-filings-dayrow-day">Filed {g.day || "on an unstated day"}</span>
+                              <span className="vt-filings-dayrow-day">Filed {dayWords(g.day) || "on an unstated day"}</span>
                               {st && <span> · {st.filings.toLocaleString()} {st.filings === 1 ? "filing" : "filings"}</span>}
                               <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : MAY_MISS_FILINGS}</span>
                               <span className="vt-filings-dayrow-rows" data-vt-day-rows> · {dayRowsWords(g.rows.length, filter !== "all")}</span>
@@ -212,7 +213,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
                         <td data-l="Shares" className="num">{r.shares != null ? r.shares.toLocaleString() : "—"}</td>
                         <td data-l="Price" className="num">{r.price != null ? `$${r.price.toLocaleString()}` : "—"}</td>
                         <td data-l="Value" className="num">{r.value != null ? `$${r.value.toLocaleString()}` : "—"}</td>
-                        <td data-l="Traded">{r.date || "—"}</td>
+                        <td data-l="Traded">{dayWords(r.date) || "—"}</td>
                         <td>{r.secUrl && (
                           <a href={r.secUrl} target="_blank" rel="noreferrer" aria-label="Open SEC filing" className="vt-filings-seclink">
                             <ExternalLink size={13} />

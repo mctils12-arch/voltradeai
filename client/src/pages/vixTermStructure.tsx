@@ -3,6 +3,7 @@
 // numbers only.
 import { ArrowLeft, ExternalLink, Waves } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface VixDay {
   date: string;
@@ -57,7 +58,7 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
           <div className="vt-filings-title">Expected volatility by time frame (Cboe)</div>
           <div className="vt-filings-sub">
             How large a swing options prices expect in the S&amp;P 500, from one day to six months ahead.{" "}
-            {latest ? `Closing values of ${latest.date}. ` : ""}
+            {latest ? `Closing values of ${dayWords(latest.date)}. ` : ""}
             <a href="https://www.cboe.com/tradable_products/vix/" target="_blank" rel="noreferrer">Cboe Global Markets <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -116,7 +117,7 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
                 <tbody>
                   {history.map((row) => (
                     <tr key={row.date}>
-                      <td data-l="Date">{row.date}</td>
+                      <td data-l="Date">{dayWords(row.date)}</td>
                       <td data-l="VIX1D" className="num">{lvl(row.vix1d)}</td>
                       <td data-l="VIX9D" className="num">{lvl(row.vix9d)}</td>
                       <td data-l="VIX" className="num">{lvl(row.vix)}</td>

@@ -11,6 +11,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Landmark } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface SymbolRow { symbol: string; name: string; shares: number; trades: number; notional: number; }
 interface AtsSymbolSummary {
@@ -93,7 +94,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Off-exchange trading volume (FINRA)</div>
           <div className="vt-filings-sub">
             Which stocks traded most away from the exchanges, and which venues handled the most large trades.
-            {data?.weekly?.week_start ? ` Newest week starts ${data.weekly.week_start}.` : ""}{" "}
+            {data?.weekly?.week_start ? ` Newest week starts ${dayWords(data.weekly.week_start)}.` : ""}{" "}
             <a href="https://api.finra.org" target="_blank" rel="noreferrer">Source: FINRA Query API <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -132,7 +133,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             data.weekly ? (
               <>
                 <div className="vt-filings-sub">
-                  Week starting {data.weekly.week_start}. {tierWords(data.weekly.tiers_covered)}
+                  Week starting {dayWords(data.weekly.week_start)}. {tierWords(data.weekly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.weekly.top_ats_by_symbol || []} />
               </>
@@ -143,7 +144,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             data.weekly ? (
               <>
                 <div className="vt-filings-sub">
-                  Week starting {data.weekly.week_start}. {tierWords(data.weekly.tiers_covered)}
+                  Week starting {dayWords(data.weekly.week_start)}. {tierWords(data.weekly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.weekly.top_otc_by_symbol} />
               </>
@@ -154,7 +155,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             data.monthly ? (
               <>
                 <div className="vt-filings-sub">
-                  Month starting {data.monthly.month_start}. {tierWords(data.monthly.tiers_covered)}
+                  Month starting {dayWords(data.monthly.month_start)}. {tierWords(data.monthly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.monthly.top_otc_by_symbol} />
               </>
@@ -165,7 +166,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             data.blocks && data.blocks.top_venues_by_block_volume.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  Month starting {data.blocks.month_start}. {data.blocks.records.toLocaleString()} venues reported.
+                  Month starting {dayWords(data.blocks.month_start)}. {data.blocks.records.toLocaleString()} venues reported.
                   The ranks are FINRA's own.
                 </div>
                 <div className="vt-filings-tablewrap">

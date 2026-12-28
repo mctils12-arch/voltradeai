@@ -7,6 +7,8 @@ import { Search, RefreshCw, ChevronUp, ChevronDown, ChevronsUpDown } from "lucid
 import SectorHeatmap from "@/components/SectorHeatmap";
 import { Button, Figure, Group, Meter, Notice, Segmented } from "@/components/house";
 import "@/house.market.css";
+import { pressRow } from "@/lib/pressRow";
+import { dayWords } from "@/lib/dayWords";
 
 // Types
 
@@ -156,7 +158,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
 
   const status = [
     tickers.length > 0 ? `${tickers.length.toLocaleString()} stocks` : "",
-    data?.date ? `trading day ${data.date}` : data ? "" : isError ? "not loaded" : "loading market data",
+    data?.date ? `trading day ${dayWords(data.date)}` : data ? "" : isError ? "not loaded" : "loading market data",
     lastUpdate ? `updated ${lastUpdate}` : "",
   ].filter(Boolean).join(", ");
 
@@ -257,7 +259,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                 {sorted.slice(0, 500).map((row) => {
                   const tone = (row.change_pct ?? 0) > 0 ? "up" : (row.change_pct ?? 0) < 0 ? "down" : undefined;
                   return (
-                    <tr key={row.ticker} data-press="" onClick={() => onSelectTicker(row.ticker)}>
+                    <tr key={row.ticker} data-press="" {...pressRow(() => onSelectTicker(row.ticker))}>
                       <td className="sym">{row.ticker}</td>
                       <td>${Number(row.close ?? 0).toFixed(2)}</td>
                       <td><Figure tone={tone}>{fmtPct(row.change_pct)}</Figure></td>

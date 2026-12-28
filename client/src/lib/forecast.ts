@@ -4,6 +4,8 @@
 // strips and the calibration chart's geometry. Kept out of the page so they
 // are tested.
 
+import { dayWords } from "./dayWords";
+
 export interface CalBin { lo: number; hi: number; n: number; mean_p: number | null; freq: number | null }
 export interface ForecastScore {
   id: string; status: "resolved" | "no_price_data"; resolved_date?: string; realized_close?: number;
@@ -167,7 +169,7 @@ export function forecastKpis(rep: ForecastReport | null | undefined): Kpi[] {
     { label: "Direction hit rate", value: resolved ? pct(a.hit_rate, 1) : "—", line: resolved ? `${a.hits} of ${a.n} resolved · base rate ${pct(a.up_rate, 1)}${thin}` : "no resolved calls yet", tone: hitTone },
     { label: "Brier skill vs coin flip", value: resolved && typeof skill === "number" ? `${skill >= 0 ? "+" : ""}${(skill * 100).toFixed(1)}%` : "—", line: resolved ? `Brier ${a.brier ?? "—"} · coin flip 0.25 · ${skillText(skill)}${thin}` : "lower Brier is better · coin flip 0.25", tone: skillTone },
     { label: "Inside the 68% range", value: resolved ? pct(a.in_range_rate, 1) : "—", line: resolved ? `target ${pct(a.in_range_target, 0)} · ${a.in_range} of ${a.n}${thin}` : "no resolved calls yet" },
-    { label: "Next scoring", value: latest ? shortDate(latest.horizon_end) : "—", line: latest ? `after the ${latest.horizon_end} close · ${rep?.open ?? 0} open` : "scored after the horizon's last close" },
+    { label: "Next scoring", value: latest ? shortDate(latest.horizon_end) : "—", line: latest ? `after the ${dayWords(latest.horizon_end)} close · ${rep?.open ?? 0} open` : "scored after the horizon's last close" },
   ];
 }
 
@@ -260,8 +262,8 @@ export function dailyRangeNote(latest: Pick<DailyBatch, "range_sources" | "vix" 
   const s = latest.range_sources ?? {};
   const vix = s["har+vix"] ?? 0, iv = s["har+chain_iv30"] ?? 0, har = s.har ?? 0;
   const parts = [
-    vix ? `SPY blends HAR-RV with VIX (${latest.vix?.value ?? "—"} at the ${latest.vix?.day ?? latest.base_date} close)` : "SPY has no VIX for its base close (HAR only)",
-    `${iv} name${iv === 1 ? "" : "s"} blend with chain IV30${iv && latest.iv_day ? ` (${latest.iv_day})` : ""}`,
+    vix ? `SPY blends HAR-RV with VIX (${latest.vix?.value ?? "—"} at the ${dayWords(latest.vix?.day ?? latest.base_date)} close)` : "SPY has no VIX for its base close (HAR only)",
+    `${iv} name${iv === 1 ? "" : "s"} blend with chain IV30${iv && latest.iv_day ? ` (${dayWords(latest.iv_day)})` : ""}`,
     `${har} use HAR-RV alone`,
   ];
   return `Range = 68% band (fc-range-har-v1: HAR-RV daily/weekly/monthly vol blended with implied vol, quantile-fit walk-forward). ${parts.join("; ")}.`;
@@ -308,6 +310,6 @@ export function dailyKpis(d: DailyReport | null | undefined): Kpi[] {
     { label: "Range skill vs constant band", value: resolved ? signedPct(a?.range_skill_vs_constant) : "—",
       line: resolved ? `interval score ${fixed(a?.interval_score_pct)}% vs ${fixed(a?.interval_score_clim_pct)}% constant${thin}` : `research: ${signedPct(d?.study?.range?.spy_skill_vs_constant)} (SPY, 2019–2026)`, tone: tone(a?.range_skill_vs_constant) },
     { label: "Next scoring", value: latest ? shortDate(latest.session) : "—",
-      line: latest ? `after the ${latest.session} close · ${d?.open ?? 0} open` : "scored after the target session's close" },
+      line: latest ? `after the ${dayWords(latest.session)} close · ${d?.open ?? 0} open` : "scored after the target session's close" },
   ];
 }

@@ -10,6 +10,8 @@ import {
   type PlantPowerStatus, type PlantReactorStatus,
   STATUS_LABEL, sortPlantsByStatus, statusCounts,
 } from "../lib/nrcReactorStatus";
+import { pressRow } from "@/lib/pressRow";
+import { dayWords } from "@/lib/dayWords";
 
 interface StatusPayload {
   kind: string;
@@ -55,7 +57,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
           <div className="vt-filings-title">Nuclear reactor status (NRC daily report)</div>
           <div className="vt-filings-sub">
             How close to full power each US nuclear plant is running.{" "}
-            {data?.date ? `Report of ${data.date}. ` : ""}
+            {data?.date ? `Report of ${dayWords(data.date)}. ` : ""}
             <a href="https://www.nrc.gov/reading-rm/doc-collections/event-status/reactor-status/"
                target="_blank" rel="noreferrer">NRC Power Reactor Status Reports <ExternalLink size={11} /></a>
           </div>
@@ -97,7 +99,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
               </thead>
               <tbody>
                 {visible.map((p) => (
-                  <tr key={p.idx} onClick={() => setSelected(p.idx === selected ? null : p.idx)}
+                  <tr key={p.idx} {...pressRow(() => setSelected(p.idx === selected ? null : p.idx))}
                       style={{ cursor: "pointer" }} aria-selected={p.idx === selected}>
                     <td data-l="Plant"><span className="vt-filings-ticker">{p.name}</span></td>
                     <td data-l="Owner">{p.owner || "—"}</td>

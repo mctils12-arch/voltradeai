@@ -14,6 +14,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Euro } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface EuObsPoint { d: string; v: number }
 interface EuSeriesSnapshot {
@@ -112,7 +113,7 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
                 <div className="vt-gridstress-tile-label">{seriesLabel(s)}</div>
                 <div className="vt-gridstress-tile-value">{s.latest ? fmtVal(s.latest.v, s.unit) : "—"}</div>
                 <div className="vt-gridstress-tile-sub">
-                  {SOURCE_LABEL[s.source]}, {s.cadence}. {s.latest ? `${s.latest.d}.` : ""}{" "}
+                  {SOURCE_LABEL[s.source]}, {s.cadence}. {s.latest ? `${dayWords(s.latest.d)}.` : ""}{" "}
                   {s.latest && s.prev ? `Change from the figure before: ${fmtDelta(s.latest, s.prev, s.unit)}.` : ""}
                 </div>
               </div>

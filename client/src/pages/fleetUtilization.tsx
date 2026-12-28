@@ -12,6 +12,7 @@ import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
 import { FeedBody, keptAtOf, WARMUP_RETRY_MS, type Feed } from "@/lib/feed";
 import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
 import { breakLine, hoursSince, type FleetCoveragePayload } from "@/lib/fleetCoverage";
+import { dayWords } from "@/lib/dayWords";
 
 interface OwnerRow {
   owner: string;
@@ -126,7 +127,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
           <div className="vt-filings-title">How much company aircraft fly</div>
           <div className="vt-filings-sub">
             Flights and hours in the air for company fleets, from our own saved aircraft positions and the FAA registry.
-            {data?.as_of ? ` Updated ${data.as_of.slice(0, 10)}.` : ""}{" "}
+            {data?.as_of ? ` Updated ${dayWords(data.as_of.slice(0, 10))}.` : ""}{" "}
             <a href="https://registry.faa.gov/aircraftinquiry/" target="_blank" rel="noreferrer">Owners: FAA Aircraft Registry <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -163,7 +164,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
                   <tr>
                     <th>Operator or owner</th><th>Named by</th><th className="num">Aircraft seen</th>
                     <th className="num">Weeks with flights</th><th className="num">Flights</th><th className="num">Hours in the air (at least)</th>
-                    {since && <th className="num">Hours since {since}</th>}
+                    {since && <th className="num">Hours since {dayWords(since)}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -180,7 +181,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
                       <td data-l="Weeks with flights" className="num">{num(t.weeks)}</td>
                       <td data-l="Flights" className="num">{num(t.flights)}</td>
                       <td data-l="Hours in the air (at least)" className="num">{num(t.hours)}</td>
-                      {since && <td data-l={`Hours since ${since}`} className="num" data-fleet-since>{num(hoursSince(o.weekly, since) ?? 0)}</td>}
+                      {since && <td data-l={`Hours since ${dayWords(since)}`} className="num" data-fleet-since>{num(hoursSince(o.weekly, since) ?? 0)}</td>}
                     </tr>
                   ))}
                 </tbody>

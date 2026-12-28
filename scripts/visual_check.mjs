@@ -5835,10 +5835,10 @@ async function main() {
           if (!cov) fail("no coverage note above the table (fl1)");
           else {
             if (cov.kind !== "break") fail(`coverage note kind ${cov.kind}, expected break`);
-            if (!/^We see more flights since 2026-08-11, so hours before and after don't compare\./.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
+            if (!/^We see more flights since Aug 11(?:, 2026)?, so hours before and after don't compare\./.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
             if (cov.left < 0 || cov.right > cov.vw + 0.5) fail(`coverage note runs outside the window (${Math.round(cov.left)}..${Math.round(cov.right)} of ${cov.vw})`);
             if (cov.over > 1) fail(`the page scrolls sideways by ${cov.over}px with the coverage column`);
-            if (!cov.head.includes("Hours since 2026-08-11")) fail(`no "Hours since 2026-08-11" column (${cov.head.join(" | ")})`);
+            if (!cov.head.some((h) => /^Hours since Aug 11(?:, 2026)?$/.test(h))) fail(`no "Hours since Aug 11" column (${cov.head.join(" | ")})`);
             if (JSON.stringify(cov.since) !== JSON.stringify(["11.8", "4.5"])) fail(`since column reads ${JSON.stringify(cov.since)}, expected ["11.8","4.5"]`);
           }
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-table.png`) });
@@ -5905,7 +5905,7 @@ async function main() {
         const total = await page.locator("[data-vt-rail-total]").innerText().catch(() => "");
         if (total !== "741,292") fail(`system total reads "${total}"`);
         const age = await page.locator("[data-vt-rail-age]").innerText().catch(() => "");
-        if (!/^The newest week we hold is 2026-10-28 \(\d+ weeks? ago\)\. Our copy was last updated on 2026-11-02\. It holds 501 weeks\. 6 railroads reported this week\. The regulator publishes a new file once a week\./.test(age)) fail(`age line reads "${age}"`);
+        if (!/^The newest week we hold is Oct 28(?:, 2026)? \(\d+ weeks? ago\)\. Our copy was last updated on Nov 2(?:, 2026)?\. It holds 501 weeks\. 6 railroads reported this week\. The regulator publishes a new file once a week\./.test(age)) fail(`age line reads "${age}"`);
         const cells = await page.$$eval("[data-vt-rail-commodities] tbody tr", (trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent)));
         if (cells.length !== 4) fail(`${cells.length} commodity rows, expected 4`);
         else {

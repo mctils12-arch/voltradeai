@@ -6,6 +6,7 @@ import { ArrowLeft, Radio } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { gnssResultLine, gnssSinceAugustLine } from "@/lib/pageFigures";
 import { relativeAge } from "@/lib/signalProducts";
+import { dayWords } from "@/lib/dayWords";
 
 interface BandRow {
   band: string;
@@ -139,7 +140,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
               {data.freshness?.candidate.days_read.length ?? 0} day{data.freshness?.candidate.days_read.length === 1 ? "" : "s"} of flights
               {data.freshness?.candidate.days_missing.length ? `, with ${data.freshness.candidate.days_missing.length} more missing` : ""}
               {" "}and {(data.freshness?.candidate.rows_scanned ?? 0).toLocaleString()} position reports read for the Baltic.
-              {data.freshness?.writer_live_since ? ` We have recorded GPS accuracy since ${data.freshness.writer_live_since.slice(0, 10)}.` : ""}
+              {data.freshness?.writer_live_since ? ` We have recorded GPS accuracy since ${dayWords(data.freshness.writer_live_since.slice(0, 10))}.` : ""}
               {" "}Worked out {relativeAge(data.generated_at)}.
             </div>
           </section>
@@ -170,7 +171,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
               non-commercial use.
             </div>
             <div className="vt-filings-sub">
-              The monitoring station on Bornholm (Tein) is as reported by the Danish broadcaster DR on 2026-08-15. It is
+              The monitoring station on Bornholm (Tein) is as reported by the Danish broadcaster DR on Aug 15, 2026. It is
               independent of our aircraft data.
             </div>
           </section>

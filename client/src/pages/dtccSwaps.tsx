@@ -19,6 +19,7 @@ import { FeedBody, useFeed } from "@/lib/feed";
 import { underlierLabel } from "@/lib/pageFigures";
 import { dtccSourceDaysLine, dtccEdgeLine, type DtccSourceDaysSummary } from "@/lib/dtccSourceDays";
 import { dtccEmptyLine, dtccNotionalText, dtccRankingLine, dtccCapMarksLine, type DtccNotionalMix, type DtccCapMarksSummary } from "@/lib/dtccNotional";
+import { dayWords } from "@/lib/dayWords";
 
 interface DtccRow {
   dissemination_id: string;
@@ -88,7 +89,7 @@ export default function DtccSwapsView({ onBack }: { onBack: () => void }) {
       {data && rows.length > 0 && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            The newest file covers {data.source_date ?? "the latest day"} and holds {(data.us_underlier_rows_today ?? 0).toLocaleString()} reports
+            The newest file covers {dayWords(data.source_date) || "the latest day"} and holds {(data.us_underlier_rows_today ?? 0).toLocaleString()} reports
             on US stocks and funds. The table shows the largest {rows.length.toLocaleString()} from that day only. We have saved{" "}
             {(data.total_archived ?? 0).toLocaleString()} reports in all.
           </div>

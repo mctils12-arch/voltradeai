@@ -14,6 +14,7 @@ import { ArrowLeft, ExternalLink, Plug } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { entsoeMs, loadMayBePartial, shownPrice, spanWords, type PriceTimes } from "@/lib/euPower";
 import { fmtDateTime, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
+import { dayWords } from "@/lib/dayWords";
 
 interface LoadStat {
   zone: string; latest_ts: string; latest_mw: number | null; resolution: string;
@@ -51,7 +52,7 @@ const fmtMw = (v: number | null) => v == null ? "—" : `${Math.round(v).toLocal
 const fmtPrice = (v: number | null, currency: string, unit: string) =>
   v == null ? "—" : `${v.toFixed(2)} ${currency}${unit ? ` per ${unit === "MWH" ? "MWh" : unit}` : ""}`.trim();
 /** In the reader's own clock setting (local or Zulu), zone named. */
-const fmtTs = (ts: string) => fmtDateTime(entsoeMs(ts));
+const fmtTs = (ts: string) => dayWords(fmtDateTime(entsoeMs(ts)));
 const WHEN_WORDS = {
   now: "Price now, for the {span} from {t}.",
   ahead: "Price set in advance, for the {span} from {t}.",
@@ -210,7 +211,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
                       <div className="vt-gridstress-tile-label">{zoneName(s.zone)}</div>
                       <div className="vt-gridstress-tile-value">{fmtPrice(p.price, s.currency, s.unit)}</div>
                       <div className="vt-gridstress-tile-sub">
-                        {WHEN_WORDS[p.when].replace("{span}", p.span).replace("{t}", fmtDateTime(p.startMs))}{" "}
+                        {WHEN_WORDS[p.when].replace("{span}", p.span).replace("{t}", dayWords(fmtDateTime(p.startMs)))}{" "}
                         Prices published for yesterday to tomorrow run from {fmtPrice(s.window_min_price, s.currency, s.unit)} to{" "}
                         {fmtPrice(s.window_max_price, s.currency, s.unit)}.
                         {s.negative_price_points > 0 ? ` ${s.negative_price_points} of them ${s.negative_price_points === 1 ? "is" : "are"} below zero.` : ""}

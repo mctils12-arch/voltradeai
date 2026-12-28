@@ -14,6 +14,7 @@
 // not a new claim invented here.
 
 import { fmtDateTime } from "./timeDisplay";
+import { dayWords } from "./dayWords";
 
 export interface PortAnomalyExample {
   mmsi: string;
@@ -106,7 +107,7 @@ export const longestShownLine = (shown: number, total: number): string =>
 /** When the figures were worked out; "" when the server did not say. */
 export function workedOutLine(iso: string | null | undefined): string {
   const t = iso ? Date.parse(iso) : NaN;
-  return Number.isFinite(t) ? `Worked out ${fmtDateTime(t)}.` : "";
+  return Number.isFinite(t) ? `Worked out ${dayWords(fmtDateTime(t))}.` : "";
 }
 
 type PortNow = Pick<PortDwellPortRow, "in_port_now" | "in_port_known" | "last_position_at">;
@@ -125,6 +126,6 @@ export function portCountNote(ports: readonly PortNow[]): string {
   }
   const newest = silent.reduce((mx, p) => ((p.last_position_at ?? "") > mx ? p.last_position_at ?? "" : mx), "");
   return "The count of ships in port isn't available now, because no ship position is reaching us from these ports."
-    + (newest ? ` The newest one is from ${fmtDateTime(Date.parse(newest))}.` : "")
+    + (newest ? ` The newest one is from ${dayWords(fmtDateTime(Date.parse(newest)))}.` : "")
     + " Visits and stays cover the positions we did receive.";
 }

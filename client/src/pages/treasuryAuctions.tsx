@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Tag } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { auctionLabel, auctionRateText, isInflationProtected } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface AuctionRec {
   cusip: string;
@@ -112,7 +113,7 @@ export default function TreasuryAuctionsView({ onBack }: { onBack: () => void })
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.cusip + r.auction_date}>
-                      <td data-l="Date"><span className="vt-filings-ticker">{r.auction_date}</span></td>
+                      <td data-l="Date"><span className="vt-filings-ticker">{dayWords(r.auction_date)}</span></td>
                       <td data-l="Security">{auctionLabel(r)}</td>
                       <td data-l="Bid-to-cover" className="num">{fmtRatio(r.bid_to_cover)}</td>
                       <td data-l="High rate" className="num">{auctionRateText(r)}</td>

@@ -3,6 +3,7 @@
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { halfMonthLabel } from "@/lib/filePeriod";
+import { dayWords } from "@/lib/dayWords";
 
 interface FtdTopRow {
   symbol: string;
@@ -45,7 +46,7 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Fails to deliver (SEC)</div>
           <div className="vt-filings-sub">
             Shares that were sold but not delivered on time.{" "}
-            {s ? `File for the ${halfMonthLabel(s.period)}, newest day ${s.newest_date}. ` : ""}
+            {s ? `File for the ${halfMonthLabel(s.period)}, newest day ${dayWords(s.newest_date)}. ` : ""}
             <a href="https://www.sec.gov/data/foiadocsfailsdatahtm" target="_blank" rel="noreferrer">SEC fails-to-deliver data <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -68,7 +69,7 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
           {s && s.top_fails.length > 0 ? (
             <>
               <div className="vt-filings-sub">
-                {`The largest balances on ${s.newest_date}, counting only those of at least ${num(s.qty_floor)} shares.`}
+                {`The largest balances on ${dayWords(s.newest_date)}, counting only those of at least ${num(s.qty_floor)} shares.`}
               </div>
               <div className="vt-filings-tablewrap">
                 <table className="vt-filings-table">

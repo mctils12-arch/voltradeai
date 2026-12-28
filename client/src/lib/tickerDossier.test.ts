@@ -5,6 +5,7 @@ import {
   ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, pushRecent, dossierKpis, regimeWords, DOSSIER_RECENT_MAX,
   type BotTrack, type Plan, type Ledger, type Direction, type Dossier,
 } from "./tickerDossier";
+import { dayWords } from "./dayWords";
 
 test("symbol box and hash: letters or an OCC code; anything else is refused", () => {
   assert.equal(parseSymbol(" rklb "), "RKLB");
@@ -132,7 +133,7 @@ test("dossierKpis: six tiles from the layers the page already shows; dashes wher
   assert.deepEqual(k.map((t) => t.label), ["Price · 5 sessions", "Next session", "Next 5 sessions", "Options-implied vs model", "Regime", "Bot score vs min"]);
   assert.deepEqual(k.map((t) => t.value), ["$27.42", "±4.6%", "—", "1.18×", "Risk on", "58.2"]);
   assert.equal(k[0].sub, "+5.2% 5d"); assert.equal(k[0].subTone, "g");
-  assert.match(k[0].line, /last close \$27\.09 \(2026-10-28\) · session in progress/);
+  assert.match(k[0].line, new RegExp(`last close \\$27\\.09 \\(${dayWords("2026-10-28")}\\) · session in progress`));
   assert.match(k[1].line, /68% \$26\.20–\$28\.70 · 90% ±7\.7% · HAR-RV/);
   assert.equal(k[3].line, "implied ±12.3% · model ±10.3% · 5 sessions");
   assert.equal(k[4].line, "exposure 94% · 37 days · VIX 16.4");

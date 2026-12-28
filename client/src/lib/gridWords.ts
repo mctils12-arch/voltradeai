@@ -1,6 +1,7 @@
 // Words and rules shared by the electric grid pages (demand, generation by
 // fuel, grid stress). Pure, so each rule is tested.
 import { fmtDateTime } from "./timeDisplay";
+import { dayWords } from "./dayWords";
 
 /** EIA's own names for its hourly fuel codes. A code that is not listed is
  *  shown as the code, never as a guess. */
@@ -52,7 +53,7 @@ export const usableForecast = (demand: number | null, forecast: number | null): 
   forecast != null && forecast === demand ? null : forecast;
 
 /** Under the weather tile when the weather record does not reach the day shown. */
-export const noWeatherLine = (date: string): string => `The weather figure for ${date} isn't out yet.`;
+export const noWeatherLine = (date: string): string => `The weather figure for ${dayWords(date)} isn't out yet.`;
 
 /** Said over figures that a failed refresh left on the page; "" otherwise. */
 export function refreshFailedLine(feed: { data: unknown; error: boolean; loading: boolean }): string {
@@ -77,7 +78,7 @@ export function unreadLine(failed: readonly string[] | null | undefined, shown: 
 
 /** "2026-08-19T14" -> "2026-08-19 14:00" (the column says it is UTC). */
 export const hourLabel = (period: string): string =>
-  /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(period) ? `${period.replace("T", " ")}:00` : period;
+  dayWords(/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(period) ? `${period.replace("T", " ")}:00` : period);
 
 /** The newest hour that the regions hold, for a page header. Regions are often
  *  hours apart, and all of them can be many hours behind the time we checked. */
@@ -85,10 +86,10 @@ export function newestHoursLine(periods: readonly string[]): string {
   const known = periods.filter((p) => Number.isFinite(hourMs(p))).sort();
   if (!known.length) return "";
   const first = known[0], last = known[known.length - 1];
-  const newest = `The newest hour is ${fmtDateTime(hourMs(last))}`;
+  const newest = `The newest hour is ${dayWords(fmtDateTime(hourMs(last)))}`;
   return first === last
     ? `${newest}.`
-    : `${newest}, but some regions stop earlier. The one furthest behind stops at ${fmtDateTime(hourMs(first))}.`;
+    : `${newest}, but some regions stop earlier. The one furthest behind stops at ${dayWords(fmtDateTime(hourMs(first)))}.`;
 }
 /** "2026-12-27T06", a UTC hour as the EIA writes it, as a time. */
 const hourMs = (period: string): number => Date.parse(`${period}:00:00Z`);

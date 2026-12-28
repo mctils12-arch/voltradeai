@@ -4,6 +4,7 @@
 import { ArrowLeft, ExternalLink, TrainFront } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { signedPct, weeksBehind } from "@/lib/dataPanelsView";
+import { dayWords } from "@/lib/dayWords";
 
 interface Commodity {
   variable: string;
@@ -37,7 +38,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
   const commodities = data?.commodities ?? [];
   const railroads = data?.railroads ?? [];
   const behind = weeksBehind(data?.latestWeek, Date.now());
-  const built = data?.archiveBuiltAt ? data.archiveBuiltAt.slice(0, 10) : null;
+  const built = data?.archiveBuiltAt ? dayWords(data.archiveBuiltAt.slice(0, 10)) : null;
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Class I railroad weekly carloads">
@@ -48,7 +49,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Rail carloads by week, large US railroads</div>
           <div className="vt-filings-sub">
             Carloads as the railroads report them to their regulator.{" "}
-            <span data-vt-rail-week>{data?.latestWeek ? `The newest week is ${data.latestWeek}. ` : ""}</span>
+            <span data-vt-rail-week>{data?.latestWeek ? `The newest week is ${dayWords(data.latestWeek)}. ` : ""}</span>
             <a href="https://www.stb.gov/reports-data/rail-service-data/" target="_blank" rel="noreferrer">Surface Transportation Board EP 724 <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -60,7 +61,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
       {data?.latestWeek && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub" data-vt-rail-age>
-            The newest week we hold is {data.latestWeek}
+            The newest week we hold is {dayWords(data.latestWeek)}
             {behind != null ? ` (${behind === 0 ? "this week" : `${behind} week${behind === 1 ? "" : "s"} ago`})` : ""}.
             {built ? ` Our copy was last updated on ${built}.` : ""}
             {typeof data.weeksArchived === "number" ? ` It holds ${data.weeksArchived.toLocaleString("en-US")} weeks.` : ""}
@@ -79,7 +80,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
               <thead>
                 <tr>
                   <th>Commodity group</th>
-                  <th className="num">Week of {data.latestWeek}</th>
+                  <th className="num">Week of {dayWords(data.latestWeek)}</th>
                   <th className="num">{data.priorWeek ? `Week of ${data.priorWeek}` : "Prior week"}</th>
                   <th className="num">Change</th>
                 </tr>
@@ -100,7 +101,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
           {railroads.length > 0 && (
             <div className="vt-filings-tablewrap vt-tablewrap-flow">
               <table className="vt-filings-table" data-vt-rail-railroads>
-                <thead><tr><th>Railroad</th><th className="num">Carloads, week of {data.latestWeek}</th></tr></thead>
+                <thead><tr><th>Railroad</th><th className="num">Carloads, week of {dayWords(data.latestWeek)}</th></tr></thead>
                 <tbody>
                   {railroads.map((r) => (
                     <tr key={r.railroad}>

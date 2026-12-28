@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Banknote } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { dtsCategoryLabel } from "@/lib/dtsLabel";
+import { dayWords } from "@/lib/dayWords";
 
 interface DtsLine {
   record_date: string;
@@ -87,7 +88,7 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Treasury daily statement</div>
           <div className="vt-filings-sub">
             Money in and out of the US government's cash account.{" "}
-            {data?.record_date ? `Statement of ${data.record_date}, ${data.count ?? 0} lines. ` : ""}
+            {data?.record_date ? `Statement of ${dayWords(data.record_date)}, ${data.count ?? 0} lines. ` : ""}
             <a href="https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/deposits-and-withdrawals-of-operating-cash" target="_blank" rel="noreferrer">Treasury Fiscal Data <ExternalLink size={11} /></a>
           </div>
         </div>

@@ -10,6 +10,7 @@ import { relativeAge, licensePosture, curlFor } from "@/lib/signalProducts";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { HOW_TO_READ, productWords, readingWords } from "@/lib/signalProductWords";
 import { STAGES, entryWords, lastUpdated } from "@/lib/signalLadderWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface LiveReading { state: "live" | "warming_up" | "unavailable" | "unwired"; generated_at: string | null; headline: string }
 interface ProductRow {
@@ -104,7 +105,7 @@ function ProductCard({ p, now, origin }: { p: ProductRow; now: number; origin: s
       <div className="vt-ladder-row-foot">
         <span>{words.refresh}</span>
         <span>·</span>
-        <span>test record updated {p.last_update_date}</span>
+        <span>test record updated {dayWords(p.last_update_date)}</span>
       </div>
     </article>
   );
@@ -196,7 +197,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
                       </div>
                       <div className="vt-ladder-row-note">{entryWords(r).result}</div>
                       <div className="vt-ladder-row-foot">
-                        <span>updated {r.last_update_date}</span>
+                        <span>updated {dayWords(r.last_update_date)}</span>
                         <span>·</span>
                         <a href="#/data/signals" className="vt-graph-example">full test record →</a>
                       </div>
@@ -222,7 +223,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
             </section>
 
             <div className="vt-filings-sub" style={{ padding: "4px 0 8px" }}>
-              {recordDate ? `The newest test result on this page is from ${recordDate}. ` : ""}Each reading shows its own age. The{" "}
+              {recordDate ? `The newest test result on this page is from ${dayWords(recordDate)}. ` : ""}Each reading shows its own age. The{" "}
               <a href="#/data/signals">full test record</a> also lists everything that failed.
             </div>
           </>

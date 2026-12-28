@@ -3,6 +3,8 @@
 // sent (server/xbrlFrames.ts xbrlPublicView / xbrlCompanyView). The page
 // only lays these out.
 
+import { dayWords } from "./dayWords";
+
 export interface FundamentalsRun {
   day: string; started: string; finished: string | null; status: string; detail: string;
   frames: { roster: number; read: number; not_published: number; failed: number };
@@ -38,9 +40,9 @@ export function periodLabel(period: string): string {
  *  2026-11-30", "balance on 2026-11-30", "year to 2026-09-30". */
 export function periodWithEnd(period: string, end: string | null | undefined): string {
   if (!end) return periodLabel(period);
-  if (/^CY\d{4}Q[1-4]I$/.test(period)) return `balance on ${end}`;
-  if (/^CY\d{4}Q[1-4]$/.test(period)) return `three months to ${end}`;
-  return /^CY\d{4}$/.test(period) ? `year to ${end}` : periodLabel(period);
+  if (/^CY\d{4}Q[1-4]I$/.test(period)) return `balance on ${dayWords(end)}`;
+  if (/^CY\d{4}Q[1-4]$/.test(period)) return `three months to ${dayWords(end)}`;
+  return /^CY\d{4}$/.test(period) ? `year to ${dayWords(end)}` : periodLabel(period);
 }
 
 /** Newest period first; within a quarter the three-month figure before the balance. */
@@ -134,8 +136,8 @@ export const LOOKUP_WORDS: Record<LookupProblem, string> = {
 export function runLine(p: FundamentalsPayload, nowMs: number): string {
   const r = p.last_run;
   if (!r) return "No read has run yet. The first one runs tonight between 02:00 and 05:00 ET.";
-  const when = `Last read ${r.day} (${ageLabel(r.finished ?? r.started, nowMs)})`;
-  if (r.status === "skipped_low_disk") return `The read on ${r.day} (${ageLabel(r.finished ?? r.started, nowMs)}) did not run, because our server was short of storage space.`;
+  const when = `Last read ${dayWords(r.day)} (${ageLabel(r.finished ?? r.started, nowMs)})`;
+  if (r.status === "skipped_low_disk") return `The read on ${dayWords(r.day)} (${ageLabel(r.finished ?? r.started, nowMs)}) did not run, because our server was short of storage space.`;
   if (r.status === "refused") return `${when} was stopped: SEC refused the request. ${r.frames.read} of ${r.frames.roster} tables were read.`;
   const tables = `${r.frames.read} of ${r.frames.roster} tables read`
     + (r.frames.not_published ? `, ${r.frames.not_published} not published by SEC yet` : "")

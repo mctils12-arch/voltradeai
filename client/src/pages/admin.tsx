@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { Button, Facts, Group, Notice } from "@/components/house";
 import "../house.account.css";
+import { dayWords } from "@/lib/dayWords";
 
 /**
  * /admin — owner-only "Signups & visits" (human-directed 2026-10-13).
@@ -217,7 +218,7 @@ export default function AdminPage() {
                     <div key={d} className="vt-h-acct-bar" title={`${d}: ${report.visits.uniquesByDay[d].toLocaleString()} visitors`}>
                       <b>{report.visits.uniquesByDay[d].toLocaleString()}</b>
                       <i><u style={{ height: `${Math.max(2, (report.visits.uniquesByDay[d] / maxDay) * 100)}%` }} /></i>
-                      <span>{d.slice(5)}</span>
+                      <span>{dayWords(d)}</span>
                     </div>
                   ))}
                 </div>

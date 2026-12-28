@@ -216,7 +216,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
                 {n.url
                   ? <a className="vt-h-link" href={n.url} target="_blank" rel="noopener noreferrer">{stripPictographs(n.headline)}</a>
                   : <span>{stripPictographs(n.headline)}</span>}
-                {n.date && <p className="vt-h-note">{n.date}</p>}
+                {n.date && <p className="vt-h-note">{dayWords(n.date)}</p>}
               </li>
             ))}
           </ul>

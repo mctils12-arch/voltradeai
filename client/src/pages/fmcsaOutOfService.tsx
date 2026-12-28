@@ -14,6 +14,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Truck } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface OosRow {
   dot_number: string;
@@ -103,7 +104,7 @@ export default function FmcsaOosView({ onBack }: { onBack: () => void }) {
             </select>
             <input
               type="text"
-              placeholder="Search company name or DOT number"
+              aria-label="Search company name or DOT number" placeholder="Search company name or DOT number"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{ background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text-primary)", padding: "3px 6px", flex: "1 1 200px" }}
@@ -131,8 +132,8 @@ export default function FmcsaOosView({ onBack }: { onBack: () => void }) {
                     <td data-l="DOT number">{row.dot_number}</td>
                     <td data-l="Status">{STATUS_WORDS[row.status ?? ""] ?? row.status ?? "—"}</td>
                     <td data-l="Reason">{row.oos_reason ?? "—"}</td>
-                    <td data-l="Order date">{row.oos_date}</td>
-                    <td data-l="Lifted">{row.rescind_date ?? "—"}</td>
+                    <td data-l="Order date">{dayWords(row.oos_date)}</td>
+                    <td data-l="Lifted">{dayWords(row.rescind_date) || "—"}</td>
                   </tr>
                 ))}
               </tbody>

@@ -5,6 +5,7 @@
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
+import { dayWords } from "@/lib/dayWords";
 import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, unreadLine, usableForecast } from "@/lib/gridWords";
 
 interface RespondentStat {
@@ -59,7 +60,7 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Electric grid demand (EIA)</div>
           <div className="vt-filings-sub">
             Hourly electricity demand by grid operator, published by the EIA one to two hours later.{" "}
-            {data?.time ? <>Read {fmtDateTime(data.time)}. </> : null}
+            {data?.time ? <>Read {dayWords(fmtDateTime(data.time))}. </> : null}
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>

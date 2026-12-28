@@ -899,14 +899,14 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         {mode === "login" ? (
           <form onSubmit={handleSubmit}>
             <input
-              type="email" placeholder="Email" value={email}
+              type="email" aria-label="Email" autoComplete="username" placeholder="Email" value={email}
               onChange={e => setEmail(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Password" value={password}
+              type="password" aria-label="Password" autoComplete="current-password" placeholder="Password" value={password}
               onChange={e => setPassword(e.target.value)} required
               style={{ ...inputStyle, marginBottom: 16 }}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
@@ -931,21 +931,21 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         ) : mode === "signup" ? (
           <form onSubmit={handleSignup}>
             <input
-              type="email" placeholder="Email" value={email}
+              type="email" aria-label="Email" autoComplete="email" placeholder="Email" value={email}
               onChange={e => setEmail(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Password (min 6 chars)" value={password}
+              type="password" aria-label="Password" autoComplete="new-password" placeholder="Password (min 6 chars)" value={password}
               onChange={e => setPassword(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder="Confirm Password" value={confirmPassword}
+              type="password" aria-label="Confirm Password" autoComplete="new-password" placeholder="Confirm Password" value={confirmPassword}
               onChange={e => setConfirmPassword(e.target.value)} required
               style={{ ...inputStyle, marginBottom: 16 }}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
@@ -991,14 +991,14 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
             ) : (
               <>
                 <input
-                  type="password" placeholder="New Password" value={newPassword}
+                  type="password" aria-label="New Password" autoComplete="new-password" placeholder="New Password" value={newPassword}
                   onChange={e => setNewPassword(e.target.value)} required
                   style={inputStyle}
                   onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
                   onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
                 />
                 <input
-                  type="password" placeholder="Confirm New Password" value={confirmNewPassword}
+                  type="password" aria-label="Confirm New Password" autoComplete="new-password" placeholder="Confirm New Password" value={confirmNewPassword}
                   onChange={e => setConfirmNewPassword(e.target.value)} required
                   style={{ ...inputStyle, marginBottom: 16 }}
                   onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
@@ -1026,7 +1026,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
               </div>
             ) : (
               <>
-                <input type="email" placeholder="Email" value={email}
+                <input type="email" aria-label="Email" autoComplete="email" placeholder="Email" value={email}
                   onChange={e => setEmail(e.target.value)} required
                   style={{ ...inputStyle, marginBottom: 16 }}
                 />

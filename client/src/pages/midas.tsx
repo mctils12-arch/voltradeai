@@ -3,6 +3,7 @@
 import { ArrowLeft, ExternalLink, Radar } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { quarterFileLabel } from "@/lib/filePeriod";
+import { dayWords } from "@/lib/dayWords";
 
 interface MidasWatchRow {
   ticker: string;
@@ -48,7 +49,7 @@ export default function MidasView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">How small stocks trade (SEC MIDAS)</div>
           <div className="vt-filings-sub">
             Cancelled, hidden and odd-lot trading by stock. The SEC releases one file a quarter, several months late.{" "}
-            {s ? `Now showing ${quarterFileLabel(s.period)}, newest day ${s.newest_date}. ` : ""}
+            {s ? `Now showing ${quarterFileLabel(s.period)}, newest day ${dayWords(s.newest_date)}. ` : ""}
             <a href="https://www.sec.gov/data/foiadocsmidasdata" target="_blank" rel="noreferrer">SEC MIDAS <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -70,7 +71,7 @@ export default function MidasView({ onBack }: { onBack: () => void }) {
           {s && s.smallcap_watch.length > 0 ? (
             <>
               <div className="vt-filings-sub">
-                {`The list holds the smallest companies, size groups 1 to ${s.smallcap_max_rank} of 10, with at least ${num(s.min_trades_for_hidden)} trades on ${s.newest_date}. The stocks with the most cancelled orders per trade come first.`}
+                {`The list holds the smallest companies, size groups 1 to ${s.smallcap_max_rank} of 10, with at least ${num(s.min_trades_for_hidden)} trades on ${dayWords(s.newest_date)}. The stocks with the most cancelled orders per trade come first.`}
               </div>
               <div className="vt-filings-tablewrap">
                 <table className="vt-filings-table">

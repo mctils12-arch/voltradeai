@@ -27,6 +27,7 @@ import {
 import { LookupCard } from "@/bot/panels";
 import type { LookupResult, LedgerReport } from "@/bot/lookup";
 import { KpiStrip, KpiTile, Panel } from "./cockpit";
+import { dayWords } from "@/lib/dayWords";
 
 async function getJson<T>(url: string, timeoutMs: number): Promise<T> {
   const r = await apiRequest("GET", url, undefined, { timeoutMs });
@@ -52,7 +53,7 @@ function Status({ l }: { l?: LayerMeta | null }) {
 }
 function Prov({ l, now }: { l?: LayerMeta | null; now: number }) {
   if (!l) return null;
-  return <p className="vt-ds-prov">{l.source}{l.as_of ? ` · as of ${l.as_of.length === 10 ? l.as_of : ageText(l.as_of, now)}` : ""}</p>;
+  return <p className="vt-ds-prov">{l.source}{l.as_of ? ` · as of ${l.as_of.length === 10 ? dayWords(l.as_of) : ageText(l.as_of, now)}` : ""}</p>;
 }
 function Kv({ k, v, tone }: { k: string; v: string; tone?: "g" | "r" | "o" }) {
   return <div className="vt-ds-kv"><span>{k}</span><b data-tone={tone}>{v}</b></div>;
@@ -157,7 +158,7 @@ function EventRow({ e }: { e: EventItem }) {
     <li className="vt-ds-ev" data-kind={e.kind}>
       <div className="vt-ds-evtop">
         <span className="vt-ds-tier" data-tier={e.tier} title={`credibility tier ${e.tier}`}>T{e.tier} · {TIER_SHORT[e.tier] ?? "unverified"}</span>
-        <span className="vt-ds-meta vt-ds-m">{e.date}{e.form ? ` · ${e.form}` : ""} · {e.source}</span>
+        <span className="vt-ds-meta vt-ds-m">{dayWords(e.date)}{e.form ? ` · ${e.form}` : ""} · {e.source}</span>
       </div>
       {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="vt-ds-evt">{e.title || "(untitled)"}</a> : <span className="vt-ds-evt">{e.title || "(untitled)"}</span>}
       {hist ? <span className="vt-ds-react" data-history="true"><i>history</i> {hist}</span> : null}
@@ -225,7 +226,7 @@ export default function TickerDossierPage() {
         {d && !q.isLoading ? (
           <div className="vt-ck-fresh">
             <span>built <b>{ageText(d.generated_at, now)}</b>{d.cached ? " (cached)" : ""}</span>
-            {st?.base_date ? <span>last close <b>{st.base_date}</b></span> : null}
+            {st?.base_date ? <span>last close <b>{dayWords(st.base_date)}</b></span> : null}
             {st?.price_day ? <span>price <b>{st.price_is_partial_session ? `${st.price_day} (session in progress)` : st.price_day}</b></span> : null}
             <button type="button" className="vt-ds-btn" onClick={() => { void q.refetch(); void lk.refetch(); }} disabled={q.isFetching} aria-label="Rebuild the dossier">
               <RefreshCw size={12} aria-hidden="true" className={q.isFetching ? "vt-ds-spin" : undefined} /> {q.isFetching ? "building" : "rebuild"}
@@ -274,7 +275,7 @@ export default function TickerDossierPage() {
             <div className="vt-ds-side">
             <Panel id="vt-ds-dir" title="Direction" meta={<span className="vt-ds-dirword" data-tone={dir.tone}>{dir.word}</span>}>
               <p className="vt-ds-lead">{d.direction?.status === "call" && d.direction.call
-                ? <>The weekly screen calls <b>{d.direction.call.direction}</b> through {d.direction.call.horizon_end} with P(up) {fmtRate(d.direction.call.p_up)}.</>
+                ? <>The weekly screen calls <b>{d.direction.call.direction}</b> through {dayWords(d.direction.call.horizon_end)} with P(up) {fmtRate(d.direction.call.p_up)}.</>
                 : <>{d.direction?.statement ?? "No validated direction signal for this ticker — near a coin flip."}</>}</p>
               <p className="vt-ds-note">{trackRecordLine(d.direction)}{d.direction?.calibration_bin && d.direction.calibration_bin.n ? ` · calls near ${fmtRate(d.direction.calibration_bin.mean_p)} rose ${fmtRate(d.direction.calibration_bin.freq)} of the time (n=${d.direction.calibration_bin.n})` : ""}</p>
             </Panel>
@@ -350,12 +351,12 @@ export default function TickerDossierPage() {
                     <Kv k="ATM IV (front)" v={fmtPct(opt.atm_iv, 0)} /><Kv k="ATM IV ~30d" v={fmtPct(opt.atm_iv_30d, 0)} />
                     <Kv k="implied 1-day move" v={`±${fmtPct(opt.implied_move_1d_pct)}`} /><Kv k="model 1-day move" v={`±${fmtPct(opt.model_move_1d_pct)}`} />
                     <Kv k="put − call skew" v={typeof opt.skew_put_minus_call_pts === "number" ? `${opt.skew_put_minus_call_pts > 0 ? "+" : ""}${opt.skew_put_minus_call_pts.toFixed(1)} pts` : "—"} />
-                    <Kv k="front expiry" v={opt.front ? `${opt.front.exp_date} (${opt.front.days_out}d)` : "—"} />
+                    <Kv k="front expiry" v={opt.front ? `${dayWords(opt.front.exp_date)} (${opt.front.days_out}d)` : "—"} />
                   </div>
                   <p className="vt-ds-meta">{opt.skew_strikes}. An earnings date inside the front expiry inflates its IV.</p>
                 </>
               ) : <p className="vt-ds-note">{opt?.reason ?? "unavailable"}</p>}
-              <p className="vt-ds-note"><b>next earnings</b> {opt?.earnings?.status === "live" ? `${opt.earnings.date}${opt.earnings.hour ? ` (${opt.earnings.hour})` : ""} · ${opt.earnings.source}` : opt?.earnings?.reason ?? "unknown"}</p>
+              <p className="vt-ds-note"><b>next earnings</b> {opt?.earnings?.status === "live" ? `${dayWords(opt.earnings.date)}${opt.earnings.hour ? ` (${opt.earnings.hour})` : ""} · ${opt.earnings.source}` : opt?.earnings?.reason ?? "unknown"}</p>
               <Prov l={opt} now={now} />
             </Panel>
 

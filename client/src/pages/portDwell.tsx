@@ -10,6 +10,7 @@ import {
   sortPortsByActivity, filterPorts, totalAnomalies, inPortText, portCountNote,
   longStayText, longStaysLine, longestShownLine, noLongStaysLine, noPortsLine, workedOutLine,
 } from "../lib/portDwellView";
+import { pressRow } from "@/lib/pressRow";
 
 interface DwellPayload {
   kind: string;
@@ -106,7 +107,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
               </thead>
               <tbody>
                 {visible.map((p) => (
-                  <tr key={p.id} onClick={() => setSelected(p.id === selected ? null : p.id)}
+                  <tr key={p.id} {...pressRow(() => setSelected(p.id === selected ? null : p.id))}
                       style={{ cursor: "pointer" }} aria-selected={p.id === selected}>
                     <td data-l="Port"><span className="vt-filings-ticker">{p.name}</span></td>
                     <td data-l="In port now" className="num">{inPortText(p)}</td>

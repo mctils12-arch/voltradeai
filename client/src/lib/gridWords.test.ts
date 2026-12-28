@@ -4,6 +4,7 @@ import { fuelName, fuelPart, hourLabel, newestHoursLine, noWeatherLine, refreshF
 import { fmtDateTime } from "./timeDisplay";
 import type { PollState } from "../../../server/eia930CatchUp";
 import { STRAIN_WITHHELD_REASON } from "../../../server/gridStress";
+import { dayWords } from "./dayWords";
 
 test("EIA fuel codes read as names, and an unknown code stays the code", () => {
   assert.equal(fuelName("SNB"), "solar with battery storage");
@@ -43,12 +44,12 @@ test("the reason a visitor reads names no file and no code word", () => {
 });
 
 test("the hour is readable", () => {
-  assert.equal(hourLabel("2026-08-19T14"), "2026-08-19 14:00");
+  assert.equal(hourLabel("2026-08-19T14"), `${dayWords("2026-08-19")} 14:00`);
   assert.equal(hourLabel("odd"), "odd");
 });
 
 test("the header gives the newest data hour, and says when a region is behind it", () => {
-  const at = (h: number) => fmtDateTime(Date.UTC(2026, 11, 27, h));
+  const at = (h: number) => dayWords(fmtDateTime(Date.UTC(2026, 11, 27, h)));
   assert.equal(newestHoursLine(["2026-12-27T06", "2026-12-27T06"]), `The newest hour is ${at(6)}.`);
   assert.equal(newestHoursLine(["2026-12-27T03", "2026-12-27T06", ""]),
     `The newest hour is ${at(6)}, but some regions stop earlier. The one furthest behind stops at ${at(3)}.`);
@@ -56,7 +57,7 @@ test("the header gives the newest data hour, and says when a region is behind it
 });
 
 test("a day without a weather figure says that it isn't out, not that history is short", () => {
-  assert.equal(noWeatherLine("2026-12-27"), "The weather figure for 2026-12-27 isn't out yet.");
+  assert.equal(noWeatherLine("2026-12-27"), `The weather figure for ${dayWords("2026-12-27")} isn't out yet.`);
 });
 
 test("a failed refresh over shown figures says so, and nothing else does", () => {

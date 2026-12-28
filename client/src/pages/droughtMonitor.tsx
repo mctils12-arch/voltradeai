@@ -16,6 +16,7 @@ import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { noReadingLine } from "@/lib/dataPageWords";
 import { signedWhole } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface DroughtRec {
   aoi: string;
@@ -122,7 +123,7 @@ function AoiBar({ label, r, priorDsci }: { label: string; r: DroughtRec; priorDs
                title={`${BAND_LABEL[b.key]}: ${b.v.toFixed(1)}%`} />
         ) : null)}
       </div>
-      <div className="vt-filings-sub" style={{ marginTop: 2 }}>Map dated {r.map_date}</div>
+      <div className="vt-filings-sub" style={{ marginTop: 2 }}>Map dated {dayWords(r.map_date)}</div>
     </div>
   );
 }
@@ -145,7 +146,7 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Drought severity (U.S. Drought Monitor)</div>
           <div className="vt-filings-sub">
             How much of the lower 48 states and eight farm states is in drought, updated weekly.
-            {aois.length > 0 ? ` Newest map is dated ${latest.get(aois[0])!.map_date}.` : ""}{" "}
+            {aois.length > 0 ? ` Newest map is dated ${dayWords(latest.get(aois[0])!.map_date)}.` : ""}{" "}
             <a href="https://droughtmonitor.unl.edu" target="_blank" rel="noreferrer">Source: U.S. Drought Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
