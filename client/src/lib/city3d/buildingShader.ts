@@ -1,6 +1,7 @@
 // THE LOOK OF A WALL. Pictures of real-sized wall pieces (kits.ts) carry the material, the window reveals and the rooms;
 // light is worked out per pixel: sun with its shadow (cityLight.ts), sky light that fades in narrow streets, panes that
 // mirror sky and clouds, and haze with distance. From afar the pictures shrink to their average instead of flickering.
+import { PHOTO_GLSL } from "./photo.ts";
 export const KIT_MAX = 32;
 
 /** shared by walls, roofs and the ground's shadow */
@@ -35,19 +36,20 @@ vec3 linear(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522
 const HEAD = `precision highp float; precision highp int; precision highp sampler2DArray; precision highp sampler2D;
 `;
 export const VERT = `${HEAD}
-in vec3 position; in vec2 uv; in float aGround; in float aTop; in vec4 aNormal; in vec4 aWall; in vec4 aGlass;
-uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uExag, uGrow;
-invariant gl_Position; out vec3 vN; out vec2 vUv; out vec3 vWall; out float vH; out float vTop; out vec3 vPos; flat out int vStyle; flat out int vKit; flat out float vSeed; flat out vec2 vHue;
+in vec3 position; in vec2 uv; in float aGround; in float aTop; in vec4 aNormal; in vec4 aWall; in vec4 aGlass; in vec3 aMate;
+uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uExag, uGrow; flat out vec3 vMate; flat out float vBase;
+invariant gl_Position; out vec3 vTrue; out vec3 vN; out vec2 vUv; out vec3 vWall; out float vH; out float vTop; out vec3 vPos; flat out int vStyle; flat out int vKit; flat out float vSeed; flat out vec2 vHue;
 void main() {
   vN = aNormal.xyz; vUv = uv; vWall = aWall.rgb; vStyle = int(aGlass.a * 255.0 + 0.5); vKit = int(aGlass.r * 255.0 + 0.5); vSeed = floor(aNormal.w * 127.0 + 0.5); vHue = aGlass.gb; vH = position.z; vTop = aTop * 0.1;
   vec4 w = modelMatrix * vec4(position.xy, position.z * (position.z > 0.0 ? uGrow : 1.0) + aGround * uExag, 1.0);
-  vPos = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+  vPos = w.xyz; vTrue = vec3(w.xy, position.z + aGround); vMate = vec3((modelMatrix * vec4(aMate.xy, 0.0, 1.0)).xy, aMate.z); vBase = aGround; gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 export const FRAG = `${HEAD}
 uniform sampler2DArray uWalls, uRelief; uniform sampler2D uRoof; uniform float uHasRoof, uHasWalls, uMirrorM; uniform vec4 uKit[${KIT_MAX}]; uniform vec3 uMean[${KIT_MAX}];
-in vec3 vN; in vec2 vUv; in vec3 vWall; in float vH; in float vTop; in vec3 vPos; flat in int vStyle; flat in int vKit; flat in float vSeed; flat in vec2 vHue;
+in vec3 vTrue; flat in vec3 vMate; flat in float vBase; in vec3 vN; in vec2 vUv; in vec3 vWall; in float vH; in float vTop; in vec3 vPos; flat in int vStyle; flat in int vKit; flat in float vSeed; flat in vec2 vHue;
 out vec4 outColor;
 ${LIGHT}
+${PHOTO_GLSL}
 /** what a pane mirrors: the buildings really standing across from it, as tall as the height picture says, else sky and clouds */
 vec3 mirrored(vec3 d, vec3 p, vec3 n) {
   float el = asin(clamp(abs(d.z), 0.0, 1.0)) / 1.5708, az = atan(d.y, d.x) / 6.28318 + 0.5;
@@ -68,7 +70,7 @@ vec3 mirrored(vec3 d, vec3 p, vec3 n) {
 void main() {
   vec3 n = normalize(vN), view = normalize(vPos - uCam); if (!gl_FrontFacing) n = -n;
   vec3 c; float sunN = max(dot(n, uSun), 0.0), sky = skyAt(vPos, n), sun = sunN > 0.0 ? sunAt(vPos, n) : 0.0;
-  const vec3 SUN = vec3(2.50, 2.10, 1.60), SKY = vec3(0.26, 0.32, 0.43), STREET = vec3(0.24, 0.22, 0.20);
+  vec3 SUN = mix(vec3(2.50, 2.10, 1.60), vec3(0.62, 0.60, 0.56), uPhotoOn), SKY = mix(vec3(0.26, 0.32, 0.43), vec3(0.62, 0.64, 0.68), uPhotoOn); const vec3 STREET = vec3(0.24, 0.22, 0.20);
   if ((vStyle & 128) != 0) {
     vec3 a;
     if (uHasRoof > 0.5 && (vStyle & 4) == 0) {
@@ -106,7 +108,7 @@ void main() {
       if (g > 0.02) { vec3 inside = a * hue * coat * (0.22 * sky + 0.06) * (0.94 + 0.12 * h1 * near) + a * coat * SUN * bake * 0.09;
       float off = length(vPos - uCam), plain = smoothstep(uMirrorM, uMirrorM + 600.0, off); // from afar a pane only shows sky above and town below
       vec3 shine = plain < 1.0 ? mirrored(rf, vPos, n) : vec3(0.0); if (plain > 0.0) shine = mix(shine, mix(vec3(0.17, 0.19, 0.22), vec3(0.42, 0.56, 0.74), smoothstep(-0.12, 0.10, rf.z)), plain); float spark = pow(max(dot(rf, uSun), 0.0), 900.0) * 14.0 * sun;
-      c = mix(solid, mix(inside, shine * hue * body, fr) + SUN * spark * mirror, g);
+      c = mix(solid, mix(inside, shine * hue * body, fr) + SUN * spark * mirror * (1.0 - uPhotoOn), g);
       }
     } else c = wall * (glow + SUN * bake * 0.5) * (0.92 + 0.12 * hash(floor(vPos.xy + vPos.z)));
     // coping and cornice: a pale band with its shadow line under the roof edge
@@ -114,6 +116,7 @@ void main() {
     if ((vStyle & 8) == 0) c *= 0.62 + 0.38 * smoothstep(0.0, 5.0, vH);
   }
   outColor = vec4(srgb(film(haze(c, vPos))), 1.0);
+  if (uPhotoOn > 0.5) { vec4 ph = (vStyle & 136) == 0 && abs(n.z) < 0.3 ? photoWall(vTrue, n, vMate, vTop + vBase) : photoAt(vTrue, n); vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.62); o = mix(vec3(0.47, 0.48, 0.49), o, 0.80); outColor.rgb = crisp(mix(o, ph.rgb, ph.a)); }
 }`;
 
 /** heights from above and depth from the sun: the two small pictures the light is worked out from */
@@ -126,13 +129,15 @@ in float vZ; out vec4 outColor; void main() { outColor = vec4(vZ, 0.0, 0.0, 1.0)
 /** the ground is the map's own photo: darker where a building keeps sun or sky away, and between buildings, where the photo is
  *  mostly the shadow of the day it was taken, part asphalt. The color is laid over what is left of the photo (alpha). */
 export const SHADE_VERT = `${HEAD}
-in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uExag; out vec3 vPos;
-void main() { vec4 w = modelMatrix * vec4(position.xy, position.z * uExag, 1.0); vPos = w.xyz; w.z += 0.35; gl_Position = projectionMatrix * viewMatrix * w; }`;
+in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform float uExag; out vec3 vPos; out vec3 vTrue;
+void main() { vec4 w = modelMatrix * vec4(position.xy, position.z * uExag, 1.0); vPos = w.xyz; vTrue = vec3(w.xy, position.z); w.z += 0.35; gl_Position = projectionMatrix * viewMatrix * w; }`;
 export const SHADE_FRAG = `${HEAD}
-in vec3 vPos; out vec4 outColor;
+in vec3 vPos; in vec3 vTrue; out vec4 outColor;
 ${LIGHT}
+${PHOTO_GLSL}
 void main() { vec3 n = vec3(0.0, 0.0, 1.0); float s = sunAt(vPos, n), k = skyAt(vPos + vec3(0.0, 0.0, 0.5), n); 
   vec2 e = min((vPos.xy - uHighBox.xy) * uHighBox.zw, 1.0 - (vPos.xy - uHighBox.xy) * uHighBox.zw); float in_ = smoothstep(0.0, 0.06, min(e.x, e.y)), built = 0.0;
   for (int i = 0; i < 4; i++) { vec2 q = vPos.xy + (i == 0 ? vec2(17.0, 9.0) : i == 1 ? vec2(-9.0, 17.0) : i == 2 ? vec2(-17.0, -9.0) : vec2(9.0, -17.0)); built += smoothstep(3.0, 14.0, textureLod(uHigh, (q - uHighBox.xy) * uHighBox.zw, 1.5).r - vPos.z); }
-  float m = 0.80 * in_ * uLit * smoothstep(0.4, 1.6, built), road = 0.125 * (0.86 + 0.28 * soft(vPos.xy / 9.0));
-  outColor = vec4(srgb(film(haze(road * vec3(1.0, 0.99, 0.97) * (vec3(0.30, 0.34, 0.42) * k + vec3(2.0, 1.75, 1.42) * s), vPos))) * m, mix(0.66, 1.0, s) * mix(0.75, 1.0, k) * (1.0 - m)); }`;
+  float m = 0.80 * in_ * uLit * smoothstep(0.4, 1.6, built), road = mix(0.125, 0.105, uPhotoOn) * (0.86 + 0.28 * soft(vPos.xy / 9.0));
+  outColor = vec4(srgb(film(haze(road * vec3(1.0, 0.99, 0.97) * mix(vec3(0.30, 0.34, 0.42) * k + vec3(2.0, 1.75, 1.42) * s, vec3(0.62, 0.64, 0.67) * (0.45 + 0.55 * k) + 0.5 * s, uPhotoOn), vPos))) * m, mix(0.66, 1.0, s) * mix(0.75, 1.0, k) * (1.0 - m));
+  if (uPhotoOn > 0.5) { vec4 ph = photoAt(vTrue, n); outColor = mix(outColor, vec4(crisp(ph.rgb), 0.0), ph.a); } }`;
