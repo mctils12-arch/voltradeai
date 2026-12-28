@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { byEdge, MARK_RADIUS_PX, MINI_RADIUS_PX, satellitesNear } from "./satTap.js";
 import { decide, type Candidate } from "../tapPick.js";
+import { eyeKm } from "../../hooks/useTapPick.js";
 import { SAT_STRIDE, lonLatToMercator } from "./satBuffer.js";
 import type { SatLayer } from "./satLayer.js";
 import type { GpRecord } from "./tle.js";
@@ -47,4 +48,19 @@ test("small forms and plain marks count to their edge, the nearest first", () =>
 test("byEdge keeps only what is within reach", () => {
   assert.deepEqual(byEdge([{ index: 0, dist: 30, label: "far" }, { index: 1, dist: 8, label: "near" }], 11, () => 4).map((h) => h.label), ["near"]);
   assert.ok(lonLatToMercator(0, 0).x === 0.5);
+});
+
+test("a satellite locked at 1,400 km is in front of the name under it, not above the eye", () => {
+  // the view circles the satellite: the middle of the view is as high as it is (craftCameraMap), the camera higher still
+  const view = (elevation: number) => ({
+    getCanvas: () => ({ clientHeight: 1249, height: 1249 }), getZoom: () => 6.5, getCenter: () => ({ lat: 10, lng: -80 }), getPitch: () => 62, getVerticalFieldOfView: () => 36.87,
+    transform: { elevation },
+  }) as unknown as Parameters<typeof eyeKm>[0];
+  const eye = eyeKm(view(1_400_000))!, flat = eyeKm(view(0))!;
+  assert.ok(flat < 1400 && eye > 1400 && Math.abs(eye - flat - 1400) < 1e-6, `${flat.toFixed(0)} km without the lock's height, ${eye.toFixed(0)} with it`);
+  const sat: Candidate = { ...asCandidates([{ index: 0, dist: 0, label: "A", height: 1_400_000 }])[0] };
+  const name: Candidate = { ...bay, dist: 0 };
+  const now = decide([sat, name], false, eye * 1000), before = decide([sat, name], false, flat * 1000);
+  assert.equal(now?.kind === "own" && now.label, "A");
+  assert.equal(before?.kind === "point" && before.label, "Ensenada de Cazones", "what the zoom alone made of it");
 });

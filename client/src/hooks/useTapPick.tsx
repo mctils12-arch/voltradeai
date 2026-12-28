@@ -30,9 +30,10 @@ export interface TapPickArgs {
 const CARD_MS = 4000;
 const HOVER_MS = 70;
 /** how high the camera is, by the map's height on the page: the canvas has two or three times as many pixels on a phone */
-const eyeKm = (map: MapLibreMap): number | null => {
+export const eyeKm = (map: MapLibreMap): number | null => {
   const height = map.getCanvas().clientHeight || map.getCanvas().height;
-  return cameraAltitudeKmFromMap({ getZoom: () => map.getZoom(), getCenter: () => map.getCenter(), getPitch: () => map.getPitch(), getVerticalFieldOfView: () => map.getVerticalFieldOfView(), getCanvas: () => ({ height }) } as MapLike);
+  const km = cameraAltitudeKmFromMap({ getZoom: () => map.getZoom(), getCenter: () => map.getCenter(), getPitch: () => map.getPitch(), getVerticalFieldOfView: () => map.getVerticalFieldOfView(), getCanvas: () => ({ height }) } as MapLike);
+  return km == null ? null : km + (map.transform?.elevation ?? 0) / 1000; // a locked satellite raises the middle of the view to itself
 };
 /** "Live aircraft, 34k ft up": the height only where the thing's own is known */
 const about = (c: Candidate): string => {
