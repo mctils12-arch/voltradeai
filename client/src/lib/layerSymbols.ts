@@ -8,27 +8,30 @@
 // Layers that colour by class show one plain example here; the legend explains the classes.
 // Rasters, lines and areas have no symbol and keep their interface icon.
 import { AIRCRAFT_ICON, POWER_FUEL_ICON, SITE_ICON, VESSEL_ICON } from "./mapIcons.ts";
+import { tokenColor } from "./designTokens.ts";
 
 export interface MapSymbol { icon: string; color: string }
 
+const BLUE = tokenColor("--accent"), SKY = tokenColor("--accent-bright"), GREEN = tokenColor("--accent-green");
+const RED = tokenColor("--accent-red"), PURPLE = tokenColor("--accent-purple");
 const PLAIN = "#e2e8f0"; // the legend's neutral, for a layer whose colour means a class
 
 const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
-  aircraft: { icon: AIRCRAFT_ICON.jet, color: "#4d9fff" },
-  vessels: { icon: VESSEL_ICON.cargo, color: "#4ade80" },
+  aircraft: { icon: AIRCRAFT_ICON.jet, color: BLUE },
+  vessels: { icon: VESSEL_ICON.cargo, color: GREEN },
   cable_ships: { icon: "vt-cable-ship", color: "#38bdf8" },
   trains: { icon: "vt-train", color: "#2dd4bf" },
-  flight_restrictions: { icon: "vt-airspace", color: "#ff5a6e" },
-  sites: { icon: SITE_ICON.port, color: "#4ade80" },
+  flight_restrictions: { icon: "vt-airspace", color: RED },
+  sites: { icon: SITE_ICON.port, color: GREEN },
   powerplants: { icon: "vt-power", color: "#fbbf24" },
   powergrid_hifld_plants: { icon: "vt-power", color: "#fbbf24" },
   powergrid_hifld_sub: { icon: "vt-substation", color: "#fbbf24" },
-  plant_operations: { icon: "vt-power", color: "#4ade80" },
-  nrc_reactor_status: { icon: POWER_FUEL_ICON.nuclear, color: "#4ade80" },
+  plant_operations: { icon: "vt-power", color: GREEN },
+  nrc_reactor_status: { icon: POWER_FUEL_ICON.nuclear, color: GREEN },
   nukefacilities: { icon: "vt-nukefacility", color: "#fbbf24" },
   military_installations: { icon: "vt-military", color: "#a3b18a" },
   faa_airports: { icon: "vt-airport", color: PLAIN },
-  airport_wx: { icon: "vt-wxbarb-15", color: "#4ade80" },
+  airport_wx: { icon: "vt-wxbarb-15", color: GREEN },
   border_waits: { icon: "vt-bordercrossing", color: PLAIN },
   coal_terminals: { icon: "vt-coalpile", color: "#94a3b8" },
   iron_ore_mines: { icon: "vt-oremine", color: "#ff8a5c" },
@@ -47,25 +50,25 @@ const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
   coal_mine_features: { icon: "vt-minepit", color: "#94a3b8" },
   fires: { icon: "vt-fire", color: "#ff8a3d" },
   fire_perimeters: { icon: "vt-fire-perimeter", color: "#ff5a3d" },
-  methane_plumes: { icon: "vt-plume", color: "#4ade80" },
+  methane_plumes: { icon: "vt-plume", color: GREEN },
   rivergauges: { icon: "vt-gauge", color: PLAIN },
   snow_depth: { icon: "vt-snow-gauge", color: "#bae6fd" },
   storm_reports: { icon: "vt-svr-tornado", color: PLAIN },
   hurricanes: { icon: "vt-tc-hurricane", color: PLAIN },
   lightning: { icon: "vt-lightning", color: "#fde047" },
-  meteors: { icon: "vt-meteor", color: "#7cc4ff" },
+  meteors: { icon: "vt-meteor", color: SKY },
   earthquakes: { icon: "vt-quake", color: "#ffd23f" },
   quakehistory: { icon: "vt-quake", color: "#94a3b8" },
   volcanoes: { icon: "vt-volcano", color: "#ff8a3d" },
   buoys: { icon: "vt-buoy", color: "#22d3ee" },
   tide_gauges: { icon: "vt-tide-gauge", color: PLAIN },
-  air_monitors: { icon: "vt-aq-monitor", color: "#4ade80" },
+  air_monitors: { icon: "vt-aq-monitor", color: GREEN },
   ocean_sensors: { icon: "vt-argo-float", color: "#fbbf24" },
   plate_readers: { icon: "vt-plate-reader", color: PLAIN },
   superfund: { icon: "vt-superfund", color: "#fbbf24" },
-  pfas: { icon: "vt-pfas", color: "#c084fc" },
+  pfas: { icon: "vt-pfas", color: PURPLE },
   waterviolators: { icon: "vt-outfall", color: "#fb923c" },
-  radiation: { icon: "vt-radiation", color: "#4ade80" },
+  radiation: { icon: "vt-radiation", color: GREEN },
   nukeaccidents: { icon: "vt-meltdown", color: "#fb923c" },
   nucleartests: { icon: "vt-nuke-air", color: "#fb923c" },
 };
