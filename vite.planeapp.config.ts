@@ -4,16 +4,19 @@
 import { defineConfig, type Plugin } from "vite";
 import fs from "fs";
 import path from "path";
+import { airportRows, fieldsJson } from "./client/src/planeapp/airports";
 
 const here = import.meta.dirname;
-/** airports.json: the large and medium airports of the site's own list (public domain),
- *  written at build time so no second copy of it is kept */
+/** Every airport of the site's own list (public domain), written at build time so no second
+ *  copy of it is kept. airports.json: the large and medium ones, for the first view and the
+ *  search. fields.json: the small fields and seaplane bases, as the map's own worker reads
+ *  them, fetched once the map is close enough to show them. Helipads are left out. */
 const airports = (): Plugin => ({
   name: "planeapp-airports",
   generateBundle() {
-    const d = JSON.parse(fs.readFileSync(path.resolve(here, "datacore/aircraft/airports_min.json"), "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string }[] };
-    const rows = d.airports.filter((a) => a.ty === "L" || a.ty === "M").map((a) => [a.id, a.n.replace(/ (International )?Airport$/, ""), +a.la.toFixed(4), +a.lo.toFixed(4), a.ty === "L" ? 1 : 0]);
-    this.emitFile({ type: "asset", fileName: "airports.json", source: JSON.stringify(rows) });
+    const d = JSON.parse(fs.readFileSync(path.resolve(here, "datacore/aircraft/airports_min.json"), "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string; ic?: string }[] };
+    this.emitFile({ type: "asset", fileName: "airports.json", source: JSON.stringify(airportRows(d.airports)) });
+    this.emitFile({ type: "asset", fileName: "fields.json", source: fieldsJson(d.airports) });
   },
 });
 export default defineConfig({
