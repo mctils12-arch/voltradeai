@@ -127624,3 +127624,21 @@ LIMIT: no backup copy. If CelesTrak does not answer and nothing is saved in the 
 ROLLBACK: revert.
 NEXT: the mirror, on Mike's yes. Dead satellites could be told apart in the satellites layer from SATCAT's status codes.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1829)
+TERRITORY: accounts and the front page's wording. auth.ts, billing.ts and the workflows are untouched (frozen paths).
+ASK (Mike, verbatim): "Then I want email address and info for the apis and you have to make an account to access anything as well and  a user profile".
+CHANGED:
+- The server refuses every /api path and every map file without a signed-in account (accountGate.ts denies by default; the open list is short and each new file in client/public must be put on one of two lists or a test fails). Open: front page, sign-up and sign-in, terms, credits, contact, about, newsletter, developers, /api/health, /api/v1 (its own key check), the operator's token for reads.
+- "Keep me signed in on this device": 30 days, hashed, tied to the current password, ended by a password change, a reset, signing out or the profile page. auth.ts's 24-hour session is unchanged.
+- /profile: name, password, other devices, saved map settings, API keys, delete account. New passwords need 8 characters; older ones still sign in.
+- Sign-up: a name, 10 an hour per visitor and 60 an hour in all, so a flood can't use up the day's e-mails that password resets need.
+- Front page: "Create a free account" in place of "open to everyone, no account needed", an API section that names only data whose licence mark is "ok" (tested against LICENSE_MARKS), a contact section. Its globe reads GET /api/public/globe: at most 1,200 planes and 800 ships, rounded to a tenth of a degree, no names or ids.
+- /developers: data that may be passed on comes first and each endpoint says which it is; the waitlist form gave way to "make a key on your profile".
+- Operator scripts send DIAG_TOKEN with /api/data reads. line_hierarchy_shots.mjs and verify_weather_prod.mjs still open the map signed out and need the same before their next run.
+CHECKED: see the PR for the test, type, counter and page-check numbers, and an end-to-end run on the built server with a throwaway database (sign up, map, profile, key made, used and turned off, password change, delete).
+NOT CHECKED: the live site signed in as the owner; e-mail delivery; a real phone.
+AFTER RELEASE: everybody signed out must sign in. A mobile app or script that reads /api/data without a session gets 401.
+ROLLBACK: revert. The two new tables (user_profiles, signed_in_devices) can stay; nothing else reads them.
+NEXT: confirming the e-mail address at sign-up; a privacy page once the owner has read the draft.
+STARVED: no.
