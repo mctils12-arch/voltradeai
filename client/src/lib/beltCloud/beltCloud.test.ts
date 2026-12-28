@@ -8,6 +8,9 @@ import {
   gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
 import { labelTexts, layoutHeightScale, type ScaleLabel } from "./beltRenderer";
+import { GlobeTransform, LngLat, type TestTransform } from "../orbital/mapTransformForTests";
+import { installGlobeCenterElevation, projectOnGlobe, setGlobeCenterElevationActive } from "../orbital/globeCenterElevation";
+import { orbitPose } from "../orbital/craftPose";
 import { BELT_COVER, BELT_FRAG, BELT_JOIN, BELT_LIT_R, BELT_STEPS, SMOKE, SMOKE_MEAN } from "./beltShader";
 
 /** a globe matrix like MapLibre's: x to 90E, y north, z to 0E, looking at (lat, lon) */
@@ -57,6 +60,33 @@ test("the globe's matrix gives back the camera it was made from", () => {
     near(Math.hypot(...p.right), 1.6 * Math.tan(18.435 * r), 1e-4, "half its width");
   }
   assert.equal(poseFromGlobeMatrix(new Float64Array(16)), null);
+});
+
+test("the cloud keeps the map's camera while a satellite has it: raised centre, tilt, a card at the side, phone and computer", () => {
+  setGlobeCenterElevationActive(true);
+  let compared = 0;
+  try {
+    for (const [w, h] of [[1440, 900], [2560, 1249], [412, 915]]) for (const craft of [{ lonDeg: -80, latDeg: 35, altKm: 420 }, { lonDeg: 12, latDeg: -54, altKm: 20200 }, { lonDeg: -101, latDeg: 0.02, altKm: 35786 }]) {
+      const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 180, renderWorldCopies: false }) as TestTransform & { getProjectionDataForCustomLayer(): { mainMatrix: ArrayLike<number> } };
+      tr.resize(w, h); assert.equal(installGlobeCenterElevation(tr), true);
+      for (const range of [1500, 9000, 60000]) for (const tilt of [0, 60]) for (const left of [0, 160]) {
+        const at = orbitPose(craft, range, 40, tilt, { heightPx: h, fovDeg: tr.fov });
+        tr.setPadding({ left, right: 0, top: 0, bottom: 0 });
+        tr.setCenter(new LngLat(at.lng, at.lat)); tr.setZoom(at.zoom); tr.setElevation(at.elevM); tr.setBearing(at.bearing); tr.setPitch(at.pitch);
+        const pose = poseFromGlobeMatrix(tr.getProjectionDataForCustomLayer().mainMatrix)!, c = tr.cameraPosition, what = JSON.stringify({ w, craft, range, tilt, left });
+        const size = Math.hypot(...c);
+        near(pose.cam[0], c[2], size * 1e-3, `camera ${what}`); near(pose.cam[1], c[0], size * 1e-3, `camera ${what}`); near(pose.cam[2], c[1], size * 1e-3, `camera ${what}`);
+        for (const [lon, lat, km] of [[craft.lonDeg, craft.latDeg, craft.altKm], [craft.lonDeg + 5, craft.latDeg - 4, craft.altKm * 0.9]]) {
+          const r = Math.PI / 180, k = 1 + km / EARTH_R_KM, q: V3 = [Math.cos(lat * r) * Math.cos(lon * r) * k, Math.cos(lat * r) * Math.sin(lon * r) * k, Math.sin(lat * r) * k];
+          const map = projectOnGlobe(tr, lon, lat, km * 1000), mine = projectPose(pose, q);
+          if (!map || map.hidden || !mine || Math.hypot(map.x - w / 2, map.y - h / 2) > w) continue;
+          compared++;
+          near((mine.x * 0.5 + 0.5) * w, map.x, 2, `x ${what}`); near((0.5 - mine.y * 0.5) * h, map.y, 2, `y ${what}`);
+        }
+      }
+    }
+  } finally { setGlobeCenterElevationActive(false); }
+  assert.ok(compared > 120, `${compared} points compared`);
 });
 
 test("a height lands where the camera sees it, and nothing shows through the Earth", () => {
