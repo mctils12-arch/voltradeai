@@ -7,7 +7,18 @@ is interpreted ("likely outage" and the like would be a SIGNAL under the ROOT VA
 LADDER and is not produced here). The event shape follows server/disruptionEvents.ts's RAW
 convention (a dated record, its source, what was observed), as map features.
 
-OUTPUT (never the repo): <out>/spec.json + one .geojsonl per sublayer.
+OUTPUT: <out>/spec.json + one .geojsonl per sublayer (never the repo). scripts/tileset_bake.py
+validates and bakes them; `--publish <baked>.pmtiles` then writes the served pair
+client/public/tiles/asset_events.pmtiles + asset_events.meta.json (about 6 MB, the way the towers
+and dams tilesets are served, so no bucket keys are needed).
+
+THE SOURCE'S OWN DATE is the date PHMSA wrote the text file inside the zip, not the day we
+downloaded it: the DOT portal's copy can lag PHMSA's site by months, and the page says so.
+
+LONGITUDE SIGN: a few reports are filed with a positive longitude that puts a US pipeline in Asia
+(three in the file of 2026-02-27, all off Louisiana and Alabama). The minus sign is restored, the
+feature says so (`lonfix`) and its confidence is "derived". Guam and the Northern Marianas, which
+really are at positive longitudes, are left alone.
 
 SUBLAYERS
   pipeline_incidents  US PHMSA pipeline accident / incident reports since 2010, hazardous
@@ -34,6 +45,8 @@ import hashlib
 import io
 import json
 import os
+import shutil
+import sys
 import urllib.request
 import zipfile
 from datetime import date, datetime, timezone
@@ -81,6 +94,7 @@ INCIDENT_FIELDS = {
     "fatal": {"type": "integer"}, "injure": {"type": "integer"},
     "prop_usd": {"type": "number", "unit": "USD", "note": "estimated property damage as reported (nominal)"},
     "nrc": {"type": "string", "note": "NRC report number(s)"}, "sid": {"type": "string", "note": "PHMSA report number"},
+    "lonfix": {"type": "boolean", "note": "the report's longitude lacked its minus sign; restored by us"},
     "serious": {"type": "boolean", "note": "a death or an in-patient injury reported (PHMSA's 'serious' criterion)"},
 }
 CHANGE_FIELDS = {
@@ -131,6 +145,17 @@ def phmsa_when(v):
         return None
 
 
+def file_date(zip_bytes):
+    """The date PHMSA wrote the data file inside the zip (YYYY-MM-DD)."""
+    z = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    return date(*next(i for i in z.infolist() if i.filename.lower().endswith(".txt")).date_time[:3]).isoformat()
+
+
+def sign_missing(lon):
+    """True for a longitude no US pipeline can have but its negative could (Guam and the Marianas are real)."""
+    return 64 <= lon <= 180 and not 144 <= lon <= 147
+
+
 def phmsa_rows(zip_bytes):
     z = zipfile.ZipFile(io.BytesIO(zip_bytes))
     name = next(n for n in z.namelist() if n.lower().endswith(".txt"))
@@ -151,6 +176,10 @@ def incident_features(system, rows):
         if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
             meta["no_position"] += 1
             continue
+        lonfix = sign_missing(lon)
+        if lonfix:
+            lon = -lon
+            meta["longitude_sign_restored"] = meta.get("longitude_sign_restored", 0) + 1
         when = phmsa_when(r["LOCAL_DATETIME"])
         if not when:
             meta["no_date"] += 1
@@ -162,13 +191,14 @@ def incident_features(system, rows):
                  ", ".join(x for x in (clean(r["OFF_INSTATE_AREA"]), clean(r["OFFSHORE_STATE_ABBREVIATION"])) if x)) or None
         release = to_num(r[cfg["release"]])
         props = {
-            "source": "phmsa", "confidence": "source", "zg": 0 if (fatal or injure) else 4,
+            "source": "phmsa", "confidence": "derived" if lonfix else "source", "zg": 0 if (fatal or injure) else 4,
             "system": system, "when": when, "year": int(when[:4]), "op": clean(r["NAME"]),
             "commodity": clean(r["COMMODITY_RELEASED_TYPE"]), "cause": clean(r["CAUSE"]), "cause_detail": clean(r["CAUSE_DETAILS"]),
             "part": clean(r["SYSTEM_PART_INVOLVED"]), "shore": shore, "place": place, "fac": clean(r["PIPE_FAC_NAME"]),
             "release": release, "unit": cfg["unit"] if release else None, "fatal": fatal, "injure": injure,
             "prop_usd": to_num(r["EST_COST_PROP_DAMAGE"]), "nrc": clean(r["ADDITIONAL_NRC_REPORT_NUMBERS"]),
             "sid": clean(r["REPORT_NUMBER"]), "serious": bool(fatal or injure),
+            "lonfix": True if lonfix else None,
         }
         props = {k: v for k, v in props.items() if v is not None and v != ""}
         out.append({"type": "Feature", "id": stable_id(f"phmsa-{system}", props.get("sid") or f"{when}|{lat}|{lon}"),
@@ -226,7 +256,8 @@ def spec(counts, as_of, retrieved, with_changes):
         "id": "pipeline_incidents", "geometry": "point", "minzoom": 0, "maxzoom": MAXZOOM, "fields": INCIDENT_FIELDS,
         "lod": [{"minzoom": 0, "rule": "incidents with a death or an in-patient injury reported"},
                 {"minzoom": 4, "rule": "every incident"}],
-        "confidence_rule": "source: place, time and facts as the operator reported them to PHMSA",
+        "confidence_rule": "source: place, time and facts as the operator reported them to PHMSA; "
+                           "derived: the same, with a longitude's missing minus sign restored (lonfix)",
         "max_age_h": 24 * 45, "rebuild_every_h": 24 * 30, "shrink": {"max_drop_fraction": 0.02},
     }]
     if with_changes:
@@ -268,16 +299,73 @@ def write(out_dir, incidents, changes, as_of):
     return counts
 
 
+def summarize(incidents):
+    ps = [f["properties"] for f in incidents]
+    return {"count": len(ps), "by_system": {k: sum(1 for p in ps if p["system"] == k) for k in PHMSA_FILES},
+            "serious": sum(1 for p in ps if p["serious"]), "longitude_sign_restored": sum(1 for p in ps if p.get("lonfix")),
+            "oldest": min(p["when"] for p in ps)[:10], "newest": max(p["when"] for p in ps)[:10]}
+
+
+DATASET_ID, BUILDER = "asset_events", "scripts/asset_events_build.py"
+TILES_REL = "client/public/tiles/asset_events.pmtiles"
+META_REL = "client/public/tiles/asset_events.meta.json"
+
+
+def manifest_inputs(meta):
+    """The dataset manifest's facts, read from the served meta file."""
+    return {"sources": [{k: x[k] for k in ("id", "name", "url", "as_of", "licence", "feature_count")}
+                        | {"commercial_use": True, "share_alike": False} for x in meta["sources"]],
+            "licence": "US government work, public domain", "attribution": meta["attribution"],
+            "feature_count": meta["summary"]["count"],
+            "coverage": {f"by_system.{k}": v for k, v in meta["summary"]["by_system"].items()}}
+
+
+def publish(archive, out_dir, override_reason=None):
+    """A baked archive -> the served pair (asset_events.pmtiles, asset_events.meta.json), through the shrink guard."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import dataset_manifest as dm
+    with open(os.path.join(out_dir, "spec.json")) as f:
+        sp = json.load(f)
+    with open(os.path.join(out_dir, "build_summary.json")) as f:
+        built = json.load(f)
+    subs = [{"id": "pipeline_incidents", "feature_count": built["counts"]["phmsa"]}]
+    if any(x["id"] == "status_changes" for x in sp["sublayers"]):
+        subs.append({"id": "status_changes", "feature_count": built["counts"]["own_builds"]})
+    meta = {
+        "built_at": dm.utc_now_iso(), "source_date": sp["sources"][0]["as_of"], "attribution": sp["attribution"],
+        "sources": [{k: x[k] for k in ("id", "name", "url", "as_of", "retrieved", "licence", "licence_url", "feature_count")}
+                    for x in sp["sources"]],
+        "summary": built["summary"], "tileset": {"minzoom": 0, "maxzoom": MAXZOOM, "sublayers": subs},
+    }
+    tiles_tmp = os.path.join(out_dir, "asset_events.pmtiles.candidate")
+    meta_tmp = os.path.join(out_dir, "asset_events.meta.json.candidate")
+    shutil.copyfile(archive, tiles_tmp)
+    with open(meta_tmp, "w") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    m = dm.publish_repo_build(
+        DATASET_ID, [(TILES_REL, tiles_tmp), (META_REL, meta_tmp)], built_at=meta["built_at"], builder_script=BUILDER,
+        override_reason=override_reason, **manifest_inputs(meta))
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']})")
+    return meta
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache")
+    ap.add_argument("--publish", metavar="ARCHIVE", help="serve this baked archive of --out: client/public/tiles/asset_events.pmtiles + its meta file, and stop")
+    ap.add_argument("--allow-shrink", metavar="REASON")
     ap.add_argument("--out", required=True)
     ap.add_argument("--previous", nargs=4, metavar=("LAYER", "PREV_GEOJSONL", "NEW_GEOJSONL", "PREV_BUILD_DATE"),
                     help="add status changes of one assets layer between two builds")
     args = ap.parse_args(argv)
+    if args.publish:
+        print(json.dumps(publish(args.publish, args.out, args.allow_shrink)["tileset"]))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
-    incidents, metas = [], {}
+    incidents, metas, as_ofs = [], {}, []
     for system, cfg in PHMSA_FILES.items():
         path = os.path.join(args.cache, cfg["name"]) if args.cache else None
         if path and os.path.exists(path):
@@ -286,20 +374,18 @@ def main(argv=None):
             raw = http(DOT_FILES.format(**cfg))
             if path:
                 open(path, "wb").write(raw)
+        as_ofs.append(file_date(raw))
         feats, metas[system] = incident_features(system, phmsa_rows(raw))
         incidents += feats
     changes = None
     if args.previous:
         layer, prev, new, prev_build = args.previous
         changes = status_changes(layer, prev, new, prev_build, date.today().isoformat())
-    as_of = date.today().isoformat()
-    if args.cache:
-        p = os.path.join(args.cache, PHMSA_FILES["hl"]["name"])
-        if os.path.exists(p):
-            as_of = datetime.fromtimestamp(os.path.getmtime(p), tz=timezone.utc).date().isoformat()
-    counts = write(args.out, incidents, changes, as_of)
-    print(json.dumps({"out": args.out, "counts": counts, "phmsa": metas,
-                      "serious": sum(1 for f in incidents if f["properties"].get("serious"))}, indent=1))
+    counts = write(args.out, incidents, changes, min(as_ofs))
+    summary = {"counts": counts, "summary": summarize(incidents), "phmsa": metas}
+    with open(os.path.join(args.out, "build_summary.json"), "w") as f:
+        json.dump(summary, f, indent=1)
+    print(json.dumps({"out": args.out, **summary}, indent=1))
 
 
 if __name__ == "__main__":
