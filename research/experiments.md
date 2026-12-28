@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1914)
+TERRITORY: T-CLIENT, phone styles only. Nothing changes in a desktop window; no page code, server file or data source.
+ASK: look at the live site at phone width as someone on a phone would, and fix what is broken.
+FOUND on voltradeai.com, 500 px wide: with a symbol open, News and Research squeeze the look-up box to 22 px at the end of the panel's bar, its two buttons cut. In the map's Layers list a name on two lines ("Cable ships (AIS, matched by MMSI)") lay on its RAW tag, and the note under Live aircraft ran edge to edge at 9.5 px. The overlap came with v1.0.1851's larger tap area, which was worked out for one line.
+CHANGED: the box has a line to itself at 44 px and 16 px text; the name's tap area is padding with an equal negative margin, right for any number of lines; the note has the list's margin and 11 px.
+ALSO LOOKED AT, fine: the More menu, the look-up of AAPL, the news cards, the map's round buttons. Not looked at: the map itself and pages behind the sign-in.
+TESTS: 1 new, 1 stricter. NOT CHECKED: this build in a browser.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
