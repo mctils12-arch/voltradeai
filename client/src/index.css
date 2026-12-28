@@ -2372,7 +2372,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
 .vt-layer-ic { color: var(--text-tertiary); display: inline-flex; }
-.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; gap: 2px; }
+.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.vt-layer-name > .vt-kind-badge { margin-left: 0; } /* on its own line in a row: a pill, not a bar */
 .vt-kind-badge {
   display: inline-block; margin-left: 6px; padding: 1px 5px;
   font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em;
