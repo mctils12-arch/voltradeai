@@ -60,6 +60,7 @@
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+import { entsoeGet, expandCurve } from "./entsoe";
 import { archiveBaseDir } from "./datacoreArchive";
 import { ZONES } from "./euLoad";
 import { trackSet } from "./heapDiag";
@@ -167,11 +168,12 @@ export function parsePrices(xml: string, zone: string, rt: string): PriceObs[] {
       if (!start || !stepMin) continue;
       const startMs = Date.parse(start);
       if (!Number.isFinite(startMs)) continue;
-      for (const point of tagBlocks(period, "Point")) {
-        const pos = parseInt(tagText(point, "position") || "", 10);
-        const amt = tagText(point, "price\\.amount");
-        if (!Number.isFinite(pos) || pos < 1) continue;
-        const n = amt == null || amt === "" ? null : parseFloat(amt);
+      const positions = Math.round((Date.parse(tagText(period, "end") || "") - startMs) / (stepMin * 60_000));
+      const listed = tagBlocks(period, "Point")
+        .map((point) => ({ pos: parseInt(tagText(point, "position") || "", 10), v: tagText(point, "price\\.amount") }))
+        .filter((p) => Number.isFinite(p.pos) && p.pos >= 1);
+      for (const { pos, v } of expandCurve(listed, tagText(series, "curveType"), positions)) {
+        const n = v == null || v === "" ? null : parseFloat(v);
         const ts = new Date(startMs + (pos - 1) * stepMin * 60_000)
           .toISOString().slice(0, 16);
         out.push({ zone, ts, price: n != null && Number.isFinite(n) ? n : null, currency, unit, res, rt });
@@ -202,11 +204,8 @@ export async function fetchPrices(fetchImpl: FetchFn = fetch as any,
   for (const k of Object.keys(lastIssues)) delete lastIssues[k];
   for (const [zone, eic] of Object.entries(PRICE_ZONES)) {
     try {
-      const r = await fetchImpl(priceUrl(eic, key, now - HOURS_BEFORE * 3600_000, now + HOURS_AFTER * 3600_000), {
-        headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" },
-        signal: AbortSignal.timeout(30000) as any,
-      });
-      const body = await r.text();
+      const r = await entsoeGet(priceUrl(eic, key, now - HOURS_BEFORE * 3600_000, now + HOURS_AFTER * 3600_000), fetchImpl, spacingMs > 0 ? undefined : 0);
+      const body = r.body;
       if (!r.ok) {
         lastIssues[zone] = `http ${r.status}: ${parseAck(body) || ""}`.trim().slice(0, 200);
         console.error(`[datacore] euprices ${zone} -> ${lastIssues[zone]}`);

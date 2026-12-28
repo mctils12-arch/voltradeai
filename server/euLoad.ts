@@ -34,6 +34,7 @@
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
+import { entsoeGet, expandCurve } from "./entsoe";
 import { archiveBaseDir } from "./datacoreArchive";
 import { registerHeapGauge } from "./heapDiag";
 
@@ -117,11 +118,12 @@ export function parseLoad(xml: string, zone: string, rt: string): LoadObs[] {
       if (!start || !stepMin) continue;
       const startMs = Date.parse(start);
       if (!Number.isFinite(startMs)) continue;
-      for (const point of tagBlocks(period, "Point")) {
-        const pos = parseInt(tagText(point, "position") || "", 10);
-        const qty = tagText(point, "quantity");
-        if (!Number.isFinite(pos) || pos < 1) continue;
-        const n = qty == null || qty === "" ? null : parseFloat(qty);
+      const positions = Math.round((Date.parse(tagText(period, "end") || "") - startMs) / (stepMin * 60_000));
+      const listed = tagBlocks(period, "Point")
+        .map((point) => ({ pos: parseInt(tagText(point, "position") || "", 10), v: tagText(point, "quantity") }))
+        .filter((p) => Number.isFinite(p.pos) && p.pos >= 1);
+      for (const { pos, v } of expandCurve(listed, tagText(series, "curveType"), positions)) {
+        const n = v == null || v === "" ? null : parseFloat(v);
         const ts = new Date(startMs + (pos - 1) * stepMin * 60_000)
           .toISOString().slice(0, 16);
         out.push({ zone, ts, mw: n != null && Number.isFinite(n) ? n : null, res, rt });
@@ -156,11 +158,8 @@ export async function fetchLoad(fetchImpl: FetchFn = fetch as any,
   for (const k of Object.keys(lastIssues)) delete lastIssues[k];
   for (const [zone, eic] of Object.entries(ZONES)) {
     try {
-      const r = await fetchImpl(loadUrl(eic, key, now - HOURS_PER_FETCH * 3600_000, now), {
-        headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" },
-        signal: AbortSignal.timeout(30000) as any,
-      });
-      const body = await r.text();
+      const r = await entsoeGet(loadUrl(eic, key, now - HOURS_PER_FETCH * 3600_000, now), fetchImpl, spacingMs > 0 ? undefined : 0);
+      const body = r.body;
       if (!r.ok) {
         lastIssues[zone] = `http ${r.status}: ${parseAck(body) || ""}`.trim().slice(0, 200);
         console.error(`[datacore] euload ${zone} -> ${lastIssues[zone]}`);

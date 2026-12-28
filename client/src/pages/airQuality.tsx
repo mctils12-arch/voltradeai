@@ -6,7 +6,7 @@
 // observation): no predictive claim is made or implied here — the
 // air-quality-at-industrial-sites → activity hypothesis stays filed and
 // ladder-gated in open_questions.md. Not a spatial map layer (a per-site
-// reading table over the existing strategic-sites archive, not its own
+// reading table over the strategic-sites list, not its own
 // registry entry), so it launches from the panel-top "Streams inventory"
 // list like drought/fires-near-facilities. Reuses the generic .vt-filings-*
 // table CSS — no new styles.
@@ -47,11 +47,11 @@ interface AqReading {
 interface AqBudget {
   monthly_free_tier?: number;
   daily_call_budget?: number;
-  poll_interval_hours?: number;
+  calls_today?: number;
+  refresh_minutes?: number;
   site_count?: number;
   sites_this_cycle?: number;
   rotating_subset?: boolean;
-  projected_calls_per_day?: number;
 }
 interface AqPayload {
   kind?: string;
@@ -121,7 +121,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
             Recent air readings at the ports, hubs and mills we track.
             {data?.attribution ? ` ${data.attribution}.` : ""}{" "}
             <a href="https://developers.google.com/maps/documentation/air-quality" target="_blank" rel="noreferrer">
-              Air Quality API <ExternalLink size={11} />
+              Google Maps Air Quality API <ExternalLink size={11} />
             </a>
           </div>
         </div>
@@ -134,7 +134,11 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
           Readings aren't available right now. The provider isn't sending them to us yet, and they will appear here once it does.
         </div>
       )}
-      {data && !inactive && !data.awaiting_enable && (
+      {data && !inactive && !data.awaiting_enable && data.warming_up && (
+        <div className="vt-filings-state">The first readings are on their way. Open this page again in a minute.</div>
+      )}
+
+      {data && !inactive && !data.warming_up && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
             The two air quality indexes run in <strong>opposite directions</strong>, so we never combine them.
@@ -143,8 +147,8 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-filings-sub">
             This shows the reported readings. It is not a forecast.
-            {budget?.poll_interval_hours != null && (
-              <> We read {budget.rotating_subset ? "a few sites at a time" : "every site"} every {budget.poll_interval_hours} {budget.poll_interval_hours === 1 ? "hour" : "hours"}.</>
+            {budget?.refresh_minutes != null && (
+              <> We ask for new readings when this page is open, {budget.refresh_minutes} minutes apart at the soonest{budget.rotating_subset ? ", a few sites at a time" : ""}.</>
             )}
           </div>
           {issues.length > 0 && (

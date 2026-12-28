@@ -21,6 +21,12 @@ const RESULT = (odi: number, filed: string, crash: boolean, fire: boolean) => ({
   components: "VEHICLE SPEED CONTROL", summary: "free text NOT archived",
 });
 
+test("watchlist names NHTSA answers 400 for (read 2026-12-27) stay out", () => {
+  const refused = new Set(["ford f-150", "ram 1500", "tesla model y", "toyota camry"]);
+  for (const v of VEHICLES) assert.ok(!refused.has(`${v.make} ${v.model}`.toLowerCase()), `${v.make} ${v.model}`);
+  for (const t of ["TSLA", "F", "STLA", "TM"]) assert.ok(VEHICLES.some((v) => v.ticker === t), t);
+});
+
 test("watchlist seed: ticker-mapped, recent model years, bounded size", () => {
   assert.ok(VEHICLES.length >= 15 && VEHICLES.length <= 40,
     "one API call per vehicle per cycle — the list must stay bounded");

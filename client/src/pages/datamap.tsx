@@ -407,6 +407,15 @@ import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLaye
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
+// The dated GIBS layers, each held at the newest date GIBS really has for it
+// (useGibsDateClamp): on 2026-12-27 the flood product had stopped at 12-16 and
+// every "yesterday" tile 404'd, so the layer drew nothing and said "active".
+const GIBS_AEROSOL_SPEC = { layer: "MODIS_Combined_Value_Added_AOD", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
+const GIBS_SOILMOISTURE_SPEC = { layer: "SMAP_L4_Analyzed_Root_Zone_Soil_Moisture", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
+const GIBS_NO2_SPEC = { layer: "TROPOMI_L2_Nitrogen_Dioxide_Tropospheric_Column", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
+const GIBS_SO2_SPEC = { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
+const GIBS_FLOODS_SPEC = { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" } as const;
+
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
@@ -4209,6 +4218,7 @@ export default function DataMapPage() {
   // yesterday-default rule as night lights — GIBS daily layers never carry
   // same-day data).
   const [aerosolDate, setAerosolDate] = useState<string>(() => gibsDefaultDate(Date.now()));
+  useGibsDateClamp(GIBS_AEROSOL_SPEC, !!enabled.aerosol, aerosolDate, setAerosolDate);
   // worldview_globe.md G2e: vegetation health (NDVI) time-scrubber state. Same
   // yesterday-default; NDVI is an 8-day composite, so a yesterday request
   // returns the current composite (verified non-blank over land at build time).
@@ -4219,6 +4229,7 @@ export default function DataMapPage() {
   // back a conservative 7 days (SOIL_LATENCY_DAYS) rather than "yesterday" —
   // otherwise the scrubber would default to a guaranteed-blank tile.
   const [soilmoistureDate, setSoilmoistureDate] = useState<string>(() => gibsDefaultDate(Date.now(), SOIL_LATENCY_DAYS));
+  useGibsDateClamp(GIBS_SOILMOISTURE_SPEC, !!enabled.soilmoisture, soilmoistureDate, setSoilmoistureDate);
   // sea surface temperature (GIBS GHRSST MUR L4): requested day + the newest
   // day GIBS says it has (null until read — never guessed)
   const [sstDate, setSstDate] = useState<string>(() => gibsDefaultDate(Date.now(), SST_LATENCY_DAYS));
@@ -4227,11 +4238,13 @@ export default function DataMapPage() {
   // lag like the other daily layers — the charter's "genuinely differentiated"
   // layer (industrial/traffic combustion throughput nowcast).
   const [no2Date, setNo2Date] = useState<string>(() => gibsDefaultDate(Date.now()));
+  useGibsDateClamp(GIBS_NO2_SPEC, !!enabled.no2, no2Date, setNo2Date);
   // open_questions.md 2026-07-27 "NOT PREVIOUSLY FILED" C.1: SO2 column
   // (OMPS-NOAA20, planetary boundary layer — nearest-surface of the three
   // altitude bands GIBS offers, most relevant to volcanic degassing and
   // industrial/smelter plumes). Same daily/~1-day-lag pattern as NO2.
   const [so2Date, setSo2Date] = useState<string>(() => gibsDefaultDate(Date.now()));
+  useGibsDateClamp(GIBS_SO2_SPEC, !!enabled.so2, so2Date, setSo2Date);
   // worldview_globe.md G2f: MODIS 3-day flood/water-extent composite. Daily
   // P1D like the other daily layers — GIBS's own Default for this layer is
   // actually "today" (rolling 3-day window), but the shared factory floors
@@ -4239,6 +4252,7 @@ export default function DataMapPage() {
   // that yesterday still carries real, non-blank data (61-82% land coverage
   // sampled across 3 continents), so the standard default is safe here too.
   const [floodsDate, setFloodsDate] = useState<string>(() => gibsDefaultDate(Date.now()));
+  useGibsDateClamp(GIBS_FLOODS_SPEC, !!enabled.floods, floodsDate, setFloodsDate);
   // ── EARTH TWIN E1: GLOBAL TIME AXIS — one clock moves the whole world.
   // The Time Machine panel publishes the axis (lib/timeAxis); every dated
   // GIBS layer above follows it to ITS OWN honest ceiling (latency-aware —
@@ -8006,7 +8020,7 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-aerosol")) map.removeLayer("gibs-aerosol");
       if (map.getSource("gibs-aerosol")) map.removeSource("gibs-aerosol");
       const url = gibsTileUrl(
-        { layer: "MODIS_Combined_Value_Added_AOD", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" },
+        GIBS_AEROSOL_SPEC,
         aerosolDate,
       );
       map.addSource("gibs-aerosol", {
@@ -8087,7 +8101,7 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-soilmoisture")) map.removeLayer("gibs-soilmoisture");
       if (map.getSource("gibs-soilmoisture")) map.removeSource("gibs-soilmoisture");
       const url = gibsTileUrl(
-        { layer: "SMAP_L4_Analyzed_Root_Zone_Soil_Moisture", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" },
+        GIBS_SOILMOISTURE_SPEC,
         soilmoistureDate,
       );
       map.addSource("gibs-soilmoisture", {
@@ -8180,7 +8194,7 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-no2")) map.removeLayer("gibs-no2");
       if (map.getSource("gibs-no2")) map.removeSource("gibs-no2");
       const url = gibsTileUrl(
-        { layer: "TROPOMI_L2_Nitrogen_Dioxide_Tropospheric_Column", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" },
+        GIBS_NO2_SPEC,
         no2Date,
       );
       map.addSource("gibs-no2", {
@@ -8226,7 +8240,7 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-so2")) map.removeLayer("gibs-so2");
       if (map.getSource("gibs-so2")) map.removeSource("gibs-so2");
       const url = gibsTileUrl(
-        { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" },
+        GIBS_SO2_SPEC,
         so2Date,
       );
       map.addSource("gibs-so2", {
@@ -8269,7 +8283,7 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-floods")) map.removeLayer("gibs-floods");
       if (map.getSource("gibs-floods")) map.removeSource("gibs-floods");
       const url = gibsTileUrl(
-        { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" },
+        GIBS_FLOODS_SPEC,
         floodsDate,
       );
       map.addSource("gibs-floods", {
