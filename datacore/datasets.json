@@ -117,6 +117,19 @@
    }
   },
   {
+   "id": "infra_events",
+   "label": "Historic infrastructure events: sabotage, cuts and ruptures of pipelines and undersea cables (reported by the named sources; not detected by us)",
+   "layer": "infra_events",
+   "storage": "repo",
+   "builder": "scripts/infra_events_build.py",
+   "artifacts": ["client/public/infra/infra_events.json"],
+   "rebuild_every_h": 168,
+   "max_age_h": 2160,
+   "budget_s": 60,
+   "rebuild_note": "No upstream to poll: the list changes only when a session appends an event to datacore/infra_events.json (each row citing its pages) and runs the builder, so a weekly rebuild is a cheap no-op. max_age_h is measured from the record's `reviewed` date: investigations move slowly, so a record nobody has re-checked for 90 days is called stale, which is true.",
+   "shrink": {"feature_count": 0.1, "events": 0.1, "sites": 0.1}
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",
