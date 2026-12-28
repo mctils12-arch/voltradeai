@@ -261,3 +261,19 @@ test("refresh: cold cache with nothing archived either stays honestly null, neve
   await refreshReactorStatus(failing as any, Date.parse("2026-08-04T00:00:00Z"), base);
   assert.equal(latestReactorStatus(), null, "no archive and no live result means warming_up is the honest state, not a fabricated one");
 });
+
+test("turn of the year: a new-year file with only its header falls back to last year's newest day; a failure does not", async () => {
+  const asked: string[] = [];
+  const feed = (current: () => any) => async (url: string) => {
+    asked.push(url);
+    return url === reactorStatusUrl(2027) ? current() : { ok: true, status: 200, text: async () => SAMPLE };
+  };
+  const now = Date.parse("2027-01-01T09:00:00Z");
+  const headerOnly = SAMPLE.split("\n")[0] + "\n";
+  const rows = await fetchReactorStatus(feed(() => ({ ok: true, status: 200, text: async () => headerOnly })) as any, now);
+  assert.ok(rows.length > 0 && rows.every((r) => r.date === "2026-08-03"));
+  assert.deepEqual(asked, [reactorStatusUrl(2027), reactorStatusUrl(2026)]);
+  asked.length = 0;
+  assert.deepEqual(await fetchReactorStatus(feed(() => ({ ok: false, status: 503, text: async () => "" })) as any, now), []);
+  assert.equal(asked.length, 1, "an outage is not answered with last year's file");
+});

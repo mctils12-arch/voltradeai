@@ -2398,6 +2398,39 @@ const FIXTURES = {
       { id: "K05W:2026-07-27 02:11:00.000", productId: "K05W", issued: "2026-07-27 02:11:00.000", code: "WARK05", serial: 2101, title: "WARNING: Geomagnetic K-index of 5 expected", message: "fixture", rt: "2026-07-29" },
     ],
   },
+  // ── RIVER GAUGES NATIONAL fixtures (2026-12-16; server/usgsWaterNational.ts) — real rows from the live
+  // OGC API, times made relative to the request so the card's AGE chip is exercised. Listed BEFORE
+  // "/api/data/rivergauges" so the prefix match below picks these, not the corridor fixture. ──
+  "/api/data/rivergauges/national": () => {
+    const t = Math.round(Date.now() / 1000) - 1800;
+    return {
+      kind: "raw", source: "USGS Water Data OGC API (fixture)", time: Date.now() - 600_000, served_from: "live", stale_days: 7,
+      count: 6,
+      rows: [
+        ["07010000", "Mississippi River at St. Louis, MO", -90.17978, 38.629, 171000, t, 7.17, t, 1, 1, "ST"],
+        ["07032000", "MISSISSIPPI RIVER AT MEMPHIS, TN", -90.0775, 35.12278, 239000, t, null, null, 1, 1, "ST"],
+        ["06934500", "Missouri River at Hermann, MO", -91.43853, 38.70981, 45600, t, 4.21, t, 1, 1, "ST"],
+        ["01646500", "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA", -77.1276, 38.9497, 8120, t, 3.9, t, 0, 0, "ST"],
+        ["04163400", "PLUM BROOK AT UTICA, MI", -83.0713, 42.6014, null, null, 2.34, t, 1, 0, "ST"],
+        ["06714000", "SOUTH PLATTE RIVER AT DENVER, CO", -105.0, 39.7597, 62, t, 3.1, t, 1, 0, "ST"],
+        // VT_RG_SNAPSHOT=<rows.json>: add a REAL national snapshot (the server's latest.json.gz, unzipped) for the
+        // battery's density/frame-time sample; the six rows above stay first so the card checks are unchanged
+        ...(process.env.VT_RG_SNAPSHOT ? JSON.parse(readFileSync(process.env.VT_RG_SNAPSHOT, "utf8")).rows
+          .filter((r) => !["07010000", "07032000", "06934500", "01646500", "04163400", "06714000"].includes(r[0])) : []),
+      ],
+    };
+  },
+  "/api/data/rivergauges/site": () => {
+    const now = Math.round(Date.now() / 1000);
+    const flow = [], stage = [];
+    for (let h = 72; h >= 0; h--) { flow.push([now - h * 3600, 160000 + (72 - h) * 150]); stage.push([now - h * 3600, 6.1 + (72 - h) * 0.015]); }
+    return {
+      kind: "raw", site: "07010000", series: { flow, stage }, series_error: null, flood_error: null,
+      flood: { lid: "EADM7", name: "Mississippi River at St. Louis", stage_units: "ft",
+        categories: { action: 28, minor: 30, moderate: 35, major: 40 },
+        observed: { stage: 7.17, unit: "ft", category: "no_flooding", t: new Date().toISOString() } },
+    };
+  },
   "/api/data/rivergauges": {
     kind: "raw", source: "USGS Water Services (fixture)", time: 1, count: 2,
     gauges: [
@@ -4305,6 +4338,92 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
     fields: ["lon", "lat", "callsign", "age_s"], rows, honesty: "fixture",
   };
 };
+// ── AIRPORT WEATHER fixtures (2026-12-16, server/airportWx.ts shapes; lib/airportWx.ts) ──
+// The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
+// page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
+// category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/airport-wx"] = (req) => {
+  const now = Date.now(), M = 60_000;
+  const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
+  const rows = [
+    ["KJFK", 40.6392, -73.7639, "VFR", 60, 7, null, "dir", now - 58 * M],
+    ["KATL", 33.6367, -84.4281, "MVFR", 140, 12, 21, "dir", now - 52 * M],
+    ["CYQZ", 53.027, -122.506, "LIFR", 170, 2, null, "dir", now - 11 * M],
+    ["KSFO", 37.6196, -122.3656, "VFR", null, 0, null, "calm", now - 64 * M],
+    ["LWSK", 41.952, 21.627, "IFR", null, 1, null, "vrb", now - 10 * M],
+    ["KJDN", 47.3259, -106.9488, null, 300, 12, 21, "dir", now - 12 * M],
+    ["KBOS", 42.3656, -71.0096, "IFR", 40, 18, 27, "dir", now - 50 * M],
+  ];
+  if (!id) {
+    return { kind: "raw", source: "NOAA/NWS Aviation Weather Center (fixture)", attribution: "NOAA/NWS Aviation Weather Center", time: now - 2 * M, file_time: null, error: null,
+      count: rows.length, counts: { VFR: 2, MVFR: 1, IFR: 2, LIFR: 1, none: 1 }, fields: ["id", "lat", "lon", "cat", "wdir", "wspd", "wgst", "wind", "t"], rows };
+  }
+  const key = id.length === 3 ? `K${id}` : id;
+  const r = rows.find((x) => x[0] === key);
+  // (this server path answers 200 only; an unknown station is drawn as "no current report")
+  if (!r) return { kind: "raw", id: key, name: null, obs: null, taf: null, trend: [], at: now - 2 * M, fileTime: null, tafAt: null, error: null };
+  const H = 3600_000, t = r[8];
+  const obs = {
+    id: key, lat: r[1], lon: r[2], raw: `METAR ${key} 161452Z 14012G21KT 4SM -RA BR BKN014 OVC030 09/07 A2992 RMK AO2 SLP132`, t, type: "METAR", cat: r[3],
+    tempC: 9, dewC: 7, wdir: r[4], wspd: r[5], wgst: r[6], wind: r[7], visSm: 4, visPlus: false, altimInHg: 29.92, slpHpa: 1013.2, wx: "-RA BR",
+    sky: [{ cover: "BKN", baseFt: 1400 }, { cover: "OVC", baseFt: 3000 }], vertVisFt: null, ceilingFt: 1400, elevM: 313,
+  };
+  const trend = [6, 5, 4, 3, 2, 1, 0].map((h, i) => [t - h * H, [0, 0, 1, 1, 1, 2, 1][i], [13, 12, 11, 10.5, 10, 9.4, 9][i], [10, 10, 7, 5, 4, 2.5, 4][i], [null, 4500, 3000, 2200, 1800, 900, 1400][i], [6, 8, 9, 11, 12, 14, r[5]][i], [null, null, 16, 18, 21, 24, r[6]][i], [30.05, 30.02, 30.0, 29.97, 29.95, 29.93, 29.92][i]]);
+  return {
+    kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", id: key,
+    name: { KATL: { site: "Atlanta/Hartsfield-Jackson Intl", state: "GA", country: "US", faa: "ATL", iata: "ATL" }, KJFK: { site: "New York/JF Kennedy Intl", state: "NY", country: "US", faa: "JFK", iata: "JFK" }, KBOS: { site: "Boston/Logan Intl", state: "MA", country: "US", faa: "BOS", iata: "BOS" } }[key] || null,
+    obs, trend, at: now - 2 * M, fileTime: null, tafAt: now - 2 * M, error: null,
+    taf: {
+      id: key, raw: `TAF ${key} 161120Z 1612/1718 14012G22KT 4SM -RA BR BKN014 FM162000 18008KT P6SM SCT030 TEMPO 1622/1702 2SM TSRA OVC012`, issued: now - 3 * H, validFrom: now - 3 * H, validTo: now + 27 * H,
+      periods: [
+        { from: now - 3 * H, to: now + 5 * H, change: null, prob: null, wdir: 140, wvrb: false, wspd: 12, wgst: 22, visSm: 4, visPlus: false, wx: "-RA BR", sky: [{ cover: "BKN", baseFt: 1400 }], vertVisFt: null },
+        { from: now + 5 * H, to: now + 27 * H, change: "FM", prob: null, wdir: 180, wvrb: false, wspd: 8, wgst: null, visSm: 6, visPlus: true, wx: null, sky: [{ cover: "SCT", baseFt: 3000 }], vertVisFt: null },
+        { from: now + 7 * H, to: now + 11 * H, change: "TEMPO", prob: null, wdir: null, wvrb: false, wspd: null, wgst: null, visSm: 2, visPlus: false, wx: "TSRA", sky: [{ cover: "OVC", baseFt: 1200 }], vertVisFt: null },
+      ],
+    },
+  };
+};
+// ── TIDE GAUGE fixtures (2026-12-16, server/coopsTides.ts shapes; lib/tideGauges.ts) ──
+// The map list and one station's 48 h trace (/api/data/tide-gauges/:id), counted from the moment the page asks.
+// Stations from the live CO-OPS list of 2026-12-16: a surge at The Battery, near-predicted Boston, low water at
+// Charleston, Buffalo on the Great Lakes (no prediction, no residual), and one with no recent reading.
+FIXTURES["/api/data/tide-gauges"] = (req) => {
+  const now = Date.now(), M = 60_000, H = 3600_000, S6 = 6 * M;
+  const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/tide-gauges/")[1] || ""));
+  const st = [
+    { id: "8518750", name: "The Battery", lat: 40.7006, lon: -74.0142, state: "NY", tidal: true, greatlakes: false, surge: 0.72 },
+    { id: "8443970", name: "Boston", lat: 42.3539, lon: -71.0503, state: "MA", tidal: true, greatlakes: false, surge: 0.04 },
+    { id: "8665530", name: "Charleston, Cooper River Entrance", lat: 32.7808, lon: -79.9236, state: "SC", tidal: true, greatlakes: false, surge: -0.34 },
+    { id: "9063020", name: "Buffalo", lat: 42.8774, lon: -78.8905, state: "NY", tidal: false, greatlakes: true, surge: null },
+    { id: "8638610", name: "Sewells Point", lat: 36.9467, lon: -76.3300, state: "VA", tidal: true, greatlakes: false, surge: 0.18 },
+  ];
+  const t = Math.floor((now - 4 * M) / S6) * S6;
+  const tide = (ts) => 0.8 + 0.7 * Math.sin((ts / H) * (2 * Math.PI / 12.42));
+  if (!id) {
+    return { kind: "raw", source: "NOAA CO-OPS (fixture)", attribution: "NOAA CO-OPS", count: st.length + 1, read: st.length, sweep_started: now - 12 * M, sweep_period_s: 1812, error: null,
+      fields: ["id", "name", "lat", "lon", "state", "datum", "t", "v", "pred", "resid", "q", "gl"],
+      rows: [...st.map((x) => x.greatlakes
+        ? [x.id, x.name, x.lat, x.lon, x.state, "IGLD", t, 174.205, null, null, "p", 1]
+        : [x.id, x.name, x.lat, x.lon, x.state, "MLLW", t, +(tide(t) + x.surge).toFixed(3), +tide(t).toFixed(3), x.surge, "p", 0]),
+        ["8410140", "Eastport", 44.9046, -66.9829, "ME", "MLLW", null, null, null, null, null, 0]] };
+  }
+  const x = st.find((y) => y.id === id) || st[0];
+  const obs = [], pred = [], resid = [];
+  for (let ts = t - 48 * H; ts <= t; ts += S6) {
+    const ramp = x.surge == null ? 0 : x.surge * Math.min(1, Math.max(0, (ts - (t - 18 * H)) / (12 * H)));
+    obs.push([ts, x.greatlakes ? +(174.2 + 0.01 * Math.sin(ts / H)).toFixed(3) : +(tide(ts) + ramp).toFixed(3)]);
+    if (!x.greatlakes) resid.push([ts, +ramp.toFixed(3)]);
+  }
+  if (!x.greatlakes) for (let ts = t - 48 * H; ts <= now + 12 * H; ts += S6) pred.push([ts, +tide(ts).toFixed(3)]);
+  const last = obs[obs.length - 1];
+  return {
+    kind: "raw", attribution: "NOAA CO-OPS",
+    station: { id: x.id, name: x.name, lat: x.lat, lon: x.lon, state: x.state, tidal: x.tidal, greatlakes: x.greatlakes },
+    datum: x.greatlakes ? "IGLD" : "MLLW",
+    latest: { t: last[0], v: last[1], q: "p", pred: x.greatlakes ? null : +tide(last[0]).toFixed(3), resid: x.greatlakes ? null : x.surge, readAt: now - 3 * M, err: null },
+    obs, pred, resid, preliminary: true, traceAt: now - M, traceError: null, predictions: x.greatlakes ? "none-great-lakes" : "available",
+  };
+};
 // the fixture tables are built: the clock may be read again (see the top of the file)
 unsealClock();
 
@@ -5031,6 +5150,26 @@ async function runDemandMatrix(browser, port) {
   const top = ledger.cells.slice(0, 5).map((c) => `${c.layer}@${c.tier} +${(c.medianMs - c.baselineMedianMs).toFixed(1)}ms`).join(", ");
   console.log("[demand] most demanding: " + top);
 }
+
+/** "Color by" under a line layer and the service legend it switches (lib/serviceState.ts). */
+const COLOR_BY_READ = (id) => {
+  const g = document.querySelector(`[data-vt-colorby="${id}"]`), panel = document.querySelector(".vt-layer-panel");
+  const pr = panel?.getBoundingClientRect();
+  return {
+    pills: g ? Array.from(g.querySelectorAll("button")).map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent || "").trim(), on: b.getAttribute("aria-pressed") === "true", h: Math.round(r.height), inside: !pr || (r.left >= pr.left - 1 && r.right <= pr.right + 1) }; }) : null,
+    legend: Array.from(document.querySelectorAll(`[data-vt-service^="${id}:"]`)).map((el) => el.getAttribute("data-vt-service").split(":")[1]),
+  };
+};
+const colorByProblems = (r, on) => {
+  if (!r?.pills || r.pills.length !== 2) return [`the "Color by" switch shows ${JSON.stringify(r?.pills)} (two pills)`];
+  const out = [];
+  const lit = r.pills.filter((p) => p.on).map((p) => p.t);
+  if (lit.length !== 1 || lit[0] !== on) out.push(`"Color by" is on ${JSON.stringify(lit)}, not ${on}`);
+  if (r.pills.some((p) => p.h < 24 || !p.inside)) out.push(`a "Color by" pill is too small or leaves the panel: ${JSON.stringify(r.pills)}`);
+  const want = on === "In service" ? ["in", "out", "planned", "unstated"] : [];
+  if (JSON.stringify(r.legend) !== JSON.stringify(want)) out.push(`the service legend lists ${JSON.stringify(r.legend)} (${JSON.stringify(want)})`);
+  return out;
+};
 
 async function main() {
   // `--fixture-clock-check` (2026-12-07; client/src/lib/harnessFixtureClock.test.ts runs it in CI): no browser, no
@@ -11382,6 +11521,15 @@ async function main() {
       // the legend: open it if collapsed, then the six type chips in the expression's order and colours
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
+      // "Color by" (2026-12-27, lib/serviceState.ts): cables open coloured by service; the legend's four states are the
+      // map expression's, both pills are at least 24px tall and inside the panel, and Type brings the type chips back
+      scInfo.colorBy = await page.evaluate(COLOR_BY_READ, "submarine_cables");
+      for (const m of colorByProblems(scInfo.colorBy, "In service")) fail(m);
+      if (JSON.stringify(st.colors[0] || "").indexOf('sv') < 0) fail(`cables open coloured by ${st.colors[0]}, not by service`);
+      await page.screenshot({ path: path.join(OUT, "data-cables-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="submarine_cables"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(500);
+      st = await mapState();
       const legend = await readLegend();
       scInfo.legend = legend.map((x) => x.t);
       const expr = JSON.parse(st.colors[0] || "[]");
@@ -11597,6 +11745,689 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-cables", width: 1440, label: "submarine-cables", screenshot: path.join(OUT, "data-cables-1440.png"),
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
+  }
+
+  // ── SNOW DEPTH battery ([PIPELINE] 2026-12-16; the /data map's snow_depth layer, /api/data/snow-depth via
+  // lib/snotel.ts) ────────────────────────────────────────────────────────────────────────────────────────
+  // Work order item 18: NRCS SNOTEL stations. Real registry entry, fixture rows copied from the live 2026-12-16 AWDB
+  // poll: nothing fetched or drawn while off; switched on, ONE symbol layer drawing the snow-stake glyph (hollow for
+  // a station with no current depth reading), the legend lists the seven depth classes plus "no current depth
+  // reading" from the same icon registry; Alta Lakes, CO opens a card with depth, SWE, temperature, elevation,
+  // operator and the 30-day trend, inside the window at 1440, 768 and 390. Switched off, layer and source go.
+  // `--page snow` runs this battery alone.
+  if (!only || only === "data" || only === "snow") {
+    const snFailures = [];
+    const snInfo = {};
+    const fail = (m) => snFailures.push("snow depth: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const snErrors = [];
+    page.on("pageerror", (e) => snErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "snow_depth");
+    const t8 = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000).toISOString();
+    const st = (o) => ({ county: null, tz: -8, operator: "NRCS", since: null, ...o });
+    const stations = [
+      st({ triplet: "1344:CO:SNTL", id: "1344", name: "Alta Lakes", state: "CO", county: "San Miguel", lat: 37.88929, lon: -107.84484, elev_ft: 11290, since: "2025-09-25", snwd: { t: t8, v: 32 }, wteq: { t: t8, v: 7.6 }, tobs: { t: t8, v: 10.9 } }),
+      st({ triplet: "301:CA:SNTL", id: "301", name: "Adin Mtn", state: "CA", county: "Modoc", lat: 41.23583, lon: -120.79192, elev_ft: 6170, snwd: { t: t8, v: 6 }, wteq: { t: t8, v: 1.8 }, tobs: { t: t8, v: 15.8 } }),
+      st({ triplet: "1085:WA:SNTL", id: "1085", name: "Cayuse Pass", state: "WA", county: "Pierce", lat: 46.86956, lon: -121.53434, elev_ft: 5260, snwd: null, wteq: { t: t8, v: 6.2 }, tobs: { t: t8, v: 30.4 } }),
+    ];
+    const days = Array.from({ length: 30 }, (_, i) => ({ d: new Date(Date.now() - (30 - i) * 86_400_000).toISOString().slice(0, 10), snwd: 20 + Math.round(i * 0.4), wteq: 5 + i / 10, tobs: 10 + (i % 7) }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    const apiCalls = [];
+    await page.route("**/api/data/snow-depth**", (route) => {
+      const u = route.request().url();
+      apiCalls.push(u);
+      if (/\/trend/.test(u)) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ triplet: "1344:CO:SNTL", days }) });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ kind: "raw", time: t8, count: stations.length, stations,
+        status: { hourly_at: new Date().toISOString(), daily_at: new Date().toISOString(), stations: 3, consecutive_failures: 0, last_error: null, partial_failures: [] } }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("snow-depth"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("snow-depth", "icon-image")), color: JSON.stringify(m.getPaintProperty("snow-depth", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("snow-depth"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickStation = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      const offsets = [[0, 0], [-0.22, 0], [0.22, 0], [0, 0.22], [-0.22, 0.22]];
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        if (i % 8 === 0) {
+          const [fx, fy] = offsets[(i / 8) % offsets.length];
+          await page.evaluate(([fx, fy]) => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect();
+            m.easeTo({ center: [-107.84484, 37.88929], zoom: 9, pitch: 0, bearing: 0, duration: 0, offset: [fx * r.width, fy * r.height] }); }, [fx, fy]);
+        }
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const px = m.project([-107.84484, 37.88929]);
+            const hit = m.queryRenderedFeatures([[px.x - 3, px.y - 3], [px.x + 3, px.y + 3]], { layers: ["snow-depth"] });
+            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: the Alta Lakes station symbol is not rendered`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking the station opened no card`); return; }
+      await page.waitForTimeout(800);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      snInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Snow depth", "Snow water equivalent", "Air temperature (observed)", "Snow depth, daily (oldest first)", "Elevation", "Operator", "Station", "Position"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/32 in of snow/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/provisional/.test(c?.text || "")) fail(`${w}: the card does not say the data are provisional`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-snow-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} API requests before the layer is switched on`);
+      if (!(await flip("snow_depth", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      snInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      for (const icon of ["vt-snow-gauge", "vt-snow-gauge-none"]) if (!(st.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      const legend = await page.evaluate(() => ({ full: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-snow-gauge"]').length, none: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-snow-gauge-none"]').length }));
+      snInfo.legend = legend;
+      if (legend.full !== 7 || legend.none !== 1) fail(`the legend lists ${legend.full} depth classes and ${legend.none} no-reading rows (want 7 and 1)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-snow-1440.png") }).catch(() => {});
+      await clickStation(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickStation(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("snow_depth", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of snErrors) fail("pageerror: " + e);
+    console.log("\n[SNOW DEPTH] " + JSON.stringify(snInfo) + (snFailures.length ? "\n  ✗ " + snFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-snow", width: 1440, label: "snow-depth", screenshot: path.join(OUT, "data-snow-1440.png"),
+                   tti: null, perf: {}, failures: snFailures, warnings: [], info: { snowDepth: snInfo } });
+  }
+
+
+  // ── WILDFIRE PERIMETERS battery ([PIPELINE] 2026-12-16; the /data map's fire_perimeters layer,
+  // /api/data/fire-perimeters via lib/firePerimeters.ts) ───────────────────────────────────────────────────
+  // Work order item 9: NIFC WFIGS current perimeters paired with the FIRMS hotspots. Mocked route serves 4 real
+  // WFIGS perimeters (scripts/fixtures/fire_perimeters_sample.json, server/firePerimeters.ts output, fetched_at
+  // rewritten at request time). Nothing requested while off; on: fill + outline + symbol, the legend draws the
+  // perimeter glyph from the registry per incident type; clicking Aspen Acres opens a card with containment,
+  // discovery, mapping date + age and agency, inside the window at 1440/768/390; off: layers and sources go.
+  // `--page perimeters` runs this battery alone.
+  if (!only || only === "data" || only === "perimeters") {
+    const fpFailures = [];
+    const fpInfo = {};
+    const fail = (m) => fpFailures.push("fire perimeters: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const fpErrors = [];
+    page.on("pageerror", (e) => fpErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "fire_perimeters");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "fire_perimeters_sample.json"), "utf8"));
+    const apiCalls = [];
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.route("**/api/data/fire-perimeters*", (route) => {
+      apiCalls.push(route.request().url());
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...fx, fetched_at: new Date(Date.now() - 120_000).toISOString(), age_s: 120 }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["fire-perimeters-fill", "fire-perimeters-line", "fire-perimeters-sym"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = 0;
+      for (const s of ["fire-perimeters", "fire-perimeters-pt"]) { try { if (m.getSource(s)) src++; } catch {} }
+      let order = null;
+      try { const all = m.getStyle().layers.map((l) => l.id); order = ids.map((id) => all.indexOf(id)); } catch {}
+      return { layers, src, order };
+    }, IDS);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickAspen = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // Aspen Acres' label point (inside the polygon), zoomed so the polygon fills the view
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-104.995, 38.0546], zoom: 9.5, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            // any point of Aspen Acres' fill that is map canvas (not under the panel or a control),
+            // nearest the label point first
+            const c = m.project([-104.995, 38.0546]);
+            const pts = [];
+            for (let dx = -240; dx <= 240; dx += 24) for (let dy = -240; dy <= 240; dy += 24) pts.push([c.x + dx, c.y + dy]);
+            pts.sort((a, b) => Math.hypot(a[0] - c.x, a[1] - c.y) - Math.hypot(b[0] - c.x, b[1] - c.y));
+            for (const [x, y] of pts) {
+              if (x < 10 || y < 10 || x > rect.width - 10 || y > rect.height - 10) continue;
+              const hit = m.queryRenderedFeatures([x, y], { layers: ["fire-perimeters-fill"] });
+              const under = document.elementFromPoint(rect.left + x, rect.top + y);
+              if (hit.length && under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + x, y: rect.top + y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no clickable point of Aspen Acres' polygon on the map canvas`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-perimeters-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the perimeter opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      fpInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      if (c?.title !== "Aspen Acres") fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Percent contained", "Discovered", "Perimeter mapped", "Protecting agency", "Mapped area (polygon)", "FIRMS hotspots inside"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/acres|ha\b/.test(c?.facts["Mapped area (polygon)"] || "")) fail(`${w}: area not formatted through units: "${c?.facts["Mapped area (polygon)"]}"`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-perimeters-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} requests before the layer is switched on`);
+      if (!(await flip("fire_perimeters", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === 3 && st.src === 2) break; }
+      fpInfo.layers = st;
+      if (st.layers.length !== 3 || st.src !== 2) fail(`expected fill + line + symbol over 2 sources, got ${JSON.stringify(st)}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-fire-perimeter"]').length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 perimeter types`);
+      const statusTxt = await page.evaluate(() => document.querySelector('[data-vt-layer="fire_perimeters"]')?.textContent || "");
+      fpInfo.status = statusTxt.slice(0, 240);
+      if (!/perimeters/.test(statusTxt)) fail(`panel row does not count perimeters: "${statusTxt.slice(0, 120)}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-112, 42], zoom: 4.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-perimeters-1440.png") }).catch(() => {});
+      await clickAspen(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickAspen(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("fire_perimeters", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of fpErrors) fail("pageerror: " + e);
+    console.log("\n[FIRE PERIMETERS] " + JSON.stringify(fpInfo) + (fpFailures.length ? "\n  ✗ " + fpFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-perimeters", width: 1440, label: "fire-perimeters", screenshot: path.join(OUT, "data-perimeters-1440.png"),
+                   tti: null, perf: {}, failures: fpFailures, warnings: [], info: { firePerimeters: fpInfo } });
+  }
+
+  // ── HURRICANES battery ([PIPELINE] 2026-12-16; the /data map's hurricanes layer, GET /api/data/hurricanes
+  // via server/nhcStorms.ts + lib/hurricanes.ts) ──────────────────────────────────────────────────────────
+  // Owner work order item 8: "HURRICANES / TROPICAL STORMS — NHC live tracks, forecast cones and wind fields".
+  // It is December: two states, both real. (1) The live answer NOW — no active storms — must SAY so with the
+  // check time, and draw nothing. (2) A REAL archived advisory (Hurricane Milton, AL142024 advisory 18,
+  // server/__fixtures__/nhc_al142024_adv018.json, parsed by the server's own parser) must draw the cone,
+  // dashed forecast track, past track, a glyph per storm class and the quadrant wind radii; the current
+  // position opens a card with name, class, wind (kt), pressure (hPa), movement and advisory age, inside the
+  // window at 1440, 768 and 390. Switched off, every layer and the source go. `--page hurricanes` alone.
+  if (!only || only === "data" || only === "hurricanes") {
+    const huFailures = [];
+    const huInfo = {};
+    const fail = (m) => huFailures.push("hurricanes: " + m);
+    const { payloadFromFixture } = await import("../server/nhcStorms.ts");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "server", "__fixtures__", "nhc_al142024_adv018.json"), "utf8"));
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const huErrors = [];
+    page.on("pageerror", (e) => huErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "hurricanes");
+    if (!realEntry) fail("no hurricanes entry in datacore/layers.json");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    let mode = "empty";
+    const calls = [];
+    await page.route("**/api/data/hurricanes", (route) => {
+      calls.push(mode);
+      const now = new Date().toISOString();
+      const body = mode === "empty"
+        ? { kind: "raw", source: "NHC", checked_at: now, ok: true, storms: [], features: { type: "FeatureCollection", features: [] } }
+        : payloadFromFixture(fx, now);
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["hurricanes-cone", "hurricanes-cone-line", "hurricanes-wind", "hurricanes-wind-line", "hurricanes-past", "hurricanes-track", "hurricanes-points"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = false, n = 0, icon = null, dash = null;
+      try { const s = m.getSource("hurricanes"); src = !!s; n = s?._data?.features?.length ?? s?.serialize?.().data?.features?.length ?? 0; } catch {}
+      try { icon = JSON.stringify(m.getLayoutProperty("hurricanes-points", "icon-image")); } catch {}
+      try { dash = JSON.stringify(m.getPaintProperty("hurricanes-track", "line-dasharray")); } catch {}
+      return { layers, src, n, icon, dash };
+    }, IDS);
+    const rowText = () => page.evaluate(() => (document.querySelector('[data-vt-layer="hurricanes"]')?.textContent || "").replace(/\s+/g, " "));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), kind: c.getAttribute("data-vt-detail-card"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickEye = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // the eye a fifth of the width left of centre: clear of the layers panel and the map controls
+      // (at 768 the rotate/pan pad sits on the centre line)
+      await page.evaluate(() => {
+        const m = window.__vtMap;
+        m.jumpTo({ center: [-84.3, 25.8], zoom: 5.2, pitch: 0, bearing: 0 });
+        m.panBy([Math.round(m.getContainer().clientWidth * 0.2), 0], { animate: false });
+      });
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["hurricanes-points"] })) {
+              if (f.properties.when !== "current") continue;
+              const px = m.project(f.geometry.coordinates);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-hurricanes-nospot-${w}.png`) }).catch(() => {});
+        fail(`${w}: the current position of Milton did not render / is covered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-hurricanes-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the storm opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      huInfo[`card${w}`] = { title: c?.title, kind: c?.kind, facts: c && c.facts };
+      if (c?.title !== "Major hurricane Milton (Category 4)") fail(`${w}: card title "${c?.title}"`);
+      if (c?.kind !== "hurricane") fail(`${w}: card kind ${c?.kind}`);
+      for (const k of ["Classification", "Max sustained wind", "Central pressure", "Movement", "Advisory", "34-kt winds extend", "64-kt winds extend"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/^125 kt/.test(c?.facts["Max sustained wind"] || "")) fail(`${w}: max wind reads "${c?.facts["Max sustained wind"]}"`);
+      if (!/^931 hPa/.test(c?.facts["Central pressure"] || "")) fail(`${w}: pressure reads "${c?.facts["Central pressure"]}"`);
+      if (!/ago\)/.test(c?.facts["Advisory"] || "")) fail(`${w}: the advisory has no age: "${c?.facts["Advisory"]}"`);
+      if (/\bundefined\b|NaN|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-hurricanes-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before the layer is switched on`);
+      // (1) the off-season truth
+      if (!(await flip("hurricanes", true))) fail("the layer toggle never landed");
+      let txt = "";
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(300); txt = await rowText(); if (/No active tropical cyclones/.test(txt)) break; }
+      huInfo.emptyRow = txt.slice(0, 200);
+      if (!/No active tropical cyclones \(NHC, checked \d{2}:\d{2}Z\)/.test(txt)) fail(`empty state not stated with its check time: "${txt.slice(0, 160)}"`);
+      const empty = await mapState();
+      if (empty.n) fail(`empty payload drew ${empty.n} features`);
+      await page.screenshot({ path: path.join(OUT, "data-hurricanes-empty-1440.png") }).catch(() => {});
+      if (!(await flip("hurricanes", false))) fail("the layer would not switch off (empty)");
+      await page.waitForTimeout(600);
+      // (2) the real archived advisory
+      mode = "fixture";
+      if (!(await flip("hurricanes", true))) fail("the layer toggle never landed (fixture)");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === IDS.length && st.n) break; }
+      huInfo.layer = st;
+      if (st.layers.length !== IDS.length) fail(`expected ${IDS.length} style layers, got ${JSON.stringify(st.layers)}`);
+      for (const icon of ["vt-tc-hurricane", "vt-tc-storm", "vt-tc-depression", "vt-tc-other"]) if (!(st.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      if (!st.dash || st.dash === "null") fail("the forecast track is not dashed");
+      const legend = await page.evaluate(() => ["vt-tc-hurricane", "vt-tc-storm", "vt-tc-depression", "vt-tc-other"].filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length);
+      if (legend !== 4) fail(`the legend lists ${legend} of the 4 storm classes`);
+      huInfo.row = (await rowText()).slice(0, 200);
+      if (!/FIXTURE \(archived advisory\): Major hurricane Milton \(Cat 4\)/.test(huInfo.row)) fail(`status row reads "${huInfo.row}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80, 27.5], zoom: 4.3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      const drawn = await page.evaluate(() => {
+        const m = window.__vtMap; const out = {};
+        for (const id of ["hurricanes-cone", "hurricanes-wind", "hurricanes-track", "hurricanes-past", "hurricanes-points"]) { try { out[id] = m.queryRenderedFeatures({ layers: [id] }).length; } catch { out[id] = -1; } }
+        return out;
+      });
+      huInfo.drawn = drawn;
+      for (const [id, n] of Object.entries(drawn)) if (!(n > 0)) fail(`${id} rendered nothing over Florida`);
+      await page.screenshot({ path: path.join(OUT, "data-hurricanes-1440.png") }).catch(() => {});
+      await clickEye(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickEye(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("hurricanes", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of huErrors) fail("pageerror: " + e);
+    console.log("\n[HURRICANES] " + JSON.stringify(huInfo) + (huFailures.length ? "\n  ✗ " + huFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-hurricanes", width: 1440, label: "hurricanes", screenshot: path.join(OUT, "data-hurricanes-1440.png"),
+                   tti: null, perf: {}, failures: huFailures, warnings: [], info: { hurricanes: huInfo } });
+  }
+
+  // ── LIGHTNING battery ([PIPELINE] 2026-12-16; the /data map's lightning layer, /api/data/lightning via
+  // lib/lightning.ts) ───────────────────────────────────────────────────────────────────────────────────────
+  // Work order item 10: GOES GLM flashes, honest about latency and coverage. Mocked route serves one real GLM read
+  // (scripts/fixtures/glm_lightning_sample.json, server/glmLightning.ts output) with flash times rebased to the
+  // request. Nothing requested while off; on: one symbol layer + the dashed coverage outline, the legend draws the
+  // vt-lightning glyph per age band from the registry; the age fade rewrites icon-opacity over time without any map
+  // event (Law I); a flash card states nominal cloud height (not measured) and latency, inside the window at
+  // 1440/768/390; off: layers, sources and the fade go. `--page lightning` runs this battery alone.
+  if (!only || only === "data" || only === "lightning") {
+    const lgFailures = [];
+    const lgInfo = {};
+    const fail = (m) => lgFailures.push("lightning: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const lgErrors = [];
+    page.on("pageerror", (e) => lgErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "lightning");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "glm_lightning_sample.json"), "utf8"));
+    const target = fx.flashes.find((f) => f[6] === 19 && Math.abs(f[1]) < 35 && f[0] < 50_000) || fx.flashes[0];
+    const apiCalls = [];
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.route("**/api/data/lightning*", (route) => {
+      apiCalls.push(route.request().url());
+      const now = Date.now();
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...fx, last_poll_at: now - 5000,
+        flashes: fx.flashes.map((f) => [now - f[0], ...f.slice(1)]),
+        sats: fx.sats.map((s) => ({ ...s, last_file_end: now - 28_000, last_file_created: now - 26_000, last_read_at: now - 5000 })) }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
+      let src = 0;
+      for (const s of ["lightning", "lightning-fov"]) { try { if (m.getSource(s)) src++; } catch {} }
+      let opacity = null;
+      try { opacity = JSON.stringify(m.getPaintProperty("lightning-sym", "icon-opacity")); } catch {}
+      return { sym: has("lightning-sym"), fov: has("lightning-fov-line"), src, opacity };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickFlash = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      let spot = null;
+      // zoom 8 on the target flash first; zoomed out to 5 if the panels cover every flash near it
+      for (const z of [8, 5]) {
+      if (spot) break;
+      // the target is put left of centre: at 768 the compass/pan controls sit over the map's centre
+      await page.evaluate(([lon, lat, zz, dx]) => { const m = window.__vtMap; m.jumpTo({ center: [lon, lat], zoom: zz, pitch: 0, bearing: 0 }); if (dx) m.panBy([dx, 0], { duration: 0 }); },
+        [target[2], target[1], z, w <= 768 ? Math.round(w * 0.2) : 0]);
+      for (let i = 0; i < 20 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const fs = m.queryRenderedFeatures({ layers: ["lightning-sym"] });
+            for (const f of fs) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x < 60 || px.y < 60 || px.x > rect.width - 60 || px.y > rect.height - 60) continue;
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      }
+      if (!spot) { fail(`${w}: no flash symbol rendered around the target flash`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-lightning-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking a flash opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      lgInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      if (c?.title !== "Lightning flash") fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Time (first light)", "Seen by", "Nominal cloud height", "Area lit", "Latency"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/not measured/.test(c?.facts["Nominal cloud height"] || "")) fail(`${w}: cloud height not labelled as nominal/not measured`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-lightning-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.sym || before.fov || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} requests before the layer is switched on`);
+      if (!(await flip("lightning", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.sym && st.fov && st.src === 2) break; }
+      lgInfo.layers = { sym: st.sym, fov: st.fov, src: st.src };
+      if (!st.sym || !st.fov || st.src !== 2) fail(`expected symbol + coverage line over 2 sources, got ${JSON.stringify(st)}`);
+      // Law I: the fade moves with time alone — no map event in between
+      const o1 = (await mapState()).opacity;
+      await page.waitForTimeout(1200);
+      const o2 = (await mapState()).opacity;
+      if (!o1 || o1 === o2) fail("the age fade did not advance on its own (frame loop)");
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-lightning"]').length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 age bands`);
+      const statusTxt = await page.evaluate(() => document.querySelector('[data-vt-layer="lightning"]')?.textContent || "");
+      lgInfo.status = statusTxt.slice(0, 300);
+      if (!/flashes/.test(statusTxt)) fail(`panel row does not count flashes: "${statusTxt.slice(0, 120)}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-85, 5], zoom: 1.8, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-lightning-1440.png") }).catch(() => {});
+      await clickFlash(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickFlash(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("lightning", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.sym || off.fov || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of lgErrors) fail("pageerror: " + e);
+    console.log("\n[LIGHTNING] " + JSON.stringify(lgInfo) + (lgFailures.length ? "\n  ✗ " + lgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-lightning", width: 1440, label: "lightning", screenshot: path.join(OUT, "data-lightning-1440.png"),
+                   tti: null, perf: {}, failures: lgFailures, warnings: [], info: { lightning: lgInfo } });
   }
 
   // ── DATA CENTERS battery ([PIPELINE] 2026-12-16; the /data map's data_centers layer,
@@ -11896,6 +12727,208 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-sensors", width: 1440, label: "ocean-sensors", screenshot: path.join(OUT, "data-sensors-1440.png"),
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
+  }
+
+  // ── SEVERE STORMS battery ([PIPELINE] 2026-12-16; the /data map's storm_reports layer, GET
+  // /api/data/storm-reports via server/spcReports.ts + lib/severeStorms.ts, and the alerts layer's
+  // per-class warning outlines) ──────────────────────────────────────────────────────────────────────────
+  // Owner work order item 11: "SEVERE STORMS / TORNADOES — NWS warnings (if not already in alerts) and SPC
+  // storm reports". Two states: (1) a quiet December day — no reports — is SAID with the check time;
+  // (2) a REAL archived SPC day (2024-05-06: 46 tornado, 257 wind, 79 hail reports + the 1630Z Day 1
+  // outlook with a HIGH risk; server/__fixtures__) draws one symbol layer whose icon expression gives each
+  // kind its own glyph, the legend lists the three kinds from the same registry, the outlook draws under
+  // it, and a hail report opens a card (type, size, time, county/state, SPC comments) inside the window at
+  // 1440, 768 and 390. The existing alerts layer outlines a Tornado Warning in NWS red, heavier. Switched
+  // off, layers and sources go. `--page stormreports` runs this battery alone.
+  if (!only || only === "data" || only === "stormreports") {
+    const svFailures = [];
+    const svInfo = {};
+    const fail = (m) => svFailures.push("storm reports: " + m);
+    const { payloadFromFixture } = await import("../server/spcReports.ts");
+    const csv = readFileSync(path.join(ROOT, "server", "__fixtures__", "spc_240506_rpts_filtered.csv"), "utf8");
+    const otlk = JSON.parse(readFileSync(path.join(ROOT, "server", "__fixtures__", "spc_day1otlk_20240506_1630_cat.geojson"), "utf8"));
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const svErrors = [];
+    page.on("pageerror", (e) => svErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "storm_reports");
+    if (!realEntry) fail("no storm_reports entry in datacore/layers.json");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    let mode = "empty";
+    const calls = [];
+    await page.route("**/api/data/storm-reports", (route) => {
+      calls.push(mode);
+      const now = new Date().toISOString();
+      const body = mode === "empty"
+        ? { kind: "raw", source: "SPC", checked_at: now, ok: true, days: [{ label: "today", day: "x" }, { label: "yesterday", day: "y" }], counts: { tornado: 0, wind: 0, hail: 0 }, reports: [], outlook: { issued: null, valid: null, expires: null, forecaster: null, areas: [] } }
+        : payloadFromFixture(csv, "2024-05-06", otlk, now, "spc_20240506");
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["storm-outlook-fill", "storm-outlook-line", "storm-reports-sym"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      const srcs = ["storm-reports", "storm-outlook"].filter((id) => { try { return !!m.getSource(id); } catch { return false; } });
+      let icon = null;
+      try { icon = JSON.stringify(m.getLayoutProperty("storm-reports-sym", "icon-image")); } catch {}
+      return { layers, srcs, icon };
+    }, IDS);
+    const rowText = () => page.evaluate(() => (document.querySelector('[data-vt-layer="storm_reports"]')?.textContent || "").replace(/\s+/g, " "));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), kind: c.getAttribute("data-vt-detail-card"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickHail = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // Gatlinburg, TN (a 1.50 in hail report) a fifth of the width left of centre: clear of the layers
+      // panel and of the map controls, which sit on the centre line at 768
+      await page.evaluate(() => {
+        const m = window.__vtMap;
+        m.jumpTo({ center: [-83.49, 35.72], zoom: 9, pitch: 0, bearing: 0 });
+        m.panBy([Math.round(m.getContainer().clientWidth * 0.2), 0], { animate: false });
+      });
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            // the hail report NEAREST the centre (Alcoa, 25 km away, is in view at the wider widths)
+            const c = m.project([-83.49, 35.72]);
+            let best = null;
+            for (const f of m.queryRenderedFeatures({ layers: ["storm-reports-sym"] })) {
+              if (f.properties.k !== "hail") continue;
+              const px = m.project(f.geometry.coordinates);
+              const d = Math.hypot(px.x - c.x, px.y - c.y);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container") && (!best || d < best.d)) best = { x: rect.left + px.x, y: rect.top + px.y, d };
+            }
+            return best && best.d < 12 ? { x: best.x, y: best.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-stormreports-nospot-${w}.png`) }).catch(() => {});
+        fail(`${w}: the Gatlinburg hail report did not render / is covered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-stormreports-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the hail report opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      svInfo[`card${w}`] = { title: c?.title, kind: c?.kind, facts: c && c.facts };
+      if (c?.title !== "Hail report: Gatlinburg, TN") fail(`${w}: card title "${c?.title}"`);
+      if (c?.kind !== "stormreport") fail(`${w}: card kind ${c?.kind}`);
+      for (const k of ["Report type", "Hail size", "Time", "Where", "SPC comments", "Reporting NWS office"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/^1\.50 in/.test(c?.facts["Hail size"] || "")) fail(`${w}: hail size reads "${c?.facts["Hail size"]}"`);
+      if (!/Sevier County, TN/.test(c?.facts["Where"] || "")) fail(`${w}: place reads "${c?.facts["Where"]}"`);
+      if (/\bundefined\b|NaN|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-stormreports-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.srcs.length) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before the layer is switched on`);
+      if (!(await flip("storm_reports", true))) fail("the layer toggle never landed");
+      let txt = "";
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(300); txt = await rowText(); if (/No storm reports/.test(txt)) break; }
+      svInfo.emptyRow = txt.slice(0, 220);
+      if (!/No storm reports \(SPC today \+ yesterday, checked \d{2}:\d{2}Z\)/.test(txt)) fail(`quiet day not stated with its check time: "${txt.slice(0, 160)}"`);
+      if (!(await flip("storm_reports", false))) fail("the layer would not switch off (empty)");
+      await page.waitForTimeout(600);
+      mode = "fixture";
+      if (!(await flip("storm_reports", true))) fail("the layer toggle never landed (fixture)");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === IDS.length) break; }
+      svInfo.layer = st;
+      if (st.layers.length !== IDS.length) fail(`expected ${IDS.length} style layers, got ${JSON.stringify(st.layers)}`);
+      for (const icon of ["vt-svr-tornado", "vt-svr-wind", "vt-svr-hail"]) if (!(st.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      const legend = await page.evaluate(() => ["vt-svr-tornado", "vt-svr-wind", "vt-svr-hail"].filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 report kinds`);
+      svInfo.row = (await rowText()).slice(0, 220);
+      if (!/46 tornado, 257 wind, 79 hail reports/.test(svInfo.row)) fail(`status row reads "${svInfo.row}"`);
+      // the alerts layer: the fixture's Tornado Warning (Payne, OK) outlined in NWS red
+      if (!(await flip("alerts", true))) fail("the alerts toggle never landed");
+      await page.waitForTimeout(1500);
+      svInfo.alertsLine = await page.evaluate(() => { try { return JSON.stringify(window.__vtMap.getPaintProperty("alerts-line", "line-color")); } catch { return null; } });
+      if (!/Tornado Warning","#ff0000"/.test(svInfo.alertsLine || "")) fail(`alerts-line does not outline Tornado Warnings in NWS red: ${svInfo.alertsLine}`);
+      const chips = await page.evaluate(() => document.querySelectorAll(".vt-legend-chip[data-vt-alert-event]").length);
+      if (chips !== 4) fail(`the alerts legend lists ${chips} of the 4 convective warning/watch outlines`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-96.5, 36.5], zoom: 5, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      const drawn = await page.evaluate(() => {
+        const m = window.__vtMap; const out = {};
+        for (const id of ["storm-outlook-fill", "storm-reports-sym", "alerts-line"]) { try { out[id] = m.queryRenderedFeatures({ layers: [id] }).length; } catch { out[id] = -1; } }
+        return out;
+      });
+      svInfo.drawn = drawn;
+      for (const [id, n] of Object.entries(drawn)) if (!(n > 0)) fail(`${id} rendered nothing over the Plains`);
+      await page.screenshot({ path: path.join(OUT, "data-stormreports-1440.png") }).catch(() => {});
+      if (!(await flip("alerts", false))) fail("the alerts layer would not switch off");
+      await clickHail(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickHail(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("storm_reports", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.srcs.length) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of svErrors) fail("pageerror: " + e);
+    console.log("\n[STORM REPORTS] " + JSON.stringify(svInfo) + (svFailures.length ? "\n  ✗ " + svFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-stormreports", width: 1440, label: "storm-reports", screenshot: path.join(OUT, "data-stormreports-1440.png"),
+                   tti: null, perf: {}, failures: svFailures, warnings: [], info: { stormReports: svInfo } });
   }
 
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
@@ -13527,6 +14560,16 @@ async function main() {
         for (const s of want.filter((x) => x !== "unknown")) if (!d.includes(`"${s}"`)) fail(`the map's dash expression has no ${s} branch`);
       }
       await page.screenshot({ path: path.join(OUT, "data-pipelines-legend-1440.png") }).catch(() => {});
+      // "Color by" (2026-12-27): pipelines open on type; "In service" recolours the same layer and swaps the legend rows
+      plInfo.colorBy = await page.evaluate(COLOR_BY_READ, "pipelines");
+      for (const m of colorByProblems(plInfo.colorBy, "Type")) fail(m);
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "In service" }).click({ timeout: 2000 }).catch(() => fail("the In service pill could not be pressed"));
+      await page.waitForTimeout(500);
+      for (const m of colorByProblems(await page.evaluate(COLOR_BY_READ, "pipelines"), "In service")) fail(m);
+      if ((await mapState())?.layer?.color === st?.layer?.color) fail("In service did not recolour the pipelines");
+      await page.screenshot({ path: path.join(OUT, "data-pipelines-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(300);
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       await clickLine(1440);
       await page.screenshot({ path: path.join(OUT, "data-pipelines-1440.png") }).catch(() => {});
@@ -13723,6 +14766,919 @@ async function main() {
                    tti: null, perf: {}, failures: rdFailures, warnings: [], info: { roads: rdInfo } });
   }
 
+  // ── AIRPORT WEATHER battery ([PIPELINE] 2026-12-16; the /data map's airport_wx layer, server/airportWx.ts via
+  // lib/airportWx.ts + components/AirportWeather.tsx) ──────────────────────────────────────────────────────────
+  // Work order item 15: "live METAR/TAF for every reporting airport: wind barb, visibility, ceiling, flight category
+  // colour, temperature; ties to faa_airports". Real map, fixture feed: nothing fetched or drawn while off; switched
+  // on, ONE symbol layer whose icon is the barb named per station and rotated on the map plane, coloured by flight
+  // category, and the legend draws the four FAA categories from the registry; clicking Boston (IFR, 40° 18G27 kt)
+  // opens a card with the decoded report, the trend sparklines and the TAF, inside the window at 1440, 768 and 390.
+  // The FAA airport card (ATL) carries the same row and its Weather button opens the weather card. Switched off,
+  // layer and source go. `--page airportwx` runs this battery alone.
+  if (!only || only === "data" || only === "airportwx") {
+    const awFailures = [];
+    const awInfo = {};
+    const fail = (m) => awFailures.push("airport weather: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const awErrors = [];
+    page.on("pageerror", (e) => awErrors.push(e.message));
+    const reg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
+    const realEntry = reg.find((l) => l.id === "airport_wx");
+    const faaEntry = reg.find((l) => l.id === "faa_airports");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "airport_wx" && l.id !== "faa_airports"), realEntry, faaEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const feedCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/airport-wx")) feedCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try {
+        const l = m.getLayer("airport-wx-sym");
+        if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("airport-wx-sym", "icon-image")), rot: JSON.stringify(m.getLayoutProperty("airport-wx-sym", "icon-rotate")),
+          align: m.getLayoutProperty("airport-wx-sym", "icon-rotation-alignment"), color: JSON.stringify(m.getPaintProperty("airport-wx-sym", "icon-color")) };
+      } catch {}
+      try { src = !!m.getSource("airport-wx"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        stats: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => el.textContent || ""),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        series: Array.from(c.querySelectorAll("[data-vt-wx-series]")).map((el) => el.getAttribute("data-vt-wx-series")),
+        lines: c.querySelectorAll("[data-vt-wx-series] polyline").length,
+        cats: c.querySelectorAll("[data-vt-airport-wx-cats] span[title]").length,
+        taf: c.querySelectorAll("[data-vt-airport-wx-taf] [role=listitem]").length,
+        open: !!c.querySelector(".vt-card-detbody"),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickStation = async (layerId, want, center, zoom) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      // below desktop width the open card and the layers panel between them cover the map's middle: put both away first
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      if ((page.viewportSize()?.width || 1440) < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      let spot = null;
+      // the card and the panels cover part of the map at 768 / 390: the station is tried at the centre, then left, then right of it
+      // five placements: centre, left, right, higher, lower (a quarter of the map apart at this zoom)
+      const offs = [[0, 0], [1, 0], [-1, 0], [0, -0.6], [0, 0.6]];
+      for (let i = 0; i < 50 && !spot; i++) {
+        if (i % 10 === 0) await page.evaluate(([c, z, o]) => window.__vtMap.jumpTo({ center: [c[0] + o[0] * 2.5 * 2 ** (7 - z), c[1] + o[1] * 2.5 * 2 ** (7 - z)], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, offs[i / 10]]);
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: [lid] })) {
+              if ((f.properties.id || f.properties.airport) !== w) continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) {
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, [layerId, want]);
+      }
+      if (!spot) {
+        // why: is the symbol drawn at all, and what is on top of it
+        awInfo[`miss${page.viewportSize()?.width}`] = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+            const f = m.queryRenderedFeatures({ layers: [lid] }).find((x) => (x.properties.id || x.properties.airport) === w);
+            if (!f) return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, target: false, map: [Math.round(rect.width), Math.round(rect.height)] };
+            const px = m.project(f.geometry.coordinates);
+            const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return { px: [Math.round(px.x), Math.round(px.y)], map: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)], over: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null };
+          } catch (e) { return String(e); }
+        }, [layerId, want]);
+        await page.screenshot({ path: path.join(OUT, `data-airportwx-miss-${page.viewportSize()?.width}.png`) }).catch(() => {});
+        return false;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      // the card that answers THIS click (the previous station's card may still be up while the detail loads)
+      return !!(await page.waitForFunction((n) => (document.querySelector('.vt-site-card[role="dialog"]')?.getAttribute("aria-label") || "").includes(n), want, { timeout: 10000 }).catch(() => null));
+    };
+    const checkCard = async (w) => {
+      if (!(await clickStation("airport-wx-sym", "KBOS", [-71.0, 42.36], 7))) { fail(`${w}: clicking Boston opened no card`); return; }
+      await page.waitForSelector("[data-testid=airport-wx-row] [data-vt-wx-series]", { timeout: 8000 }).catch(() => null);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      awInfo[`card${w}`] = c && { title: c.title, stats: c.stats, series: c.series, lines: c.lines, cats: c.cats, taf: c.taf };
+      if (!/KBOS/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
+      if (!(c?.stats || []).some((x) => /IFR/.test(x))) fail(`${w}: no flight-category chip`);
+      if (!(c?.stats || []).some((x) => /Wind kt.*040° 18G27/.test(x))) fail(`${w}: wind chip is not the report's 040° 18G27 kt`);
+      // the chip values must show whole: the wind chip is the longest ("040° 18G27")
+      const cut = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-site-card[role="dialog"] .vt-card-stat-v')).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      if (cut.length) fail(`${w}: chip values cut: ${JSON.stringify(cut)}`);
+      for (const k of ["Wind", "Visibility", "Ceiling", "Altimeter", "Observed"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
+      if (!/inHg/.test(c?.facts.Altimeter || "") || !/hPa/.test(c?.facts.Altimeter || "")) fail(`${w}: altimeter not in inHg and hPa`);
+      if ((c?.lines || 0) < 3) fail(`${w}: ${c?.lines} trend sparklines`);
+      if ((c?.cats || 0) < 5) fail(`${w}: category strip has ${c?.cats} reports`);
+      if ((c?.taf || 0) !== 3) fail(`${w}: TAF shows ${c?.taf} of 3 periods`);
+      if (!/METAR KBOS/.test(c?.text || "")) fail(`${w}: raw METAR not on the card`);
+      if (/\bundefined\b|NaN|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `data-airportwx-card-${w}.png`) }).catch(() => {});
+      // the card's own scroller, scrolled to its end, so the trend and TAF are in the screenshot
+      await page.evaluate(() => { const b = document.querySelector('.vt-site-card[role="dialog"] .vt-card-detbody') || document.querySelector('.vt-site-card[role="dialog"]'); if (b) b.scrollTop = b.scrollHeight; });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(OUT, `data-airportwx-card-${w}-end.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (feedCalls.length) fail(`${feedCalls.length} feed requests before the layer is switched on`);
+      if (!(await flip("airport_wx", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      awInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      if (st?.layer?.align !== "map") fail("barbs do not rotate on the map plane");
+      if (!(st?.layer?.rot || "").includes('"r"')) fail("barb rotation is not the reported direction");
+      for (const col of ["#22c55e", "#3b82f6", "#ef4444", "#d946ef"]) if (!(st?.layer?.color || "").includes(col)) fail(`category colour ${col} missing`);
+      const rendered = await page.evaluate(() => { try { return window.__vtMap.querySourceFeatures("airport-wx").map((f) => [f.properties.id, f.properties.b, f.properties.r]); } catch { return []; } });
+      awInfo.features = rendered.length;
+      const byId = Object.fromEntries(rendered.map((x) => [x[0], x]));
+      if (byId.KSFO && byId.KSFO[1] !== "vt-wxbarb-calm") fail(`calm KSFO drawn as ${byId.KSFO[1]}`);
+      if (byId.LWSK && (byId.LWSK[1] !== "vt-wxbarb-vrb" || byId.LWSK[2] !== 0)) fail(`variable LWSK drawn as ${byId.LWSK[1]} rotated ${byId.LWSK[2]}`);
+      if (byId.KBOS && (byId.KBOS[1] !== "vt-wxbarb-20" || byId.KBOS[2] !== 40)) fail(`KBOS drawn as ${byId.KBOS[1]} rotated ${byId.KBOS[2]}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon^="vt-wxbarb"]').length);
+      if (legend < 7) fail(`the legend lists ${legend} barb entries (4 categories, none, calm, variable)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-95, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: path.join(OUT, "data-airportwx-1440.png") }).catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-71.0, 42.36], zoom: 9, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-airportwx-zoom-1440.png") }).catch(() => {});
+      await checkCard(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await checkCard(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      // the tie: the FAA airport card (ATL ground delay fixture) carries the weather row, and its button opens the weather card
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("airport_wx", false))) fail("the layer would not switch off before the FAA check");
+      if (!(await flip("faa_airports", true))) fail("the FAA layer toggle never landed");
+      await page.waitForTimeout(1500);
+      if (!(await clickStation("faa-airports-sym", "ATL", [-84.43, 33.64], 6))) fail("clicking ATL opened no FAA card");
+      else {
+        const row = await page.waitForSelector("[data-testid=airport-wx-row] [data-vt-airport-wx-open]", { timeout: 8000 }).catch(() => null);
+        awInfo.faaRow = await page.evaluate(() => (document.querySelector("[data-testid=airport-wx-row]")?.textContent || "").slice(0, 160));
+        if (!row) fail("the FAA card has no weather row / Weather button");
+        else {
+          await page.screenshot({ path: path.join(OUT, "data-airportwx-faa-1440.png") }).catch(() => {});
+          await row.click();
+          await page.waitForTimeout(800);
+          const c = await readCard();
+          awInfo.faaOpened = c?.title;
+          if (!/KATL/.test(c?.title || "")) fail(`the Weather button opened "${c?.title}", not the KATL weather card`);
+          let back = null;
+          for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); back = await mapState(); if (back.layer) break; }
+          if (!back?.layer) fail("the Weather button did not turn the airport weather layer on");
+        }
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      await flip("faa_airports", false);
+      if (!(await flip("airport_wx", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of awErrors) fail("pageerror: " + e);
+    console.log("\n[AIRPORT WEATHER] " + JSON.stringify(awInfo) + (awFailures.length ? "\n  ✗ " + awFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-airportwx", width: 1440, label: "airport-weather", screenshot: path.join(OUT, "data-airportwx-1440.png"),
+                   tti: null, perf: {}, failures: awFailures, warnings: [], info: { airportWx: awInfo } });
+  }
+
+  // ── TIDE GAUGES battery ([PIPELINE] 2026-12-16; the /data map's tide_gauges layer, server/coopsTides.ts via
+  // lib/tideGauges.ts + components/TideGauge.tsx) ─────────────────────────────────────────────────────────────
+  // Work order item 17: "NOAA CO-OPS stations: live water level vs predicted, surge". Real map, fixture feed:
+  // nothing fetched or drawn while off; switched on, ONE symbol layer with the tide-gauge glyph coloured by observed
+  // minus predicted, the legend rows from the registry; clicking The Battery (a +0.72 m surge) opens a card with
+  // observed / predicted / residual chips, the datum, and the 48 h trace (observed, predicted, residual), inside the
+  // window at 1440, 768 and 390; Buffalo (Great Lakes) says it has no prediction. Off, layer and source go.
+  // `--page tides` runs this battery alone.
+  if (!only || only === "data" || only === "tides") {
+    const tgFailures = [];
+    const tgInfo = {};
+    const fail = (m) => tgFailures.push("tide gauges: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const tgErrors = [];
+    page.on("pageerror", (e) => tgErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "tide_gauges");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "tide_gauges"), realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const feedCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/tide-gauges")) feedCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("tide-gauges-sym"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("tide-gauges-sym", "icon-image")), color: JSON.stringify(m.getPaintProperty("tide-gauges-sym", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("tide-gauges"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        stats: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => el.textContent || ""),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        obs: !!c.querySelector("[data-vt-tide-obs]"), pred: !!c.querySelector("[data-vt-tide-pred]"), resid: !!c.querySelector("[data-vt-tide-resid] polyline"),
+        open: !!c.querySelector(".vt-card-detbody"),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickGauge = async (want, center, zoom) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      // below desktop width the open card and the layers panel between them cover the map's middle: put both away first
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      if ((page.viewportSize()?.width || 1440) < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      let spot = null;
+      // five placements: centre, left, right, higher, lower (a quarter of the map apart at this zoom)
+      const offs = [[0, 0], [1, 0], [-1, 0], [0, -0.6], [0, 0.6]];
+      for (let i = 0; i < 50 && !spot; i++) {
+        if (i % 10 === 0) await page.evaluate(([c, z, o]) => window.__vtMap.jumpTo({ center: [c[0] + o[0] * 2.5 * 2 ** (7 - z), c[1] + o[1] * 2.5 * 2 ** (7 - z)], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, offs[i / 10]]);
+        await page.waitForTimeout(400);
+        spot = await page.evaluate((w) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["tide-gauges-sym"] })) {
+              if (f.properties.id !== w) continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) {
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, want);
+      }
+      if (!spot) {
+        // why: is the symbol drawn at all, and what is on top of it
+        tgInfo[`miss${page.viewportSize()?.width}`] = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+            const f = m.queryRenderedFeatures({ layers: [lid] }).find((x) => (x.properties.id || x.properties.airport) === w);
+            if (!f) return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, target: false, map: [Math.round(rect.width), Math.round(rect.height)] };
+            const px = m.project(f.geometry.coordinates);
+            const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return { px: [Math.round(px.x), Math.round(px.y)], map: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)], over: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null };
+          } catch (e) { return String(e); }
+        }, ["tide-gauges-sym", want]);
+        await page.screenshot({ path: path.join(OUT, `data-tides-miss-${page.viewportSize()?.width}.png`) }).catch(() => {});
+        return false;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      return !!(await page.waitForFunction((n) => (document.querySelector('.vt-site-card[role="dialog"]')?.getAttribute("aria-label") || "").includes(n), names[want], { timeout: 10000 }).catch(() => null));
+    };
+    const names = { "8518750": "The Battery", "9063020": "Buffalo" };
+    const checkCard = async (w) => {
+      if (!(await clickGauge("8518750", [-74.01, 40.70], 8))) { fail(`${w}: clicking The Battery opened no card`); return; }
+      await page.waitForSelector("[data-testid=tide-row] [data-vt-tide-obs]", { timeout: 8000 }).catch(() => null);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      tgInfo[`card${w}`] = c && { title: c.title, stats: c.stats, obs: c.obs, pred: c.pred, resid: c.resid };
+      if (!/The Battery/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Obs ft", "Pred ft", "Diff ft"]) if (!(c?.stats || []).some((x) => x.startsWith(k))) fail(`${w}: no "${k}" chip`);
+      if (!(c?.stats || []).some((x) => /^Diff ft\+2\.36$/.test(x))) fail(`${w}: residual chip is not +2.36 ft (0.72 m): ${JSON.stringify(c?.stats)}`);
+      for (const k of ["Water level", "Predicted tide", "Observed minus predicted", "Datum", "Data status"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
+      if (!/MLLW/.test(c?.facts.Datum || "")) fail(`${w}: datum not stated`);
+      const cut = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-site-card[role="dialog"] .vt-card-stat-v')).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      if (cut.length) fail(`${w}: chip values cut: ${JSON.stringify(cut)}`);
+      if (!c?.obs || !c?.pred || !c?.resid) fail(`${w}: trace incomplete (observed ${c?.obs}, predicted ${c?.pred}, residual ${c?.resid})`);
+      if (/\bundefined\b|NaN|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `data-tides-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (feedCalls.length) fail(`${feedCalls.length} feed requests before the layer is switched on`);
+      if (!(await flip("tide_gauges", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      tgInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      if (!(st?.layer?.icon || "").includes("vt-tide-gauge")) fail("the layer does not draw the tide-gauge glyph");
+      const feats = await page.evaluate(() => { try { return window.__vtMap.querySourceFeatures("tide-gauges").map((f) => [f.properties.id, f.properties.c]); } catch { return []; } });
+      const byId = Object.fromEntries(feats);
+      tgInfo.classes = byId;
+      if (byId["8518750"] && byId["8518750"] !== "high3") fail(`The Battery class ${byId["8518750"]}`);
+      if (byId["9063020"] && byId["9063020"] !== "none") fail(`Buffalo class ${byId["9063020"]}`);
+      if (byId["8665530"] && byId["8665530"] !== "low2") fail(`Charleston class ${byId["8665530"]}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-tide-gauge"]').length);
+      if (legend !== 7) fail(`the legend lists ${legend} of the 7 residual classes`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-76, 38.5], zoom: 4.6, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: path.join(OUT, "data-tides-1440.png") }).catch(() => {});
+      await checkCard(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await checkCard(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      if (!(await clickGauge("9063020", [-78.89, 42.88], 8))) fail("clicking Buffalo opened no card");
+      else {
+        await page.waitForSelector("[data-testid=tide-row]", { timeout: 8000 }).catch(() => null);
+        let c = await readCard();
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          c = await readCard();
+        }
+        await page.screenshot({ path: path.join(OUT, "data-tides-buffalo-1440.png") }).catch(() => {});
+        tgInfo.buffalo = c?.facts?.["Observed minus predicted"];
+        if (!/Great Lakes/.test(c?.facts?.["Observed minus predicted"] || "")) fail("Buffalo does not say the Great Lakes have no tide prediction");
+        if (!/IGLD/.test(c?.facts?.Datum || "")) fail("Buffalo's datum is not IGLD");
+        if (/prediction drawn to|Predicted tide/.test(await page.evaluate(() => document.querySelector("[data-testid=tide-row]")?.textContent || ""))) fail("Buffalo's trace speaks of a prediction it does not have");
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("tide_gauges", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of tgErrors) fail("pageerror: " + e);
+    console.log("\n[TIDE GAUGES] " + JSON.stringify(tgInfo) + (tgFailures.length ? "\n  ✗ " + tgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-tides", width: 1440, label: "tide-gauges", screenshot: path.join(OUT, "data-tides-1440.png"),
+                   tti: null, perf: {}, failures: tgFailures, warnings: [], info: { tideGauges: tgInfo } });
+  }
+
+  // ── AIR-QUALITY MONITORS battery ([PIPELINE] 2026-12-16; the /data map's air_monitors layer,
+  // /api/data/air-monitors via lib/airMonitors.ts) ───────────────────────────────────────────────────────
+  // Work order item 16: EPA AirNow monitors with AQI colours. Real registry entry, fixture rows copied from the live
+  // 2026-12-16 07 UTC AirNow file: nothing fetched or drawn while off; switched on, ONE symbol layer drawing the
+  // shelter glyph (hollow for a station with no current reading), the legend lists the six EPA categories plus
+  // "no current reading" from the same icon registry; a Utah monitor opens a card with its AQI, pollutants, measured
+  // hour, operator, elevation, the preliminary label and its 24 h trend, inside the window at 1440, 768 and 390.
+  // Switched off, layer and source go. `--page airquality` runs this battery alone.
+  if (!only || only === "data" || only === "airquality") {
+    const aqFailures = [];
+    const aqInfo = {};
+    const fail = (m) => aqFailures.push("air monitors: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const aqErrors = [];
+    page.on("pageerror", (e) => aqErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "air_monitors");
+    const nul = { o3_aqi: null, pm25_aqi: null, pm10_aqi: null, no2_aqi: null, pm25: null, pm25_unit: null, o3: null, o3_unit: null, no2: null, no2_unit: null, co: null, co_unit: null, so2: null, so2_unit: null, pm10: null, pm10_unit: null };
+    const t7 = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 2 * 3_600_000).toISOString();
+    const monitors = [
+      { ...nul, id: "490494001", name: "Lindon", lat: 40.3414, lon: -111.7136, elev_m: 1342.6, country: "US", agency: "Utah Department of Environmental Quality", measures: { o3: true, pm25: true, pm10: true, no2: true }, o3_aqi: 31, pm25_aqi: 4, pm10_aqi: 5, no2_aqi: 5, pm25: 0.9, pm25_unit: "UG/M3", o3: 33, o3_unit: "PPB", no2: 5.7, no2_unit: "PPB", co: 0.1, co_unit: "PPM", pm10: 5, pm10_unit: "UG/M3", t: t7, aqi: 31, dominant: "OZONE" },
+      { ...nul, id: "121275002", name: "Blind Services; 1185-A Dunn Ave", lat: 29.2069, lon: -81.0531, elev_m: 0, country: "US", agency: "Florida Dept. of Environmental Protection", measures: { o3: true, pm25: true, pm10: true, no2: false }, o3_aqi: 21, pm25_aqi: 18, pm10_aqi: 5, pm25: 3, pm25_unit: "UG/M3", o3: 23, o3_unit: "PPB", pm10: 4, pm10_unit: "UG/M3", t: t7, aqi: 21, dominant: "OZONE" },
+      { ...nul, id: "000010601", name: "Goose Bay", lat: 53.3047, lon: -60.3644, elev_m: 38.7, country: "CA", agency: "Canadian Air and Precipitation Monitoring Network", measures: { o3: true, pm25: false, pm10: false, no2: false }, o3_aqi: 23, o3: 24, o3_unit: "PPB", t: t7, aqi: 23, dominant: "OZONE" },
+      { ...nul, id: "060371103", name: "Los Angeles-N. Main Street", lat: 34.0663, lon: -118.2266, elev_m: 87, country: "US", agency: "South Coast Air Quality Management District", measures: { o3: true, pm25: true, pm10: true, no2: true }, pm25_aqi: 112, o3_aqi: 6, pm25: 40.1, pm25_unit: "UG/M3", o3: 3, o3_unit: "PPB", t: t7, aqi: 112, dominant: "PM2.5" },
+      { ...nul, id: "000020401", name: "SOUTHAMPTON", lat: 46.3864, lon: -62.5828, elev_m: 15.3, country: "CA", agency: "Canada-Prince Edward Island1", measures: { o3: true, pm25: true, pm10: false, no2: true }, t: null, aqi: null, dominant: null },
+    ];
+    const hours = Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.parse(t7) - (11 - i) * 3_600_000).toISOString(), aqi: 20 + i, pm25_aqi: 2 + (i % 3), o3_aqi: 20 + i, pm10_aqi: 5, pm25: 0.5 + i / 10, o3: 22 + i }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    const apiCalls = [];
+    await page.route("**/api/data/air-monitors**", (route) => {
+      const u = route.request().url();
+      apiCalls.push(u);
+      if (/\/trend/.test(u)) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "490494001", hours }) });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ kind: "raw", time: t7, count: monitors.length, monitors,
+        status: { newest: t7, fetched_at: new Date().toISOString(), hours_held: 12, consecutive_failures: 0, last_error: null },
+        openaq: { status: "awaiting_key", env: "OPENAQ_API_KEY", note: "fixture" } }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("air-monitors"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("air-monitors", "icon-image")), color: JSON.stringify(m.getPaintProperty("air-monitors", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("air-monitors"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickMonitor = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // the monitor is placed at a few screen offsets in turn until one is not under a panel or the legend
+      const offsets = [[0, 0], [-0.22, 0], [0.22, 0], [0, 0.22], [-0.22, 0.22]];
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        if (i % 8 === 0) {
+          const [fx, fy] = offsets[(i / 8) % offsets.length];
+          await page.evaluate(([fx, fy]) => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect();
+            m.easeTo({ center: [-111.7136, 40.3414], zoom: 9, pitch: 0, bearing: 0, duration: 0, offset: [fx * r.width, fy * r.height] }); }, [fx, fy]);
+        }
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const px = m.project([-111.7136, 40.3414]);
+            const hit = m.queryRenderedFeatures([[px.x - 3, px.y - 3], [px.x + 3, px.y + 3]], { layers: ["air-monitors"] });
+            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        aqInfo[`miss${w}`] = await page.evaluate(() => { try { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect(); const px = m.project([-111.7136, 40.3414]);
+          const el = document.elementFromPoint(r.left + px.x, r.top + px.y); return { px: [Math.round(px.x), Math.round(px.y)], feats: m.queryRenderedFeatures({ layers: ["air-monitors"] }).length, under: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null }; } catch (e) { return String(e); } });
+        await page.screenshot({ path: path.join(OUT, `data-airquality-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: the Lindon monitor symbol is not rendered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking the monitor opened no card`); return; }
+      await page.waitForTimeout(800);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      aqInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Air Quality Index", "PM2.5", "Ozone", "Measured", "AQI trend (hourly, oldest first)", "PM2.5 trend", "Monitor operator (reporting agency)", "Elevation", "Position"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/AQI 31 Good/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/Preliminary/.test(c?.text || "")) fail(`${w}: the card does not say the data are preliminary`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-airquality-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} API requests before the layer is switched on`);
+      if (!(await flip("air_monitors", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      aqInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      for (const icon of ["vt-aq-monitor", "vt-aq-monitor-none"]) if (!(st.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      for (const col of ["#00e400", "#ffff00", "#ff7e00", "#ff0000", "#8f3f97", "#7e0023"]) if (!(st.layer?.color || "").includes(col)) fail(`the colour expression lacks EPA ${col}`);
+      const legend = await page.evaluate(() => ({ full: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-aq-monitor"]').length, none: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-aq-monitor-none"]').length }));
+      aqInfo.legend = legend;
+      if (legend.full !== 6 || legend.none !== 1) fail(`the legend lists ${legend.full} AQI categories and ${legend.none} no-reading rows (want 6 and 1)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-airquality-1440.png") }).catch(() => {});
+      await clickMonitor(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickMonitor(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("air_monitors", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of aqErrors) fail("pageerror: " + e);
+    console.log("\n[AIR MONITORS] " + JSON.stringify(aqInfo) + (aqFailures.length ? "\n  ✗ " + aqFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-airquality", width: 1440, label: "air-monitors", screenshot: path.join(OUT, "data-airquality-1440.png"),
+                   tti: null, perf: {}, failures: aqFailures, warnings: [], info: { airMonitors: aqInfo } });
+  }
+
+  // ── RIVER GAUGES NATIONAL battery ([PRODUCT] 2026-12-16; the rivergauges layer extended from 14 barge-corridor
+  // gauges to every USGS real-time gage, lib/riverGauges.ts + server/usgsWaterNational.ts) ───────────────────────
+  // Nothing fetched or drawn while off; switched on, ONE symbol layer (gauge glyph, discharge-class colour step,
+  // symbol-sort-key LOD) fed by the national route; the legend lists the five flow classes + gage-height-only from
+  // the same icon registry; the "barge corridor only" filter narrows the drawn set to corridor gauges and back; St.
+  // Louis opens a card with FLOW / GAGE HEIGHT / AGE chips, the 72 h trend and the NWS flood stage, no filler,
+  // inside the window at 1440, 768 and 390. Switched off, layer and source go. `--page rivergauges` runs it alone.
+  if (!only || only === "data" || only === "rivergauges") {
+    const rgFailures = [];
+    const rgInfo = {};
+    const fail = (m) => rgFailures.push("river gauges: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rgErrors = [];
+    page.on("pageerror", (e) => rgErrors.push(e.message));
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const calls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/rivergauges")) calls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false, drawn = 0;
+      try {
+        const l = m.getLayer("rivergauges-sym");
+        if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("rivergauges-sym", "icon-image")),
+          color: JSON.stringify(m.getPaintProperty("rivergauges-sym", "icon-color")), filter: JSON.stringify(m.getFilter("rivergauges-sym") ?? null) };
+      } catch {}
+      try { src = !!m.getSource("rivergauges"); } catch {}
+      try { drawn = m.querySourceFeatures("rivergauges").length; } catch {}
+      return { layer, src, drawn };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickGauge = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // keep the gauge clear of an open layers panel (at 768 it covers the centre)
+      await page.evaluate(() => {
+        const p = document.querySelector(".vt-layer-panel");
+        const pw = p ? Math.round(p.getBoundingClientRect().width) : 0;
+        const right = pw < window.innerWidth * 0.6 ? pw : 0;
+        window.__vtMap.jumpTo({ center: [-90.18, 38.63], zoom: 9.5, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right } });
+      });
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["rivergauges-sym"] })) {
+              if (f.properties.site !== "07010000") continue;
+              const px = m.project(f.geometry.coordinates);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-rivergauges-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: St. Louis gauge not rendered / not tappable`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: no card`); return; }
+      let c = null;
+      for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); c = await readCard(); if (/NWS flood stage/.test(c?.text || "")) break; }
+      if (!/NWS flood stage/.test(c?.text || "")) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      rgInfo[`card${w}`] = (c?.text || "").slice(0, 260);
+      for (let i = 0; i < 12 && !/NWS flood stage/.test(c?.text || ""); i++) { await page.waitForTimeout(250); c = await readCard(); }
+      for (const re of [/171,000/, /7\.17/, /\d+ min ago/, /rising/, /NWS flood stage \(EADM7\)/, /barge corridor/]) {
+        if (!re.test(c?.text || "")) fail(`${w}: card lacks ${re}`);
+      }
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(OUT, `data-rivergauges-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before switched on`);
+      if (!(await flip("rivergauges", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      rgInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol" || !st.layer.icon.includes("vt-gauge")) fail(`expected one vt-gauge symbol layer, got ${JSON.stringify(st)}`);
+      if (!(st?.layer?.color || "").includes("step")) fail("icon colour is not the discharge-class step");
+      if (!calls.some((u) => u.includes("/rivergauges/national"))) fail("did not read the national route");
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-gauge"]')).map((e) => e.textContent));
+      rgInfo.legend = legend;
+      if (legend.length !== 6) fail(`legend lists ${legend.length} of 6 gauge classes`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-92, 38], zoom: 4.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-rivergauges-1440.png") }).catch(() => {});
+      // corridor filter
+      const box = page.locator("[data-vt-rg-corridor]");
+      if (!(await box.count())) fail("no barge-corridor filter in the panel");
+      else {
+        await box.check({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(600);
+        const f = await mapState();
+        rgInfo.corridorFilter = f.layer?.filter;
+        if (!/corridor/.test(f.layer?.filter || "")) fail(`corridor filter not applied: ${f.layer?.filter}`);
+        await page.screenshot({ path: path.join(OUT, "data-rivergauges-corridor-1440.png") }).catch(() => {});
+        await box.uncheck({ timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(600);
+        const g = await mapState();
+        if (/corridor/.test(g.layer?.filter || "")) fail(`corridor filter stuck on: ${g.layer.filter}`);
+        if (!/"rk"/.test(g.layer?.filter || "")) fail(`zoom LOD filter missing: ${g.layer?.filter}`);
+      }
+      // frame-time sample: the same scripted pan/zoom with the layer on, then off (SwiftShader — compare the two,
+      // never with 16.7 ms); with VT_RG_SNAPSHOT this is the full ~10.6k-gage national set
+      const frames = () => page.evaluate(async () => {
+        const m = window.__vtMap, gaps = [];
+        let last = performance.now(), run = true;
+        const tick = (t) => { gaps.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+        const views = [[-95, 38, 3.2], [-85, 40, 4.5], [-90.2, 38.6, 6.5], [-100, 35, 3.6], [-77, 39, 5.5]];
+        for (const [lon, lat, z] of views) { m.easeTo({ center: [lon, lat], zoom: z, duration: 900 }); await new Promise((r) => setTimeout(r, 1000)); }
+        run = false;
+        gaps.sort((a, b) => a - b);
+        const q = (p) => Math.round(gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))]);
+        return { n: gaps.length, p50: q(0.5), p95: q(0.95) };
+      });
+      rgInfo.features = (await mapState()).drawn;
+      rgInfo.framesOn = await frames();
+      await clickGauge(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickGauge(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("rivergauges", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+      rgInfo.framesOff = await frames();
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rgErrors) fail("pageerror: " + e);
+    console.log("\n[RIVER GAUGES] " + JSON.stringify(rgInfo) + (rgFailures.length ? "\n  ✗ " + rgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-rivergauges", width: 1440, label: "river-gauges", screenshot: path.join(OUT, "data-rivergauges-1440.png"),
+                   tti: null, perf: {}, failures: rgFailures, warnings: [], info: { riverGauges: rgInfo } });
+  }
+
+  // ── SEA SURFACE TEMPERATURE battery ([PRODUCT] 2026-12-16; the /data map's sst layer — NASA GIBS GHRSST MUR L4
+  // through gibs.ts + lib/seaSurfaceTemp.ts) ─────────────────────────────────────────────────────────────────────
+  // Nothing drawn while off; switched on, ONE raster layer on the GIBS MUR tile template at the layer's verified
+  // matrix set (Level7), inserted BELOW the first symbol/line layer (a translucent field under the points), at the
+  // field-default opacity; the legend shows GIBS's colour bar with four ticks in the viewer's unit system and the date;
+  // the panel carries the day scrubber; switching the site units flips the ticks °F <-> °C. Switched off, layer and
+  // source go. Legend fits at 1440, 768 and 390. `--page sst` runs it alone.
+  if (!only || only === "data" || only === "sst") {
+    const sstFailures = [];
+    const sstInfo = {};
+    const fail = (m) => sstFailures.push("sea surface temperature: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const sstErrors = [];
+    page.on("pageerror", (e) => sstErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "sst");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try {
+        const ls = m.getStyle().layers || [];
+        const i = ls.findIndex((l) => l.id === "gibs-sst");
+        if (i >= 0) {
+          const firstMarker = ls.findIndex((l) => ["symbol", "circle", "line"].includes(l.type) && l.id !== "gibs-sst");
+          layer = { type: ls[i].type, index: i, firstMarker, opacity: m.getPaintProperty("gibs-sst", "raster-opacity") };
+        }
+      } catch {}
+      try { const s = m.getSource("gibs-sst"); if (s) src = { tiles: s.tiles || s._options?.tiles || null, maxzoom: s.maxzoom }; } catch {}
+      return { layer, src };
+    });
+    const legend = () => page.evaluate(() => {
+      const el = document.querySelector(".vt-legend-sst");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const bar = el.querySelector(".vt-legend-sst-bar");
+      const ticks = Array.from(el.querySelectorAll(".vt-legend-sst-ticks span"));
+      const tr = ticks.map((t) => t.getBoundingClientRect());
+      return {
+        ticks: ticks.map((t) => t.textContent), bg: bar ? getComputedStyle(bar).backgroundImage.slice(0, 60) : null,
+        w: Math.round(r.width), tickOut: tr.some((b) => b.left < r.left - 1 || b.right > r.right + 1),
+        note: Array.from(document.querySelectorAll(".vt-legend-note")).map((n) => n.textContent).find((t) => /GHRSST/.test(t)) || null,
+      };
+    });
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before switched on: ${JSON.stringify(before)}`);
+      if (!(await flip("sst", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); st = await mapState(); if (st.layer && st.src) break; }
+      sstInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "raster") fail(`expected one raster layer, got ${JSON.stringify(st)}`);
+      const url = JSON.stringify(st?.src?.tiles || "");
+      if (!/GHRSST_L4_MUR_Sea_Surface_Temperature\/default\/\d{4}-\d{2}-\d{2}\/GoogleMapsCompatible_Level7\/\{z\}\/\{y\}\/\{x\}\.png/.test(url)) fail(`tile template is ${url}`);
+      if (st?.src?.maxzoom !== 7) fail(`source maxzoom ${st?.src?.maxzoom}, expected the native 7`);
+      if (st?.layer && st.layer.firstMarker >= 0 && st.layer.index > st.layer.firstMarker) fail("raster drawn ABOVE point/line layers");
+      if (st?.layer && !(st.layer.opacity > 0 && st.layer.opacity < 1)) fail(`opacity ${st?.layer?.opacity} is not translucent`);
+      const scrub = await page.locator('[aria-label="Sea surface temperature date"]').count();
+      if (!scrub) fail("no day scrubber in the panel");
+      const openLegend = async () => {
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 800 }).catch(() => {});
+        await page.waitForTimeout(250);
+      };
+      await openLegend();
+      let lg = await legend();
+      sstInfo.legend1440 = lg;
+      if (!lg) fail("no colour bar in the legend");
+      else {
+        if (lg.ticks.length !== 4) fail(`${lg.ticks.length} ticks`);
+        if (!/gradient/.test(lg.bg || "")) fail("bar has no gradient");
+        if (!lg.note || !/\d{4}-\d{2}-\d{2}/.test(lg.note)) fail("legend does not state the date");
+        if (lg.tickOut) fail("1440: a tick label spills out of the bar");
+        // the site units setting flips the ticks (one setting everywhere, lib/units.ts)
+        const toMetric = !/°C/.test(lg.ticks.join(" "));
+        await page.locator('[aria-label="Unit system"] button', { hasText: toMetric ? "°C" : "°F" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        const flipped = await legend();
+        sstInfo.ticksAfterUnits = flipped?.ticks;
+        if (!flipped || !(toMetric ? /°C/ : /°F/).test(flipped.ticks.join(" "))) fail(`units switch did not flip the ticks: ${JSON.stringify(flipped?.ticks)}`);
+        await page.locator('[aria-label="Unit system"] button', { hasText: toMetric ? "°F" : "°C" }).first().click({ timeout: 2000 }).catch(() => {});
+      }
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-60, 25], zoom: 2.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-sst-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        // the layers panel covers the map at phone width: collapse it, then open the legend
+        await page.click('[aria-label="Collapse layers panel"]', { timeout: 1000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        await openLegend();
+        const l2 = await legend();
+        sstInfo[`legend${w}`] = l2 && { ticks: l2.ticks, w: l2.w, tickOut: l2.tickOut };
+        if (!l2) fail(`${w}: no colour bar in the legend`);
+        if (l2 && l2.tickOut) fail(`${w}: a tick label spills out of the bar`);
+        await page.screenshot({ path: path.join(OUT, `data-sst-${w}.png`) }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("sst", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of sstErrors) fail("pageerror: " + e);
+    console.log("\n[SEA SURFACE TEMP] " + JSON.stringify(sstInfo) + (sstFailures.length ? "\n  ✗ " + sstFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-sst", width: 1440, label: "sea-surface-temp", screenshot: path.join(OUT, "data-sst-1440.png"),
+                   tti: null, perf: {}, failures: sstFailures, warnings: [], info: { sst: sstInfo } });
+  }
+
   // ── DAMS battery ([PIPELINE] 2026-12-16; the /data map's dams layer, zoom-gated PMTiles
   // client/public/tiles/dams.pmtiles + dams.meta.json via lib/dams.ts, USACE National Inventory of Dams) ────
   // Real map, real committed tiles: nothing fetched or drawn while off; switched on, ONE symbol layer on a vector
@@ -13878,6 +15834,324 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-dams", width: 1440, label: "dams", screenshot: path.join(OUT, "data-dams-1440.png"),
                    tti: null, perf: {}, failures: dmFailures, warnings: [], info: { dams: dmInfo } });
+  }
+
+  // ── CRITICAL MINERALS battery ([PIPELINE] 2026-12-16; the /data map's critical_minerals layer,
+  // client/public/minerals/critical_minerals.json via lib/criticalMinerals.ts) ───────────────────────────
+  // Work order item 14: "CRITICAL-MINERAL MINES — USGS mineral resources data". Real map, real committed file:
+  // nothing fetched or drawn while off; on, one SYMBOL layer drawing the vt-cm-* registry shapes; the legend lists
+  // seven commodity classes and five USGS categories; a deposit opens a card with the release's minerals, category,
+  // "not in this USGS release" for the operator and the data year, inside the window at 1440/768/390/S24; below z6
+  // the declutter rule draws fewer than the view holds; off, layer and source go. `--page minerals` runs it alone.
+  if (!only || only === "data" || only === "minerals") {
+    const cmFailures = [];
+    const cmInfo = {};
+    const fail = (m) => cmFailures.push("critical minerals: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const cmErrors = [];
+    page.on("pageerror", (e) => cmErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "critical_minerals");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/minerals/critical_minerals.json")) fileCalls.push(r.url()); });
+    const LID = "critical-minerals";
+    const mapState = () => page.evaluate((lid) => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer(lid); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty(lid, "icon-image")) }; } catch {}
+      try { src = !!m.getSource(lid); } catch {}
+      return { layer, src };
+    }, LID);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickDeposit = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-110.9, 33.2], zoom: 8, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate((lid) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: [lid] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: [lid] });
+                // only a symbol with the map canvas on top (not under a control or panel) is clickable
+                const top = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && top && top.closest("canvas.maplibregl-canvas")) return { x: rect.left + px.x, y: rect.top + px.y, n: hit[0].properties.n };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, LID);
+      }
+      if (!spot) { fail(`${w}: no deposit symbol rendered in the Arizona view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a deposit opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      cmInfo[`card${w}`] = { n: spot.n, title: c?.title, facts: c && Object.keys(c.facts) };
+      for (const k of ["Critical minerals", "Status (USGS category)", "Operator", "Latest year cited in the record", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (c?.facts["Operator"] !== "not in this USGS release") fail(`${w}: Operator reads "${c?.facts["Operator"]}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-minerals-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("critical_minerals", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      cmInfo.layer = st?.layer; cmInfo.fileCalls = fileCalls.length;
+      if (st?.layer?.type !== "symbol" || !/vt-cm-ree/.test(st?.layer?.icon || "")) fail(`the layer is ${JSON.stringify(st?.layer)} (a symbol layer drawing the vt-cm-* registry shapes)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-cm-"]')).map((el) => el.getAttribute("data-vt-icon")),
+        cats: Array.from(document.querySelectorAll("[data-vt-mineral-cat]")).map((el) => el.getAttribute("data-vt-mineral-cat")),
+      }));
+      cmInfo.legend = legend;
+      if (JSON.stringify(legend.icons.slice(0, 7)) !== JSON.stringify(["vt-cm-ree", "vt-cm-battery", "vt-cm-pgm", "vt-cm-uranium", "vt-cm-alloy", "vt-cm-industrial", "vt-cm-base"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
+      if (JSON.stringify(legend.cats) !== JSON.stringify(["recent", "past_res", "past", "past_noncm", "resources"])) fail(`legend categories ${JSON.stringify(legend.cats)}`);
+      const drawnAt = async (z, center) => {
+        await page.evaluate(([zz, c]) => window.__vtMap.jumpTo({ center: c, zoom: zz, pitch: 0, bearing: 0 }), [z, center]);
+        for (let i = 0; i < 20; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+        await page.waitForTimeout(600);
+        return page.evaluate((lid) => {
+          const m = window.__vtMap; const b = m.getBounds();
+          const inView = m.querySourceFeatures(lid).filter((f) => b.contains(f.geometry.coordinates));
+          return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, inView: new Set(inView.map((f) => JSON.stringify(f.geometry.coordinates))).size };
+        }, LID);
+      };
+      cmInfo.declutterZ4 = await drawnAt(4, [-112, 40]);
+      if (!(cmInfo.declutterZ4.drawn < cmInfo.declutterZ4.inView)) fail(`at z4 ${cmInfo.declutterZ4.drawn} of ${cmInfo.declutterZ4.inView} deposits drawn: the declutter rule is not in force`);
+      await page.screenshot({ path: path.join(OUT, "data-minerals-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickDeposit(1440);
+      await page.screenshot({ path: path.join(OUT, "data-minerals-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickDeposit(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("critical_minerals", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of cmErrors) fail("pageerror: " + e);
+    console.log("\n[CRITICAL MINERALS] " + JSON.stringify(cmInfo) + (cmFailures.length ? "\n  ✗ " + cmFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-minerals", width: 1440, label: "critical-minerals", screenshot: path.join(OUT, "data-minerals-1440.png"),
+                   tti: null, perf: {}, failures: cmFailures, warnings: [], info: { criticalMinerals: cmInfo } });
+  }
+
+  // ── REFINERIES battery ([PIPELINE] 2026-12-16; the /data map's refineries layer,
+  // client/public/refineries/refineries.json via lib/refineries.ts) ───────────────────────────────────────
+  // Work order item 13: "REFINERIES — EIA refinery capacity (public), capacity in the card; tie to pipelines/SO2
+  // where real." Real map, real committed file: nothing fetched or drawn while off; on, one SYMBOL layer drawing the
+  // three vt-refinery* registry shapes; the legend lists the three kinds and the six capacity classes in the colours
+  // the map draws; a Houston Ship Channel refinery opens a card with EIA's capacity, the as-of date, the nearest
+  // pipeline lines and the SO2 button, inside the window at 1440/768/390/S24; the SO2 button turns the so2 layer on;
+  // off, layer and source go. `--page refineries` runs this battery alone.
+  if (!only || only === "data" || only === "refineries") {
+    const rfFailures = [];
+    const rfInfo = {};
+    const fail = (m) => rfFailures.push("refineries: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rfErrors = [];
+    page.on("pageerror", (e) => rfErrors.push(e.message));
+    const reg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
+    const realEntries = reg.filter((l) => l.id === "refineries" || l.id === "so2");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => !realEntries.some((r) => r.id === l.id)), ...realEntries] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/refineries/refineries.json")) fileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("refineries"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("refineries", "icon-image")), iconColor: JSON.stringify(m.getPaintProperty("refineries", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("refineries"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        buttons: Array.from(c.querySelectorAll("button")).map((b) => (b.textContent || "").trim()),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickRefinery = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-95.1, 29.72], zoom: 10, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["refineries"] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["refineries"] });
+                // only a symbol with the map canvas on top (not under a control or panel) is clickable
+                const top = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && top && top.closest("canvas.maplibregl-canvas")) return { x: rect.left + px.x, y: rect.top + px.y, site: hit[0].properties.site };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no refinery symbol rendered in the Houston view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a refinery opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      rfInfo[`card${w}`] = { site: spot.site, title: c?.title, facts: c && Object.keys(c.facts), buttons: c?.buttons };
+      for (const k of ["What it is", "Operator (as EIA lists it)", "Throughput / utilisation", "Location from", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!Object.keys(c?.facts || {}).some((k) => /^Crude distillation/.test(k))) fail(`${w}: no crude distillation row`);
+      if (!/as of January 1, 20\d\d/.test(c?.text || "")) fail(`${w}: the card does not say which year's capacity it shows`);
+      if (!/No emissions figure is inferred/.test(c?.text || "")) fail(`${w}: the SO2 context line is missing`);
+      if (!(c?.buttons || []).some((b) => /View SO/.test(b))) fail(`${w}: no "View SO2 here" button`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-refineries-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("refineries", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      rfInfo.layer = st?.layer; rfInfo.fileCalls = fileCalls.length;
+      if (st?.layer?.type !== "symbol" || !/vt-refinery-simple/.test(st?.layer?.icon || "")) fail(`the layer is ${JSON.stringify(st?.layer)} (a symbol layer drawing the vt-refinery* registry shapes)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-refinery"]')).map((el) => el.getAttribute("data-vt-icon")),
+        caps: Array.from(document.querySelectorAll("[data-vt-refinery-cap]")).map((el) => el.getAttribute("data-vt-refinery-cap")),
+      }));
+      rfInfo.legend = legend;
+      if (JSON.stringify(legend.icons.slice(0, 3)) !== JSON.stringify(["vt-refinery", "vt-refinery-simple", "vt-refinery-downstream"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
+      if (JSON.stringify(legend.caps) !== JSON.stringify(["ge300", "150to300", "50to150", "lt50", "idle", "none"])) fail(`legend capacity classes ${JSON.stringify(legend.caps)}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-94.5, 30.0], zoom: 6.5, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-refineries-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickRefinery(1440);
+      await page.screenshot({ path: path.join(OUT, "data-refineries-1440.png") }).catch(() => {});
+      // the card's one action turns the SO2 layer on (context only)
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "View SO" }).first().click({ timeout: 2000 }).catch(() => fail("could not press View SO2 here"));
+      await page.waitForTimeout(800);
+      rfInfo.so2On = await page.evaluate(() => document.querySelector('[data-vt-layer="so2"] [role="switch"]')?.getAttribute("aria-checked") === "true");
+      if (!rfInfo.so2On) fail("View SO2 here did not turn the so2 layer on");
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickRefinery(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("refineries", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rfErrors) fail("pageerror: " + e);
+    console.log("\n[REFINERIES] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-refineries", width: 1440, label: "refineries", screenshot: path.join(OUT, "data-refineries-1440.png"),
+                   tti: null, perf: {}, failures: rfFailures, warnings: [], info: { refineries: rfInfo } });
   }
 
   // ── WIND TURBINES battery ([PIPELINE] 2026-12-16; the /data map's wind_turbines layer, PMTiles
@@ -14052,6 +16326,163 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-windturbines", width: 1440, label: "wind-turbines", screenshot: path.join(OUT, "data-windturbines-1440.png"),
                    tti: null, perf: {}, failures: wtFailures, warnings: [], info: { windTurbines: wtInfo } });
+  }
+
+  // ── RAIL NETWORK battery ([PRODUCT] 2026-12-16, item 12; the /data map's rail_network layer, zoom-gated PMTiles
+  // client/public/tiles/rail_network.pmtiles + rail_network.meta.json via lib/railNetwork.ts) ──────────────────
+  // Same shape as the battery above: nothing fetched or drawn while off; switched on, ONE line layer on a vector
+  // source whose width reads the line hierarchy's tier; the legend lists the FRA classes in the map's colours and
+  // order; trunk lines drawn at zoom 3 over the US; a line near Kansas City opens a card with the FRA rows, no
+  // filler, inside the window at 1440, 768, 390 and S24. Switched off, it goes. `--page rail_network` runs it alone.
+  if (!only || only === "data" || only === "rail_network") {
+    const rnFailures = [];
+    const rnInfo = {};
+    const fail = (m) => rnFailures.push("rail_network: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rnErrors = [];
+    page.on("pageerror", (e) => rnErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "rail_network");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/rail_network\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try { const l = m.getLayer("rail-network-line"); if (l) layer = { type: l.type, color: JSON.stringify(m.getPaintProperty("rail-network-line", "line-color")), dash: JSON.stringify(m.getPaintProperty("rail-network-line", "line-dasharray")) }; } catch {}
+      try { const s = m.getSource("rail_network"); if (s) src = s.type; } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickLine = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-94.6, 39.1], zoom: 9, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            // only where the canvas itself is under the pointer (not the layers panel or a card), and where a
+            // point query at that exact pixel hits a line, as the layer's own click handler will
+            for (let y = 120; y < rect.height - 120 && y < 700; y += 7) {
+              for (let x = 100; x < rect.width - 100; x += 7) {
+                const el = document.elementFromPoint(rect.left + x, rect.top + y);
+                if (!el || el.tagName !== "CANVAS") continue;
+                const hit = m.queryRenderedFeatures([x, y], { layers: ["rail-network-line"] });
+                if (hit.length) return { x: rect.left + x, y: rect.top + y, s: hit[0].properties.net };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no rail line rendered near Kansas City at z9`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a rail line opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      rnInfo[`card${w}`] = { src: spot.s, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Network class", "Owner / operator", "Trackage rights", "Main-line tracks", "Passenger service", "Strategic network", "Positional accuracy", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/FRA NET [MIFSYOX]/.test(c?.facts["Network class"] || "")) fail(`${w}: Network class reads "${c?.facts["Network class"]}"`);
+      { const fm = /\bunknown\b|NaN|undefined|\bnull\b/i.exec(c?.text || ""); if (fm) fail(`${w}: filler on the card: "…${(c?.text || "").slice(Math.max(0, fm.index - 60), fm.index + 30)}…"`); }
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-rail-network-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("rail_network", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      rnInfo.layer = st?.layer?.type; rnInfo.source = st?.src;
+      if (st?.layer?.type !== "line" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one line layer on a vector source)`);
+      // trunk lines at a low zoom: drawn over the US at z3 (STRACNET / multi-track main lines are gated z0)
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await settle();
+      rnInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["rail-network-line"] }).length);
+      if (!(rnInfo.renderedZ3 > 0)) fail("no trunk rail line drawn over the US at z3");
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-rail-net]")).map((el) => ({
+        n: el.getAttribute("data-vt-rail-net"), src: el.querySelector("img")?.getAttribute("src") || "" })));
+      rnInfo.legend = legend.map((x) => x.n);
+      const expr = JSON.parse(st?.layer?.color || "[]");
+      const pairs = []; for (let i = 2; i + 1 < expr.length; i += 2) pairs.push([expr[i], expr[i + 1]]);
+      if (JSON.stringify(legend.map((x) => x.n)) !== JSON.stringify(pairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(rnInfo.legend)} differs from the map's`);
+      for (const [n, hex] of pairs) { const chip = legend.find((x) => x.n === n); if (chip && !decodeURIComponent(chip.src).includes(`stroke="${hex}"`)) fail(`legend chip ${n} is not drawn in the map's ${hex}`); }
+      rnInfo.hierarchy = await page.evaluate(() => JSON.stringify(window.__vtMap.getPaintProperty("rail-network-line", "line-width")).includes('"tr"'));
+      if (!rnInfo.hierarchy) fail("line width does not read the importance tier (line hierarchy)");
+      await page.screenshot({ path: path.join(OUT, "data-rail-network-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickLine(1440);
+      await page.screenshot({ path: path.join(OUT, "data-rail-network-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickLine(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("rail_network", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rnErrors) fail("pageerror: " + e);
+    console.log("\n[RAIL NETWORK] " + JSON.stringify(rnInfo) + (rnFailures.length ? "\n  ✗ " + rnFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-rail-network", width: 1440, label: "rail_network", screenshot: path.join(OUT, "data-rail-network-1440.png"),
+                   tti: null, perf: {}, failures: rnFailures, warnings: [], info: { rail_network: rnInfo } });
   }
 
   // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
@@ -19823,6 +22254,190 @@ async function main() {
                    tti: null, perf: {}, failures: lwFailures, warnings: lwWarnings, info: { longWatch: lwInfo } });
   }
 
+  // ── LIVE LAYERS RESUME ([REPAIR] 2026-12-08; owner 16:31 ET: "when you go
+  // off the site to a new tab then come back, it takes too long to get from
+  // where the plane was to its new location ... it could be boats ... sats").
+  // One page, the page's own clock PAUSED and stepped by hand (as in
+  // `pollbackoff`), every moving layer on at once: aircraft (2D icons at z7 and
+  // the 3D layer's instance buffer), vessels, trains. The fixture feeds move
+  // their objects in a straight line and answer the way the server does:
+  //   aircraft  the server's stale-while-revalidate cache (aircraftViewportRoute):
+  //             an entry past its TTL (30 s, 4 s with fresh=1) is answered AT
+  //             ONCE, as it is, and refreshed in the background (800 ms here);
+  //             `since` equal to the entry's time answers {unchanged}
+  //   vessels   rebuilt from the live stream on every ask (routes.ts)
+  //   trains    a 30 s server cache, refreshed on the ask that finds it expired
+  // The tab is hidden for 5 simulated minutes (the clock jumps a minute at a
+  // time, as a throttled background tab's timers do), then shown. Measured,
+  // per layer, in simulated time: how long after the tab is shown until the
+  // drawn object is within a small distance of where it truly is now.
+  // GATES (lib render/motionResume.ts): aircraft 2D and 3D and vessels and
+  // trains within RESUME_GATE_MS; at most 3 aircraft asks in the first 5 s
+  // after the return (never a burst).
+  // `--page liveresume` runs this battery alone.
+  if (!only || only === "data" || only === "liveresume") {
+    const lrFailures = [];
+    const lrInfo = {};
+    const shot = path.join(OUT, "data-liveresume-1440.png");
+    const RESUME_GATE_MS = 4000;
+    const HIDDEN_MS = 5 * 60_000;
+    const M_DEG = 111320;
+    const P0 = { lon: -97.0, lat: 36.0 };
+    const AIR_V = 230, SHIP_V = 25 * 0.5144, TRAIN_V = 40;   // m/s, all due east
+    const T0 = Date.now();
+    const eastOf = (lon0, lat0, v, ms) => ({ lon: lon0 + (v * (ms - T0) / 1000) / (M_DEG * Math.cos((lat0 * Math.PI) / 180)), lat: lat0 });
+    const airTruth = (ms) => eastOf(P0.lon, P0.lat, AIR_V, ms);
+    const shipTruth = (ms) => eastOf(P0.lon + 0.5, P0.lat - 0.3, SHIP_V, ms);
+    const trainTruth = (ms) => eastOf(P0.lon - 0.5, P0.lat + 0.3, TRAIN_V, ms);
+    const km = (a, b) => (a && b ? Math.hypot((a.lon - b.lon) * Math.cos((b.lat * Math.PI) / 180), a.lat - b.lat) * M_DEG / 1000 : Infinity);
+    const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
+    PAGE_FIXTURES = { "/api/data/layers": reg };
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    try {
+      await ctx.addInitScript(([lon, lat]) => {
+        try {
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft", "vessels", "trains"], camera: { lng: lon, lat, zoom: 7, bearing: 0, pitch: 0 } }));
+        } catch {}
+      }, [P0.lon, P0.lat]);
+      const page = await ctx.newPage();
+      const lrErrors = [];
+      page.on("pageerror", (e) => lrErrors.push(e.message));
+      await page.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        return route.abort();
+      });
+      await page.clock.install({ time: new Date() });
+      let vnow = Date.now();
+      let paused = false;
+      const now = () => (paused ? vnow : Date.now());
+      // the server's aircraft cache entry for this view (aircraftViewportRoute)
+      let airSnap = null;       // { at, time }
+      let airRefreshAt = null;  // a background refresh in flight lands at this time
+      const airAsks = [];
+      const buildAir = (t) => ({ at: t, time: Math.floor(t / 1000) });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const t = now();
+        if (u.pathname !== "/api/data/aircraft") return json(route, {});
+        if (airRefreshAt != null && t >= airRefreshAt) { airSnap = buildAir(airRefreshAt); airRefreshAt = null; }
+        const fresh = u.searchParams.get("fresh") === "1";
+        airAsks.push({ t, fresh, since: u.searchParams.get("since") });
+        if (!airSnap) airSnap = buildAir(t);
+        else if (t - airSnap.at > (fresh ? 4000 : 30000) && airRefreshAt == null) airRefreshAt = t + 800;
+        if (u.searchParams.get("since") === String(airSnap.time)) return json(route, { unchanged: true, time: airSnap.time, count: 1 });
+        const p = airTruth(airSnap.at);
+        return json(route, { source: "live-resume fixture", kind: "raw", time: airSnap.time, count: 1, cached: true, aircraft: [{
+          icao24: "abc0r1", callsign: "RSM1", registration: "NRSM1", lon: p.lon, lat: p.lat, altitude_m: 10973, on_ground: false,
+          velocity_ms: AIR_V, heading: 90, type: "GLF6", category: "A2", seen_pos: 0, provider: "adsblol" }] });
+      });
+      await page.route("**/api/data/vessels**", (route) => {
+        const t = now();
+        const p = shipTruth(t);
+        return json(route, { enabled: true, time: String(t), count: 1, vessels: [{ mmsi: 366000001, name: "RESUME ONE", lat: p.lat, lon: p.lon, cog: 90, sog: 25, shiptype: 70, destination: "" }] });
+      });
+      let trainsAt = null;
+      await page.route("**/api/data/trains**", (route) => {
+        const t = now();
+        if (trainsAt == null || t - trainsAt >= 30_000) trainsAt = t;
+        const p = trainTruth(trainsAt);
+        return json(route, { count: 1, sources: [{ country: "FI", status: "ok", count: 1 }], trains: [{ id: "R1", country: "FI", label: "R1", lat: p.lat, lon: p.lon, speed_kmh: 144, bearing: 90 }] });
+      });
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+        await page.waitForTimeout(250);
+      }
+      // drawn positions, read the way each renderer draws them
+      const readDrawn = () => page.evaluate(async () => {
+        const map = window.__vtMap;
+        const first = async (id) => {
+          try { const d = await map.getSource(id).getData(); const f = d && d.features && d.features[0]; return f ? { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null; } catch { return null; }
+        };
+        let air3d = null;
+        try {
+          const air = window.__vtAir;
+          const inst = air && air.getInstances && air.getInstances();
+          if (inst && inst.length >= 9) {
+            const dt = air.getGlideDtSec();
+            const x = inst[0] + inst[6] * dt, y = inst[1] + inst[7] * dt;
+            air3d = { lon: x * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI };
+          }
+        } catch {}
+        return { air2d: await first("aircraft"), air3d, ship: await first("vessels"), train: await first("trains") };
+      });
+      const allDrawn = (d) => d.air2d && d.air3d && d.ship && d.train;
+      for (let i = 0; i < 80 && !allDrawn(await readDrawn()); i++) await page.waitForTimeout(500);
+      const d0 = await readDrawn();
+      if (!allDrawn(d0)) throw new Error(`not every fixture layer drew: ${JSON.stringify(d0)}`);
+      vnow = (await page.evaluate(() => Date.now())) + 1000;
+      await page.clock.pauseAt(vnow);
+      paused = true;
+      const step = async (ms, real = 30) => { vnow += ms; await page.clock.fastForward(ms); await page.waitForTimeout(real); };
+      const run = async (totalMs, stepMs, real) => { for (let t = 0; t < totalMs; t += stepMs) await step(stepMs, real); };
+      const errs = (d, t) => ({ air2d: km(d.air2d, airTruth(t)), air3d: km(d.air3d, airTruth(t)), ship: km(d.ship, shipTruth(t)), train: km(d.train, trainTruth(t)) });
+      // steady state on every layer's normal cadence: the WORST lag each layer shows while the tab is in front
+      // (the server cache's age, the poll interval) is what "where it is now" can mean for it
+      await run(20_000, 500, 30);
+      const steadyMax = { air2d: 0, air3d: 0, ship: 0, train: 0 };
+      for (let t = 0; t < 40_000; t += 500) {
+        const e = errs(await readDrawn(), vnow);
+        for (const k of Object.keys(steadyMax)) steadyMax[k] = Math.max(steadyMax[k], e[k]);
+        await step(500, 30);
+      }
+      lrInfo.steadyMaxErrKm = steadyMax;
+      // ── hide for 5 simulated minutes
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      for (let t = 0; t < HIDDEN_MS; t += 60_000) await step(60_000, 20);
+      // ── show
+      const shownAt = vnow;
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      // correct = back inside the layer's own steady-state envelope (plus 10%, and never under 0.2 km)
+      const TOL = Object.fromEntries(Object.entries(steadyMax).map(([k, v]) => [k, Math.max(0.2, v * 1.1)]));
+      lrInfo.tolKm = TOL;
+      const atShow = errs(await readDrawn(), vnow);
+      lrInfo.errAtShowKm = atShow;
+      const correctAfterMs = { air2d: null, air3d: null, ship: null, train: null };
+      for (let t = 0; t <= 25_000; t += 100) {
+        const e = errs(await readDrawn(), vnow);
+        for (const k of Object.keys(correctAfterMs)) if (correctAfterMs[k] == null && e[k] <= TOL[k]) correctAfterMs[k] = vnow - shownAt;
+        if (Object.values(correctAfterMs).every((v) => v != null)) break;
+        await step(100, 25);
+      }
+      lrInfo.correctAfterMs = correctAfterMs;
+      lrInfo.airAsksFirst5s = airAsks.filter((a) => a.t >= shownAt && a.t <= shownAt + 5000).map((a) => ({ dt: a.t - shownAt, fresh: a.fresh, since: a.since != null }));
+      lrInfo.airAsksWhileHidden = airAsks.filter((a) => a.t > shownAt - HIDDEN_MS && a.t < shownAt).length;
+      await page.clock.resume();   // a paused clock holds requestAnimationFrame, and the screenshot waits on a frame
+      paused = false;
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shot }).catch(() => {});
+      for (const [k, v] of Object.entries(correctAfterMs)) {
+        if (v == null) lrFailures.push(`liveresume: ${k} was still ${lrInfo.errAtShowKm[k].toFixed(1)} km from where it is now 25 s after the tab came back`);
+        else if (v > RESUME_GATE_MS) lrFailures.push(`liveresume: ${k} took ${(v / 1000).toFixed(1)} s after the tab came back to reach where it is now (gate ${RESUME_GATE_MS / 1000} s)`);
+      }
+      if (lrInfo.airAsksFirst5s.length > 3) lrFailures.push(`liveresume: ${lrInfo.airAsksFirst5s.length} aircraft asks in the 5 s after the return (at most 3: one resume ask and one follow-up)`);
+      if (lrInfo.airAsksWhileHidden > 0) lrFailures.push(`liveresume: ${lrInfo.airAsksWhileHidden} aircraft asks while the tab was hidden`);
+      for (const e of lrErrors) lrFailures.push(`liveresume: pageerror: ${e}`);
+    } catch (e) {
+      lrFailures.push("liveresume: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+    PAGE_FIXTURES = {};
+    console.log("\n[LIVE RESUME] " + JSON.stringify(lrInfo));
+    results.push({ page: "data-liveresume", width: 1440, label: "live-resume", screenshot: shot,
+                   tti: null, perf: {}, failures: lrFailures, warnings: [], info: { liveResume: lrInfo } });
+  }
   // ── LIVE POLL BACKS OFF ([REPAIR] 2026-12-06; production 2026-12-04: one
   // session asked GET /api/data/aircraft every ~2 s for hours while it
   // answered 502, about 8,800 requests). The poll (datamap.tsx wireLivePoints)

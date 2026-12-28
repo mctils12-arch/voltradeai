@@ -14,6 +14,7 @@
 
 import { isSynthesizedFixName } from "../../../../shared/flightPlanGeometry.js";
 import { KM_PER_NM, M_PER_NM } from "../units.js";
+import { NOT_LIVE_LABEL, normalizeFiled, type FiledTimes } from "./filedPlan.js";
 
 export type PlanSource ="FILED_FAA" | "ROUTE_DB_PREDICTED" | "HISTORY_PREDICTED" | "NONE";
 
@@ -91,6 +92,12 @@ export interface FlightPlan {
   /** additive (2026-09-30): the aircraft is inside the destination's terminal
    *  area and off the route — the connector to the route is ATC vectors. */
   terminalVectoring: boolean;
+  /** 2026-12-27: set only on the filed route of an aircraft with NO live signal
+   *  (fetchFiledRoute): its filed times. Drawn whole, from departure to
+   *  destination, and labelled as a plan everywhere. */
+  filed?: FiledTimes;
+  /** "LADD": the server withheld the FAA's plan (the owner limits its display) */
+  privacy?: "LADD";
 }
 
 /** Periodic re-fetch while a plane is selected. */
@@ -153,6 +160,7 @@ export function normalizePlan(raw: unknown): FlightPlan | null {
     }
   }
   const points = source === "NONE" ? [] : normPoints(o.points);
+  const filed = normalizeFiled(o.filed);
   const orig = source === "NONE" || !Array.isArray(o.originalPoints) ? null : normPoints(o.originalPoints);
   return {
     hex: (str(o.hex) ?? "").toLowerCase(),
@@ -176,6 +184,8 @@ export function normalizePlan(raw: unknown): FlightPlan | null {
     honesty: str(o.honesty) ?? "",
     pathEstimated: o.pathEstimated !== false,
     terminalVectoring: source !== "NONE" && o.terminalVectoring === true,
+    ...(filed ? { filed } : {}),
+    ...(o.privacy === "LADD" ? { privacy: "LADD" as const } : {}),
   };
 }
 
@@ -237,6 +247,23 @@ export async function fetchFlightPlan(
   return plan;
 }
 
+/** The filed route of an aircraft with no live signal, by the tail or flight
+ *  number asked for (GET /api/data/aircraft/filed/:ident). FILED or NONE only:
+ *  the server never predicts here. Same failure contract as fetchFlightPlan. */
+export async function fetchFiledRoute(
+  ident: string,
+  hex: string | null,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<FlightPlan> {
+  const qs = hex && HEX_RE.test(hex) ? `?hex=${hex.toLowerCase()}` : "";
+  const r = await fetchImpl(`/api/data/aircraft/filed/${encodeURIComponent(ident)}${qs}`, { signal });
+  if (!r.ok) throw new Error(`filed route HTTP ${r.status}`);
+  const plan = normalizePlan(await r.json());
+  if (!plan) throw new Error("filed route response malformed");
+  return plan;
+}
+
 /** FILED | PREDICTED | null (NONE). */
 export function planKind(source: PlanSource): "FILED" | "PREDICTED" | null {
   if (source === "FILED_FAA") return "FILED";
@@ -267,7 +294,7 @@ export function planRouteText(plan: FlightPlan): string | null {
  *  null for NONE (nothing is drawn, so nothing is labeled). */
 export function planDestLabel(plan: FlightPlan | null | undefined): string | null {
   if (!planDrawable(plan)) return null;
-  const kind = planKind(plan.source);
+  const kind = plan.filed ? NOT_LIVE_LABEL : planKind(plan.source);
   const route = planRouteText(plan);
   return route ? `${route} · ${kind}` : `${kind} ROUTE`;
 }
@@ -401,5 +428,5 @@ export function planGeometryKey(plan: FlightPlan | null): string {
   if (!planDrawable(plan)) return "none";
   const pk = (pts: PlanPoint[] | null) =>
     (pts ?? []).map((p) => `${p.lon.toFixed(5)},${p.lat.toFixed(5)},${p.altM == null ? "-" : Math.round(p.altM)}${p.altEstimated ? "e" : ""}${p.vectors ? "v" : ""}${p.unresolvedNext ? "u" : ""}`).join(";");
-  return `${plan.source}|${pk(plan.points)}|${pk(plan.originalPoints)}`;
+  return `${plan.filed ? "not-live|" : ""}${plan.source}|${pk(plan.points)}|${pk(plan.originalPoints)}`;
 }

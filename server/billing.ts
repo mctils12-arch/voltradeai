@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from "express";
 import express from "express";
+import cookieParser from "cookie-parser";
 import Stripe from "stripe";
 import { requireAuth, db } from "./auth";
 
@@ -45,6 +46,21 @@ if (STRIPE_SECRET_KEY) {
 } else {
   console.warn("[BILLING] STRIPE_SECRET_KEY not set — /api/billing/* will return 503");
 }
+
+// THE SIGNED-IN ROUTES PARSE FOR THEMSELVES (2026-12-06). server/index.ts
+// registers this module before express.json() and before registerRoutes()
+// (where cookieParser() is mounted), because the webhook below must see the
+// raw request body. Express runs handlers in registration order, so checkout,
+// portal, status and the owner's tier override used to run with no
+// `req.cookies` and no parsed `req.body`: requireAuth refused every signed-in
+// user, and a JSON `plan` was never read. Each of those four routes now reads
+// its own cookie, and the three that take a body parse it AFTER requireAuth,
+// so nothing is parsed for a caller with no session. The webhook has neither:
+// it keeps express.raw(). The bodies are a plan name or a tier name, so the
+// limit is small. server/billingMountOrder.test.ts mounts the app in
+// index.ts's order.
+const withSession = cookieParser();
+const jsonBody = express.json({ limit: "10kb" });
 
 /** Middleware: 503 if Stripe isn't configured. */
 function requireStripe(_req: Request, res: Response, next: () => void) {
@@ -203,7 +219,8 @@ export function registerBillingRoutes(app: Express) {
     }
   );
 
-  // From here on, JSON body is parsed normally (parser is global, registered in server/index.ts).
+  // From here on each route reads its own cookie and JSON body (`withSession`,
+  // `jsonBody` above): the app's global parsers are mounted after this module.
 
   /**
    * POST /api/billing/checkout — create a Stripe Checkout session for the
@@ -211,7 +228,7 @@ export function registerBillingRoutes(app: Express) {
    *
    * Body or query: { plan: "monthly" | "annual" }   (default: monthly)
    */
-  app.post("/api/billing/checkout", requireAuth, requireStripe, async (req: Request, res: Response) => {
+  app.post("/api/billing/checkout", withSession, requireAuth, jsonBody, requireStripe, async (req: Request, res: Response) => {
     try {
       // Pick price based on plan param (defaults to monthly)
       const plan = String(req.body?.plan || req.query?.plan || "monthly").toLowerCase();
@@ -263,7 +280,7 @@ export function registerBillingRoutes(app: Express) {
    * POST /api/billing/portal — open the Stripe Customer Portal for the
    * authenticated user (manage card, cancel, view invoices).
    */
-  app.post("/api/billing/portal", requireAuth, requireStripe, async (req: Request, res: Response) => {
+  app.post("/api/billing/portal", withSession, requireAuth, jsonBody, requireStripe, async (req: Request, res: Response) => {
     try {
       const user = getCurrentUser(req);
       if (!user) return res.status(401).json({ error: "Not authenticated" });
@@ -290,7 +307,7 @@ export function registerBillingRoutes(app: Express) {
    * GET /api/billing/status — return the user's current tier + subscription state.
    * Frontend uses this to decide whether to show "Upgrade" or "Manage subscription".
    */
-  app.get("/api/billing/status", requireAuth, (req: Request, res: Response) => {
+  app.get("/api/billing/status", withSession, requireAuth, (req: Request, res: Response) => {
     const user = getCurrentUser(req);
     if (!user) return res.status(401).json({ error: "Not authenticated" });
 
@@ -313,7 +330,7 @@ export function registerBillingRoutes(app: Express) {
    * Use to grant Pro to specific users without Stripe (e.g. early access friends).
    * Body: { tier: "free" | "pro" }
    */
-  app.post("/api/admin/users/:email/tier", requireAuth, async (req: Request, res: Response) => {
+  app.post("/api/admin/users/:email/tier", withSession, requireAuth, jsonBody, async (req: Request, res: Response) => {
     const requester = getCurrentUser(req);
     const OWNER_EMAIL = process.env.OWNER_EMAIL || "mctils12@gmail.com";
     if (!requester || requester.email !== OWNER_EMAIL) {

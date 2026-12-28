@@ -10,6 +10,7 @@
 
 import tzlookup from "@photostructure/tz-lookup";
 import { fmtAltitudeCompact } from "./units";
+import { tokenColor } from "./designTokens.ts";
 
 export interface MeteorSeverity {
   key: "minor" | "moderate" | "major";
@@ -19,7 +20,7 @@ export interface MeteorSeverity {
 
 /** blast-energy severity ramp (kt TNT) — the mock's three classes. */
 export function meteorSeverity(impKt: number): MeteorSeverity {
-  if (impKt >= 1) return { key: "major", color: "#ff5a6e", label: "≥ 1 kt (rare; Hiroshima ≈ 15)" };
+  if (impKt >= 1) return { key: "major", color: tokenColor("--accent-red"), label: "≥ 1 kt (rare; Hiroshima ≈ 15)" };
   if (impKt >= 0.1) return { key: "moderate", color: "#fbb24c", label: "0.1 – 1 kt" };
   return { key: "minor", color: "#7cc4ff", label: "< 0.1 kt (common)" };
 }

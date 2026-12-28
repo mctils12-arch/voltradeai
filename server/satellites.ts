@@ -14,6 +14,9 @@
  * CelesTrak explicitly directs users to — TLE breaks at catalog number
  * 69999, predicted mid-July 2026.
  *
+ * Production reads the owner-approved mirror of the same catalog instead of
+ * CelesTrak itself, which firewalls Railway (see "The mirror" below).
+ *
  * Licensing (usage-policy.php, verified 2026-07-07): data is freely
  * available to all users (non-profit; no redistribution restriction
  * stated; donations encouraged). Courtesy limits are the binding terms:
@@ -34,6 +37,7 @@ import path from "path";
 import zlib from "zlib";
 import { archiveBaseDir } from "./datacoreArchive";
 import { trackMap, trackSet } from "./heapDiag";
+import { catalogFetchPlan } from "./catalogMirror";
 
 /** Verified against https://celestrak.org/NORAD/elements/ 2026-07-07.
  *  NOTE: the console charter's "active-geosynchronous" is not a CelesTrak
@@ -157,6 +161,80 @@ export async function fetchGroup(group: GpGroup, fetchImpl: FetchFn = fetch as a
   lastIssues[group] = transportFailures.join(" ; ").slice(0, 300);
   console.error(`[datacore] satellites ${group}:`, lastIssues[group]);
   return null;
+}
+
+// ── The mirror (production's source since 2026-12-27) ───────────────────────
+// CelesTrak firewalls Railway's addresses (R17), so every sweep from
+// production timed out on connect and the archive never held a record. We do
+// not go round that: production no longer asks CelesTrak at all. It reads the
+// catalog the owner approved for exactly this (2026-07-18), which our own
+// GitHub workflow collects from CelesTrak every 6 h and the map already uses
+// (server/catalogMirror.ts). The mirror holds one file, every active object,
+// so the four groups are cut from it here.
+
+/** Group members cut from the whole active catalog. These are OUR rules, close
+ *  to CelesTrak's groups but not their lists: gps-ops here is every active
+ *  NAVSTAR (spares included), geo is CelesTrak's published definition
+ *  (0.99-1.01 revolutions a day, eccentricity under 0.01), and stations is
+ *  what flies attached to or beside the ISS or Tiangong. */
+export function groupFromCatalog(group: GpGroup, all: readonly GpRecord[]): GpRecord[] {
+  const name = (r: GpRecord) => String(r.OBJECT_NAME ?? "");
+  const num = (r: GpRecord, k: string) => Number(r[k]);
+  if (group === "starlink") return all.filter((r) => name(r).startsWith("STARLINK"));
+  if (group === "gps-ops") return all.filter((r) => /^(NAVSTAR|GPS) /.test(name(r)));
+  if (group === "geo") {
+    return all.filter((r) => num(r, "MEAN_MOTION") >= 0.99 && num(r, "MEAN_MOTION") <= 1.01 && num(r, "ECCENTRICITY") < 0.01);
+  }
+  const hubs = all.filter((r) => r.NORAD_CAT_ID === 25544 || r.NORAD_CAT_ID === 48274);
+  const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+  return all.filter((r) => hubs.some((h) =>
+    Math.abs(num(r, "MEAN_MOTION") - num(h, "MEAN_MOTION")) < 0.002 &&
+    Math.abs(num(r, "INCLINATION") - num(h, "INCLINATION")) < 0.1 &&
+    apart(num(r, "RA_OF_ASC_NODE"), num(h, "RA_OF_ASC_NODE")) < 2));
+}
+
+/** Starlink is served but not archived from the mirror: about 11,000 objects a
+ *  sweep is some 20 MB a day on a volume that is nearly full (1.5 GB free on
+ *  2026-12-27). The other three groups are about 0.6 MB a sweep at most. */
+export const MIRROR_ARCHIVED_GROUPS: readonly GpGroup[] = ["stations", "gps-ops", "geo"];
+
+/** Production is where CelesTrak does not answer; anywhere else asks it directly. */
+export function useCatalogMirror(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.RAILWAY_ENVIRONMENT);
+}
+
+let catalogAt: string | null = null; // the mirror's own fetched_at, for the route
+
+/** One mirror read -> a loader for refreshSatellites. The file is fetched once
+ *  per sweep, whatever the number of groups. */
+export function mirrorLoader(token = process.env.GITHUB_CATALOG_TOKEN || ""): (group: GpGroup, fetchImpl: FetchFn) => Promise<GpRecord[] | null> {
+  let whole: Promise<GpRecord[]> | null = null;
+  const read = async (fetchImpl: FetchFn): Promise<GpRecord[]> => {
+    const get = async (file: string) => {
+      const plan = catalogFetchPlan(file, token);
+      const r = await fetchImpl(plan.url, { headers: plan.headers, signal: AbortSignal.timeout(60000) as any });
+      if (!r.ok) throw new Error(`catalog mirror ${file}: http ${r.status}`);
+      return JSON.parse(await r.text());
+    };
+    const meta = await get("meta.json");
+    catalogAt = typeof meta?.fetched_at === "string" ? meta.fetched_at : null;
+    const recs = parseGp(await get("gp_active.json"));
+    if (!recs.length) throw new Error("catalog mirror gp_active.json: no valid GP records");
+    return recs;
+  };
+  return async (group, fetchImpl) => {
+    try {
+      whole ??= read(fetchImpl);
+      const recs = groupFromCatalog(group, await whole);
+      if (!recs.length) throw new Error("no object in the mirrored catalog matches this group");
+      delete lastIssues[group];
+      return recs;
+    } catch (e: any) {
+      lastIssues[group] = fetchFailureDetail(e);
+      console.error(`[datacore] satellites ${group}:`, lastIssues[group]);
+      return null;
+    }
+  };
 }
 
 // ── Archive (append-only JSONL day-file per UTC fetch day per group) ────────
@@ -313,11 +391,13 @@ export function readArchivedGroup(group: GpGroup, baseDir?: string, nowMs?: numb
 
 export async function refreshSatellites(fetchImpl: FetchFn = fetch as any,
                                         nowMs?: number, baseDir?: string,
-                                        spacingMs = GROUP_SPACING_MS): Promise<void> {
+                                        spacingMs = GROUP_SPACING_MS,
+                                        load: (group: GpGroup, fetchImpl: FetchFn) => Promise<GpRecord[] | null> = fetchGroup,
+                                        archived: readonly GpGroup[] = GROUPS): Promise<void> {
   for (const group of GROUPS) {
-    const recs = await fetchGroup(group, fetchImpl);
+    const recs = await load(group, fetchImpl);
     if (recs) {
-      archiveGp(group, recs, baseDir, nowMs);
+      if (archived.includes(group)) archiveGp(group, recs, baseDir, nowMs);
       const latest = latestPerSatellite(recs);
       let newest = "";
       for (const r of latest) if (r.EPOCH > newest) newest = r.EPOCH;
@@ -343,8 +423,11 @@ let polling = false;
 export function bootSatellitesPoll(intervalMs = POLL_INTERVAL_MS): void {
   if (polling) return;
   polling = true;
-  refreshSatellites();
-  setInterval(() => { refreshSatellites(); }, intervalMs).unref?.();
+  const sweep = () => useCatalogMirror()
+    ? refreshSatellites(fetch as any, undefined, undefined, 0, mirrorLoader(), MIRROR_ARCHIVED_GROUPS)
+    : refreshSatellites();
+  sweep();
+  setInterval(sweep, intervalMs).unref?.();
 }
 
 // ── Route response (logic here so rejection/warming/envelope are testable;
@@ -357,6 +440,10 @@ export function satellitesResponse(groupParam: unknown): { status: number; body:
     source: "CelesTrak GP element sets (OMM JSON)",
     attribution: ATTRIBUTION,
     groups: [...GROUPS],
+    ...(catalogAt ? {
+      catalog_fetched_at: catalogAt,
+      group_basis: "groups cut from a 6-hourly copy of CelesTrak's active catalog by our own rules, not CelesTrak's group lists; Starlink is served, not archived",
+    } : {}),
   };
   if (g === "all") {
     const summary = GROUPS.map((group) => {
@@ -400,5 +487,6 @@ export function resetSatellitesForTests(): void {
   seenByGroup.clear();
   seededGroups.clear();
   cache.clear();
+  catalogAt = null;
   for (const k of Object.keys(lastIssues)) delete lastIssues[k];
 }
