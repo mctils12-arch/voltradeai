@@ -1,0 +1,89 @@
+/* The plane page around the site's map (pages/planes.tsx). The bar on a phone is
+   the site's own (.mobile-bottom-bar, index.css and phoneLayout.css); here are the
+   two lists over the map, and the bar as a strip on a wider screen. Tokens only. */
+body.vt-planes .vt-map-page { top: 0; } /* no top bar on this page */
+.vt-planes-screens { display: contents; }
+.vt-planes-screens [hidden] { display: none !important; }
+.vt-planes-screens section {
+  position: fixed; z-index: 90; left: 0; right: 0; bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; padding: 8px 16px 0; color: var(--text-primary); background: var(--bg-secondary);
+  border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5); font-family: var(--font-body);
+}
+.vt-planes-screens #fleet { top: 24%; }
+.vt-planes-screens #schedule { top: 0; border: 0; border-radius: 0; background: var(--bg-primary); padding-top: calc(env(safe-area-inset-top, 0px) + 16px); }
+.vt-planes-screens button { font: inherit; color: inherit; text-align: left; -webkit-tap-highlight-color: transparent; }
+.vt-planes-screens .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.vt-planes-screens .top { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.vt-planes-screens h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.vt-planes-screens .top > button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--accent-bright); }
+.vt-planes-screens .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; scrollbar-width: none; }
+.vt-planes-screens .scroll::-webkit-scrollbar { display: none; }
+
+.vt-planes-screens #addForm { display: flex; gap: 8px; margin: 2px 0 8px; }
+.vt-planes-screens #addForm input {
+  flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border);
+  background: var(--bg-primary); color: var(--text-primary); font: 500 16px var(--font-mono); text-transform: uppercase;
+}
+.vt-planes-screens #addForm input::placeholder { text-transform: none; font-family: var(--font-body); color: var(--text-tertiary); }
+.vt-planes-screens :is(#addForm button, .big) { height: 46px; padding: 0 20px; border-radius: var(--radius-md); background: var(--accent); color: var(--bg-primary); font-weight: 600; }
+.vt-planes-screens .why { font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens .seg { display: flex; gap: 4px; padding: 3px; margin-bottom: 6px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-primary); }
+.vt-planes-screens .seg button { flex: 1; height: 44px; display: grid; place-items: center; border-radius: var(--radius-md); font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+.vt-planes-screens .seg [aria-pressed="true"] { background: rgba(77, 159, 255, 0.16); color: var(--accent-bright); }
+
+.vt-planes-screens :is(.plane, .flight) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+.vt-planes-screens .flight { min-height: 56px; }
+.vt-planes-screens .pic { flex: none; width: 96px; height: 54px; object-fit: contain; }
+.vt-planes-screens .pic.none { display: grid; place-items: center; color: var(--text-tertiary); }
+.vt-planes-screens .who { flex: 1; min-width: 0; }
+.vt-planes-screens :is(.who, .now) > * { display: block; line-height: 1.35; }
+.vt-planes-screens .who b { font-size: 15px; font-weight: 600; }
+.vt-planes-screens .who span { font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens :is(.now, .when) { flex: none; text-align: right; font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens .now b { font-weight: 600; color: var(--text-primary); }
+.vt-planes-screens .day { flex: none; width: 64px; font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens :is(.go, .now b.go, .who .go) { color: var(--accent-green); }
+.vt-planes-screens :is(.empty, .msg) { padding: 28px 0; text-align: center; font-size: 14px; color: var(--text-secondary); }
+.vt-planes-screens .empty b { font-size: 16px; font-weight: 600; color: var(--text-primary); }
+.vt-planes-screens .empty p { margin: 4px 0 16px; }
+.vt-planes-screens .big { text-align: center; }
+
+.vt-planes-screens #dayS { margin: 4px 0 0; font-size: 14px; color: var(--text-secondary); }
+.vt-planes-screens #days { display: flex; gap: 6px; margin: 16px 0; }
+.vt-planes-screens #days:empty { display: none; }
+.vt-planes-screens #days button { flex: 1; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: var(--radius-lg); line-height: 1.25; }
+.vt-planes-screens #days span { font-size: 12px; color: var(--text-secondary); }
+.vt-planes-screens #days b { font-size: 17px; font-weight: 600; }
+.vt-planes-screens #days [aria-pressed="true"] { border-color: var(--accent); background: rgba(77, 159, 255, 0.14); }
+.vt-planes-screens .stop { display: flex; gap: 14px; width: 100%; padding: 10px 14px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-secondary); }
+.vt-planes-screens .stop > .num { flex: none; width: 68px; font-size: 14px; padding-top: 1px; }
+.vt-planes-screens .note2 { display: flex; gap: 10px; margin: 16px 0 0; font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens .note2 svg { flex: none; color: var(--text-tertiary); }
+@media (hover: hover) {
+  .vt-planes-screens :is(.plane, .flight, .stop):hover { background: var(--bg-card-hover); }
+}
+
+/* a phone on its side: the bar is the site's rail at the left (phoneLayout.css) */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
+  .vt-planes-screens section, .vt-planes-screens #fleet { top: 0; bottom: 0; left: calc(60px + env(safe-area-inset-left, 0px)); border: 0; border-radius: 0; }
+}
+
+/* ── a computer or a tablet: a strip at the top, the list a column at the left ── */
+@media (min-width: 640px) and (min-height: 501px), (min-width: 1024px) {
+  body.vt-planes .vt-map-page { top: 48px; }
+  .vt-planes-bar {
+    position: fixed; z-index: 100; top: 0; left: 0; right: 0; height: 48px; padding: 0 12px; display: flex; gap: 4px; align-items: center;
+    background: var(--bg-primary); border-bottom: 1px solid var(--border);
+  }
+  .vt-planes-bar .mobile-tab-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: var(--radius-md); font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+  .vt-planes-bar .mobile-tab-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+  .vt-planes-bar .mobile-tab-btn.active { background: rgba(77, 159, 255, 0.16); color: var(--accent-bright); }
+  .vt-planes-screens section, .vt-planes-screens #fleet, .vt-planes-screens #schedule {
+    top: 48px; bottom: 0; right: auto; width: 380px; padding-top: 12px; border: 0; border-right: 1px solid var(--border); border-radius: 0; background: var(--bg-secondary); box-shadow: none;
+  }
+  .vt-planes-screens .stop { background: var(--bg-primary); }
+}
+@media (min-width: 900px) {
+  /* the map moves over for the list, so its search field and cards stay in view */
+  body.vt-planes:has(.vt-planes-screens:not([data-tab="map"])) .vt-map-page { left: 380px; }
+}
