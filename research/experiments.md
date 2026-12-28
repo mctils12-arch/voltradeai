@@ -127868,3 +127868,14 @@ TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratch
 NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (follow-up to the filed-plan release, Mon) [REPAIR] — FILED PLANS SURVIVE A RESTART WITH THEIR TIMES (server/swimSfdps.ts exportPlans/restorePlans, server/flightPlans.ts startPlanHistoryPersistence, server/planStoreRestart.test.ts new; Shared: package.json, research/experiments.md) (v1.0.1858)
+FOUND: v1.0.1854 checked live as a visitor 14 minutes after its restart. UPS300 (KSDF to MMMY, cruising) had its route and no departure time and no ETA. The feed sends a flight's times when it is filed, amended or departs, and the plan store lived in memory only, so every release emptied it: a plane already in the air came back from the next track message without its times and kept none until it landed. Releases go out many times a day, so most flights in the air met one.
+CHANGE: the held plans are written to the data volume every 5 minutes and on the stop signal (synchronously, like visitHistory.ts), and read back at the next start before the feed connects. Each plan keeps its own last-message time, so it ages, expires (6 h) and shows its age as if nothing had happened; a change made while the site was down is still recorded as an amendment. One file, replaced each time.
+PRIVACY: a listed private aircraft's plan is never written, and every read of a plan still asks the same rules as before (filedPlanPrivacy.ts, laddRegistry.ts).
+COST: 8,000 plans with 45 fixes each are 10.8 MB, 42 ms to write and 101 ms to read here. The live store held 2,188 plans two minutes after a start.
+KNOWN LIMIT: a flight that lands or is cancelled in the two minutes the site is down keeps its plan until its own times or the 6 h limit end it, as with any missed message.
+PRIOR: 85% that after the first restart WITH a saved file, planStoreSize is above 80% of its value before it within a minute, and at least 8 of 10 airline flights in the air show both times.
+TESTS: planStoreRestart.test.ts 6 new; 160 in the plan, find and feed files pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert; the file is ignored and can stay.
+STARVED: no.
