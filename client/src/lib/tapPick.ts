@@ -83,11 +83,12 @@ const MOVING = /^(aircraft|vessels|trains)-sym/;
 const OPACITY: Record<string, string> = { symbol: "icon-opacity", circle: "circle-opacity", line: "line-opacity", fill: "fill-opacity", "fill-extrusion": "fill-extrusion-opacity" };
 
 const str = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
-const NAME_KEYS = ["callsign", "name", "Name", "NAME", "title", "label", "headline", "event", "vessel_name", "ship_name", "facility", "station", "city", "place", "reg", "icao24", "ident", "icao", "iata", "code", "mmsi", "route", "train", "id"];
+const NAME_KEYS = ["callsign", "name", "Name", "NAME", "title", "label", "headline", "event", "vessel_name", "ship_name", "facility", "station", "city", "place", "reg", "icao24", "ident", "icao", "iata", "code", "mmsi", "route", "train"];
 /** the feature's own name; "" when its source gives none */
 export function featureLabel(p: Record<string, unknown> | null | undefined): string {
   for (const k of NAME_KEYS) { const s = str(p?.[k]); if (s) return s.length > 60 ? `${s.slice(0, 57)}…` : s; }
-  return "";
+  const id = str(p?.id);
+  return /[a-z]/i.test(id) ? id : ""; // a bare number names nothing
 }
 
 /** Distance from the tap to a line, in pixels, on the map's own slope there. */

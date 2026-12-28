@@ -11605,6 +11605,7 @@ export default function DataMapPage() {
     let lastGoodCount = 0;
     // set by an answer that carried rows AND a refresh error (see load)
     let failedWithRows: { count: number; note: string } | null = null;
+    let glideTrimmed = false; // the glide has left only one view's rows in the source
     /** `newView`: the camera settled on a view the last good answer does not
      *  cover (the camera-settle reload). That is a new question: during a plain
      *  backoff it may ask once at once (at most one per 5 s); during a wait the
@@ -11721,7 +11722,7 @@ export default function DataMapPage() {
           // 120 s, 0.7-1.9 s each). The payload is kept (lastPayload above)
           // and written once it could be SEEN to differ.
           if (shouldWriteLivePoints(drawnMark, mark, writeHoldMs(), normalMs())) {
-            src.setData(fc);
+            src.setData(fc); glideTrimmed = false;
             drawnMark = mark; heldNewer = false; heldMark = null;
             if (id === "aircraft") applyFeedCredit(src, dd.aircraft);
             bumpPerf(SOURCE_WRITE_METRIC.written);
@@ -11925,6 +11926,7 @@ export default function DataMapPage() {
         lastGlideEmpty = glided.length === 0;
         const gliddedPayload = g.withRows(lastPayload, glided);
         src.setData({ type: "FeatureCollection", features: opts.toFeatures(gliddedPayload) });
+        glideTrimmed = true;
         // draped-write guard (2026-07-31 probe): with a terrain mesh active,
         // ANY setData on a draped (line) source bumps the revision inside
         // maplibre's RTT fingerprint (webgl/render_to_texture.ts) and clears
@@ -11948,14 +11950,18 @@ export default function DataMapPage() {
      *  about to go out (its answer is drawn at once, as a new view), so a
      *  settle never writes twice. Runs from the settle debounce (a timer). */
     const writeHeldAtSettle = () => {
-      if (!lastPayload || !heldMark || !heldWriteIsDue(drawnMark, heldNewer, writeHoldMs(), Date.now())) return;
+      // the glide writes only the rows of the view it was in: a view that opens up again (a card closed after the
+      // camera flew in) needs all of them back, or the planes outside that view stay away until the next answer
+      const held = !!heldMark && heldWriteIsDue(drawnMark, heldNewer, writeHoldMs(), Date.now());
+      if (!lastPayload || !(held || glideTrimmed)) return;
       const c = map.getCenter();
       const nb = map.getBounds();
       if (needsRefetch(lastFetch, fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest()))) return;
       const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
       if (!hsrc) return;
       hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
-      drawnMark = heldMark; heldNewer = false; heldMark = null;
+      glideTrimmed = false;
+      if (heldMark) { drawnMark = heldMark; heldNewer = false; heldMark = null; }
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };

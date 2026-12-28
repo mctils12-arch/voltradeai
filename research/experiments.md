@@ -127721,3 +127721,19 @@ CHECKED: see the PR for the test, type, counter and page-check numbers.
 NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1847)
+TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
+ASK (owner, verbatim): "The click and touch with the layer is have on right now it seems hard to tell what ur click on and then it click on the wrong thing".
+FOUND: every layer listened for clicks by itself and every one of them answered, so the last to open a card won. A dot counted only when its painted pixels were hit, a line up to 18 px away took the tap, an area took what was left. Marks faded to nothing still answered. Nothing showed what had been picked, and only planes had a name under the mouse.
+CHANGED:
+- One decision is made before any layer hears of the tap (`lib/tapPick.ts`, pure): the nearest point within 22 px of a finger or 11 px of a mouse, moving things with 3 px in hand; a line only when it is clearly nearer; an area only when neither is near. Marks at opacity 0 and trails don't count. The decision travels on the event, and only the chosen layer's own handler answers, so each card is what it was.
+- Satellites, space junk and 3D planes take part through `registerOwnPicker`; their own click searches stay for the case that no decision was made.
+- About as near as each other: a list of up to 8, nearest first, rows 46 px high.
+- The picked thing has a white ring (an area its outline) until its card closes; a plane has its own tag and trail. With a mouse the nearest thing is ringed and named after 70 ms of rest, so a moving mouse costs nothing.
+CHECKED: 36 taps, each 11 px beside its mark, 13 layers on, 412 px wide: v1.0.1846 opened something else 12 times, this 0. New battery `--page tappick` (412 and 1280 px). Batteries of the clickable layers: 26 pass; classairspace, minerals, flightrestrictions and platereaders fail the same way without this change.
+- Planes that went missing: while the camera is close the glide writes only the planes of that view, and the wider view did not get the others back until the next answer (seen on v1.0.1846 too: a card closed after the camera flew in). The settle writes them all again.
+HARNESS: older batteries click one layer's mark and expect its card; the harness takes the first of a list for them.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
