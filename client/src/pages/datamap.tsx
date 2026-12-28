@@ -1696,6 +1696,7 @@ function TrackedPlanesPanel({ onOpen }: {
   const [rows, setRows] = useState<Array<TrackedSignalRow & { reg: string; last_pos?: { la: number; lo: number; al: number | null } | null }>>([]);
   const [cap, setCap] = useState(20);
   const [err, setErr] = useState<string | null>(null);
+  const [ownerOnly, setOwnerOnly] = useState(false);
   const load = async () => {
     try {
       const r = await fetch("/api/data/aircraft/tracked");
@@ -1705,6 +1706,7 @@ function TrackedPlanesPanel({ onOpen }: {
       // the legend's watchlist chips read the same rows (one poll, two readers)
       publishTrackedSignals(d.planes || []);
       setCap(d.cap ?? 20);
+      setOwnerOnly(d.owner_only === true);
       setErr(null);
     } catch { setErr("tracked list unavailable"); }
   };
@@ -1736,6 +1738,7 @@ function TrackedPlanesPanel({ onOpen }: {
       if (r.ok) setRows(d.planes || []);
     } catch { /* next 30s refresh corrects */ }
   };
+  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. Sign in to see and change them.</span>;
   return (
     <div className="vt-field-controls" role="group" aria-label="Nonstop tracked planes" data-testid="tracked-planes">
       <span className="vt-legend-note">
