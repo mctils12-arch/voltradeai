@@ -301,9 +301,13 @@ def main(argv=None) -> int:
         if not ticker:
             print(json.dumps({"error": "ticker required"}))
             return 1
+        problem = plan_mod.input_problem(payload)
+        if problem:
+            print(json.dumps({"error": problem}))
+            return 1
         provider = make_provider(force_sample=bool(payload.get("sample")))
         live_price = provider.quote(ticker).price
-        entry = float(payload.get("entry") or 0) or live_price
+        entry = plan_mod.number(payload.get("entry")) or live_price
         if not entry:
             print(json.dumps({"error": f"There is no live price for {ticker} right now. Type an entry price to plan with."}))
             return 1
@@ -314,18 +318,23 @@ def main(argv=None) -> int:
                 daily_vol = plan_mod.daily_vol_from_annual(getattr(snap, "hv_30d", None))
             except Exception:
                 daily_vol = None
+        account_value = float(payload["account_value"])
+        risk_pct = float(payload.get("risk_pct", 0.01))
         plan = plan_mod.build_plan(
-            ticker, entry,
-            float(payload.get("account_value") or 0),
-            float(payload.get("risk_pct") or 0.01),
-            stop=(float(payload["stop"]) if payload.get("stop") else None),
-            stop_atr_mult=float(payload.get("stop_atr_mult") or 2.0),
+            ticker, entry, account_value, risk_pct,
+            stop=plan_mod.number(payload.get("stop")),
+            stop_atr_mult=plan_mod.number(payload.get("stop_atr_mult")) or 2.0,
             daily_vol_pct=daily_vol,
             direction=str(payload.get("direction") or "long"),
-            target_price=(float(payload["target_price"]) if payload.get("target_price") else None),
+            target_price=plan_mod.number(payload.get("target_price")),
         )
+        problem = (plan_mod.stop_problem(plan.entry, plan.stop, plan.direction)
+                   or plan_mod.size_problem(plan, account_value, risk_pct))
+        if problem:
+            print(json.dumps({"error": problem}))
+            return 1
         out = plan_mod.plan_to_dict(plan)
-        out["live_price"] = None if live_price is None else round(live_price, 2)
+        out["live_price"] = None if live_price is None else plan_mod.tick(live_price)
         print(json.dumps(out))
         return 0
     if argv and argv[0].lower() == "taxes":

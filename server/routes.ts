@@ -76,6 +76,7 @@ import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { publicPython, PublicPythonBusy } from "./publicPython";
+import { engineSentence } from "./engineSentence";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
@@ -6689,6 +6690,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json(JSON.parse(out));
     } catch (err: any) {
       if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
+      const said = engineSentence(err);
+      if (said) return res.status(400).json({ error: said });
       console.error("[plan] error:", err?.message || err);
       return res.status(500).json({ error: "Trade plan failed." });
     }
