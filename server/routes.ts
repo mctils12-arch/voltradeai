@@ -126,6 +126,7 @@ import { registerStormReportRoutes } from "./spcReports";
 import { registerHurricaneRoutes } from "./nhcStorms";
 import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
+import { createGoesBelts } from "./goesBelts";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
 import { bootCensusPoll, latestImports, censusEnabled } from "./censusImports";
@@ -2178,6 +2179,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         (quiet ? "; newest event is over " + METEORS_QUIET_AFTER_DAYS + " days old — sparse feed, not an outage" : ""),
       events: snap.events,
     });
+  });
+  const readGoesBelts = createGoesBelts(fetch); // today's outer radiation belt; asks NOAA at most every 10 min, only while someone has the layer on
+  app.get("/api/data/spaceweather/belts", async (_req, res) => {
+    const r = await readGoesBelts();
+    res.set("Cache-Control", r.error ? "no-store" : "public, max-age=300");
+    res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov), US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km", ...r });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
     const hit = latestSpaceWeather();

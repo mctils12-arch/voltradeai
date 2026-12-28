@@ -3510,6 +3510,28 @@
    "lod": {"camMinKm": 800, "fadeBandKm": 1200}
   },
   {
+   "id": "radiation_belts",
+   "name": "Space radiation (Van Allen belts)",
+   "kind": "raw",
+   "status": "live",
+   "altitudeRef": "orbit",
+   "band": {"id": "orbit", "floorM": 1000000, "ceilM": 50000000, "basis": "modelled", "note": "fast protons and electrons trapped by Earth's magnetic field, drawn as a gas cloud at true height from NASA's AE-8/AP-8 average model (inner belt strongest near 4,700 km up, outer near 19,100 km); only the outer belt's fullness today is measured, by NOAA's GOES satellite at 35,786 km"},
+   "group": "environmental",
+   "costTier": "moderate",
+   "source": "NASA AE-8 MAX / AP-8 MAX trapped radiation models; IGRF-14 magnetic field; NOAA SWPC GOES electrons over 2 MeV (all public domain or free to use)",
+   "description": "The two belts of radiation around the Earth, drawn as a soft cloud of gas that comes in as you zoom out, at true height and size. Where it is and how strong comes from NASA's long-run average model at solar maximum (electrons over 2 MeV, protons over 10 MeV) around the Earth's real tilted, off-centre magnetic field. How full the outer belt is today comes from NOAA's GOES satellite, at most 10 minutes behind. The curls in the smoke are decoration, not data. Not a radiation dose forecast and not for mission planning. Off by default.",
+   "renderKind": "volume",
+   "lod": {"camMinKm": 6000, "fadeBandKm": 12000},
+   "provenance": {
+    "license": "NASA NSSDC AE-8/AP-8 and NOAA SWPC: US government works, public domain; IGRF-14 (IAGA): free to use with credit",
+    "commercialOk": true,
+    "updateFreq": "model fixed; outer belt reading every 5 min at NOAA, read at most every 10 min",
+    "resolution": "model on 96 distances by 48 magnetic latitudes, 1 to 9 Earth radii; one satellite reading for the whole outer belt",
+    "coverage": "the whole Earth, from about 1,000 km up; below that the simple dipole field is only rough, so it isn't shown there",
+    "confidence": "estimated"
+   }
+  },
+  {
    "id": "meteors",
    "name": "Large meteors (NASA)",
    "kind": "raw",

@@ -150,6 +150,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { ArcLayer } from "@/lib/orbital/arcLayer";
@@ -1162,7 +1163,7 @@ const LAYER_GROUP: Record<string, string> = {
   storm_reports: "environmental",
   hurricanes: "environmental",
   lightning: "environmental",
-  spaceweather: "environmental", meteors: "environmental",
+  spaceweather: "environmental", radiation_belts: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
@@ -2378,7 +2379,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2528,6 +2529,13 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.radiation_belts && (
+                  <>
+                    <span className="vt-legend-chip"><i style={{ background: "#ff9a4d" }} /> Inner belt: fast protons</span>
+                    <span className="vt-legend-chip"><i style={{ background: "#59b8ff" }} /> Outer belt: fast electrons</span>
+                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. Shape and strength: NASA's AE-8/AP-8 average model. How full the outer belt is today: measured by NOAA's GOES satellite. The curls of smoke are decoration.</span>
                   </>
                 )}
                 {enabled.surfacewater && (
@@ -4502,6 +4510,7 @@ export default function DataMapPage() {
       return { ...s, [id]: { status, count, note } };
     });
   }, []);
+  useRadiationBelts({ mapRef, mapReady, enabled: !!enabled.radiation_belts, spaceActiveRef, spaceHandleRef, setStatus, poll: pollWhenVisible });
   useEffect(() => {
     const iv = window.setInterval(() => {
       setRuntime((s) => {
@@ -17263,6 +17272,7 @@ export default function DataMapPage() {
 
   // ── panel helpers ──
   const layerIcon = (id: string) =>
+    id === "radiation_belts" ? <Orbit size={15} /> :
     id === "imagery" ? <Satellite size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
     id === "seafloor" ? <Anchor size={15} /> :

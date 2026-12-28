@@ -1,0 +1,140 @@
+// beltShader - the space radiation cloud's two shaders (GLSL ES 3.00), kept as
+// plain strings so a test or a script can compile them without the page.
+//
+// One full-canvas triangle; every pixel walks its line of sight through the
+// field (beltField.json, NASA AE-8/AP-8) around a tilted, off-centre magnetic
+// dipole and adds up a glowing gas. The Earth stops the walk, so the cloud
+// really goes behind the planet and in front of it.
+//
+// WHERE the gas is and how dense comes from the field. The SMOKE in it (u_noise)
+// is decoration on that shape: the models are smooth. The panel says so.
+
+export const BELT_STEPS = 44;
+
+export const BELT_VERT = `#version 300 es
+out vec2 v_ndc;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  v_ndc = p;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+export const BELT_FRAG = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 v_ndc;
+layout(location = 0) out vec4 o_front; // nearer than the Earth
+layout(location = 1) out vec4 o_back;  // beyond it
+uniform vec3 u_cam;    // camera, Earth radii from the magnetic centre, z = magnetic north
+uniform vec3 u_fwd;    // line of sight = fwd + ndc.x * right + ndc.y * up
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform vec3 u_earth;  // the Earth's centre in the same frame
+uniform float u_rMax;
+uniform float u_shift; // how full the outer belt is today, in field units
+uniform float u_near;  // nearer than this the gas is thinned, Earth radii
+uniform float u_dense; // thinner when close, so the planet stays the subject
+uniform vec3 u_light;  // where the light on the smoke comes from (decoration)
+uniform sampler2D u_field; // r: electrons, g: protons; x = log distance, y = |sin latitude|
+uniform sampler3D u_noise;
+
+vec2 hit(vec3 ro, vec3 rd, float r) { // near and far distance to a sphere at the origin; y < x = missed
+  float b = dot(ro, rd), c = dot(ro, ro) - r * r, d = b * b - c;
+  if (d < 0.0) return vec2(1.0, 0.0);
+  float s = sqrt(d);
+  return vec2(-b - s, -b + s);
+}
+
+void main() {
+  vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
+  vec2 span = hit(u_cam, rd, u_rMax);
+  float t = max(span.x, 0.0), tEnd = span.y;
+  o_front = o_back = vec4(0.0);
+  if (tEnd <= t) return;
+  // everything short of the Earth's middle goes to one picture, the rest to
+  // the other; the second pass cuts the Earth out of the far one at full
+  // sharpness, so a small soft picture never leaves a ragged globe
+  float tMid = -dot(u_cam - u_earth, rd);
+  bool far = false;
+
+  float logR = 1.0 / log(u_rMax);
+  // a fixed per-pixel offset hides the steps
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 sum = vec3(0.0);
+  float clear = 1.0;
+  for (int i = 0; i < ${BELT_STEPS}; i++) {
+    vec3 p = u_cam + rd * t;
+    float r = max(length(p), 1.0);
+    float ds = 0.115 * r;
+    if (i == 0) { t += ds * jitter; p = u_cam + rd * t; r = max(length(p), 1.0); }
+    if (t >= tEnd) break;
+    if (!far && t > tMid) { far = true; o_front = vec4(sum, 1.0 - clear); sum = vec3(0.0); clear = 1.0; }
+    float s = abs(p.z) / r;
+    vec2 f = texture(u_field, vec2(log(r) * logR, s)).rg;
+    if (f.x + f.y > 0.02) {
+      float L = r / max(1.0 - s * s, 0.02);
+      float outer = smoothstep(2.3, 3.0, L);
+      float e = clamp(f.x + u_shift * outer, 0.0, 1.0);
+      e = pow(smoothstep(0.42, 1.0, e), 1.5) * mix(0.55, 1.0, outer);
+      float q = pow(smoothstep(0.35, 1.0, f.y), 1.4);
+      // smoke: strands that follow the field lines, torn and curled by a slow
+      // swirl (reading the noise at a place another noise has pushed)
+      vec3 swirl = texture(u_noise, p * 0.13).rgb; // three unlike noises in one read
+      float puff = swirl.r;
+      vec3 w = p + (swirl - 0.5) * 2.6;
+      vec2 dir = p.xy / max(length(p.xy), 1e-3);
+      float strand = texture(u_noise, vec3(dir * 0.62, log(L) * 1.1) + (w - p) * 0.05).r;
+      float curl = 1.0 - abs(2.0 * texture(u_noise, w * 0.21 + 0.11).r - 1.0); // bright along thin sheets: wisps
+      float fine = 1.0 - abs(2.0 * texture(u_noise, w * 0.52 + 0.63).r - 1.0);
+      float n = smoothstep(0.50, 0.92, strand * 0.30 + puff * 0.22 + curl * 0.30 + fine * 0.24);
+      e = max(0.0, e - (1.0 - n) * 0.66 * (1.05 - e)) * (0.07 + 1.5 * n * n);
+      q = max(0.0, q - (1.0 - n) * 0.50 * (1.05 - q)) * (0.18 + 1.25 * n * n);
+      // the gas around the camera itself is thinned, so the view is never fog
+      float near = smoothstep(0.0, 1.0, t / u_near);
+      float sigE = 0.50 * e * near * u_dense, sigQ = 1.05 * q * near * u_dense, sig = sigE + sigQ;
+      if (sig > 0.002) {
+        // a little relief: the side of each puff turned to the light is brighter
+        float lit = 0.5 + 2.6 * (puff - texture(u_noise, (p + u_light * 0.6) * 0.13).r);
+        vec3 blue = mix(vec3(0.07, 0.17, 0.62), vec3(0.40, 0.84, 1.0), smoothstep(0.05, 0.95, e));
+        vec3 amber = mix(vec3(0.80, 0.24, 0.10), vec3(1.0, 0.76, 0.42), smoothstep(0.10, 1.0, q));
+        float a = 1.0 - exp(-sig * min(ds, tEnd - t));
+        sum += clear * a * mix(0.62, 1.28, clamp(lit, 0.0, 1.0)) * (blue * sigE + amber * sigQ) / sig;
+        clear *= 1.0 - a;
+      }
+    }
+    t += ds;
+  }
+  if (far) o_back = vec4(sum, 1.0 - clear); else o_front = vec4(sum, 1.0 - clear);
+}`;
+
+/** Second pass, at the screen's own sharpness: far gas, the Earth's disc cut out of it, near gas on top. */
+export const BELT_JOIN = `#version 300 es
+precision highp float;
+in vec2 v_ndc;
+out vec4 o;
+uniform vec3 u_cam;
+uniform vec3 u_fwd;
+uniform vec3 u_right;
+uniform vec3 u_up;
+uniform vec3 u_earth;
+uniform float u_alpha;
+uniform float u_ground; // how much of the near gas is kept over the map itself
+uniform vec2 u_part; // the share of the small pictures in use this frame
+uniform sampler2D u_front;
+uniform sampler2D u_back;
+vec4 soft(sampler2D s, vec2 uv) { // four neighbours: takes the walk's grain out
+  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = 0.75 * px;
+  uv = min(uv * u_part, u_part - 1.5 * px); // never past the part drawn
+  return 0.25 * (texture(s, uv + d) + texture(s, uv - d) + texture(s, uv + vec2(d.x, -d.y)) + texture(s, uv + vec2(-d.x, d.y)));
+}
+void main() {
+  vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up), ro = u_cam - u_earth;
+  float b = dot(ro, rd), miss = sqrt(max(dot(ro, ro) - b * b, 0.0)); // how far the line of sight passes from the Earth's middle
+  float edge = max(fwidth(miss), 1e-5);
+  float earth = b < 0.0 ? 1.0 - smoothstep(1.0 - edge, 1.0 + edge, miss) : 0.0;
+  vec2 uv = v_ndc * 0.5 + 0.5;
+  vec4 front = soft(u_front, uv) * mix(1.0, u_ground, earth);
+  vec4 back = soft(u_back, uv) * (1.0 - earth);
+  vec4 c = front + back * (1.0 - front.a);
+  o = vec4(c.rgb, c.a * 0.85) * u_alpha; // premultiplied, a little more light than cover: it glows
+}`;
