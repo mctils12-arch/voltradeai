@@ -128309,3 +128309,19 @@ NOT CHECKED: a real mouse on the live map.
 COST: none.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+
+**Asked:** "if they're static and they don't move, then why redraw them?".
+
+**Found.** Road names were the dearest layer of one frame (27 ms on a slow moment of the owner's laptop, rail names 18). MapLibre places every letter again on every frame, makes several objects a letter, and with 3D terrain looks up the height of the ground at every bend, then throws it away: a letter's place in the ground's own plane has no height.
+
+**Built.** The same arithmetic in the same order on plain numbers, each piece of a line measured once a name, three questions to MapLibre a name. While the camera stands still and the same names show, nothing is placed or sent (once a second it is, for heights that arrive late).
+
+**On the test bench** (MapLibre's own arrays, camera and code; globe, tilt 60, 2,500 names of 31,500 letters, almost all in view): 9.7 ms before, 3.6 after; with a cheap stand-in for the terrain 11.2 and 3.7. Real terrain heights cost more than the stand-in, so the gain should be larger there. Every letter is the same to the last bit in 160 views (flat, tilted to 80, turned, globe, over hills).
+
+**Not measured yet:** a real browser with road and rail names on (`VT.open('many')`, moving).
+
+**What is left:** drawing them, and placing them against each other a few times a second.
+
+**Rollback:** revert; or drop the one line `installLineNames(map)`.
