@@ -111,7 +111,7 @@ export default function LoginPage({ onLogin, notice, intro, create }: LoginProps
         queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
         onLogin?.();
       } else {
-        setError(data.error || "Invalid credentials");
+        setError(!data.error || data.error === "Invalid credentials" ? "That email and password don't match an account." : data.error);
       }
     } catch {
       setError("Connection failed");

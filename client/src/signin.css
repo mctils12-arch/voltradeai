@@ -37,7 +37,7 @@ body:has(.vt-signin)::after { display: none; } /* the old screen-line texture (i
 .vt-signin-box button { position: absolute; top: 3px; right: 3px; height: 44px; min-width: 60px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text-secondary); font-size: 14px; font-weight: 500; }
 .vt-signin-box button:hover { color: var(--text-primary); }
 .vt-signin-field > div:first-child button, .vt-signin-other button { position: relative; padding: 0; border: 0; background: none; color: var(--accent-bright); font-size: inherit; font-weight: 500; }
-.vt-signin-field > div:first-child button::after, .vt-signin-other button::after { content: ""; position: absolute; inset: -12px -8px; } /* a 44 px target around small text */
+.vt-signin-field > div:first-child button::after, .vt-signin-other button::after { content: ""; position: absolute; inset: -14px -8px; } /* a 44 px target around small text */
 .vt-signin-field > div:first-child button:hover, .vt-signin-other button:hover, .vt-signin p a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .vt-signin p a { color: var(--accent-bright); }
 
