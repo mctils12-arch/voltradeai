@@ -12,7 +12,7 @@ import { decodeVtm2, unpackVtm } from "./vtm2.js";
 import { AIR_MODEL_IDS, airModelFor, airModelLabel } from "./airTypes.js";
 import { SHIP_MODEL_IDS, shipModelFor, shipModelLabel, shipScale } from "./shipTypes.js";
 import { SAT_MODEL_IDS, satDesignFor, satDesignLabel } from "./satDesigns.js";
-import { CRAFT_STRIDE_BYTES, inspectView, selectedPx, TAIL_SIT, craftFloorPx, craftLight, craftTriangleBudget, dayFactor, packCraft, planCraft, shadowPatch, sunEnu, viewMargin, type CraftItem } from "./craftField.js";
+import { CRAFT_STRIDE_BYTES, metresPerPx, selectedPx, TAIL_SIT, craftFloorPx, craftLight, craftTriangleBudget, dayFactor, packCraft, planCraft, shadowPatch, sunEnu, viewMargin, type CraftItem } from "./craftField.js";
 import { noseForward, satAttitude, satLight, satSunlight } from "./satMesh.js";
 import { planShips, symbolHandover } from "../vesselLayer.js";
 import { VT_LIT_GLSL } from "./litShader.js";
@@ -287,17 +287,23 @@ test("ship symbols are handed over whenever the models cover them, even if the s
   assert.equal((symbolHandover(one, true, "230000001") as unknown[][])[1][0], "any");
 });
 
-test("the plane or ship you tap is drawn large, like a tapped satellite, and Inspect fills the view", () => {
-  assert.equal(Math.round(selectedPx(9.2, 700, false)), 201, "where a tap on a plane lands");
-  assert.equal(selectedPx(3, 700, false), 72, "zoomed out it never disappears");
-  assert.ok(selectedPx(15, 700, true) <= 120, "parked, it does not bury the apron");
-  assert.ok(selectedPx(9.2, 300, false) <= 126, "a phone with its card open keeps room around it");
-  const v = inspectView("air", 9.2, 700);
-  assert.deepEqual([v.zoom, v.px], [10.8, 504]);
-  assert.equal(selectedPx(v.zoom, 700, false, v), 504);
-  assert.equal(Math.round(selectedPx(v.zoom + 1, 700, false, v)), 1008, "zooming in brings it closer");
-  assert.equal(selectedPx(7, 700, false, v), selectedPx(7, 700, false), "zoomed back out it is its tapped size again");
-  assert.equal(inspectView("air", 20, 700).zoom, 14);
+test("the plane you tap in the sky is drawn large, like a tapped satellite; near buildings a craft is as long as it is", () => {
+  const at = (z: number) => metresPerPx(z, 35.2), jet = 44.5; // Charlotte, an A321
+  assert.equal(Math.round(selectedPx(9.2, 700, 9000, at(9.2))), 201, "where a tap on a plane lands");
+  assert.equal(selectedPx(3, 700, 9000, at(3)), 72, "zoomed out it never disappears");
+  assert.ok(selectedPx(9.2, 300, 9000, at(9.2)) <= 126, "a phone with its card open keeps room around it");
+  assert.equal(selectedPx(9.2, 700, 0, at(9.2)), 72, "parked, seen from far out");
+  // Mike, 2026-12-28, 3D Charlotte at zoom 16: "why so large on the ground"
+  for (const z of [15.6, 16.1, 17, 18.5]) {
+    assert.equal(selectedPx(z, 900, 0, at(z)), 0, `zoom ${z}: nothing holds it up`);
+    assert.equal(craftFloorPx(z, jet, "ground", at(z)), 0);
+    assert.equal(craftFloorPx(z, 200, "water", at(z)), 0);
+  }
+  assert.ok(craftFloorPx(16, 8, "air", at(16)) > 14, "a small plane in the sky is still seen");
+  // on the way in and on the way down its size on screen never jumps
+  const px = (z: number, h: number) => Math.max(selectedPx(z, 900, h, at(z)), jet / at(z));
+  for (let z = 8; z < 19; z += 0.05) assert.ok(Math.abs(px(z + 0.05, 0) - px(z, 0)) < Math.max(2.5, 0.05 * px(z, 0)), `zoom ${z.toFixed(2)}`);
+  for (let h = 0; h < 2000; h += 10) assert.ok(Math.abs(px(15, h + 10) - px(15, h)) < 4, `${h} m up`);
 });
 
 test("a followed satellite flies nose first and shows its underside from below", () => {

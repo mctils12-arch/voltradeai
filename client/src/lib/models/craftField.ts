@@ -175,9 +175,10 @@ void main() {
   }
   float h = radians(i_a.w);
   // a few degrees of climb is invisible on a small craft: exaggerate it
-  // there, show it true once the craft is large
+  // there, show it true once the craft is large. A descent is always true: a
+  // plane coming in to land does not hang on its nose
   bool sits = i_b.w > 1.0; // parked on its tail wheel: the true angle, turned about the main wheels
-  float g = clamp(atan(i_b.x) * (sits ? 1.0 : mix(2.5, 1.0, smoothstep(60.0, 180.0, px))), -0.5236, 0.5236);
+  float g = clamp(atan(i_b.x) * (sits || i_b.x < 0.0 ? 1.0 : mix(2.5, 1.0, smoothstep(60.0, 180.0, px))), -0.5236, sits ? 0.5236 : 0.2618);
   float lift = sits ? (1.0 - i_b.w) * sin(g) : 0.0;
   vec3 fwd = vec3(sin(h) * cos(g), cos(h) * cos(g), sin(g));
   vec3 rgt = vec3(cos(h), -sin(h), 0.0);
@@ -336,35 +337,41 @@ export function craftLight(sun: readonly [number, number, number]): [number, num
   return [v[0] / n, v[1] / n, v[2] / n];
 }
 
+/** Pure: how much of its least size a craft keeps at this ground scale: all of
+ *  it from far out, none where buildings stand on the map (about zoom 13 to
+ *  15.5). There a craft is as long as it is, so a jet is never bigger than the
+ *  terminal it parks at (Mike, 2026-12-28: "why so large on the ground"). */
+export function fromAfar(mPerPx: number): number {
+  return smooth(Math.log2(1.4), Math.log2(8), Math.log2(Math.max(1e-6, mPerPx)));
+}
+
 /** Pure: smallest on-screen size (CSS px) at a zoom. Bigger craft are drawn a
- *  little bigger; parked ones smaller so a full apron stays readable. */
-export function craftFloorPx(zoom: number, lengthM: number, onGround = false): number {
+ *  little bigger; parked ones smaller so a full apron stays readable. Close
+ *  up nothing on the ground or the water is held up to it; in the sky a small
+ *  plane keeps enough of it to be seen. */
+export function craftFloorPx(zoom: number, lengthM: number, where: "air" | "ground" | "water" = "air", mPerPx = Infinity): number {
   const z = Math.min(1, Math.max(0, (zoom - 8) / 6));
   const base = 30 + 38 * z;
   const size = 0.78 + 0.34 * Math.min(1.6, Math.max(0, lengthM / 40));
-  return base * size * (onGround ? 0.62 : 1);
+  const far = fromAfar(mPerPx);
+  return base * size * (where === "air" ? 0.3 + 0.7 * far : where === "ground" ? 0.62 * far : far);
 }
-
-/** INSPECT, as for a satellite: at `zoom` the selected craft is `px` long, and
- *  it grows and shrinks with the map from there. */
-export interface InspectSize { zoom: number; px: number }
 
 /** Pure: how long (CSS px) the SELECTED craft is drawn at least. A satellite
  *  you tap fills a good part of the view and grows as you zoom in; so does the
- *  plane or ship you tap (Mike, Dec 28: "when you click on plane it should show
- *  like the sats"). In the air there is room for it; on the ground or the water
- *  it stays small enough not to bury the apron or the harbour around it. */
-export function selectedPx(zoom: number, shortSidePx: number, surface: boolean, inspect: InspectSize | null = null): number {
-  const grow = 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57);
-  const base = Math.max(72, Math.min(surface ? 120 : 210, grow, shortSidePx * (surface ? 0.3 : 0.42)));
-  return inspect ? Math.max(base, Math.min(1600, inspect.px * Math.pow(2, zoom - inspect.zoom))) : base;
+ *  plane you tap up in the sky (Mike, Dec 28: "when you click on plane it
+ *  should show like the sats"). `heightM` is its height over the ground (0 =
+ *  on it, or afloat): low down, what is around it shows how big it is, so it
+ *  comes down to its real length as you come in. */
+export function selectedPx(zoom: number, shortSidePx: number, heightM: number, mPerPx: number): number {
+  const sky = Math.max(72, Math.min(210, 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57), shortSidePx * 0.42));
+  const up = smooth(150, 1200, heightM);
+  return sky * up + 72 * fromAfar(mPerPx) * (1 - up);
 }
 
-/** Pure: where Inspect takes the camera, and how long the craft is there. */
-export function inspectView(what: "air" | "surface", zoomNow: number, shortSidePx: number): InspectSize {
-  const [near, far] = what === "air" ? [10.8, 14] : [15, 18];
-  return { zoom: Math.min(far, Math.max(near, zoomNow + 1)), px: Math.min(900, shortSidePx * 0.72) };
-}
+/** Inspect moves the camera until the craft is this much of the shorter side
+ *  of the view. It never enlarges the craft. */
+export const INSPECT_FILL = 0.72;
 
 /** the shorter side of what the cards leave free of the map, CSS px */
 export function freeShortSide(map: MapLibreMap | null): number {

@@ -200,8 +200,16 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
     const dt = b.t - a.t;
     if (dt > 0) {
       gs[i] = (distMeters(a.la, a.lo, b.la, b.lo) / dt) * MS_TO_KT;
-      if (a.al != null && b.al != null) vs[i] = ((b.al - a.al) / dt) * M_TO_FT * 60;
     }
+    // A fix on the ground carries height 0, whatever the airport's own height: the step between it and the last one in
+    // the air is no descent (at Charlotte, 748 ft up, it read as 3,746 ft a minute on the runway). On the ground there is
+    // no climb; in the air only neighbors in the air count.
+    if (!fixes[i].al) continue;
+    let p = i, q = i;
+    while (p > 0 && i - p < 2 && fixes[p - 1].al) p--;
+    while (q < fixes.length - 1 && q - i < 2 && fixes[q + 1].al) q++;
+    const dv = fixes[q].t - fixes[p].t;
+    if (dv > 0) vs[i] = (((fixes[q].al as number) - (fixes[p].al as number)) / dv) * M_TO_FT * 60;
   }
 
   // total distance → adaptive spacing under the sample cap
