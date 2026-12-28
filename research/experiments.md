@@ -127565,3 +127565,12 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+## 2026-12-28 (owner-directed session, Sunday evening ET, market closed) [REPAIR] — the freshness table called the satellite archive dead while it was being written (v1.0.1830)
+ASK: Mike, 2026-12-27, "all fix them" and "Release them"; this is what the live check after #2185 found.
+TERRITORY: datacore/manifests/satellites.json (one line), server/streamsInventory.test.ts. No bot, strategy or measurement code.
+FOUND, 2026-12-28 00:02-00:07Z: /api/data/satellites served all four groups from the new source (17 / 11,153 / 40 / 556) with no write error in the logs, yet /api/data/freshness still read archive:satellites "dead". The archive keeps one folder per group; the inventory scan looks inside folders only when the manifest says "layout": "per_entity_dirs", and this manifest did not.
+CHANGED: the manifest says so. The test writes a record through archiveGp and reads it back under the real manifest; it fails without the line. satellites is the only other stream kept in folders.
+NOT A FAULT: nrcreactorstatus reads late because NRC itself has posted nothing after 12-23 (its 2026 page, read 00:07Z). The four FAA chart rows wait on the bake settings already on the owner's list.
+LIVE CHECK after deploy: archive:satellites leaves not_fresh.
+ROLLBACK: revert.
+STARVED: no.
