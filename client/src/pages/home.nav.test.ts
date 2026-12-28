@@ -52,9 +52,9 @@ test("the drop-downs are buttons a keyboard can work, and claim no menu keys the
   assert.match(nav, /onBlur=\{\(e\) => \{ if \(e\.relatedTarget instanceof Node && !e\.currentTarget\.contains\(e\.relatedTarget\)\)/, "leaving with Tab closes it");
 });
 
-test("signing out drops every cached answer before the page changes", () => {
+test("signing out drops every cached answer", () => {
   const out = home.slice(home.indexOf("const handleLogout"), home.indexOf("const isTradeTab"));
-  assert.match(out, /setQueryData\(\["\/api\/auth\/me"\], \{ authenticated: false \}\);\s*queryClient\.removeQueries\(\{ predicate: \(q\) => q\.queryKey\[0\] !== "\/api\/auth\/me" \}\);/);
+  assert.match(out, /setQueryData\(\["\/api\/auth\/me"\], \{ authenticated: false \}\);\s*setActiveTab\("analyze"\);[\s\S]{0,160}queryClient\.removeQueries\(\{ predicate: \(q\) => q\.queryKey\[0\] !== "\/api\/auth\/me" \}\);/);
 });
 
 test("the four standalone owner buttons are gone from the desktop nav", () => {

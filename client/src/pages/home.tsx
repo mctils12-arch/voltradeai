@@ -415,9 +415,10 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     }
     // nothing the account could see stays behind for whoever uses this browser next
     queryClient.setQueryData(["/api/auth/me"], { authenticated: false });
+    setActiveTab("analyze");
+    await new Promise((done) => setTimeout(done, 0)); // the signed-in panels leave first, or they would ask again
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "/api/auth/me" });
     queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-    setActiveTab("analyze");
   };
 
   // ── The Trade world (2026-10-29, human: "it needs to look like the bot UI

@@ -12,3 +12,23 @@ export function scannerGapLine(missing: readonly ScannerGap[] | undefined): stri
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : null;
 }
+
+/** The screener's filters. Their limits are fixed, so the page says them. */
+export type ScannerFilter = "all" | "gainers" | "losers" | "high_volume";
+export const MOVE_PCT = 1;
+export const HIGH_VOLUME_SHARES = 2_000_000;
+
+export function passesFilter(filter: ScannerFilter, stock: { change_pct: number | null; volume: number }): boolean {
+  if (filter === "gainers") return stock.change_pct !== null && stock.change_pct > MOVE_PCT;
+  if (filter === "losers") return stock.change_pct !== null && stock.change_pct < -MOVE_PCT;
+  if (filter === "high_volume") return stock.volume > HIGH_VOLUME_SHARES;
+  return true;
+}
+
+/** What the chosen filter leaves out; null for "All". */
+export function filterLine(filter: ScannerFilter): string | null {
+  if (filter === "gainers") return `Gainers shows stocks up more than ${MOVE_PCT}%. Smaller moves are left out.`;
+  if (filter === "losers") return `Losers shows stocks down more than ${MOVE_PCT}%. Smaller moves are left out.`;
+  if (filter === "high_volume") return `High volume shows stocks with more than ${HIGH_VOLUME_SHARES / 1e6} million shares traded.`;
+  return null;
+}
