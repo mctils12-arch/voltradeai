@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   surfacePixelRatio,
   classifyDevice, govInit, govStep, median,
   setOverloaded, isOverloaded, overloadFromState,
-  GOV_OVERLOAD_MS, GOV_OVERLOAD_HOLD_MS, GOV_CALM_MS, GOV_CALM_HOLD_MS, GOV_COOLDOWN_MS, GOV_STRETCH_GRACE_MS,
+  GOV_OVERLOAD_MS, GOV_OVERLOAD_HOLD_MS, GOV_COOLDOWN_MS, GOV_STRETCH_GRACE_MS,
+  GOV_BOOT_GRACE_MS, GOV_TRIAL_MS, GOV_FUTILE_MS, GOV_SHARP_HOLD_MS, DEVICE_NOTES, deviceNoteLines, type GovState,
   isFragileGpu,
 } from "./deviceTier";
 
@@ -58,67 +60,73 @@ test("modern UHD 620+ integrated graphics is NOT flagged weak", () => {
 
 // ── governor ────────────────────────────────────────────────────────────────
 
-test("sustained overload steps the ratio down one ladder notch, with a note", () => {
-  let st = govInit(2, 0);
-  // overload begins at t=20s (past cooldown), must hold for HOLD_MS
-  let d = govStep(st, 200, 20_000);
-  assert.equal(d.apply, undefined); // just started
-  d = govStep(d.state, 200, 20_000 + RES_HOLD);
-  assert.equal(d.apply, 1.75);
-  assert.match(d.note ?? "", /Render resolution lowered/);
-  assert.match(d.note ?? "", /all layers and data stay on/);
+const T0 = GOV_BOOT_GRACE_MS; // the first load is behind us
+/** hold one frame time for `ms`, read every 2 s as the page does; the decisions that changed the ratio */
+function hold(st: GovState, frameMs: number, from: number, ms: number) {
+  const steps: { at: number; ratio: number; why?: string }[] = [];
+  for (let t = from; t <= from + ms; t += 2_000) {
+    const d = govStep(st, frameMs, t);
+    st = d.state;
+    if (d.apply !== undefined) steps.push({ at: t - from, ratio: d.apply, why: d.why });
+  }
+  return { st, steps, end: from + ms };
+}
+
+test("a minute under ~11 fps, with the other levers already in, is what it takes to give up sharpness", () => {
+  const h = hold(govInit(2, 0), 200, T0, RES_HOLD);
+  assert.deepEqual(h.steps, [{ at: RES_HOLD, ratio: 1.75, why: "overload" }]);
+  assert.ok(RES_HOLD >= 60_000);
 });
 
 test("a momentary spike does NOT step down (hold requirement)", () => {
-  let st = govInit(2, 0);
-  let d = govStep(st, 200, 20_000);
-  d = govStep(d.state, 20, 21_000); // recovered before the hold elapsed
-  d = govStep(d.state, 200, 22_000); // spike again — overload clock restarts
-  d = govStep(d.state, 200, 22_000 + RES_HOLD - 1_000);
-  assert.equal(d.apply, undefined);
+  let h = hold(govInit(2, 0), 200, T0, RES_HOLD - 4_000);
+  h = hold(h.st, 20, h.end + 2_000, 0);
+  h = hold(h.st, 200, h.end + 2_000, RES_HOLD - 2_000); // the overload clock restarts
+  assert.deepEqual(h.steps, []);
 });
 
-test("steps are rate-limited by the cooldown", () => {
-  let st = govInit(2, 0);
-  let d = govStep(st, 200, 20_000);
-  d = govStep(d.state, 200, 20_000 + RES_HOLD); // -> 1.75
-  assert.equal(d.apply, 1.75);
-  const stepAt = 20_000 + RES_HOLD;
-  // still overloaded immediately after: no second step inside the cooldown
-  d = govStep(d.state, 200, stepAt + 1_000);
-  d = govStep(d.state, 200, stepAt + RES_HOLD);
-  assert.equal(d.apply, undefined);
-  // overload persisted through the cooldown: next notch lands once the
-  // full resolution hold has renewed past the cooldown
-  d = govStep(d.state, 200, stepAt + 1_000 + RES_HOLD);
-  assert.equal(d.apply, 1.5);
+test("the first load never lowers the sharpness, however slow it is", () => {
+  assert.deepEqual(hold(govInit(2, 0), 900, 0, GOV_BOOT_GRACE_MS - 2_000).steps, []);
 });
 
-test("ratio floors at 1 — no step below the ladder", () => {
-  let st = govInit(1, 0);
-  let d = govStep(st, 500, 20_000);
-  d = govStep(d.state, 500, 20_000 + RES_HOLD);
-  assert.equal(d.apply, undefined);
-  assert.equal(d.state.ratio, 1);
+test("a step that does not help is taken back, and not tried again for ten minutes", () => {
+  const h = hold(govInit(1.5, 0), 200, T0, RES_HOLD + GOV_TRIAL_MS + GOV_FUTILE_MS - 4_000);
+  assert.deepEqual(h.steps, [
+    { at: RES_HOLD, ratio: 1.25, why: "overload" },
+    { at: RES_HOLD + GOV_TRIAL_MS, ratio: 1.5, why: "no help" },
+  ]);
 });
 
-test("sustained calm steps back up but never above the device ceiling", () => {
-  // classified ceiling 1.5 (reduced tier); driven down to 1, then calm
+test("a step that helps stays, and a map still drowning goes on down to the floor of 1", () => {
+  let h = hold(govInit(1.5, 0), 400, T0, RES_HOLD); // -> 1.25
+  h = hold(h.st, 200, h.end + 2_000, RES_HOLD);
+  assert.equal(h.st.ratio, 1);
+  h = hold(h.st, 120, h.end + 2_000, 4 * RES_HOLD);
+  assert.deepEqual(h.steps, []);
+});
+
+test("sharpness comes back in one step once the map runs well enough, never above the ceiling", () => {
+  let h = hold(govInit(1.5, 0), 400, T0, RES_HOLD);
+  h = hold(h.st, 200, h.end + 2_000, RES_HOLD); // -> 1
+  // 40 ms is 25 fps: under the old rule this map stayed soft for good
+  h = hold(h.st, 40, h.end + 2_000, 10 * GOV_SHARP_HOLD_MS);
+  assert.equal(h.steps.length, 1);
+  assert.equal(h.steps[0].ratio, 1.5);
+  assert.equal(h.steps[0].why, "sharp again");
+  assert.ok(h.steps[0].at <= GOV_SHARP_HOLD_MS + 2 * GOV_COOLDOWN_MS);
+});
+
+test("no flapping: each return to full sharpness needs a longer hold than the last", () => {
   let st = govInit(1.5, 0);
-  let d = govStep(st, 200, 20_000);
-  d = govStep(d.state, 200, 20_000 + RES_HOLD); // -> 1.25
-  assert.equal(d.apply, 1.25);
-  const t0 = 20_000 + RES_HOLD + GOV_COOLDOWN_MS + 1;
-  d = govStep(d.state, 10, t0);
-  d = govStep(d.state, 10, t0 + GOV_CALM_HOLD_MS); // -> back up one notch
-  assert.equal(d.apply, 1.5);
-  assert.match(d.note ?? "", /restored/);
-  // more calm: already at ceiling, no further step
-  const t1 = t0 + GOV_CALM_HOLD_MS + GOV_COOLDOWN_MS + 1;
-  d = govStep(d.state, 10, t1);
-  d = govStep(d.state, 10, t1 + GOV_CALM_HOLD_MS);
-  assert.equal(d.apply, undefined);
-  assert.equal(d.state.ratio, 1.5);
+  let t = T0;
+  const waits: number[] = [];
+  for (let k = 0; k < 3; k++) {
+    let h = hold(st, 200, t, RES_HOLD + 2_000);
+    h = hold(h.st, 40, h.end + 2_000, 300_000);
+    waits.push(h.steps[0].at);
+    st = h.st; t = h.end + 2_000;
+  }
+  assert.ok(waits[1] > waits[0] && waits[2] > waits[1], waits.join());
 });
 
 test("between-band readings reset both trend clocks", () => {
@@ -162,16 +170,29 @@ test("setOverloaded/isOverloaded module store round-trips", () => {
 });
 
 test("lever order: tick-stretch flag engages before any resolution step (round-16 quality contract)", () => {
-  let st = govInit(2, 0);
-  let d = govStep(st, 200, 20_000);
-  const atFlag = 20_000 + GOV_OVERLOAD_HOLD_MS;
-  d = govStep(d.state, 200, atFlag);
-  assert.equal(overloadFromState(d.state, atFlag, false), true, "smoothness lever on at the hold");
-  assert.equal(d.apply, undefined, "resolution untouched while the stretch grace runs");
-  d = govStep(d.state, 200, atFlag + GOV_STRETCH_GRACE_MS - 1_000);
-  assert.equal(d.apply, undefined, "still untouched just inside the grace");
-  d = govStep(d.state, 200, atFlag + GOV_STRETCH_GRACE_MS);
-  assert.equal(d.apply, 1.75, "pixels sacrificed only after the grace expires");
+  const h = hold(govInit(2, 0), 200, T0, GOV_OVERLOAD_HOLD_MS);
+  assert.equal(overloadFromState(h.st, h.end, false), true, "smoothness lever on at the hold");
+  assert.deepEqual(h.steps, [], "resolution untouched while the stretch grace runs");
+  const later = hold(h.st, 200, h.end + 2_000, GOV_STRETCH_GRACE_MS - 4_000);
+  assert.deepEqual(later.steps, [], "still untouched just inside the grace");
+  assert.equal(govStep(later.st, 200, h.end + GOV_STRETCH_GRACE_MS).apply, 1.75, "pixels sacrificed only after the grace expires");
+});
+
+test("the map says what it eased, in plain words, only when it did", () => {
+  assert.deepEqual(deviceNoteLines([]), []);
+  const lines = deviceNoteLines(["lean", "soft"]);
+  assert.deepEqual(lines.slice(0, 2), [DEVICE_NOTES.soft, DEVICE_NOTES.lean]);
+  assert.match(lines[2], /all the data stay on/);
+  for (const l of Object.values(DEVICE_NOTES)) assert.doesNotMatch(l, /×|—|governor|tier/);
+});
+
+test("nothing pops up over the map for it: one mark, pressed to read (owner 2026-12-27)", () => {
+  const src = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const page = src("../pages/datamap.tsx");
+  assert.match(page, /<DeviceMark notes=\{deviceNotes\} \/>/);
+  assert.doesNotMatch(page, /setDeviceNotice|Render resolution/);
+  assert.match(page, /noteDevice\("capped", tier\.tier === "reduced"\)/); // a 3x phone drawn at 2x is not news
+  assert.match(src("../components/DeviceMark.tsx"), /useState\(false\)/);
 });
 
 // ── fragile-GPU classification (repair 2026-08-05) ──────────────────────────

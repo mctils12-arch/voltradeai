@@ -2,7 +2,7 @@
 AlphaDesk — top-down market context from live data.
 
 Derives the shared market backdrop (the "Market Context" pillar) from real price
-series instead of sample values:
+series:
 
   - spx_above_200dma     : SPY's last close vs its 200-day simple moving average
   - breadth_pct_above_50dma : fraction of the 11 SPDR sector ETFs above their own
@@ -10,8 +10,8 @@ series instead of sample values:
   - vix                  : best-effort via Polygon's index snapshot
   - trend_label          : risk_on / neutral / risk_off, derived from the above
 
-Yields and credit spreads have no keyless live source wired, so they fall back
-to sample values (the engine already tolerates partial fills). The math here is
+Yields and credit spreads have no source we may display, so they stay empty and
+the pillar names them as not available. The math here is
 pure (operates on already-fetched close series) so it's unit-checkable offline;
 only `LiveProvider.market_context` touches the network.
 """

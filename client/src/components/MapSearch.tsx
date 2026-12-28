@@ -36,6 +36,7 @@ import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 import { AirlineGroupNav } from "./AirlineGroupNav";
+import { MapBannerButton } from "./MapBanner";
 
 export const AIRPORT_ZOOM = 10;
 const DEBOUNCE_MS = 120;
@@ -225,6 +226,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   return (
     <div className="vt-map-search" ref={rootRef} data-vt-map-search>
       <div className="vt-map-search-field" tabIndex={-1} data-vt-map-search-park>
+        <MapBannerButton />
         <Search size={15} aria-hidden className="vt-map-search-glass" />
         <input
           ref={inputRef}

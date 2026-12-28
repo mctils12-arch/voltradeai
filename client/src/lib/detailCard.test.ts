@@ -235,7 +235,11 @@ test("a click on empty ground with a plane selected folds its card too (the plan
 test("the DETAILS expander exists only on the side card; the phone page always renders its body", () => {
   assert.match(page, /\{!cardFull && \(\s*<button className="vt-card-details-toggle"/);
   assert.match(page, /\{bodyShown\(cardFull, detailsOpen\) && \(\s*<div className="vt-card-detbody/);
-  assert.doesNotMatch(page, /className="vt-card-handle"/, "the bottom-sheet handle is gone");
+  // owner 2026-12-27 ("when you click on an object it sends you to it"): the card opens over the lower part of
+  // the map so the object stays in view, and its handle opens the page (lib/cardSheet.ts). The page itself, as of
+  // 2026-12-15, still has none: "Show on map" is the way back.
+  assert.match(page, /\{cardFull && !cardPage && \(\s*<button className="vt-card-handle"/, "only the part-height card has a handle");
+  assert.equal(page.match(/className="vt-card-handle"/g)!.length, 1);
 });
 
 // EVERY LAYER USES THE ONE CARD. The inventory (owner: "inventory them all first"): every kind a /data
@@ -250,6 +254,7 @@ const INVENTORY = [
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
   "ironsteelplant", "chemicalplant", "lngshipyard", "steelrawmaterials", "spaceweather", "nrcreactor",
   "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace", "airmonitor", "snowstation",
+  "space_junk", "infraevent",
 ];
 
 test("every inventoried layer kind opens the one shared card", () => {
