@@ -1,13 +1,25 @@
 // The federal contracts page's counts, in words. The server holds every
 // contract action of the last few days and sends the largest ones
-// (server/usaSpending.ts largestContracts), so the page must say which part
+// (server/usaSpending.ts contractsForPage), so the page must say which part
 // of the whole it shows.
 
 export const PAGE_ROWS = 100;
 
 const n = (x: number) => x.toLocaleString("en-US");
 
-/** "The 500 largest of 6,432 contract actions from the last few days. 120 of these 500 match a listed company." */
+/** "6,432 contract actions from the last few days, 612 of them by listed companies." */
+export const contractsHeldLine = (total: number, listed: number): string =>
+  `${n(total)} contract action${total === 1 ? "" : "s"} from the last few days, ${n(listed)} of them by listed companies.`;
+
+/** Which part of the whole the list and its search go through; "" when it is all of it. */
+export function contractsLoadedLine(c: { total: number; sent: number; listedTotal: number; listedSent: number }, listedOnly: boolean): string {
+  if (listedOnly ? c.listedSent >= c.listedTotal : c.sent >= c.total) return "";
+  return listedOnly
+    ? `This list and its search cover the ${n(c.listedSent)} largest of the ${n(c.listedTotal)} by listed companies.`
+    : `This list and its search cover ${n(c.sent)} of the ${n(c.total)}: the largest, and the largest by listed companies.`;
+}
+
+/** For an answer without the listed companies' count. "The 500 largest of 6,432 contract actions from the last few days. 120 of these 500 match a listed company." */
 export function contractsLine(total: number, sent: number, matched: number): string {
   const which = sent >= total
     ? `${n(total)} contract action${total === 1 ? "" : "s"} from the last few days.`

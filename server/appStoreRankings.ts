@@ -334,12 +334,12 @@ export function lookupAppStoreTickerHistory(ticker: string, days: number, baseDi
   return out;
 }
 
-export interface AppStoreTrendPoint { date: string; ranked_slots: number; total_slots: number; total_rating_count: number; }
+export interface AppStoreTrendPoint { date: string; ranked_slots: number; total_slots: number; total_rating_count: number | null; }
 
 /** Watchlist-wide trend: how many (ticker,storefront,chart) slots landed a
  *  non-null rank that day, out of the slots actually fetched, plus summed
- *  rating counts across whichever apps returned a Lookup row — ascending by
- *  date. total_slots is the day's OWN fetched-row count (not a hardcoded
+ *  rating counts — null on a day when any app's count is missing, because a
+ *  sum over fewer apps would read as a fall — ascending by date. total_slots is the day's OWN fetched-row count (not a hardcoded
  *  16*3*2), so a dead storefront/chart cycle (fetchAppStoreSnapshot's own
  *  per-source try/catch) never silently deflates the ratio's denominator. */
 export function readAppStoreAggregateHistory(days: number, baseDir?: string): AppStoreTrendPoint[] {
@@ -352,7 +352,8 @@ export function readAppStoreAggregateHistory(days: number, baseDir?: string): Ap
       date: iso,
       ranked_slots: rankRows.filter((r) => r.rank !== null).length,
       total_slots: rankRows.length,
-      total_rating_count: ratingRows.reduce((s, r) => s + (r.ratingCount ?? 0), 0),
+      total_rating_count: ratingRows.length && ratingRows.every((r) => r.ratingCount !== null)
+        ? ratingRows.reduce((s, r) => s + (r.ratingCount ?? 0), 0) : null,
     };
   });
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));

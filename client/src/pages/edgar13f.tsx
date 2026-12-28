@@ -30,6 +30,7 @@ import { FeedBody } from "@/lib/feed";
 import { heldAmountText } from "@/lib/dataPageWords";
 import { dayWords } from "@/lib/dayWords";
 import { noHoldingsReason } from "@/lib/pageFigures";
+import { largestOfLine } from "@/lib/figureWords";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { useFilingHistory } from "@/lib/useFilingHistory";
@@ -58,6 +59,8 @@ interface Filing13F {
   otherManagersCount: number | null;
   holdings: Holding13F[] | null;
   holdingsOmitted: boolean;
+  /** set only where the list was cut to the largest: how many there were */
+  holdingsTotal?: number;
 }
 interface HistoryPayload {
   kind: string;
@@ -249,7 +252,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
 
           <div className="vt-filings-sub" ref={detailRef}>
             {active
-              ? `Largest holdings first: ${active.managerName || "this manager"}, quarter ended ${active.periodOfReport || "not stated"}`
+              ? `Largest holdings first: ${active.managerName || "this manager"}, quarter ended ${active.periodOfReport || "not stated"}.${largestOfLine(holdings.length, active.holdingsTotal ?? active.entryTotal)}`
               : "Select a filing above to see its largest holdings."}
           </div>
 

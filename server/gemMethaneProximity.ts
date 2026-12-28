@@ -158,9 +158,10 @@ export interface AssetPlumeStat {
   /** Days between the first and last DATED detection; null when fewer than
    *  two dated detections exist (a single sighting has no span to measure). */
   spanDays: number | null;
-  /** Dated-detection count / spanDays × 365.25 — null whenever spanDays is
-   *  null, or the two dated detections land on the same day (no honest
-   *  rate from a zero-length span). One detection is noise, not a rate —
+  /** Returns per year: (distinct days with a detection - 1) / span × 365.25.
+   *  Several plumes in one satellite pass are one day. Null under
+   *  RATE_MIN_DAYS days or RATE_MIN_SPAN_DAYS of span: two days give a single
+   *  gap, and a few weeks say nothing about a year —
    *  gate-2(b) of the GEM METHANE-PLUME × EXTRACTION-REGISTRY PROXIMITY
    *  hypothesis (research/open_questions.md); this stat alone is NOT a
    *  signal (no base rate or disclosed-intensity comparison yet — see (c)/(d)). */
@@ -169,6 +170,8 @@ export interface AssetPlumeStat {
 }
 
 const MS_PER_DAY = 86_400_000;
+export const RATE_MIN_DAYS = 3;
+export const RATE_MIN_SPAN_DAYS = 30;
 
 /** GEM's "Observation Date" field (server/gemMethane.ts's `observedAt`) is
  *  documented as ISO 8601 but ships a bare 2-digit UTC offset ("+00"
@@ -215,7 +218,11 @@ export function computeAssetPlumeStats(plumes: PlumeWithAsset[]): AssetPlumeStat
       const lastMs = parseObservedAtMs(lastObservedAt);
       if (!Number.isNaN(firstMs) && !Number.isNaN(lastMs)) {
         const span = (lastMs - firstMs) / MS_PER_DAY;
-        if (span > 0) { spanDays = span; ratePerYear = (dates.length / span) * 365.25; }
+        if (span > 0) {
+          spanDays = span;
+          const days = new Set(dates.map(parseObservedAtMs).filter((ms) => !Number.isNaN(ms)).map((ms) => Math.floor(ms / MS_PER_DAY)));
+          if (days.size >= RATE_MIN_DAYS && span >= RATE_MIN_SPAN_DAYS) ratePerYear = ((days.size - 1) / span) * 365.25;
+        }
       }
     }
     const emissions = group.map((p) => p.emissionsKgHr).filter((e): e is number => e != null);

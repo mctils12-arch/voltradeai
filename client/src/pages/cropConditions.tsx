@@ -16,6 +16,7 @@ import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChar
 import { goodExcellentSeries, type CropTrendWeek } from "@/lib/historySeries";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { cropMissingLine, cropsToShow } from "@/lib/dataPageWords";
+import { goodExcellentText } from "@/lib/figureWords";
 
 interface ConditionRow {
   commodity: string;      // CORN | SOYBEANS
@@ -70,17 +71,16 @@ function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionR
     if (c) byClass.set(c, r.pct);
   }
   const total = CLASSES.reduce((s, c) => s + (byClass.get(c) ?? 0), 0);
-  const goodPlusExcellent = (byClass.get("GOOD") ?? 0) + (byClass.get("EXCELLENT") ?? 0);
   return (
     <div className="vt-cropcond-commodity">
       <div className="vt-cropcond-commodity-head">
         <span className="vt-cropcond-commodity-name">{cropName(commodity)}</span>
         <span className="vt-cropcond-commodity-gpe">
-          {byClass.size ? `${goodPlusExcellent.toFixed(0)}% good or excellent` : "no reading"}
+          {byClass.size ? goodExcellentText(byClass.get("GOOD"), byClass.get("EXCELLENT")) : "no reading"}
         </span>
       </div>
       <div className="vt-cropcond-bar" role="img"
-           aria-label={`${cropName(commodity)} condition: ${CLASSES.map((c) => `${c.toLowerCase()} ${(byClass.get(c) ?? 0).toFixed(0)}%`).join(", ")}`}>
+           aria-label={`${cropName(commodity)} condition: ${CLASSES.map((c) => `${c.toLowerCase()} ${byClass.has(c) ? `${byClass.get(c)!.toFixed(0)}%` : "not available"}`).join(", ")}`}>
         {CLASSES.map((c) => {
           const v = byClass.get(c) ?? 0;
           if (v <= 0) return null;
@@ -99,7 +99,7 @@ function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionR
           </span>
         ))}
       </div>
-      {total > 0 && Math.abs(total - 100) > 1.5 && (
+      {byClass.size === CLASSES.length && Math.abs(total - 100) > 1.5 && (
         <div className="vt-cropcond-note">
           The classes add up to {total.toFixed(0)}% because the USDA rounds each one separately.
         </div>

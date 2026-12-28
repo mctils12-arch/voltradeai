@@ -285,8 +285,8 @@ export function gzipOldGenerationDays(baseDir?: string, nowMs?: number): number 
 export interface FuelMixEntry { fueltype: string; latest_mwh: number | null }
 export interface RespondentGenerationStat {
   respondent: string;
-  latest_period: string;
-  total_mwh: number | null;   // sum of latest-period fuel readings (null values excluded)
+  latest_period: string;      // the newest hour in which every fuel of this respondent has a reading
+  total_mwh: number | null;   // sum of that hour; null when no hour in the window has them all
   fuel_mix: FuelMixEntry[];   // sorted by latest_mwh desc
   hours_in_window: number;    // distinct periods observed for this respondent
 }
@@ -317,15 +317,23 @@ export function computeGenerationStats(obs: GenerationObs[]): RespondentGenerati
   }
   const stats: RespondentGenerationStat[] = [];
   byResp.forEach((rows, respondent) => {
-    const latestPeriod = rows.reduce((mx, r) => (r.period > mx ? r.period : mx), rows[0].period);
+    // Fuels arrive one by one, so the newest hour often lacks some and its sum
+    // would read as a drop. A fuel that has no reading in the whole window is not waited for.
+    const has = new Map<string, Set<string>>(); // period -> fuels with a reading
+    for (const r of rows) {
+      if (!has.has(r.period)) has.set(r.period, new Set());
+      if (r.mwh != null) has.get(r.period)!.add(r.fueltype);
+    }
+    const periods = Array.from(has.keys()).sort().reverse();
+    const fuels = new Set(rows.filter((r) => r.mwh != null).map((r) => r.fueltype)).size;
+    const whole = fuels > 0 ? periods.find((p) => has.get(p)!.size === fuels) : undefined;
+    const latestPeriod = whole ?? periods[0];
     const atLatest = rows.filter((r) => r.period === latestPeriod);
     const fuel_mix = atLatest
       .map((r) => ({ fueltype: r.fueltype, latest_mwh: r.mwh }))
       .sort((a, b) => (b.latest_mwh ?? -Infinity) - (a.latest_mwh ?? -Infinity));
-    const total_mwh = atLatest.some((r) => r.mwh != null)
-      ? atLatest.reduce((sum, r) => sum + (r.mwh ?? 0), 0)
-      : null;
-    const distinctPeriods = new Set(rows.map((r) => r.period)).size;
+    const total_mwh = whole ? atLatest.reduce((sum, r) => sum + (r.mwh ?? 0), 0) : null;
+    const distinctPeriods = periods.length;
     stats.push({ respondent, latest_period: latestPeriod, total_mwh, fuel_mix, hours_in_window: distinctPeriods });
   });
   stats.sort((a, b) => a.respondent.localeCompare(b.respondent));

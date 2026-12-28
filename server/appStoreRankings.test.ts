@@ -146,7 +146,16 @@ test("readAppStoreAggregateHistory: ranked-slot ratio + summed rating counts per
   assert.equal(trend[0].date, "2027-03-01");
   assert.equal(trend[0].total_slots, 2, "both watchlist apps fetched for this one chart");
   assert.equal(trend[0].ranked_slots, 1, "only DUOL landed a non-null rank; BMBL was outside the top 100");
-  assert.equal(trend[0].total_rating_count, 5357702, "BMBL's missing rating row contributes 0, not a crash");
+  assert.equal(trend[0].total_rating_count, null, "BMBL's count is missing, so there is no total for the day");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("readAppStoreAggregateHistory: the total needs every app's count; a day without ratings has none", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vtappstore-"));
+  const both = { results: [{ trackId: 570060128, userRatingCount: 100 }, { trackId: 930441707, userRatingCount: 20 }] };
+  archiveAppStoreRecords(parseLookup(both, TEST_WATCHLIST, "2027-03-11"), dir, Date.parse("2027-03-11T12:00:00Z"));
+  archiveAppStoreRecords(parseChart(CHART_JSON, "us", "top-free", TEST_WATCHLIST, "2027-03-12"), dir, Date.parse("2027-03-12T12:00:00Z"));
+  assert.deepEqual(readAppStoreAggregateHistory(10, dir).map((t) => t.total_rating_count), [120, null]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

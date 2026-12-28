@@ -8,7 +8,7 @@ import { scrollToDetails } from "@/lib/scrollToDetails";
 import { nrcReactorStatusColor } from "../lib/mapIcons";
 import {
   type PlantPowerStatus, type PlantReactorStatus,
-  STATUS_LABEL, sortPlantsByStatus, statusCounts,
+  STATUS_LABEL, UNIT_OUT_PCT, plantGroup, plantStatusText, sortPlantsByStatus, statusCounts,
 } from "../lib/nrcReactorStatus";
 import { pressRow } from "@/lib/pressRow";
 import { dayWords } from "@/lib/dayWords";
@@ -42,7 +42,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
   const plants = data?.plants ?? [];
   const sorted = useMemo(() => sortPlantsByStatus(plants), [plants]);
   const counts = useMemo(() => statusCounts(plants), [plants]);
-  const visible = filter === "all" ? sorted : sorted.filter((p) => p.status === filter);
+  const visible = filter === "all" ? sorted : sorted.filter((p) => plantGroup(p) === filter);
   // the unit table opens below the whole list, so it is brought into view
   const unitsRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (selected != null) scrollToDetails(unitsRef.current); }, [selected]);
@@ -105,8 +105,8 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
                     <td data-l="Owner">{p.owner || "—"}</td>
                     <td data-l="Capacity (MW)" className="num">{p.mw ? Math.round(p.mw).toLocaleString() : "—"}</td>
                     <td data-l="Status">
-                      <span className="vt-filings-kindtag" style={{ color: nrcReactorStatusColor(p.status) }}>
-                        {STATUS_LABEL[(p.status as PlantPowerStatus)] || p.status}
+                      <span className="vt-filings-kindtag" style={{ color: nrcReactorStatusColor(plantGroup(p)) }}>
+                        {plantStatusText(p)}
                       </span>
                     </td>
                     <td data-l="Avg power" className="num">{fmtPower(p.avgPower)}</td>
@@ -133,7 +133,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
                   {active.units.map((u, i) => (
                     <tr key={`${u.unit}-${i}`}>
                       <td data-l="Unit">{u.unit}</td>
-                      <td data-l="Power" className="num">{fmtPower(u.power)}</td>
+                      <td data-l="Power" className="num">{fmtPower(u.power)}{u.power != null && u.power <= UNIT_OUT_PCT ? " (out)" : ""}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -144,7 +144,8 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
           <div className="vt-filings-older">
             <div className="vt-filings-sub vt-streams-foot">
               Power is a percentage of the unit's rated thermal power, once a day, as the operator reports it to the NRC. A
-              plant's figure is the average of its units. This shows the reported numbers. It is not a forecast, and we have not
+              plant's figure is the average of its units. A unit at {UNIT_OUT_PCT}% or less counts as out, and its plant is listed
+              under Outage even when its other units run. This shows the reported numbers. It is not a forecast, and we have not
               tested whether outages move stock prices. Source: U.S. Nuclear Regulatory Commission (NRC), public domain.
             </div>
           </div>

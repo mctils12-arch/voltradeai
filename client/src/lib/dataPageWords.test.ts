@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  airReadingLines, completeDayTotal, cropMissingLine, cropsToShow, heldAmountText, listWords, marketMatchesLine, noReadingLine, readAtLine, throughCompleteDay,
+  airReadingLines, completeDayTotal, newestTotalDay, cropMissingLine, cropsToShow, heldAmountText, listWords, marketMatchesLine, noReadingLine, readAtLine, throughCompleteDay,
 } from "./dataPageWords";
 import { dayWords } from "./dayWords";
 
@@ -63,4 +63,12 @@ test("air readings: used up for the day is not a place, and a switched-off provi
   assert.deepEqual(airReadingLines({ la: "api_not_enabled" }, 0, true, name), { missing: "", empty: "" });
   assert.deepEqual(airReadingLines({}, 0, false, name), { missing: "", empty: "No site has a reading right now." });
   assert.deepEqual(airReadingLines(undefined, 2, false, name), { missing: "", empty: "" });
+});
+
+test("the headline total is of the newest day on which every company reported", () => {
+  const trend = [{ date: "2026-12-24", total_views: 900 }, { date: "2026-12-25", total_views: 950 }, { date: "2026-12-26", total_views: null }];
+  assert.equal(newestTotalDay(trend), "2026-12-25");
+  assert.equal(completeDayTotal(trend, newestTotalDay(trend)), 950);
+  assert.equal(newestTotalDay([{ date: "2026-12-26", total_views: null }]), null);
+  assert.equal(completeDayTotal([], null), null);
 });

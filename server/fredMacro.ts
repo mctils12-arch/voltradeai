@@ -78,8 +78,8 @@ export const FRED_SERIES: FredSeriesDef[] = [
   { id: "PCEPILFE", label: "Core PCE Price Index", cadence: "monthly", unit: "index", license: "public" },
   // activity
   { id: "INDPRO", label: "Industrial Production", cadence: "monthly", unit: "index", license: "public" },
-  { id: "HOUST", label: "Housing Starts", cadence: "monthly", unit: "thousands", license: "public" },
-  { id: "PERMIT", label: "Building Permits", cadence: "monthly", unit: "thousands", license: "public" },
+  { id: "HOUST", label: "Housing Starts (annual rate)", cadence: "monthly", unit: "thousands", license: "public" },
+  { id: "PERMIT", label: "Building Permits (annual rate)", cadence: "monthly", unit: "thousands", license: "public" },
   { id: "RSAFS", label: "Retail Sales", cadence: "monthly", unit: "$M", license: "public" },
   // money & liquidity
   { id: "M2SL", label: "M2 Money Stock", cadence: "monthly", unit: "$B", license: "public" },
@@ -265,10 +265,16 @@ export function readRecentArchivedFredMacro(baseDir?: string, nowMs?: number, lo
 /** A single series' latest-up-to-30 (d,v) pairs, ascending, picked out of
  *  a pool of raw observations (either this cycle's live fetch or the
  *  archive backfill above) — pure, so both sources produce the exact same
- *  snapshot shape. */
-function seriesHistory(seriesId: string, obs: FredObs[]): Array<{ d: string; v: number }> {
-  return obs
-    .filter((o) => o.s === seriesId)
+ *  snapshot shape. The archive keeps every version of a date: the newest one
+ *  counts (within one day's file, the later line). */
+export function seriesHistory(seriesId: string, obs: FredObs[]): Array<{ d: string; v: number }> {
+  const byDate = new Map<string, FredObs>();
+  for (const o of obs) {
+    if (o.s !== seriesId) continue;
+    const held = byDate.get(o.d);
+    if (!held || o.rt >= held.rt) byDate.set(o.d, o);
+  }
+  return [...byDate.values()]
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0))
     .slice(-30)
     .map(({ d, v }) => ({ d, v }));

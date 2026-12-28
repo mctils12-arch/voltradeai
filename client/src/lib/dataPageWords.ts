@@ -40,8 +40,12 @@ export const cropMissingLine = (name: string): string =>
 export function throughCompleteDay<T extends { date: string }>(trend: readonly T[], completeDay: string | null | undefined): T[] {
   return completeDay ? trend.filter((t) => t.date <= completeDay) : [...trend];
 }
+/** The newest day with a total: one on which every tracked company reported. */
+export function newestTotalDay(trend: readonly { date: string; total_views: number | null }[]): string | null {
+  return trend.reduce<string | null>((d, t) => (t.total_views !== null && (d === null || t.date > d) ? t.date : d), null);
+}
 /** The complete day's total, or null when that day is not known or not saved. */
-export function completeDayTotal(trend: readonly { date: string; total_views: number }[], completeDay: string | null | undefined): number | null {
+export function completeDayTotal(trend: readonly { date: string; total_views: number | null }[], completeDay: string | null | undefined): number | null {
   return (completeDay ? trend.find((t) => t.date === completeDay)?.total_views : null) ?? null;
 }
 

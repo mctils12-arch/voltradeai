@@ -143,12 +143,13 @@ test("readAggregateHistory: seed-total views + ticker count per archived day, as
     JSON.stringify({ date, ticker, article: ARTICLES[ticker] || ticker, views, rt: date });
   fs.writeFileSync(path.join(dir, "2026-05-20.jsonl"), `${row("2026-05-20", "NVDA", 500)}\n${row("2026-05-20", "GME", 300)}\n`);
   fs.writeFileSync(path.join(dir, "2026-05-21.jsonl"), `${row("2026-05-21", "NVDA", 600)}\n`);
-  const trend = readAggregateHistory(90, base);
+  const trend = readAggregateHistory(90, base, 2); // a seed of these two companies
   assert.deepEqual(trend.map((t) => t.date), ["2026-05-20", "2026-05-21"], "ascending by date");
   assert.equal(trend[0].tickers, 2);
   assert.equal(trend[0].total_views, 800);
   assert.equal(trend[1].tickers, 1);
-  assert.equal(trend[1].total_views, 600);
+  assert.equal(trend[1].total_views, null, "one of the two is missing, so 600 is not the total");
+  assert.equal(readAggregateHistory(90, base)[0].total_views, null, "two companies are not the whole seed");
   assert.deepEqual(readAggregateHistory(5, path.join(base, "nonexistent")), [], "missing dir = empty, not a throw");
 });
 

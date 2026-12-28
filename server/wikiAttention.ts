@@ -323,16 +323,19 @@ export function lookupTickerHistory(ticker: string, days: number, baseDir?: stri
   return out;
 }
 
-export interface AttentionTrendPoint { date: string; tickers: number; total_views: number; }
+export interface AttentionTrendPoint { date: string; tickers: number; total_views: number | null; }
 
 /** Market-wide trend: seed-total pageviews per archived day, ascending by
  *  date. Day-files are seed-size (~23 rows), so summing every archived day
- *  is a bounded read, unlike FINRA's need for a separately persisted log. */
-export function readAggregateHistory(days: number, baseDir?: string): AttentionTrendPoint[] {
+ *  is a bounded read, unlike FINRA's need for a separately persisted log.
+ *  `total_views` is null on a day when any company of the seed is missing: a
+ *  sum over fewer companies would read as a fall in attention. */
+export function readAggregateHistory(days: number, baseDir?: string, seedSize = Object.keys(ARTICLES).length): AttentionTrendPoint[] {
   const dates = listArchivedDates(baseDir, days);
   const out = dates.map((iso) => {
     const rows = readArchivedDay(iso, baseDir);
-    return { date: iso, tickers: rows.length, total_views: rows.reduce((s, r) => s + r.views, 0) };
+    const tickers = new Set(rows.map((r) => r.ticker)).size;
+    return { date: iso, tickers, total_views: tickers >= seedSize ? rows.reduce((s, r) => s + r.views, 0) : null };
   });
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return out;

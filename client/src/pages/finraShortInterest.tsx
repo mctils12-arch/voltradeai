@@ -135,7 +135,8 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
               <>
                 <div className="vt-filings-sub">
                   Change since the count before {dayWords(data.si.settlement_date)}. Only stocks with at least{" "}
-                  {num(data.si.position_floor)} shares sold short in both counts are ranked.
+                  {num(data.si.position_floor)} shares sold short in both counts are ranked, by the size of the change, up or down. A fall can't pass 100%
+                  and a rise can, so rises often come first.
                 </div>
                 <div className="vt-filings-tablewrap">
                   <table className="vt-filings-table">

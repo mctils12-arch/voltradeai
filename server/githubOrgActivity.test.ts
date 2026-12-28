@@ -178,7 +178,7 @@ test("lookupGithubOrgHistory: one ticker's weekly series, ascending, other orgs 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("readGithubActivityAggregateHistory: per-week org count + summed PR/commit totals, nulls excluded from sums not coerced to zero", () => {
+test("readGithubActivityAggregateHistory: per-week org count + summed PR/commit totals, no total when an org's figure is missing", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vtghorg-"));
   const t0 = Date.parse("2027-03-02T12:00:00Z");
   archiveGithubActivity([
@@ -190,8 +190,15 @@ test("readGithubActivityAggregateHistory: per-week org count + summed PR/commit 
   assert.equal(trend[0].weekStart, "2027-03-01");
   assert.equal(trend[0].weekEnd, "2027-03-07");
   assert.equal(trend[0].orgs_reporting, 2, "both orgs reported at least one non-null field");
-  assert.equal(trend[0].total_merged_prs, 20, "elastic's null mergedPRs excluded from the sum, not coerced to 0");
+  assert.equal(trend[0].total_merged_prs, null, "elastic has no merged-PR figure, so 20 would be one org's count and not the total");
   assert.equal(trend[0].total_commits, 130);
+  assert.equal(trend[0].orgs_expected, 2);
+  // a week in which one of the two orgs has no row at all is a gap too
+  archiveGithubActivity([
+    { t: "org_week" as const, key: "2027-03-08|mongodb", ticker: "MDB", org: "mongodb", weekStart: "2027-03-08", weekEnd: "2027-03-14", mergedPRs: 25, commits: 110, uniqueActorsSample: 8, actorSampleCapped: false, rt: "2027-03-16" },
+  ], dir, Date.parse("2027-03-16T12:00:00Z"));
+  assert.deepEqual(readGithubActivityAggregateHistory(10, dir).map((w) => w.total_commits), [130, null]);
+  assert.deepEqual(readGithubActivityAggregateHistory(1, dir).map((w) => w.total_commits), [110], "one org in the weeks asked for");
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -1,11 +1,11 @@
 // Federal contract awards (#/data/contracts): the largest contract actions of
 // the last few days from USAspending.gov (server/usaSpending.ts). The server
-// sends the 500 largest of what it holds; the counts are worded in
+// sends the 500 largest of what it holds and the 500 largest by listed companies; the counts are worded in
 // lib/contractsView.ts (tested). Reported numbers only.
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Handshake, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { PAGE_ROWS, contractsLine, noAwardsLine, shownLine } from "@/lib/contractsView";
+import { PAGE_ROWS, contractsHeldLine, contractsLine, contractsLoadedLine, noAwardsLine, shownLine } from "@/lib/contractsView";
 
 interface ContractTxn {
   aid: string;
@@ -26,6 +26,9 @@ interface ContractsResponse {
   attribution?: string;
   time?: string;
   count?: number;
+  /** how many of all held match a listed company, and how many of those are in this answer */
+  listed_count?: number;
+  listed_sent?: number;
   warming_up?: boolean;
   contracts?: ContractTxn[];
 }
@@ -69,6 +72,11 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
     [data],
   );
 
+  const total = data?.count ?? data?.contracts?.length ?? 0;
+  const loadedLine = data?.contracts && data.listed_count != null
+    ? contractsLoadedLine({ total, sent: data.contracts.length, listedTotal: data.listed_count, listedSent: data.listed_sent ?? matchedCount }, matchedOnly)
+    : "";
+
   return (
     <div className="vt-filings-page" role="region" aria-label="USAspending federal contract awards">
       <div className="vt-filings-head">
@@ -78,7 +86,7 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
           <div className="vt-filings-title">Federal contract awards</div>
           <div className="vt-filings-sub">
             Contracts and changes to contracts of $25,000 or more.{" "}
-            {data?.contracts && !feed.warming ? `${contractsLine(data.count ?? data.contracts.length, data.contracts.length, matchedCount)} ` : ""}
+            {data?.contracts && !feed.warming ? `${data.listed_count != null ? contractsHeldLine(total, data.listed_count) : contractsLine(total, data.contracts.length, matchedCount)} ` : ""}
             <a href="https://www.usaspending.gov/" target="_blank" rel="noreferrer">USAspending.gov <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -115,6 +123,8 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
               {shownLine(rows.length, matching.length)}
             </span>
           </form>
+
+          {loadedLine && <div className="vt-filings-sub">{loadedLine}</div>}
 
           {rows.length === 0 && (
             <div className="vt-filings-state">

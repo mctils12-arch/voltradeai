@@ -36,6 +36,8 @@ interface FdaResponse {
   count?: number;
   note?: string;
   warming_up?: boolean;
+  /** the FDA had more approvals than the one page we read */
+  more_approvals?: boolean;
   events?: FdaEvent[];
 }
 
@@ -122,10 +124,10 @@ export default function FdaEventsView({ onBack }: { onBack: () => void }) {
               )}
 
               <div className="vt-filings-sub vt-shortvol-topheader">
-                Drug approvals in the last 30 days ({approvals.length})
+                Drug approvals in the last 30 days ({data.more_approvals ? "at least " : ""}{approvals.length})
               </div>
               <div className="vt-filings-sub">
-                These include changes to drugs already on sale, such as a new label, and not only new drugs.
+                These include changes to drugs already on sale, such as a new label, and not only new drugs.{data.more_approvals ? " The FDA had more than we read, so some are missing here." : ""}
               </div>
               {approvals.length === 0 && <div className="vt-filings-state">No approvals in the last 30 days.</div>}
               {approvals.length > 0 && (

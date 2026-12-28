@@ -103,7 +103,7 @@ export function extractWeeklySnapshot(stats: PortDwellStats, week: WeekBounds, c
     captured_at: new Date(capturedAtMs).toISOString(),
     ports: stats.ports.map((p) => ({
       id: p.id, name: p.name,
-      dwell_median_h: p.dwell_median_h, dwell_p90_h: p.dwell_p90_h, dwell_max_h: p.dwell_max_h,
+      dwell_median_h: p.dwell_upper_median_h ?? p.dwell_median_h, dwell_p90_h: p.dwell_p90_h, dwell_max_h: p.dwell_max_h,
       visits_completed: p.visits_completed, unique_vessels: p.unique_vessels, in_port_now: p.in_port_now,
     })),
   };

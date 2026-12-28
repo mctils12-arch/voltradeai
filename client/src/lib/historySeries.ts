@@ -127,6 +127,7 @@ export interface GithubTrendWeek {
   weekStart: string;
   weekEnd?: string;
   orgs_reporting: number | null;
+  orgs_expected?: number;
   total_merged_prs: number | null;
   total_commits: number | null;
 }

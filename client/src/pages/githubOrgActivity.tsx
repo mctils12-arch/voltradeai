@@ -10,7 +10,8 @@
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, GitBranch } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
-import { githubSeries, weeksWithDifferentCoverage, type GithubTrendWeek } from "@/lib/historySeries";
+import { githubSeries, type GithubTrendWeek } from "@/lib/historySeries";
+import { companiesTotalLine } from "@/lib/figureWords";
 import { FeedBody, useFeed } from "@/lib/feed";
 
 interface GithubActivityRecord {
@@ -66,12 +67,8 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
   const rows = useMemo(() => latestRowsByTicker(data?.records ?? []), [data]);
   // The archive's weekly history (2026-11-20, UI coverage batch C).
   const hist = useTrend<GithubTrendWeek>("/api/data/github-activity/history");
-  const uneven = weeksWithDifferentCoverage(hist.trend ?? []);
   const lastWeek = hist.trend?.length ? hist.trend[hist.trend.length - 1] : null;
-  const coverage = lastWeek
-    ? `Added up over the companies that reported each week (${lastWeek.orgs_reporting} in the newest)` +
-      (uneven > 0 ? `; ${uneven} week${uneven === 1 ? "" : "s"} in this window had a different count, so those totals do not compare exactly.` : "; every week in this window had the same count.")
-    : undefined;
+  const coverage = lastWeek ? companiesTotalLine(lastWeek.orgs_expected, "week") : undefined;
 
   return (
     <div className="vt-filings-page" role="region" aria-label="GitHub org engineering-momentum watchlist">
