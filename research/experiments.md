@@ -127747,6 +127747,17 @@ NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-27 (owner-asked, 21:09 ET) [PRODUCT] — The old moving Earth is back, behind the landing page's stocks section, redrawn (client/src/pages/marketsEarth.ts + test new; client/public/landing/world.json new; scripts/landing_world_build.mjs new; landing.tsx, _landing_body.html.txt, _landing_styles.css.txt) (v1.0.1848)
+TERRITORY: the stocks section of the landing page only. The hero, its globe and the approved headings are untouched.
+ASK (Mike, verbatim): "On the main page i like it but I like the old in the back ground the earth and the information moving like the old so maybe on the section that talks about stock have that in the back groung you can update it to look modern as the Antarctica looked off".
+WAS: before #2168 the whole page sat on a flat world map with lines and coloured streaks between 18 market cities. It was fitted to all land, so Antarctica smeared into a strip along the bottom.
+CHANGED: same idea, same cities, lines and five colours, new drawing. Natural Earth 1:50m coastlines (48 KB, about 16 KB compressed), a map that ends at 57 south, a slow endless turn (one lap in 4 min 20 s), and land lit where the sun is up at that moment. San Francisco to Tokyo now crosses the Pacific, not the whole map.
+NOT BROUGHT BACK: the old page's invented ticker figures and its request for the visitor's location. The section says the lines are a picture and not live trades.
+COST: loaded when the section is near. The map is drawn once and slid along by the browser; only the streaks are drawn per frame, on the shared frame loop. Off screen, in a hidden tab: nothing runs. Reduced motion: a still map, no streaks.
+CHECKED in the owner's Chrome with this branch's code loaded into his own tab of the live page: 1280px wide and a 390px column, no sideways overflow. Laptop with Intel Iris Xe: 60 frames a second with it and without it once settled; that machine also dipped with it switched off, so small differences can't be told apart.
+NOT CHECKED: a real phone, and `npm run visual` (no browser in this container).
+ROLLBACK: revert.
+STARVED: no.
 ## 2026-12-27 (edge routine, 21:37 ET) [RESEARCH] — live vs backtest read for the first time without DIAG_TOKEN, from the bot's own log lines: the floor tracks its rule within 0.42 pp a window; the account is half an SPY up and down (scripts/live_lines_read.py + test_live_lines_read.py new, research/live_lines_read_2026-12-27.md, research/live_lines_2026-12-24.json + _summary.json) (v1.0.1845)
 TERRITORY: research tooling (scripts/, a root test) + shared (package.json, research/*). No trading code; no measurement code changed (the script parses lines server/dailyLine.ts and server/floorTracking.ts already write).
 SESSION START: /api/health ok 02:38Z (loop active, liveness not dark, drawdown −10.8% from the $99,962 re-base, Alpaca ACTIVE, jobs 27 ok / 0 failing; charts degraded = FAA chart editions, product-side). research_state_check: no thrash (5/10 REPAIR), audits none overdue, KNOWN BROKEN 3 without close marker (#50, #51, #65), none critical; archive staleness WARNs are the DAILY/PRODUCT routines'. Open PRs: 43, every one opened 2026-12-27 (none past 48 h), none in T-BOT files this work touches; 13 manual-review (Mike's; counted, not touched). Not a repair session.
