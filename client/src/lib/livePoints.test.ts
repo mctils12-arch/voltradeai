@@ -151,7 +151,7 @@ test("wiring: the live-points poll loop asks the rule before each write, and the
   assert.match(settle, /if \(!lastPayload \|\| !\(held \|\| glideTrimmed\)\) return;/);
   assert.match(loop, /opts\.toFeatures\(gliddedPayload\) \}\);\s*glideTrimmed = true;/);
   assert.match(settle, /if \(needsRefetch\(lastFetch, fetchFootprint\(/);
-  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection" as const, features: opts\.toFeatures\(lastPayload\) \}\);\s*glideTrimmed = false;\s*if \(heldMark\) \{ drawnMark = heldMark; heldNewer = false; heldMark = null; \}/);
+  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection" as const, features: opts\.toFeatures\(lastPayload\) \}\);\s*drawnMark = heldMark \?\? drawnMark; heldNewer = false; heldMark = null; glideTrimmed = false;/);
   assert.match(loop, /moveDebounce = window\.setTimeout\(\(\) => \{\s*try \{ writeHeldAtSettle\(\); \} catch \(e\) \{ console\.warn\(/);
   // the hold comes from the camera and the layer's stated speed; a layer that states none is never held
   assert.match(loop, /liveWriteHoldMs\(map\.getZoom\(\), map\.getCenter\(\)\.lat, opts\.maxSpeedMps\)/);

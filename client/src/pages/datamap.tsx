@@ -11722,8 +11722,8 @@ export default function DataMapPage() {
           // 120 s, 0.7-1.9 s each). The payload is kept (lastPayload above)
           // and written once it could be SEEN to differ.
           if (shouldWriteLivePoints(drawnMark, mark, writeHoldMs(), normalMs())) {
-            src.setData(fc); glideTrimmed = false;
-            drawnMark = mark; heldNewer = false; heldMark = null;
+            src.setData(fc);
+            drawnMark = mark; glideTrimmed = false; heldNewer = false; heldMark = null;
             if (id === "aircraft") applyFeedCredit(src, dd.aircraft);
             bumpPerf(SOURCE_WRITE_METRIC.written);
           } else {
@@ -11960,8 +11960,7 @@ export default function DataMapPage() {
       const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
       if (!hsrc) return;
       hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
-      glideTrimmed = false;
-      if (heldMark) { drawnMark = heldMark; heldNewer = false; heldMark = null; }
+      drawnMark = heldMark ?? drawnMark; heldNewer = false; heldMark = null; glideTrimmed = false;
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
