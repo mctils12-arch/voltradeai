@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   residClass, residColor, residLegendRows, tideFeatures, tideLayerDef, upsertTideLayer, removeTideLayer, tideStatusNote, tideCard,
   tracePath, yRange, RESID_BINS, RESID_NONE_COLOR, TIDE_ICON, TIDE_LAYER_ID, TIDE_SOURCE_ID, TIDE_MAX_FEATURES, type TideDetail,
@@ -7,6 +10,7 @@ import {
 } from "./tideGauges.ts";
 import { iconNames, twoToneIcon } from "./mapIcons.ts";
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 test("residual classes: below / near / above predicted; none when there is no residual", () => {
   assert.equal(residClass(-0.5), "low2"); assert.equal(residClass(-0.2), "low1"); assert.equal(residClass(0), "near");
