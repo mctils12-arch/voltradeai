@@ -3,6 +3,13 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found in the map sweep, 14:58 ET) [REPAIR] — A GROUND PHOTO THAT HAD FADED OUT COMES BACK OVER 3D GROUND (client/src/lib/groundFill.ts)
+TERRITORY: T-CLIENT, the photo under the map.
+FOUND: southeast of Charlotte a flat olive square about eight miles wide lay on the 3D ground for at least 30 s while every photo tile read as loaded. It was the pinned level 5 copy. On the flat map a coarser tile fades out once sharper ones cover it and then counts as not drawable. MapLibre lifts that when the tile is wanted again, but only without 3D terrain (tile_manager.ts: updateFadingTiles is skipped with terrain). The coarser tiles are kept in view on purpose since v1.0.1878, so going from close up and flat to far off and 3D met such a tile.
+CHANGED: a wanted tile that had faded out is made drawable again, with terrain or without. TESTS: groundFill 1 new, on MapLibre's own tile manager: before, all loaded and a hole; now none.
+NOT CHECKED YET: the same steps in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner's thread, 14:35 ET) [REPAIR] — Planes and ships at their real size near the ground, level on the runway; Inspect moves the camera (v1.0.1899)
 ASK (owner, verbatim, three screenshots of a landing at Charlotte): "you see the issue here why so large on the ground and scaling issues and the plane angle whats up".
 FOUND: (1) ANGLE. The card said -3746 fpm at 86 kt and 0 ft, and the nose pointed 23 degrees down. No such rate was sent: trackModel derives a rate from the recorded fixes, a fix on the ground is stored as height 0, and the step from the last height in the air to 0 (Charlotte lies at 748 ft) read as a dive. Neither setMarker call told climbRatio that the plane was on the ground.
