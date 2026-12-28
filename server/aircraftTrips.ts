@@ -30,6 +30,11 @@ export interface Trip {
   start_t: number;
   end_t: number;
   duration_s: number;
+  /** when it left the ground and when it was back on it, as far as this was heard: the last fix of the
+   *  ground time it starts with and the first fix of the ground time it ends with. start_t and end_t
+   *  take in the time parked at both ends, so a landing could share its minute with the next take-off. */
+  off_t: number;
+  on_t: number;
   fixes: number;
   from: { la: number; lo: number };
   to: { la: number; lo: number };
@@ -124,6 +129,10 @@ export function splitTrips(
       if (f.c) calls.add(f.c);
     }
     const qc = classifyTrip(s);
+    // only a fix that says "on the ground" moves these: a missing altitude alone can be a gap in the air
+    let up = 0, down = s.length - 1;
+    for (let i = 0; i < s.length && grounded(s[i]); i++) if (s[i].g) up = i;
+    for (let i = s.length - 1; i > up && grounded(s[i]); i--) if (s[i].g) down = i;
     // QC-2 airport verification: resolve both endpoints against the field
     // catalog. Only trips whose SHAPE already says the end is low/ground
     // can verify — an endpoint at cruise has no landing to confirm.
@@ -141,6 +150,8 @@ export function splitTrips(
       start_t: s[0].t,
       end_t: s[s.length - 1].t,
       duration_s: s[s.length - 1].t - s[0].t,
+      off_t: s[up].t,
+      on_t: s[down].t,
       fixes: s.length,
       from: { la: s[0].la, lo: s[0].lo },
       to: { la: s[s.length - 1].la, lo: s[s.length - 1].lo },
