@@ -84,3 +84,13 @@ test("the app's shared heading rule (spaced capitals) does not reach this page",
   const css = read("_landing_styles.css.txt");
   assert.match(css, /\.vt-landing-root h1, \.vt-landing-root h2, \.vt-landing-root h3 \{ font-family: var\(--sans\); text-transform: none;/);
 });
+
+test("space junk: a real screen, light, and honest about what is missing (owner, 2026-12-27)", () => {
+  const at = body.indexOf('id="space-junk"');
+  assert.ok(at > 0 && at < body.indexOf('id="markets"'), "it comes after the map sections and before the stocks");
+  const part = body.slice(at, body.indexOf("</section>", at));
+  assert.match(part, /real screen from the live map/);
+  assert.match(part, /too small to track aren&rsquo;t shown/);
+  assert.match(part, /loading="lazy"/);
+  assert.ok(fs.statSync(path.join(here, "../../public/landing/space-junk.webp")).size <= 180_000, "a phone downloads this");
+});

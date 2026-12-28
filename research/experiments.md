@@ -127772,3 +127772,11 @@ NOTHING LIVE CHANGED. ROLLBACK: revert.
 FOR MIKE (no new decision): the three reaction-speed choices stay his (wishlist 2026-12-16 + UPDATEs: F3 trend halving, the calm-market cap, the after-tax band).
 NEXT: (ll1) save the log window monthly (retention 30 days); (ll2) the floor trigger's first determined verdict ~2027-02-05; rg1-judge 2027-03-24; e4c small tooling.
 STARVED: no — the queue left waits on Mike's calls and on dates, not on capacity.
+
+## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1849)
+TERRITORY: landing page only, a new section between the map sections and the stocks section.
+ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
+CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+ROLLBACK: revert.
+STARVED: no.
