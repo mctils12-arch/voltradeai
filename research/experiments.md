@@ -128110,3 +128110,14 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 12:43 ET) [REPAIR] — Following a plane: three things no longer redone on every frame (client/src/lib/canvasSize.ts new; planeCamera.ts, MapNavCluster.tsx, groundLookups.ts) (v1.0.1888)
+TERRITORY: T-CLIENT, the map page. No layer, data source, terrain look or server file.
+ASK: the owner, about following a plane on the tilted map: "It need to run smoothly".
+FOUND in the code, while the camera rides with a plane: 1 its exact zoom drifts by about a millionth of a level a frame with the plane's latitude; MapLibre takes any change for a zoom, works out the paint of the layers again and announces a zoom's start, step and end each frame. 2 the 3D layers, the route's labels and the plane's tag ask the canvas its clientWidth several times a frame, right after the tag was moved: a page layout each time, 3.6 ms a frame at phone size. 3 the camera moves every frame, so the walk that finds how deep the view reaches (#2254 keeps it for one camera) came back once a frame.
+CHANGED: 1 the map's zoom stands while the exact one is within 0.00005 of it. 2 the canvas answers with the size MapLibre wrote on it. 3 the depth found stands for a quarter of a second and 64 px while only the center moves; a zoom, a tilt, a jump or a new tile asks again at once.
+PICTURE: the followed plane stays on the view's axis whatever the zoom; the edge of a 4K view differs by under a tenth of a pixel (tested). A ground height may come from the depth of a quarter of a second ago.
+TESTS: 8 new; 3,326 client tests pass.
+NOT YET: timed on the owner's computer. Frames a second, the uneven frames and the picture before and after go here before this leaves draft.
+OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
+ROLLBACK: revert.
