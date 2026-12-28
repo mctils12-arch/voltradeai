@@ -584,7 +584,9 @@ export class CraftField {
       gl.uniform1f(u.u_slot!, sh ? slot - 1 : -1);
       gl.uniform1f(u.u_decal!, g.close ? 0.00008 : 0.0008);
       if (sh) { gl.uniformMatrix4fv(u.u_shadowM!, false, sh.m); gl.uniform1f(u.u_shadowBias!, sh.bias); }
-      if (g.close) { // its depth first, so a far wing or an inner wall is never worked out and then painted over
+      // its depth first, so a far wing or an inner wall is never worked out and then painted over. Off: without a
+      // graphics chip it cost twice the time (2026-12-28). __vtDepthFirst turns it on to time it on a real one.
+      if (g.close && (globalThis as { __vtDepthFirst?: boolean }).__vtDepthFirst) {
         gl.colorMask(false, false, false, false); gl.uniform1f(u.u_cast!, -1);
         this.drawGroup(gl, g);
         gl.colorMask(true, true, true, true); gl.uniform1f(u.u_cast!, 0);
