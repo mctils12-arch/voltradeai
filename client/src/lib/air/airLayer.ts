@@ -262,19 +262,21 @@ export const AIR_MESHES: Float32Array[] = AIR_SILHOUETTES.map((sil, shape) => bu
 /** Display pitch exaggeration for the nose attitude. Real flight-path angles
  *  are 3–7°, a few pixels on a 30 px plane, so the attitude is drawn
  *  exaggerated (the terrain-exaggeration precedent), clamped. The DATA
- *  (a_climb, the card's vertical rate) is never altered. */
+ *  (a_climb, the card's vertical rate) is never altered. It eases to the true
+ *  angle from 60 to 180 px, as the 3D craft's does (craftField): a plane that
+ *  fills the view on a 3 degree approach stands at 3 degrees. */
 export const AIR_PITCH_EXAGGERATION = 2.5;
 export const AIR_MAX_PITCH_DISPLAY_DEG = 15;
 
 /** Pure CPU mirror of the shader's attitude frame (east, north, up): heading
  *  is the broadcast TRACK, climb the climbRatio() tangent. No camera input
  *  exists, so the orientation cannot change when the camera moves. */
-export function airAttitudeFrame(headingDeg: number, climb: number): {
+export function airAttitudeFrame(headingDeg: number, climb: number, sizePx = 0): {
   fwd: [number, number, number]; right: [number, number, number]; up: [number, number, number];
 } {
   const h = (headingDeg * Math.PI) / 180;
-  const maxG = (AIR_MAX_PITCH_DISPLAY_DEG * Math.PI) / 180;
-  const g = Math.max(-maxG, Math.min(maxG, Math.atan(climb) * AIR_PITCH_EXAGGERATION));
+  const maxG = (AIR_MAX_PITCH_DISPLAY_DEG * Math.PI) / 180, u = Math.min(1, Math.max(0, (sizePx - 60) / 120));
+  const g = Math.max(-maxG, Math.min(maxG, Math.atan(climb) * (AIR_PITCH_EXAGGERATION + (1 - AIR_PITCH_EXAGGERATION) * u * u * (3 - 2 * u))));
   return {
     fwd: [Math.sin(h) * Math.cos(g), Math.cos(h) * Math.cos(g), Math.sin(g)],
     right: [Math.cos(h), -Math.sin(h), 0],
@@ -306,7 +308,7 @@ vec4 airWorldVertex(vec4 anchor, vec2 d, float altM, float headingDeg, float cli
   }
   float unitM = pxPerM > 0.0 ? min(pxPerUnit / pxPerM, 60000.0) : pxPerUnit * mppSeed;
   float h = radians(headingDeg);
-  float g = clamp(atan(climb) * ${AIR_PITCH_EXAGGERATION.toFixed(2)}, -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}));
+  float g = clamp(atan(climb) * mix(${AIR_PITCH_EXAGGERATION.toFixed(2)}, 1.0, smoothstep(60.0, 180.0, 2.0 * pxPerUnit)), -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}));
   vec3 fwdW = vec3(sin(h) * cos(g), cos(h) * cos(g), sin(g));
   vec3 rightW = vec3(cos(h), -sin(h), 0.0);
   vec3 upW = vec3(-sin(h) * sin(g), -cos(h) * sin(g), cos(g));
