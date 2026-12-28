@@ -296,10 +296,16 @@ export function readRecentArchivedEuMacro(baseDir?: string, nowMs?: number, look
 /** A single series' latest-up-to-30 (d,v) pairs, ascending, picked out of
  *  a pool of raw observations (either this cycle's live fetch or the
  *  archive backfill above) — pure, so both sources produce the exact same
- *  snapshot shape. */
-function seriesHistory(seriesKey: string, obs: EuObs[]): Array<{ d: string; v: number }> {
-  return obs
-    .filter((o) => o.s === seriesKey)
+ *  snapshot shape. The archive keeps every version of a date: the newest one
+ *  counts (within one day's file, the later line). */
+export function seriesHistory(seriesKey: string, obs: EuObs[]): Array<{ d: string; v: number }> {
+  const byDate = new Map<string, EuObs>();
+  for (const o of obs) {
+    if (o.s !== seriesKey) continue;
+    const held = byDate.get(o.d);
+    if (!held || o.rt >= held.rt) byDate.set(o.d, o);
+  }
+  return [...byDate.values()]
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0))
     .slice(-30)
     .map(({ d, v }) => ({ d, v }));

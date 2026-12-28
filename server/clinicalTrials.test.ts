@@ -17,6 +17,8 @@ import {
   runClinicalTrialsOnce,
   refreshClinicalTrials,
   latestClinicalTrials,
+  isSameMonthRewrite,
+  recentTrialEvents,
   SuspectFetchError,
   _resetClinicalTrialsForTests,
   type TrialState,
@@ -86,6 +88,20 @@ test("diffTrials: pcd delay is positive days, pull-forward negative, with key + 
   const e2 = ev.find((e) => e.nct === "NCT2")!;
   assert.equal(e2.shiftDays, -28);
   assert.equal(e2.coarse, true);
+});
+
+test("a month made exact is not served as a move; the archive keeps what it recorded", () => {
+  const one = (date: string) => parseTrials({ studies: [{ protocolSection: { identificationModule: { nctId: "NCT1" }, statusModule: { primaryCompletionDateStruct: { date } } } }] })[0];
+  const move = (a: string, b: string) => diffTrials({ NCT1: one(a) }, [one(b)], "2026-10-19")[0];
+  assert.equal(isSameMonthRewrite(move("2026-12", "2026-12-15")), true);
+  assert.equal(isSameMonthRewrite(move("2026-12-15", "2026-12")), true);
+  assert.equal(isSameMonthRewrite(move("2026-12", "2027-01-15")), false);
+  assert.equal(isSameMonthRewrite(move("2026-12-05", "2026-12-20")), false, "two exact dates did move");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vtct-month-"));
+  const now = Date.parse("2026-10-19T12:00:00Z");
+  archiveTrialEvents([move("2026-12", "2026-12-15"), move("2026-12", "2027-01-15")], dir, now);
+  assert.equal(readArchivedTrialDay("2026-10-19", dir).length, 2);
+  assert.deepEqual(recentTrialEvents(dir, now).map((e) => e.pcd), ["2027-01-15"]);
 });
 
 test("diffTrials: status change captured; unchanged trial emits nothing", () => {

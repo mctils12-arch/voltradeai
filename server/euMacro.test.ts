@@ -12,7 +12,7 @@ import zlib from "zlib";
 import {
   parseEcbCsv, parseEurostatJsonStat, parseBbkJson, isoWeekFriday,
   archiveEuObs, refreshEuMacro, latestEuMacro, _resetEuMacroForTests,
-  readRecentArchivedEuMacro, EU_SERIES,
+  readRecentArchivedEuMacro, seriesHistory, EU_SERIES,
 } from "./euMacro";
 
 function tmp(): string {
@@ -194,4 +194,17 @@ test("a single series' transport failure does not blank its already-cached value
   assert.equal(by.ECB_BS_TOTAL.latest!.v, 6117260, "same for the other two ECB series");
   assert.equal(by.EU_INDPROD.latest!.v, 99.0, "Eurostat's own fresh value still lands");
   assert.equal(by.DE_BUND10Y.latest!.v, 3.05, "Bundesbank's own fresh value still lands");
+});
+
+test("a date with several archived versions reads as its newest one, once", () => {
+  // the order the archive reader gives: newest file first, lines as written
+  const obs = [
+    { s: "EU_INDPROD", d: "2026-06-01", v: 103, rt: "2026-08-07" },
+    { s: "EU_INDPROD", d: "2026-06-01", v: 104, rt: "2026-08-07" },
+    { s: "EU_INDPROD", d: "2026-07-01", v: 110, rt: "2026-08-07" },
+    { s: "EU_INDPROD", d: "2026-06-01", v: 100, rt: "2026-07-03" },
+    { s: "EU_INDPROD", d: "2026-05-01", v: 90, rt: "2026-07-03" },
+    { s: "OTHER", d: "2026-06-01", v: 1, rt: "2026-08-08" },
+  ];
+  assert.deepEqual(seriesHistory("EU_INDPROD", obs), [{ d: "2026-05-01", v: 90 }, { d: "2026-06-01", v: 104 }, { d: "2026-07-01", v: 110 }]);
 });

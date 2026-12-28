@@ -15,6 +15,7 @@ import {
   refreshFredCache,
   latestFredSeries,
   readRecentArchivedFredMacro,
+  seriesHistory,
   fredEnabled,
   bootFredPoll,
 } from "./fredMacro";
@@ -226,4 +227,21 @@ test("archive: a revision that REVERTS to a prior value is a new vintage row, no
   assert.equal(archiveFredObs(ob(215000, "2026-07-08"), dir, t0 + 3 * 86400_000), 0,
     "unchanged value never re-appends");
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a date with several archived versions reads as its newest one, once", () => {
+  // the order the archive reader gives: newest file first, lines as written
+  const obs = [
+    { s: "PAYEMS", d: "2026-06-01", v: 103, rt: "2026-08-07" },
+    { s: "PAYEMS", d: "2026-06-01", v: 104, rt: "2026-08-07" },
+    { s: "PAYEMS", d: "2026-07-01", v: 110, rt: "2026-08-07" },
+    { s: "PAYEMS", d: "2026-06-01", v: 100, rt: "2026-07-03" },
+    { s: "PAYEMS", d: "2026-05-01", v: 90, rt: "2026-07-03" },
+    { s: "OTHER", d: "2026-06-01", v: 1, rt: "2026-08-08" },
+  ];
+  assert.deepEqual(seriesHistory("PAYEMS", obs), [{ d: "2026-05-01", v: 90 }, { d: "2026-06-01", v: 104 }, { d: "2026-07-01", v: 110 }]);
+});
+
+test("housing starts and building permits say that they are annual rates", () => {
+  for (const id of ["HOUST", "PERMIT"]) assert.match(FRED_SERIES.find((s) => s.id === id)!.label, /annual rate/);
 });

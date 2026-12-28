@@ -12,6 +12,8 @@ import { SAVED_ROWS_LINE } from "@/lib/dataPageWords";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, FlaskConical } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
+import { leftSearchLabel, trialDateText } from "@/lib/figureWords";
 
 interface TrialEvent {
   t: "bootstrap" | "new" | "entered_window" | "pcd_shift" | "status" | "left_window";
@@ -52,10 +54,10 @@ const KIND_LABEL: Record<TrialEvent["t"], string> = {
   entered_window: "now tracked",
   pcd_shift: "date moved",
   status: "status change",
-  left_window: "no longer tracked",
+  left_window: "no longer in our search",
 };
 
-const fmt = (d: string | null) => d || "—";
+const fmt = (d: string | null) => dayWords(d) || "—";
 const humanStatus = (s: string | null) => (s ? s.replace(/_/g, " ").toLowerCase() : "—");
 const shiftLabel = (n: number | null) => (n == null ? "—" : `${Math.abs(n)} ${Math.abs(n) === 1 ? "day" : "days"} ${n > 0 ? "later" : "earlier"}`);
 
@@ -121,7 +123,8 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
             We compare the registry with our own copy every day, because it shows only the latest date and not the earlier
             ones. The dates are the sponsor's own and stay estimates until the trial finishes. "~" marks a date given only as
             a month. We cover phase 2 and phase 3 trials run by companies, from 60 days after the expected finish to a year
-            before it. This shows reported changes. It is not a forecast.
+            before it. A trial leaves our search when its finish date passes out of that range, or when its phase or sponsor
+            changes, so it can still be running. This shows reported changes. It is not a forecast.
           </div>
           <div className="vt-filings-sub">
             A ticker appears only where the sponsor's exact name matches a listed drug company
@@ -144,8 +147,8 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
                         <tr key={e.key}>
                           <td data-l="First seen">{fmt(e.rt)}</td>
                           {trialCells(e)}
-                          <td data-l="Previous">{fmt(e.prevPcd)}</td>
-                          <td data-l="Now">{e.coarse ? "~" : ""}{fmt(e.pcd)}</td>
+                          <td data-l="Previous">{trialDateText(e.prevPcd, e.coarse)}</td>
+                          <td data-l="Now">{trialDateText(e.pcd, e.coarse)}</td>
                           <td data-l="Shift">
                             <span className={`vt-ladder-badge vt-ladder-badge-${(e.shiftDays ?? 0) > 0 ? "pending" : "pass"}`}>
                               {shiftLabel(e.shiftDays)}
@@ -173,13 +176,13 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
                         <tr key={e.key}>
                           <td data-l="First seen">{fmt(e.rt)}</td>
                           {trialCells(e)}
-                          <td data-l="Change">{KIND_LABEL[e.t]}</td>
+                          <td data-l="Change">{e.t === "left_window" ? leftSearchLabel(e.prevPcd, e.rt) : KIND_LABEL[e.t]}</td>
                           <td data-l="Status">
                             {e.t === "status" && e.prevStatus
                               ? `${humanStatus(e.prevStatus)} → ${humanStatus(e.status)}`
                               : humanStatus(e.status)}
                           </td>
-                          <td data-l="Expected finish">{e.coarse ? "~" : ""}{fmt(e.pcd)}</td>
+                          <td data-l="Expected finish">{trialDateText(e.pcd ?? (e.t === "left_window" ? e.prevPcd : null), e.coarse)}</td>
                         </tr>
                       ))}
                     </tbody>

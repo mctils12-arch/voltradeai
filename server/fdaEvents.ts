@@ -43,6 +43,9 @@ export interface FdaEvent {
   pub: string | null;       // FR publication date (adcom — when the public could know)
   dateConf: "parsed" | "unparsed" | null; // adcom meeting-date parse confidence
   rt: string;               // as-seen UTC date
+  /** The date the notice says the meeting will be held; null when it says none.
+   *  Only on events of this read: the archive keeps the fields above. */
+  held?: string | null;
 }
 
 // ── openFDA approvals ───────────────────────────────────────────────────────
@@ -99,6 +102,30 @@ export function parseMeetingDate(text: string | null | undefined): string | null
   return `${m[3]}-${MONTHS[m[1].toLowerCase()]}-${dd}`;
 }
 
+/** The date that follows "will be held" in the same sentence. A notice opens
+ *  with other dates too (an earlier notice, a comment deadline). */
+export function parseHeldDate(text: string | null | undefined): string | null {
+  const after = String(text || "").match(/\b(?:will|to) be held\b([\s\S]*)/i);
+  return after ? parseMeetingDate(after[1].split(/[.;]\s+(?=[A-Z])/)[0]) : null;
+}
+
+/** False for the notices the same search returns that call no meeting: a
+ *  committee renewed, its charter filed, members sought. */
+export function announcesMeeting(title: string | null | undefined): boolean {
+  const t = String(title || "");
+  return /notices? of (?:[a-z-]+ ){0,3}meetings?\b/i.test(t) || !/\b(renewals?|charters?|nominations?|nominees)\b/i.test(t);
+}
+
+/** The events as the pages and the API get them: meetings only, on the date
+ *  they will be held. */
+export function servedFdaEvents(events: FdaEvent[]): FdaEvent[] {
+  return events.filter((e) => e.t !== "adcom" || announcesMeeting(e.title)).map((e) => {
+    if (e.t !== "adcom" || e.held === undefined) return e;
+    const { held, ...rest } = e;
+    return { ...rest, date: held, dateConf: held ? "parsed" as const : "unparsed" as const };
+  });
+}
+
 export function parseAdcomNotices(json: any, rt: string): FdaEvent[] {
   const out: FdaEvent[] = [];
   for (const doc of json?.results || []) {
@@ -120,6 +147,7 @@ export function parseAdcomNotices(json: any, rt: string): FdaEvent[] {
       pub: doc?.publication_date || null,
       dateConf: date ? "parsed" : "unparsed",
       rt,
+      held: parseHeldDate(doc?.abstract) || parseHeldDate(title),
     });
   }
   return out;
@@ -136,8 +164,14 @@ async function getJson(fetchImpl: FetchFn, url: string): Promise<any> {
   return JSON.parse(await r.text());
 }
 
+/** True when the search found more applications than the one page we read. */
+export function moreApprovals(json: { meta?: { results?: { total?: number } }; results?: unknown[] } | null): boolean {
+  const total = json?.meta?.results?.total;
+  return typeof total === "number" && total > (json?.results ?? []).length;
+}
+
 export async function fetchFdaEvents(
-  fetchImpl: FetchFn = fetch as any, nowMs?: number,
+  fetchImpl: FetchFn = fetch as any, nowMs?: number, about: { moreApprovals?: boolean } = {},
 ): Promise<FdaEvent[]> {
   const now = nowMs ?? Date.now();
   const rt = new Date(now).toISOString().slice(0, 10);
@@ -149,7 +183,9 @@ export async function fetchFdaEvents(
       `submissions.submission_status_date:[${d30(now - 30 * 86400_000)}+TO+${d30(now)}]+AND+submissions.submission_status:AP`,
     ).replace(/%2B/g, "+") + "&limit=99";
     const sinceIso = new Date(now - 30 * 86400_000).toISOString().slice(0, 10);
-    out.push(...parseApprovals(await getJson(fetchImpl, url), rt, sinceIso));
+    const json = await getJson(fetchImpl, url);
+    about.moreApprovals = moreApprovals(json);
+    out.push(...parseApprovals(json, rt, sinceIso));
   } catch (e: any) {
     console.error("[datacore] fda approvals:", e?.message || e);
   }
@@ -204,7 +240,7 @@ export function archiveFdaEvents(events: FdaEvent[], baseDir?: string, nowMs?: n
   try {
     fs.mkdirSync(dir, { recursive: true });
     const fp = path.join(dir, `${new Date(now).toISOString().slice(0, 10)}.jsonl`);
-    fs.appendFileSync(fp, fresh.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    fs.appendFileSync(fp, fresh.map(({ held: _held, ...e }) => JSON.stringify(e)).join("\n") + "\n");
     fresh.forEach((e) => archivedKeys.add(e.key));
     if (archivedKeys.size > 100_000) archivedKeys.clear();
     return fresh.length;
@@ -267,10 +303,10 @@ export function readArchivedFdaDay(iso: string, baseDir?: string): FdaEvent[] {
 
 // ── Cache + poll ────────────────────────────────────────────────────────────
 
-let cache: { at: number; events: FdaEvent[] } | null = null;
+let cache: { at: number; events: FdaEvent[]; moreApprovals?: boolean } | null = null;
 let polling = false;
 
-export function latestFdaEvents(): { at: number; events: FdaEvent[] } | null {
+export function latestFdaEvents(): { at: number; events: FdaEvent[]; moreApprovals?: boolean } | null {
   return cache;
 }
 
@@ -286,8 +322,9 @@ export function _resetFdaForTests(): void {
 
 export async function refreshFdaCache(fetchImpl: FetchFn = fetch as any, nowMs?: number, baseDir?: string): Promise<void> {
   try {
-    const events = await fetchFdaEvents(fetchImpl, nowMs);
-    if (events.length) cache = { at: Date.now(), events };
+    const about: { moreApprovals?: boolean } = {};
+    const events = await fetchFdaEvents(fetchImpl, nowMs, about);
+    if (events.length) cache = { at: Date.now(), events, moreApprovals: about.moreApprovals };
     try { archiveFdaEvents(events, baseDir, nowMs); } catch {}
     try { gzipOldFdaDays(baseDir, nowMs); } catch {}
     // COLD-CACHE-NO-DISK-BACKFILL FIX (2026-09-15, same shape as
