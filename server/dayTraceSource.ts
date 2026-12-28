@@ -5,7 +5,7 @@
 // reported for the day", from the provider's documented API
 // (api.adsb.lol/api/openapi.json). Data under ODbL 1.0.
 //
-// NOT THE MAP'S FILES. Until v1.0.1876 this asked for the file the provider's live
+// NOT THE MAP'S FILES. Until 2026-12-28 this asked for the file the provider's live
 // map reads (adsb.lol/data/traces/...). Its agents.txt keeps programs off the live
 // map and names the API for them, and the first request from production was answered
 // 403. Do not go back to those files, and never solve the map's browser check.

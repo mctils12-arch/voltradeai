@@ -43,6 +43,13 @@
 //   * A terrain tile with NO bake (new in view) is always baked at once —
 //     that is not deferrable, it would be a hole.
 //   * Image-source frees and a rebuilt bake pool pass straight through.
+//   * THE PHOTO IS NOT LATE DATA (2026-12-28, owner: "render way faster and not
+//     show tiles"). The rules above also held back the ground itself: a photo
+//     tile that had arrived waited for the camera to stop, or 2 s, and then for
+//     its turn at one tile every 4 frames. Following a plane the camera never
+//     stops. A ground tile whose whole photo is there is now re-baked on the
+//     next frame, moving or not, nearest first, PHOTO_PER_FRAME a frame; one
+//     whose photo is still coming in shows what there is every PHOTO_PART_MS.
 //   * While anything is queued it asks for one more frame, so a map that is
 //     otherwise idle still drains the queue.
 // Nothing is dropped: every invalidation ends in a re-bake with the newest
@@ -75,6 +82,10 @@ export const BAKE_BATCH = {
    *  frames take 300+ ms, 150 ms of silence is less than one frame and every
    *  style change would still re-bake everything (measured on the weak tier) */
   QUIET_FRAMES: 4,
+  /** ground tiles re-baked for their photo in one frame, camera moving or not */
+  PHOTO_PER_FRAME: 2,
+  /** a tile whose photo is still arriving is re-baked this often */
+  PHOTO_PART_MS: 400,
 } as const;
 
 /** The slice of MapLibre's OverscaledTileID the batcher reads. */
@@ -87,6 +98,7 @@ export interface TileIDLike {
 export interface TerrainTileLike {
   tileID: TileIDLike;
   rtt: unknown[];
+  rttFingerprint?: Record<string, string | undefined>;
 }
 
 export interface Queued {
@@ -149,6 +161,16 @@ export function planRebakes(p: PlanInput): { keys: string[]; overdue: boolean } 
   return { keys: [], overdue: false };
 }
 
+/** Tiles whose baked photo is out of date, nearest first, as this frame's
+ *  re-bakes: those with their whole photo there, then those overdue for a part. */
+export function planPhoto(tiles: readonly { key: string; whole: boolean }[], lastBake: ReadonlyMap<string, number>, now: number, budget: typeof BAKE_BATCH = BAKE_BATCH): string[] {
+  const part = tiles.filter((t) => !t.whole && now - (lastBake.get(t.key) ?? -Infinity) >= budget.PHOTO_PART_MS);
+  return [...tiles.filter((t) => t.whole), ...part].slice(0, budget.PHOTO_PER_FRAME).map((t) => t.key);
+}
+
+/** The photo source, and whether everything of it that covers a ground tile has arrived. */
+export interface PhotoState { source: string; whole(tileID: TileIDLike): boolean }
+
 /** How many render stacks MapLibre's renderLayer will build this frame: the
  *  runs of draped layer types in the renderable layer order (mirrors
  *  render_to_texture.ts renderLayer: a new stack starts at a draped layer
@@ -174,6 +196,7 @@ interface RttLike {
   pool?: unknown;
   terrain: { tileManager: TerrainTileManagerLike };
   _renderableLayerIds?: string[];
+  _rttFingerprints?: Record<string, Record<string, string | undefined> | undefined>;
   prepareForRender(style: unknown, zoom: number): void;
 }
 interface StyleLike { _layers?: Record<string, { type?: string } | undefined> }
@@ -240,7 +263,7 @@ function wrapPrototype(rtt: RttLike): boolean {
 const matches = (a: TileIDLike, b: TileIDLike) => a.equals(b) || a.isChildOf(b) || b.isChildOf(a);
 
 /** Install the batcher on a map. Safe before terrain exists. */
-export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BAKE_BATCH = BAKE_BATCH, clock: () => number = () => performance.now()): TerrainBakeBatcher {
+export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BAKE_BATCH = BAKE_BATCH, clock: () => number = () => performance.now(), photo: PhotoState | null = null): TerrainBakeBatcher {
   const pending: TileIDLike[] = [];
   const queue = new Map<string, Queued>();
   const lastBake = new Map<string, number>();
@@ -331,6 +354,16 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
       });
       if (plan.overdue) framesSinceOverdue = 0;
       const grant = new Set(plan.keys);
+      const drawn = photo ? rtt._rttFingerprints?.[photo.source] : undefined;
+      if (photo && drawn) {
+        const late: { key: string; whole: boolean }[] = [];
+        for (const t of tiles) {
+          const key = t?.tileID.key;
+          if (!key || !stale.has(key) || !drawn[key] || drawn[key] === t.rttFingerprint?.[photo.source]) continue;
+          late.push({ key, whole: photo.whole(t.tileID) });
+        }
+        for (const key of planPhoto(late, lastBake, now, budget)) grant.add(key);
+      }
       for (const t of tiles) {
         if (!t) continue;
         const key = t.tileID.key;
