@@ -14,7 +14,7 @@ import json
 import sys
 
 from . import analyze, TaxProfile, SampleProvider
-from .engine import NotEnoughData
+from .engine import NotEnoughData, trade_day
 from .providers import make_provider
 from .report import render_text
 
@@ -306,7 +306,8 @@ def main(argv=None) -> int:
             print(json.dumps({"error": problem}))
             return 1
         provider = make_provider(force_sample=bool(payload.get("sample")))
-        live_price = provider.quote(ticker).price
+        live = provider.quote(ticker)
+        live_price = live.price
         entry = plan_mod.number(payload.get("entry")) or live_price
         if not entry:
             print(json.dumps({"error": f"There is no live price for {ticker} right now. Type an entry price to plan with."}))
@@ -335,6 +336,8 @@ def main(argv=None) -> int:
             return 1
         out = plan_mod.plan_to_dict(plan)
         out["live_price"] = None if live_price is None else plan_mod.tick(live_price)
+        day = trade_day(live.traded_at)
+        out["live_price_day"] = None if day is None else day.isoformat()
         print(json.dumps(out))
         return 0
     if argv and argv[0].lower() == "taxes":

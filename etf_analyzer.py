@@ -168,13 +168,12 @@ def _rebalance_for(family: str, ticker: str) -> str:
     return "Set by the fund's index or manager: see its prospectus"
 
 
-def _index_for(ticker: str, category: str) -> str:
+def _index_for(ticker: str) -> str:
     t = ticker.upper()
     if t in _INDEX_BY_TICKER:
         return _INDEX_BY_TICKER[t]
-    if category:
-        return f"(Tracks a {category.lower()} benchmark)"
-    return "Unknown"
+    # Whether an unlisted fund follows an index is not something its category says.
+    return "Not stated"
 
 
 def _management_style(info: dict, ticker: str) -> str:
@@ -519,7 +518,7 @@ def analyze_etf(ticker: str) -> dict:
         "five_year_avg_return": _safe_float(info.get("fiveYearAverageReturn")),
         "inception_date": inception,
         "management_style": _management_style(info, ticker),
-        "tracks_index": _index_for(ticker, category),
+        "tracks_index": _index_for(ticker),
         "rebalance_schedule": _rebalance_for(family or "", ticker),
         "long_business_summary": (info.get("longBusinessSummary")
                                    or (poly_etf or {}).get("description")),

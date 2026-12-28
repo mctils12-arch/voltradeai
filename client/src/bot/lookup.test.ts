@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { parseLookupInput, gateRows, factorBars, verdictWord, chainLine, lookupErrors, pushHistory, LOOKUP_HISTORY_MAX, type LookupResult } from "./lookup";
 
@@ -10,6 +11,9 @@ test("the box accepts a symbol or an OCC code (looked up by its underlying) and 
   assert.equal(parseLookupInput("BRK.B"), null);
   assert.equal(parseLookupInput(""), null);
   assert.equal(parseLookupInput("12345"), null);
+  // the box says why nothing opened, instead of doing nothing
+  const box = readFileSync(new URL("./panels.tsx", import.meta.url), "utf8");
+  assert.match(box, /if \(parseLookupInput\(value\)\) \{ onSubmit\(\); return; \}\s*box\.setCustomValidity\(LOOKUP_HINT\);\s*box\.reportValidity\(\);/);
 });
 
 test("gate rows keep the scan's order; after the first failure the rest read as skipped; an unavailable gate is unknown", () => {

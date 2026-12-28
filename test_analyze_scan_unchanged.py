@@ -247,6 +247,18 @@ def test_win_chance_is_the_chance_of_ending_past_break_even():
     assert put["prob_profit"] == analyze.black_scholes(100.0, 98.07, 30 / 365, 0.05, 0.30, "put")["prob_itm"].__round__(1)
 
 
+def test_a_condor_wins_between_its_break_evens():
+    calls = pd.DataFrame([leg(107.0, 1.10, 1.16), leg(110.0, 0.55, 0.60)])
+    puts = pd.DataFrame([leg(93.0, 0.95, 1.00), leg(90.0, 0.45, 0.50)])
+    args = (100.0, 30 / 365, 0.05, 25.0, "2027-01-27")
+    page = analyze.build_iron_condor(calls, puts, *args, page=True)[0]
+    scan = analyze.build_iron_condor(calls, puts, *args)[0]
+    assert page["max_profit"] == scan["max_profit"] == 0.95
+    outside = sum(analyze.black_scholes(100.0, k, 30 / 365, 0.05, 0.30, side)["prob_itm"] for k, side in ((107.95, "call"), (92.05, "put")))
+    assert page["prob_profit"] == pytest.approx(100 - outside, abs=0.1)
+    assert page["prob_profit"] > scan["prob_profit"]  # the credit widens the range
+
+
 def test_strikes_keep_their_decimals():
     calls = pd.DataFrame([leg(12.0, 0.50, 0.55), leg(12.5, 0.28, 0.32), leg(13.0, 0.12, 0.15), leg(13.5, 0.03, 0.05)])
     puts = pd.DataFrame([leg(11.0, 0.10, 0.13), leg(11.5, 0.25, 0.30), leg(12.0, 0.45, 0.50)])

@@ -3,6 +3,7 @@ import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
 import { extractErrorMessage } from "@/lib/errorText";
 import { apiRequest } from "@/lib/queryClient";
 import { headlineTarget, planProblem, priceWords as usd, taxShare, type PlanTarget } from "@/lib/tradePlan";
+import { priceLine } from "@/lib/insightWords";
 import { stripPictographs } from "@/lib/tradeWords";
 import { Button, Explain, Figure, Group, Notice, Row, Segmented } from "@/components/house";
 import "@/house.calc.css";
@@ -12,7 +13,7 @@ interface TradePlan {
   per_share_risk: number; risk_amount: number; risk_pct: number; shares: number;
   position_value: number; account_pct: number; reward_risk: number | null;
   daily_vol_pct: number | null; targets: PlanTarget[]; notes: string[]; warnings: string[];
-  live_price: number | null;
+  live_price: number | null; live_price_day?: string | null;
 }
 
 const usd0 = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -114,7 +115,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
               <input className="vt-h-input" type="number" step="0.25" value={riskPct} onChange={e => setRiskPct(e.target.value)} />
             </label>
             <label className="vt-h-field">Entry ($), blank for live
-              <input className="vt-h-input" type="number" placeholder="Live price" value={entry} onChange={e => setEntry(e.target.value)} />
+              <input className="vt-h-input" type="number" placeholder="Last price" value={entry} onChange={e => setEntry(e.target.value)} />
             </label>
             <label className="vt-h-field">Stop ($), blank for auto
               <input className="vt-h-input" type="number" placeholder="From volatility" value={stop} onChange={e => setStop(e.target.value)} />
@@ -151,7 +152,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
               Place this yourself with your broker. This page only plans and never places trades.
             </p>
             <div className="vt-h-ledger vt-h-after">
-              <Row label="Live price" value={plan.live_price == null ? "Not available" : usd(plan.live_price)} />
+              <Row label="Last trade" value={plan.live_price == null ? "Not available" : priceLine(plan.live_price, plan.live_price_day)} />
               <Row label="Entry" value={usd(plan.entry)} />
               <Row label="Stop-loss" value={`${usd(plan.stop)} (${pct(plan.stop_pct)})`} />
               <Row label="Shares" value={plan.shares} />

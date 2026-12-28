@@ -21,7 +21,7 @@ import { KILL_CONFIRM, STOP_CONFIRM } from "../../../shared/haltWords";
 import { optionWhatLine, optionExitSegments, stockExitSegments, type PlanSegment } from "./exitPlan";
 import { ShadowChip } from "./shadow";
 import { todayView } from "./today";
-import { gateRows, factorBars, verdictWord, chainLine, lookupErrors, ledgerLine, type LookupResult, type LedgerReport } from "./lookup";
+import { gateRows, factorBars, verdictWord, chainLine, lookupErrors, ledgerLine, parseLookupInput, LOOKUP_HINT, type LookupResult, type LedgerReport } from "./lookup";
 import type { PanelId } from "./zoneModel";
 // the chrome's icon set and the chrome shape are the shared engine's
 // (client/src/cockpit, 2026-10-29); re-exported here so every call site stands
@@ -263,8 +263,14 @@ export function KpiStrip({ perf, account, status, market, calendar, bench, now, 
 // ── look-up (2026-10-22, human-asked): the box in the Watch header and the card ────
 export function LookupBox({ value, onChange, onSubmit, busy, inputRef }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; inputRef?: React.Ref<HTMLInputElement> }) {
   return (
-    <form className="vt-lookup-box" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
-      <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
+    <form className="vt-lookup-box" onSubmit={(e) => {
+      e.preventDefault();
+      const box = e.currentTarget.elements[0] as HTMLInputElement;
+      if (parseLookupInput(value)) { onSubmit(); return; }
+      box.setCustomValidity(LOOKUP_HINT);
+      box.reportValidity();
+    }}>
+      <input ref={inputRef} value={value} onChange={(e) => { e.target.setCustomValidity(""); onChange(e.target.value); }} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
       <button type="submit" disabled={!value.trim()} aria-label="Look it up">{busy ? "…" : <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}</button>
       <Help k="lookup" />
     </form>

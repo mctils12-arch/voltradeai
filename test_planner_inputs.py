@@ -12,8 +12,8 @@ from alphadesk.models import OptionsSnapshot, Quote  # noqa: E402
 
 
 class Prices:
-    price, hv = 100.0, 0.32
-    def quote(self, t): return Quote(t, self.price)
+    price, hv, at = 100.0, 0.32, None
+    def quote(self, t): return Quote(t, self.price, traded_at=self.at)
     def options(self, t): return OptionsSnapshot(t, hv_30d=self.hv)
 
 
@@ -81,3 +81,9 @@ def test_a_low_priced_stock_keeps_a_stop_apart_from_its_entry(plan):
 
 def test_money_shows_the_decimals_a_price_has():
     assert [planner.money(x) for x in (0.0768, 0.08, 1234.5)] == ["$0.0768", "$0.08", "$1,234.50"]
+
+
+def test_the_last_price_carries_the_day_it_traded_in_new_york(plan, monkeypatch):
+    assert plan()["live_price_day"] is None
+    monkeypatch.setattr(Prices, "at", "2026-12-25T00:59:59.123456789Z")
+    assert plan()["live_price_day"] == "2026-12-24"

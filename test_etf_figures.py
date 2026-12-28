@@ -91,7 +91,8 @@ def test_the_fee_is_read_in_its_own_unit():
 ])
 def test_management_is_said_only_where_it_is_known(ticker, info, want):
     assert etf._management_style(info, ticker) == want
-    assert etf._index_for("MOAT", "Large Blend") == "Morningstar Wide Moat Focus"
+    assert etf._index_for("MOAT") == "Morningstar Wide Moat Focus"
+    assert etf._index_for("ABCD") == "Not stated"  # a category is not an index the fund follows
 
 
 def test_a_holding_has_no_guessed_sector_and_no_trailing_forward_pe(monkeypatch):

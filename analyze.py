@@ -877,6 +877,9 @@ def build_iron_condor(calls, puts, spot, T, r, rv20, exp, page=False):
     bs_sc = black_scholes(spot, K_sc, T, r, iv_sc, 'call')
     iv_sp = float(sp_row.get('impliedVolatility', iv_approx) or iv_approx)
     bs_sp = black_scholes(spot, K_sp, T, r, iv_sp, 'put')
+    if page:  # it pays while the price stays between the two break-evens, a credit wider than the short strikes
+        bs_sc = black_scholes(spot, K_sc + net_credit, T, r, iv_sc, 'call')
+        bs_sp = black_scholes(spot, K_sp - net_credit, T, r, iv_sp, 'put')
     pp = max(0.0, 1.0 - bs_sc["prob_itm"] / 100 - bs_sp["prob_itm"] / 100)
 
     baq  = bid_ask_quality(sc_bid, float(sc_row.get('ask', sc_bid * 1.1) or sc_bid * 1.1))
