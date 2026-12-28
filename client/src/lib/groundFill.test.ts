@@ -25,8 +25,7 @@ const want = { TileManager: "tile/tile_manager.ts", OverscaledTileID: "tile/tile
   define: { self: "globalThis", window: "globalThis" },
   banner: { js: `import { createRequire as __c } from "node:module"; const require = __c(${JSON.stringify(import.meta.url)}); globalThis.document ??= { createElement: () => ({ style: {}, getContext: () => null }), documentElement: { style: {} } }; for (const k of ["ImageData", "Image", "HTMLImageElement", "HTMLVideoElement", "HTMLCanvasElement", "Worker"]) globalThis[k] ??= class {};` },
 });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const M: any = await import(join(dir, "ml.mjs"));
+const M = await import(join(dir, "ml.mjs"));
 
 interface Asked { tile: { tileID: { canonical: { z: number; x: number; y: number }; key: string }; state: string; aborted?: boolean }; ok(): void }
 function photo() {
