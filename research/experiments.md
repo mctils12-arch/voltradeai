@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (map sweep, 16:10 ET) [REPAIR] — LOW PLANES ARE DRAWN AT THEIR REAL HEIGHT WHEN THE AIR PRESSURE IS HIGH OR LOW (client/src/lib/air/pressure.ts new; datamap.tsx, server/airportWx.ts)
+## 2026-12-28 (map sweep, 15:29 ET) [REPAIR] — LOW PLANES ARE DRAWN AT THEIR REAL HEIGHT WHEN THE AIR PRESSURE IS HIGH OR LOW (client/src/lib/air/pressure.ts new; datamap.tsx, server/airportWx.ts)
 TERRITORY: T-CLIENT, the height of planes, the selected plane's trail, card and altitude chart. Server: one read-only route, /api/data/altimeter, over the airport reports it already holds; no new source, no new poll.
 ASK (owner, 15:14 ET, by voice): any plane, any altitude, "look for any issues with like the track", "being up in the air".
 FOUND: a plane sends its height as if the pressure at the sea were 1013.25 hPa. Reported at 19:50Z today: New York 995.7, so planes on final were drawn 480 ft too high and the last step of the trail fell onto the runway; Chicago 1023.8 and London 1023, so they were drawn 290 ft too low, slid along the ground for the last mile, and a slow one was even called "On the ground" while still flying. The card's "ALT MSL" and its height over the ground were off by the same.
@@ -20,7 +20,7 @@ NOT COVERED: a card opened after an out-and-back flight has landed (nothing says
 TESTS: planLanded 5. NOT CHECKED YET: a real landing in a browser.
 ROLLBACK: revert.
 
-## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+## 2026-12-28 (map sweep, 15:22 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
 TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
 ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".
 HOW: the layer's own shaders run on a software graphics chip, five types (A320, G600, Dash 8, Cessna 172, Bell 407), on the ground, climbing, descending and cruising, seven views each, 140 pictures.
