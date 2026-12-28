@@ -127624,3 +127624,15 @@ LIMIT: no backup copy. If CelesTrak does not answer and nothing is saved in the 
 ROLLBACK: revert.
 NEXT: the mirror, on Mike's yes. Dead satellites could be told apart in the satellites layer from SATCAT's status codes.
 STARVED: no.
+
+## 2026-12-27 (owner-asked, 21:09 ET) [PRODUCT] — The old moving Earth is back, behind the landing page's stocks section, redrawn (client/src/pages/marketsEarth.ts + test new; client/public/landing/world.json new; scripts/landing_world_build.mjs new; landing.tsx, _landing_body.html.txt, _landing_styles.css.txt) (v1.0.1843)
+TERRITORY: the stocks section of the landing page only. The hero, its globe and the approved headings are untouched.
+ASK (Mike, verbatim): "On the main page i like it but I like the old in the back ground the earth and the information moving like the old so maybe on the section that talks about stock have that in the back groung you can update it to look modern as the Antarctica looked off".
+WAS: before #2168 the whole page sat on a flat world map with lines and coloured streaks between 18 market cities. It was fitted to all land, so Antarctica smeared into a strip along the bottom.
+CHANGED: same idea, same cities, lines and five colours, new drawing. Natural Earth 1:50m coastlines (48 KB, about 16 KB compressed), a map that ends at 57 south, a slow endless turn (one lap in 4 min 20 s), and land lit where the sun is up at that moment. San Francisco to Tokyo now crosses the Pacific, not the whole map.
+NOT BROUGHT BACK: the old page's invented ticker figures and its request for the visitor's location. The section says the lines are a picture and not live trades.
+COST: loaded when the section is near. The map is drawn once and slid along by the browser; only the streaks are drawn per frame, on the shared frame loop. Off screen, in a hidden tab: nothing runs. Reduced motion: a still map, no streaks.
+CHECKED in the owner's Chrome with this branch's code loaded into his own tab of the live page: 1280px wide and a 390px column, no sideways overflow. Laptop with Intel Iris Xe: 60 frames a second with it and without it once settled; that machine also dipped with it switched off, so small differences can't be told apart.
+NOT CHECKED: a real phone, and `npm run visual` (no browser in this container).
+ROLLBACK: revert.
+STARVED: no.
