@@ -14,7 +14,7 @@ SPEED (built server, this cloud computer, day files on disk): past-track 1.6 s t
 THE BOT'S SERVER: read in the same process it held about 150 MB more and paused the loop up to 55 ms, so it runs in a helper process that starts when asked and ends 60 s after. Main process before and after: 287 and 290 MB. Helper: 131 to 172 MB while it runs. It is handed the settings it reads, not the server's keys.
 WHO SEES WHAT: visitors get scheduled airline flights not marked private in the archive (filedPlanPrivacy.ts's rule) until the FAA's own list is in place; the signed-in owner gets everything. The answer says how many are held back, never which.
 NOT DONE: no day file is on the server and nothing makes them: without one the answers say the day isn't on the site yet, and the last days fall back to our own record, marked thin. Where they are kept and what makes them each night is the owner's decision (30 days are about 4 GB). The current day could come from the whole-day track of #2254, which asks adsb.lol through one shared gate in the main process.
-TESTS: 27 new, on a day file built with the builder's own functions, through the real routes and the real helper process.
+TESTS: 27 new, on a small day file built with the builder's own functions, through the real routes and the real helper process.
 ROLLBACK: revert; nothing else reads these files.
 STARVED: no.
 

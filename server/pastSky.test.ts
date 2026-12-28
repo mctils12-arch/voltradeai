@@ -19,7 +19,7 @@ import {
 import { FLIGHT_SLOTS, dayFlights, decodeFlights, encodeFlights, flightSlot, joinFlights, pickFlight, sameFlight, splitFlights, type CallFix } from "./pastFlights";
 import { nameEnds } from "./pastAirport";
 import { SkyStore, localSource, r2Source } from "./skyStore";
-import { HELD_REASON, PastSky, joinRuns, answerPast, partRanges, visitorMaySee, type FetchLike, type PastSkyAnswer } from "./pastSky";
+import { HELD_REASON, PastSky, joinRuns, answerPast, partRanges, visitorMaySee, type FetchLike, type PastFlightsAnswer, type PastSkyAnswer, type PastTrackAnswer } from "./pastSky";
 import { registerPastSkyRoutes } from "./skyRoutes";
 import { HELPER_ENV, HELPER_QUEUE_MAX, SkyBusy, SkyHelper } from "./skyHelper";
 import { createR2Client } from "./r2Client";
@@ -242,8 +242,8 @@ before(async () => {
 });
 after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-interface Any { [k: string]: any } // eslint-disable-line
-const ask = async (p: string, owner = false) => { const r = await fetch(`${base}/${p}`, { headers: owner ? { "x-test-owner": "1" } : {} }); return { status: r.status, cache: r.headers.get("cache-control"), body: (await r.json()) as Any }; };
+type Body = PastTrackAnswer & PastSkyAnswer & PastFlightsAnswer; // a test reads the fields of the one it asked for
+const ask = async (p: string, owner = false) => { const r = await fetch(`${base}/${p}`, { headers: owner ? { "x-test-owner": "1" } : {} }); return { status: r.status, cache: r.headers.get("cache-control"), body: (await r.json()) as Body }; };
 const BOX = "bbox=-82,34,-73,42", MID = `from=${T0 + 53_000}&to=${T0 + 54_000}`;
 
 test("past-track: a few minutes of a trip bring back all of it, with airports, from two parts of the archive", async () => {
@@ -292,7 +292,7 @@ test("past-sky: the planes of that hour, without the picked one, at both levels 
   for (const zoom of [5, 8]) {
     const { body } = await ask(`past-sky?${BOX}&${MID}&zoom=${zoom}&exclude=a08021`);
     assert.equal(body.status, "full");
-    assert.deepEqual(body.hexes.map((h: Any) => h.i), ["a11111"]);
+    assert.deepEqual(body.hexes.map((h) => h.i), ["a11111"]);
     assert.equal(body.held_back, 2);
     assert.equal(body.level, zoom === 5 ? "coarse" : "fine");
     const h = body.hexes[0];
@@ -300,13 +300,13 @@ test("past-sky: the planes of that hour, without the picked one, at both levels 
     assert.ok(h.points[0][0] <= T0 + 53_000 && h.points[h.points.length - 1][0] >= T0 + 54_000, "it is there from the first second to the last");
   }
   const o = await ask(`past-sky?${BOX}&${MID}&zoom=8&exclude=a08021`, true);
-  assert.deepEqual(o.body.hexes.map((h: Any) => h.i).sort(), ["a11111", "a22222", "a33333"]);
+  assert.deepEqual(o.body.hexes.map((h) => h.i).sort(), ["a11111", "a22222", "a33333"]);
   assert.equal(o.body.held_back, 0);
 });
 
 test("past-sky: a small box and a cap; an empty sky says full, a missing day says so", async () => {
   const far = await ask(`past-sky?bbox=11,11,11.5,11.5&from=${T0 + 53_500}&to=${T0 + 53_900}&zoom=9`);
-  assert.deepEqual(far.body.hexes.map((h: Any) => h.i), ["a44444"]);
+  assert.deepEqual(far.body.hexes.map((h) => h.i), ["a44444"]);
   const one = await ask(`past-sky?${BOX}&${MID}&zoom=8&max=1`, true);
   assert.deepEqual([one.body.hexes.length, one.body.hexes_seen], [1, 4]);
   assert.match(one.body.reason, /1 of 4 planes are drawn/);
@@ -322,7 +322,7 @@ test("past-flights: each with both airports and its times, private ones for the 
   const a = (await ask("past-flights?hex=a08021&days=3")).body;
   assert.equal(a.status, "thin");
   assert.match(a.reason, /1 of 3 days/);
-  assert.deepEqual(a.flights.map((f: Any) => [f.from_airport.id, f.to_airport.id, f.callsign, f.takeoff_t]), [["KCLT", "KLGA", "AAL3196", T0 + 51_810]]);
+  assert.deepEqual(a.flights.map((f) => [f.from_airport.id, f.to_airport.id, f.callsign, f.takeoff_t]), [["KCLT", "KLGA", "AAL3196", T0 + 51_810]]);
   assert.equal((await ask("past-flights?hex=a22222&days=3")).body.flights.length, 0);
   assert.equal((await ask("past-flights?hex=a22222&days=3", true)).body.flights.length, 1);
 });
