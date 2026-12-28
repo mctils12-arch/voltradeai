@@ -28,7 +28,7 @@ export interface Candidate {
   /** screen pixels from the finger */
   dist: number;
   moving: boolean;
-  /** same thing drawn twice (icon and outline, two zoom tiers) = same key */
+  /** what the reader could not tell apart in a list has one key: a thing drawn twice, two unnamed roads side by side */
   key: string;
   label: string;
   /** the layer's name for people */
@@ -124,7 +124,9 @@ const handlerId = (h: object | undefined): number => { if (!h) return 0; let n =
 export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (layerId: string) => string): Candidate[] {
   const R = reach(coarse), r = Math.max(R.point, R.line);
   const near = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]) ?? [];
-  const under = new Set((near.length ? map.queryRenderedFeatures(p) ?? [] : []).map((f) => sameThing(f)));
+  // painted at the very spot, the top one first
+  const under = new Map<string, number>();
+  if (near.length) for (const f of map.queryRenderedFeatures(p) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
   const seen = new Map<string, boolean>();
   const drawn = (id: string, type: string) => {
     let v = seen.get(id);
@@ -143,11 +145,11 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
-    const hit = under.has(sameThing(f));
+    const top = under.get(sameThing(f)), hit = top !== undefined;
     const g = f.geometry?.type === "Point" ? (f.geometry.coordinates as [number, number]) : undefined;
     let dist: number;
-    if (kind === "area") { if (!hit) continue; dist = 0; }
-    else if (kind === "line") dist = lineDistance(map, p, f.geometry);
+    if (kind === "area") { if (!hit) continue; dist = top * 1e-3; }
+    else if (kind === "line") dist = hit ? top * 1e-3 : lineDistance(map, p, f.geometry); // on several: the top one first
     else {
       const q = g && map.project(g);
       dist = q ? Math.hypot(q.x - p.x, q.y - p.y) : Infinity;
@@ -155,7 +157,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
     const label = featureLabel(f.properties), layer = layerName(id);
-    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label || propsKey(f)}`, label: label || layer, layer, features: [f], handler, at: g, on: hit });
+    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit });
   }
   own.get(map)?.forEach((picker, id) => {
     for (const h of picker.near(p, R.point, 6)) add({ kind: "own", layerId: id, dist: h.dist, moving: true, key: `${id}#${h.index}`, label: h.label, layer: picker.name, index: h.index });

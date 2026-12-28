@@ -163,7 +163,7 @@ export class SpaceJunkLayer {
 
   /** The piece drawn at a screen point, or null. */
   near(p: { x: number; y: number }, r: number, max: number): OwnHit[] {
-    return nearInLayer(this.points, this.recs, this.map, p, r, max, (g) => g.name ?? `NORAD ${g.noradId}`);
+    return nearInLayer(this.points, this.recs, this.map, p, r, max, (g) => `${g.name ?? "Unnamed"} (${g.noradId})`);
   }
 
   altMetersOf(index: number): number {
