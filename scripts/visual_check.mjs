@@ -4348,6 +4348,7 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
 // The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
 // page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
 // category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/altimeter"] = { kind: "raw", s: [] }; // plane heights as sent
 FIXTURES["/api/data/airport-wx"] = (req) => {
   const now = Date.now(), M = 60_000;
   const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
@@ -17652,7 +17653,7 @@ async function main() {
         if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
         const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
         dcInfo[`firstRow_${tag}`] = firstRow;
-        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        if (!/PHX to LAS/.test(firstRow) || !/1 h 30 min/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected PHX to LAS, 1 h 30 min)`);
         await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
         await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(250);

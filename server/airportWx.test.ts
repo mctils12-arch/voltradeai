@@ -7,7 +7,7 @@ import zlib from "zlib";
 import {
   parseMetarCsv, parseTafXml, parseStations, windFromRaw, ceilingOf, splitCsvLine, pushRing, trendPoint,
   refreshAirportWx, airportWxSnapshot, airportWxDetail, airportWxWind, resolveStationId, loadState, parseHistoryJson,
-  backfillRing, _resetAirportWxForTests, METAR_CSV_URL, TAF_XML_URL, STATIONS_JSON_URL, RING_MAX, BACKFILL_PER_MIN,
+  altimeterRows, backfillRing, _resetAirportWxForTests, METAR_CSV_URL, TAF_XML_URL, STATIONS_JSON_URL, RING_MAX, BACKFILL_PER_MIN,
   type TrendPoint,
 } from "./airportWx";
 import { metarFetcher } from "./procedures";
@@ -166,4 +166,11 @@ test("procedures metarFetcher reads the bulk poll first and skips the per-airpor
   assert.equal((await fallback("KJFK"))?.speedKt, 9);
   assert.equal(calls.length, 1, "falls back to the single-station request when the poll has no fresh report");
   assert.equal(trendPoint(parseMetarCsv(CSV)[0])[1], 0);
+});
+
+test("altimeterRows: what each airport reports, without old reports, typing errors and stations with no pressure", () => {
+  const now = 1_798_489_200_000, o = (lat: number, lon: number, hPa: number | null, ageH = 0.5) => ({ lat, lon, altimInHg: hPa == null ? null : hPa / 33.8639, t: now - ageH * 3600_000 }) as unknown as Parameters<typeof altimeterRows>[0] extends Iterable<infer M> ? M : never;
+  const rows = altimeterRows([o(40.64, -73.76, 995.7), o(40.78, -73.87, 996), o(40.69, -74.17, 996.4), o(40.85, -74.06, 996.2), o(41.07, -73.71, 1096 - 61), // the last is 39 hPa off all its neighbors
+    o(35.22, -80.95, 1012.3), o(39.85, -104.66, null), o(25.79, -80.32, 1015.7, 5), o(-33.9, 151.2, 820)], now);
+  assert.deepEqual(rows, [4064, -7376, 9957, 4078, -7387, 9960, 4069, -7417, 9964, 4085, -7406, 9962, 3522, -8095, 10123]);
 });

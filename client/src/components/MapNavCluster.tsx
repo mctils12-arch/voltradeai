@@ -43,7 +43,7 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
@@ -128,6 +128,9 @@ interface MapNavClusterProps {
    *  the gesture, and glides back to its target after (lib/centreHold.ts).
    *  "slide": the page only moves the middle of the view for a moment, and a view on its way goes on after it. */
   yieldRig?: () => boolean | "slide";
+  /** a glide the held craft's camera is on (Inspect); the rig sets it to null when it is over, or when a hand takes the
+   *  zoom or the tilt */
+  heldGlide?: { current: HeldGlide | null };
   /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
    *  step (lib/air/planeTag) */
   onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
@@ -174,6 +177,7 @@ export default function MapNavCluster({
   followActive = false,
   craftCamera,
   yieldRig,
+  heldGlide,
   onFollowFrame,
   onRecenter,
   onSuspendedZoom,
@@ -444,6 +448,21 @@ export default function MapNavCluster({
         syncFromMap();
       }
 
+      const glide = heldGlide?.current;
+      if (glide && !ft) heldGlide!.current = null; // let go on the way
+      else if (glide && ft && lockRef.current) {
+        if (userDriving) heldGlide!.current = null;
+        else {
+          glide.t0 ??= now;
+          glide.from ??= { zoom: rig.cur.zoom, pitch: rig.cur.pitch };
+          const stop = closest(ft, FOLLOW_MAP_MAX_ZOOM), to = Math.min(stop, glide.fill ? Math.max(glide.from.zoom, zoomAtLength(ft.lengthM || CLOSEST_LENGTH_M, glide.fill * freeShortSide(map), ft.lat, (map as any).transform?.cameraToCenterDistance || 1.5 * viewportH())) : glide.zoom ?? glide.from.zoom);
+          const k = glideEase((now - glide.t0) / glide.ms);
+          rig.cur.zoom = rig.goal.zoom = glide.from.zoom + (to - glide.from.zoom) * k;
+          if (glide.pitch != null) rig.cur.pitch = rig.goal.pitch = clampPitch(glide.from.pitch + (glide.pitch - glide.from.pitch) * k);
+          if (now - glide.t0 >= glide.ms) { heldGlide!.current = null; glide.done?.(glide); }
+        }
+      }
+
       const was = { ...rig.cur };
       const moving = stepRig(rig, dt);
       // a rig with nothing to change writes nothing: jumpTo ends whatever gesture is under way
@@ -600,6 +619,7 @@ export default function MapNavCluster({
   const zoomBy = (delta: number) => {
     const c = craft();
     if (c) { c.zoomBy(-delta * Math.LN2); return; }
+    if (heldGlide) heldGlide.current = null; // a hand on the zoom has it from here
     const r = rig();
     let minZ = 0, maxZ = 22;
     try { if (map) { minZ = map.getMinZoom(); maxZ = map.getMaxZoom(); } } catch {}

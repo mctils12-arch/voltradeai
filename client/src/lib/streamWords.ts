@@ -85,6 +85,7 @@ export const STATE_GLOSSARY =
 
 const STREAM_NAMES: Record<string, string> = {
   aircraft: "Aircraft positions",
+  sky: "Recorded flights, day by day",
   aircraft_tracked: "Tracked aircraft",
   aircraftspine: "US aircraft register",
   airport_wx: "Airport weather",

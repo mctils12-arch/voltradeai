@@ -13,7 +13,7 @@
 // Hermetic: `npx tsx --test client/src/lib/orbital/satCard.test.ts`.
 
 import type { CardFace, CardRow } from '../liveCard.js';
-import { satDesignFor, satDesignLabel, type SatDesign } from '../models/satDesigns.js';
+import { satDesignFor, satDesignLabel, satSizeText, type SatDesign } from '../models/satDesigns.js';
 import { resolveOperator, type ResolvedOperator } from './entityJoin.js';
 import { nameStemForOperator, satelliteIdentityLines, typeWord } from './identity.js';
 import { classFormNamed, formLabel, type FormKind } from './model3d.js';
@@ -65,6 +65,7 @@ export function satCardFace(g: GpRecord, now: SatCardNow): Required<CardFace> {
   const spd = kmh != null ? splitUnit(fmtKmh(kmh)) : { num: '—', unit: null };
   const ageDays = epochAgeDays(g.epoch, now.nowMs);
   const owner = ownerName(sc?.owner);
+  const design = sc ? satShape(g, sc, now.altKm).design : null;
   const kind = sc?.objectType === 'ROCKET BODY' || sc?.objectType === 'DEBRIS' ? typeWord(sc.objectType) : null;
   return {
     title: g.name || `Satellite ${g.noradId}`,
@@ -82,6 +83,7 @@ export function satCardFace(g: GpRecord, now: SatCardNow): Required<CardFace> {
     facts: rows([
       row('Highest', aps ? fmtKm(aps.apogeeKm) : null),
       row('Lowest', aps ? fmtKm(aps.perigeeKm) : null),
+      row('Real size', design ? satSizeText(design) : null),
       row('Launch date', sc?.launchDate),
       row('Owner', owner),
       row('Catalog no.', String(g.noradId)),
