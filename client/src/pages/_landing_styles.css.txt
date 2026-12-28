@@ -80,6 +80,16 @@
 .vt-landing-root .credit { font-size: 13px; color: var(--muted); margin-top: 44px; }
 .vt-landing-root .credit a { text-decoration: underline; text-underline-offset: 3px; padding: 14px 0; }
 
+/* space junk: the globe on the page's own black, its picture fading out at the edges */
+.vt-landing-root .junk { overflow: hidden; }
+.vt-landing-root .junk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 24px; align-items: center; }
+.vt-landing-root .junk-globe { width: 100%; height: auto; -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); }
+.vt-landing-root .junk-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 22px; font-size: 15px; }
+.vt-landing-root .junk-key i { display: inline-block; width: 9px; height: 9px; margin-right: 10px; }
+.vt-landing-root .junk-key .k-debris { background: #ff5a6e; transform: rotate(45deg); }
+.vt-landing-root .junk-key .k-stage { background: var(--ink); width: 7px; height: 11px; }
+.vt-landing-root .junk .credit { font-size: 13px; color: var(--muted); margin-top: 24px; }
+
 /* early access */
 .vt-landing-root .access { display: grid; grid-template-columns: 1.35fr 1fr; gap: 72px; align-items: center; }
 .vt-landing-root .plan-list { list-style: none; margin-top: 24px; border-top: 1px solid var(--hairline-2); }
@@ -166,6 +176,7 @@
   .vt-landing-root .nav-links { display: none; }
   .vt-landing-root .split, .vt-landing-root .split-flip, .vt-landing-root .access { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .vt-landing-root .split-flip .shot { order: 0; }
+  .vt-landing-root .junk-grid { grid-template-columns: minmax(0, 1fr); }
   .vt-landing-root .hero-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .vt-landing-root .hero-globe { max-width: 560px; margin: 0 auto; }
   /* the map gets its own band between the words and the list, its edges running under both */
@@ -179,6 +190,7 @@
   .vt-landing-root .hero-grid { padding-block: 40px 0; }
   .vt-landing-root .hero-globe { width: 112%; max-width: none; margin: 0 -6%; }
   .vt-landing-root .split .shot { aspect-ratio: 4 / 3; object-fit: cover; }
+  .vt-landing-root .junk-globe { width: 116%; max-width: none; margin: 0 -8%; }
   .vt-landing-root .nav-inner { padding: 0 12px 0 20px; }
   .vt-landing-root .nav-cta .btn { padding: 0 14px; }
   .vt-landing-root .hero-cta .btn, #data-intel .di-links .btn { flex: 1 1 100%; }
