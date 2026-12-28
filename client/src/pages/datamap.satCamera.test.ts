@@ -29,7 +29,7 @@ test("the satellite follow never writes MapLibre's camera itself", () => {
 });
 
 test("picking the satellite the camera is on already opens its card and leaves the view alone", () => {
-  const focus = between(page, "const focusSat = (", "const aps = apsidesKm(");
+  const focus = between(page, "const focusSat = (", "const face = () => satCardFace(");
   assert.ok(/const same = satFollowRef\.current\?\.index === index && !!craftCamRef\.current\?\.cam\.mode;/.test(focus));
   assert.ok(/if \(!same\) satFollowRef\.current = \{/.test(focus) && /if \(!same\) lockSat\("craft", true\);/.test(focus), "neither the lock's mode nor the camera starts over");
 });
