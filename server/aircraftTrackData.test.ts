@@ -634,6 +634,7 @@ async function withTrackApp(
   registerAircraftTrackDataRoutes(app, {
     baseDir: base, now: () => clock.t, env: {} as NodeJS.ProcessEnv, live: () => lookup,
     tracked: () => o.tracked ?? [],
+    isOwner: () => true, // who may see the list: trackedAccess.test.ts
     nearest: (la) => (la < 36.01 ? { id: "KTYS", n: "McGhee Tyson", dist_km: 1.2, el: 300 } : la > 36.39 ? { id: "KTRI", n: "Tri-Cities", dist_km: 2, el: 460 } : null),
     faaByReg: (reg) => o.faa?.[reg] ?? null,
   });
@@ -780,7 +781,7 @@ test("GET /api/data/aircraft/fleet — flights per tail from the archive, live o
     live.state.set("ab8c8f", { hex: "ab8c8f", lon: -83.5, lat: 36.5, altFt: 12000, gsKt: 250, trk: 45, callsign: "N843S", type: "FA7X", cat: "A3", gnd: false, reg: "N843S", src: "adsblol", via: "tracked", seenAt: T0 - 20_000 });
     const r = await fetch(`${url}/api/data/aircraft/fleet?tails=N843S,N55RG,N1A,N404XX&hexes=A0DEAD`);
     assert.equal(r.status, 200);
-    assert.match(r.headers.get("cache-control") || "", /max-age=30/);
+    assert.match(r.headers.get("cache-control") || "", /^no-store$/);
     const d = (await r.json()) as FleetBody;
     assert.equal(d.count, 5);
     const by = Object.fromEntries(d.aircraft.map((a) => [a.tail ?? a.hex, a]));
