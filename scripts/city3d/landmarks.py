@@ -149,6 +149,25 @@ def citigroup(b, whole, parts, k):
     return out, c, [({**b, **skin, "facade_color": "#b9bfc2", "wall_kit": KIT["ribs"], "bare_roof": True}, faces)]
 
 
+def moma_tower(b, whole, parts, k):
+    """53 West 53rd: dark glass leaning in from every side above 40 m, to a narrow crest at 320 m. The source has one upright block."""
+    skin = {**b, "facade_color": "#4b5459", "facade_material": "glass", "roof_shape": None}
+    c = whole.centroid
+    p = [((x - c.x) / k, (y - c.y) / k) for x, y in whole.minimum_rotated_rectangle.exterior.coords[:4]]
+    lean = [(40, 1, 1), (150, .80, .80), (245, .50, .52), (320, .16, .24)]
+    at = lambda z, a, d: [(x * a, y * d, z) for x, y in p]  # noqa: E731
+    faces = []
+    for (z0, a0, d0), (z1, a1, d1) in zip(lean, lean[1:]):
+        lo, hi = at(z0, a0, d0), at(z1, a1, d1)
+        for i in range(4):
+            j = (i + 1) % 4
+            quad = [lo[i], lo[j], hi[j], hi[i]]
+            mid = [sum(q[n] for q in quad) / 4 for n in (0, 1)]
+            faces.append((0, facing(quad, (*mid, 0))))
+    faces.append((0, facing(at(*lean[-1]), (0, 0, 1))))
+    return [(skin, whole, 0, 40)], c, [({**skin, "bare_roof": True}, faces)]
+
+
 # Tall buildings whose wall the source leaves out: a point inside, the material, its colour in daylight. From common knowledge of
 # each building, not measured from a picture. A colour the source gives always wins.
 WALLS = [
@@ -185,4 +204,5 @@ SHAPES = {
     "0e8abfe5-a7f3-4e8e-b6f0-db1fb0bb5b0c": empire_state,
     "fe60f143-3e28-4128-838a-4288974ebb9b": chrysler,
     "c77ac43c-4f32-4dfe-bdfa-dd85e001bf67": citigroup,
+    "48adbd06-e787-40ef-b0f4-8dacaa147f8c": moma_tower,
 }

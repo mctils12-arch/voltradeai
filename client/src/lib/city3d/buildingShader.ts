@@ -139,9 +139,10 @@ export const SHADE_FRAG = `${HEAD}
 in vec3 vPos; in vec3 vTrue; out vec4 outColor; uniform float uPhotoOn;
 ${LIGHT}
 ${PHOTO_GLSL}
-void main() { vec3 n = vec3(0.0, 0.0, 1.0); float s = sunAt(vPos, n), k = skyAt(vPos + vec3(0.0, 0.0, 0.5), n); 
+void main() { vec3 n = vec3(0.0, 0.0, 1.0); vec4 ph = uPhotoOn > 0.5 ? photoAt(vTrue, n) : vec4(0.0); vec4 real = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 0.0); if (ph.a > 0.97) { outColor = real; return; }
+  float s = sunAt(vPos, n), k = skyAt(vPos + vec3(0.0, 0.0, 0.5), n); 
   vec2 e = min((vPos.xy - uHighBox.xy) * uHighBox.zw, 1.0 - (vPos.xy - uHighBox.xy) * uHighBox.zw); float in_ = smoothstep(0.0, 0.06, min(e.x, e.y)), built = 0.0;
   for (int i = 0; i < 4; i++) { vec2 q = vPos.xy + (i == 0 ? vec2(17.0, 9.0) : i == 1 ? vec2(-9.0, 17.0) : i == 2 ? vec2(-17.0, -9.0) : vec2(9.0, -17.0)); built += smoothstep(3.0, 14.0, textureLod(uHigh, (q - uHighBox.xy) * uHighBox.zw, 1.5).r - vPos.z); }
   float m = 0.80 * in_ * uLit * smoothstep(0.4, 1.6, built), road = mix(0.125, 0.105, uPhotoOn) * (0.86 + 0.28 * soft(vPos.xy / 9.0));
   outColor = vec4(srgb(film(haze(road * vec3(1.0, 0.99, 0.97) * mix(vec3(0.30, 0.34, 0.42) * k + vec3(2.0, 1.75, 1.42) * s, vec3(0.62, 0.64, 0.67) * (0.45 + 0.55 * k) + 0.5 * s, uPhotoOn), vPos))) * m, mix(0.66, 1.0, s) * mix(0.75, 1.0, k) * (1.0 - m));
-  if (uPhotoOn > 0.5) { vec4 ph = photoAt(vTrue, n); outColor = mix(outColor, vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 0.0), ph.a); } }`;
+  outColor = mix(outColor, real, ph.a); }`;

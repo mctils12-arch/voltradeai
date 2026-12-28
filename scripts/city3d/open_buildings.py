@@ -260,8 +260,12 @@ def shapes(buildings, parts):
     for i, b in enumerate(rows):
         how[known[i][1]] += 1
         ps, draw, low = by.get(b["id"], []), [], []
+        have = [(height_of(p)[0], shape(p["geometry"]).area) for p in ps if height_of(p)[0]]
         for p in ps:
-            top = height_of(p)[0] or h[i]
+            top = height_of(p)[0]
+            if not top:  # the building's own height may be its mast's: a part without one is as tall as the largest pieces beside it
+                size = shape(p["geometry"]).area
+                top = min([h[i], max([t for t, a in have if a > .15 * size], default=h[i])])
             z0 = p.get("min_height") or (p.get("min_floor") or 0) * FLOOR_M
             if top - z0 > .3:
                 g = shapely.transform(shapely.make_valid(shape(p["geometry"])), to_m)

@@ -32,6 +32,7 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: -80, y: 363, r: 34, photos: ["b09", "n09"], what: "a tower at Broadway and 37th Street" },
     { x: 665, y: 650, r: 48, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "343 Madison Avenue, being built" },
     { x: 182, y: 497, r: 16, photos: ["b09", "n09", "s13"], what: "The Bryant, 2018" },
+    { x: -171, y: 1208, r: 44, photos: ["b09", "n09", "s13", "e23", "nw23", "n23"], what: "740 Eighth Avenue, being built" },
     { x: -1000, y: 440, r: 150, photos: ["b09", "n09", "s13"], what: "Hudson Yards and Manhattan West" },
     { x: 857, y: 830, r: 62, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "270 Park Avenue, 2025" },
     { x: 150, y: 184, r: 26, photos: ["b09", "n09"], stands: true, what: "400 Fifth Avenue, 2010" },

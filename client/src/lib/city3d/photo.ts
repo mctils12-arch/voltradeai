@@ -2,7 +2,7 @@
 // everything that camera could see: walls, roofs and streets get the picture's own pixels. Which photo shows which piece
 // of a wall is worked out once, when the buildings arrive, into a small picture of plans (one dot for every COL_M x ROW_M of wall);
 // drawing then looks up one dot and one photo. A piece no photo shows borrows one from the same building, never from another.
-import { ClampToEdgeWrapping, DataArrayTexture, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, PerspectiveCamera, RedFormat, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
+import { ClampToEdgeWrapping, DataArrayTexture, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
 import type { CityPhotoSet } from "@shared/cityPhotoSets";
 
 /** x, y: metres east and north of the set's anchor; z above the sea; yaw from north to the east, pitch up, roll, in degrees; f: focal length, cx, cy: how far the lens's middle is off the picture's, in pixels; k: how the lens bends */
@@ -21,6 +21,8 @@ export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; no
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands })),
   };
 }
+/** the plan of what lies flat, roofs and streets: seen from straight above, this far around the anchor, this many dots a side */
+const LAY_M = 1950, LAY_PX = 2048;
 const NEAR = 24, FAR = 9000, OVER = 1.12, D = Math.PI / 180;
 
 const many = <T,>(n: number, f: () => T): T[] => Array.from({ length: n }, f);
@@ -31,7 +33,7 @@ export function photoVectors(p: PhotoCam): { f: Vector3; r: Vector3; u: Vector3;
 }
 export function photoUniforms() {
   return {
-    uPhotos: { value: null as unknown }, uSeen: { value: null as unknown }, uPhotoN: { value: 0 }, uNot: { value: many(NOT_MAX, () => new Vector4()) }, uNotFor: { value: many(NOT_MAX, () => new Vector4()) },
+    uPhotos: { value: null as unknown }, uSeen: { value: null as unknown }, uPhotoN: { value: 0 }, uLay: { value: new Vector3(0, 0, 1) }, uLayMap: { value: null as unknown }, uNot: { value: many(NOT_MAX, () => new Vector4()) }, uNotFor: { value: many(NOT_MAX, () => new Vector4()) },
     uCamAt: { value: many(PHOTO_MAX, () => new Vector4()) }, uCamR: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamU: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamF: { value: many(PHOTO_MAX, () => new Vector3()) },
     uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) },
   };
@@ -43,6 +45,8 @@ export class PhotoSet {
   private readonly seen: WebGLArrayRenderTarget;
   private readonly cams: PerspectiveCamera[];
   private readonly texture: DataArrayTexture;
+  private readonly lay = new WebGLRenderTarget(LAY_PX, LAY_PX, { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+  private readonly above = new OrthographicCamera(-LAY_M, LAY_M, LAY_M, -LAY_M, 1, 3000);
   private drawnFor = -1;
   /** x, y: the anchor in the scene, metres. px: how wide and high each photo is kept; pixels: the photos one after another, stretched to px x px */
   constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, readonly px: number, pixels: Uint8Array, readonly u: PhotoUniforms) {
@@ -57,9 +61,10 @@ export class PhotoSet {
       return c;
     });
     not.slice(0, NOT_MAX).forEach((q, i) => { u.uNot.value[i].set(x + q.x, y + q.y, q.r, q.blocks ? 1 : 0); u.uNotFor.value[i].set(q.photos.reduce((a, b) => a + 2 ** b, 0), 0, 0, 0); });
-    u.uPhotos.value = t; u.uSeen.value = this.seen.texture;
+    u.uPhotos.value = t; u.uSeen.value = this.seen.texture; u.uLay.value.set(x - LAY_M, y - LAY_M, 2 * LAY_M); u.uLayMap.value = this.lay.texture;
+    this.above.position.set(x, y, 2500); this.above.updateMatrixWorld(); this.above.matrixAutoUpdate = this.above.matrixWorldAutoUpdate = false;
   }
-  get bytes(): number { return this.photos.length * (this.px ** 2 * 5.4 + 2048 * 1536 * 4); }
+  get bytes(): number { return this.photos.length * (this.px ** 2 * 5.4 + 2048 * 1536 * 4) + LAY_PX ** 2 * 8; }
   /** how far the nearest thing is in every direction of every photo; drawn again when tiles come or go. True when it was. `which` tells the material whose turn it is */
   look(gl: WebGLRenderer, scene: Scene, version: number, which: { value: number }): boolean {
     if (version === this.drawnFor) return false;
@@ -67,7 +72,11 @@ export class PhotoSet {
     this.cams.forEach((c, i) => { which.value = i; gl.setRenderTarget(this.seen, i); gl.clear(true, true, false); gl.render(scene, c); });
     gl.setRenderTarget(null); this.u.uPhotoN.value = this.cams.length; return true;
   }
-  dispose(): void { this.seen.dispose(); this.texture.dispose(); this.u.uPhotoN.value = 0; }
+  /** which photo each roof and street wears: streets first, then the buildings over them, from straight above */
+  layDown(gl: WebGLRenderer, flat: Scene, scene: Scene): void {
+    gl.setRenderTarget(this.lay); gl.setClearColor(0x000000, 0); gl.clear(true, true, false); gl.render(flat, this.above); gl.render(scene, this.above); gl.setRenderTarget(null);
+  }
+  dispose(): void { this.lay.dispose(); this.seen.dispose(); this.texture.dispose(); this.u.uPhotoN.value = 0; }
 }
 export function planTarget(rows: number): WebGLRenderTarget { return new WebGLRenderTarget(PLAN_W, Math.max(1, rows), { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false }); }
 export const noPlan = (): DataTexture => { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat); t.needsUpdate = true; return t; };
@@ -107,9 +116,12 @@ void main() { vec4 w = modelMatrix * vec4(position.xy, position.z + aGround, 1.0
 export const PLAN_FRAG = `precision highp float; precision highp int; precision highp sampler2DArray;
 in vec3 vTrue; in vec3 vN; in vec2 vPlan; flat in vec4 vRect; flat in vec4 vMate; out vec4 outColor;
 ${COMMON}
+uniform highp sampler2DArray uPhotos;
 vec2 S; float cw;
+/** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
+bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; if (d.z < -0.012 * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; return min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015; }
 /** one piece of a wall, all of it in sight? */
-bool whole(int i, vec3 q, vec3 m) { vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); return inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5; }
+bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); return inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5; }
 void main() {
   vec3 n = normalize(vN); vec2 cell = floor(vPlan); cw = vMate.w; S = along(n); float col = cell.x - vRect.x, row = cell.y - vRect.y, cols = vRect.z, rows = vRect.w; vec2 f = vPlan - cell; outColor = vec4(0.0);
   vec3 p = vTrue; // the middle of this piece
@@ -135,14 +147,16 @@ void main() {
   outColor = pick / 255.0;
 }`;
 export const PHOTO_GLSL = `
-uniform highp sampler2DArray uPhotos; uniform highp sampler2D uPlan;
+uniform highp sampler2DArray uPhotos; uniform highp sampler2D uPlan, uLayMap; uniform vec3 uLay;
 ${COMMON}
 /** the haze between that camera and the wall taken out, then all photos to one brightness */
 vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); return clamp((c - t.y * (1.0 - k)) / k * t.z, 0.0, 1.0); }
 vec3 shot(int i, vec3 p, vec3 dx, vec3 dy) { vec3 d = p - uCamAt[i].xyz; vec2 c = inPhoto(i, d), a = inPhoto(i, d + dx) - c, b = inPhoto(i, d + dy) - c; return clear_(i, textureGrad(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), vec2(a.x, -a.y), vec2(b.x, -b.y)).rgb, length(d)); }
 /** roofs, streets and shaped buildings: the best photo that has this very point in sight */
 vec4 photoAt(vec3 p, vec3 n) {
-  vec3 dx = dFdx(p), dy = dFdy(p); int best = -1; float top = 0.0, sure = 0.0; for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0) continue; best = i; top = v; sure = s; }
+  vec3 dx = dFdx(p), dy = dFdy(p);
+  if (n.z > 0.5) { vec4 t = textureLod(uLayMap, (p.xy - uLay.xy) / uLay.z, 0.0); int i = int(t.r * 255.0 + 0.5) - 1; return i < 0 ? vec4(0.0) : vec4(shot(i, p, dx, dy), t.g); }
+  int best = -1; float top = 0.0, sure = 0.0; for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0) continue; best = i; top = v; sure = s; }
   return best < 0 ? vec4(0.0) : vec4(shot(best, p, dx, dy), sure * smoothstep(0.02, 0.12, top));
 }
 /** a wall by its plan: rgb, and 1 when there is one */
@@ -155,11 +169,19 @@ vec4 photoWall(vec3 p, vec3 n, vec2 plan, vec4 rect, vec4 mate) {
 vec3 crisp(vec3 c) { return clamp(mix(c, c * c * (3.0 - 2.0 * c), 0.35), 0.0, 1.0); }
 `;
 export const SEEN_VERT = `precision highp float; precision highp int;
-in vec3 position; in float aGround; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out float vW; out vec2 vAt;
-void main() { vec4 w = modelMatrix * vec4(position.xy, position.z + aGround, 1.0), v = viewMatrix * w; vW = -v.z; vAt = w.xy; gl_Position = projectionMatrix * v; }`;
+in vec3 position; in float aGround; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out float vW; out vec2 vAt; out float vZ;
+void main() { vec4 w = modelMatrix * vec4(position.xy, position.z + aGround, 1.0), v = viewMatrix * w; vW = -v.z; vAt = w.xy; vZ = w.z; gl_Position = projectionMatrix * v; }`;
 export const SEEN_FRAG = `precision highp float; precision highp int; in float vW; in vec2 vAt; out vec4 outColor; uniform int uWhich;
 ${NOT}
 void main() { if (newer(vAt, uWhich) == 1) discard; outColor = vec4(vW, 0.0, 0.0, 1.0); }`;
+
+export const LAY_FRAG = `precision highp float; precision highp int; precision highp sampler2DArray; in float vW; in vec2 vAt; in float vZ; out vec4 outColor;
+${COMMON}
+void main() {
+  vec3 p = vec3(vAt, vZ), n = vec3(0.0, 0.0, 1.0); int best = -1; float top = 0.0, sure = 0.0;
+  for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top) continue; float s = inSight(i, p, n, true); if (s < 0.3 || newer(p.xy, i) != 0) continue; best = i; top = v; sure = s; }
+  outColor = vec4(float(best + 1) / 255.0, sure * smoothstep(0.02, 0.12, top), 0.0, 1.0);
+}`;
 
 /** The photos themselves, each stretched to px x px, one after another. */
 export async function loadPhotos(photos: PhotoCam[], px: number, signal: AbortSignal): Promise<Uint8Array> {

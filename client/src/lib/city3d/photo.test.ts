@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { buildMesh } from "./meshTile.ts";
-import { COL_M, photoVectors, PLAN_FRAG, PLAN_W, PHOTO_GLSL, ROW_M, SEEN_FRAG, type PhotoCam } from "./photo.ts";
+import { COL_M, photoVectors, PLAN_FRAG, PLAN_W, PHOTO_GLSL, LAY_FRAG, ROW_M, SEEN_FRAG, type PhotoCam } from "./photo.ts";
 
 const cam = (o: Partial<PhotoCam>): PhotoCam => ({ url: "", width: 4000, height: 3000, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, f: 3000, k: 0, cx: 0, cy: 0, ...o });
 const near = (a: { x: number; y: number; z: number }, b: number[]) => assert.ok(Math.hypot(a.x - b[0], a.y - b[1], a.z - b[2]) < 1e-9, `${a.x},${a.y},${a.z} is not ${b}`);
@@ -35,6 +35,8 @@ test("plans: every wall of a real tile has its own place in the picture, as many
 });
 
 test("photo shaders: a photo is only believed where its camera had plain sight", () => {
-  for (const s of [PLAN_FRAG, PHOTO_GLSL]) assert.ok(s.includes("uSeen") && s.includes("inSight"));
+  for (const s of [PLAN_FRAG, PHOTO_GLSL, LAY_FRAG]) assert.ok(s.includes("uSeen") && s.includes("inSight"));
   assert.ok(SEEN_FRAG.includes("discard"), "what is newer than a photo does not hide what the photo shows");
+  assert.ok(/bool whole\([^)]*\) \{ if \(sky\(i, q\)\) return false;/.test(PLAN_FRAG), "open sky above a real roof is never a wall");
+  assert.ok(/if \(n\.z > 0\.5\) \{ vec4 t = textureLod\(uLayMap/.test(PHOTO_GLSL), "roofs and streets look their photo up instead of trying every one");
 });

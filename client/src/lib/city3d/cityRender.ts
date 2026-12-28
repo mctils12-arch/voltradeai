@@ -8,7 +8,7 @@ import { splitCamera, type Origin } from "./camera.ts";
 import { CityLight } from "./cityLight.ts";
 import { KITS } from "./kits.ts";
 import type { Looks } from "./looks.ts";
-import { noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoNot } from "./photo.ts";
+import { LAY_FRAG, noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoNot } from "./photo.ts";
 import type { Chunk, MeshTile } from "./meshTile.ts";
 
 const GROW_MS = 450, DETAIL_M = 600, FAR_M = 2400, FIRST_M = 500, MIRROR_M = 1100;
@@ -45,6 +45,7 @@ export class CityRender {
   /** tiles whose walls still wait to learn which photo shows them, nearest last */
   private toPlan: Drawn[] = [];
   private readonly seen: RawShaderMaterial;
+  private readonly lay: RawShaderMaterial;
   private readonly none = noPlan();
   private lookBytes = 0;
   private lookTextures: Texture[] = [];
@@ -61,6 +62,7 @@ export class CityRender {
     this.shade = raw(SHADE_VERT, SHADE_FRAG, { ...this.light.uniforms, uSky: this.looks.uSky, uExag: this.exag, uCam: this.cam, uPhotoOn: this.photoOn, ...this.photoU });
     this.planner = raw(PLAN_VERT, PLAN_FRAG, { uPlanSize: this.planSize, ...this.photoU }); this.planner.side = DoubleSide; this.planner.depthTest = this.planner.depthWrite = false;
     this.seen = raw(SEEN_VERT, SEEN_FRAG, { uNot: this.photoU.uNot, uNotFor: this.photoU.uNotFor, uWhich: this.which }); this.seen.side = DoubleSide;
+    this.lay = raw(SEEN_VERT, LAY_FRAG, { ...this.photoU }); this.lay.side = DoubleSide;
     this.shade.blending = CustomBlending; this.shade.blendSrc = OneFactor; this.shade.blendDst = SrcAlphaFactor; this.shade.blendSrcAlpha = ZeroFactor; this.shade.blendDstAlpha = OneFactor; this.shade.transparent = true; this.shade.depthTest = this.shade.depthWrite = false; this.shade.side = FrontSide;
   }
 
@@ -188,7 +190,7 @@ export class CityRender {
     this.renderer.resetState();
     if (this.planned !== v) {
       for (const d of this.drawn) for (const o of d.meshes) { const k = o.userData.chunk as Chunk; o.geometry.setDrawRange(k.from, k.plain - k.from); }
-      this.casters.overrideMaterial = this.seen; this.photos!.look(this.renderer, this.casters, v, this.which); this.casters.overrideMaterial = null; this.planned = v;
+      this.casters.overrideMaterial = this.seen; this.photos!.look(this.renderer, this.casters, v, this.which); this.casters.overrideMaterial = this.ground.overrideMaterial = this.lay; this.photos!.layDown(this.renderer, this.ground, this.casters); this.casters.overrideMaterial = this.ground.overrideMaterial = null; this.planned = v;
       const c = this.cam.value, far = (d: Drawn) => { const e = d.meshes[0]?.matrix.elements; return e ? Math.hypot(e[12] - c.x, e[13] - c.y) : 1e9; };
       this.toPlan = [...this.drawn].filter((d) => d.planRows > 0).sort((a, b) => far(b) - far(a));
     } else for (let n = 0; n < 2 && this.toPlan.length; n++) this.plan(this.toPlan.pop()!);

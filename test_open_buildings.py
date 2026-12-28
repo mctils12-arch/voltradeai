@@ -123,3 +123,19 @@ def test_listed_colours_are_calmed_and_an_unlisted_tower_is_mostly_glass():
     c, _, known, style, _ = B.look(pal, {"facade_color": "#c03a20", "facade_material": "brick"}, 30, 500, 5)
     assert (max(c) - min(c)) / max(c) < .5 and known == [0, 1, 1] and style & B.KNOWN
     assert B.look(pal, {}, 300, 2000, 1)[2][1] == B.MADE["glass"]
+
+
+def test_a_part_without_a_height_is_as_tall_as_its_neighbours_not_as_the_mast():
+    whole = row("t", 0, 0, 6, 6, height=366.0)
+    parts = [row("a", 0, 0, 6, 3, building_id="t", height=240.0), row("b", 0, 3, 6, 6, building_id="t"), row("m", 3, 3, 3.3, 3.3, building_id="t", height=366.0)]
+    assert sorted(drawn([whole], parts)["t"]) == [(0, 240.0), (0, 240.0), (0, 366.0)]
+    assert drawn([whole], [row("b", 0, 0, 6, 6, building_id="t")])["t"] == [(0, 366.0)], "nothing beside it: the building's own height"
+
+
+def test_the_tower_on_53rd_street_leans_in_all_the_way_up():
+    g = box(0, 0, 60, 38)
+    out, c, solid = L.moma_tower({"id": "x"}, g, [], 1.0)
+    assert [(z0, z1) for _, _, z0, z1 in out] == [(0, 40)]
+    pts = [p for _, faces in solid for _, f in faces for p in f]
+    wide = lambda z: max(abs(x) for x, _, h in pts if h == z)  # noqa: E731
+    assert max(p[2] for p in pts) == 320 and wide(40) > wide(150) > wide(245) > wide(320) > 3

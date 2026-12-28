@@ -38,7 +38,7 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 
 ### Famous buildings and the look of the walls
 
-- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center) and a list of about thirty
+- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center, 53 West 53rd) and a list of about thirty
   more whose wall colour the source leaves out. Heights and shapes come from published descriptions. Openly licensed photos
   were looked at to judge colour and proportion; no photo or model is copied into anything. Shapes upright blocks cannot give
   are written as a small `s` file (`VTM1`) beside the tile's `o` file.
