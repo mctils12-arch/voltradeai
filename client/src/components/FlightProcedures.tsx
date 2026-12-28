@@ -22,7 +22,7 @@ import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import type { PlanRouteStore } from "@/lib/air/planRouteController";
 import { frameCore } from "@/render/frameCore";
-import { registerIcons, iconDataURL } from "@/lib/mapIcons";
+import { serveIcons, iconDataURL } from "@/lib/mapIcons";
 import {
   cycleBadge, fetchFlightProcedures, fetchPlateGeoref, fetchProcedurePath, filedLabel, flightProceduresUrl,
   plateCornersUsable, plateCycleText, plateGeorefUrl, procedurePathUrl, windText,
@@ -116,7 +116,7 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
     if (!map) return;
     const layer = new ProcedureLayer(map, {
       loop: frameCore(), color: cssVar, onError: report,
-      ensureIcons: () => registerIcons(map),
+      ensureIcons: () => serveIcons(map),
     });
     layerRef.current = layer;
     return () => { layer.dispose(); layerRef.current = null; setSel(null); setPlate({ s: "none" }); setData(null); };

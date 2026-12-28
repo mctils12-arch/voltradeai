@@ -14,6 +14,7 @@
 //
 // Hermetic (no React, no maplibre): `npx tsx --test client/src/lib/airportWx.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtCelsius, fmtKm, fmtMeters, getUnits, KM_PER_MI, M_PER_FT, type UnitSystem } from "./units.ts";
 import { fmtClockDay, fmtRelative } from "./timeDisplay.ts";
 
@@ -135,7 +136,7 @@ export function upsertAirportWxLayer(map: WxMap, d: AirportWxPayload): number {
   const src = map.getSource(AIRPORT_WX_SOURCE_ID) as { setData?: (x: unknown) => void } | undefined;
   if (src?.setData) src.setData(fc);
   else map.addSource(AIRPORT_WX_SOURCE_ID, { type: "geojson", data: fc, attribution: AIRPORT_WX_ATTRIBUTION });
-  if (!map.getLayer(AIRPORT_WX_LAYER_ID)) map.addLayer(airportWxLayerDef());
+  if (!map.getLayer(AIRPORT_WX_LAYER_ID)) map.addLayer(zoomedInOnly(airportWxLayerDef()));
   return fc.features.length;
 }
 

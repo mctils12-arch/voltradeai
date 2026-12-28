@@ -32,6 +32,7 @@
  */
 import { createServer } from "http";
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync } from "fs";
+import { gunzipSync } from "zlib";
 import path from "path";
 import { fileURLToPath } from "url";
 import pngjs from "pngjs";
@@ -8479,6 +8480,8 @@ async function main() {
               const ii = (l.layout || {})["icon-image"];
               if (!ii) continue;
               if (typeof ii === "string") { used.add(ii); continue; }
+              // two-tone symbols: ["concat", <name>, "~", <colour>] (mapIcons twoToneIcon)
+              if (Array.isArray(ii) && ii[0] === "concat" && typeof ii[1] === "string") { used.add(ii[1]); continue; }
               if (Array.isArray(ii) && ii[0] === "get") {
                 const prop = ii[1];
                 try {
@@ -12797,7 +12800,7 @@ async function main() {
       // the legend is read above; collapsed here so on a phone it does not lie over the symbol being tapped
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-155, 30], zoom: 3.4, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-150, 51], zoom: 4.3, pitch: 0, bearing: 0 }));
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
@@ -14241,7 +14244,7 @@ async function main() {
   // client/public/tiles/comm_towers.pmtiles + .meta.json via lib/commTowers.ts) ────────────────────────────
   // FCC Antenna Structure Registration, real committed archive: nothing fetched or drawn while off; switched on,
   // ONE symbol layer on a vector source whose icon expression draws a distinct registry glyph per structure class,
-  // the tallest towers drawn over the US at z3, and a legend that lists the seven classes from the same registry
+  // the tallest towers drawn over the US at z3.8 (hidden farther out, lib/farPoints.ts), and a legend that lists the seven classes from the same registry
   // plus the four height colours; a tower in Texas at z10 opens the one card with its owner, heights, FAA study,
   // marking, position confidence and source, no filler, inside the window at 1440, 768 and 390 (and the S24).
   // Switched off, layer and source go. `--page commtowers` runs this battery alone.
@@ -14353,10 +14356,11 @@ async function main() {
       ctInfo.layer = st?.layer?.type; ctInfo.source = st?.src;
       if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one symbol layer on a vector source)`);
       for (const icon of ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3.8, pitch: 0, bearing: 0 }));
       await settle();
-      ctInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["comm-towers"] }).length);
-      if (!(ctInfo.renderedZ3 > 0)) fail("no tall tower drawn over the US at z3");
+      // the first tile is asked for only now: the layer has nothing to load from farther out
+      for (let i = 0; i < 20 && !(ctInfo.renderedZ3 > 0); i++) { ctInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["comm-towers"] }).length); await page.waitForTimeout(300); }
+      if (!(ctInfo.renderedZ3 > 0)) fail("no tall tower drawn over the US at z3.8");
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
       const legend = await page.evaluate((icons) => ({
@@ -15699,6 +15703,144 @@ async function main() {
                    tti: null, perf: {}, failures: rgFailures, warnings: [], info: { riverGauges: rgInfo } });
   }
 
+  // ── OCEAN SALINITY + ZOOMED-IN STATIONS battery ([PRODUCT] 2026-12-28; lib/salinity, lib/farPoints.ts) ───────────
+  // Owner 2026-12-28: "You should be able th see the ocean salinity those floating sensors in the ocean i can see them
+  // from space need to be a zoom level". Salinity on: ONE raster layer from our own field, under the symbols, painted
+  // over open water and not over land; the legend carries the scale and both dates; a tap on water opens the value
+  // there, a tap on land does not. The sensors: none drawn from far out and their row says to zoom in; drawn over an
+  // ocean, and the row's line goes. Off again, nothing is left. Legend and card fit at 1440, 768 and 390.
+  // `--page salinity` runs it alone; VT_SALINITY_FIELD=<file> uses a real baked field (gzip) in place of the made one.
+  if (!only || only === "data" || only === "salinity") {
+    const salFailures = [], salInfo = {}, salErrors = [];
+    const fail = (m) => salFailures.push("ocean salinity: " + m);
+    // the server's format (shared/salinityField.ts): 34 g/kg at the south pole to 37 at the north, no blanks
+    const madeField = () => {
+      const head = Buffer.from(JSON.stringify({ satelliteDate: "2026-12-15", modelRun: "2026-12-27T18:00:00.000Z", modelValid: "2026-12-28T00:00:00.000Z", modelDepthM: 5, bakedAt: "2026-12-28T02:00:00.000Z" }));
+      const h = head.length % 2 ? Buffer.concat([head, Buffer.from(" ")]) : head, len = Buffer.alloc(4), body = Buffer.alloc(1440 * 720 * 2);
+      len.writeUInt32LE(h.length);
+      for (let y = 0; y < 720; y++) body.writeUInt16LE(Math.round((37 - (3 * y) / 719) * 50), y * 1440 * 2); // the rest of a row is differences of 0
+      return Buffer.concat([len, h, body, Buffer.alloc(360 * 180, 100)]);
+    };
+    const field = process.env.VT_SALINITY_FIELD ? gunzipSync(readFileSync(process.env.VT_SALINITY_FIELD)) : madeField();
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    page.on("pageerror", (e) => salErrors.push(e.message));
+    if (process.env.VT_SALINITY_DEBUG) page.on("console", async (m) => { if (m.type() !== "error" || /ERR_FAILED/.test(m.text())) return; const a = await m.args()[0]?.evaluate((e) => String(e?.stack || e)).catch(() => ""); console.log("  [console] " + (a || m.text()).slice(0, 900)); });
+    const entries = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.filter((l) => l.id === "ocean_salinity" || l.id === "ocean_sensors");
+    const lvl = [2, 25, 50, 100, 200, 300, 500, 800, 1000, 1500, 2000], dive = (c, t) => ({ c, t, lat: 30, lon: -155 + c / 9, p: lvl, temp: [21.4, 21.4, 21, 18.2, 14, 11.1, 7.2, 4.9, 4.1, 2.9, 2.2].map((v) => v + c / 40), sal: [35.2, 35.2, 35.22, 35, 34.4, 34.1, 34.02, 34.3, 34.45, 34.58, 34.64] });
+    const dives = [dive(-2, "2026-12-07T04:00:00Z"), dive(-1, "2026-12-17T04:00:00Z"), dive(0, "2026-12-27T04:00:00Z")];
+    await page.route("**/api/data/argo/*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ wmo: "1", track: dives.map(({ c, t, lat, lon }) => ({ c, t, lat, lon })), profiles: dives, fetched_at: "2026-12-28T00:00:00Z" }) }));
+    await page.route("**/api/data/ocean-salinity", (route) => route.fulfill({ contentType: "application/octet-stream", body: field }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, ...entries] }) }));
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => !document.querySelector(".vt-map-skeleton"), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2000);
+    const openPanel = async () => {
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (const sel of ['.vt-layer-group-head[aria-expanded="false"]', ".vt-layer-showmore"]) for (let i = 0; i < 8 && (await page.locator(sel).count()); i++) { await page.locator(sel).first().click().catch(() => {}); await page.waitForTimeout(100); }
+    };
+    const look = (center, zoom) => page.evaluate(([c, z]) => new Promise((done) => {
+      const m = window.__vtMap; m.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 });
+      const t = setTimeout(done, 9000); m.once("idle", () => { clearTimeout(t); done(); });
+    }), [center, zoom]);
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap, ls = m.getStyle().layers, i = ls.findIndex((l) => l.id === "ocean-salinity"), first = ls.findIndex((l) => ["symbol", "circle", "line"].includes(l.type));
+      return { salt: i < 0 ? null : { type: ls[i].type, under: first < 0 || i < first }, src: !!m.getSource("ocean-salinity"), sensors: m.getLayer("ocean-sensors") ? m.queryRenderedFeatures({ layers: ["ocean-sensors"] }).length : null,
+        row: document.querySelector('[data-testid="zoom-in-ocean_sensors"]')?.textContent || null };
+    });
+    const pixel = (lng, lat) => page.evaluate(([x, y]) => new Promise((done) => {
+      const m = window.__vtMap; m.once("render", () => { const c = m.getCanvas(), gl = c.getContext("webgl2"), p = m.project([x, y]), k = c.width / c.clientWidth, px = new Uint8Array(4); gl.readPixels(Math.round(p.x * k), Math.round(c.height - p.y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); done([...px]); }); m.triggerRepaint();
+    }), [lng, lat]);
+    const card = () => page.evaluate(() => { const c = document.querySelector('.vt-site-card[role="dialog"]'); if (!c) return null; const r = c.getBoundingClientRect(); return { title: c.getAttribute("aria-label"), text: c.textContent, out: r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 }; });
+    const tap = async (lng, lat) => {
+      const p = await page.evaluate(([x, y]) => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(), q = m.project([x, y]); return { x: r.left + q.x, y: r.top + q.y }; }, [lng, lat]);
+      await page.mouse.click(p.x, p.y); await page.waitForTimeout(900); return card();
+    };
+    // X folds a card to the selection bar; the bar's own X lets the selection go
+    const clear = async () => { for (const l of ["Close details", "Clear selection"]) await page.locator(`[aria-label="${l}"]`).first().click({ timeout: 1000 }).catch(() => {}); await page.waitForTimeout(200); };
+    const shot = (n) => page.screenshot({ path: path.join(OUT, `data-salinity-${n}.png`) }).catch(() => {});
+    try {
+      await openPanel();
+      const before = await state();
+      if (before.salt || before.src) fail("drawn before it was switched on");
+      await look([-150, 10], 1.6);
+      const bare = await pixel(-150, 10), bareLand = await pixel(-100, 40);
+      if (!(await flip("ocean_salinity", true)) || !(await flip("ocean_sensors", true))) fail("a layer toggle never landed");
+      await page.waitForFunction(() => window.__vtMap.getLayer("ocean-salinity") && window.__vtMap.getSource("ocean-sensors"), null, { timeout: 15000 }).catch(async () => fail("the layers never arrived: " + JSON.stringify(await page.evaluate(() => ["ocean_salinity", "ocean_sensors"].map((id) => document.querySelector(`[data-vt-layer="${id}"]`)?.textContent)))));
+      await look([-150, 10], 1.6);
+      await page.waitForTimeout(1200);
+      const far = (salInfo.far = await state());
+      if (far.salt?.type !== "raster" || !far.salt.under) fail(`expected one raster under the symbols, got ${JSON.stringify(far.salt)}`);
+      if (far.sensors !== 0) fail(`${far.sensors} sensors drawn from far out`);
+      if (!/zoom in/.test(far.row || "")) fail("the sensors' row does not say to zoom in");
+      const wet = await pixel(-150, 10), dry = await pixel(-100, 40), apart = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      salInfo.pixels = { bare, wet, bareLand, dry };
+      if (apart(bare, wet) < 60) fail("the water is not painted");
+      if (apart(bareLand, dry) > 12) fail("the land is painted");
+      await shot("panel-1440");
+      await page.locator(".vt-layer-panel-head button").last().click({ timeout: 2000 }).catch(() => {});
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(500);
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const lg = await page.evaluate(() => { const el = document.querySelector('[data-testid="legend-salinity"]'); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(), t = [...el.querySelectorAll(".vt-sal-ticks span")].map((s) => s.getBoundingClientRect());
+          return { text: el.textContent, out: t.some((b) => b.left < r.left - 1 || b.right > r.right + 1), hit: t.some((b, i) => i && b.left < t[i - 1].right + 1), over: document.documentElement.scrollWidth - innerWidth }; });
+        if (!lg) fail(`${w}: no legend`);
+        else { if ((!process.env.VT_SALINITY_FIELD && !/Dec 15/.test(lg.text)) || !/Dec 28/.test(lg.text)) fail(`${w}: the legend does not give both dates`); if (lg.out || lg.hit) fail(`${w}: legend ticks ${lg.out ? "spill out" : "run into each other"}`); if (lg.over > 0) fail(`${w}: the page scrolls sideways`); }
+        await shot(`far-${w}`);
+        await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+        await look([-150, 10], w < 500 ? 3 : 2.2);
+        const c = (salInfo[`card${w}`] = await tap(-150, 14));
+        if (!/^Salinity \d\d\.\d g\/kg$/.test(c?.title || "")) fail(`${w}: tapping water gave ${JSON.stringify(c?.title)}`);
+        else { if (w !== 768 && !/estimate/i.test(c.text)) fail(`${w}: the card does not say estimate`); if (c.out) fail(`${w}: the card leaves the window`); }
+        await shot(`card-${w}`);
+        await clear();
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await look([-100, 40], 3);
+      const land = await tap(-100, 40);
+      if (/Salinity/.test(land?.title || "")) fail("a tap on land opened a salinity card");
+      await clear();
+      await openPanel();
+      await look([-155, 30], 3.3); // a computer screen still shows the round Earth here
+      await page.waitForTimeout(500);
+      if ((await state()).sensors !== 0) fail("sensors drawn while the round Earth still shows");
+      await look([-155, 30], 4.8);
+      await page.waitForTimeout(800);
+      const near = (salInfo.near = await state());
+      if (!(near.sensors > 20)) fail(`${near.sensors} sensors drawn over the Pacific at zoom 4.8`);
+      if (near.row) fail("the row still says to zoom in");
+      await shot("near-1440");
+      // a float's card: what it measured, newest dive first, by depth
+      const at = await page.evaluate(() => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(); for (const f of m.queryRenderedFeatures({ layers: ["ocean-sensors"] })) { const p = m.project(f.geometry.coordinates), u = document.elementFromPoint(r.left + p.x, r.top + p.y); if (f.properties.k === "float" && p.x > 420 && p.x < 900 && u?.closest(".maplibregl-canvas-container")) return { x: r.left + p.x, y: r.top + p.y }; } return null; });
+      if (!at) fail("no float to tap");
+      else {
+        await page.mouse.click(at.x, at.y);
+        await page.waitForSelector('[data-testid="argo-latest"]', { state: "attached", timeout: 5000 }).catch(() => {});
+        if (!(await page.locator(".vt-card-detbody").count())) await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        const rows = (salInfo.float = await page.locator('[data-testid="argo-latest"] tr').allTextContents());
+        if (rows.length !== 6 || !/35\.20 PSU/.test(rows[1] || "")) fail(`the float's latest reading shows ${JSON.stringify(rows)}`);
+        await page.locator('[data-testid="argo-latest"]').scrollIntoViewIfNeeded().catch(() => {});
+        await page.evaluate(() => { for (let e = document.querySelector('[data-testid="argo-latest"]'); e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = 0; });
+        await shot("float-1440");
+        await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(700); await shot("float-390"); await page.setViewportSize({ width: 1440, height: 900 });
+        await clear();
+        await openPanel();
+      }
+      if (!(await flip("ocean_salinity", false)) || !(await flip("ocean_sensors", false))) fail("a layer would not switch off");
+      await page.waitForTimeout(600);
+      const off = await state();
+      if (off.salt || off.src || off.sensors !== null) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of salErrors) fail("pageerror: " + e);
+    console.log("\n[OCEAN SALINITY] " + JSON.stringify(salInfo).slice(0, 1500) + (salFailures.length ? "\n  ✗ " + salFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-salinity", width: 1440, label: "ocean-salinity", screenshot: path.join(OUT, "data-salinity-far-1440.png"),
+                   tti: null, perf: {}, failures: salFailures, warnings: [], info: { salinity: salInfo } });
+  }
+
   // ── SEA SURFACE TEMPERATURE battery ([PRODUCT] 2026-12-16; the /data map's sst layer — NASA GIBS GHRSST MUR L4
   // through gibs.ts + lib/seaSurfaceTemp.ts) ─────────────────────────────────────────────────────────────────────
   // Nothing drawn while off; switched on, ONE raster layer on the GIBS MUR tile template at the layer's verified
@@ -15951,10 +16093,11 @@ async function main() {
       if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st && { t: st.layer?.type, s: st.src })} (one symbol layer on a vector source)`);
       for (const icon of DAM_ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
       for (const h of ["H", "S", "L", "U"]) if (!(st?.layer?.color || "").includes(`"${h}"`)) fail(`the colour expression has no hazard ${h}`);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3.8, pitch: 0, bearing: 0 }));
       await settle();
-      dmInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["dams-symbol"] }).length);
-      if (!(dmInfo.renderedZ3 > 0)) fail("no dam drawn over the US at z3");
+      // the first tile is asked for only now: the layer has nothing to load from farther out
+      for (let i = 0; i < 20 && !(dmInfo.renderedZ3 > 0); i++) { dmInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["dams-symbol"] }).length); await page.waitForTimeout(300); }
+      if (!(dmInfo.renderedZ3 > 0)) fail("no dam drawn over the US at z3.8");
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
       const legend = await page.evaluate((icons) => ({
