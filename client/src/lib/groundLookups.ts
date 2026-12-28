@@ -17,7 +17,8 @@
 //     the graphics chip back, which waits for the drawing to end.
 //
 // WHAT THIS DOES. A: the deepest zoom in view is kept until the camera, the
-// terrain or its tiles change. B: all layers are asked in one question per mouse
+// terrain or its tiles change, and a quarter of a second while it rides with a
+// plane. B: all layers are asked in one question per mouse
 // move, and one spot's ground is read once. The answers are MapLibre's own.
 //
 // Numbers: research/followed_plane_2026-12-28.md. It reads MapLibre internals,
@@ -47,21 +48,30 @@ const VIEW: ((t: TransformLike) => number)[] = [
   (t) => (t.isGlobeRendering ? 1 : 0),
 ];
 
+/** While a plane is followed the camera moves every frame, by a pixel or so, and
+ *  the walk came back once a frame. How deep the view reaches does not change with
+ *  that: the zoom found stands for this long and this far, center only. */
+export const RIDE_MS = 250, RIDE_PX = 64;
+const ZOOM = 2; // in VIEW; the center is before it
+
 /**
  * Patch the terrain's class. `forget()` is called when ground tiles arrive: a
  * tile's height decides whether it is in view.
  */
-export function heightsWithoutTheWalk(terrain: unknown): { forget: Restore; restore: Restore } {
+export function heightsWithoutTheWalk(terrain: unknown, now: () => number = () => performance.now()): { forget: Restore; restore: Restore } {
   const nothing = { forget: none, restore: none };
   const proto = terrain ? (Object.getPrototypeOf(terrain) as TerrainLike) : null;
   const stock = proto?.getElevationForLngLat;
   if (!proto || typeof stock !== "function" || typeof proto.getElevationForLngLatZoom !== "function") return nothing;
-  let owner: TerrainLike | null = null, seen: TransformLike | null = null, exaggeration: number | undefined, zoom = -1;
+  let owner: TerrainLike | null = null, seen: TransformLike | null = null, exaggeration: number | undefined, zoom = -1, walked = 0;
   const at: number[] = [];
   const same = (terr: TerrainLike, t: TransformLike): boolean => {
     if (zoom < 0 || owner !== terr || seen !== t || exaggeration !== terr.exaggeration) return false;
-    for (let i = 0; i < VIEW.length; i++) if (at[i] !== VIEW[i](t)) return false;
-    return true;
+    for (let i = ZOOM; i < VIEW.length; i++) if (at[i] !== VIEW[i](t)) return false;
+    const lng = VIEW[0](t), lat = VIEW[1](t);
+    if (at[0] === lng && at[1] === lat) return true;
+    const px = (512 / 360) * Math.pow(2, at[ZOOM]);
+    return Math.abs(lng - at[0]) * px < RIDE_PX && Math.abs(lat - at[1]) * px < RIDE_PX * Math.cos((lat * Math.PI) / 180) && now() - walked < RIDE_MS;
   };
   const height = function (this: TerrainLike, p: unknown, t: TransformLike): number {
     if (same(this, t)) return this.getElevationForLngLatZoom!(p, zoom);
@@ -71,7 +81,7 @@ export function heightsWithoutTheWalk(terrain: unknown): { forget: Restore; rest
     this.getElevationForLngLatZoom = function (this: TerrainLike, q: unknown, z: number) { found = z; return byZoom!.call(this, q, z); };
     try { return stock.call(this, p, t); } finally {
       if (own) this.getElevationForLngLatZoom = byZoom; else delete this.getElevationForLngLatZoom;
-      owner = this; seen = t; exaggeration = this.exaggeration; zoom = found;
+      owner = this; seen = t; exaggeration = this.exaggeration; zoom = found; walked = now();
       for (let i = 0; i < VIEW.length; i++) at[i] = VIEW[i](t);
     }
   };

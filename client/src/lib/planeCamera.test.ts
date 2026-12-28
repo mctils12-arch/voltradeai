@@ -155,6 +155,7 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(page, /yieldRig=\{\(\) => padSlideRef\.current \|\| /);
   assert.doesNotMatch(nav, /elevation: followElev/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
+  assert.match(nav, /const zoom = rideZoom\(map\.getZoom\(\), /, "level flight is not a zoom on every frame");
   assert.match(nav, /const syncFromMap = \(\) => \{\s*lockRef\.current = null;/, "Follow off and on again glides from the view there is");
   const marker = page.slice(page.indexOf("const updateFlightMarker = "), page.indexOf("const paintFollowedTrail = "));
   assert.ok(marker.length > 500);
