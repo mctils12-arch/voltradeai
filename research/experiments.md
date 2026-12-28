@@ -52,6 +52,13 @@ NOT CHECKED: the whole live page with this in it, and the diagram code against t
 ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
 STARVED: no.
 
+## 2026-12-28 (found in the map sweep) [REPAIR] — A FLIGHT OVER THE DATE LINE IS DRAWN ONCE, THE SHORT WAY (client/src/lib/air/trackModel.ts)
+TERRITORY: T-CLIENT, the selected plane's track. No data source or server file.
+FOUND: positions between two recorded ones were taken straight from 180 to -180, the long way around: a flight to Tokyo got a second line around the whole earth, and its replay crossed Africa for that stretch (a made up track of ten positions: 353 of 3,358 samples nowhere near the date line).
+CHANGED: lonBetween goes the short way, for the track and for the replay.
+TESTS: 1 new. NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (found in the owner's picture of 14:32 ET) [REPAIR] — A LANDING ENDS AT THE FIELD, NOT AT SEA LEVEL (client/src/lib/air/groundReadout.ts + test new; trackModel.ts, pastFlight.ts, datamap.tsx)
 TERRITORY: T-CLIENT, the selected plane's track, card and tag. No data source or server file.
 SEEN: an A321 rolling out in Charlotte (748 ft): nose down on the runway, ALT MSL 0 ft, VERT SPD -3746 fpm.

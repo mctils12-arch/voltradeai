@@ -184,6 +184,13 @@ export function distMeters(la1: number, lo1: number, la2: number, lo2: number): 
 const MS_TO_KT = 1.94384;
 const M_TO_FT = 3.28084;
 
+/** Pure: a longitude part of the way from one to the next, the short way over the date line. The long way drew a flight
+ *  to Tokyo a second line around the whole earth, and a replay flew along it. */
+export function lonBetween(a: number, b: number, u: number): number {
+  const d = b - a, lon = a + (d > 180 ? d - 360 : d < -180 ? d + 360 : d) * u;
+  return lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon;
+}
+
 /**
  * Densify raw archived fixes to ~TRACK_DENSIFY_M spacing (linear lat/lon/alt
  * interpolation between consecutive REAL fixes; per-fix sample count comes
@@ -260,7 +267,7 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
       const u = s / (steps + 1);
       push(
         f.t + (n.t - f.t) * u,
-        f.lo + (n.lo - f.lo) * u,
+        lonBetween(f.lo, n.lo, u),
         f.la + (n.la - f.la) * u,
         segGap ? null : (f.al as number) + ((n.al as number) - (f.al as number)) * u,
         gs[i] + (gs[i + 1] - gs[i]) * u,
@@ -444,7 +451,7 @@ export function sampleAt(samples: TrackSample[], t: number): TrackSample | null 
   const gap = a.gap || b.gap;
   return {
     t,
-    lon: a.lon + (b.lon - a.lon) * u,
+    lon: lonBetween(a.lon, b.lon, u),
     lat: a.lat + (b.lat - a.lat) * u,
     altM: gap ? NaN : a.altM + (b.altM - a.altM) * u,
     gap,

@@ -349,3 +349,10 @@ test("a landed plane heard again at the gate keeps the flight it has just flown 
   const next = [1, 2, 3, 4].map((k) => ({ t: end.t + S + 40 + k * 30, la: end.la + k * 0.03, lo: end.lo, al: k * 200 }));
   assert.equal(trimToCurrentFlightWithAirborne([...fly, ...gate, ...next])[0].t, gate[0].t);
 });
+
+test("over the date line the track goes the short way, and so does the replay", () => {
+  const raw = Array.from({ length: 10 }, (_, i) => { const lo = 177 + i * 0.7; return { t: 1000 + i * 300, la: 55, lo: lo > 180 ? lo - 360 : lo, al: 11_000 }; });
+  const { samples } = buildTrackSamples(raw);
+  assert.ok(samples.every((s) => Math.abs(s.lon) > 176), "no sample anywhere else on earth");
+  assert.ok(Math.abs(sampleAt(samples, 1000 + 300 * 4.5)!.lon) > 179);
+});
