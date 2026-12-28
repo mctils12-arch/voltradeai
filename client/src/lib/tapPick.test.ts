@@ -6,10 +6,12 @@ import { attachLayerInteractions, registerClickTarget } from "./mapInteractions"
 import type { LinePickFeature } from "./linePick";
 
 // a flat map: 1 degree = 100 px, y down
-type F = LinePickFeature & { half?: number };
+type F = LinePickFeature & { half?: number; box?: [number, number, number, number] };
 const point = (layer: string, x: number, y: number, name: string, half = 8): F => ({ layer: { id: layer, type: "symbol" }, geometry: { type: "Point", coordinates: [x / 100, -y / 100] }, properties: { name }, half });
 const line = (layer: string, a: Pt, b: Pt, name: string): F => ({ layer: { id: layer, type: "line" }, geometry: { type: "LineString", coordinates: [[a.x / 100, -a.y / 100], [b.x / 100, -b.y / 100]] }, properties: { name } });
 const area = (layer: string, name: string): F => ({ layer: { id: layer, type: "fill" }, geometry: { type: "Polygon", coordinates: [] }, properties: { name } });
+/** how wide each question to the map was, px */
+const asked: number[] = [];
 function fake(features: F[], hidden: string[] = []): PickMap {
   const map: PickMap = {
     project: ([lng, lat]) => ({ x: lng * 100, y: -lat * 100 }),
@@ -17,10 +19,13 @@ function fake(features: F[], hidden: string[] = []): PickMap {
     getPaintProperty: (id) => (hidden.includes(id) ? 0 : undefined),
     getLayoutProperty: (id, prop) => (id.includes("label") && prop === "text-field" ? "{name}" : undefined),
     queryRenderedFeatures(at) {
-      const box = Array.isArray(at) ? { x0: at[0][0], y0: at[0][1], x1: at[1][0], y1: at[1][1] } : { x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+      // as MapLibre reads it: anything but an array (or its own Point) asks for the whole screen
+      const [a, b] = !Array.isArray(at) ? [[0, 0], [1000, 1000]] : typeof at[0] === "number" ? [at, at] as number[][] : at as number[][];
+      asked.push(Array.isArray(at) ? b[0] - a[0] : Infinity);
+      const box = { x0: a[0], y0: a[1], x1: b[0], y1: b[1] };
       const mid = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, r = (box.x1 - box.x0) / 2;
       return features.filter((f) => {
-        if (f.layer!.type === "fill") return true;
+        if (f.layer!.type === "fill") return !f.box || (f.box[0] <= box.x1 && f.box[2] >= box.x0 && f.box[1] <= box.y1 && f.box[3] >= box.y0);
         if (f.layer!.type === "line") return lineDistance(map, mid, f.geometry) <= r + 1;
         const q = map.project(f.geometry!.coordinates as [number, number]), h = f.half ?? 8;
         return q.x + h >= box.x0 && q.x - h <= box.x1 && q.y + h >= box.y0 && q.y - h <= box.y1;
@@ -50,6 +55,19 @@ test("a mark wins over the line and the area under it; an area answers where not
   assert.equal(name(at(map, 200, 114)), "Cable");
   assert.equal(name(at(map, 200, 126)), "Flood Watch", "14 px from the line, inside the area");
   assert.equal(name(at(map, 119, 112)), "Cable", "on the line, 22 px from the mark");
+});
+
+test("what is painted at the very spot is asked for the spot, not for the whole screen", () => {
+  asked.length = 0;
+  const edge = { ...area("alerts-fill", "Flood Watch"), box: [110, 0, 900, 900] as [number, number, number, number] };
+  assert.equal(at(fake([edge]), 100, 100), null, "10 px outside the area: not in it");
+  assert.equal(name(at(fake([edge]), 112, 100)), "Flood Watch");
+  assert.deepEqual([...new Set(asked)].sort((a, b) => a - b), [0, 44]);
+  // a line near the tap keeps its real distance: the nearer one wins, not the one drawn last
+  const far = line("pipes-line", { x: 0, y: 114 }, { x: 300, y: 114 }, "Pipe"), near = line("cables-line", { x: 0, y: 105 }, { x: 300, y: 105 }, "Cable");
+  for (const fs of [[far, near], [near, far]]) assert.equal(name(at(fake(fs), 100, 100)), "Cable");
+  // MapLibre's own rule, which the map above follows
+  assert.match(readFileSync("node_modules/maplibre-gl/src/ui/map.ts", "utf8"), /const isGeometry = geometryOrOptions instanceof Point \|\| Array\.isArray\(geometryOrOptions\);\s*const geometry = isGeometry \? geometryOrOptions : \[\[0, 0\], \[this\.transform\.width, this\.transform\.height\]\];/);
 });
 
 test("two about as near: the reader chooses, nearest first, with what lies under them after", () => {

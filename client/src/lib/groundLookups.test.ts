@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-import { askOncePerMouseMove, heightsWithoutTheWalk, hoveredLayers, installGroundLookups } from "./groundLookups.ts";
+import { askOncePerMouseMove, heightsWithoutTheWalk, hoveredLayers, installGroundLookups, RIDE_MS, RIDE_PX } from "./groundLookups.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -55,6 +55,27 @@ test("A: every height is the one MapLibre gives, whatever the camera or the grou
     assert.deepEqual(walk(), plain);
     kept.restore();
   }
+});
+
+test("A: riding with a plane, a pixel a frame, walks four times a second and gives MapLibre's own heights", () => {
+  const terrain = ground(), stock = Object.getPrototypeOf(terrain).getElevationForLngLat, v = view(true, 11, 66, 0);
+  let t = 0, walks = 0;
+  Object.getPrototypeOf(terrain).getElevationForLngLat = function (this: Terrain, p: never, tr: unknown) { walks++; return stock.call(this, p, tr); };
+  const kept = heightsWithoutTheWalk(terrain, () => t);
+  const pxLng = 360 / (512 * 2 ** 11);
+  for (let f = 0; f < 240; f++, t += 1000 / 60) { // four seconds, half a pixel a frame
+    v.setCenter(new LngLat(-80.5 + f * 0.5 * pxLng, 36));
+    for (const p of spots.slice(0, 5)) assert.equal(terrain.getElevationForLngLat(p, v), stock.call(terrain, p, v));
+  }
+  assert.ok(walks >= 15 && walks <= 18, `${walks} walks in four seconds`);
+  // a jump, a zoom, a tilt: at once, however soon
+  for (const step of [() => v.setCenter(new LngLat(-80.4 + RIDE_PX * 2 * pxLng, 36)), () => v.setZoom(11.01), () => v.setPitch(65)]) {
+    const before = walks; step(); terrain.getElevationForLngLat(spots[0], v); assert.equal(walks, before + 1);
+  }
+  t += RIDE_MS + 1; v.setCenter(new LngLat(v.center.lng + 0.1 * pxLng, 36));
+  const before = walks; terrain.getElevationForLngLat(spots[0], v); assert.equal(walks, before + 1);
+  kept.restore();
+  Object.getPrototypeOf(terrain).getElevationForLngLat = stock;
 });
 
 test("A: a step while the answers are kept is seen at once, and new ground tiles after forget()", () => {
