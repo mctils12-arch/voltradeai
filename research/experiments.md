@@ -128461,3 +128461,15 @@ FALSIFIED BY: a building that now stands taller than in any photo of it.
 ROLLBACK: revert; the old tiles' names come back.
 LOOK AGAIN: the three New York heights at each new release of the building data.
 STARVED: no.
+
+## 2026-12-28 — [REPAIR] The 3D cities took a computer with a short window for a phone (v1.0.1920)
+TERRITORY: T-CLIENT, the 3D cities. Joined with the tower heights above (v1.0.1912) so that both take one restart.
+ASK (owner, verbatim): "It need to look real some how"; "Like the real images".
+FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 PM ET): Midtown stood in drawn walls and no photo was ever asked for. His screen is 1920 x 1080 at 150%, so 1280 x 720 to the page and 551 high under the browser's bars. handheld() took any window under 700 for a phone: no photos, a phone's memory and the lowest detail.
+CHECKED: with the height reported as 720 on the same live page, the photos stood on the walls within 10 seconds, 52 tiles in place of 10.
+SHIPPED: the screen's size decides, not the window's, and under 500 is a phone. A finger as the main pointer still is one, whatever the size.
+MEASURED (same PC, over Midtown, moving): 5 layers, 34 frames a second as a phone, 28 and 35 with the photos; 43 layers, 24 with the city and photos, 35 with the city not drawn. The governor still steps the detail down where a computer is slow.
+KNOWN: the first load on a computer is larger again: up to seven photos where a set was taken.
+FALSIFIED BY: a computer with a mouse whose 3D Midtown stays in drawn walls; a phone that asks for wall photos.
+ROLLBACK: revert.
+STARVED: no.

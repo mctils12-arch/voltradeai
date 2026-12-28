@@ -39,8 +39,10 @@ const PHOTO_PX = 2048;
  * Photos on the walls come on top of a computer's share, never of a phone's: inside it they left no room for half of the buildings */
 export function memoryFor(phone: boolean, photoBytes = PHOTO_MB * 1e6): number { return phone ? 200e6 : CITY_MB * 1e6 + Math.min(photoBytes, PHOTO_MB * 1e6); }
 
-/** A phone or a tablet: a small screen, or a finger as the main pointer. A phone that asks for the desktop page reports a wide one, and its graphics memory is no larger for it. */
-export function handheld(width: number, height: number, finger: boolean): boolean { return finger || Math.min(width, height) < 700; }
+/** A phone or a tablet: a small screen, or a finger as the main pointer. `width`, `height`: the whole screen's, never the window's.
+ * A laptop at 150% keeps 551 of its 720 dots under the browser's bars, and counted as a phone by its window it lost the photos on the walls.
+ * A phone that asks for the desktop page reports a wide one, and its graphics memory is no larger for it: the finger tells. */
+export function handheld(width: number, height: number, finger: boolean): boolean { return finger || Math.min(width, height) < 500; }
 
 export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number; about: string }
 interface Held { want: Want; files: GridIndex["tiles"][string]; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
