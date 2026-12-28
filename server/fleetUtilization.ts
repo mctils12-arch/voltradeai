@@ -48,8 +48,10 @@ export function weekStart(tSec: number): string {
 
 /** Sessionize one hex's sorted airborne timestamps into flights and fold
  *  into weekly buckets. A session's hours = last-first (lower bound); a
- *  session is attributed to the week it STARTED in. */
-export function foldSessions(timesSec: number[], out: HexWeekly = {}, gapMin = SESSION_GAP_MIN): HexWeekly {
+ *  session is attributed to the week it STARTED in. `groundSec` (sorted) are
+ *  times the aircraft was seen on the ground: a flight ends there, however
+ *  short the stop. */
+export function foldSessions(timesSec: number[], out: HexWeekly = {}, gapMin = SESSION_GAP_MIN, groundSec: number[] = []): HexWeekly {
   if (!timesSec.length) return out;
   const gap = gapMin * 60;
   let start = timesSec[0];
@@ -60,9 +62,11 @@ export function foldSessions(timesSec: number[], out: HexWeekly = {}, gapMin = S
     cur.f += 1;
     cur.h = +(cur.h + (e - s) / 3600).toFixed(2);
   };
+  let g = 0;
   for (let i = 1; i < timesSec.length; i++) {
     const t = timesSec[i];
-    if (t - prev > gap) {
+    while (g < groundSec.length && groundSec[g] <= prev) g++;
+    if (t - prev > gap || (g < groundSec.length && groundSec[g] < t)) {
       commit(start, prev);
       start = t;
     }
@@ -74,18 +78,31 @@ export function foldSessions(timesSec: number[], out: HexWeekly = {}, gapMin = S
 
 // ── archive scan (airborne timestamps per hex) ──────────────────────────────
 
-export interface HexAcc { times: number[]; calls: string[] }
+export interface HexAcc {
+  times: number[];
+  calls: string[];
+  /** the first time on the ground after each run of airborne points */
+  ground: number[];
+  /** how many airborne points there were at the last ground time kept */
+  landedAt: number;
+}
 
 /** Fold one parsed archive record into the per-hex airborne accumulator:
- *  ground points (`g`) and records without a string icao24 / numeric time are
- *  skipped. Callsigns are kept as OCCURRENCES, not distinct strings: one
- *  callsign seen twice is two observations of the same operator (the
- *  min-samples rule counts these), at most 32 per hex. */
+ *  records without a string icao24 / numeric time are skipped, and of the
+ *  ground points (`g`) only the first after airborne ones is kept, as the end
+ *  of a flight (an aircraft never seen in the air gets no entry). Callsigns
+ *  are kept as OCCURRENCES, not distinct strings: one callsign seen twice is
+ *  two observations of the same operator (the min-samples rule counts these),
+ *  at most 32 per hex. */
 export function foldAirborne(acc: Map<string, HexAcc>, r: ArchiveRecord): void {
-  if (!r || typeof r.i !== "string" || typeof r.t !== "number" || r.g) return;
+  if (!r || typeof r.i !== "string" || typeof r.t !== "number") return;
   const hex = r.i.toLowerCase();
   let a = acc.get(hex);
-  if (!a) acc.set(hex, (a = { times: [], calls: [] }));
+  if (r.g) {
+    if (a && a.times.length > a.landedAt) { a.ground.push(r.t); a.landedAt = a.times.length; }
+    return;
+  }
+  if (!a) acc.set(hex, (a = { times: [], calls: [], ground: [], landedAt: 0 }));
   a.times.push(r.t);
   if (r.c && a.calls.length < 32) a.calls.push(r.c as string);
 }
@@ -150,7 +167,8 @@ export function assembleFleetSeries(acc: Map<string, HexAcc>, base = archiveBase
     s.n_airframes++;
     s.resolution[basis]++;
     if (isTrusteeRegistrant(e?.owner)) s.trustee_airframes++;
-    foldSessions(a.times, s.weekly);
+    a.ground.sort((x: number, y: number) => x - y);
+    foldSessions(a.times, s.weekly, SESSION_GAP_MIN, a.ground);
   });
 
   // Merge in weeks PERMANENTLY PRESERVED before their source raw files aged
@@ -262,7 +280,7 @@ export async function preserveWeeklyBeforeRollup(base = archiveBaseDir(), nowMs 
     if (!resolved) return;
     a.times.sort((x: number, y: number) => x - y);
     const delta: HexWeekly = {};
-    foldSessions(a.times, delta);
+    foldSessions(a.times, delta); // by gaps alone, as every total already in this file
     addWeekly(archive.owners[resolved.key] || (archive.owners[resolved.key] = {}), delta);
     touched.add(resolved.key);
   });

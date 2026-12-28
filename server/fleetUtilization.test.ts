@@ -38,6 +38,34 @@ test("foldSessions: gap splits flights; hours are lower-bound span sums", () => 
   assert.deepEqual(foldSessions([]), {});
 });
 
+test("foldSessions: a stop on the ground ends a flight, however short the turn", () => {
+  const t0 = MON + 12 * 3600;
+  // an hour in the air, 30 minutes on the ground, another hour in the air
+  const hour = (from: number) => [0, 20, 40, 60].map((m) => from + m * 60);
+  const times = [...hour(t0), ...hour(t0 + 90 * 60)];
+  assert.deepEqual(foldSessions(times)["2026-06-29"], { f: 1, h: 2.5 });
+  assert.deepEqual(foldSessions(times, {}, SESSION_GAP_MIN, [t0 + 65 * 60])["2026-06-29"], { f: 2, h: 2 });
+  assert.deepEqual(foldSessions(hour(t0), {}, SESSION_GAP_MIN, [t0 - 60, t0 + 61 * 60])["2026-06-29"], { f: 1, h: 1 }, "before and after a flight change nothing");
+});
+
+test("buildFleetSeries: two flights with a short turn are two; an aircraft only seen parked adds none; the kept weekly file is as before", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-turn-"));
+  fs.mkdirSync(path.join(base, "aircraft"), { recursive: true });
+  const spineFp = path.join(base, "spine.json");
+  const corp = { owner: "ACME JETS INC", registrant_type: "corporation" };
+  fs.writeFileSync(spineFp, JSON.stringify({ entities: { abc123: { n_number: "N1", ...corp }, abc124: { n_number: "N2", ...corp } } }));
+  const t0 = MON + 10 * 3600;
+  const air = (m: number) => ({ t: t0 + m * 60, i: "abc123" });
+  const lines = [air(0), air(30), air(60), { ...air(65), g: true }, { ...air(75), g: true }, air(90), air(120), air(150), { t: t0, i: "abc124", g: true }];
+  fs.writeFileSync(path.join(base, "aircraft", "2026-06-29-10.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  const [s] = await buildFleetSeries(base, spineFp);
+  assert.equal(s.n_airframes, 1);
+  assert.deepEqual(s.weekly["2026-06-29"], { f: 2, h: 2 });
+  await preserveWeeklyBeforeRollup(base, (t0 + 8 * 86400) * 1000, 7, spineFp);
+  const kept = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(base, "aircraft_fleet_weekly.json.gz"))).toString());
+  assert.deepEqual(kept.owners["ACME JETS INC"]["2026-06-29"], { f: 1, h: 2.5 });
+});
+
 test("buildFleetSeries: joins corporate spine owners, excludes ground points and non-corporates", async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "fleet-"));
   fs.mkdirSync(path.join(base, "aircraft"), { recursive: true });

@@ -62,6 +62,9 @@ export interface PortDwellPortStats {
   /** newest position inside the fence in the window, from any ship (ISO) */
   last_position_at: string | null;
   dwell_median_h: number | null;
+  /** the upper of the middle two stays: what the weekly archive has saved as
+   *  its median since it began, kept so that its weeks compare */
+  dwell_upper_median_h?: number | null;
   dwell_p90_h: number | null;
   dwell_max_h: number | null;
   anomaly_count: number;
@@ -159,6 +162,13 @@ const quantile = (sorted: number[], q: number): number | null => {
   if (!sorted.length) return null;
   const idx = Math.min(sorted.length - 1, Math.floor(q * sorted.length));
   return sorted[idx];
+};
+
+/** The middle value; of an even count, the mean of the middle two. */
+export const medianOf = (sorted: number[]): number | null => {
+  if (!sorted.length) return null;
+  const m = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
 };
 
 /** The visit filters detectVisits/VisitDetector share. */
@@ -570,13 +580,14 @@ function aggregateVisits(visitsByPort: Map<string, PortVisit[]>, ports: PortDef[
     const completed = visits.filter((v) => !v.ongoing);
     const ongoing = visits.filter((v) => v.ongoing);
     const dwells = completed.map((v) => v.dwellHours).sort((a, b) => a - b);
-    const median = quantile(dwells, 0.5);
+    const median = medianOf(dwells);
+    const shownMedian = median == null ? null : Math.round(median * 10) / 10;
     let anomalies: PortDwellPortStats["anomaly_examples"] = [];
     if (median != null && completed.length >= MIN_VISITS_FOR_ANOMALY) {
       anomalies = completed
         .filter((v) => v.dwellHours >= ANOMALY_FACTOR * median)
         .sort((a, b) => b.dwellHours - a.dwellHours)
-        .map((v) => ({ mmsi: v.mmsi, name: v.name, dwell_h: v.dwellHours, median_h: median }));
+        .map((v) => ({ mmsi: v.mmsi, name: v.name, dwell_h: v.dwellHours, median_h: shownMedian! }));
     }
     totCompleted += completed.length;
     totOngoing += ongoing.length;
@@ -589,7 +600,8 @@ function aggregateVisits(visitsByPort: Map<string, PortVisit[]>, ports: PortDef[
       in_port_now: ongoing.length,
       in_port_known: newest !== undefined && (nowSec - newest) / 3600 <= PORT_NOW_MAX_AGE_HOURS,
       last_position_at: newest === undefined ? null : new Date(newest * 1000).toISOString(),
-      dwell_median_h: median,
+      dwell_median_h: shownMedian,
+      dwell_upper_median_h: quantile(dwells, 0.5),
       dwell_p90_h: quantile(dwells, 0.9),
       dwell_max_h: dwells.length ? dwells[dwells.length - 1] : null,
       anomaly_count: anomalies.length,

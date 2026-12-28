@@ -8,8 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   portsFromSites, assignPort, detectVisits, computePortDwell, computePortDwellAsync, PortDef,
-  portPresenceFromRollup, summarizeRollupPresence, RollupTrackRow,
+  portPresenceFromRollup, summarizeRollupPresence, RollupTrackRow, medianOf,
 } from "./portDwell";
+import { extractWeeklySnapshot, weekBounds } from "./portDwellWeekly";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 6, 4, 12, 0, 0);
@@ -80,6 +81,24 @@ test("speed filter: harbor craft with high median SOG is not a port call; brief 
   const s = computePortDwell([LA, LB], 168, base, NOW);
   const la = s.ports.find((p) => p.id === "port_la")!;
   assert.equal(la.visits_completed + la.in_port_now, 0);
+});
+
+test("the median of an even number of stays is the mean of the middle two, for the long-stay limit too", () => {
+  assert.equal(medianOf([]), null);
+  assert.equal(medianOf([4]), 4);
+  assert.equal(medianOf([10, 11, 30]), 11);
+  assert.equal(medianOf([5, 10, 20, 90]), 15);
+  // ten calls: five of 10 h, four of 20 h, one of 50 h. Median 15, so the limit is 45 h (60 h with the upper middle value)
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-even-"));
+  const stays = [10, 10, 10, 10, 10, 20, 20, 20, 20, 50];
+  writeArchive(base, stays.flatMap((h, i) => moored(`40${i}`, `E${i}`, LA, 160 - i, 160 - i - h, 2)));
+  const la = computePortDwell([LA], 168, base, NOW).ports[0];
+  assert.equal(la.visits_completed, 10);
+  assert.equal(la.dwell_median_h, 15);
+  assert.deepEqual(la.anomaly_examples.map((a) => [a.dwell_h, a.median_h]), [[50, 15]]);
+  assert.equal(la.dwell_upper_median_h, 20);
+  const week = extractWeeklySnapshot({ ...computePortDwell([LA], 168, base, NOW) }, weekBounds(0), Date.now());
+  assert.equal(week.ports[0].dwell_median_h, 20, "the weekly archive goes on as it began");
 });
 
 test("anomaly honesty: 3x-median flags only appear at >=10 completed visits", () => {

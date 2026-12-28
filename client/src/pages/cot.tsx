@@ -111,12 +111,14 @@ export default function CotView({ onBack }: { onBack: () => void }) {
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
             The CFTC counts positions each Tuesday and usually publishes them that Friday, so the figures are at least
-            three days old. They cover futures only, not options. Managed money means hedge funds and similar traders. This
+            three days old. This report covers physical commodities only, such as grain, oil and metals. Futures on stock
+            indexes, interest rates and currencies are in <a href="#/data/tff">another CFTC report</a>. The figures cover
+            futures only, not options. Managed money means hedge funds and similar traders. This
             shows the reported positions. It is not a forecast.
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">Contracts open in all markets, latest week we have saved</div>
+              <div className="vt-shortvol-statlabel">Contracts open in all physical commodity markets, latest week we have saved</div>
               <div className="vt-shortvol-statval">{fmt(trend[trend.length - 1]?.total_open_interest ?? null)}</div>
             </div>
             <div className="vt-shortvol-trendblock">

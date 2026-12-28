@@ -12,6 +12,7 @@ import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Landmark } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { dayWords } from "@/lib/dayWords";
+import { blockRowsLine } from "@/lib/figureWords";
 
 interface SymbolRow { symbol: string; name: string; shares: number; trades: number; notional: number; }
 interface AtsSymbolSummary {
@@ -27,7 +28,7 @@ interface BlockVenueRow {
   mpid: string; name: string; block_quantity: number; block_count: number;
   average_block_size: number; ats_share_percent: number; ats_block_share_rank: number;
 }
-interface AtsBlocksSummary { month_start: string; records: number; top_venues_by_block_volume: BlockVenueRow[]; }
+interface AtsBlocksSummary { month_start: string; records: number; venues?: number; top_venues_by_block_volume: BlockVenueRow[]; }
 interface AtsResponse {
   kind: string; source?: string; attribution?: string; time?: string; note?: string;
   warming_up?: boolean;
@@ -166,7 +167,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             data.blocks && data.blocks.top_venues_by_block_volume.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  Month starting {dayWords(data.blocks.month_start)}. {data.blocks.records.toLocaleString()} venues reported.
+                  Month starting {dayWords(data.blocks.month_start)}. {blockRowsLine(data.blocks.records, data.blocks.venues)}{" "}
                   The ranks are FINRA's own.
                 </div>
                 <div className="vt-filings-tablewrap">
@@ -178,8 +179,8 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {data.blocks.top_venues_by_block_volume.map((v) => (
-                        <tr key={v.mpid}>
+                      {data.blocks.top_venues_by_block_volume.map((v, i) => (
+                        <tr key={`${v.mpid}|${i}`}>
                           <td data-l="Rank">#{v.ats_block_share_rank || "—"}</td>
                           <td data-l="Venue"><span className="vt-filings-ticker">{v.mpid}</span>{v.name ? ` ${v.name}` : ""}</td>
                           <td data-l="Shares" className="num">{num(v.block_quantity)}</td>

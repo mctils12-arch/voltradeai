@@ -80,6 +80,10 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
             not a forecast. We tested whether stocks of companies with nearby plumes do worse. On a small sample they did
             not (July 2026).
           </div>
+          <div className="vt-filings-sub">
+            The repeat rate is how often a plume was seen again on another day, per year. It needs at least 3 different days
+            over at least 30 days, because fewer say little about a year. Sites with less show a dash and come last.
+          </div>
 
           <div className="vt-filings-filters" role="group" aria-label="Sort sites by">
             {SORT_OPTIONS.map((o) => (

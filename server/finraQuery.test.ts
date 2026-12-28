@@ -163,6 +163,15 @@ test("summarizeShortInterest: floors stated and enforced, sorts honest, null on 
   assert.equal(s.adv_floor, SI_ADV_FLOOR);
 });
 
+test("summarizeShortInterest: the change list needs 1,000,000 shares in both counts and ranks falls beside rises", () => {
+  const s = summarizeShortInterest([
+    SI_ROW("UP20", { changePercent: 20 }),
+    SI_ROW("DOWN70", { changePercent: -70, currentShortPositionQuantity: 1_500_000, previousShortPositionQuantity: 5_000_000 }),
+    SI_ROW("SMALLBEFORE", { changePercent: 900, currentShortPositionQuantity: 2_000_000, previousShortPositionQuantity: 200_000 }),
+  ])!;
+  assert.deepEqual(s.top_change_pct.map((r) => r.symbol), ["DOWN70", "UP20"]);
+});
+
 test("refresh end-to-end: archives new partitions, caches newest summaries, second run no-ops", async () => {
   const base = tmp();
   const api = fakeApi({
@@ -331,6 +340,11 @@ test("summarizeAtsBlocks: ranks venues by block quantity, null on empty", () => 
   assert.equal(s.month_start, "2026-05-01");
   assert.equal(s.records, 2);
   assert.equal(s.top_venues_by_block_volume[0].mpid, "BIG");
+});
+
+test("summarizeAtsBlocks: a venue with several rows is one venue", () => {
+  const s = summarizeAtsBlocks([BLK_ROW("ONE"), BLK_ROW("ONE", { ATSBlockQuantity: 5 }), BLK_ROW("TWO")])!;
+  assert.deepEqual([s.records, s.venues, s.top_venues_by_block_volume.length], [3, 2, 3]);
 });
 
 test("refreshFinraAts end-to-end: archives composite partitions across tiers, combines archived tiers into one weekly reading, blocks stay single-key", async () => {
