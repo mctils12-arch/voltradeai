@@ -10,6 +10,7 @@ import { outlinePicked } from "@/lib/pickedOutline";
 import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
 import { fmtBandHeight } from "@/lib/heightLegend";
 import { getUnits } from "@/lib/units";
+import { PICK_MENU_OBSTACLES, placePickMenu } from "@/lib/pickMenuPlace";
 
 type Ref<T> = { readonly current: T };
 type Event = MouseEvent & PickedEvent & { pointerType?: string };
@@ -205,16 +206,20 @@ export function useTapPick(a: TapPickArgs) {
   if (!box) return null;
   // the list stays in the part of the map that shows: under the search bar, above the tabs or an open card's sheet
   const W = 260, rows = menu?.items.length ?? 0, top = 64, bottom = box.clientHeight - Math.max(72, menu ? (a.mapRef.current?.getPadding().bottom ?? 0) : 0);
-  const H = Math.min(42 + rows * 46, Math.max(130, bottom - top)), y = menu?.y ?? 0;
-  const listTop = y + 18 + H <= bottom ? y + 18 : y - 18 - H >= top ? y - 18 - H : Math.max(top, bottom - H);
+  const H = Math.min(42 + rows * 46, Math.max(130, bottom - top)), b = menu && box.getBoundingClientRect();
+  const panels = !b ? [] : Array.from((box.closest(".vt-map-page") ?? document).querySelectorAll(PICK_MENU_OBSTACLES), (el) => {
+    const r = el.checkVisibility?.({ visibilityProperty: true }) === false ? null : el.getBoundingClientRect();
+    return r ? { left: r.left - b.left, top: r.top - b.top, right: r.right - b.left, bottom: r.bottom - b.top } : { left: 0, top: 0, right: 0, bottom: 0 };
+  });
+  const spot = menu && placePickMenu(menu, { w: W, h: H }, { left: 8, top, right: box.clientWidth - 8, bottom }, panels);
   return createPortal(
     <div className="vt-tap-pick" data-vt-pick-layer="">
       <div ref={ring} className="vt-pick-ring" hidden />
       <div ref={tip} className="vt-pick-tip" role="tooltip" hidden />
-      {menu && (
+      {menu && spot && (
         <div
           className="vt-pick-menu" role="menu" aria-label="Several things are here"
-          style={{ left: Math.max(8, Math.min(menu.x - W / 2, box.clientWidth - W - 8)), top: listTop, width: W, maxHeight: H }}
+          style={{ ...spot, width: W, maxHeight: H }}
         >
           <div className="vt-pick-head">{rows} things here</div>
           {menu.items.map((c) => (

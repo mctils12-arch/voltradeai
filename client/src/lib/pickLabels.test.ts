@@ -16,6 +16,13 @@ test("the list names dams, tests, facilities, refineries, minerals and platforms
     ["critical-minerals", { n: "Mountain Pass deposit" }, "Mountain Pass deposit"],
     ["offshore-platforms", { n: "GC 640 A" }, "GC 640 A"],
     ["pfas-pts", { name: "CITY OF PLANO" }, "City of Plano"],
+    ["pipelines-line", { n: "Shin Oak Pipeline", op: "ENTERPRISE PRODUCTS" }, "Shin Oak Pipeline"],
+    ["pipelines-line", { op: "Raven Butene-1, LLC" }, "Raven Butene-1, LLC pipeline"],
+    ["rail-network-line", { ln: "BNSF · HOUSTON (BNSF)" }, "BNSF · HOUSTON (BNSF)"],
+    ["comm-towers", { r: "1280231", o: "Houston Cellular" }, "Tower, Houston Cellular"],
+    ["plate-readers", { id: 14020468102, op: "Lowe's" }, "License plate reader, Lowe's"],
+    ["asset-events-incidents", { op: "SHELL PIPELINE CO., L.P.", year: 2020, city: "HARRIS, TX" }, "Shell Pipeline Co., L.P., 2020"],
+    ["roads-line", { ref: "I-69", id: "TX:IH0069-KG:43.295" }, "I-69"],
     ["sites-icons", { name: "Port of Oakland" }, ""],
   ] as Array<[string, Record<string, unknown>, string]>) assert.equal(pickLabel(layer, p), want, layer);
 });

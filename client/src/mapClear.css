@@ -144,6 +144,7 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 
 /* What a tap picks (hooks/useTapPick.tsx): the ring, the name under the mouse, the list. */
 .vt-tap-pick { position: absolute; inset: 0; z-index: 11; overflow: hidden; pointer-events: none; }
+.vt-tap-pick:has(.vt-pick-menu) { z-index: 30; } /* a question waits for its answer: over the legend and the panels */
 .vt-pick-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .vt-pick-ring::before {
   content: ""; position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;

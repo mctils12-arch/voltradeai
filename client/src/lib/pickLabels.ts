@@ -18,6 +18,12 @@ const BY_LAYER: ReadonlyArray<[RegExp, (p: Props) => string]> = [
   [/^refineries$/, (p) => (str(p.site) ? `${titleCaseName(str(p.site))} refinery` : "")],
   [/^(critical-minerals|offshore-platforms)$/, (p) => str(p.n)],
   [/^mil-inst-/, militaryTitle],
+  [/^pipelines-/, (p) => str(p.n) || (str(p.op) ? `${str(p.op)} pipeline` : "")],
+  [/^rail-network-/, (p) => str(p.ln)],
+  [/^comm-towers/, (p) => (str(p.o) ? `Tower, ${str(p.o)}` : "")],
+  [/^plate-readers/, (p) => (str(p.op) ? `License plate reader, ${str(p.op)}` : "")],
+  [/^asset-events-incidents/, (p) => [str(p.op) && titleCaseName(str(p.op)), str(p.year)].filter(Boolean).join(", ")],
+  [/^roads-/, (p) => str(p.ref)],
   [/^(pfas-pts|superfund-pts|wv-pts)$/, (p) => titleCaseName(str(p.name))],
 ];
 
