@@ -1,6 +1,8 @@
 import { useState } from "react";
 import MarketingPage from "./_MarketingPage";
 
+const CONTACT_EMAIL = "hello@voltradeai.com";
+
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
 
@@ -10,11 +12,11 @@ export default function ContactPage() {
     const name = (form.elements.namedItem("name") as HTMLInputElement).value;
     const email = (form.elements.namedItem("email") as HTMLInputElement).value;
     const message = (form.elements.namedItem("message") as HTMLTextAreaElement).value;
-    // Until a /api/contact backend endpoint is wired, fall back to mailto.
-    // This guarantees the message reaches you even with no server route in place.
+    // There is no server route: this only opens the visitor's mail app with the
+    // message filled in. The form stays on the page, so nothing typed is lost.
     const subject = encodeURIComponent(`VolTradeAI contact form — ${name}`);
     const body = encodeURIComponent(`From: ${name} <${email}>\n\n${message}`);
-    window.location.href = `mailto:hello@voltradeai.com?subject=${subject}&body=${body}`;
+    window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
     setSubmitted(true);
   }
 
@@ -32,7 +34,7 @@ export default function ContactPage() {
       }}>
         <ContactCard
           label="Email"
-          email="hello@voltradeai.com"
+          email={CONTACT_EMAIL}
           desc="Product questions, account or billing issues, press and partnerships."
         />
       </section>
@@ -42,8 +44,9 @@ export default function ContactPage() {
         <h2 style={{ fontSize: 22, fontWeight: 600, marginBottom: 16, letterSpacing: "-0.01em" }}>
           Or send a message
         </h2>
-        {submitted ? (
-          <div style={{
+        {submitted && (
+          <div role="status" style={{
+            marginBottom: 16,
             padding: 24,
             background: "rgba(74,222,128,0.08)",
             border: "1px solid rgba(74,222,128,0.3)",
@@ -51,50 +54,51 @@ export default function ContactPage() {
             color: "#4ade80",
             fontSize: 15,
           }}>
-            Thanks — your email client should be opening with your message ready to send.
+            Your mail app should have opened with your message in it. The message
+            is sent from there, so press send in your mail app. If nothing opened,
+            copy this address and write to us: {CONTACT_EMAIL}
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 600 }}>
-            <input
-              type="text"
-              name="name"
-              placeholder="Your name"
-              required
-              style={inputStyle}
-            />
-            <input
-              type="email"
-              name="email"
-              placeholder="you@email.com"
-              required
-              style={inputStyle}
-            />
-            <textarea
-              name="message"
-              placeholder="What's on your mind?"
-              required
-              rows={6}
-              style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
-            />
-            <button
-              type="submit"
-              style={{
-                alignSelf: "flex-start",
-                padding: "12px 24px",
-                background: "#4d9fff",
-                color: "#0a1628",
-                border: "none",
-                borderRadius: 8,
-                fontWeight: 600,
-                fontSize: 15,
-                cursor: "pointer",
-                fontFamily: "inherit",
-              }}
-            >
-              Send →
-            </button>
-          </form>
         )}
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 600 }}>
+          <input
+            type="text"
+            name="name"
+            placeholder="Your name"
+            required
+            style={inputStyle}
+          />
+          <input
+            type="email"
+            name="email"
+            placeholder="you@email.com"
+            required
+            style={inputStyle}
+          />
+          <textarea
+            name="message"
+            placeholder="What's on your mind?"
+            required
+            rows={6}
+            style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
+          />
+          <button
+            type="submit"
+            style={{
+              alignSelf: "flex-start",
+              padding: "12px 24px",
+              background: "#4d9fff",
+              color: "#0a1628",
+              border: "none",
+              borderRadius: 8,
+              fontWeight: 600,
+              fontSize: 15,
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+          >
+            Open in your mail app →
+          </button>
+        </form>
       </section>
     </MarketingPage>
   );

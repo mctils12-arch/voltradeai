@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 
 /**
  * /account/api-keys — self-serve preview API key management (PLATFORM
@@ -38,20 +39,6 @@ interface UsageHistory {
 function fmtDate(ms: number | null): string {
   if (!ms) return "never";
   return new Date(ms).toLocaleString();
-}
-
-/** apiRequest() throws `"<status>: <bodyText>"` — pull the JSON error field
- *  out of that body when present, falling back to the raw message. */
-function extractErrorMessage(err: unknown, fallback: string): string {
-  const raw = err instanceof Error ? err.message : "";
-  const bodyStart = raw.indexOf(": {");
-  if (bodyStart === -1) return raw || fallback;
-  try {
-    const parsed = JSON.parse(raw.slice(bodyStart + 2));
-    return parsed?.error || raw || fallback;
-  } catch {
-    return raw || fallback;
-  }
 }
 
 export default function ApiKeysPage() {
@@ -143,7 +130,7 @@ export default function ApiKeysPage() {
           <h1>My API keys</h1>
           <p>Log in to generate preview API keys bound to your account — free during the preview, no waitlist required.</p>
         </header>
-        <Link href="/login" className="vt-keys-login-link">Log in →</Link>
+        <Link href="/login?next=/apikeys" className="vt-keys-login-link">Log in →</Link>
       </div>
     );
   }
@@ -250,12 +237,8 @@ export default function ApiKeysPage() {
       <section className="vt-dev-section">
         <h2>Billing</h2>
         <p className="vt-dev-caption">
-          The /api/v1 data product is in free preview — every key above is the same
-          "dev" tier, and nothing on this account has ever been charged. When
-          self-serve billing activates (pending the human's review of the
-          monetization checklist), invoices and plan history will appear here;
-          until then this section stays honestly empty rather than showing
-          placeholder numbers.
+          API keys are free. There is no charge for the keys on this page, so
+          there are no invoices to show here.
         </p>
       </section>
     </div>

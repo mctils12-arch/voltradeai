@@ -14,6 +14,7 @@ import { fmtAge, fmtPct, fmtMoney, fmtCompact, fmtCountdown, fmtClockET, fmtOcc,
 import type { StageRow, Issue, DayReview } from "./derive";
 import type { DerivedState, AuditRow } from "./pageState";
 import type { Insight, BotPosition, OpenOrder, LastScan, MarketStatus, BotAccount, BotStatus, Performance, Calendar, Benchmark, Sleeves } from "./useBotData";
+import { CornerDownLeft } from "lucide-react";
 import { num } from "./useBotData";
 import { optionExitPlan, optionManagement } from "../../../shared/positionLevels";
 import { KILL_CONFIRM, STOP_CONFIRM } from "../../../shared/haltWords";
@@ -264,7 +265,7 @@ export function LookupBox({ value, onChange, onSubmit, busy, inputRef }: { value
   return (
     <form className="vt-lookup-box" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
-      <button type="submit" disabled={busy || !value.trim()} aria-label="Look it up">{busy ? "…" : "↵"}</button>
+      <button type="submit" disabled={busy || !value.trim()} aria-label="Look it up">{busy ? "…" : <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}</button>
       <Help k="lookup" />
     </form>
   );
