@@ -128,7 +128,7 @@ import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import {
   applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
-  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, PHOTO_TONE, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
 } from "@/lib/terrainLook";
 import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
@@ -235,6 +235,8 @@ import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { installGroundFill } from "@/lib/groundFill";
+import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installGroundLookups } from "@/lib/groundLookups";
 import { installViewOnce } from "@/lib/viewOnce";
@@ -4722,9 +4724,9 @@ export default function DataMapPage() {
               // resolve; the parent is always present underneath, so the fade
               // costs no blankness. Saturation/contrast lift unchanged.
               { id: "imagery-pin", type: "raster", source: "imagery-pin",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
               { id: "imagery", type: "raster", source: "imagery",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
             ],
           },
           // A1: the camera this browser left the map in, else the US default
@@ -4798,7 +4800,11 @@ export default function DataMapPage() {
         // are queued and re-baked once the camera is still (or after 2 s at
         // most) instead of each one re-baking terrain on the next frame. The
         // previous bake stays on screen meanwhile; nothing is dropped.
-        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        // The photo is drawn the moment it is there, also while the camera moves.
+        // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
+          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
           (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },
@@ -4921,6 +4927,19 @@ export default function DataMapPage() {
       if (!card) return;
       (e.originalEvent as PickedEvent).__vtFeatClaim = true;
       setDetail(card);
+    },
+    // (owner 2026-12-28, a satellite picked over Panama: "it thinks i click on something else": the bay's name behind it)
+    held: (p) => {
+      if (craftCamRef.current?.cam.mode) return { front: 3, not: (c) => c.layerId === "orbital_sats" && c.index === satFollowRef.current?.index };
+      const map = mapRef.current, d = detailRef.current;
+      if (!map || (d?.kind !== "aircraft" && d?.kind !== "vessel")) return null;
+      const plane = d.kind === "aircraft", size = plane ? flightTrackRef.current?.getMarkerPx() : shipLayerRef.current?.getSelectedPx();
+      if (!size) return null;
+      const pad = map.getPadding(), box = map.getCanvas(), ship = plane ? null : shipLayerRef.current?.getSelectedLonLat();
+      const at = ship ? map.project([ship.lon, ship.lat])
+        : plane && (flightFollowRef.current || centredRef.current?.plane) ? { x: (pad.left! + box.clientWidth - pad.right!) / 2, y: (pad.top! + box.clientHeight - pad.bottom!) / 2 } : null;
+      const off = at ? Math.hypot(p.x - at.x, p.y - at.y) : Infinity;
+      return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
     },
     card: detail ? `${detail.kind}|${detail.title}` : null,
   });
@@ -5963,7 +5982,11 @@ export default function DataMapPage() {
       // shortest way, as for a locked satellite
       const b = box.getBoundingClientRect(), l = card && legend?.getBoundingClientRect();
       const off = l ? insetsFrom({ left: b.left + free.left, top: b.top + free.top, right: b.right - free.right, bottom: b.bottom - free.bottom }, [], [l]) : NO_PAD;
-      const pad: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      const clear: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      if (samePad(clear, viewPadRef.current) && !go) return;
+      // with nothing in the middle there is nothing for the Legend to cover: a tilted view would leap for no reason,
+      // and what was just tapped with it (space junk is opened where it is)
+      const pad = go || landing || heldTarget() ? clear : free;
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }

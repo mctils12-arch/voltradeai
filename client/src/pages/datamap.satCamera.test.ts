@@ -65,10 +65,11 @@ test("a satellite picked in the search from near the ground gets a position befo
   assert.ok(/focusSatByIndexRef\.current = \(index\) => \{/.test(page) && /whenLive\(go\)/.test(page), "the search goes through it");
 });
 
-test("space junk: the lock's taps are its own, and once it lets go a piece opens and replaces the satellite", () => {
+test("while the lock has the camera only a tap right on something in space answers, and a piece it opens replaces the satellite", () => {
   const hook = code(readFileSync(join(here, "../hooks/useSpaceJunk.ts"), "utf8"));
   assert.ok(/satCameraHeld: \(\) => craftCamRef\.current\?\.active \?\? false/.test(page), "held = the lock, or the glide back out of it");
-  assert.ok(/near: \(p, r, max\) => \(args\.current\.satCameraHeld\(\) \? \[\] : layer\.near\(p, r, max\)\)/.test(hook), "a folded satellite card alone does not stop the tap");
+  assert.ok(/if \(craftCamRef\.current\?\.cam\.mode\) return \{ front: 3, not: /.test(page), "what lies behind on the ground stays closed (owner, 2026-12-28), and so does the locked one itself");
+  assert.ok(/if \(!args\.current\.satCameraHeld\(\)\) centre\(\);/.test(hook), "the piece comes to the middle once the lock has handed the map back");
   assert.ok(/openCard: \(card\) => \{ stopSatFocusRef\.current\?\.\(\); setDetail\(card\); \}/.test(page));
 });
 
