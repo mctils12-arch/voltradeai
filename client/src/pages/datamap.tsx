@@ -126,6 +126,12 @@ import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiColli
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
+import {
+  applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+} from "@/lib/terrainLook";
+import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
+import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
 import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
@@ -362,7 +368,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
-import type { MapMouseEvent } from "maplibre-gl";
+import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
@@ -3104,7 +3110,7 @@ export default function DataMapPage() {
       const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame");
       // the seam reads Earth's disc from the GLOBE — flip mercator first
       try {
-        if (((map as any).getProjection?.() || {}).type !== "globe" && typeof (map as any).setProjection === "function") {
+        if ((((map as any).getProjection?.() || {}).type ?? "mercator") === "mercator" && typeof (map as any).setProjection === "function") {
           (map as any).setProjection({ type: "globe" });
         }
       } catch {}
@@ -3973,16 +3979,16 @@ export default function DataMapPage() {
     if (!map || !mapReady || globeSupport !== "ok") return;
     try {
       // normalize: getProjection() is undefined until a projection was set
-      const cur = (map.getProjection?.() || {}).type || "mercator";
-      const want = globeOn ? "globe" : "mercator";
       // zero-cost-when-off: with the flat preference the bootstrap style
-      // carries no projection and cur===want — no projection API work at all.
-      if (cur !== want) map.setProjection({ type: want });
+      // carries no projection and it already matches — no projection API work.
+      // With 3D terrain on, the globe flattens earlier: MapLibre draws the sky
+      // and the distance haze on the flat side only (lib/terrainLook).
+      applyProjection(map, projectionFor(globeOn, !!enabled.terrain));
     } catch {
       setGlobeSupport("unavailable");
       setGlobeOn(false);
     }
-  }, [globeOn, mapReady, globeSupport]);
+  }, [globeOn, mapReady, globeSupport, enabled.terrain]);
 
   // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
   // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
@@ -5464,9 +5470,24 @@ export default function DataMapPage() {
   // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
   // fresh Terrain) and on the governor's readings; never from a map event
   // (Law I). The device mark says so whenever it is lean.
+  // DETAIL under the same budget (2026-12-27, lib/terrainLook.ts): a finer
+  // mesh and a sharper photo while the 3D terrain is on and the machine keeps
+  // up, MapLibre's own mesh and Esri's plain tiles otherwise.
+  const syncTerrainDetail = (map: MapLibreMap | null, tier: DeviceTier | undefined) => {
+    if (!map) return;
+    try {
+      const terrain = (map as unknown as { terrain?: (MeshTerrainLike & { tileManager?: CoordTileManagerLike }) | null }).terrain;
+      const budget = { tier, overloaded: isOverloaded(), pixelRatio: map.getPixelRatio(), sharedMemoryGpu: INTEGRATED_GPU };
+      applyPhotoTileSize(map, "imagery", terrain ? photoTileSize(budget) : 256);
+      if (!terrain) return;
+      applyMeshSize(terrain, terrainMeshSize(budget));
+      installTerrainCoordCache(terrain.tileManager);
+    } catch (e) { void e; /* map torn down between reading and use */ }
+  };
   const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
     const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
     const q = terrainBakeQuality(tier, isOverloaded());
+    syncTerrainDetail(map as unknown as MapLibreMap | null, tier);
     const did = map ? applyTerrainBakeQuality(map as unknown as BakeMapLike, q) : "unsupported";
     if (did === "unsupported") noteDevice("lean", false); // no 3D ground: nothing on it to be softer
     if (!map || did !== "applied") return;
@@ -7484,6 +7505,15 @@ export default function DataMapPage() {
     };
   }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
 
+  // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
+  // own guard cannot fire on the globe projection).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const dispose = installTerrainCamera(map as unknown as CameraMapLike);
+    return () => dispose?.();
+  }, [mapReady]);
+
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
   // the mesh. Sources: Mapterhorn terrarium DEM (land; geospatial Tier-1(a),
@@ -7498,8 +7528,9 @@ export default function DataMapPage() {
   //    the same set — SRTM-class there; Mapterhorn resumes when drain is off)
   //  · the stylized blue-dark hillshade paints ONLY on the dark bases (night/
   //    minimal) where it is the sole relief cue — over photo imagery it made
-  //    real mountains look like a tinted map, so imagery presets now show
-  //    the photo draped on the true displacement + a sky/fog horizon
+  //    real mountains look like a tinted map. Photo bases get a neutral relief
+  //    light from the photos' own sun side, a daylight sky and distance haze
+  //    (2026-12-27, lib/terrainLook.ts)
   // exaggeration = terrainExagRef.current (user slider, default 1.3): the
   // aircraft layer + 3D trails match their altitudes to this SAME live value
   // (setAltScale coupling), kept in lock-step. Degrade-safe:
@@ -7509,8 +7540,9 @@ export default function DataMapPage() {
     if (!map || !mapReady) return;
     // Auto-tilt on a genuine off→on transition from a top-down camera: 3D
     // relief is invisible at zero pitch, so ease to a Google-Earth angle once.
-    // 58° stays safely above peaks (steeper landings clip the camera INTO
-    // terrain — a smeared wall). Never on exaggeration change, and never when
+    // The landing is steep enough for the distance haze to show; what used to
+    // hold it at 58° (the camera ending up inside a mountain) is prevented by
+    // lib/terrainCamera. Never on exaggeration change, and never when
     // the user is already tilted. SYMMETRIC RESTORE with OWNERSHIP: once WE
     // tilt, autoTiltedRef stays true through the whole tilt/restore cycle —
     // re-enabling terrain mid-restore re-tilts (pitch is ours even at ≥15°),
@@ -7532,7 +7564,7 @@ export default function DataMapPage() {
     if (enabled.terrain && !terrainWasOnRef.current) {
       try {
         if (map.getPitch() < 15 || autoTiltedRef.current) {
-          map.easeTo({ pitch: 58, duration: 1400 });
+          map.easeTo({ pitch: TERRAIN_LANDING_PITCH, duration: 1400 });
           autoTiltedRef.current = true;
         }
       } catch {}
@@ -7563,7 +7595,7 @@ export default function DataMapPage() {
       if (e && e.originalEvent) { autoTiltedRef.current = false; lastUserPitchAtRef.current = performance.now(); }
     };
     try { map.on("pitchstart", onUserPitch); } catch {}
-    const imageryVisible = mapPreset === "natural" || mapPreset === "terrain";
+    const imageryVisible = isPhotoBase(mapPreset);
     const meshSource = enabled.seafloor ? "ocean-terrain-dem" : enabled.terrain ? "terrain-dem" : null;
     try {
       // only attach the DEM pyramid when it will BE the mesh — with the
@@ -7711,6 +7743,17 @@ export default function DataMapPage() {
     // bases only; inserted beneath the lowest data layer so shading never
     // covers markers or velocity vectors
     try { if (map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade"); } catch {}
+    const reliefOnPhoto = enabled.terrain && imageryVisible && !demEscalated;
+    try { applyPhotoTone(map, ["imagery", "imagery-pin"], reliefOnPhoto ? "relief" : "map"); } catch (err) { console.debug("[VT] photo tone not set:", err); }
+    if (reliefOnPhoto && (window as any).__vtDeviceTier?.tier !== "minimal") {
+      try {
+        // straight above the photo, under every data layer: the light belongs
+        // to the ground, not to a coloured area drawn on it
+        const ids = (map.getStyle().layers || []).map((l: { id: string }) => l.id);
+        const top = Math.max(...["imagery", "imagery-pin", "dailytc"].map((id) => ids.indexOf(id)));
+        map.addLayer({ id: "terrain-hillshade", type: "hillshade", source: meshSource ?? "terrain-dem", paint: PHOTO_RELIEF_PAINT } as any, ids[top + 1]);
+      } catch (err) { console.debug("[VT] relief light not added:", err); }
+    }
     if (enabled.terrain && !imageryVisible && !demEscalated) {
       try {
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
@@ -7740,7 +7783,8 @@ export default function DataMapPage() {
       const glc: any = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
       const dbg = glc?.getExtension?.("WEBGL_debug_renderer_info");
       const renderer = glc ? String(glc.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : glc.RENDERER) ?? "") : "";
-      (map as any).setSky?.(skyForRenderer(renderer) as any);
+      const base = skyForRenderer(renderer);
+      (map as any).setSky?.((enabled.terrain ? terrainSky(base, imageryVisible) : base) as any);
     } catch {}
     // demSource "failed" means the pre-flight escalation snapped the toggle
     // off WITH an explanation — writing "off" here would erase the one
