@@ -20,6 +20,7 @@ import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees } from "./treeTile.ts";
+import { CITY_PHOTO_SETS, type CityPhotoSet } from "@shared/cityPhotoSets";
 import { MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
 export const CITY_LAYER_ID = "vt-city3d";
@@ -30,6 +31,7 @@ const LOOK_EVERY_MS = 160;
 const PARALLEL = 4;
 const RETRY_MS = 30_000;
 const KEEP_AWAY_MS = 45_000;
+const PHOTO_PX = 2048;
 
 /** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it */
 export function memoryFor(phone: boolean): number { return (phone ? 200 : vramBudget) * 1e6; }
@@ -69,6 +71,7 @@ export class CityLayer implements CustomLayerInterface {
   private error = "";
   private readonly phone: boolean;
   private readonly lookCtl = new AbortController();
+  private photos: { set: CityPhotoSet; ctl: AbortController; on: boolean; failedAt: number } | null = null;
   status: CityStatus = { state: "off", note: "", step: 0, about: "" };
 
   constructor(opts: { map: MapLibreMap; loop?: FrameLoop; phone: boolean; memoryGB?: number; indexUrl?: string; onStatus?: (s: CityStatus) => void }) {
@@ -111,9 +114,11 @@ export class CityLayer implements CustomLayerInterface {
     const c = this.map.getCenter(), at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
     const tx = Math.floor(at.x * 2 ** TILE_Z), ty = Math.floor(at.y * 2 ** TILE_Z);
     this.regions?.step(tx, ty, Math.ceil(q.radiusM * at.unitsPerM * 2 ** TILE_Z) + 1, this.clock).catch((e: unknown) => { this.error = `part of the 3D city list did not load (${e instanceof Error ? e.message : String(e)})`; this.say(); });
-    this.about = this.regions?.here(tx, ty)?.about ?? placeAbout(tx, ty);
+    const by = this.photos?.on ? [...new Set(this.photos.set.photos.map((p) => `${p.by} (${p.license})`))].join(", ") : "";
+    this.about = (this.regions?.here(tx, ty)?.about ?? placeAbout(tx, ty)) + (by ? ` Photos on the walls here: ${by}, Wikimedia Commons.` : "");
     const list = wanted(this.index, { x: at.x, y: at.y, zoom, unitsPerM: at.unitsPerM, mercToClip: this.matrix ?? undefined }, q);
     if (!this.draw) { if (list.length) void this.startDraw(at); return; }
+    this.lookPhotos(c.lng, c.lat);
     this.exag = this.map.getTerrain()?.exaggeration ?? 0;
     for (const w of list) {
       let h = this.held.get(w.key);
@@ -186,6 +191,24 @@ export class CityLayer implements CustomLayerInterface {
       const l = await loadLooks(this.index!.base, f, this.phone ? 256 : 512, this.draw.anisotropy, this.lookCtl.signal);
       if (this.draw) this.draw.dress(l); this.repaint();
     } catch (e) { if (!this.lookCtl.signal.aborted) console.warn(`[3D city] wall pictures did not load, walls stay plain: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
+  /** Real photos for the walls, where a set was taken. Drawn walls stand until they are here, and stay if they never come. Not on phones: they take more memory than a phone's share. */
+  private lookPhotos(lng: number, lat: number): void {
+    if (this.phone || !this.draw) return;
+    const far = (s: CityPhotoSet) => Math.hypot((lng - s.lng) * Math.cos((s.lat * Math.PI) / 180), lat - s.lat) * 111_320, p = this.photos;
+    if (p && far(p.set) > p.set.reach * 1.5) { p.ctl.abort(); this.draw.dropPhotos(); this.photos = null; }
+    if (this.photos) { const q = this.photos; if (q.failedAt && this.clock - q.failedAt > RETRY_MS * 10) this.photos = null; return; }
+    const set = CITY_PHOTO_SETS.find((s) => far(s) < s.reach);
+    if (set) void this.loadPhotos((this.photos = { set, ctl: new AbortController(), on: false, failedAt: 0 }));
+  }
+  private async loadPhotos(p: NonNullable<CityLayer["photos"]>): Promise<void> {
+    try {
+      const { loadPhotos, photoCams } = await import("./photo.ts"), { cams, not } = photoCams(p.set, PHOTO_PX), pixels = await loadPhotos(cams, PHOTO_PX, p.ctl.signal);
+      if (p.ctl.signal.aborted || !this.draw) return;
+      const o = this.draw.origin, at = originAt(p.set.lng, p.set.lat);
+      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, PHOTO_PX, pixels); p.on = true; this.repaint();
+    } catch (e) { if (!p.ctl.signal.aborted) { p.failedAt = this.clock; console.warn(`[3D city] photos did not load, walls stay drawn: ${e instanceof Error ? e.message : String(e)}`); } }
   }
 
   private async loadBuildings(h: Held): Promise<void> {
@@ -264,6 +287,7 @@ export class CityLayer implements CustomLayerInterface {
 
   private free(): void {
     this.dropAll();
+    this.photos?.ctl.abort(); this.photos = null;
     this.trees?.dispose(); this.trees = null; this.treesAsked = false;
     this.draw?.dispose(); this.draw = null; this.drawAsked = false;
   }

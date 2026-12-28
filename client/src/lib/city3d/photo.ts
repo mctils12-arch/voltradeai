@@ -3,6 +3,7 @@
 // of a wall is worked out once, when the buildings arrive, into a small picture of plans (one dot for every COL_M x ROW_M of wall);
 // drawing then looks up one dot and one photo. A piece no photo shows borrows one from the same building, never from another.
 import { ClampToEdgeWrapping, DataArrayTexture, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, PerspectiveCamera, RedFormat, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
+import type { CityPhotoSet } from "@shared/cityPhotoSets";
 
 /** x, y: metres east and north of the set's anchor; z above the sea; yaw from north to the east, pitch up, roll, in degrees; f: focal length, cx, cy: how far the lens's middle is off the picture's, in pixels; k: how the lens bends */
 export interface PhotoCam {
@@ -13,6 +14,13 @@ export interface PhotoCam {
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean }
 export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
+/** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
+export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[] } {
+  return {
+    cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like }; }),
+    not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands })),
+  };
+}
 const NEAR = 24, FAR = 9000, OVER = 1.12, D = Math.PI / 180;
 
 const many = <T,>(n: number, f: () => T): T[] => Array.from({ length: n }, f);
@@ -153,7 +161,7 @@ export const SEEN_FRAG = `precision highp float; precision highp int; in float v
 ${NOT}
 void main() { if (newer(vAt, uWhich) == 1) discard; outColor = vec4(vW, 0.0, 0.0, 1.0); }`;
 
-/** The photos themselves, fetched by the visitor's own browser from where their makers put them, each stretched to px x px. */
+/** The photos themselves, each stretched to px x px, one after another. */
 export async function loadPhotos(photos: PhotoCam[], px: number, signal: AbortSignal): Promise<Uint8Array> {
   const out = new Uint8Array(photos.length * px * px * 4), c = new OffscreenCanvas(px, px), x = c.getContext("2d", { willReadFrequently: true })!;
   await Promise.all(photos.map(async (p, i) => {

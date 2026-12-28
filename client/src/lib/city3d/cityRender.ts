@@ -132,7 +132,7 @@ export class CityRender {
     this.dropTexture(d); d.plan?.dispose(); d.material.dispose();
   }
 
-  get bytes(): number { let n = this.light.bytes + this.lookBytes; for (const d of this.drawn) n += d.bytes + d.roofPx * d.roofPx * 5.4; return n; }
+  get bytes(): number { let n = this.light.bytes + this.lookBytes + (this.photos?.bytes ?? 0); for (const d of this.drawn) n += d.bytes + d.roofPx * d.roofPx * 5.4; return n; }
 
   /** One frame, looking at `at` (mercator). True while something is still rising. */
   draw(mercToClip: ArrayLike<number>, proj: ArrayLike<number>, exaggeration: number, dtMs: number, at: { x: number; y: number }): boolean {
@@ -175,6 +175,8 @@ export class CityRender {
     if (this.disposed) return;
     this.photos?.dispose(); this.photos = new PhotoSet(photos, not, x, y, px, pixels, this.photoU); this.planned = -1;
   }
+  /** back to drawn walls */
+  dropPhotos(): void { if (!this.photos) return; this.photos.dispose(); this.photos = null; this.toPlan = []; this.planned = -1; this.photoOn.value = 0; for (const d of this.drawn) { d.plan?.dispose(); d.plan = null; d.material.uniforms.uPlan.value = this.none; } }
   private planned = -1;
   private changedAt = 0;
   /** Once the tiles have settled: what each photo sees, then the plans, a few tiles a frame. */
@@ -215,7 +217,7 @@ export class CityRender {
   dispose(): void {
     if (this.disposed) return;
     for (const d of [...this.drawn]) this.remove(d);
-    this.disposed = true;
+    this.disposed = true; this.photos?.dispose();
     this.light.dispose(); this.heights.dispose(); this.depthOnly.dispose(); this.shade.dispose(); for (const t of this.lookTextures) t.dispose();
     this.renderer.dispose();
   }

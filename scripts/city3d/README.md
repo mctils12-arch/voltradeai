@@ -45,6 +45,16 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 - `facades.py FOLDER` renders the 23 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
   no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
 
+### Real photos on the walls (Midtown)
+
+`shared/cityPhotoSets.ts` lists openly licensed photos (paid use allowed with credit, no share-alike), where each was taken
+from, and the places that have changed since. The map lays them back onto the buildings (`client/src/lib/city3d/photo.ts`);
+the site fetches each photo from Wikimedia Commons once and serves its own copy (`server/cityPhotos.ts`). Computers only.
+
+- A piece of wall no photo shows repeats what is seen of the same building, else it stays drawn. Photos are from 2009 to 2023.
+- To add a photo: note its position, view and focal length from its details, then line up eight or more roof corners of known
+  buildings until they sit within about a building's edge of the picture, and list newer buildings as gaps.
+
 ## A whole country: the Netherlands
 
 `run_country.sh nl` builds every map tile on a rented server and uploads it to the tiles bucket under `city3d/nl/`. Buildings
