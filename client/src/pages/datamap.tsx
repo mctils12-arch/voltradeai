@@ -14,7 +14,7 @@ import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
-import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
+import { CityLayer, handheld, type CityStatus } from "@/lib/city3d/cityLayer";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
@@ -239,6 +239,7 @@ import { satCardFace, satShape } from "@/lib/orbital/satCard";
 import { followTarget } from "@/lib/orbital/follow";
 import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
 import { GroundMark } from "@/lib/orbital/groundMark";
+import { NameShade } from "@/lib/orbital/nameShade";
 import { MARK_RADIUS_PX, satellitesNear } from "@/lib/orbital/satTap";
 import { insetsFrom, type CameraMap } from "@/lib/orbital/craftCameraMap";
 import type { CraftFrame } from "@/lib/orbital/craftCamera";
@@ -254,12 +255,13 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
 import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
-import { FleetMotion, type FleetAt } from "@/lib/air/fleetMotion";
+import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
+import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
 import { installViewOnce } from "@/lib/viewOnce";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
@@ -4820,6 +4822,8 @@ export default function DataMapPage() {
         // The ground's height and what is under the mouse, asked thousands of
         // times, answered once per view and per mouse move (lib/groundLookups.ts).
         installGroundLookups(map);
+        // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
+        installCanvasSize(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -5330,7 +5334,7 @@ export default function DataMapPage() {
   const airPayloadMetaRef = useRef<{ global: boolean; time: unknown; at: unknown; recvWallMs: number } | null>(null);
   // seconds of display glide the feed renderers are applying right now, so a
   // newly selected plane starts where its icon is drawn (set by the layer)
-  const airDrawnAtRef = useRef<(row: any, nowMs: number) => { lon: number; lat: number }>((row) => row);
+  const airDrawnAtRef = useRef<(row: FleetRow, nowMs: number) => { lon: number; lat: number }>((row) => row);
   // A live fix the watched-plane lookup found OUTSIDE the viewport feed
   // (worldwide snapshot / tracked registry — 2026-09-30 N843S): the curtain
   // seed below uses it when the clicked row is not in airPayloadRef yet.
@@ -8086,7 +8090,7 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !cityShown) return;
-    const layer = new CityLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    const layer = new CityLayer({ map, phone: handheld(window.innerWidth, window.innerHeight, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
@@ -9426,6 +9430,7 @@ export default function DataMapPage() {
 
     // the target on the ground under the followed craft; it never moves the camera
     const groundMark = new GroundMark(map, "orbital_sats", customLayerRegistryRef.current);
+    const nameShade = new NameShade(map); // place names make way for the locked craft
     const teardown = () => {
       try { satWorkerRef.current?.postMessage({ type: "stop" }); } catch {}
       try { satWorkerRef.current?.terminate(); } catch {}
@@ -9472,6 +9477,7 @@ export default function DataMapPage() {
         if (map.getLayer("sat-focus-ring")) map.removeLayer("sat-focus-ring");
         if (map.getSource("sat-focus")) map.removeSource("sat-focus");
         groundMark.dispose();
+        nameShade.dispose();
       } catch {}
       setSatFollowing(false);
     };
@@ -9531,6 +9537,7 @@ export default function DataMapPage() {
       // GROUND SPOT rides the same frame-fresh fix (human 2026-07-20: "the
       // ground point is laggy still"); from on board there is no line to draw
       groundMark.show(showNadirRef.current && !onBoard ? c : null);
+      nameShade.show(view && !onBoard ? model?.focusRadiusPx() ?? null : null, frameCore().now());
     };
     // a new map object can stand behind this effect after a context loss: one host per run
     const host = new CraftCameraHost(map as unknown as CameraMap, glRef.current.LngLat, {
@@ -9571,6 +9578,7 @@ export default function DataMapPage() {
       setSatFollowing(false); // tools cluster goes with the focus
       setSatLockMode(null);
       groundMark.show(null);
+      nameShade.show(null, 0);
     };
     // O6-1: the card's X (and layer teardown) end the focus completely
     stopSatFocusRef.current = stopFollow;
@@ -9608,6 +9616,7 @@ export default function DataMapPage() {
     //     tick when paused. The layer's glide runs at the sim rate between
     //     ticks under the same 2.5 sim-second honesty cap.
     const SAT_WARP_TICK_HZ = 4;
+    let satAsleep = false;
     let satWarpTimer: number | null = null;
     const stopSatWarpTimer = () => {
       if (satWarpTimer != null) { window.clearInterval(satWarpTimer); satWarpTimer = null; }
@@ -9618,7 +9627,8 @@ export default function DataMapPage() {
       const st = getSimClock();
       satLayerRef.current?.setTimeScale(st.rate); // 1 at realtime = identity
       stopSatWarpTimer();
-      if (lodPaused) { worker.postMessage({ type: "stop" }); return; }
+      satAsleep = document.hidden; // nobody sees them: no passes, and one at once on the way back
+      if (lodPaused || satAsleep) { worker.postMessage({ type: "stop" }); return; }
       if (isRealtime(st)) {
         worker.postMessage({ type: "start", hz: 1 }); // today's exact drive
         return;
@@ -9872,6 +9882,7 @@ export default function DataMapPage() {
             // coverage can read the whole sky between ticks (satRawPosRef).
             let posBuf = new Float32Array(m.buf);
             satRawPosRef.current = posBuf;
+            if (document.hidden && !satAsleep) applySatDrive(); // the page went to the background
             lastMeta = { shown: m.shown, deepSpaceSkipped: m.deepSpaceSkipped, invalidSkipped: m.invalidSkipped };
             const gmask = satGroupMaskRef.current;
             if (gmask) posBuf = applyGroupSentinel(posBuf, gmask);
@@ -9938,6 +9949,7 @@ export default function DataMapPage() {
 
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
+    const offSatWake = onTabResume(() => { if (satAsleep) applySatDrive(); });
     // [REPAIR 2026-12-08] satellites are COMPUTED movers (render/motionResume):
     // SGP4 gives the position at any instant, so a return after a cut
     // re-asserts the drive, which propagates at now at once (the `start`
@@ -9949,7 +9961,7 @@ export default function DataMapPage() {
       onResume: (ev) => { if (ev.snap) applySatDrive(); },
     });
 
-    return () => { offMover(); stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
+    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
@@ -10236,7 +10248,9 @@ export default function DataMapPage() {
       // ── ORBITAL O5 slice 1 + O6-1: FOLLOW — only with an honest live
       // position this tick; the focus persists until the card's ✕. ──
       if (t && s) {
-        satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: null };
+        // the one the camera is on already, picked again (its name, the search): its card opens and the view stays
+        const same = satFollowRef.current?.index === index && !!craftCamRef.current?.cam.mode;
+        if (!same) satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: null };
         setSatFollowing(true); // shows the follow-tools cluster
         // phone (live report round 9): the layers panel covers ~half the
         // viewport — a correctly-centered craft hides behind it. Locking
@@ -10250,7 +10264,7 @@ export default function DataMapPage() {
           satArcLayerRef.current?.setArcs(arcPts ? [{ pts: arcPts, color: [1.0, 0.82, 0.4, 0.85] }] : null);
         } catch { satArcLayerRef.current?.setArcs(null); }
         // the camera glides to it and stays on it (framing by altitude: craftCamera.zoomFor)
-        lockSat("craft", true);
+        if (!same) lockSat("craft", true);
         // O5-2b: the on-map 3D form — ONLY when the catalog knows the class
         // (unknown class = honest ring-only follow, never a guessed spacecraft): its own design where we have one
         // (lib/models/satDesigns). Set on every follow so the previous target's model never rides this orbit, and
@@ -12496,17 +12510,17 @@ export default function DataMapPage() {
     (window as any).__vtAir = airLayer; // harness seam (prod-inert, like __vtMap)
     let airRows: any[] = []; // index-aligned to the instance buffer (picking)
     // every plane but the tapped one is flown on between reports and through a short gap (lib/air/fleetMotion)
-    const fleet = new FleetMotion<any>();
+    const fleet = new FleetMotion();
     // the ground, in heights as planes send them (lib/air/pressure sets those right only when they are drawn)
     const fieldAsSent = (lon: number, lat: number) => { const g = groundElevationPeek(lon, lat); return g == null ? null : g + 1 - mslOf(1, lon, lat); };
-    const flyFleet = (d: any) => {
+    const flyFleet = (d: { aircraft?: FleetRow[]; global?: boolean; time?: number } | null) => {
       const nowMs = performance.now();
       // the worldwide answer is only ever small icons from far out, where a minute's flight is a few pixels
       if (!d || d.global === true || !Array.isArray(d.aircraft)) { fleet.clear(); return d; }
       const meta = { time: d.time, recvWallMs: Date.now() };
       return { ...d, aircraft: fleet.take(d.aircraft, nowMs, { ageMs: (a) => feedRowAgeMs(meta, a, Date.now()), fieldAt: fieldAsSent, carry: true }) };
     };
-    const placed = (rows: any[]) => { const nowMs = performance.now(); return fleet.size ? rows.map((a) => fleet.placed(a, nowMs)) : rows; };
+    const placed = (rows: FleetRow[]) => { const nowMs = performance.now(); return fleet.size ? rows.map((a) => fleet.placed(a, nowMs)) : rows; };
     // what the instance buffer was built with, so a step moves heights by the difference only (no ground look-ups)
     let builtZ = new Float32Array(0), builtAlt = new Float64Array(0);
     const at0: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 }, at1: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 };
@@ -12542,7 +12556,7 @@ export default function DataMapPage() {
       iconMaxZoom: AIR_3D_MIN_ZOOM,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
       // layer; the note discloses exactly what the filter dropped.
-      transformData: (d: any) => flyFleet(applyAirlineFilter(d, airFilter)),
+      transformData: (d) => flyFleet(applyAirlineFilter(d, airFilter)),
       onData: (d: any) => {
         // ONE display datum with the curtain/marker (displayAltReal):
         // terrain-off = AGL above the flat plane, terrain-on = MSL clamped
@@ -12630,7 +12644,7 @@ export default function DataMapPage() {
         rows: (d: any) => d.aircraft || [],
         withRows: (d: any, rows: any[]) => ({ ...d, aircraft: rows }),
         // held by the fleet: toFeatures puts each one where it is now; the worldwide rows glide as they did
-        velOf: (a: any) => (fleet.size ? null : glideDegPerSec(a.lat, a.heading, a.velocity_ms, a.on_ground)),
+        velOf: (a) => (fleet.size ? null : glideDegPerSec(a.lat, a.heading, a.velocity_ms, a.on_ground)),
         minZoom: AIR_GLIDE_2D_MIN_ZOOM,
         get maxSec() { return fleet.size ? PLANE_HOLD_AFTER_SEC : MAX_AIR_GLIDE_SEC; },
         stepMs: AIR_GLIDE_STEP_MS,
@@ -18892,7 +18906,7 @@ export default function DataMapPage() {
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
             {!terrainOn && !globeOn ? "Needs the 3D view."
               : cityStatus?.state === "error" ? cityStatus.note
-              : `${cityStatus?.about || "Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+              : `${cityStatus?.about || "Charlotte, New York and London so far. In Charlotte, shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
         <DeviceStoreRow />

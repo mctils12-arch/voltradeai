@@ -28,6 +28,12 @@ test("the satellite follow never writes MapLibre's camera itself", () => {
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(/.test(focus) && /lockSat\("craft", true\)/.test(focus), "a click hands the glide to the host too");
 });
 
+test("picking the satellite the camera is on already opens its card and leaves the view alone", () => {
+  const focus = between(page, "const focusSat = (", "const face = () => satCardFace(");
+  assert.ok(/const same = satFollowRef\.current\?\.index === index && !!craftCamRef\.current\?\.cam\.mode;/.test(focus));
+  assert.ok(/if \(!same\) satFollowRef\.current = \{/.test(focus) && /if \(!same\) lockSat\("craft", true\);/.test(focus), "neither the lock's mode nor the camera starts over");
+});
+
 test("the camera and the model take the same position in the same frame", () => {
   const f = between(page, "const smoothFollowFrame = () => {", "const host = new CraftCameraHost");
   assert.equal(f.match(/craftNow\(\)/g)?.length, 1, "one position per frame");

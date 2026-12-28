@@ -3,6 +3,87 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (map wish list, owner-asked; ~17:25 ET) [PRODUCT] — New York and London stand in 3D, as solid buildings from open outlines (scripts/city3d/open_buildings.py, client/src/lib/city3d/regions.ts) (v1.0.1809)
+WHY: solid 3D cities beyond Charlotte are on Mike's wish list since July; earlier New York work was splats at 7 MB for one tile, or needed a rented GPU.
+PRIOR (stated before building): 80% that Overture's outlines, parts and heights in the existing VTB2 format look right with no renderer change; 60% that both cities fit under the 60 MB test limit with Charlotte.
+BUILT: one command a city. Overture Maps buildings 2026-12-16 (mostly OpenStreetMap, ODbL) -> "o" tiles on AWS Terrain Tiles ground. New York 215,188 buildings in 316 tiles, 8.0 MB; London 193,149 in 308 tiles, 6.7 MB; the folder is 57.3 MB of the 60 the test allows, so a fourth city belongs in the tiles bucket, not the repo.
+HEIGHTS: New York 96% from the source. London 15% from the source, 38% floors x 3.3 m, 47% neither: the middle height of the eight nearest known buildings of the same size. The settings row says so while London is on screen.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, 1280x529, the live site's own address, this branch's build): Midtown, Lower Manhattan, the City, Westminster. Buildings switched off and on in turn at one place, three times each: London 16.6 ms off, 16.7 on; New York 24.6 to 49.7 off, 22.5 to 54.3 on, so the swing is the laptop's other work, not the buildings. Phone size (390x705): 16.6 ms.
+FOUND THERE AND FIXED: the London Eye was a solid wall 136 m high (its outline filled the gap between its parts). An outline now fills only up to its lowest part, and a tower with an undrawn foot gets a 20 m podium. Old civic and religious buildings no longer get glass walls.
+NOT IN IT: roof photos, trees, gabled roofs where the source does not tag them, real wall colours beyond the few the source gives.
+CHECKED: test_open_buildings.py 8, lib/city3d 23, every tile read back by the page's own reader.
+ROLLBACK: revert; or delete the two cities' tiles from client/public/city3d/index.json.
+STARVED: no.
+
+## 2026-12-27 (map wish list, owner-asked; ~19:45 ET) [PRODUCT] — New York and London look like buildings, not blocks: real wall colors, rendered walls, sun and shadow, and the first famous towers (client/src/lib/city3d, scripts/city3d) (v1.0.1840)
+WHY: Mike on the first version: "I want way better renders the shapes look good but they should look like them if you took a Pic in real life", then "there no color and there are so many pic of the building we could built it to be reastic vs using googles". So: our own buildings, no Google.
+BUILT: 23 wall types rendered with a path tracer (own work, 0.75 MB for all), laid on at true size and tinted with each building's color. Sun shadows and dim narrow streets from two small pictures redrawn only when the view moves on. Glass mirrors the towers really standing across from it. Roofs from the map's aerial picture. Streets between buildings read as asphalt. Empire State, Chrysler and Citigroup Center are modelled one by one; about 30 other towers have their known color set.
+COLOR: Overture lists a color for about 13,200 New York shapes. Used as listed they were far too vivid against openly licensed aerial photos, so they are toned down, and guessed bricks are browner than the first try.
+SPEED, MEASURED in Chrome on a 4-core laptop, 1280x490 at 1.5: Midtown 34.7 ms a frame with the city, 11.3 without it (median of 5 pairs). The first, plain version added about 10 ms. So the look costs more than twice as much there; nearly all of it is the wall pass. Tried without gain: less texture filtering, no mirrored skyline, no depth-first pass. Kept: far low houses and roof details are not drawn, tiles are cut in quarters and drawn nearest first. The governor still steps the area down when frames pass 30 ms.
+CHECKED: lib/city3d tests 28 (5 new), test_open_buildings.py 12 (4 new), every tile read back by the page's own reader. No assertion weakened; a flat roof above 14 m now lies 0.9 m below its wall's top and has a test of its own.
+NOT CHECKED: a phone, and all layers on at once. London has the new walls but no famous buildings yet.
+ROLLBACK: revert.
+NEXT: the wall pass's cost, then more famous buildings, street trees.
+STARVED: no.
+
+## 2026-12-28 (map wish list, owner-asked; ~11:20 ET) [PRODUCT] — Midtown Manhattan wears real photos: seven openly licensed pictures thrown back on our own buildings, streets and roofs (lib/city3d/photo.ts, cityRender.ts, cityLayer.ts, buildingShader.ts, worldGrid.ts; shared/cityPhotoSets.ts; server/cityPhotos.ts; scripts/city3d) (v1.0.1889)
+TERRITORY: the 3D city layer only. Computers, not phones. DRAFT until the owner has seen it.
+ASK (the owner on the drawn walls, 2026-12-27): "there are so many pic of the building we could built it to be reastic"; "It need to look real some how"; "Yes, cover Midtown".
+HOW: each photo's camera (place, direction, lens) is solved from building corners. The server keeps one copy of each photo from Wikimedia Commons. In the page every piece of wall, roof and street picks the photo that really saw it; a wall no photo saw borrows rows from the same wall, or keeps its drawn windows. Makers and licenses are named in the layer's settings text.
+MEASURED in Chrome on the owner's laptop (Intel Iris Xe), same view over Bryant Park, back to back, ms a frame, median: whole screen 2560x1305: map alone 39.4, drawn walls 62.8, photo walls 63.7. Window 1280x652: map alone 19.8, drawn 47.1, photo 46.4. The first version cost 101 on the whole screen. Test page: the map and the city only, detail step held still.
+WHAT MADE IT FAST: 1 roofs and streets look their photo up in one top-down picture instead of trying seven. 2 every derivative is taken before the branches and every texture read names its own size, so the driver no longer runs both sides of each branch.
+FOUND ON THE WAY: a low camera that looks along the streets puts the map's middle point miles ahead, so the buildings it stands among were let go, photos included. worldGrid.ts lookedAt() counts from at most twice the camera's height ahead.
+LIMITS, SEEN: the photos are from 2009 to 2023, so towers finished since (270 Park, One Vanderbilt's north side) keep drawn walls or show the building site. Walls facing away from both viewpoints are drawn. A sign or a dish can repeat down a wall. A slow device drops to plain walls as before.
+FALSIFIED BY: a wall that shows sky or another building; a frame that costs over 10% more with photos than with drawn walls in the same view.
+ROLLBACK: revert; or empty CITY_PHOTO_SETS, and the drawn walls stand.
+STARVED: no.
+
+## 2026-12-28 (map wish list, owner-asked; ~12:00 ET) [PRODUCT] — 3D New York and London, odd spots: no cut-up lettering, the Chrysler Building in one stone, One Vanderbilt and 270 Park with their own shape, and London's landmarks (lib/city3d/photo.ts, buildingShader.ts, kits.ts; shared/cityPhotoSets.ts; scripts/city3d) (v1.0.1889)
+TERRITORY: the 3D city layer only. DRAFT until the owner has seen it.
+SEEN in the pictures sent to the owner: the MetLife sign repeated in broken letters down its walls; a flat white patch with hard edges on the Chrysler shaft; One Vanderbilt and 270 Park as plain walls.
+CAUSE: 1 a wall that a photo saw only in part borrows rows from what was seen, so a sign row was borrowed too. 2 The source cuts the Chrysler shaft into 79 upright slivers, and from the Empire State deck only its top two photo rows show, so those two were repeated all the way down. 3 Both new towers were finished after most of the photos.
+FIX: 1 a photo set can name a sign's place and heights; those rows are read as the plain floors below, borrowed columns never take a wall's top three rows, and a tall wall needs three seen rows. 2 One outline per setback, drawn and not photographed. 3 landmarks.py builds both towers, with two new rendered wall types.
+LONDON: the Shard, the Gherkin, 122 Leadenhall Street, the dome of St Paul's, the Elizabeth Tower with its dials, and the Palace of Westminster; two new rendered wall types, classical and gothic stone. Shapes are our own, from published heights and the open footprints; no photo was used.
+ROOFS AND LEANING SIDES: the source marks a lean or a pointed roof only by a name and a height. A part whose lean is 60 m or more is now a real slanted face that falls away from the building's middle (One World Trade Center, Hudson Yards, Bank of America Tower), and a pyramid or dome of 6 m or more is smooth and not a stack of steps. The Woolworth Building and 40 Wall Street have copper roofs. Glass that mappers call pure black is ordinary dark glass.
+COST: two texture layers and about 160 KB more pictures; 50 tiles have a small second file (100 KB in all). 
+SEEN IN CHROME (the owner's laptop, 12:33 ET, whole screen 2560x1305, 52 tiles standing, median of 3 rounds): map alone 22.2 ms a frame, with photo walls 44.1. The drawn-walls figure scattered from 45 to 133 ms and is not used. The number of tiles was not noted in the entry above, so its timings are not compared with these.
+FAULT FOUND THERE: with the seven photos on the graphics card the layer stood over its own 420 MB, asked for nothing more, and 38 of 52 tiles never loaded: no buildings west of Fifth Avenue. Now the photos have a share of their own on a computer (270 MB for at most eight), the depth pictures are half as big, and once memory gets short, buildings load before sharper roofs. A phone's 200 MB does not move and phones load no photos; a phone that asks for the desktop page (980 points wide) used to pass for a computer here, and is now told by its touch pointer.
+SEEN AGAIN after the fix (13:50 ET, same laptop and view): all 52 tiles stand, 507 MB in all, 236 of it photos. Median of 4 rounds: map alone 16.6 ms, photo walls 37.5, drawn walls 39.5; a first run minutes earlier scattered (photos 36 to 84). MetLife's dark machine floor came back every eight rows until its height was set to 212 m.
+MISSING PIECE FOUND (14:45 ET): one Jersey City tile, 9645/12319, could not be built and never showed: its few buildings put more on their roofs than the space set aside. More space now, and a test builds every tile that ships.
+FALSIFIED BY: a sign still cut up in Midtown, or over 10% more time a frame than the numbers in the entry above.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (follow-up to v1.0.1887, the satellites) [REPAIR] — SATELLITES: no zoom out when one is picked, names make way for the locked one, and a still map draws less (client/src/lib/orbital/{craftCamera,nameShade,glidePace,satLayer,modelLayer}.ts + tests; client/src/pages/datamap.tsx)
+VERSION: v1.0.1897 (main read v1.0.1887; open drafts hold 1.0.1888 to 1.0.1890 and 1.0.1900).
+TERRITORY: T-CLIENT, the satellites layer. No data source, server file or bot code. Draft.
+BACKTEST: N/A.
+1 THE ZOOM. FOUND: picking a satellite kept the zoom NUMBER, but one number stands for a longer way at the equator than in the north or south, and the lock's own count is the equator's. At 46 south 2,821 km became 4,061. The same step came when the followed one was picked again, by its name or in the search. CHANGED: the distance is kept; one the camera is on already opens its card and leaves the view alone. The new test fails on the old camera.
+2 THE NAMES. FOUND: seen in pictures of the space station over Argentina: names on the ground read in pieces through the real gaps between its solar wings, so it looked see-through. CHANGED: while one is locked and drawn, an unseen marker of its size takes part in the map's own spacing of names, four times a second. SEEN in a browser: 3 of 97 names hidden, all behind the craft; steady.
+3 THE FRAMES. FOUND: a gliding satellite makes the whole map draw. The pace came from the worst case anywhere on Earth, and MapLibre placed its labels again after every frame, with frames of its own. CHANGED (glidePace.ts): the pace is the fastest satellite really in view; label rounds that can find nothing new ask for no frames; no passes while the page is hidden, one at once on return.
+MEASURED in the owner's Chrome, still map, live version then this, frames a second: zoom 2.4 13.4 / 4.2, 4.2 27.2 / 15.4, 5 29.2 / 15.2, 7 31.8 / 6.6, 9 31.4 / 1.4. A step of a satellite between two frames: 0.14 px in the middle, 0.32 at the 95th percentile (zoom 4.2), 0.36 and 0.43 (zoom 6). Names after a zoom: the same ones in both. Measured on v1.0.1875; to be repeated on this version, with every layer on.
+FALSIFIED BY: a satellite that moves in visible steps; a name that is missing or late after the map moved; a zoom that changes when a satellite is picked close up; a name read through a locked satellite.
+NOT CHECKED: a real phone; `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 12:43 ET) [REPAIR] — Following a plane: a moving mouse no longer stops the map, a tap asks about its own spot, and three things are no longer redone on every frame (client/src/lib/groundRay.ts, canvasSize.ts new; tapPick.ts, planeCamera.ts, MapNavCluster.tsx, groundLookups.ts) (v1.0.1897)
+TERRITORY: T-CLIENT, the map page. No layer, data source, terrain look or server file.
+ASK: the owner, about following a plane on the tilted map: "It need to run smoothly".
+FOUND in the code, while the camera rides with a plane: 1 its exact zoom drifts by about a millionth of a level a frame with the plane's latitude; MapLibre takes any change for a zoom, works out the paint of the layers again and announces a zoom's start, step and end each frame. 2 the 3D layers, the route's labels and the plane's tag ask the canvas its clientWidth several times a frame, right after the tag was moved: a page layout each time, 3.6 ms a frame at phone size. 3 the camera moves every frame, so the walk that finds how deep the view reaches (#2254 keeps it for one camera) came back once a frame.
+CHANGED: 1 the map's zoom stands while the exact one is within 0.00005 of it. 2 the canvas answers with the size MapLibre wrote on it. 3 the depth found stands for a quarter of a second and 64 px while only the center moves; a zoom, a tilt, a jump or a new tile asks again at once.
+4 (added 14:40 ET) with 3D terrain on, every mouse move and every name under the mouse asked the graphics chip which ground is under the pixel. MapLibre answers by drawing the whole ground twice more and waiting for the chip to finish: in the owner's Chrome while following, 36 ms a move (22 of them), 124 ms and up to 179 ms a name (19 of them) in 45 s, and 5 frames a second for the worst few seconds. Now the pixel's line of sight is walked down to the ground in memory (groundRay.ts), 0.03 to 0.3 ms, checked by drawing the spot forward, with MapLibre's own reading when it is off by half a pixel or more.
+5 (added 15:20 ET) the look at what is under the mouse or a tap (tapPick.ts) asked MapLibre "what is painted at this very spot" with a plain { x, y }. MapLibre takes that for options and answers for the whole screen: 4,697 things in 175 to 227 ms instead of 6 in 5 to 7. It was wrong too: everything near counted as "right under the tap", so a line kept no distance of its own and an area answered from outside. Live since v1.0.1873. The test's stand-in map had the same slip; it follows MapLibre's rule now, and three tests fail on the old line.
+PICTURE: the followed plane stays on the view's axis whatever the zoom; the edge of a 4K view differs by under a tenth of a pixel (tested). A ground height may come from the depth of a quarter of a second ago.
+TESTS: 14 new; all client tests pass.
+MEASURED for 1 to 3 (owner's PC, Dec 28, 1:28 to 1:38 PM ET, on and off back to back, two pairs): 22.2 and 23.8 frames a second became 23.4 and 24.7; page work a frame 11.4 and 9.6 ms became 9.0 and 8.3; mean change from one frame to the next 8.5 and 6.5 ms became 7.3 and 6.5; 247 zoom events a run became 0. A small gain: with 3D terrain, trail, curtain and route on, what is left is the graphics chip. research/followed_plane_2026-12-28.md.
+MEASURED for 4 (same PC, 14:50 ET, slowed at the time, so side by side only): a mouse move over 3D ground while the map turns 47 and 51 ms before, 7 and 5 after. Of 510 spots in four views (zoom 6.5 to 13.2, globe, flat and between) 456 are ground in both answers, 0.5 to 0.8 px apart in the middle and 4 at most; 46 sky in both; 5 at the horizon, past the last ground drawn, differ; 3 were left to MapLibre.
+MEASURED for 4 and 5 together (same PC at full speed, window 1280x585, 15:12 ET, v1.0.1882, switched in one page): 43 layers over Charlotte, the mouse moving over a still map: 2.7 frames a second and stops of 1,167 ms before; 17.0 and 254 ms with 4; 4.2 with 5 alone; 29.7 with both, and no stop from the name any more. Following view with 5 layers, map turning, mouse moving: 9.4 before, 34.3 with 4.
+NOT YET: clicks on the live map with many layers on, and the picture before and after.
+FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
+OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
 Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
 
@@ -128022,7 +128103,7 @@ WHEN HE CHARGES: adsb.fi's terms forbid commercial use, so none of this survives
 FILED: adsb.fi's README calls /v2/lat/lon/dist deprecated; the four paths still use it (wishlist).
 REGRESSION TESTS: server/aircraftProviderLane.test.ts, 10 new. server/aircraftProviderRegistry.test.ts: the list of files in the registry folder gains the two new ones.
 ROLLBACK: revert. SWEEP_FAILOVER_ENABLED=0 still stops the failover alone.
-STARVED: no.
+
 ## 2026-12-27 (owner's thread, 15:20 ET) [PRODUCT] — new landing page for the whole site; the old page sold things the site does not do (client/src/pages/_landing_*, landing.tsx, client/public/landing/, client/index.html, landingClaims.test.ts) (v1.0.1815)
 WHY: Mike asked what the site needs before it can be offered to users, "that might be rebuilding the landing page or more" (12-27). Read as a signed-out visitor the same day, the page offered automated trading on a visitor's own brokerage account for $30/month (requireOwner in code; /about says it is not offered), showed an invented NVDA quote and tape, printed "figures shown on this page are placeholders ... replace before launch", linked Privacy, Disclosures and Security to "#", and had no way to open the map.
 OWNER'S CORRECTION the same day: the first draft was about flights only. "We still have other products this is not the only one", all integrated in one site, some perhaps as paid features; "the site is like access to all". This version is about the whole site.
@@ -128291,7 +128372,6 @@ PRIOR: 85% that within 30 minutes of the deploy at least 8 of 10 airline flights
 TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratchet 5 <= 5.
 NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
 ROLLBACK: revert.
-STARVED: no.
 
 ## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1855)
 TERRITORY: landing page only, a new section between the map sections and the stocks section.
@@ -128400,8 +128480,6 @@ MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,39
 CHECKED on the live map in Mike's Chrome, on and off back to back: following an airliner with its filed route, stops of 0.4 to 1.5 s every 2 s became none over 0.3 s (5.0 and 7.6 frames a second became 10.9 and 13.2; phone size 8.2 became 10). One mouse move with 24 layers: 570 to 617 ms became 25 to 28 ms, same hand cursor.
 FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
-ROLLBACK: revert.
-STARVED: no.
 
 ## 2026-12-28 (owner-directed) [REPAIR] — filed plans: an ETA follows its departure, and the no-signal card says each thing once (v1.0.1886)
 WHY: read on the live site 2026-12-28 after a restart, 31 of 32 airline flights had an ETA; the 20 checked against distance over speed were within 23 min. AAL2486 (CLT to STL) held a departure of 10:55 AM ET and an ETA of 11:13 AM ET. Two public flight trackers list it off the ground about 10:21 to 10:35 AM ET, over an hour behind schedule, and landed at 12:06 to 12:11 PM ET.

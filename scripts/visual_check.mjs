@@ -9837,7 +9837,7 @@ async function main() {
         }
         const note = document.querySelector('[data-testid="plane-estimate"]');
         return { t: performance.now(), zoom: map.getZoom(), plane, by, head, gapPx, gapM, count3d,
-                 dim: mk ? !!mk.estimated : null, note: note ? note.textContent : null };
+                 dim: mk ? !!mk.estimated : null, note: note ? `${note.textContent} (${note.title})` : null };
       };
       // sample every animation frame for ms: [t, lon, lat, gapPx]
       window.__pgSample = (index, ms) => new Promise((resolve) => {
@@ -9895,7 +9895,8 @@ async function main() {
       }
       if (!spot) { pgFailures.push(`planeglide: fixture plane ${hex} never rendered as a clickable symbol`); return false; }
       await page.mouse.click(spot.x, spot.y);
-      const chip = await page.waitForSelector('[data-testid="trail-freshness"]', { timeout: 10000 }).catch(() => null);
+      // a plane with no new report shows its estimate line in place of the age of its last position
+      const chip = await page.waitForSelector('[data-testid="trail-freshness"], [data-testid="plane-estimate"]', { timeout: 10000 }).catch(() => null);
       if (!chip) { pgFailures.push(`planeglide: selecting ${hex} opened no flight card`); return false; }
       // the click eases the camera in (zoom >= 9.2, pitch 55) and locks the follow
       for (let i = 0; i < 30; i++) {
@@ -9981,7 +9982,7 @@ async function main() {
         pgInfo.abc003 = { ageSec: Math.round(age()), movedM: Math.round(movedM), reachM: Math.round(reachM), note: r1.note };
         if (movedM < 0 || movedM > 5) pgFailures.push(`planeglide hold: ${Math.round(age())} s after its last fix the drawn plane still moved ${Math.round(movedM)} m in 2 s (it must hold past 120 s)`);
         if (reachM > V * 121) pgFailures.push(`planeglide hold: the plane is drawn ${Math.round(reachM)} m past its last real fix (limit ${V * 120} m = 120 s straight ahead)`);
-        if (!/held|hold/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
+        if (!/last known position.*held/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
         // phone width: the same plane must still sit at the head of its track
         // (card minimized and layers panel closed so the map is what is shot)
         await page.setViewportSize({ width: 768, height: 1024 });
@@ -18601,7 +18602,7 @@ async function main() {
         });
         await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30], ["Low site", -98, 37.3]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
         // the row is made here: the harness answers a small view with no row to copy, and a plane without an address is not drawn
-        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
+        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, icao24: "abc0f1", callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
         await page.route(/\/api\/data\/aircraft\/global/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
         await edit(/\/api\/data\/alerts(\?|$)/, (d) => { d.alerts = [{ id: "fx.area", event: "Flood Watch", severity: "Moderate", area: "Test area", ends: null, rings: [[[-101, 36], [-95, 36], [-95, 42], [-101, 42], [-101, 36]]] }]; d.count = 1; });
         await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
