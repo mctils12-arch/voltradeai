@@ -67,6 +67,7 @@ export class BeltView implements CustomLayerInterface {
   private fresh = false; // the gas is worked out in full for this view
   private hidden: BeltHidden | undefined;
   private lastKey = "";
+  private wasSpace = false;
   private disposed = false;
   error: string | null = null;
   marks = 0;
@@ -154,6 +155,11 @@ export class BeltView implements CustomLayerInterface {
     if (this.disposed) return;
     const space = this.inSpace();
     let changed = false;
+    if (space !== this.wasSpace) {
+      this.wasSpace = space;
+      // near the Earth the space view still shows the map's last picture, with this cloud in it: one more without it
+      if (space) this.map.triggerRepaint();
+    }
     if (Math.abs(this.alpha - this.target) > 0.004) { this.alpha = lerpTowards(this.alpha, this.target, FADE_HALF_LIFE_MS, dt); changed = true; }
     else if (this.alpha !== this.target) { this.alpha = this.target; changed = true; }
     for (let i = 0; i < 5; i++) if (Math.abs(this.gains[i] - this.gainsTo[i]) > 0.002) { this.gains[i] = lerpTowards(this.gains[i], this.gainsTo[i], 300, dt); this.fresh = false; changed = true; }

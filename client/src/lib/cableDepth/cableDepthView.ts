@@ -3,7 +3,8 @@
 // faint wall from the surface down to the cable, and the depth in words.
 //
 // One custom layer in the map's own 3D pass, tested against the terrain's
-// depth, so islands stand up through the water. Labels are Canvas 2D.
+// depth, so islands stand up through the water. The depths are written in the
+// same picture (cableDepthLabels.ts).
 //
 // Law I: geometry is rebuilt in the frame loop, only after the view has moved
 // a good part of its own size or new floor tiles have landed; a still map draws
@@ -12,11 +13,11 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { frameCore, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
-import { surfacePixelRatio } from "../deviceTier.ts";
 import { groundElevationPeek, prefetchElevation } from "../elevation.ts";
 import { FrameProjection, VT_PROJECT_3D_GLSL, customLayerTransition, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { getUnits } from "../units.ts";
+import { DepthLabels, layoutDepthLabels } from "./cableDepthLabels.ts";
 import { MAX_SAMPLES, MIN_DEPTH_M, depthFade, depthMarks, depthText, runsInView, type CableLine, type DepthMark } from "./cableDepthModel.ts";
 
 export const CABLE_DEPTH_LAYER_ID = "cable-depth-view";
@@ -84,7 +85,6 @@ export class CableDepthView implements CustomLayerInterface {
 
   private readonly map: MapLibreMap;
   private readonly lines: readonly CableLine[];
-  private readonly labels: HTMLCanvasElement;
   private readonly unregister: Array<() => void> = [];
   private readonly proj = new FrameProjection();
   private gl: WebGL2RenderingContext | null = null;
@@ -97,21 +97,16 @@ export class CableDepthView implements CustomLayerInterface {
   private upload = false;
   private wallVerts = 0;
   private marks: DepthMark[] = [];
+  private labels: DepthLabels | null = null;
   private exag = 1;
   private built: { lon: number; lat: number; zoom: number; exag: number; missing: number } | null = null;
   private builtAt = -1e9;
-  private labelKey = "";
   private disposed = false;
   samples = 0;
   error: string | null = null;
 
   constructor(o: { map: MapLibreMap; lines: readonly CableLine[]; loop?: FrameLoop }) {
     this.map = o.map; this.lines = o.lines;
-    this.labels = document.createElement("canvas");
-    this.labels.className = "vt-cable-depth";
-    this.labels.setAttribute("aria-hidden", "true");
-    Object.assign(this.labels.style, { position: "absolute", left: "0", top: "0", width: "100%", height: "100%", pointerEvents: "none" });
-    this.map.getCanvas().insertAdjacentElement("afterend", this.labels);
     this.unregister.push(
       (o.loop ?? frameCore()).register(() => this.tick(), PRIORITY.STREAM, { label: "cableDepth.build" }),
       registerLayer({ id: CABLE_DEPTH_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
@@ -124,6 +119,7 @@ export class CableDepthView implements CustomLayerInterface {
 
   onAdd(_map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
     this.gl = gl as WebGL2RenderingContext;
+    this.line = this.sea = null; this.labels = null; this.variant = ""; this.upload = this.data.length > 0; // also after a lost graphics context: nothing made before is left
     this.buf = gl.createBuffer(); this.seaBuf = gl.createBuffer();
     const cell: number[] = [];
     for (let y = 0; y < SEA_CELLS; y++) for (let x = 0; x < SEA_CELLS; x++) {
@@ -188,7 +184,6 @@ export class CableDepthView implements CustomLayerInterface {
     this.samples = pts.length;
     this.exag = exag;
     this.built = { lon, lat, zoom, exag, missing };
-    this.labelKey = "";
   }
 
   private compile(gl: WebGL2RenderingContext, prelude: string, define: string): void {
@@ -206,6 +201,7 @@ export class CableDepthView implements CustomLayerInterface {
     };
     for (const p of [this.line, this.sea]) if (p) gl.deleteProgram(p.program);
     this.line = make(LINE_VERT, LINE_FRAG, ["u_size", "u_px", "u_alpha"]);
+    this.labels ??= new DepthLabels(gl);
     this.sea = make(SEA_VERT, SEA_FRAG, ["u_rect", "u_alpha", "u_mid", "u_waves"]);
   }
 
@@ -213,7 +209,7 @@ export class CableDepthView implements CustomLayerInterface {
     const gl = raw as WebGL2RenderingContext;
     if (this.disposed || this.error) return;
     const alpha = this.map.getTerrain() ? depthFade(this.map.getZoom()) : 0;
-    if (alpha <= 0 || !this.built) { this.drawLabels(0); return; }
+    if (alpha <= 0 || !this.built) return;
     const sd = args.shaderData, pd = args.defaultProjectionData;
     try { if (this.variant !== sd.variantName) { this.compile(gl, sd.vertexShaderPrelude, sd.define); this.variant = sd.variantName; } } catch (e) { this.error = String(e); console.warn("[VT] cable depth:", e); return; }
     this.proj.capture(pd, customLayerTransition(this.map, pd));
@@ -262,7 +258,7 @@ export class CableDepthView implements CustomLayerInterface {
     gl.drawArrays(gl.TRIANGLES, 0, SEA_CELLS * SEA_CELLS * 6);
     for (const i of on) gl.disableVertexAttribArray(i);
     gl.depthRange(0, 1);
-    this.drawLabels(alpha);
+    this.drawLabels(gl, w, h, alpha);
   }
 
   /** the middle of the view's own depth, so the sheen starts beyond it at any zoom */
@@ -285,40 +281,15 @@ export class CableDepthView implements CustomLayerInterface {
     return on;
   }
 
-  private drawLabels(alpha: number): void {
-    const el = this.map.getContainer(), w = el.clientWidth, h = el.clientHeight, dpr = surfacePixelRatio();
-    let key = `${w},${h},${alpha.toFixed(2)},${getUnits()}`;
-    if (alpha > 0) for (let i = 0; i < 16; i++) key += `,${this.proj.main[i]}`;
-    if (key === this.labelKey) return;
-    this.labelKey = key;
-    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
-    if (this.labels.width !== cw || this.labels.height !== ch) { this.labels.width = cw; this.labels.height = ch; }
-    const ctx = this.labels.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (alpha <= 0) return;
-    ctx.globalAlpha = alpha; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.lineJoin = "round";
-    const units = getUnits(), named = new Set<string>(), taken: Array<[number, number, number, number]> = [];
-    for (const d of this.marks) {
+  private drawLabels(gl: WebGL2RenderingContext, w: number, h: number, alpha: number): void {
+    const units = getUnits(), text = (d: DepthMark): string => depthText(d.depthM, units);
+    const l = this.labels;
+    if (!l) return;
+    l.write([...new Set(this.marks.map((d) => d.name).filter(Boolean))], [...new Set(this.marks.map(text))], Math.min(3, gl.drawingBufferWidth / w));
+    l.draw(layoutDepthLabels(this.marks, (d) => {
       const m = lonLatToMercator(d.lon, d.lat), top = projectFrameToScreen(this.proj, m.x, m.y, 0, w, h), foot = projectFrameToScreen(this.proj, m.x, m.y, -d.depthM * this.exag, w, h);
-      if (!top || !foot || foot.x < 40 || foot.x > w - 40 || top.y < 30 || foot.y > h - 20) continue;
-      const lines = d.name && !named.has(d.name) ? [d.name, depthText(d.depthM, units)] : [depthText(d.depthM, units)];
-      ctx.font = "600 12px Inter, system-ui, sans-serif";
-      const tw = Math.max(...lines.map((t) => ctx.measureText(t).width)), y = top.y - 8 - lines.length * 14;
-      const box: [number, number, number, number] = [top.x - tw / 2 - 6, y, top.x + tw / 2 + 6, top.y];
-      if (taken.some((t) => t[0] < box[2] && t[2] > box[0] && t[1] < box[3] && t[3] > box[1])) continue;
-      taken.push(box); named.add(d.name); // each cable's name once, on the first mark that shows
-      ctx.fillStyle = "rgba(232,244,255,0.95)";
-      ctx.beginPath(); ctx.arc(top.x, top.y, 2, 0, 7); ctx.fill();
-      ctx.fillStyle = "#4df2ff"; ctx.beginPath(); ctx.arc(foot.x, foot.y, 3.2, 0, 7); ctx.fill();
-      lines.forEach((t, i) => {
-        ctx.font = i === lines.length - 1 ? "600 12px Inter, system-ui, sans-serif" : "11px Inter, system-ui, sans-serif";
-        ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(4,10,20,0.85)"; ctx.strokeText(t, top.x, y + 7 + i * 14);
-        ctx.fillStyle = i === lines.length - 1 ? "#ffffff" : "#a9ecff"; ctx.fillText(t, top.x, y + 7 + i * 14);
-      });
-    }
-    ctx.globalAlpha = 1;
+      return top && foot ? { top, foot } : null;
+    }, text, w, h, l.widthOf), w, h, alpha);
   }
 
   /** Law IV teardown: idempotent. */
@@ -330,7 +301,7 @@ export class CableDepthView implements CustomLayerInterface {
     const gl = this.gl;
     if (gl) { for (const p of [this.line, this.sea]) if (p) gl.deleteProgram(p.program); gl.deleteBuffer(this.buf); gl.deleteBuffer(this.seaBuf); }
     this.line = this.sea = null; this.gl = null;
-    this.labels.remove();
+    this.labels?.dispose(); this.labels = null;
     this.data = new Float32Array(0);
   }
 }

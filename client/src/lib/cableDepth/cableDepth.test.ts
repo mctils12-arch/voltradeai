@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_MARKS, chartedCables, depthFade, depthMarks, depthText, kmBetween, parseCables, runsInView } from "./cableDepthModel";
+import { MAX_MARKS, chartedCables, depthFade, depthMarks, depthText, kmBetween, parseCables, runsInView, type DepthMark } from "./cableDepthModel";
+import { layoutDepthLabels } from "./cableDepthLabels";
 
 const line = (coordinates: number[][], properties: Record<string, unknown> = {}) => ({ type: "Feature", properties: { id: 1, n: "Test", t: "fibre", ...properties }, geometry: { type: "LineString", coordinates } });
 const doc = (...features: unknown[]) => ({ features });
@@ -64,4 +65,12 @@ test("the served files: each cable once, no hand-drawn routes, and MAYA-1 leaves
   const near = runsInView(all, { lon: -81.3, lat: 19.1, radiusKm: 60 }, 2);
   assert.ok(near.some((r) => r.name === "MAYA-1"));
   assert.ok(chartedCables(osm, null).length > 1000, "still works without the second file");
+});
+
+test("depth labels: a cable named once, none over another, none off the page", () => {
+  const mark = (name: string, lon: number, depthM: number) => ({ name, lon, lat: 0, depthM }) as DepthMark;
+  const at = (d: DepthMark) => (d.lon < 0 ? null : { top: { x: d.lon, y: 200 }, foot: { x: d.lon, y: 260 } });
+  const got = layoutDepthLabels([mark("A", 300, 1000), mark("A", 310, 1100), mark("A", 500, 1200), mark("B", 700, 1300), mark("B", -1, 1), mark("B", 10, 1), mark("", 900, 1400)], at, (d) => `${d.depthM} down`, 1280, 551, (t) => t.length * 7);
+  assert.deepEqual(got.map((l) => l.lines), [["A", "1000 down"], ["1200 down"], ["B", "1300 down"], ["1400 down"]]);
+  for (const l of got) assert.ok(l.y >= 0 && l.y + l.lines.length * 14 <= l.top.y - 8, "above its dot on the water");
 });

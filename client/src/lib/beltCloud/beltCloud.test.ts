@@ -7,6 +7,7 @@ import {
   BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, NO_GAINS, beltLevel, beltStatusNote, fieldTexels, fluxAt,
   gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
+import { BeltView } from "./beltView";
 import { labelTexts, layoutHeightScale, type ScaleLabel } from "./beltRenderer";
 import { GlobeTransform, LngLat, type TestTransform } from "../orbital/mapTransformForTests";
 import { installGlobeCenterElevation, projectOnGlobe, setGlobeCenterElevationActive } from "../orbital/globeCenterElevation";
@@ -211,9 +212,13 @@ test("height labels never sit on each other, at any turn of the globe, computer 
     const l = layoutHeightScale(poseFromGlobeMatrix(globeMatrix(lat, lon, dist, w / h))!, w, h, HEIGHT_MARKS.map((m) => labelTexts(m, "imperial", w < 600, reading)), (t) => t.length * 6.6);
     const boxes = (l?.labels ?? []).filter((b): b is ScaleLabel => b !== null);
     shown += boxes.length;
+    for (const b of boxes) for (let x = b.tx; x <= b.tx + b.width; x += 2) { // the scale's own line stays out of the words
+      const { from, to } = l!, k = (x - from.x) / (to.x - from.x);
+      if (k >= 0 && k <= 1) assert.ok(Math.abs(from.y + k * (to.y - from.y) - b.ty) >= 6.5, `${w}x${h} ${dist} ${lat},${lon}: the line runs through "${b.text}"`);
+    }
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(a.tx + a.width <= b.tx || b.tx + b.width <= a.tx || Math.abs(a.ty - b.ty) >= 12, `${w}x${h} ${dist} ${lat},${lon}: "${a.text}" on "${b.text}"`);
   }
-  assert.ok(shown > 300, `${shown} labels placed`);
+  assert.ok(shown > 600, `${shown} labels placed`);
 });
 
 test("no gas is cut off: even on the fullest day it ends inside the walk", () => {
@@ -224,4 +229,16 @@ test("no gas is cut off: even on the fullest day it ends inside the walk", () =>
     if ((t[i] && t[i] / 255 + 0.15 > 0.42) || (t[i + 1] && t[i + 1] / 255 + 0.15 > 0.35)) far = Math.max(far, r);
   }
   assert.ok(far <= BELT_LIT_R, `gas out to ${far}`);
+});
+
+test("on the way into the space view the map is drawn once more, without this cloud: never two of them", () => {
+  let repaints = 0, space = false, tick: (dt: number) => void = () => {};
+  const map = { getCanvas: () => ({ addEventListener() {}, removeEventListener() {} }), getContainer: () => ({ clientWidth: 1280, clientHeight: 551 }), getLayer: () => null, triggerRepaint: () => { repaints++; } };
+  const loop = { register: (f: (dt: number) => void) => { tick = f; return () => {}; } };
+  const view = new BeltView({ map: map as never, inSpace: () => space, loop: loop as never });
+  tick(16); tick(16); tick(200);
+  const before = repaints;
+  space = true; tick(16); tick(16); tick(16);
+  assert.equal(repaints, before + 1);
+  view.dispose();
 });

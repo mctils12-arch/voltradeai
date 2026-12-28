@@ -304,6 +304,14 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: r
   // on a nearly level line every row keeps one height, so a gentle tilt can't push one label into the next
   const level = Math.abs(to.y - from.y) < 60, top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y);
   const placed: ScaleLabel[] = [];
+  /** would the line run through text there? */
+  const crossed = (tx: number, width: number, ty: number): boolean => {
+    const a = Math.max(tx, Math.min(from!.x, to.x)), b = Math.min(tx + width, Math.max(from!.x, to.x));
+    if (a > b) return false;
+    const y = (x: number): number => (Math.abs(to.x - from!.x) < 1 ? NaN : from!.y + ((x - from!.x) / (to.x - from!.x)) * (to.y - from!.y));
+    const ya = y(a), yb = y(b);
+    return Number.isNaN(ya) ? ty + 7 > top && ty - 7 < bottom : Math.max(ya, yb) > ty - 7 && Math.min(ya, yb) < ty + 7;
+  };
   const labels = HEIGHT_MARKS.map((m, i): ScaleLabel | null => {
     const p = at(m.km);
     if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) return null;
@@ -313,7 +321,7 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: r
       const width = widthOf(text), tx = Math.max(6, p.x - width + 4);
       for (let row = 0; row < 6; row++) { // above, below, further above, further below...
         const ty = (!level ? p.y : row % 2 ? bottom : top) + (row % 2 ? 1 : -1) * step * (1 + (row >> 1));
-        if (ty < 10 || ty > h - 10 || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
+        if (ty < 10 || ty > h - 10 || crossed(tx, width, ty) || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
         const label = { ...p, text, width, tx, ty };
         placed.push(label);
         return label;
