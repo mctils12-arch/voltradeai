@@ -4,7 +4,7 @@
 import { defineConfig, type Plugin } from "vite";
 import fs from "fs";
 import path from "path";
-import { BUSIEST, airportName, fieldsJson } from "./client/src/planeapp/airports";
+import { airportRows, fieldsJson } from "./client/src/planeapp/airports";
 
 const here = import.meta.dirname;
 /** Every airport of the site's own list (public domain), written at build time so no second
@@ -14,9 +14,8 @@ const here = import.meta.dirname;
 const airports = (): Plugin => ({
   name: "planeapp-airports",
   generateBundle() {
-    const d = JSON.parse(fs.readFileSync(path.resolve(here, "datacore/aircraft/airports_min.json"), "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string }[] };
-    const rows = d.airports.filter((a) => a.ty === "L" || a.ty === "M").map((a) => [a.id, airportName(a.id, a.n), +a.la.toFixed(4), +a.lo.toFixed(4), BUSIEST.has(a.id) ? 2 : a.ty === "L" ? 1 : 0]);
-    this.emitFile({ type: "asset", fileName: "airports.json", source: JSON.stringify(rows) });
+    const d = JSON.parse(fs.readFileSync(path.resolve(here, "datacore/aircraft/airports_min.json"), "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string; ic?: string }[] };
+    this.emitFile({ type: "asset", fileName: "airports.json", source: JSON.stringify(airportRows(d.airports)) });
     this.emitFile({ type: "asset", fileName: "fields.json", source: fieldsJson(d.airports) });
   },
 });

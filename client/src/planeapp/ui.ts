@@ -6,7 +6,7 @@ import { backSteps, type Steps } from "./back";
 import { ApiError, list, record, type Fetcher, type Saver } from "./api";
 import { mercOf, type MapView } from "./map";
 import type { Box } from "./details";
-import { airportName, findAirports, shortCode, type AirportRow } from "./airports";
+import { airportName, filedEnds, findAirports, shortCode, type AirportRow } from "./airports";
 import { CREDITS, CREDIT_LINE, PUBLIC } from "./credits";
 import { esc, ic, ICON, picture } from "./parts";
 import { SCREENS, clock, modelName, startScreens } from "./screens";
@@ -232,7 +232,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
 
   // ── drawing the card ──
   const portWords = (a: { code?: string; name?: string } | null | undefined): string => (a && (a.name || a.code) ? airportName(FULL(a.code ?? ""), a.name ?? "") : "");
-  const end = (a: PlanAirport | null, c: string, n: string) => { const v = portWords(a && { code: a.icao ?? a.iata ?? "", name: a.name ?? "" }); set(c, v || "Not known"); set(n, v ? shortCode(airportCode(a) ?? "") : ""); };
+  const end = (a: PlanAirport | null, c: string, n: string, bare: string) => { const v = portWords(a && { code: a.icao ?? a.iata ?? "", name: a.name ?? "" }) || bare; set(c, v || "Not known"); set(n, v ? shortCode(airportCode(a) ?? "") : ""); };
   function draw() {
     const p = plane; if (!p) return;
     const now = Date.now(), r = p.row, st = p.planState, plan = st.plan, f = p.flight;
@@ -267,7 +267,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     $("route").hidden = !has && st.status !== "none" && st.status !== "error" && st.status !== "loading";
     for (const q of document.querySelectorAll<HTMLElement>("#route .ends,#route .bar")) q.hidden = !has;
     if (has) {
-      end(plan!.origin, "oC", "oN"); end(dest, "dC", "dN");
+      const [from, to] = filedEnds(plan!.label); end(plan!.origin, "oC", "oN", from); end(dest, "dC", "dN", to);
       const dep = departedAt(f, plan!.origin);
       set("oT", dep && plan!.origin ? `Left ${placeClock(dep, plan!.origin.lat, plan!.origin.lon)}` : "");
       set("dT", e && dest ? `Lands ${placeClock(e.shownMs, e.destLat, e.destLon)}` : "");
@@ -391,7 +391,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     const mine = screens?.fleet ?? []; $("clear").hidden = !q.value;
     if (k.length >= 2) {
       const own = mine.filter((p) => p.reg.includes(k)); if (own.length) h += `<h2>Your fleet</h2>${own.map((p) => screens!.line(p)).join("")}`;
-      const near = findAirports(ports, q.value); if (near.length) h += `<h2>Airports</h2>${near.map((a) => `<button class="plane" data-port="${esc(a[0])}"><span class="pic none">${ic(ICON.port, 24)}</span><span class="who"><b>${esc(a[1])}</b><span class="num">${esc(shortCode(a[0]))}</span></span></button>`).join("")}`;
+      const near = findAirports(ports, q.value); if (near.length) h += `<h2>Airports</h2>${near.map((a) => `<button class="plane" data-port="${esc(a[0])}"><span class="pic none">${ic(ICON.port, 24)}</span><span class="who"><b>${esc(a[1])}</b><span class="num">${esc(shortCode(a[5] ?? a[0]))}</span></span></button>`).join("")}`;
       const rest = hits.filter((a) => !own.some((p) => p.reg === a.registration)); if (rest.length) h += "<h2>Planes</h2>";
       for (const a of rest) add({ hex: a.icao24!, reg: a.registration, callsign: a.callsign, type: a.type, row: a }, a.registration || a.callsign || a.icao24!, [modelName(a.type ?? ""), a.callsign !== a.registration ? a.callsign : ""].filter(Boolean).join(", "), a.on_ground ? "On ground" : feet(a.altitude_m), a.on_ground ? "" : "go");
       if (/\d/.test(k) && !hits.some((a) => a.registration.toUpperCase() === k || a.callsign.toUpperCase() === k)) h += line("", `Look up ${k}`, "Also checks planes with no signal", "", "data-find");

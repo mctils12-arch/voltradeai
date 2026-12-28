@@ -9,10 +9,10 @@ import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
 import { backSteps } from "./back";
-import { airportName, fieldsJson, findAirports, shortCode, type AirportRow } from "./airports";
+import { airportName, airportRows, fieldsJson, filedEnds, findAirports, shortCode, type AirportRow } from "./airports";
 import { CREDITS, CREDIT_LINE } from "./credits";
 import { STATE_LABELS, coverPoints, detailLayers } from "./details";
-import { flying, legOf, legWords, myFleet, openTrip, pastEnds, recorded, restsAt, stops, tripState, tripTime, tripWords } from "./myFleet";
+import { flying, legOf, legWords, myFleet, openTrip, pastEnds, recorded, restsAt, stops, tripState, tripTime, tripWords, type MyPlane } from "./myFleet";
 import { pictureOf, typeOfModel } from "./pictures";
 import { PLAN_HELD_NOTE } from "../../../server/filedPlanPrivacy";
 import { LADD_WITHHELD_NOTE } from "../../../server/laddRegistry";
@@ -162,6 +162,15 @@ test("airports go by the name people use, and are found by it or by either code"
   for (const [code, official, name] of said) assert.equal(airportName(code, official), name);
   assert.deepEqual(findAirports(PORTS, "char").map((a) => a[0]), ["KCLT", "KCHS"]);
   assert.equal(findAirports(PORTS, "clt")[0][0], "KCLT"); assert.equal(findAirports(PORTS, "KCLT")[0][0], "KCLT"); assert.deepEqual(findAirports(PORTS, "ch"), []); assert.equal(shortCode("KCLT"), "CLT"); assert.equal(shortCode("MKJS"), "MKJS");
+});
+test("an airport with a new code is found by both, and one the list lacks shows its bare code", () => {
+  const all = JSON.parse(readFileSync("datacore/aircraft/airports_min.json", "utf8")).airports as { id: string; n: string; la: number; lo: number; ty: string; ic?: string }[], rows = airportRows(all);
+  for (const code of ["KDJT", "DJT", "KPBI", "PBI"]) assert.equal(findAirports(rows, code)[0][1], "Palm Beach", code);
+  assert.equal(findAirports(rows, "SPJC")[0][0], "SPIM"); assert.equal(rows.find((r) => r[0] === "KCLT")!.length, 5);
+  assert.deepEqual(filedEnds("FILED — US flight plan KDFW→KXYZ (route text only)"), ["KDFW", "KXYZ"]); assert.deepEqual(filedEnds("FILED — US flight plan KDFW→?"), ["KDFW", ""]); assert.deepEqual(filedEnds("PREDICTED"), ["", ""]);
+  const dfw = { icao: "KDFW", name: "Dallas/Fort Worth International Airport", lat: 32.9, lon: -97 }, plane = { reg: "N1", hex: "a00001", state: "air", lat: 33, lon: -95, gsMs: 200, trackDeg: 90, seenMs: 1, flights: [] } as unknown as MyPlane;
+  const leg = legOf(plane, { hex: "a00001", source: "FILED_FAA", label: "FILED — US flight plan KDFW→KXYZ", origin: dfw, destination: null, points: [{ lat: 32.9, lon: -97 }, { lat: 33, lon: -90 }] }, 2)!;
+  assert.equal(legWords(leg), "Dallas/Fort Worth to KXYZ"); assert.equal(leg.landsMs, null);
 });
 test("every field of the site's list is on the map: the large ones by name first, small ones closer, no helipads", () => {
   const all = (JSON.parse(readFileSync("datacore/aircraft/airports_min.json", "utf8")) as { airports: { id: string; n: string; la: number; lo: number; ty: string }[] }).airports;

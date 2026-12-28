@@ -1,8 +1,8 @@
 // Airports by the names people say, for the map, the cards and the search box.
 // The list is the site's own (OurAirports, public domain), written by the build.
 
-/** [code, name, lat, lon, size: 2 one of the busiest, 1 large, 0 medium] */
-export type AirportRow = [string, string, number, number, 0 | 1 | 2];
+/** [code, name, lat, lon, size: 2 one of the busiest, 1 large, 0 medium, the code in use now when the list keeps an older one] */
+export type AirportRow = [string, string, number, number, 0 | 1 | 2, string?];
 
 /** the busiest airports: the first names on a map seen from far out */
 export const BUSIEST: ReadonlySet<string> = new Set(("KATL KDFW KDEN KORD KLAX KCLT KLAS KMCO KMIA KPHX KSEA KSFO KIAH KJFK KBOS KMSP KDTW KPHL KSLC KIAD KBNA KAUS PHNL PANC "
@@ -36,7 +36,7 @@ export function findAirports(rows: readonly AirportRow[], query: string, max = 4
   if (q.length < 3) return [];
   const scored: [number, AirportRow][] = [], names = capitals.get(rows) ?? rows.map((r) => r[1].toUpperCase()); capitals.set(rows, names);
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i], n = names[i], s = codes(r[0]).includes(q) ? 0 : n.startsWith(q) ? 1 : n.includes(q) && n.split(/[\s/-]+/).some((w) => w.startsWith(q)) ? 2 : -1;
+    const r = rows[i], n = names[i], s = codes(r[0]).includes(q) || (r[5] && codes(r[5]).includes(q)) ? 0 : n.startsWith(q) ? 1 : n.includes(q) && n.split(/[\s/-]+/).some((w) => w.startsWith(q)) ? 2 : -1;
     if (s >= 0) scored.push([s * 10 - r[4], r]);
   }
   return scored.sort((a, b) => a[0] - b[0]).slice(0, max).map((x) => x[1]);
@@ -44,6 +44,14 @@ export function findAirports(rows: readonly AirportRow[], query: string, max = 4
 /** the code as passengers know it: CLT, not KCLT */
 export const shortCode = (id: string): string => codes(id)[codes(id).length - 1];
 
-interface Listed { id: string; n: string; la: number; lo: number; ty: string }
+/** the ends of a filed plan by their bare codes, for an airport the site's list doesn't have: "US flight plan KDFW→KXYZ" */
+export function filedEnds(label: string | null | undefined): [string, string] {
+  const m = /flight plan ([A-Z0-9]{3,4}|\?)→([A-Z0-9]{3,4}|\?)/.exec(label ?? "");
+  return m ? [m[1].replace("?", ""), m[2].replace("?", "")] : ["", ""];
+}
+
+interface Listed { id: string; n: string; la: number; lo: number; ty: string; ic?: string }
+/** the site's large and medium airports, as the page reads them */
+export const airportRows = (all: readonly Listed[]): AirportRow[] => all.filter((a) => a.ty === "L" || a.ty === "M").map((a) => [a.id, airportName(a.id, a.n), +a.la.toFixed(4), +a.lo.toFixed(4), BUSIEST.has(a.id) ? 2 : a.ty === "L" ? 1 : 0, ...(a.ic ? [a.ic] as const : [])] as AirportRow);
 /** the small fields and seaplane bases as map points: code, name, and p for one with a worldwide code, which the public uses */
-export const fieldsJson = (all: readonly Listed[]): string => JSON.stringify({ type: "FeatureCollection", features: all.filter((a) => a.ty === "S" || a.ty === "W").map((a) => ({ type: "Feature", properties: { c: a.id, n: airportName(a.id, a.n), ...(/^([A-Z]{4}|K\w{3})$/.test(a.id) ? { p: 1 } : {}) }, geometry: { type: "Point", coordinates: [+a.lo.toFixed(4), +a.la.toFixed(4)] } })) });
+export const fieldsJson = (all: readonly Listed[]): string => JSON.stringify({ type: "FeatureCollection", features: all.filter((a) => a.ty === "S" || a.ty === "W").map((a) => ({ type: "Feature", properties: { c: a.ic ?? a.id, n: airportName(a.id, a.n), ...(a.ic ? { o: a.id } : {}), ...(/^([A-Z]{4}|K\w{3})$/.test(a.id) ? { p: 1 } : {}) }, geometry: { type: "Point", coordinates: [+a.lo.toFixed(4), +a.la.toFixed(4)] } })) });

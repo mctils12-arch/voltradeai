@@ -3,7 +3,7 @@
 import { flightEta } from "@/lib/air/flightEta";
 import { airportCode, normalizePlan } from "@/lib/air/flightPlan";
 import { M_PER_FT } from "@/lib/units";
-import { airportName } from "./airports";
+import { airportName, filedEnds } from "./airports";
 import { list, record } from "./api";
 import { KT_PER_MS, duration } from "./data";
 import type { Trip, TripPort } from "./plane";
@@ -102,7 +102,8 @@ export function legOf(p: MyPlane, answer: unknown, now: number): Leg | null {
   const plan = normalizePlan(answer);
   if (!plan || plan.source === "NONE" || (!plan.destination && !plan.origin)) return null;
   const at = p.lat == null || p.lon == null ? null : flightEta(plan, { lat: p.lat, lon: p.lon, gsKt: p.gsMs == null ? null : p.gsMs * KT_PER_MS, onGround: p.state !== "air" }, now);
-  return { from: plan.origin ? planPort(plan.origin) : "", to: plan.destination ? planPort(plan.destination) : "", toCode: airportCode(plan.destination) ?? "", landsMs: at?.etaMs ?? null, sure: plan.source === "FILED_FAA" };
+  const [a, b] = filedEnds(plan.label);
+  return { from: plan.origin ? planPort(plan.origin) : a, to: plan.destination ? planPort(plan.destination) : b, toCode: airportCode(plan.destination) ?? b, landsMs: at?.etaMs ?? null, sure: plan.source === "FILED_FAA" };
 }
 export const legWords = (l: Leg): string => (l.from && l.to ? `${l.from} to ${l.to}` : l.to ? `To ${l.to}` : `From ${l.from}`);
 /** where a plane is about now: its last fix carried on at its own speed */

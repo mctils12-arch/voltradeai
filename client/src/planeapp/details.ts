@@ -89,7 +89,7 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
 
 export const airportFeatures = (rows: readonly AirportRow[]) => ({
   type: "FeatureCollection" as const,
-  features: rows.map(([code, n, la, lo, size]) => ({ type: "Feature" as const, properties: { code: shortCode(code), id: code, name: n, size }, geometry: { type: "Point" as const, coordinates: [lo, la] } })),
+  features: rows.map(([code, n, la, lo, size, now]) => ({ type: "Feature" as const, properties: { code: shortCode(now ?? code), id: code, name: n, size }, geometry: { type: "Point" as const, coordinates: [lo, la] } })),
 });
 
 let protocol = false, water: PlacesWaterData | null = null;

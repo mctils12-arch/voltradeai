@@ -1,6 +1,7 @@
 // The bar at the bottom and what it opens: the card about the owner's planes on
 // the map, the Fleet screen and the Schedule screen.
 import { typeInfo } from "@/lib/air/planeIdentity";
+import { M_PER_FT } from "@/lib/units";
 import { ApiError, list, record, type Fetcher, type Saver } from "./api";
 import { MY_FLEET_POLL_MS, carried, filedAhead, flying, legOf, legWords, myFleet, openTrip, pastEnds, pastFlights, portLabel, restsAt, stops, tripState, tripTime, tripWords, type Filed, type Leg, type MyFleet, type MyPlane, type Stop } from "./myFleet";
 import { pictureOf, typeOfModel } from "./pictures";
@@ -85,7 +86,7 @@ export function startScreens(d: ScreensDeps) {
     if (p.state === "ground") return row(picture(p.type), p.reg, spot ? `At ${spot}` : name || "On the ground", "On the ground", "", `Seen ${seen}`, k);
     return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : name || "No flights recorded yet", spot ? "Landed" : "No signal", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
   };
-  const mineRow = (p: MyPlane, now: number): string => { const leg = legs.get(p.reg); return row(picture(p.type), p.reg, leg ? legWords(leg) : modelName(p.type), leg?.landsMs ? clock(leg.landsMs) : p.altFt != null ? feet(p.altFt * 0.3048) : "In flight", "num", leg?.landsMs ? `lands in ${duration((leg.landsMs - now) / 1000)}` : "", `data-reg="${esc(p.reg)}"`); };
+  const mineRow = (p: MyPlane, now: number): string => { const leg = legs.get(p.reg); return row(picture(p.type), p.reg, leg ? legWords(leg) : modelName(p.type), leg?.landsMs ? clock(leg.landsMs) : p.altFt != null ? feet(p.altFt * M_PER_FT) : "In flight", "num", leg?.landsMs ? `lands in ${duration((leg.landsMs - now) / 1000)}` : "", `data-reg="${esc(p.reg)}"`); };
   const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;
   function paint() {
     const now = Date.now(), up = flying(mine).sort((a, b) => (legs.get(a.reg)?.landsMs ?? Infinity) - (legs.get(b.reg)?.landsMs ?? Infinity));
