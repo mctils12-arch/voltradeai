@@ -1,6 +1,8 @@
 // Events on oil and gas assets (Map Master Prompt Part 5): US PHMSA pipeline incident
 // reports and status changes between two of our builds, from the `asset_events`
-// tileset (scripts/asset_events_build.py; tileset contract v1.1, served from R2).
+// tileset (scripts/asset_events_build.py; tileset contract v1.1), served with the site from
+// client/public/tiles (about 6 MB, read a tile at a time, only while the layer is on) with a
+// meta file of counts and dates beside it.
 //
 // RAW, NOT SIGNALS: every point is a dated record a regulator published, or a change
 // between two of our dataset versions, shown as-is with its source and date. Nothing
@@ -17,6 +19,10 @@ import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, isWellStatus } from "./assetStatu
 
 export const ASSET_EVENT_MAX_FEATURES = 100000;   // = MAX_FEATURES in scripts/asset_events_build.py
 export const ASSET_EVENT_TILESET_ID = "asset_events";
+export const ASSET_EVENT_TILES = "asset_events.pmtiles";
+export const ASSET_EVENT_META = "asset_events.meta.json";
+/** Zooms from which reports enter the tiles (scripts/asset_events_build.py): a death or injury, then every report. */
+export const ASSET_EVENT_ZOOMS = { serious: 0, all: 4, max: 10 } as const;
 export const ASSET_EVENT_SOURCE_ID = "asset-events";
 export const INCIDENT_LAYER_ID = "asset-events-incidents";
 export const CHANGE_LAYER_ID = "asset-events-changes";
@@ -62,7 +68,6 @@ export interface EventMap {
   getSource(id: string): unknown; addSource(id: string, src: unknown): void; removeSource(id: string): void;
   getLayer(id: string): unknown; addLayer(def: unknown, beforeId?: string): void; removeLayer(id: string): void;
 }
-/** `source` = tilesetSource("asset_events") from lib/tileset.ts; `withChanges` when the manifest lists the status_changes sublayer. */
 // ── Law IV (RENDERING & MOTION LAW): declared cap, VRAM budget, teardown ─────
 export const maxFeatures = ASSET_EVENT_MAX_FEATURES;
 /** MB: point tiles in view (largest tile 247 KB at z4) and three symbols. */
@@ -74,33 +79,32 @@ export function dispose(): void {
   attached = null;
 }
 
-/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
-export interface EventTilesetEntry {
-  manifest: { built_at: string; source_date?: string | null; tileset: { sublayers: Array<{ id: string; feature_count: number }> } };
-  held: { since: number; reason: string } | null;
+/** The served meta file (scripts/asset_events_build.py publish); only the fields read here. */
+export interface AssetEventMeta {
+  built_at: string; source_date?: string | null; summary?: { count: number; newest?: string };
+  tileset: { sublayers: Array<{ id: string; feature_count: number }> };
 }
-const DAY_MS = 86_400_000;
-const ago = (iso: string | null | undefined, nowMs: number): string | null => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return null;
-  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
-  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
-};
-/** Status line (Law V) from the served tileset entry and the clock. */
-export function assetEventStatusLine(e: EventTilesetEntry | null | undefined, nowMs: number, unavailable?: string): string {
-  if (!e) return `Pipeline incidents: the tileset is not published yet${unavailable ? ` (${unavailable})` : ""}.`;
-  const count = (id: string) => e.manifest.tileset.sublayers.filter((s) => s.id === id).reduce((n, s) => n + (s.feature_count || 0), 0);
-  const inc = count("pipeline_incidents"), ch = count("status_changes");
-  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+export const assetEventCount = (m: AssetEventMeta | null | undefined, id: string): number =>
+  (m?.tileset?.sublayers ?? []).filter((s) => s.id === id).reduce((n, s) => n + (s.feature_count || 0), 0);
+/** Status line (Law V) from the served meta file. The page appends the data's date and age (lib/datasetAge.ts);
+ *  that date is PHMSA's own file date, so a portal copy that lags is visible. */
+export function assetEventStatusLine(m: AssetEventMeta | null | undefined): string {
+  if (!m) return "Pipeline incidents: the counts file could not be read.";
+  const inc = assetEventCount(m, "pipeline_incidents"), ch = assetEventCount(m, "status_changes");
   return [
     `Pipeline incidents: ${inc.toLocaleString("en-US")} PHMSA reports since 2010${ch ? `; ${ch.toLocaleString("en-US")} status changes between our builds` : ""}`,
-    src ? `reports as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the reports' date is not stated",
-    built ? `built ${built}` : null,
-    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
-    "raw records as filed; nothing inferred",
+    m.summary?.newest ? `newest report ${m.summary.newest}` : null,
+    `below zoom ${ASSET_EVENT_ZOOMS.all}, only reports with a death or injury`,
+    "raw records as filed, nothing inferred.",
   ].filter(Boolean).join(" · ");
 }
 
+/** The vector source for an archive at `url` (an absolute http address, without the pmtiles scheme). */
+export function assetEventSource(url: string): Record<string, unknown> {
+  return { type: "vector", url: `pmtiles://${url}`, minzoom: 0, maxzoom: ASSET_EVENT_ZOOMS.max };
+}
+
+/** `source` = assetEventSource(...); `withChanges` when the meta file lists the status_changes sublayer. */
 export function addAssetEventLayers(map: EventMap, source: Record<string, unknown>, withChanges = false): void {
   attached = map;
   if (!map.getSource(ASSET_EVENT_SOURCE_ID)) map.addSource(ASSET_EVENT_SOURCE_ID, { ...source, attribution: ASSET_EVENT_ATTRIBUTION });
@@ -117,12 +121,12 @@ export function removeAssetEventLayers(map: EventMap): boolean {
   }
 }
 
-export function assetEventLegendRows(): { icon: string; color: string; label: string; key: string }[] {
+export function assetEventLegendRows(withChanges = false): { icon: string; color: string; label: string; key: string }[] {
   return [
     { key: "hl", icon: INCIDENT_ICON.hl, color: INCIDENT_COLOR.other, label: INCIDENT_SYSTEM_LABEL.hl },
     { key: "gt", icon: INCIDENT_ICON.gt, color: INCIDENT_COLOR.other, label: INCIDENT_SYSTEM_LABEL.gt },
     { key: "serious", icon: INCIDENT_ICON.hl, color: INCIDENT_COLOR.serious, label: INCIDENT_COLOR_LABEL.serious },
-    { key: "change", icon: CHANGE_ICON, color: WELL_STATUS_COLOR.unknown, label: "Status changed between two of our builds (colour = new status)" },
+    ...(withChanges ? [{ key: "change", icon: CHANGE_ICON, color: WELL_STATUS_COLOR.unknown, label: "Status changed between two of our builds (colour = new status)" }] : []),
   ];
 }
 
@@ -156,7 +160,8 @@ export function incidentDetail(p: EventProps): EventCard {
   return {
     title: `${sys === "hl" ? "Pipeline accident" : "Pipeline incident"}${str(p.when) ? `, ${str(p.when)!.slice(0, 10)}` : ""}`,
     subtitle: [INCIDENT_SYSTEM_LABEL[sys].split(" (")[0], p.serious === true ? INCIDENT_COLOR_LABEL.serious : null].filter(Boolean).join(" · "),
-    body: [RAW_NOTE, "Personal names on the report forms are not shown."].join("\n\n"),
+    body: [RAW_NOTE, p.lonfix === true ? "The report's longitude was filed without its minus sign, which would put it in Asia; we restored the sign." : null,
+      "Personal names on the report forms are not shown."].filter(Boolean).join("\n\n"),
     facts, sourceTag: "PHMSA", sourceUrl: "https://data.transportation.gov/d/27nc-rsge",
   };
 }

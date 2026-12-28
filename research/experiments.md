@@ -127888,7 +127888,18 @@ NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1857)
+## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
+VERSION: v1.0.1857.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
+DATA: 7,846 PHMSA operator reports, 2010-01-01 to 2026-01-31: 5,850 hazardous liquid, 1,996 gas transmission or gathering; 77 with a death or an in-patient injury. Every row has a position and a date.
+FOUND AND FIXED: (1) the source date was the download day. It is now the date of PHMSA's file inside the zip, 2026-02-27, so the layer says STALE: the DOT portal's copy is ten months behind. (2) three gas reports carry a positive longitude that puts Louisiana and Alabama pipelines in Asia; the sign is restored, the card says so, confidence "derived". Guam and the Marianas are exempt.
+PAGE: one effect, a legend block, a facilities row. Below zoom 4 only reports with a death or injury are drawn. The "status changed" legend row appears only when the file holds such changes (none yet: that needs two builds of the asset layers).
+CHECKED: every feature through scripts/tileset_bake.py; builder and client tests.
+FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
+STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
+ROLLBACK: revert.
+
+## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1858)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "The click and touch with the layer is have on right now it seems hard to tell what ur click on and then it click on the wrong thing".
 FOUND: every layer listened for clicks by itself and every one of them answered, so the last to open a card won. A dot counted only when its painted pixels were hit, a line up to 18 px away took the tap, an area took what was left. Marks faded to nothing still answered. Nothing showed what had been picked, and only planes had a name under the mouse.
