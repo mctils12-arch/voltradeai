@@ -4277,14 +4277,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    pointer-events:none so it can never intercept the mousemove/click it is
    reacting to. Desktop-hover-only by construction (mousemove never fires
    from touch), so it costs nothing on mobile — no separate touch path. */
-.vt-air-hover-tip {
-  position: fixed; z-index: 12; pointer-events: none;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-primary);
-  border: 1px solid rgba(77, 159, 255, 0.3); border-radius: 6px;
-  padding: 4px 8px; font-family: var(--font-mono); font-size: 11px;
-  white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-}
-
 /* COMBINED BOTTOM STATUS BAR (2026-07-22 human directive: "build our own
    [scale] … put that and the capture data in one thing at the bottom …
    less words"): scale bar + distance · zoom · capture date, one element,

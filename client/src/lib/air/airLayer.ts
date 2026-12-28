@@ -482,12 +482,15 @@ export function pickNearestAircraftScreen(
   height: number,
   tolerancePx: number,
   dtSec = 0,
+  /** already found: the next nearest is wanted */
+  skip?: ReadonlySet<number>,
 ): number {
   if (!inst || inst.length < AIR_INST_STRIDE) return -1;
   const n = Math.floor(inst.length / AIR_INST_STRIDE);
   let best = -1;
   let bestD2 = tolerancePx * tolerancePx;
   for (let i = 0; i < n; i++) {
+    if (skip?.has(i)) continue;
     const base = i * AIR_INST_STRIDE;
     const p = mercatorToSphere(glidedX(inst, base, dtSec), glidedY(inst, base, dtSec), inst[base + 2]);
     const w = matrix[3] * p[0] + matrix[7] * p[1] + matrix[11] * p[2] + matrix[15];
@@ -521,12 +524,15 @@ export function pickNearestAircraftScreenMercator(
   height: number,
   tolerancePx: number,
   dtSec = 0,
+  /** already found: the next nearest is wanted */
+  skip?: ReadonlySet<number>,
 ): number {
   if (!inst || inst.length < AIR_INST_STRIDE) return -1;
   const n = Math.floor(inst.length / AIR_INST_STRIDE);
   let best = -1;
   let bestD2 = tolerancePx * tolerancePx;
   for (let i = 0; i < n; i++) {
+    if (skip?.has(i)) continue;
     const base = i * AIR_INST_STRIDE;
     const px = glidedX(inst, base, dtSec);
     const py = glidedY(inst, base, dtSec);

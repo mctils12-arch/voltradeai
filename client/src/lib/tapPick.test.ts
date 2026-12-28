@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { candidatesAt, decide, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
+import { attachLayerInteractions, registerClickTarget } from "./mapInteractions";
+import type { LinePickFeature } from "./linePick";
+
+// a flat map: 1 degree = 100 px, y down
+type F = LinePickFeature & { half?: number };
+const point = (layer: string, x: number, y: number, name: string, half = 8): F => ({ layer: { id: layer, type: "symbol" }, geometry: { type: "Point", coordinates: [x / 100, -y / 100] }, properties: { name }, half });
+const line = (layer: string, a: Pt, b: Pt, name: string): F => ({ layer: { id: layer, type: "line" }, geometry: { type: "LineString", coordinates: [[a.x / 100, -a.y / 100], [b.x / 100, -b.y / 100]] }, properties: { name } });
+const area = (layer: string, name: string): F => ({ layer: { id: layer, type: "fill" }, geometry: { type: "Polygon", coordinates: [] }, properties: { name } });
+function fake(features: F[], hidden: string[] = []): PickMap {
+  const map: PickMap = {
+    project: ([lng, lat]) => ({ x: lng * 100, y: -lat * 100 }),
+    unproject: ([x, y]) => ({ lng: x / 100, lat: -y / 100 }),
+    getPaintProperty: (id) => (hidden.includes(id) ? 0 : undefined),
+    getLayoutProperty: (id) => (id.includes("label") ? "{name}" : undefined),
+    queryRenderedFeatures(at) {
+      const box = Array.isArray(at) ? { x0: at[0][0], y0: at[0][1], x1: at[1][0], y1: at[1][1] } : { x0: at.x, y0: at.y, x1: at.x, y1: at.y };
+      const mid = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, r = (box.x1 - box.x0) / 2;
+      return features.filter((f) => {
+        if (f.layer!.type === "fill") return true;
+        if (f.layer!.type === "line") return lineDistance(map, mid, f.geometry) <= r + 1;
+        const q = map.project(f.geometry!.coordinates as [number, number]), h = f.half ?? 8;
+        return q.x + h >= box.x0 && q.x - h <= box.x1 && q.y + h >= box.y0 && q.y - h <= box.y1;
+      });
+    },
+  };
+  for (const f of features) registerClickTarget(map, f.layer!.id!, () => {});
+  return map;
+}
+const at = (map: PickMap, x: number, y: number, coarse = true) => decide(candidatesAt(map, { x, y }, coarse, (id) => id), coarse);
+const name = (p: ReturnType<typeof at>) => (!p ? null : p.kind === "list" ? p.items.map((i) => i.label) : p.label);
+
+test("the nearest mark wins, whatever order the layers are in, and a near miss counts", () => {
+  const a = point("plants-pt", 100, 100, "Plant"), b = point("sites-pt", 130, 100, "Site");
+  for (const fs of [[a, b], [b, a]]) {
+    assert.equal(name(at(fake(fs), 108, 100)), "Plant");
+    assert.equal(name(at(fake(fs), 124, 100)), "Site");
+    assert.equal(name(at(fake(fs), 100, 116)), "Plant", "16 px off, on nothing painted");
+  }
+  assert.equal(at(fake([a]), 100, 130), null, "30 px away is not a tap on it");
+  assert.equal(at(fake([a]), 100, 116, false), null, "a mouse is more exact than a finger");
+});
+
+test("a mark wins over the line and the area under it; an area answers where nothing else is near", () => {
+  const map = fake([area("alerts-fill", "Flood Watch"), line("cables-line", { x: 0, y: 112 }, { x: 300, y: 112 }, "Cable"), point("sites-pt", 100, 100, "Site")]);
+  assert.equal(name(at(map, 100, 108)), "Site", "the line is nearer by 4 px: the mark still wins");
+  assert.equal(name(at(map, 200, 114)), "Cable");
+  assert.equal(name(at(map, 200, 126)), "Flood Watch", "14 px from the line, inside the area");
+  assert.equal(name(at(map, 119, 112)), "Cable", "on the line, 22 px from the mark");
+});
+
+test("two about as near: the reader chooses, nearest first, with what lies under them after", () => {
+  const map = fake([area("alerts-fill", "Flood Watch"), point("sites-pt", 100, 100, "Site"), point("plants-pt", 104, 100, "Plant")]);
+  assert.deepEqual(name(at(map, 101, 100)), ["Site", "Plant", "Flood Watch"]);
+  assert.deepEqual(name(at(fake([area("a-fill", "A"), area("b-fill", "B")]), 5, 5)), ["A", "B"]);
+  // the same thing drawn by two layers of one card is one thing
+  const twice = fake([]);
+  const both = [point("x-sym", 50, 50, "One"), point("x-lo", 50, 50, "One")];
+  const m = fake(both), h = () => {};
+  for (const f of both) registerClickTarget(m, f.layer!.id!, h);
+  assert.equal(name(at(m, 52, 50)), "One");
+  assert.equal(at(twice, 1, 1), null);
+});
+
+test("what can't be seen, has no card, or is only a backdrop is not picked", () => {
+  const a = point("sites-pt", 100, 100, "Site");
+  assert.equal(at(fake([a], ["sites-pt"]), 100, 100), null, "faded out");
+  const border = line("ne-boundaries", { x: 0, y: 100 }, { x: 300, y: 100 }, "Border");
+  assert.equal(at(fake([border]), 50, 100), null, "left to the line picker");
+  assert.equal(name(at(fake([area("alerts-fill", "Flood Watch"), border]), 50, 100)), "Flood Watch");
+});
+
+test("a mark's name can be tapped too; a big empty picture around it can't", () => {
+  assert.equal(name(at(fake([point("town-label", 100, 100, "Town", 40)]), 135, 100)), "Town");
+  assert.equal(at(fake([point("sites-pt", 100, 100, "Site", 40)]), 135, 100), null);
+});
+
+test("planes, satellites and junk drawn by their own layers are measured with the rest; moving things get 3 px", () => {
+  const map = fake([point("sites-pt", 100, 100, "Site")]);
+  const off = registerOwnPicker(map, "space_junk", { name: "Space junk", near: () => [{ index: 7, dist: 6, label: "DEB 7" }] });
+  const p = at(map, 114, 100) as Candidate;
+  assert.deepEqual([p.kind, p.label, p.index], ["own", "DEB 7", 7]);
+  assert.equal(ownPick({ __vtPick: p }, "space_junk"), 7);
+  assert.equal(ownPick({ __vtPick: p }, "orbital_sats"), null);
+  assert.equal(ownPick({}, "space_junk"), undefined);
+  assert.deepEqual(name(at(map, 103, 100)), ["Site", "DEB 7"], "3 px from the site, 6 from a moving piece: as near as each other");
+  assert.ok(taken({ __vtPick: p }) && taken({ __vtAirClaim: true }) && !taken({}));
+  off();
+  assert.equal(name(at(map, 114, 100)), "Site");
+});
+
+test("a layer's own handler answers only when it was picked", () => {
+  const heard: string[] = [], on: Record<string, (e: unknown) => void> = {};
+  const map = { on: (t: string, id: string, h: (e: unknown) => void) => { on[`${t}:${id}`] = h; }, off: () => {}, getCanvas: () => ({ style: { cursor: "" } }) };
+  attachLayerInteractions(map, "alerts-fill", () => heard.push("alert"));
+  const pick = { kind: "point" } as Candidate;
+  on["click:alerts-fill"]({ originalEvent: { __vtPick: pick } });
+  assert.deepEqual(heard, []);
+  on["click:alerts-fill"]({ originalEvent: { __vtPick: pick }, vtChosen: true });
+  on["click:alerts-fill"]({ originalEvent: {} });
+  assert.deepEqual(heard, ["alert", "alert"], "chosen, or a click nobody decided");
+});
+
+test("a finger reaches further than a mouse, and every reach is within a fingertip", () => {
+  const f = reach(true), m = reach(false);
+  assert.ok(f.point > m.point && f.line > m.line && f.point <= 24);
+});
+
+test("the list calls each layer by its name in the Layers list", () => {
+  const registry = JSON.parse(readFileSync("datacore/layers.json", "utf8")).layers as Array<{ id: string; name: string }>;
+  const n = layerNamer(registry);
+  assert.equal(n("pp-points"), "US power plants");
+  assert.equal(n("aircraft-sym-lo"), "Live aircraft");
+  assert.equal(n("powergrid_hifld_sub-pt"), "US Substations — HIFLD");
+  assert.equal(n("submarine-cables-active"), "Submarine cables");
+  assert.equal(n("qh-pts"), "Earthquakes 1900–now");
+  assert.equal(n("something-new-pt"), "Something new");
+  // ids used in pages/datamap.tsx that name no registry layer read as shorthand ("Wv"): they belong in NAMED_FOR
+  const src = readFileSync("client/src/pages/datamap.tsx", "utf8");
+  const names = new Set(registry.map((l) => l.name.replace(/\s*\(.*$/, "")));
+  const used = Array.from(src.matchAll(/attachLayerInteractions\(\s*map[^,]*,\s*"([^"]+)"/g), (m) => m[1]);
+  assert.ok(used.length > 25);
+  assert.deepEqual(used.filter((id) => !names.has(n(id)) && id !== "portdwell-labels"), []);
+});

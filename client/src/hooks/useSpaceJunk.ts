@@ -4,18 +4,18 @@
 
 import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { SpaceJunkLayer, fetchJunkOffThread, pickInLayer } from "@/lib/orbital/spaceJunkLayer";
+import { SpaceJunkLayer, fetchJunkOffThread } from "@/lib/orbital/spaceJunkLayer";
 import {
-  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, nearestPick, type JunkCard, type JunkRecord,
+  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, type JunkCard, type JunkRecord,
 } from "@/lib/orbital/spaceJunk";
 import { propagate } from "@/lib/orbital/propagate";
 import { simNow } from "@/lib/celestial/simClock";
 import { catalogPlan, idbGetCatalog, idbSetCatalog } from "@/lib/orbital/gpCache";
-import type { SatLayer } from "@/lib/orbital/satLayer";
-import type { GpRecord, SatcatRecord } from "@/lib/orbital/tle";
+import type { SatcatRecord } from "@/lib/orbital/tle";
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { cameraAltitudeKmFromMap, type LodEnvelope } from "@/lib/lod";
 import { fmtKm } from "@/lib/units";
+import { ownPick, registerOwnPicker, type PickedEvent } from "@/lib/tapPick";
 
 const ID = "space_junk";
 const CACHE_KEY = "gp:junk";
@@ -24,8 +24,7 @@ const LOD_FALLBACK: LodEnvelope = { camMinKm: 100, fadeBandKm: 150 };
 
 type Ref<T> = { readonly current: T };
 type Status = "off" | "loading" | "active" | "error";
-type Point = { x: number; y: number };
-type MapClick = { point: Point; originalEvent?: MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean } };
+type MapClick = { originalEvent?: MouseEvent & PickedEvent };
 
 // kept for the page's life, so switching off and on costs nothing
 let held: { at: number; recs: JunkRecord[] } | null = null;
@@ -61,20 +60,15 @@ export interface UseSpaceJunkArgs {
   /** the open card's kind: the mark and the orbit line end with the card */
   cardKind: string | null;
   registryRef: Ref<Map<string, unknown>>;
-  satLayerRef: Ref<SatLayer | null>;
-  satGpRef: Ref<GpRecord[] | null>;
   /** set while a satellite is followed: its open card must survive stray taps */
   satFollowRef: Ref<unknown>;
   satcat: { row: (noradId: number) => SatcatRecord | null; state: () => "loading" | "ready" | "error"; ensure: () => Promise<void> };
 }
 
-/** Returns "is this tap the junk layer's?", which the satellites' own click asks first. */
-export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
+export function useSpaceJunk(a: UseSpaceJunkArgs): void {
   const args = useRef(a);
   args.current = a;
   const layerRef = useRef<SpaceJunkLayer | null>(null);
-  const hitRef = useRef<(p: Point) => { index: number; altMeters: number } | null>(() => null);
-  const ownsRef = useRef((p: Point) => hitRef.current(p) != null);
 
   useEffect(() => {
     const map = a.mapRef.current;
@@ -104,26 +98,20 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
       { timeoutMs: 60_000, repollMs: JUNK_TTL_MS, backoff: JUNK_RETRY_MS },
     );
 
-    const tolerance = window.matchMedia?.("(pointer: coarse)").matches ? 14 : 8;
     // a followed satellite keeps its open card from stray taps; once that card is closed, junk is tappable again
     const followedCardOpen = () => args.current.satFollowRef.current != null && args.current.cardKind === "satellite";
-    hitRef.current = (p) => followedCardOpen() ? null : nearestPick(
-      (px) => layer.pick(p.x, p.y, px),
-      (px) => pickInLayer(args.current.satLayerRef.current, args.current.satGpRef.current, map, p.x, p.y, px),
-      tolerance,
-    );
+    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => (followedCardOpen() ? [] : layer.near(p, r, max)) });
     const onClick = (e: MapClick) => {
       const oe = e.originalEvent;
-      if (oe?.__vtAirClaim) return; // a plane won this tap
-      const hit = hitRef.current(e.point);
-      const r = hit && layer.records()[hit.index];
-      if (!hit || !r) return;
+      const index = ownPick(oe, ID);
+      const r = index != null && layer.records()[index];
+      if (index == null || !r) return; // this tap picked something else
       if (oe) oe.__vtFeatClaim = true;
-      layer.select(hit.index);
+      layer.select(index);
       // a click brings what it opened to the middle and holds nothing; a followed satellite keeps its camera
       const to = args.current.satFollowRef.current ? null : centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
       if (to) map.easeTo({ center: to, duration: 700 });
-      const live = { altKm: hit.altMeters / 1000, nowMs: Date.now() };
+      const live = { altKm: layer.altMetersOf(index) / 1000, nowMs: Date.now() };
       const show = () => {
         const { satcat, openCard } = args.current;
         openCard(junkCard(r, layer.records(), live, satcat.row(r.noradId), satcat.state()));
@@ -140,7 +128,7 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
     map.on("click", onClick as never);
     return () => {
       map.off("click", onClick as never);
-      hitRef.current = () => null;
+      unregister();
       stop();
       layerRef.current = null;
       layer.dispose();
@@ -153,5 +141,4 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
     if (a.cardKind !== ID) layerRef.current?.select(-1);
   }, [a.cardKind]);
 
-  return ownsRef;
 }
