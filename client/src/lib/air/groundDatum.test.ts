@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { holdGroundZ, resolveGroundDisplayZ } from "./groundDatum";
+import { GroundHold, holdGroundZ, resolveGroundDisplayZ } from "./groundDatum";
 
 // ── the field defect (repair 2026-08-07) ────────────────────────────────────
 // Phone screenshots: the blue ground trace floated above valleys / cut
@@ -106,4 +106,13 @@ test("a camera move that flips mesh->pending no longer moves the anchor", () => 
   assert.equal(cameraOffMesh.source, "pending");
   const held = holdGroundZ(cameraOffMesh, cameraOnMesh.g).g;
   assert.equal(held, cameraOnMesh.g, "ground anchor must not move because the camera did");
+});
+
+test('GroundHold: a tile still loading keeps the last ground nearby; far away or never known it is 0', () => {
+  const h = new GroundHold();
+  assert.equal(h.read(-105, 39.7, null), 0);
+  assert.equal(h.read(-105, 39.7, 1600), 1600);
+  assert.equal(h.read(-105.1, 39.7, null), 1600, 'no 1,600 m step at the tile edge');
+  assert.equal(h.read(-105.1, 39.7, 1650), 1650);
+  assert.equal(h.read(-90, 39.7, null), 0, 'another plane far away does not inherit it');
 });

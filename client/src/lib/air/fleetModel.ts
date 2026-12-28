@@ -25,7 +25,7 @@
 //    never rebuilt on a camera event or a playhead tick; Law I).
 
 import {
-  altRampColor, distMeters, CURTAIN_ALPHA, CURTAIN_BOTTOM_MUL, TRACE_RGBA, TRACE_ABOVE_TERRAIN_M,
+  altRampColor, distMeters, TRACK_ALT_DOMAIN_M, CURTAIN_ALPHA, CURTAIN_BOTTOM_MUL, TRACE_RGBA, TRACE_ABOVE_TERRAIN_M,
   CURTAIN_BELOW_TERRAIN_M,
 } from "./trackModel.ts";
 
@@ -61,7 +61,7 @@ export const FLEET_TRAIL_SEC = 45 * 60;
 
 /** fixed altitude-ramp domain for the whole fleet (meters) — colors must be
  *  comparable ACROSS planes, unlike the single-track ramp (min→max of one) */
-export const FLEET_ALT_DOMAIN_M: [number, number] = [0, 12500];
+export const FLEET_ALT_DOMAIN_M: [number, number] = TRACK_ALT_DOMAIN_M;
 
 export function prepareFleet(hexes: WindowHexIn[], stepSec: number): FleetTrack[] {
   const hasGapInfo = hexes.some((h) => Array.isArray(h.gaps));

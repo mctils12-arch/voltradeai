@@ -3,6 +3,7 @@
 // derived gs/vs, the exact teal→blue→violet ramp stops, playback sampling.
 // Run: npx tsx --test client/src/lib/air/trackModel.test.ts
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   buildTrackSamples,
@@ -16,6 +17,7 @@ import {
   TRACK_DENSIFY_M,
   TRACK_MAX_SAMPLES,
   RAMP_LO,
+  TRACK_ALT_DOMAIN_M,
   RAMP_MID,
   RAMP_HI,
   CURTAIN_ALPHA,
@@ -320,4 +322,16 @@ test("decimateForCap composed with remapIndices: a tz-crossing index inside a dr
   const landedAtOriginalIdx = kept[mapped];
   assert.ok(Math.abs(landedAtOriginalIdx - trueCrossingIdx) < samples.length / 200 * 2,
     `remapped crossing (orig idx ${landedAtOriginalIdx}) stays within ~one decimation step of ${trueCrossingIdx}`);
+});
+
+test('one altitude is one colour: level cruise is one shade and a longer track never recolours itself', () => {
+  // 2026-12-27: the curtain was coloured over the flight's own min..max, so 34,951 to 35,026 ft ran teal to violet
+  const [lo, hi] = TRACK_ALT_DOMAIN_M;
+  const a = altRampColor(34951 * 0.3048, lo, hi), b = altRampColor(35026 * 0.3048, lo, hi);
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[k] - b[k]) < 0.005, 'a 75 ft wobble is invisible');
+  assert.deepEqual(altRampColor(-50, lo, hi), RAMP_LO);
+  assert.deepEqual(altRampColor(15000, lo, hi), RAMP_HI);
+  const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
+  assert.match(page, /const \[dMin, dMax\] = TRACK_ALT_DOMAIN_M;/);
+  assert.match(page, /colorAltM: gAltTrue/);
 });

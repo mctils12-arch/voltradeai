@@ -123,6 +123,9 @@ test("the real table: every tileset, hashes match the manifest, small enough for
   }
   assert.ok(checked >= 15, `${checked}`);
   assert.ok(v.bucket.power_us && v.files["tiles/places.pmtiles"] && v.files["space/moon_8k.jpg"]);
+  const models = Object.entries(v.files).filter(([k]) => k.startsWith("models/")).map(([, h]) => h);
+  assert.ok(models.length > 100 && new Set(models).size === 1, "the 3D craft share one version");
+  assert.equal(JSON.parse(pageTable(v)).files["models/"], models[0]);
   assert.ok(pageTable(v).length < 8000, `${pageTable(v).length}`);
   assert.deepEqual(loadFileVersions("/nonexistent.json"), { files: {}, bucket: {} });
 });
