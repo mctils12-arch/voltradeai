@@ -31,8 +31,8 @@ test('far-side cull: identical formulas to satLayer/occlusion, guarded to GLOBE'
 });
 
 test('anchor projects through projectTileFor3D and offsets scale by anchor.w (constant pixel size)', () => {
-  assert.ok(src.includes('vtProject3D(u_anchor.xy, u_anchor.z)'),
-    'the model rides the SAME altitude-aware projection as the point field');
+  assert.ok(src.includes('vtNear3D(vec2(0.0), u_vtRef.z)'),
+    'the anchor is the near point itself, worked out in doubles: 32 bits on the whole earth shook a satellite seen from close by');
   assert.ok(/\* anchor\.w/.test(src),
     'clip-space offsets multiply by anchor.w — the constant-screen-size contract');
   assert.ok(src.includes('u_rot * a_normal'), 'normals rotate with the tumble for honest lighting');
