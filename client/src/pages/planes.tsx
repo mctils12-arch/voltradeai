@@ -25,8 +25,8 @@ const TABS: readonly { id: Tab; label: string; icon: JSX.Element }[] = [
 /** a choice kept on this device; without storage it starts anew each time */
 const kept = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const keep = (key: string, v: string): void => { try { localStorage.setItem(key, v); } catch (e) { console.warn("planes: nothing can be kept on this device", e); } };
-/** the lists stand beside the map from here on, and stay open when a plane is picked */
-const isWide = () => window.innerWidth >= 900;
+/** wide enough for the list to stay open beside a picked plane; on a smaller window it makes room for the card */
+const isWide = () => window.innerWidth >= 1700;
 
 export default function PlanesPage() {
   const [tab, setTab] = useState<Tab>("map");
