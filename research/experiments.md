@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
+VERSION: v1.0.1869 (main at v1.0.1857).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, with a photo of the tilted map following a plane): "It need to render way faster and not show tiles".
+IN THE PHOTO: a staircase of sharp tiles with a flat green sheet behind it, light and dark squares, some blurred ones.
+CAUSES (read in the code and in maplibre-gl 5.24):
+1. The green sheet is the pinned level 5 photo, 5 km a pixel. For a missing tile MapLibre looks for a coarser one only among those on the map: it does not ask for one and does not look in its own cache, so ground that comes into view has nothing else.
+2. A photo tile that had arrived was held back from the 3D ground by our own bake batcher until the camera had been still for 0.3 s, or for 2 s, and then one ground tile every 4 frames. Following a plane the camera never rests.
+3. Tilted 30 to 60 degrees without terrain, full-size tiles were asked for up to the horizon.
+4. From about level 12 on Esri's photo is made of scenes with a tone each; a tilted view shows several levels at once.
+CHANGED: 1 coarser levels are asked for first, kept, and stand in for whatever is missing; 2 a ground tile whose photo is complete is redrawn on the next frame, two a frame at most, one still filling every 0.4 s, everything else as before; 3 the tile sizes MapLibre uses over terrain, from 30 degrees on; 4 each tile from level 12 on takes the broad tone of the coarser one it lies in, one small draw per tile, detail untouched.
+SIMULATED (MapLibre's own tile manager and camera, 32 requests at a time, 2560 x 1200, share of the screen with nothing but the level 5 sheet, average over 6 s): 1,500 px/s drag at 400 ms a tile 63% -> 7% (the first 0.4 s only); zoom 11 to 15 17% -> 7%; opening at 55 degrees without terrain 169 -> 91 tiles, all sharp after 2.4 -> 1.2 s. With terrain the coarse tiles add 14% to the load and the last sharp tile comes 0.15 to 0.4 s later.
+NOT YET: seen or timed on the live map. No phone was used.
+ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.

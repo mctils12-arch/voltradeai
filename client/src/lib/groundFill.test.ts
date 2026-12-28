@@ -1,0 +1,176 @@
+// groundFill.test.ts — MapLibre's own tile manager and camera, with a photo source whose answers this test gives.
+// Run: npx tsx --test client/src/lib/groundFill.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { anchorLevels, anchorsFor, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
+
+const require = createRequire(import.meta.url);
+const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
+const ml = (p: string) => readFileSync(join(ML, p), "utf8");
+const datamap = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../pages/datamap.tsx"), "utf8");
+
+// One bundle, so that every class is there once. The vector tile decoder is not needed.
+const dir = mkdtempSync(join(tmpdir(), "groundfill-"));
+writeFileSync(join(dir, "none.cjs"), "module.exports = {}");
+const want = { TileManager: "tile/tile_manager.ts", OverscaledTileID: "tile/tile_id.ts", MercatorTransform: "geo/projection/mercator_transform.ts", LngLat: "geo/lng_lat.ts", coveringTiles: "geo/projection/covering_tiles.ts" };
+(require("esbuild") as typeof import("esbuild")).buildSync({
+  stdin: { contents: Object.entries(want).map(([n, p]) => `export { ${n} } from ${JSON.stringify(join(ML, p))};`).join("\n"), resolveDir: ML, loader: "ts" },
+  bundle: true, format: "esm", platform: "node", outfile: join(dir, "ml.mjs"), alias: { "@maplibre/mlt": join(dir, "none.cjs") }, logLevel: "error",
+  define: { self: "globalThis", window: "globalThis" },
+  banner: { js: `import { createRequire as __c } from "node:module"; const require = __c(${JSON.stringify(import.meta.url)}); globalThis.document ??= { createElement: () => ({ style: {}, getContext: () => null }), documentElement: { style: {} } }; for (const k of ["ImageData", "Image", "HTMLImageElement", "HTMLVideoElement", "HTMLCanvasElement", "Worker"]) globalThis[k] ??= class {};` },
+});
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const M: any = await import(join(dir, "ml.mjs"));
+
+interface Asked { tile: { tileID: { canonical: { z: number; x: number; y: number }; key: string }; state: string; aborted?: boolean }; ok(): void }
+function photo() {
+  const asked: Asked[] = [];
+  const tm = new M.TileManager("imagery", { type: "raster", tiles: ["x"], tileSize: 256 }, {});
+  tm._source = { type: "raster", tileSize: 256, minzoom: 0, maxzoom: 22, roundZoom: true, loaded: () => true, fire() {}, abortTile() {}, unloadTile() {},
+    loadTile: (tile: Asked["tile"]) => new Promise<void>((ok) => asked.push({ tile, ok })) };
+  tm._sourceLoaded = true; tm.used = true; tm._maxTileCacheSize = 500; tm._maxTileCacheZoomLevels = 5;
+  tm.map = { cancelPendingTileRequestsWhileZooming: true, painter: null };
+  const answer = async (which: (a: Asked) => boolean) => {
+    for (const a of asked.filter(which)) if (!a.tile.aborted) a.tile.state = "loaded";
+    for (const a of asked.filter(which)) a.ok();
+    await new Promise((r) => setImmediate(r));
+  };
+  return { tm, asked, answer };
+}
+function view(lng = -80.2, lat = 34.7, zoom = 13, pitch = 60, w = 2560, h = 1200) {
+  const t = new M.MercatorTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 85, renderWorldCopies: false });
+  t.resize(w, h); t.setZoom(zoom); t.setCenter(new M.LngLat(lng, lat)); t.setPitch(pitch); t.setBearing(20);
+  return t;
+}
+const ground = { getMinMaxElevation: () => ({ minElevation: 0, maxElevation: 200 }) };
+const tiles = (t: unknown, terrain: unknown = ground) => M.coveringTiles(t, { tileSize: 256, minzoom: 0, maxzoom: 22, roundZoom: true, terrain });
+/** the level drawn at points all over the screen; -1 is a hole */
+function drawn(tm: { getRenderableIds(): string[]; getTileByID(k: string): Asked["tile"] }, t: { width: number; height: number; screenPointToMercatorCoordinate(p: object): { x: number; y: number } }) {
+  const ids = tm.getRenderableIds().map((k) => tm.getTileByID(k).tileID.canonical);
+  const out: number[] = [];
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 9; j++) {
+    const p = t.screenPointToMercatorCoordinate({ x: (i + 0.5) / 16 * t.width, y: (j + 0.5) / 9 * t.height });
+    out.push(Math.max(-1, ...ids.filter((c) => Math.floor(p.x * 2 ** c.z) === c.x && Math.floor(p.y * 2 ** c.z) === c.y).map((c) => c.z)));
+  }
+  return out;
+}
+
+test("the coarser levels: two to four up, down to level 9, never fewer than two", () => {
+  assert.deepEqual([3, 8, 11, 13, 14, 16, 17, 19].map((z) => anchorLevels(z, 0)), [[0], [3, 6], [6, 9], [6, 9], [9, 12], [9, 12], [9, 12, 15], [9, 12, 15]]);
+  assert.deepEqual(anchorLevels(14, 10), [12]);
+});
+
+test("coarse ground is asked for first, reaches past the view, and is a small part of the load", () => {
+  for (const [w, h, most] of [[2560, 1200, 1.25], [412, 780, 1.5]]) {
+    const t = view(-80.2, 34.7, 13, 60, w, h), ideal = tiles(t);
+    const coarse = anchorsFor(ideal, 0);
+    assert.ok(coarse.length + ideal.length <= most * ideal.length + 1, `${ideal.length} tiles, ${coarse.length} coarse at ${w}`);
+    const { tm, asked } = photo();
+    fillCoarseFirst(tm);
+    tm.update(t, ground);
+    assert.deepEqual(asked.slice(0, coarse.length).map((a) => a.tile.tileID.key), coarse.map((c) => c.key));
+    assert.equal(new Set(asked.map((a) => a.tile.tileID.key)).size, asked.length, "nothing is asked for twice");
+  }
+});
+
+test("new ground: MapLibre alone leaves a hole, with the coarse ground there is none", async () => {
+  const run = async (fill: boolean) => {
+    const { tm, answer } = photo();
+    if (fill) fillCoarseFirst(tm);
+    let t = view();
+    tm.update(t, ground); await answer(() => true); tm.update(t, ground);
+    const before = drawn(tm, t);
+    t = view(-80.2 + 0.05); // 580 px on: nothing new has arrived
+    tm.update(t, ground);
+    return { before, after: drawn(tm, t) };
+  };
+  const stock = await run(false), ours = await run(true);
+  assert.ok(stock.after.includes(-1), "the hole this file is about");
+  assert.deepEqual(ours.before, stock.before, "the settled picture is made of the same tiles");
+  assert.ok(!ours.after.includes(-1));
+});
+
+test("a coarse tile is drawn only while something under it is missing, and comes back out of the cache", async () => {
+  const { tm, answer } = photo();
+  fillCoarseFirst(tm);
+  const t = view();
+  tm.update(t, ground);
+  const coarse = new Set(anchorsFor(tiles(t), 0).map((c) => c.key));
+  await answer((a) => coarse.has(a.tile.tileID.key));
+  tm.update(t, ground);
+  assert.ok(!drawn(tm, t).includes(-1), "covered after the first answers");
+  await answer(() => true);
+  tm.update(t, ground);
+  assert.deepEqual(tm.getRenderableIds().filter((k: string) => coarse.has(k)), [], "all sharp: none of them is drawn");
+  // far away and back: whatever is in the cache is used at once
+  tm.update(view(10, 50), ground); tm.update(t, ground);
+  assert.ok(!drawn(tm, t).includes(-1));
+});
+
+test("a coarser tile that has faded out for one child still stands in for the next", async () => {
+  const { tm, asked, answer } = photo();
+  fillCoarseFirst(tm);
+  const t = view();
+  tm.update(t, ground);
+  const coarse = new Set(anchorsFor(tiles(t), 0).map((c) => c.key));
+  await answer((a) => coarse.has(a.tile.tileID.key));
+  for (const a of asked) if (coarse.has(a.tile.tileID.key)) Object.assign(a.tile, { fadeEndTime: 1, fadeOpacity: 0 });
+  tm.update(t, ground);
+  assert.ok(!drawn(tm, t).includes(-1));
+});
+
+test("whole(): true once every wanted tile over a ground tile is there, or will never be", async () => {
+  const { tm, asked, answer } = photo();
+  const fill = fillCoarseFirst(tm)!;
+  const t = view(), ideal = tiles(t), one = ideal[0], at = one.scaledTo(one.canonical.z - 1);
+  tm.update(t, ground);
+  assert.equal(fill.whole(at), false);
+  const under = (a: Asked) => (a.tile.tileID as unknown as { isChildOf(o: unknown): boolean }).isChildOf(at);
+  await answer((a) => under(a) && a.tile.tileID.key !== one.key);
+  assert.equal(fill.whole(at), false);
+  asked.find((a) => a.tile.tileID.key === one.key)!.tile.state = "errored";
+  assert.equal(fill.whole(at), true, "a tile Esri does not have is not waited for");
+});
+
+test("tilted without terrain: far ground takes larger tiles", () => {
+  const load = (patch: boolean, pitch: number) => { const { tm, asked } = photo(); if (patch) fewerFarTiles(tm); tm.update(view(-80.2, 34.7, 13, pitch)); return asked.map((a) => a.tile.tileID); };
+  assert.deepEqual(load(true, 20).map((i) => i.key), load(false, 20).map((i) => i.key), "nearly from above: as before");
+  const was = load(false, 55), now = load(true, 55);
+  assert.ok(now.length < 0.6 * was.length, `${was.length} to ${now.length}`);
+  assert.ok(Math.max(...now.map((i) => i.canonical.z)) >= Math.max(...was.map((i) => i.canonical.z)), "the foreground is as sharp or sharper");
+  const flat = { getMinMaxElevation: () => ({ minElevation: 0, maxElevation: 0 }) };
+  assert.deepEqual(now.map((i) => i.key).sort(), tiles(view(-80.2, 34.7, 13, 55), flat).map((i: { key: string }) => i.key).sort(), "the tiles MapLibre takes over terrain");
+});
+
+test("undo leaves MapLibre's own functions, and a missing piece means stock", () => {
+  const { tm } = photo(), was = tm._updateRetainedTiles, up = tm.update;
+  const a = fillCoarseFirst(tm)!, b = fewerFarTiles(tm)!;
+  assert.notEqual(tm._updateRetainedTiles, was);
+  a.undo(); b();
+  assert.equal(tm._updateRetainedTiles, was); assert.equal(tm.update, up);
+  assert.equal(fillCoarseFirst(undefined), null);
+  assert.equal(fillCoarseFirst({} as PhotoManagerLike), null);
+  const none = installGroundFill({ style: {}, on() {} }, "imagery");
+  assert.equal(none.whole({ equals: () => false, isChildOf: () => false }), true);
+});
+
+test("MapLibre still works the way this file leans on", () => {
+  const src = ml("tile/tile_manager.ts");
+  assert.match(src, /tile = this\.getTile\(parentId\);\s*if \(!tile && parentWasRequested\) \{/, "a parent is only looked for on the map");
+  assert.match(src, /for \(const id of this\._inViewTiles\.getAllIds\(\)\) \{\s*if \(!retain\[id\]\) \{\s*this\._removeTile\(id\);/);
+  assert.match(ml("tile/tile_manager_in_view_tiles.ts"), /return this\.getTileById\(id\)\?\.isRenderable\(symbolLayer\);/);
+  assert.match(ml("geo/projection/covering_tiles.ts"), /const allowVariableZoom = detailsProvider\.allowVariableZoom\(transform, options\);/);
+  assert.match(ml("util/image_request.ts"), /imageRequestQueue\.push\(request\);/, "first come, first served");
+});
+
+test("the map page installs it before the terrain's pictures, and hands them the answer", () => {
+  const a = datamap.indexOf('installGroundFill(map, "imagery"'), b = datamap.indexOf("bakeBatcher = installTerrainBakeBatcher(");
+  assert.ok(a > 0 && b > a);
+  assert.match(datamap.slice(b, b + 200), /photo\);/);
+});
