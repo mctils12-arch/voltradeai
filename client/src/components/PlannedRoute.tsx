@@ -139,7 +139,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       if (plan.filed) {
         // no live signal: the FAA's own time for this flight, never a projection
         const text = arrivalText(plan.filed, Date.now(), { destZone });
-        setEta((prev) => (prev && prev.text === text ? prev : { text, provenance: "the FAA's time for the filed plan", filed: true }));
+        setEta((prev) => (prev && prev.text === text ? prev : { text, provenance: "the filed plan's own time", filed: true }));
         handleRef.current?.setEtaText(text);
         return;
       }
@@ -266,7 +266,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
           className={`vt-route-opt vt-route-opt-plan${on ? " on" : ""}`}
           aria-pressed={on}
           data-vt-plan-toggle
-          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
+          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = filed flight plan · PREDICTED = estimated route)"
           onClick={onToggle}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
@@ -274,7 +274,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
           </svg>
           <span className="vt-route-opt-text">
             <span className="vt-route-opt-l">{on ? "Planned route" : "Planned route · off"}</span>
-            <span className="vt-route-opt-s">FAA filed plan</span>
+            <span className="vt-route-opt-s">filed plan</span>
           </span>
         </button>
         {flown && (

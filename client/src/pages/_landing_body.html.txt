@@ -70,6 +70,21 @@
   </div>
 </section>
 
+<section class="block junk" id="space-junk">
+  <div class="container junk-grid">
+    <div class="split-text">
+      <h2>Space junk, piece by piece</h2>
+      <p>More than 12,000 tracked pieces of broken satellites and spent rockets, each on its real orbit. Turn on Space junk in the map&rsquo;s layers, then tap a piece to see what it is and the path it takes.</p>
+      <ul class="junk-key">
+        <li><i class="k-debris"></i>Debris</li>
+        <li><i class="k-stage"></i>Dead rocket stages</li>
+      </ul>
+      <p class="credit">A real screen from the live map, December 27, 2026. Orbits from CelesTrak. Pieces too small to track aren&rsquo;t shown.</p>
+    </div>
+    <img class="junk-globe" src="/landing/space-junk.webp" width="1000" height="1000" loading="lazy" decoding="async" alt="The Earth inside a shell of thousands of red and white marks, each a tracked piece of debris or a dead rocket stage" />
+  </div>
+</section>
+
 <section class="block markets" id="markets">
   <div class="container">
     <h2>Markets, beside the map</h2>
