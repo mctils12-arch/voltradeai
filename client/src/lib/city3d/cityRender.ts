@@ -8,7 +8,7 @@ import { splitCamera, type Origin } from "./camera.ts";
 import { CityLight } from "./cityLight.ts";
 import { KITS } from "./kits.ts";
 import type { Looks } from "./looks.ts";
-import { LAY_FRAG, noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoNot, type PhotoPictures } from "./photo.ts";
+import { LAY_FRAG, noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoMore, type PhotoNot, type PhotoPictures } from "./photo.ts";
 import type { Chunk, MeshTile } from "./meshTile.ts";
 
 const GROW_MS = 450, DETAIL_M = 600, FAR_M = 2400, FIRST_M = 500, MIRROR_M = 1100;
@@ -177,9 +177,9 @@ export class CityRender {
   }
 
   /** Real photos for the walls. x, y: the set's anchor in the scene, metres. */
-  setPhotos(photos: PhotoCam[], not: PhotoNot[], x: number, y: number, pictures: PhotoPictures): void {
+  setPhotos(photos: PhotoCam[], not: PhotoNot[], x: number, y: number, pictures: PhotoPictures, more: PhotoMore = {}): void {
     if (this.disposed) return;
-    this.photos?.dispose(); this.photos = new PhotoSet(photos, not, x, y, pictures, this.photoU); this.planned = -1;
+    this.photos?.dispose(); this.photos = new PhotoSet(photos, not, x, y, pictures, this.photoU, more); this.planned = -1;
   }
   /** back to drawn walls */
   dropPhotos(): void { if (!this.photos) return; this.photos.dispose(); this.photos = null; this.toPlan = []; this.planned = -1; this.photoOn.value = 0; for (const d of this.drawn) { d.plan?.dispose(); d.plan = null; d.material.uniforms.uPlan.value = this.none; } }

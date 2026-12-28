@@ -2,8 +2,10 @@
 // everything that camera could see: walls, roofs and streets get the picture's own pixels. Which photo shows which piece
 // of a wall is worked out once, when the buildings arrive, into a small picture of plans (one dot for every COL_M x ROW_M of wall);
 // drawing then looks up one dot and one photo. A piece no photo shows borrows one from the same building, never from another.
-import { ClampToEdgeWrapping, CompressedArrayTexture, DataArrayTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBA_BPTC_Format, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
+import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, CompressedArrayTexture, DataArrayTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBA_BPTC_Format, RGBAFormat, Scene, UnsignedByteType, Vector2, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type WebGLRenderer } from "three";
+import earcut from "earcut";
 import type { CityPhotoSet } from "@shared/cityPhotoSets";
+import { PHOTO_WATER } from "./photoWater.ts";
 import { copies, packedBytes } from "./bc7.ts";
 import type { PhotoAsk, PhotoSaid } from "./photoWorker.ts";
 
@@ -17,10 +19,15 @@ export interface PhotoCam {
 }
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
+/** `sharp`: a wall gets no photo with fewer dots a metre than the first, and its full say from the second on; `own`, `across`: the part of a wall's rows
+ * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
+ * metres from the anchor one after another, holes after their outline: the photos stop there, a river has another color in each */
+export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; water?: readonly (readonly (readonly number[])[])[] }
 export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
-export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[] } {
+export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[]; more: PhotoMore } {
   return {
+    more: { ...set.rules, water: PHOTO_WATER[set.id] },
     cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like, right: p.right }; }),
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign, plain: g.plain })),
   };
@@ -44,7 +51,7 @@ export function photoUniforms() {
   return {
     uPhotos: { value: null as unknown }, uSeen: { value: null as unknown }, uPhotoN: { value: 0 }, uLay: { value: new Vector3(0, 0, 1) }, uLayMap: { value: null as unknown }, uNot: { value: many(NOT_MAX, () => new Vector4()) }, uNotFor: { value: many(NOT_MAX, () => new Vector4()) },
     uCamAt: { value: many(PHOTO_MAX, () => new Vector4()) }, uCamR: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamU: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamF: { value: many(PHOTO_MAX, () => new Vector3()) },
-    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) },
+    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) }, uSharp: { value: new Vector2(0.7, 2) }, uShare: { value: new Vector2(0, 0) },
   };
 }
 export type PhotoUniforms = ReturnType<typeof photoUniforms>;
@@ -58,9 +65,13 @@ export class PhotoSet {
   private readonly lay = new WebGLRenderTarget(LAY_PX, LAY_PX, { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter });
   private readonly above = new OrthographicCamera(-LAY_M, LAY_M, LAY_M, -LAY_M, 1, 3000);
   private drawnFor = -1;
+  private readonly wet = new Scene();
   /** x, y: the anchor in the scene, metres. */
-  constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, private readonly pictures: PhotoPictures, readonly u: PhotoUniforms) {
+  constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, private readonly pictures: PhotoPictures, readonly u: PhotoUniforms, more: PhotoMore = {}) {
     const n = Math.min(PHOTO_MAX, photos.length); this.at.set(x, y, 0);
+    u.uSharp.value.set(...(more.sharp ?? [0.7, 2])); u.uShare.value.set(more.own ?? 0, more.across ?? 0);
+    const { at, index } = waterMesh(more.water ?? []);
+    if (index.length) { const g = new BufferGeometry(); g.setAttribute("position", new BufferAttribute(at, 3)); g.setIndex(index); const m = new Mesh(g, new MeshBasicMaterial({ color: 0x000000, depthTest: false, depthWrite: false })); m.position.set(x, y, 0); m.frustumCulled = false; this.wet.add(m); }
     const { px } = pictures, t = (this.texture = "plain" in pictures ? new DataArrayTexture(pictures.plain, px, px, n) : stack(pictures.packed.slice(0, n), px)); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.wrapS = t.wrapT = ClampToEdgeWrapping; t.anisotropy = 4;
     if ("plain" in pictures) { t.format = RGBAFormat; t.type = UnsignedByteType; t.generateMipmaps = true; t.needsUpdate = true; } else this.toSend = n;
     const w = 2048, h = 1536; this.seen = new WebGLArrayRenderTarget(w, h, n, { type: HalfFloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
@@ -90,11 +101,17 @@ export class PhotoSet {
     this.cams.forEach((c, i) => { which.value = i; gl.setRenderTarget(this.seen, i); gl.clear(true, true, false); gl.render(scene, c); });
     gl.setRenderTarget(null); this.u.uPhotoN.value = this.cams.length; return true;
   }
-  /** which photo each roof and street wears: streets first, then the buildings over them, from straight above */
+  /** which photo each roof and street wears: streets first, open water taken out again, then the buildings over them, from straight above */
   layDown(gl: WebGLRenderer, flat: Scene, scene: Scene): void {
-    gl.setRenderTarget(this.lay); gl.setClearColor(0x000000, 0); gl.clear(true, true, false); gl.render(flat, this.above); gl.render(scene, this.above); gl.setRenderTarget(null);
+    gl.setRenderTarget(this.lay); gl.setClearColor(0x000000, 0); gl.clear(true, true, false); gl.render(flat, this.above); if (this.wet.children.length) gl.render(this.wet, this.above); gl.render(scene, this.above); gl.setRenderTarget(null);
   }
-  dispose(): void { this.lay.dispose(); this.seen.dispose(); this.texture.dispose(); this.u.uPhotoN.value = 0; }
+  dispose(): void { this.wet.traverse((o) => { if (o instanceof Mesh) { o.geometry.dispose(); (o.material as MeshBasicMaterial).dispose(); } }); this.lay.dispose(); this.seen.dispose(); this.texture.dispose(); this.u.uPhotoN.value = 0; }
+}
+/** open water as triangles, x, y, 0 a corner */
+export function waterMesh(water: NonNullable<PhotoMore["water"]>): { at: Float32Array; index: number[] } {
+  const at: number[] = [], index: number[] = [];
+  for (const rings of water) { const flat = rings.flat(), holes: number[] = [], first = at.length / 3; let n = 0; for (const r of rings.slice(0, -1)) holes.push((n += r.length / 2)); for (const i of earcut(flat, holes)) index.push(first + i); for (let i = 0; i < flat.length; i += 2) at.push(flat[i], flat[i + 1], 0); }
+  return { at: new Float32Array(at), index };
 }
 export function planTarget(rows: number): WebGLRenderTarget { return new WebGLRenderTarget(PLAN_W, Math.max(1, rows), { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false }); }
 export const noPlan = (): DataTexture => { const t = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat); t.needsUpdate = true; return t; };
@@ -104,24 +121,26 @@ const NOT = `uniform vec4 uNot[${NOT_MAX}], uNotFor[${NOT_MAX}];
 int newer(vec2 p, int i) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (distance(p, uNot[j].xy) < uNot[j].z && ((int(uNotFor[j].x) >> i) & 1) == 1) return uNot[j].w > 0.5 ? 2 : 1; } return 0; }
 `;
 const COMMON = `
-uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN;
+uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN; uniform vec2 uSharp, uShare;
 ${NOT}
 const float ROW = ${ROW_M.toFixed(1)};
 const float WATER = ${WATER_M.toFixed(1)}, SHORE = ${SHORE_M.toFixed(1)};
 vec2 along(vec3 n) { return vec2(-n.y, n.x) / max(length(n.xy), 1e-4); }
 vec2 inPhoto(int i, vec3 d) { float w = max(dot(d, uCamF[i]), 0.01); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; return (q * uLens[i].xy * (1.0 + uLens[i].z * dot(q, q)) + uMid[i].xy) * 0.5 + 0.5; }
+/** a lens that bends inwards folds back over itself far outside its picture: what lies there would come back into it as streaks */
+const float FOLD = -0.25;
 /** is p, on a face looking along n, in plain sight of photo i? */
 float inSight(int i, vec3 p, vec3 n, bool soft) {
   if (uCamAt[i].z < WATER && p.z < SHORE) return 0.0;
-  vec3 d = p - uCamAt[i].xyz; float w = dot(d, uCamF[i]); if (w < 26.0 || w > 2600.0) return 0.0; float face = dot(n, -d) / length(d); if (face < 0.02) return 0.0;
+  vec3 d = p - uCamAt[i].xyz; float w = dot(d, uCamF[i]); if (w < 26.0 || w > 2600.0) return 0.0; vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; if (uLens[i].z * dot(q, q) < FOLD) return 0.0; float face = dot(n, -d) / length(d); if (face < 0.02) return 0.0;
   vec2 c = inPhoto(i, d), e = min(c, 1.0 - c); if (min(e.x, e.y) < 0.004 || c.x > uMid[i].w) return 0.0;
-  vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w, s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float slack = 1.8 + 2.4 * (1.0 - face) + w * 0.005;
+  vec2 s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float slack = 1.8 + 2.4 * (1.0 - face) + w * 0.005;
   if (!soft) { float z = textureLod(uSeen, vec3(s, float(i)), 0.0).r; return z <= 0.0 || abs(w - z) < slack * 1.6 ? 1.0 : 0.0; }
   vec2 px = 1.0 / vec2(textureSize(uSeen, 0).xy); float far = 0.0; for (int k = 0; k < 4; k++) { float z = textureLod(uSeen, vec3(s + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 2.4 * px, float(i)), 0.0).r; far += z <= 0.0 || w < z + slack ? 0.25 : 0.0; }
   return smoothstep(0.4, 0.9, far);
 }
 /** how good photo i is for a face there: how large, how square on, how much liked */
-float worth(int i, vec3 p, vec3 n) { vec3 d = p - uCamAt[i].xyz; float l = length(d), face = max(dot(n, -d) / l, 0.0); return uCamAt[i].w * smoothstep(0.02, 0.35, face) * smoothstep(0.7, 2.0, uMid[i].z * face / l) * (0.35 + 0.65 * min(1.0, uMid[i].z * face / l / 6.0)); }
+float worth(int i, vec3 p, vec3 n) { vec3 d = p - uCamAt[i].xyz; float l = length(d), face = max(dot(n, -d) / l, 0.0); return uCamAt[i].w * smoothstep(0.02, 0.35, face) * smoothstep(uSharp.x, uSharp.y, uMid[i].z * face / l) * (0.35 + 0.65 * min(1.0, uMid[i].z * face / l / 6.0)); }
 /** the face of the block a wall borrows from: 0 itself, 1 the one across, 2 and 3 round its corners. k, f: its column and how far into it, 0 to 1 */
 vec3 borrowed(int face, vec3 p, vec3 n, vec4 mate, float k, float f, out vec3 m) {
   m = n; if (face == 0) return p; vec2 s = along(n), r = p.xy - mate.xy; float a = dot(r, s), h = abs(dot(r, n.xy));
@@ -134,10 +153,10 @@ uniform highp sampler2DArray uPhotos;
 /** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
 bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; bool fog = uTone[i].x > 0.0005; if (d.z < (fog ? -0.07 : -0.012) * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; if (fog && min(t.r, t.b) > 0.5) return true; // a foggy day's sky is white
   bool blue = (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); if (!blue || uCamAt[i].z > WATER) return blue;
-  // from the water every tower stands higher than the camera, and glass is as blue as the sky it mirrors: the sky is also plain, without the lines of floors
+  // from the water every tower stands higher than the camera, and glass is as blue as the sky it mirrors: the sky is also plain, without the lines of floors, and has the color at the top of the picture
   vec2 s = uLens[i].xy * ROW * 0.2 / max(dot(d, uCamF[i]), 1.0); float lo = 1.0, hi = 0.0;
   for (int k = 0; k < 9; k++) { vec2 a = c + s * vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * vec2(0.6, 1.0); float l = dot(textureLod(uPhotos, vec3(a.x, 1.0 - a.y, float(i)), 0.5).rgb, vec3(0.3, 0.59, 0.11)); lo = min(lo, l); hi = max(hi, l); }
-  return hi - lo < 0.03; }
+  return hi - lo < 0.03 && distance(t, textureLod(uPhotos, vec3(c.x, 0.03, float(i)), 3.0).rgb) < 0.2; }
 `;
 /** draws the plan: a wall's own coordinates in the plan become the place on the picture */
 export const PLAN_VERT = `precision highp float; precision highp int;
@@ -175,15 +194,16 @@ void main() {
       for (int g = 0; g < 9; g++) { float c = g == 0 ? 0.0 : float((g + 1) / 2) * ((g & 1) == 1 ? 1.0 : -1.0) * (g > 4 ? 1.5 : 1.0); c = floor(c); if (col + c < 0.0 || col + c >= cols) continue;
         float seen = 0.0; for (float r = rows > 2.0 ? 1.0 : 0.0; r < min(rows, 26.0); r += 1.0) { if (seen >= 3.0 && p.z + (row - r - 0.5) * ROW < low) break; vec3 m, q = borrowed(face, p + vec3(S * c * cw, (row - r) * ROW), n, vMate, col + c, 0.5, m); if (!whole(i, q, m)) break; seen += 1.0; }
         if (seen > most) { most = seen; from = c; } if (most >= need) break; }
-      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, rows > 12.0 ? 3.0 : 2.0) && most > 0.0) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat, and half a word borrowed from the next piece reads as nonsense
+      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, rows > 12.0 ? 3.0 : 2.0) && most > 0.0 && most >= rows * (face > 0 ? uShare.y : uShare.x)) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat, and half a word borrowed from the next piece reads as nonsense
         float r = row; if (row >= first + most) { float top = most > 6.0 ? 3.0 : most > 3.0 ? 1.0 : 0.0; r = first + top + mod(row - first - most, most - top); }
         else if (from != 0.0 && most > 5.0 && row < 3.0) r = row + 3.0; best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
   }
   pick.y -= down; outColor = pick / 255.0;
 }`;
 export const PHOTO_GLSL = `
-uniform highp sampler2DArray uPhotos; uniform highp sampler2D uPlan, uLayMap; uniform vec3 uLay;
+uniform highp sampler2D uPlan, uLayMap; uniform vec3 uLay;
 ${COMMON}
+${SKY}
 /** the haze between that camera and the wall taken out, then all photos to one brightness */
 vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); c = max((c - t.y * (1.0 - k)) / k * t.z, 0.0); float l = max(c.r, max(c.g, c.b)), top = l < 0.68 ? l : 0.68 + 0.24 * (1.0 - exp((0.68 - l) / 0.24)); return c * (top / max(l, 0.001)); } // sunlit stone keeps its marks: no flat white
 vec3 shot(int i, vec3 p, vec3 dx, vec3 dy) { vec3 d = p - uCamAt[i].xyz; vec2 c = inPhoto(i, d), a = inPhoto(i, d + dx) - c, b = inPhoto(i, d + dy) - c; return clear_(i, textureGrad(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), vec2(a.x, -a.y), vec2(b.x, -b.y)).rgb, length(d)); }
@@ -197,6 +217,12 @@ vec4 photoWall(vec3 p, vec3 n, vec2 plan, vec4 rect, vec4 mate, vec3 dx, vec3 dy
   vec2 cell = clamp(floor(plan), rect.xy, rect.xy + rect.zw - 1.0); vec4 t = floor(texelFetch(uPlan, ivec2(cell), 0) * 255.0 + 0.5); if (t.a < 1.0) return vec4(0.0);
   int code = int(t.r), i = (code & 15) - 1, face = code >> 4; float c = t.b - 128.0; vec2 s = along(n); vec3 m, q = borrowed(face, vec3(p.xy + s * c * mate.w, p.z + (t.g - 128.0) * ROW), n, mate, cell.x - rect.x + c, plan.x - cell.x, m); vec2 r = along(m);
   if (face != 0) { dx = vec3(r * dot(dx.xy, s), dx.z); dy = vec3(r * dot(dy.xy, s), dy.z); } return vec4(shot(i, q, dx, dy), 1.0);
+}
+/** a face that is neither a wall nor a roof, like the leaning sides of the Shard: no plan holds it, so every pixel picks its photo. Few buildings are shaped like that */
+vec4 photoShape(vec3 p, vec3 n, vec3 dx, vec3 dy) {
+  int best = -1; float top = 0.02;
+  for (int i = 0; i < uPhotoN; i++) { float v = worth(i, p, n); if (v <= top || inSight(i, p, n, true) < 0.5 || newer(p.xy, i) != 0 || sky(i, p)) continue; best = i; top = v; }
+  return best < 0 ? vec4(0.0) : vec4(shot(best, p, dx, dy), 1.0);
 }
 /** a touch of punch: photos through haze come out flat */
 vec3 crisp(vec3 c) { return clamp(mix(c, c * c * (3.0 - 2.0 * c), 0.35), 0.0, 1.0); }

@@ -72,7 +72,7 @@ void main() {
   vec3 n = normalize(vN), view = normalize(vPos - uCam); if (!gl_FrontFacing) n = -n;
   vec3 px_ = dFdx(vTrue), py_ = dFdy(vTrue); vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   if (uPhotoOn > 0.5) {
-    vec4 ph = vec4(0.0); if (vRect.z > 0.0) ph = photoWall(vTrue, n, vPlan, vRect, vMate, px_, py_); else if (n.z > 0.5) ph = photoAt(vTrue, px_, py_);
+    vec4 ph = vec4(0.0); if (vRect.z > 0.0) ph = photoWall(vTrue, n, vPlan, vRect, vMate, px_, py_); else if (n.z > 0.5) ph = photoAt(vTrue, px_, py_); else ph = photoShape(vTrue, n, px_, py_);
     if (ph.a > 0.3) { outColor = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 1.0); return; }
   }
   vec3 c; float sunN = max(dot(n, uSun), 0.0), sky = skyAt(vPos, n), sun = sunN > 0.0 ? sunAt(vPos, n) : 0.0;
