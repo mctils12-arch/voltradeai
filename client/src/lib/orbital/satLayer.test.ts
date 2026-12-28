@@ -103,7 +103,7 @@ test('LOD: u_opacity is declared OUTSIDE the GLOBE guard and scales the final al
   const outside = __outside;
   assert.ok(outside.includes('uniform float u_opacity;'),
     'u_opacity must compile in BOTH projection variants (declared outside #ifdef GLOBE)');
-  const alphaMul = src.indexOf('v_color.a *= u_opacity;');
+  const alphaMul = src.indexOf('v_color.a *= u_opacity *');
   const classColor = src.indexOf('cls < 0.5 ? u_colorLEO');
   assert.ok(alphaMul > classColor && classColor >= 0,
     'the fade multiplies alpha AFTER class-color selection so it composes with class alpha');
