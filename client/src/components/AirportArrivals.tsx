@@ -169,7 +169,7 @@ function Landings({ b, now }: { b: ArrivalsBoard; now: number }) {
         <div key={`${r.hex}-${r.down_at}`} role="listitem" className="vt-arr-item">
           <span className="who">{who(r)}</span><span className="rwy">{r.runway}</span>
           <span className="when">{live ? (r.estimate ? (now > r.estimate.late ? "due any minute" : `due about ${clock(r.estimate.at)}`) : `down ${agoWords(now - r.down_at)}`)
-            : r.taxi_min != null && r.place ? `${r.place}, ${min1(r.taxi_min)} min` : `down ${clock(r.down_at)}`}</span>
+            : r.place ? (r.taxi_min != null ? `${r.place}, ${min1(r.taxi_min)} min` : `${r.place}, down ${clock(r.down_at)}`) : `down ${clock(r.down_at)}`}</span>
         </div>
       ))}
     </div>

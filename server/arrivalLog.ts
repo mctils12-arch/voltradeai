@@ -52,6 +52,8 @@ export interface LandingView {
   runway: string; strip: string | null;
   /** touchdown: seen, or (on final) expected */
   down_at: number; down_expected: boolean;
+  /** seen between the inner runways, where the terminals are */
+  on_side: boolean;
   parked_at: number | null; place: string | null; taxi_min: number | null;
   estimate: TaxiEstimate | null;
   honesty: string;
@@ -66,17 +68,18 @@ export function landingView(tr: ArrivalTracker, hex: string, now: number): Landi
     estimateTaxi(spec, rows, { runway, downAt, area: likelyArea(rows, { hex, callsign }), airline: airlineOf(callsign) != null });
   const fin = tr.onFinal(hex, now);
   if (fin) {
-    return { ...base, state: "on_final", runway: fin.runway, strip: stripOf(spec, fin.runway)?.name ?? null, down_at: fin.lands_at, down_expected: true,
+    return { ...base, state: "on_final", runway: fin.runway, strip: stripOf(spec, fin.runway)?.name ?? null, down_at: fin.lands_at, down_expected: true, on_side: false,
       parked_at: null, place: null, taxi_min: null, estimate: est(fin.runway, fin.lands_at, tr.callsign(hex)) };
   }
   const l = tr.latest(hex, now);
   if (!l) return null;
-  const out = { ...base, runway: l.runway, strip: stripOf(spec, l.runway)?.name ?? null, down_at: l.down_at, down_expected: false,
+  const out = { ...base, runway: l.runway, strip: stripOf(spec, l.runway)?.name ?? null, down_at: l.down_at, down_expected: false, on_side: l.side_seen,
     parked_at: l.parked_at, place: l.place, taxi_min: l.taxi_s == null ? null : Math.round(l.taxi_s / 60) };
   if (l.parked_at != null) return { ...out, state: "parked", estimate: null };
   const e = est(l.runway, l.down_at, l.callsign);
   const live = tr.moving(now).includes(l);
-  return { ...out, state: live ? "taxiing" : "landed", estimate: live ? e : null };
+  // it is on the terminal side already: a time to get there has nothing left to say
+  return { ...out, state: live ? "taxiing" : "landed", estimate: live && !(e?.to === "side" && l.side_seen) ? e : null };
 }
 
 export interface TaxiRow { runway: string; strip: string | null; landings: number; gate: Spread | null; ramp: Spread | null; side: Spread | null }

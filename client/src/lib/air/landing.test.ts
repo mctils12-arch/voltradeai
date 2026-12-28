@@ -9,13 +9,16 @@ const T = 1_798_480_000_000, clock = (ms: number) => `T${(ms - T) / 60_000 >= 0 
 const est = { to: "side", words: "Terminal side", at: T + 7 * 60_000, early: T + 6 * 60_000, late: T + 9 * 60_000, basis: "204 recorded landings on 01L" };
 const raw = { airport: "KCLT", state: "taxiing", runway: "01L", strip: "far runway, by I-485", down_at: T, parked_at: null, place: null, taxi_min: null, estimate: est, honesty: "h" };
 
-test("a landed plane: runway, how long ago, and an arrival that is always 'about', with its range", () => {
+test("a landed plane: runway, how long ago, and a countdown that is always 'about', with its time and range", () => {
   const l = parseLanding(raw); assert.ok(l);
   const s = landingLines(l, T + 4 * 60_000, clock);
   assert.equal(s.landed, "Landed T+0 on runway 01L, 4 min ago");
-  assert.equal(s.arrival, "Terminal side about T+7"); assert.equal(s.estimated, true);
-  assert.equal(s.detail, "Far runway, by I-485. Usually 6 to 9 min after touchdown, from 204 recorded landings on 01L");
+  assert.equal(s.arrival, "Terminal side in about 3 min"); assert.equal(s.estimated, true);
+  assert.equal(s.detail, "About T+7. Far runway, by I-485. Usually 6 to 9 min, from 204 recorded landings on 01L");
   assert.equal(landingLines(l, T + 12 * 60_000, clock).arrival, "Terminal side any minute");
+  // there already, with no gate time to give yet
+  const side = parseLanding({ ...raw, on_side: true, estimate: null }); assert.ok(side);
+  assert.deepEqual([landingLines(side, T, clock).arrival, landingLines(side, T, clock).estimated], ["On the terminal side, taxiing to its gate", false]);
 });
 test("on final it has not landed yet; parked is a fact, not an estimate", () => {
   const f = parseLanding({ ...raw, state: "on_final", down_at: T + 3 * 60_000 }); assert.ok(f);

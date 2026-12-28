@@ -9,7 +9,7 @@ export interface LandingEstimate { to: "gate" | "ramp" | "side"; words: string; 
 export interface Landing {
   airport: string; state: "on_final" | "taxiing" | "parked" | "landed";
   runway: string; strip: string | null; down_at: number;
-  parked_at: number | null; place: string | null; taxi_min: number | null;
+  on_side: boolean; parked_at: number | null; place: string | null; taxi_min: number | null;
   estimate: LandingEstimate | null; honesty: string;
 }
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -25,6 +25,7 @@ export function parseLanding(raw: unknown): Landing | null {
     ? { to: (e.to === "gate" || e.to === "ramp" ? e.to : "side") as LandingEstimate["to"], words: str(e.words) as string, at: e.at, early: e.early, late: e.late, basis: str(e.basis) ?? "" } : null;
   return {
     airport: str(o.airport) ?? "", state: o.state as Landing["state"], runway: str(o.runway) as string, strip: str(o.strip), down_at: o.down_at,
+    on_side: o.on_side === true,
     parked_at: fin(o.parked_at) ? o.parked_at : null, place: str(o.place), taxi_min: fin(o.taxi_min) ? o.taxi_min : null,
     estimate, honesty: str(o.honesty) ?? "",
   };
@@ -43,7 +44,9 @@ export function landingLines(l: Landing, now: number, clock: (ms: number) => str
   }
   const landed = l.state === "on_final" ? `Lining up for ${on}, down ${clock(l.down_at)}` : `Landed ${clock(l.down_at)} on ${on}, ${agoWords(now - l.down_at)}`;
   const e = l.estimate;
-  if (!e) return { landed, arrival: null, estimated: false, detail: strip };
+  if (!e) return { landed, arrival: l.state === "taxiing" && l.on_side ? "On the terminal side, taxiing to its gate" : null, estimated: false, detail: strip };
   const lo = minutes(e.early - l.down_at), hi = Math.max(lo + 1, minutes(e.late - l.down_at));
-  return { landed, arrival: now > e.late ? `${e.words} any minute` : `${e.words} about ${clock(e.at)}`, estimated: true, detail: `${strip ? `${strip}. ` : ""}Usually ${lo ? `${lo} to ${hi}` : `under ${hi}`} min after touchdown, from ${e.basis}` };
+  // the countdown runs to the middle time; past it the plane is due
+  const left = Math.ceil((e.at - now) / 60_000);
+  return { landed, arrival: left < 1 ? `${e.words} any minute` : `${e.words} in about ${left} min`, estimated: true, detail: `About ${clock(e.at)}. ${strip ? `${strip}. ` : ""}Usually ${lo ? `${lo} to ${hi}` : `under ${hi}`} min, from ${e.basis}` };
 }
