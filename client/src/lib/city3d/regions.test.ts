@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { originAt } from "./camera.ts";
 import { handheld, memoryFor, vramBudget } from "./cityLayer.ts";
-import { PLACES, placeAbout, REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
+import { cityAt, PLACES, placeAbout, REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
+import { buildAnyMesh } from "./solidTile.ts";
 import type { GridIndex } from "./worldGrid.ts";
 
 const tile = (lng: number, lat: number): [number, number] => { const o = originAt(lng, lat); return [Math.floor(o.x * 2 ** 15), Math.floor(o.y * 2 ** 15)]; };
@@ -72,4 +74,13 @@ test("New York and London: every tile with only open outlines says so in the set
   assert.ok(open > 600, `${open}`);
   assert.match(placeAbout(...tile(-73.9857, 40.7484)), /^New York/); assert.match(placeAbout(...tile(-0.1246, 51.5007)), /^London/); assert.equal(placeAbout(...tile(-80.8431, 35.2271)), "");
   assert.equal(PLACES.length, 2);
+});
+
+test("every building tile that ships can be built, with what its own city puts on the roofs", () => {
+  const dir = new URL("../../../public/city3d/", import.meta.url), tiles = (JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as { tiles: GridIndex["tiles"] }).tiles, failed: string[] = []; let n = 0;
+  for (const [key, t] of Object.entries(tiles)) for (const f of [t.b, t.o, t.s]) {
+    if (!f) continue; const [x, y] = key.split("/").map(Number); n++;
+    try { buildAnyMesh(new Uint8Array(gunzipSync(readFileSync(new URL(f[0], dir)))).buffer, cityAt(x, y)); } catch (e) { failed.push(`${f[0]}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  assert.ok(n > 900); assert.deepEqual(failed, []);
 });
