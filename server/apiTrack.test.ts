@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { TRACK_MAX_POINTS, trackAnswer, trackHours, trackId, trackRequest, trackWindow } from "./apiTrack";
+import { API_TRACK_MAX_POINTS, trackAnswer, trackHours, trackId, trackRequest, trackWindow } from "./apiTrack";
 import { recentTrackAsync } from "./datacoreArchive";
 
 const NOW = Date.UTC(2026, 11, 28, 15, 0, 0);
@@ -48,7 +48,7 @@ test("only positions inside the asked hours come back, with the window that was 
 });
 
 test("a read that hit the limit says older positions may be missing, unless they fall outside the window", () => {
-  const read = Array.from({ length: TRACK_MAX_POINTS }, (_, i) => at(((TRACK_MAX_POINTS - i) * 60) / 3600));
+  const read = Array.from({ length: API_TRACK_MAX_POINTS }, (_, i) => at(((API_TRACK_MAX_POINTS - i) * 60) / 3600));
   const day = trackAnswer({ id: "a1b2c3", kind: "aircraft", read, hours: 24, nowMs: NOW });
   assert.equal(day.truncated, true);
   assert.match(day.note ?? "", /newest 500/);
@@ -66,12 +66,12 @@ test("a ship's track is cleaned like the map's: a second transmitter on the numb
   assert.equal(trackAnswer({ id: "FI-1", kind: "trains", read: here, hours: 24, nowMs: NOW }).sanity, undefined);
 });
 
-test("TRACK_MAX_POINTS is the archive read's own limit", async () => {
+test("API_TRACK_MAX_POINTS is the archive read's own limit", async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-track-"));
   fs.mkdirSync(path.join(base, "aircraft"));
   fs.writeFileSync(path.join(base, "aircraft", "2026-12-28-14.jsonl"),
     Array.from({ length: 620 }, (_, i) => JSON.stringify({ t: NOW / 1000 - 3600 + i, i: "a1b2c3", la: 50, lo: 1 })).join("\n"));
-  assert.equal((await recentTrackAsync("aircraft", "a1b2c3", base, NOW)).length, TRACK_MAX_POINTS);
+  assert.equal((await recentTrackAsync("aircraft", "a1b2c3", base, NOW)).length, API_TRACK_MAX_POINTS);
   fs.rmSync(base, { recursive: true, force: true });
 });
 

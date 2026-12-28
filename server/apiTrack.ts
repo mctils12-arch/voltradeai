@@ -8,7 +8,7 @@ const isTrackKind = (k: string): k is TrackKind => k === "aircraft" || k === "ve
 export interface TrackPoint { t: number; la: number; lo: number; al?: number }
 
 /** The newest positions one read returns (datacoreArchive.ts recentTrackAsync). */
-export const TRACK_MAX_POINTS = 500;
+export const API_TRACK_MAX_POINTS = 500;
 export const TRACK_DEFAULT_HOURS = 24;
 /** The read covers today and yesterday in UTC, so 48 hours is the most it can ever hold. */
 export const TRACK_MAX_HOURS = 48;
@@ -71,13 +71,13 @@ export function trackAnswer(o: { id: string; kind: TrackKind; read: readonly Tra
   const inWindow = o.read.filter((p) => p.t >= window.from);
   const ship = o.kind === "vessels" ? vesselTrackPayload(inWindow, o.shiptype) : null;
   const points = ship ? ship.points : inWindow;
-  const truncated = o.read.length >= TRACK_MAX_POINTS && o.read[0].t > window.from;
+  const truncated = o.read.length >= API_TRACK_MAX_POINTS && o.read[0].t > window.from;
   const notes: string[] = [];
   if (window.to - window.from < o.hours * 3600) notes.push("positions are read from midnight UTC of the day before, so this answer covers less than the hours asked for; see window");
-  if (truncated) notes.push(`only the newest ${TRACK_MAX_POINTS} positions are read, so older ones in this window may be missing`);
+  if (truncated) notes.push(`only the newest ${API_TRACK_MAX_POINTS} positions are read, so older ones in this window may be missing`);
   if (!points.length) notes.push("no recorded positions for this id in this window");
   return {
-    id: o.id, kind: o.kind, hours: o.hours, window, count: points.length, max_points: TRACK_MAX_POINTS, truncated,
+    id: o.id, kind: o.kind, hours: o.hours, window, count: points.length, max_points: API_TRACK_MAX_POINTS, truncated,
     ...(notes.length ? { note: notes.join(". ") } : {}),
     points,
     ...(ship ? { other_transmitters: ship.other_transmitters, sanity: ship.sanity } : {}),

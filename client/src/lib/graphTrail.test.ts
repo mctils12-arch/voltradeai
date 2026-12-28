@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TRAIL_MAX, asGraph, nameLast, previousStop, stepBack, stepTo, type GraphStop } from "./graphTrail";
+import { GRAPH_TRAIL_MAX, asGraph, nameLast, previousStop, stepBack, stepTo, type GraphStop } from "./graphTrail";
 
 const stld: GraphStop = { entity: "company:STLD", label: "Steel Dynamics" };
 const plant: GraphStop = { entity: "facility:7", label: "Sinton Mill" };
@@ -23,9 +23,9 @@ test("opening the open name again is not a step", () => {
 
 test("a long walk keeps its newest steps", () => {
   let t: GraphStop[] = [];
-  for (let i = 0; i < TRAIL_MAX + 5; i++) t = stepTo(t, { entity: `e${i}`, label: `n${i}` });
-  assert.equal(t.length, TRAIL_MAX);
-  assert.equal(t[t.length - 1].entity, `e${TRAIL_MAX + 4}`);
+  for (let i = 0; i < GRAPH_TRAIL_MAX + 5; i++) t = stepTo(t, { entity: `e${i}`, label: `n${i}` });
+  assert.equal(t.length, GRAPH_TRAIL_MAX);
+  assert.equal(t[t.length - 1].entity, `e${GRAPH_TRAIL_MAX + 4}`);
 });
 
 test("what was kept for the tab is checked before it is used", () => {

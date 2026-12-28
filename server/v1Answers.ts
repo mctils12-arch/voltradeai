@@ -13,10 +13,10 @@ export function publicArchiveStats<T extends { base?: unknown }>(stats: T): Omit
   return rest;
 }
 
-export const CONTRACTS_CAP = 500;
+export const V1_CONTRACTS_CAP = 500;
 
 /** The largest contract actions by size, as the open page lists them, with how many are held and how many are here. */
 export function contractsPart<T extends { amt: number }>(txns: readonly T[]): { total: number; returned: number; contracts: T[] } {
-  const contracts = largestContracts(txns, CONTRACTS_CAP);
+  const contracts = largestContracts(txns, V1_CONTRACTS_CAP);
   return { total: txns.length, returned: contracts.length, contracts };
 }

@@ -2,13 +2,13 @@
 // can be taken back on the page itself (the address stays #/data/graph).
 export interface GraphStop { /** what was asked for: an id, or the words typed */ entity: string; label: string }
 
-export const TRAIL_MAX = 20;
+export const GRAPH_TRAIL_MAX = 20;
 
 /** Opening the name that is already open is not a step. */
 export function stepTo(trail: readonly GraphStop[], stop: GraphStop): GraphStop[] {
   const last = trail[trail.length - 1];
   const base = last?.entity === stop.entity ? trail.slice(0, -1) : trail;
-  return [...base, stop].slice(-TRAIL_MAX);
+  return [...base, stop].slice(-GRAPH_TRAIL_MAX);
 }
 
 /** The answer's own id and name take the place of the words that found it. */
@@ -31,6 +31,6 @@ export function asGraph(v: unknown): KeptGraph | null {
   if (!Array.isArray(o.trail)) return null;
   const text = (x: unknown): x is string => typeof x === "string" && x !== "" && x.length <= 200;
   const trail = o.trail.filter((s): s is GraphStop => !!s && text((s as GraphStop).entity) && text((s as GraphStop).label))
-    .map(({ entity, label }) => ({ entity, label })).slice(-TRAIL_MAX);
+    .map(({ entity, label }) => ({ entity, label })).slice(-GRAPH_TRAIL_MAX);
   return trail.length ? { trail, hops: o.hops === 2 || o.hops === 3 ? o.hops : 1 } : null;
 }

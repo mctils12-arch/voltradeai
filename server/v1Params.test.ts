@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { V1_CHECKS, isDay, v1QueryProblem } from "./v1Params";
-import { CONTRACTS_CAP, contractsPart, publicArchiveStats, topCount } from "./v1Answers";
+import { V1_CONTRACTS_CAP, contractsPart, publicArchiveStats, topCount } from "./v1Answers";
 import { apiMeta, openApiSpec } from "./apiProduct";
 import { archiveStats } from "./datacoreArchive";
 
@@ -56,7 +56,7 @@ test("top is at least 1", () => {
 test("contracts: the largest by size, how many are here and how many are held", () => {
   const held = Array.from({ length: 700 }, (_, i) => ({ amt: i % 2 ? i : -i }));
   const r = contractsPart(held);
-  assert.deepEqual([r.total, r.returned, r.contracts.length], [700, CONTRACTS_CAP, CONTRACTS_CAP]);
+  assert.deepEqual([r.total, r.returned, r.contracts.length], [700, V1_CONTRACTS_CAP, V1_CONTRACTS_CAP]);
   assert.equal(r.contracts[0].amt, 699);
   assert.equal(r.contracts[1].amt, -698, "a large cut counts by its size");
   assert.deepEqual(contractsPart([]), { total: 0, returned: 0, contracts: [] });

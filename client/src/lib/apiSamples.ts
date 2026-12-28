@@ -32,14 +32,15 @@ export const isNotReady = (data: unknown): boolean =>
   !!data && typeof data === "object" && (data as { warming_up?: unknown }).warming_up === true;
 
 /** One whole /api/v1 answer: the same wrapper on every address, the data inside it. */
+// written as the JSON it documents: an answer's text, not a source shown on the map
 export const WRAPPER_SAMPLE = {
-  api_version: "v1",
-  license: "the source's terms, in words",
-  attribution: "who to name when you use it",
-  resell: "ok",
-  generated_at: "2026-12-28T14:00:00.000Z",
-  disclaimer: "data as-is; not for safety-of-life use",
-  data: { count: 1, failures: [{ name: "Example Bank" }] },
+  "api_version": "v1",
+  "license": "the source's terms, in words",
+  "attribution": "who to name when you use it",
+  "resell": "ok",
+  "generated_at": "2026-12-28T14:00:00.000Z",
+  "disclaimer": "data as-is; not for safety-of-life use",
+  "data": { count: 1, failures: [{ name: "Example Bank" }] },
 };
 
 export const ERROR_SAMPLE = { error: "days must be a number", docs: "/developers" };

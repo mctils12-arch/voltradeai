@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { STATES, STATE_RATES_AS_OF, stateListWord, stateNote } from "./stateTax";
-import { countedTrades, tradesToFix, uncertainTrades } from "./taxTrades";
+import { countedTrades, incomeToFix, tradesToFix, uncertainTrades } from "./taxTrades";
 
-const t = (o: object = {}) => ({ account: "taxable", buy_date: "2025-01-02", sell_date: "2026-03-04", proceeds: "100", cost_basis: "60", ...o });
+const t = (o: object = {}) => ({ symbol: "AAA", account: "taxable", buy_date: "2025-01-02", sell_date: "2026-03-04", proceeds: "100", cost_basis: "60", ...o });
 const blank = t({ buy_date: "", sell_date: "", proceeds: "", cost_basis: "" });
 
 test("a trade with money but no sell date stops the estimate and is named", () => {
-  assert.equal(tradesToFix([t(), t({ sell_date: "" })]), "Trade 2 has no sell date. Add it, or clear the amounts.");
+  assert.equal(tradesToFix([t(), t({ sell_date: "" })]), "Trade 2 has no sell date. Add it, or enter only the buy date for shares you still hold.");
   assert.match(tradesToFix([t({ sell_date: "" }), t({ sell_date: "" }), t({ sell_date: "" })])!, /^Trades 1, 2 and 3 have no sell date/);
   assert.match(tradesToFix([t({ buy_date: "2026-05-01" })])!, /sold before the buy date/);
 });
@@ -15,6 +15,21 @@ test("a trade with money but no sell date stops the estimate and is named", () =
 test("an empty row is no trade: income alone can still be estimated", () => {
   assert.equal(tradesToFix([blank]), null);
   assert.deepEqual(countedTrades([blank, t()]), [t()]);
+});
+
+test("shares still held go in with a buy date alone, and need a symbol", () => {
+  const held = t({ sell_date: "", proceeds: "" });
+  const dateOnly = t({ sell_date: "", proceeds: "", cost_basis: "" });
+  assert.equal(tradesToFix([t(), held, dateOnly]), null);
+  assert.deepEqual(countedTrades([held, dateOnly, blank]), [held, dateOnly]);
+  assert.match(tradesToFix([t({ symbol: "", sell_date: "", proceeds: "" })])!, /^Trade 1 is shares you still hold. Add the symbol/);
+});
+
+test("amounts and income below zero, and a rate over 100, are refused", () => {
+  assert.match(tradesToFix([t({ proceeds: "-5" })])!, /^Trade 1 has an amount below zero/);
+  assert.match(incomeToFix({ w2: "-1", inc1099: "", stateRate: "" })!, /W-2/);
+  assert.match(incomeToFix({ w2: "", inc1099: "", stateRate: "450" })!, /between 0 and 100/);
+  assert.equal(incomeToFix({ w2: "", inc1099: "", stateRate: "4.5" }), null);
 });
 
 test("a missing buy date is said beside the result, except in a sheltered account", () => {

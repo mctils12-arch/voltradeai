@@ -120,7 +120,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   kept.current = keepGood(kept.current, sym, q.data, q.dataUpdatedAt);
   const data = kept.current?.data;
   const didNotLoad = q.isError || !!q.data?.error;
-  const { refetch } = q;
+  const askAgain = q.refetch;
   // the page (TradeSheet) or the ten panels at once; the page is what opens, and the choice is remembered
   const [view, setViewState] = useState<"page" | "panels">(readView);
   const setView = useCallback((v: "page" | "panels") => { setViewState(v); writeView(v); }, []);
@@ -145,9 +145,9 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
     const t = symbolFromInput(raw);
     if (!t) { setProblem(NOT_A_SYMBOL); return; }
     setLookup(t); setProblem(null);
-    if (t === sym && didNotLoad) void refetch(); // the page says to try again: the same symbol asks again
+    if (t === sym && didNotLoad) void askAgain(); // the page says to try again: the same symbol asks again
     else setActiveTicker(t);
-  }, [sym, didNotLoad, refetch]);
+  }, [sym, didNotLoad, askAgain]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
