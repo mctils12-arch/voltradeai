@@ -19,6 +19,7 @@
 // longer than that just before the stop. A restart, a feed outage or a lost signal
 // therefore leaves a landing without a taxi time, never with a long one.
 
+import { isScheduledAirlineFlight } from "./filedPlanPrivacy";
 import { classifyRunwayFix, runwayEnds, type RunwayEnd } from "./runwayDetect";
 import type { LL } from "./cifp";
 
@@ -300,7 +301,9 @@ export function localHour(ms: number, tz: string): number {
 }
 
 /** the letters an airline's flight number starts with ("AAL1586" → "AAL"); null for a tail number */
-export const airlineOf = (cs: string | null | undefined): string | null => /^([A-Z]{3})\d/.exec(String(cs ?? "").toUpperCase())?.[1] ?? null;
+/** the scheduled airline of a flight number, by the table filed plans use: null for a tail number, a
+ *  charter, a fractional or company operator, and a code that table does not name */
+export const airlineOf = (cs: string | null | undefined): string | null => (isScheduledAirlineFlight(cs) ? String(cs).trim().toUpperCase().slice(0, 3) : null);
 
 /** Where this plane usually parks: its own last stops first, then its airline's. null = not known yet. */
 export function likelyArea(rows: readonly Landing[], who: { hex: string; callsign: string | null }): string | null {

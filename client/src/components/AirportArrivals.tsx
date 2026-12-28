@@ -75,7 +75,7 @@ export function ArrivalsBody({ b, now, sel, onSel }: { b: ArrivalsBoard; now: nu
       <FieldPicture b={b} sel={sel} />
       <TaxiPlot b={b} sel={sel} onSel={onSel} />
       <Landings b={b} now={now} />
-      <p className="vt-arrivals-note">{b.honesty}{b.private_hidden ? ` ${b.private_hidden} private and company landings are counted, not listed.` : ""}</p>
+      <p className="vt-arrivals-note">{b.honesty}{b.private_hidden ? ` ${b.private_hidden} private, charter and company landings are counted, not listed.` : ""}</p>
     </div>
   );
 }

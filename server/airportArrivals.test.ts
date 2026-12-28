@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ArrivalTracker, MIN_OWN, airlineOf, estimateTaxi, likelyArea, localHour, placeAt, spread, type ArrivalFix, type Landing } from "./airportArrivals";
-import { KCLT, board, fixOf, landingView, readLog, startArrivalLog, tellable } from "./arrivalLog";
+import express from "express";
+import { KCLT, board, fixOf, landingView, readLog, registerArrivalRoutes, startArrivalLog, tellable } from "./arrivalLog";
 import { GROUND_POLL_MS, coversAirport, createGroundWatch, groundOffReason } from "./cltGround";
 
 const T0 = Date.UTC(2026, 11, 28, 17, 0, 0); // noon at Charlotte
@@ -83,7 +84,7 @@ test("once a plane has flown again, its last landing is no longer told", () => {
 });
 
 test("a visitor is told about airline landings only; the owner about every plane", () => {
-  for (const [cs, visitor] of [["AAL2956", true], ["N123AB", false], [null, false]] as const) {
+  for (const [cs, visitor] of [["AAL2956", true], ["JIA5534", true], ["N123AB", false], ["EJA846", false], ["XYZ12", false], ["AAL", false], [null, false]] as const) {
     const tr = new ArrivalTracker(KCLT), all = fly("36", B9, { who: { callsign: cs } }), t = all[all.length - 1].t;
     for (const f of all) tr.push(f);
     assert.equal(tellable(tr, base.hex, t, false), visitor); assert.equal(tellable(tr, base.hex, t, true), true);
@@ -260,4 +261,20 @@ test("feed: a refusal is counted, not retried; the off switch and commercial mod
   assert.equal(groundOffReason({}), null);
   assert.equal(groundOffReason({ CLT_GROUND_ENABLED: "0" }), "CLT_GROUND_ENABLED=0");
   assert.match(groundOffReason({ AIRCRAFT_MODE: "commercial" }) ?? "", /non-commercial/);
+});
+
+test("the routes: a visitor's airport list and plane answer leave out private, charter and company landings; the owner gets them", async () => {
+  const tr = new ArrivalTracker(KCLT), now = Date.now(), start = now - 40 * 60_000;
+  const who = [{ hex: "a00001", reg: "N1AA", callsign: "AAL2956", type: "A321" }, { hex: "a00002", reg: "N22PV", callsign: "N22PV", type: "C68A" }, { hex: "a00003", reg: "N33QS", callsign: "EJA846", type: "E55P" }, { hex: "a00004", reg: "N44CO", callsign: null, type: "GLF6" }];
+  for (const w of who) for (const f of fly("36", B9, { taxiMin: 3, start, who: w as never })) tr.push(f);
+  const app = express(); registerArrivalRoutes(app, { tracker: tr, watch: { status: () => ({}) } } as never);
+  const srv = app.listen(0); await new Promise((r) => srv.once("listening", r));
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/api/data`;
+    const r = await fetch(`${url}/airport-arrivals/kclt`), text = await r.text(), j = JSON.parse(text);
+    assert.deepEqual([...j.recent, ...j.taxiing].map((x: { callsign: string }) => x.callsign), ["AAL2956"]); assert.equal(j.private_hidden, 3); assert.equal(j.landings, 4);
+    for (const w of who.slice(1)) for (const v of [w.hex, w.reg]) assert.ok(!text.includes(v), `${v} is not in a visitor's list`);
+    for (const w of who) assert.equal((await (await fetch(`${url}/aircraft/landing/${w.hex}`)).json()).landing != null, w.callsign === "AAL2956", w.reg);
+    assert.equal(board(tr, now, true).recent.length, 4);
+  } finally { srv.close(); }
 });

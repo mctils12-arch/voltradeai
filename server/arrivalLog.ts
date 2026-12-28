@@ -7,7 +7,7 @@
 // KEPT: one JSON line per landing in airport_arrivals/KCLT-YYYY-MM.jsonl beside the archive
 // (about 3 MB a month), read back at start. It is not a stream of positions and has no public
 // download. A list of who parked where and when is about people for a private or company plane,
-// so visitors get airline flights only; the signed-in owner gets every row. The counts and the
+// so visitors get scheduled airline flights only (filedPlanPrivacy.ts's table); the signed-in owner gets every row. The counts and the
 // times use every landing.
 //
 // AN ESTIMATE SAYS SO. Until this log has MIN_OWN timed taxis for a runway, the time given is

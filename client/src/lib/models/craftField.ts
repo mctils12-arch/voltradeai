@@ -19,11 +19,11 @@
 
 import { versioned } from "../fileVersions.js";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M } from "../glElev.js";
+import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, NearFrame, VT_NEAR_GLSL, bindNear, inDoubles } from "../glElev.js";
 import { subsolarPoint } from "../celestial/ephemeris.js";
 import { PAINT_BYTES, VT_PAINT_GLSL, packPaint, type CraftPaint } from "./airPaint.js";
 import { CRAFT_MATERIAL, VT_CRAFT_GLSL } from "./craftShader.js";
-import { sharedProgram } from "./programCache.js";
+import { craftShaderKind, sharedProgram } from "./programCache.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, loadCraftMesh, type CraftMesh } from "./vtm2.js";
 
 /** Aircraft with a tailwheel, which park nose up: [tangent of the parked angle,
@@ -81,33 +81,31 @@ export const CRAFT_TRUE_COLOUR_PX = 58;
 
 export const craftUrl = (model: string): string => versioned(`/models/${model}.vtm`);
 
-/** GLSL: a craft anchor and its clip-space change per metre east/north/up. */
+/** GLSL: a craft anchor and its clip-space change per metre east/north/up. The
+ *  anchor is a short way from one near point, on the globe side too: projected
+ *  whole, a plane high up on the globe jumped about when zoomed in. */
 export const CRAFT_ANCHOR_GLSL = `
-uniform vec2 u_ref;        // reference mercator point (near the view centre)
-uniform vec4 u_refClip;    // its flat-map clip position, from doubles
+${VT_NEAR_GLSL}
 vec4 craftAnchor(vec2 d, float ele, out vec4 ce, out vec4 cn, out vec4 cu) {
-  vec2 xy = u_ref + d;
-  float k = cosh(${Math.PI.toFixed(8)} * (1.0 - 2.0 * xy.y)) * ${(1 / MAPLIBRE_WORLD_CIRCUMFERENCE_M).toExponential(10)};
+  vec2 xy = u_vtRef.xy + d;
+  float k = vtMercPerM(xy.y);
 #ifdef GLOBE
   mat4 F = u_projection_fallback_matrix;
 #else
   mat4 F = u_projection_matrix;
 #endif
-  vec4 a = u_refClip + F * vec4(d, ele * k, 0.0);
   ce = F * vec4(k, 0.0, 0.0, 0.0); cn = F * vec4(0.0, -k, 0.0, 0.0); cu = F * vec4(0.0, 0.0, k, 0.0);
 #ifdef GLOBE
   float t = u_projection_transition;
   if (t > 0.0) {
     vec3 up = projectToSphere(xy, xy);
     vec3 east = normalize(vec3(up.z, 0.0, -up.x)), north = cross(up, east);
-    vec4 g = u_projection_matrix * vec4(up * (1.0 + ele / GLOBE_RADIUS), 1.0);
-    a = mix(a, g, t);
     ce = mix(ce, u_projection_matrix * vec4(east / GLOBE_RADIUS, 0.0), t);
     cn = mix(cn, u_projection_matrix * vec4(north / GLOBE_RADIUS, 0.0), t);
     cu = mix(cu, u_projection_matrix * vec4(up / GLOBE_RADIUS, 0.0), t);
   }
 #endif
-  return a;
+  return vtNear3D(d, ele);
 }
 `;
 
@@ -119,7 +117,7 @@ in vec3 a_pos;      // 0..1 in the model's box
 in vec2 a_meta;     // paint slot, flags
 in vec4 a_nrm;      // normal, material (/127)
 in vec4 a_col;      // colour, baked occlusion
-in vec4 i_a;        // dx, dy (mercator from u_ref), altitude m, heading deg
+in vec4 i_a;        // dx, dy (mercator from u_vtRef), altitude m, heading deg
 in vec4 i_b;        // climb, velX, velY, 1 = on ground (more: a tailwheel type, 1 + how far ahead its main wheels are), below 0 = afloat (-1 - speed)
 in vec4 i_c;        // scaleX, scaleY, floor px, band
 in vec4 i_body, i_belly, i_tail, i_accent, i_engine, i_form; // the paint, packed by airPaint.packPaint
@@ -149,7 +147,7 @@ void main() {
 #ifdef GLOBE
   // far-side cull, same test as airLayer/satLayer
   if (u_projection_transition > 0.0 && u_projection_clipping_plane.w < 0.0) {
-    vec3 p = projectToSphere(u_ref + d) * (1.0 + ele / GLOBE_RADIUS);
+    vec3 p = projectToSphere(u_vtRef.xy + d) * (1.0 + ele / GLOBE_RADIUS);
     vec3 cam = u_projection_clipping_plane.xyz * (-1.0 / u_projection_clipping_plane.w);
     vec3 v = p - cam; float t = -dot(cam, v) / dot(v, v);
     if (t > 0.0 && t < 1.0) { vec3 c = cam + t * v; if (dot(c, c) < 0.998001) { hide(); return; } }
@@ -406,7 +404,7 @@ function flatClip(M: ArrayLike<number>, x: number, y: number): [number, number, 
   return [0, 1, 2, 3].map((r) => M[r] * x + M[4 + r] * y + M[12 + r]) as [number, number, number, number];
 }
 
-const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_ref", "u_refClip", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ"] as const;
+const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ"] as const;
 const A_MESH = ["a_pos", "a_meta", "a_nrm", "a_col"] as const;
 const A_INST = ["i_a", "i_b", "i_c", "i_body", "i_belly", "i_tail", "i_accent", "i_engine", "i_form"] as const;
 
@@ -432,6 +430,8 @@ export class CraftField {
   private dirty = false;
   private refX = 0;
   private refY = 0;
+  private refAltM = 0;
+  private readonly near = new NearFrame();
   private frameNo = 0;
   private shadows: { key: string; m: Float32Array; bias: number; perM: number; quad: number[] }[] = [];
   private shadowTex: WebGLTexture | null = null;
@@ -446,8 +446,8 @@ export class CraftField {
   get size(): number { return this.data ? this.data.byteLength / CRAFT_STRIDE_BYTES : 0; }
   get gpuBytes(): number { let n = this.data?.byteLength ?? 0; this.meshes.forEach((m) => { n += m.bytes; }); return n; }
 
-  /** Replace what is drawn. Items whose mesh has not loaded are skipped. */
-  setItems(items: CraftItem[], refX: number, refY: number): void {
+  /** Replace what is drawn, near the reference point. Items whose mesh has not loaded are skipped. */
+  setItems(items: CraftItem[], refX: number, refY: number, refAltM = 0): void {
     const list = items.map((i) => (i.close ? { ...i, model: closeModel(i.model) } : i)).filter((i) => craftMeshNow(craftUrl(i.model)));
     list.sort((p, q) => (drawKey(p) < drawKey(q) ? -1 : drawKey(p) > drawKey(q) ? 1 : 0));
     this.groups = [];
@@ -456,7 +456,7 @@ export class CraftField {
       if (g && !it.close && !g.close && g.model === it.model && g.hi === it.hi) { g.count++; g.casts ||= it.ground || !!it.water; }
       else this.groups.push({ model: it.model, hi: it.hi, close: it.close ? it : null, casts: it.ground || !!it.water, start: i, count: 1 });
     });
-    this.refX = refX; this.refY = refY;
+    this.refX = refX; this.refY = refY; this.refAltM = refAltM;
     this.data = list.length ? packCraft(list, refX, refY) : null;
     this.dirty = this.data != null;
   }
@@ -464,7 +464,7 @@ export class CraftField {
   draw(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: MapLibreMap | null, frame: FrameProjection, opts: CraftDrawOptions): void {
     if (!this.data || !this.groups.length) return;
     const pd = args.defaultProjectionData;
-    if (!this.prepare(gl, args, () => map?.triggerRepaint())) return;
+    if (!this.prepare(gl, args, map, () => map?.triggerRepaint())) return;
     this.frameNo++;
     const u = this.u, w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1;
     gl.useProgram(this.program);
@@ -475,8 +475,7 @@ export class CraftField {
     if (u.u_projection_fallback_matrix) gl.uniformMatrix4fv(u.u_projection_fallback_matrix, false, pd.fallbackMatrix);
     const M = (frame.t > 0 ? pd.fallbackMatrix : pd.mainMatrix) as ArrayLike<number>;
     const rc = flatClip(M, this.refX, this.refY);
-    gl.uniform2f(u.u_ref!, this.refX, this.refY);
-    gl.uniform4f(u.u_refClip!, rc[0], rc[1], rc[2], rc[3]);
+    bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(inDoubles(map, pd), frame.t, this.refX, this.refY, this.refAltM * (opts.altScale ?? 1)));
     gl.uniform1f(u.u_dt!, opts.dtSec ?? 0);
     gl.uniform1f(u.u_altScale!, opts.altScale ?? 1);
     gl.uniform1f(u.u_cssPx!, cssPixelRatio(map, w));
@@ -665,12 +664,12 @@ export class CraftField {
   }
 
   /**
-   * True when the program for this projection can draw; otherwise it is being
+   * True when the program can draw; otherwise it is being
    * built in the background and `wake` asks again. Until then the caller keeps
    * its plain shapes.
    */
-  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, wake: () => void): boolean {
-    const sd = args.shaderData;
+  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: unknown, wake: () => void): boolean {
+    const sd = craftShaderKind(gl, map, args.shaderData);
     const p = sharedProgram(gl, CRAFT_KEY + sd.variantName, () => ({ vert: CRAFT_VERT_SRC(sd.vertexShaderPrelude, sd.define), frag: CRAFT_FRAG_SRC }), wake);
     if (!p) return false;
     if (p !== this.program) {
