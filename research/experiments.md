@@ -11,7 +11,7 @@ CHANGED: 1 the depth picture has half the width and height on windows of 1,200 p
 MEASURED BEFORE THIS BUILD, by #2274 on the live page (owner's PC, 2560x1305, the chip's own timers, side by side): depths 9.2 to 4.3 ms, 7.7 to 5.5 with the PC slowed. No gain from a coarser depth mesh, smaller copies of the ground pictures, less anisotropy, no blending, or far tiles first.
 MEASURED WITH THIS BUILD: @@
 FALSIFIED BY: a gap in the ground at the edge of the view, a label that shows through a hill or fades in the open, or a frame no faster than before.
-TESTS: 13 new. The blocks left out are checked against MapLibre's own shader arithmetic for every corner of every cell, at tilts to 85 and globe zooms from 1.8 to 14.3: none has a corner in view.
+TESTS: 14 new. The blocks left out are checked against MapLibre's own shader arithmetic for every corner of every cell, at tilts to 85 and globe zooms from 1.8 to 14.3: none has a corner in view.
 ROLLBACK: revert.
 
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)

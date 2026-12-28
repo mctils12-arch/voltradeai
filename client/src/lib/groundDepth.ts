@@ -41,7 +41,7 @@ const drop = (t: Target | null | undefined): void => { t?.destroy(); };
 export function depthsAtHalfSize(painter: PainterLike | null | undefined): Restore {
   const fns = painter?.drawFunctions, stock = fns?.terrainDepth;
   if (!painter || !fns || typeof stock !== "function" || typeof painter.context?.viewport?.set !== "function") return none;
-  let own: Pick<TerrainLike, "_fbo" | "_fboCoordsTexture" | "_fboDepthTexture"> = {}, of: TerrainLike | null = null, size = [0, 0];
+  let own: Pick<TerrainLike, "_fbo" | "_fboCoordsTexture" | "_fboDepthTexture"> = {}, of: TerrainLike | null = null;
   // the depths themselves belong to the terrain, which throws them away when it goes
   const free = () => { drop(own._fbo); drop(own._fboCoordsTexture); own = {}; of = null; };
   const whole = (t: TerrainLike) => { drop(t._fboDepthTexture); drop(t._fbo); drop(t._fboCoordsTexture); delete t._fbo; delete t._fboCoordsTexture; delete t._fboDepthTexture; };
@@ -53,15 +53,16 @@ export function depthsAtHalfSize(painter: PainterLike | null | undefined): Resto
       return;
     }
     if (of !== t) { free(); whole(t); of = t; }
-    // MapLibre throws both pictures away when the window changes size: the whole one goes here, before it can take the half one along
-    if (t._fbo && (size[0] !== w || size[1] !== h)) { drop(t._fbo); drop(t._fboCoordsTexture); delete t._fbo; delete t._fboCoordsTexture; }
-    size = [w, h];
-    const seen = { fbo: t._fbo, coords: t._fboCoordsTexture };
+    const seen: { fbo?: Target | null; coords?: Target | null } = { fbo: t._fbo, coords: t._fboCoordsTexture };
     const put = (k: "_fbo" | "_fboCoordsTexture" | "_fboDepthTexture", v: Target | null | undefined) => { if (v) t[k] = v; else delete t[k]; };
     put("_fbo", own._fbo); put("_fboCoordsTexture", own._fboCoordsTexture); put("_fboDepthTexture", own._fboDepthTexture);
-    p.width = Math.ceil(w / 2); p.height = Math.ceil(h / 2);
+    const pw = Math.ceil(w / 2), ph = Math.ceil(h / 2);
+    p.width = pw; p.height = ph;
     try { stock(p, t); } finally {
       own = { _fbo: t._fbo, _fboCoordsTexture: t._fboCoordsTexture, _fboDepthTexture: t._fboDepthTexture };
+      // MapLibre throws both pictures away when the window, or the browser's own zoom, changes: a whole one of another size than this frame's goes here, before it can take the half one along
+      const off = (whole = 0, half = 0, by = 1) => Math.abs(whole - half * by) > 0.01;
+      if (seen.fbo && (off(seen.fbo.width, t._fbo?.width, w / pw) || off(seen.fbo.height, t._fbo?.height, h / ph))) { drop(seen.fbo); drop(seen.coords); seen.fbo = seen.coords = null; }
       put("_fbo", seen.fbo); put("_fboCoordsTexture", seen.coords); // the depths stay where the labels look for them
       p.width = w; p.height = h;
       p.context.viewport.set([0, 0, w, h]);

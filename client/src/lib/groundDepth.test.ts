@@ -79,6 +79,22 @@ test("a window that changes size, a small one, and a terrain that is switched of
   assert.equal(alive, start);
 });
 
+test("the browser's own zoom: the same screen pixels at another ratio keep the depths the labels read", () => {
+  const was = globalThis.devicePixelRatio, start = alive, { painter, terrain, drawn } = scene(2561, 1249), undo = depthsAtHalfSize(painter);
+  try {
+    for (const ratio of [1, 1.25, 1.25, 1.1, 0.9, 1]) {
+      (globalThis as Any).devicePixelRatio = ratio;
+      painter.drawFunctions.terrainDepth(painter, terrain);
+      assert.deepEqual(drawn.at(-1), [1281 / ratio, 625 / ratio]);
+      const depth = terrain._fboDepthTexture, c = terrain.getFramebuffer("coords");
+      assert.deepEqual([c.width, c.height], [2561 / ratio, 1249 / ratio]);
+      assert.equal(terrain._fboDepthTexture, depth, `still there at ${ratio}`);
+    }
+    undo(); terrain.destroy();
+    assert.equal(alive, start);
+  } finally { (globalThis as Any).devicePixelRatio = was; }
+});
+
 test("a phone: many screen pixels on a small page keep the whole picture", () => {
   const { painter, terrain, drawn } = scene(1080, 2200);
   painter.context = { ...context, gl: { ...gl, canvas: { clientWidth: 412, clientHeight: 860 } } };
