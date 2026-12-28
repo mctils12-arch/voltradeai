@@ -1020,6 +1020,11 @@
    "row": "dataset:pipelines",
    "note": "/tiles/pipelines.pmtiles + pipelines.meta.json + pipelines_gem.json (owner and status facts the tiles index into)"
   },
+  "infra_events": {
+   "source": "row",
+   "row": "dataset:infra_events",
+   "note": "client fetches /infra/infra_events.json, built by scripts/infra_events_build.py from datacore/infra_events.json"
+  },
   "offshore_platforms": {
    "source": "row",
    "row": "dataset:offshore_platforms",

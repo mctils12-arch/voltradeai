@@ -126,6 +126,12 @@ import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiColli
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
+import {
+  applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+} from "@/lib/terrainLook";
+import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
+import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
 import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
@@ -209,6 +215,8 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -362,7 +370,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
-import type { MapMouseEvent } from "maplibre-gl";
+import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
@@ -400,6 +408,8 @@ import { vesselDrawsHeadingLine } from "@/lib/vesselLine";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, applyCableColorMode, stampCableService, type CableStatusUpdate, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
+// historic infrastructure events (map work order Part 5): reported sabotage, cuts and ruptures, following the Time Machine
+import { addInfraLayer, applyInfraAxis, disposeInfraLayer, infraEventCard, infraEventsVisible, infraStatusNote, INFRA_LAYER_ID, INFRA_ICON_OFFICIAL, INFRA_ICON_AREA, INFRA_ASSET_COLOR, INFRA_ASSET_LABEL, INFRA_LEGEND_OFFICIAL, INFRA_LEGEND_AREA, type InfraDoc } from "@/lib/infraEvents";
 import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
 import { addHurricaneLayers, removeHurricaneLayers, pickStormHit, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
@@ -681,7 +691,7 @@ const CLICK_CARD_MS = 4000;
 /** cards whose object has a camera of its own (or no place on the map) */
 const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
   title: string;
   subtitle: string;
   body: string;
@@ -1149,6 +1159,7 @@ const LAYER_GROUP: Record<string, string> = {
   chemicals: "facilities",
   lng_shipyards: "facilities",
   steel_raw_materials: "facilities",
+  infra_events: "facilities",
   coal_mine_features: "environmental",
   superfund: "hazards", nucleartests: "hazards", quakehistory: "hazards", waterviolators: "hazards",
   radiation: "hazards", nukeaccidents: "hazards", floodzones: "hazards", pfas: "hazards", cancerrates: "hazards",
@@ -2718,6 +2729,19 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
+          {enabled.infra_events && (
+            <div className="vt-legend-sec">
+              <div className="vt-legend-sec-head">Infrastructure Events</div>
+              <div className="vt-legend-items">
+                <LegendIcon icon={INFRA_ICON_OFFICIAL} color="#e2e8f0" label={INFRA_LEGEND_OFFICIAL} />
+                <LegendIcon icon={INFRA_ICON_AREA} color="#e2e8f0" label={INFRA_LEGEND_AREA} />
+                {(Object.keys(INFRA_ASSET_COLOR) as Array<keyof typeof INFRA_ASSET_COLOR>).map((k) => (
+                  <span key={k} className="vt-legend-chip"><i style={{ background: INFRA_ASSET_COLOR[k] }} /> {INFRA_ASSET_LABEL[k]} hit</span>
+                ))}
+                <span className="vt-legend-note">Reported by named sources, each cited on the card; not detected by us. Who did it is shown only as reported or alleged. Follows the Time Machine: only events up to its date show.</span>
+              </div>
+            </div>
+          )}
           {enabled.nukeaccidents && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Nuclear Accidents</div>
@@ -3113,7 +3137,7 @@ export default function DataMapPage() {
       const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame");
       // the seam reads Earth's disc from the GLOBE — flip mercator first
       try {
-        if (((map as any).getProjection?.() || {}).type !== "globe" && typeof (map as any).setProjection === "function") {
+        if ((((map as any).getProjection?.() || {}).type ?? "mercator") === "mercator" && typeof (map as any).setProjection === "function") {
           (map as any).setProjection({ type: "globe" });
         }
       } catch {}
@@ -3982,16 +4006,16 @@ export default function DataMapPage() {
     if (!map || !mapReady || globeSupport !== "ok") return;
     try {
       // normalize: getProjection() is undefined until a projection was set
-      const cur = (map.getProjection?.() || {}).type || "mercator";
-      const want = globeOn ? "globe" : "mercator";
       // zero-cost-when-off: with the flat preference the bootstrap style
-      // carries no projection and cur===want — no projection API work at all.
-      if (cur !== want) map.setProjection({ type: want });
+      // carries no projection and it already matches — no projection API work.
+      // With 3D terrain on, the globe flattens earlier: MapLibre draws the sky
+      // and the distance haze on the flat side only (lib/terrainLook).
+      applyProjection(map, projectionFor(globeOn, !!enabled.terrain));
     } catch {
       setGlobeSupport("unavailable");
       setGlobeOn(false);
     }
-  }, [globeOn, mapReady, globeSupport]);
+  }, [globeOn, mapReady, globeSupport, enabled.terrain]);
 
   // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
   // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
@@ -4635,6 +4659,10 @@ export default function DataMapPage() {
         // Perceived speed: raise the tile-fetch concurrency ceiling (default 16)
         // so imagery/DEM/GIBS fill faster on pan and zoom. Global to maplibre.
         try { (maplibregl as any).setMaxParallelImageRequests?.(32); } catch {}
+        // MANY LAYERS (lib/manyLayers.ts): one background worker prepared the
+        // tiles of every layer; must be set before the map is created.
+        maplibregl.setWorkerCount?.(mapWorkerCount(navigator.hardwareConcurrency,
+          (navigator as { deviceMemory?: number }).deviceMemory, maplibregl.getWorkerCount?.() ?? 1));
         // pmtiles:// protocol (single static file on our origin, range
         // requests — powers the OSM grid layer; registration is idempotent)
         try {
@@ -4743,6 +4771,20 @@ export default function DataMapPage() {
         // Every source added from here on shows only its on-screen credit
         // (datacore/attributions.json); the rest live on /credits.
         installCreditFilter(map as unknown as Parameters<typeof installCreditFilter>[0]);
+        // MANY LAYERS (lib/manyLayers.ts): working out which tiles are in view
+        // costs every source a tree walk per frame; spend a fixed time on it,
+        // the base imagery always first. Nothing is dropped, only spread out.
+        // And a layer being added is checked without copying the whole style.
+        installFastValidation(map);
+        // Labels: a landed tile rewrites its own layer's labels, not every layer's.
+        installLabelUpdateFilter(map);
+        installPlacementPace(map);
+        installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
+        (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
+          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+        // Once everything has loaded: a frame costs what is in view, not what is
+        // switched on (lib/loadedMap.ts).
+        installLoadedMap(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -4805,7 +4847,15 @@ export default function DataMapPage() {
             // fast path only; the wall-clock timer below is the guarantee
             window.setTimeout(() => { if (!cancelled) { bootComplete(BOOT_STORE); bmark("healthy-idle"); } }, 8000);
           });
-          window.setTimeout(() => { if (!cancelled) setMapSettled(true); }, 4000);
+          window.setTimeout(() => {
+            if (cancelled) return;
+            // MANY LAYERS (lib/manyLayers.ts): until its first idle MapLibre
+            // places every label again on every frame, and a map that is moved
+            // while its saved layers load may never idle. End that here, just
+            // before the heavy layers mount.
+            endFirstPaintPlacement(map);
+            setMapSettled(true);
+          }, 4000);
         };
         map.once("load", ready);
         map.once("idle", ready);
@@ -5475,9 +5525,24 @@ export default function DataMapPage() {
   // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
   // fresh Terrain) and on the governor's readings; never from a map event
   // (Law I). The device mark says so whenever it is lean.
+  // DETAIL under the same budget (2026-12-27, lib/terrainLook.ts): a finer
+  // mesh and a sharper photo while the 3D terrain is on and the machine keeps
+  // up, MapLibre's own mesh and Esri's plain tiles otherwise.
+  const syncTerrainDetail = (map: MapLibreMap | null, tier: DeviceTier | undefined) => {
+    if (!map) return;
+    try {
+      const terrain = (map as unknown as { terrain?: (MeshTerrainLike & { tileManager?: CoordTileManagerLike }) | null }).terrain;
+      const budget = { tier, overloaded: isOverloaded(), pixelRatio: map.getPixelRatio(), sharedMemoryGpu: INTEGRATED_GPU };
+      applyPhotoTileSize(map, "imagery", terrain ? photoTileSize(budget) : 256);
+      if (!terrain) return;
+      applyMeshSize(terrain, terrainMeshSize(budget));
+      installTerrainCoordCache(terrain.tileManager);
+    } catch (e) { void e; /* map torn down between reading and use */ }
+  };
   const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
     const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
     const q = terrainBakeQuality(tier, isOverloaded());
+    syncTerrainDetail(map as unknown as MapLibreMap | null, tier);
     const did = map ? applyTerrainBakeQuality(map as unknown as BakeMapLike, q) : "unsupported";
     if (did === "unsupported") noteDevice("lean", false); // no 3D ground: nothing on it to be softer
     if (!map || did !== "applied") return;
@@ -7495,6 +7560,15 @@ export default function DataMapPage() {
     };
   }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
 
+  // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
+  // own guard cannot fire on the globe projection).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const dispose = installTerrainCamera(map as unknown as CameraMapLike);
+    return () => dispose?.();
+  }, [mapReady]);
+
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
   // the mesh. Sources: Mapterhorn terrarium DEM (land; geospatial Tier-1(a),
@@ -7509,8 +7583,9 @@ export default function DataMapPage() {
   //    the same set — SRTM-class there; Mapterhorn resumes when drain is off)
   //  · the stylized blue-dark hillshade paints ONLY on the dark bases (night/
   //    minimal) where it is the sole relief cue — over photo imagery it made
-  //    real mountains look like a tinted map, so imagery presets now show
-  //    the photo draped on the true displacement + a sky/fog horizon
+  //    real mountains look like a tinted map. Photo bases get a neutral relief
+  //    light from the photos' own sun side, a daylight sky and distance haze
+  //    (2026-12-27, lib/terrainLook.ts)
   // exaggeration = terrainExagRef.current (user slider, default 1.3): the
   // aircraft layer + 3D trails match their altitudes to this SAME live value
   // (setAltScale coupling), kept in lock-step. Degrade-safe:
@@ -7520,8 +7595,9 @@ export default function DataMapPage() {
     if (!map || !mapReady) return;
     // Auto-tilt on a genuine off→on transition from a top-down camera: 3D
     // relief is invisible at zero pitch, so ease to a Google-Earth angle once.
-    // 58° stays safely above peaks (steeper landings clip the camera INTO
-    // terrain — a smeared wall). Never on exaggeration change, and never when
+    // The landing is steep enough for the distance haze to show; what used to
+    // hold it at 58° (the camera ending up inside a mountain) is prevented by
+    // lib/terrainCamera. Never on exaggeration change, and never when
     // the user is already tilted. SYMMETRIC RESTORE with OWNERSHIP: once WE
     // tilt, autoTiltedRef stays true through the whole tilt/restore cycle —
     // re-enabling terrain mid-restore re-tilts (pitch is ours even at ≥15°),
@@ -7543,7 +7619,7 @@ export default function DataMapPage() {
     if (enabled.terrain && !terrainWasOnRef.current) {
       try {
         if (map.getPitch() < 15 || autoTiltedRef.current) {
-          map.easeTo({ pitch: 58, duration: 1400 });
+          map.easeTo({ pitch: TERRAIN_LANDING_PITCH, duration: 1400 });
           autoTiltedRef.current = true;
         }
       } catch {}
@@ -7574,7 +7650,7 @@ export default function DataMapPage() {
       if (e && e.originalEvent) { autoTiltedRef.current = false; lastUserPitchAtRef.current = performance.now(); }
     };
     try { map.on("pitchstart", onUserPitch); } catch {}
-    const imageryVisible = mapPreset === "natural" || mapPreset === "terrain";
+    const imageryVisible = isPhotoBase(mapPreset);
     const meshSource = enabled.seafloor ? "ocean-terrain-dem" : enabled.terrain ? "terrain-dem" : null;
     try {
       // only attach the DEM pyramid when it will BE the mesh — with the
@@ -7722,6 +7798,17 @@ export default function DataMapPage() {
     // bases only; inserted beneath the lowest data layer so shading never
     // covers markers or velocity vectors
     try { if (map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade"); } catch {}
+    const reliefOnPhoto = enabled.terrain && imageryVisible && !demEscalated;
+    try { applyPhotoTone(map, ["imagery", "imagery-pin"], reliefOnPhoto ? "relief" : "map"); } catch (err) { console.debug("[VT] photo tone not set:", err); }
+    if (reliefOnPhoto && (window as any).__vtDeviceTier?.tier !== "minimal") {
+      try {
+        // straight above the photo, under every data layer: the light belongs
+        // to the ground, not to a coloured area drawn on it
+        const ids = (map.getStyle().layers || []).map((l: { id: string }) => l.id);
+        const top = Math.max(...["imagery", "imagery-pin", "dailytc"].map((id) => ids.indexOf(id)));
+        map.addLayer({ id: "terrain-hillshade", type: "hillshade", source: meshSource ?? "terrain-dem", paint: PHOTO_RELIEF_PAINT } as any, ids[top + 1]);
+      } catch (err) { console.debug("[VT] relief light not added:", err); }
+    }
     if (enabled.terrain && !imageryVisible && !demEscalated) {
       try {
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
@@ -7751,7 +7838,8 @@ export default function DataMapPage() {
       const glc: any = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
       const dbg = glc?.getExtension?.("WEBGL_debug_renderer_info");
       const renderer = glc ? String(glc.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : glc.RENDERER) ?? "") : "";
-      (map as any).setSky?.(skyForRenderer(renderer) as any);
+      const base = skyForRenderer(renderer);
+      (map as any).setSky?.((enabled.terrain ? terrainSky(base, imageryVisible) : base) as any);
     } catch {}
     // demSource "failed" means the pre-flight escalation snapped the toggle
     // off WITH an explanation — writing "off" here would erase the one
@@ -8871,17 +8959,21 @@ export default function DataMapPage() {
       const f = satFollowRef.current;
       if (!f) return;
       const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
+      // where it is NOW, as smoothFollowFrame has it: the pass is as old as it took to
+      // compute, and putting the model back there for a frame is a twitch every second
+      const g = t ? orbitalGpRef.current?.[f.index] : null, p = g ? propagate(g, simNow()) : null;
+      const at = p ? lonLatToMercator(p.lonDeg, p.latDeg) : null;
       // O5-2b + O6 ring fix: the 3D form AND the focus ring both ride the
       // anchor (rendered at true altitude — no more ground-point parallax);
       // null sentinel tick = both hidden, never a guessed placement.
       satModelLayerRef.current?.setAnchor(
-        t ? { mercX: t.mercX, mercY: t.mercY, altMeters: t.altKm * 1000 } : null);
+        t ? { mercX: at?.x ?? t.mercX, mercY: at?.y ?? t.mercY, altMeters: (p?.altKm ?? t.altKm) * 1000 } : null);
       // O6 tools: the GROUND-SPOT marker — the exact point the object is
       // passing over right now (its nadir; a real geodetic fact).
       try {
         const nsrc: any = map.getSource("sat-nadir");
         if (showNadirRef.current && t) {
-          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [t.lonDeg, t.latDeg] }, properties: {} }] };
+          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p?.lonDeg ?? t.lonDeg, p?.latDeg ?? t.latDeg] }, properties: {} }] };
           if (nsrc) nsrc.setData(fc);
           else {
             map.addSource("sat-nadir", { type: "geojson", data: fc as any });
@@ -9116,6 +9208,7 @@ export default function DataMapPage() {
     // in the close-zoom band without a click — catalogued classes only.
     let miniForms: (FormKind | null)[] | null = null;
     let miniCount = 0;
+    let minisDrawn: ReadonlySet<number> = new Set();
     const updateMinis = () => {
       const modelLayer = satModelLayerRef.current;
       const layer = satLayerRef.current;
@@ -9143,9 +9236,11 @@ export default function DataMapPage() {
           undefined, satFollowRef.current?.index ?? -1,
           pixelToleranceToMercUnits(34, map.getZoom() ?? 0),
           followT ? { x: followT.mercX, y: followT.mercY } : null,
+          minisDrawn,
         );
         miniCount = minis.length;
-        modelLayer.setMinis(minis);
+        minisDrawn = new Set(minis.map((m) => m.index));
+        modelLayer.setMinis(minis, () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
     };
     const publishOrbitalStatus = () => {
@@ -15008,6 +15103,48 @@ export default function DataMapPage() {
     return () => { stopLoad(); detach(); };
   }, [enabled.military_installations, mapReady, mapSettled, setStatus]);
 
+  // ── historic infrastructure events (RAW, map work order Part 5; lib/infraEvents.ts).
+  // A curated record of reported sabotage, cuts and ruptures, each claim citing its
+  // page. Filled burst = a published position, outlined = the place the reports
+  // name. Follows the global time axis: the subscription re-filters the mounted
+  // layer when the Time Machine moves (an axis change, never a camera event). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.infra_events) {
+      disposeInfraLayer(map);
+      setStatus("infra_events", "off");
+      return;
+    }
+    if (!mapSettled) { setStatus("infra_events", "loading", undefined, "queued — mounts after the map settles"); return; }
+    setStatus("infra_events", "loading");
+    let detach = () => {};
+    let unsubAxis = () => {};
+    const stopLoad = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(versioned("/infra/infra_events.json"), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const doc: InfraDoc = await r.json();
+        if (signal.aborted || !Array.isArray(doc?.events)) throw new Error("no events");
+        addInfraLayer(map, doc, getTimeAxis());
+        const status = () => setStatus("infra_events", "active", infraEventsVisible(doc, getTimeAxis()), withDatasetAge(infraStatusNote(doc, getTimeAxis()), "infra_events"));
+        unsubAxis = subscribeTimeAxis(() => { applyInfraAxis(map, getTimeAxis()); status(); });
+        detach = attachLayerInteractions(map, INFRA_LAYER_ID, (e: { features?: unknown[] }) => {
+          const feats = (e.features || []) as Array<{ properties: { eid: string; label: string } }>;
+          const f = feats[0]; if (!f) return;
+          const others = Array.from(new Set(feats.slice(1).map((x) => x.properties.eid).filter((id) => id !== f.properties.eid)))
+            .map((id) => doc.events.find((ev) => ev.id === id)?.name).filter((s): s is string => !!s);
+          const card = infraEventCard(f.properties.eid, doc, f.properties.label, others);
+          if (card) setDetail({ kind: "infraevent", ...card });
+        });
+        status();
+      },
+      (failures) => setStatus("infra_events", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { stopLoad(); detach(); unsubAxis(); };
+  }, [enabled.infra_events, mapReady, mapSettled, setStatus]);
+
   // ── nuclear accidents & radiological incidents (RAW/FACTUAL; Wikidata CC0,
   // 46 curated events through a quality gate. Hazard-triangle-trefoil symbols
   // tinted by official INES level where catalogued (never inferred; unrated =
@@ -17409,7 +17546,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
@@ -19108,7 +19245,7 @@ export default function DataMapPage() {
         )}
         {!panelOpen ? (
           <button className="vt-map-fab" aria-label="Open layers panel"
-                  onClick={() => { setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
+                  onClick={() => { letPagePaintFirst(mapRef.current); setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
             <LayersIcon size={19} />
           </button>
         ) : (
@@ -19155,6 +19292,9 @@ export default function DataMapPage() {
             {/* [REPAIR 2026-10-14] the registry load failed and is retrying.
                 Before this, the panel quietly showed no layer groups. Shown
                 only after a real failure, so a normal load never flashes it. */}
+            {layers.length === 0 && registryRetry === 0 && (
+              <div className="vt-layer-desc vt-registry-loading" role="status">Loading the layer list…</div>
+            )}
             {layers.length === 0 && registryRetry > 0 && (
               <div className="vt-skew-note vt-registry-note" role="status" data-vt-registry-retry>
                 <span>

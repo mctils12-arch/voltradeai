@@ -76,7 +76,8 @@ export function monitorLayerDef(): Record<string, unknown> {
       "icon-image": ["case", ["<", ["get", "a"], 0], AIR_MONITOR_ICON_NONE, AIR_MONITOR_ICON],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.32, 6, 0.48, 10, 0.62],
       // worst air is placed first (wins collisions); below z5 symbols may not overlap so dense metros stay readable
-      "symbol-sort-key": ["-", 0, ["get", "a"]],
+      // in steps of 25: MapLibre draws every distinct key separately
+      "symbol-sort-key": ["-", 0, ["round", ["/", ["get", "a"], 25]]],
       "icon-allow-overlap": ["step", ["zoom"], false, 5, true],
     },
     paint: { "icon-color": monitorColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1.1 },

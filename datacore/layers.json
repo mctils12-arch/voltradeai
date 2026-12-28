@@ -2670,6 +2670,38 @@
    }
   },
   {
+   "id": "infra_events",
+   "name": "Infrastructure events (sabotage, cuts, ruptures)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "Curated record of published reports and official notices, each event citing the pages it was read at (NATO Shipping Centre relaying the Danish and Swedish navigational warnings, Gasgrid Finland, US CENTCOM, TeleGeography, Submarine Networks, RFE/RL, Al Jazeera, RNZ, Maritime Executive, Wikipedia); Wikidata (CC0) points for named areas. Built by scripts/infra_events_build.py from datacore/infra_events.json",
+   "description": "Major reported sabotage, cuts and ruptures of pipelines and undersea cables (map work order Part 5): Nord Stream 1 and 2 (2022), Balticconnector (2023), the Red Sea cable cuts (2024), the Nov 2024 Baltic cable cuts (BCS East-West Interlink, C-Lion1) and Estlink 2 (2024). Symbol = a burst over a severed line; colour = what was hit (gas pipeline, telecom cable, power cable). FILLED = a position an authority published (the three Nord Stream leaks from the Danish and Swedish navigational warnings); OUTLINED = the Wikidata point of the place or sea area the reports name, never the damage position. Each card lists every asset hit with its state after the event (Part 4.2 buckets; Nord Stream 2 line B intact), a dated timeline with a source on every step, and who did it only as reported or alleged (no one is stated as guilty; the one court ruling is quoted as a ruling). Follows the Time Machine: scrub to a date and only events up to it show, the last 30 days' larger. Reported by named sources; not detected by us. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "nominal",
+    "note": "events on seabed pipelines and cables; positions carry no depth, so they are drawn on the sea surface"
+   },
+   "time": {
+    "mode": "archive"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "facts only (each event cites its sources); Wikidata CC0",
+    "commercialOk": true,
+    "coverage": "a curated seed of major reported events since 2022, not a complete list of incidents",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "comm_towers",
    "name": "Communication towers (FCC registered)",
    "kind": "raw",

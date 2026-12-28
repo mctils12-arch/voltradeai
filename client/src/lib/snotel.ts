@@ -97,7 +97,8 @@ export function snowLayerDef(): Record<string, unknown> {
       "icon-image": ["case", ["<", ["get", "s"], 0], SNOW_ICON_NONE, SNOW_ICON],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.34, 7, 0.5, 11, 0.64],
       // the deepest snow is placed first; below z5 symbols may not overlap
-      "symbol-sort-key": ["-", 0, ["get", "s"]],
+      // in steps of 25: MapLibre draws every distinct key separately
+      "symbol-sort-key": ["-", 0, ["round", ["/", ["get", "s"], 25]]],
       "icon-allow-overlap": ["step", ["zoom"], false, 5, true],
     },
     paint: { "icon-color": snowColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1.1 },

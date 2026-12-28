@@ -2433,6 +2433,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    skew note, plus an inline Retry-now pill */
 .vt-registry-note { display: flex; align-items: center; gap: 10px; }
 .vt-registry-note > button { flex: none; }
+/* the list has not arrived yet: said only when it takes a moment, so a normal
+   open never flashes it */
+.vt-registry-loading { animation: vt-registry-wait 0.2s 0.4s both; }
+@keyframes vt-registry-wait { from { opacity: 0; } }
 
 /* Legend v3 — real registry symbols, grouped, collapsible (390px-legible:
    11px+ labels, 44px toggle target; DESIGN.md legend rule) */
