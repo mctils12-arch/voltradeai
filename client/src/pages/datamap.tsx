@@ -175,7 +175,7 @@ import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfile
 import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
-import PastFlightBar from "@/components/PastFlightBar";
+import PastFlightBar, { pastFlightName } from "@/components/PastFlightBar";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
 import { NOT_LIVE_NOTE, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
@@ -5302,6 +5302,7 @@ export default function DataMapPage() {
   useEffect(() => subscribeWatchlist(() => setWlTick((t) => t + 1)), []);
   const [cardTrips, setCardTrips] = useState<{ hex: string; trips: any[]; coverageNote: string; error?: boolean } | null>(null);
   const [tripReplay, setTripReplay] = useState<number | null>(null); // start_t of the replayed trip
+  const tripName = pastFlightName(cardTrips?.trips.find((t: any) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
   const tripReplayRef = useRef<number | null>(null);
   tripReplayRef.current = tripReplay;
   /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
@@ -19255,7 +19256,7 @@ export default function DataMapPage() {
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
       {tripReplay != null && detail?.kind === "aircraft" && !spaceActive && (
-        <PastFlightBar where="map" name={detail.title} startSec={tripReplay} onBack={() => { backToLiveRef.current(); }} />
+        <PastFlightBar where="map" name={tripName} startSec={tripReplay} onBack={() => { backToLiveRef.current(); }} />
       )}
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
@@ -20577,7 +20578,7 @@ export default function DataMapPage() {
           {/* a past flight is on the map: the card says so where it never scrolls away, with the way back. On a phone
               the card covers the map, so going back also folds it: what comes back is the plane, live */}
           {tripReplay != null && detail.kind === "aircraft" && (
-            <PastFlightBar where="card" name={detail.title} startSec={tripReplay}
+            <PastFlightBar where="card" name={tripName} startSec={tripReplay}
                            onBack={() => { if (backToLiveRef.current() && cardFull) setDetailMin(true); }} />
           )}
           {/* THE CARD'S ONE SCROLL REGION (same brief: "Fixed header (identity + Watch + Follow), one scroll

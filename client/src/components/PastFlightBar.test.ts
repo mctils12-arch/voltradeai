@@ -4,22 +4,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import PastFlightBar, { flightName, pastFlightWhen } from "./PastFlightBar.tsx";
+import PastFlightBar, { pastFlightName, pastFlightWhen } from "./PastFlightBar.tsx";
 
 const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
 const START = Date.UTC(2026, 11, 22, 19, 30) / 1000;
 
-test("the line names the flight and its own time", () => {
+test("the line carries that flight's own number and time, not the plane's number now", () => {
   assert.equal(pastFlightWhen(START, "en-US", "America/New_York"), "Dec 22, 2:30 PM");
-  assert.equal(flightName("✈ AAL2674"), "AAL2674");
-  const map = renderToStaticMarkup(createElement(PastFlightBar, { where: "map", name: "✈ AAL2674", startSec: START, onBack: () => {} }));
-  assert.match(map, /<b>Past flight<\/b> · AAL2674 · /);
-  assert.match(map, />Back to live<\/button>/);
-  assert.match(map, /role="status"/);
-  // on the card the header above it already names the plane, and one of the two is announced, not both
-  const card = renderToStaticMarkup(createElement(PastFlightBar, { where: "card", name: "✈ AAL2674", startSec: START, onBack: () => {} }));
-  assert.doesNotMatch(card, /AAL2674|role=/);
-  assert.match(card, /data-vt-back-to-live/);
+  assert.equal(pastFlightName({ callsigns: ["AAL3196 ", "AAL3196"] }, "N131NN"), "AAL3196");
+  assert.equal(pastFlightName({ callsigns: [] }, "N131NN"), "N131NN");
+  assert.equal(pastFlightName(undefined, null), "number not recorded");
+  for (const where of ["map", "card"] as const) {
+    const html = renderToStaticMarkup(createElement(PastFlightBar, { where, name: "AAL3196", startSec: START, onBack: () => {} }));
+    assert.match(html, /<b>Past flight<\/b> · AAL3196 · /);
+    assert.match(html, /data-vt-back-to-live="true"[^>]*>Back to live<\/button>/);
+    // one of the two is announced, not both
+    assert.equal(/role="status"/.test(html), where === "map");
+  }
+  assert.doesNotMatch(page, /<PastFlightBar[^>]*detail\.title/);
 });
 
 const body = (from: string, to: string) => {

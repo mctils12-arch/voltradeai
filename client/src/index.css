@@ -5019,6 +5019,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.35); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
 }
 /* the card's own line, under Watch and Follow: outside the scroll region, so the way back is always there */
+.vt-past-flight-card .vt-past-flight-line { white-space: normal; line-height: 1.35; }
 .vt-past-flight-card { flex: none; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
 @media (max-width: 767px) {
   /* under the search field, which keeps the phone's top edge */

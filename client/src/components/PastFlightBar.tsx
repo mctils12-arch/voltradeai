@@ -1,4 +1,4 @@
-// PastFlightBar.tsx: "Past flight · AAL2674 · Dec 22, 2:30 PM" and the one way back (2026-12-28).
+// PastFlightBar.tsx: "Past flight · AAL3196 · Dec 22, 2:30 PM" and the one way back (2026-12-28).
 //
 // Mike, with a past flight on the map: "Then how do I go back to normal the live plane after the flight log
 // there is no way". The way was to press the same row again, which nothing said, and it left the view and the
@@ -14,18 +14,20 @@ export function pastFlightWhen(startSec: number, locale?: string, timeZone?: str
     .replace(/\u202f/g, " ");
 }
 
-/** a card title without the drawn plane in front of it */
-export const flightName = (title: string) => title.replace(/^✈\s*/, "");
+/** the number that flight flew under. A plane changes numbers from one leg to the next, so the card's title (the
+ *  number it has now) is never put on an old flight; with none recorded, the plane is named by its registration */
+export function pastFlightName(trip: { callsigns?: (string | null)[] | null } | null | undefined, reg?: string | null): string {
+  const own = [...new Set((trip?.callsigns ?? []).map((c) => (c || "").trim()).filter(Boolean))];
+  return own.length ? own.join(" / ") : reg || "number not recorded";
+}
 
 export default function PastFlightBar({ name, startSec, onBack, where }: {
   name: string; startSec: number; onBack: () => void; where: "map" | "card";
 }) {
-  // the card's header already says which plane
-  const parts = where === "map" ? [flightName(name), pastFlightWhen(startSec)] : [pastFlightWhen(startSec)];
   return (
     <div className={`vt-past-flight vt-past-flight-${where}`} data-vt-past-flight={where}
          role={where === "map" ? "status" : undefined}>
-      <span className="vt-past-flight-line"><b>Past flight</b>{" · "}{parts.join(" · ")}</span>
+      <span className="vt-past-flight-line"><b>Past flight</b>{" · "}{name}{" · "}{pastFlightWhen(startSec)}</span>
       <button className="vt-past-flight-back" data-vt-back-to-live onClick={onBack}
               title="Back to where the plane is now (Esc)">
         Back to live
