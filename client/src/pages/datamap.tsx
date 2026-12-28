@@ -209,7 +209,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
-import { installLoadedMap } from "@/lib/loadedMap";
+import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -19080,7 +19080,7 @@ export default function DataMapPage() {
         )}
         {!panelOpen ? (
           <button className="vt-map-fab" aria-label="Open layers panel"
-                  onClick={() => { setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
+                  onClick={() => { letPagePaintFirst(mapRef.current); setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
             <LayersIcon size={19} />
           </button>
         ) : (
@@ -19127,6 +19127,9 @@ export default function DataMapPage() {
             {/* [REPAIR 2026-10-14] the registry load failed and is retrying.
                 Before this, the panel quietly showed no layer groups. Shown
                 only after a real failure, so a normal load never flashes it. */}
+            {layers.length === 0 && registryRetry === 0 && (
+              <div className="vt-layer-desc vt-registry-loading" role="status">Loading the layer list…</div>
+            )}
             {layers.length === 0 && registryRetry > 0 && (
               <div className="vt-skew-note vt-registry-note" role="status" data-vt-registry-retry>
                 <span>

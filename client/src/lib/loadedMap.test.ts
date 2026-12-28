@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  drapeDrapedOnly, drawActiveLayersOnly, installLoadedMap, layersToDraw, rememberLabelTiles, rememberTileOrder, reuseTileMasks,
+  drapeDrapedOnly, drawActiveLayersOnly, installLoadedMap, letPagePaintFirst, layersToDraw, rememberLabelTiles, rememberTileOrder, reuseTileMasks,
   styleActiveLayersOnly, terrainDataOnce, terrainTileMatches, tilesTouch, uploadHeightsOnce, writeChangedLabels,
 } from "./loadedMap.ts";
 
@@ -476,6 +476,58 @@ test("ground picture: prepared from the sources of fills, lines and pictures onl
   undo();
   r.prepareForRender(style, 4);
   assert.equal(got.length, 4);
+});
+
+// ── K. a panel over a busy map ──────────────────────────────────────────────
+
+/** MapLibre's own triggerRepaint / resize / redraw rule for `_frameRequest` */
+function framedMap() {
+  const m = { drawn: 0, _frameRequest: null as AbortController | null,
+    triggerRepaint() { if (!m._frameRequest) m._frameRequest = new AbortController(); },
+    frame() { if (m._frameRequest && !m._frameRequest.signal.aborted) { m._frameRequest = null; m.drawn++; } } };
+  return m;
+}
+
+test("K: the map leaves one refresh to the page, then draws again", () => {
+  const m = framedMap(), queue: (() => void)[] = [];
+  const refresh = () => queue.splice(0).forEach((f) => f());
+  m.triggerRepaint();
+  const waiting = m._frameRequest!;
+  letPagePaintFirst(m, (f) => queue.push(f));
+  assert.ok(waiting.signal.aborted, "the frame that was waiting is called off");
+  const held = m._frameRequest;
+  m.triggerRepaint();
+  assert.equal(m._frameRequest, held, "whatever moves the map asks for no frame meanwhile");
+  refresh();
+  assert.equal(m._frameRequest, held, "the panel is painted after this one");
+  refresh();
+  assert.ok(m._frameRequest && m._frameRequest !== held, "and the map asks for its frame again");
+  m.frame();
+  assert.equal(m.drawn, 1);
+});
+
+test("K: a resize, a removal or a second tap in between is not undone, and the map always goes on", () => {
+  const m = framedMap(), queue: (() => void)[] = [];
+  const refresh = () => queue.splice(0).forEach((f) => f());
+  letPagePaintFirst(m, (f) => queue.push(f));
+  m._frameRequest!.abort(); m._frameRequest = null; // what MapLibre does in resize(), redraw() and remove()
+  refresh(); refresh();
+  assert.equal(m._frameRequest, null, "nothing asked for on a map that was removed");
+  letPagePaintFirst(m, (f) => queue.push(f));
+  letPagePaintFirst(m, (f) => queue.push(f));
+  refresh(); refresh();
+  assert.ok(m._frameRequest && !m._frameRequest.signal.aborted);
+  m.frame();
+  assert.equal(m.drawn, 1);
+  for (const odd of [null, undefined, {}, { triggerRepaint() {} }]) letPagePaintFirst(odd, () => assert.fail("a map it does not know"));
+});
+
+test("K: contract with MapLibre, and the page uses it for the Layers button; an empty list says it is loading", () => {
+  const map = ml("ui/map.ts");
+  assert.match(map, /triggerRepaint\(\) \{\s*if \(this\.style && !this\._frameRequest\) \{\s*this\._frameRequest = new AbortController\(\);/);
+  assert.equal([...map.matchAll(/this\._frameRequest\.abort\(\);\s*this\._frameRequest = null;/g)].length, 4);
+  assert.match(datamap, /aria-label="Open layers panel"\s*onClick=\{\(\) => \{ letPagePaintFirst\(mapRef\.current\); setPanelOpen\(true\);/);
+  assert.match(datamap, /layers\.length === 0 && registryRetry === 0 && \(\s*<div className="[^"]*vt-registry-loading" role="status">/);
 });
 
 // ── the installer and the page ──────────────────────────────────────────────

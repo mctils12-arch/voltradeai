@@ -29,6 +29,21 @@ US view with a stormy day's lightning (12,000 flashes loaded): **765 and 988 ms 
 
 The computer rows were taken with a build two small corrections older than the branch (`layersToDraw`, and fades out of view). The phone rows are the branch's own code, both orders, one page load; the two whole-country weather pictures (`weather_temp`, `weather_wind`) were left off there to stay under the site's request limit. The first of each pair ran while layers were still arriving.
 
+## 47 layers at phone size, on the live site as it was that evening
+
+The owner wrote that the map renders slowly on a phone with 47 layers on. Same laptop, live site v1.0.1824 (none of this work in it), 412x780 at ratio 2, 47 common layers with terrain, camera moving from the start. One page load.
+
+| | median ms a frame |
+|---|---|
+| live site, 0-10, 10-20, 20-30, 30-40, 50-60 s after opening | 89, 248, 306, 399, 694 |
+| live site, about 2 minutes in | 968 |
+| both parts installed on the same page, US | 65 and 82 |
+| the same, tilted Gulf coast | 86 |
+
+The live map never reached its first idle, so it placed every label on every frame (part one, cause 1), and got slower with each layer that arrived. The "after" rows were taken later on the same page, not on a page opened with the fixes. No phone was used. Still there: single frames of 0.2-0.5 s when a zoom step brings new tiles of the big point layers (power plants, grid plants, water violators), whose symbols are matched with the old ones in one go.
+
+**The Layers panel opening blank.** Its content is ready 70-90 ms after the tap. It was on screen after 0.2-2.5 s, once 13 s, because the next map frames came first (measured with part of the release off again). With the release: 0.3-6.2 s, median 1.0. `letPagePaintFirst` holds the map for one screen refresh when the panel opens: 0.2-1.1 s, median 0.5 (6 openings each way, alternating, on a busy laptop with the camera moving). Separately, a panel opened before the layer list had arrived showed no groups and did not say why; it now says the list is loading.
+
 ## What it was
 
 1. **Lightning** (`lib/lightning.ts`). Two faults together. The age fade rewrote two paint rules 4 times a second; both read each flash's time, so MapLibre built every lightning tile again for each rewrite (52 rebuilds in 20 s, counted) and matched every flash with its former self. And the drawing order was the flash's exact time, so each flash was a draw of its own. Now the fade steps every 10 s (0.016 of opacity a step) and the order goes by the minute.

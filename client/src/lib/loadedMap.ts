@@ -627,6 +627,27 @@ export function writeChangedLabels(style: unknown): Restore {
   };
 }
 
+// ── K. a panel over a busy map ──────────────────────────────────────────────
+
+/** Leave the next screen refresh to the page, then go on drawing the map. A tap
+ *  that opens a panel over a moving map had its panel built in under 0.1 s and
+ *  shown only after the map's next frame or two: 0.2 to 13 s with 47 layers on
+ *  (2026-12-27, phone size). MapLibre asks for no frame while
+ *  `_frameRequest` is set, so holding one of our own there is the pause; a resize or
+ *  a removal of the map clears it like any other. */
+export function letPagePaintFirst(map: unknown, frame: (f: () => void) => unknown = (f) => requestAnimationFrame(f)): void {
+  const m = map as { _frameRequest?: AbortController | null; triggerRepaint?(): void } | null;
+  if (!m || !("_frameRequest" in m) || typeof m.triggerRepaint !== "function") return;
+  m._frameRequest?.abort();
+  const held = m._frameRequest = new AbortController();
+  // the first callback runs before the panel is painted, the second after it
+  frame(() => frame(() => {
+    if (m._frameRequest !== held) return;
+    m._frameRequest = null;
+    m.triggerRepaint!();
+  }));
+}
+
 // ── all of them, on one map ─────────────────────────────────────────────────
 
 interface HeightView { getAllTiles?(): HeightTile[] }
