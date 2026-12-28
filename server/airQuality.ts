@@ -301,7 +301,7 @@ export async function refreshAirQuality(
       const text = await r.text();
       if (isServiceDisabled(r.status, text)) {
         disabled = true;
-        issues[site.id] = "api_not_enabled: Air Quality API disabled on the GCP project (enable it in the Google Cloud console; PERMISSION_DENIED/SERVICE_DISABLED)";
+        issues[site.id] = "api_not_enabled: Google refused this site as if the Air Quality API were off (PERMISSION_DENIED/SERVICE_DISABLED)";
         return;
       }
       if (!r.ok) { issues[site.id] = `http ${r.status}`; return; }
@@ -324,7 +324,9 @@ export async function refreshAirQuality(
     for (let i = 1; i < batch.length; i += CALL_CONCURRENCY) await Promise.all(batch.slice(i, i + CALL_CONCURRENCY).map(ask));
   }
   dropExpired(nowMs);
-  done(fresh, disabled);
+  // Google switches a project on server by server: one refused site among
+  // answers is that site's issue, not "the API is off" (2026-12-28).
+  done(fresh, disabled && fresh === 0);
 }
 
 /** What the page and the analyst call: the readings held, refreshed first when
