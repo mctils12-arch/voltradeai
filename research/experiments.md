@@ -128361,3 +128361,14 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked) [PRODUCT] — Landing page: a real plane, ship and satellite in 3D, each with what it is (v1.0.1915)
+TERRITORY: landing page only, a new section above the map sections (`landingObjects.ts`, its slot and styles).
+ASK (Mike, Dec 27): "Update the landing page when we have new renders of planes boats and sats on the screen ... with those renders I want whay the plane is the sat is if we have the data and boats and build from pics". The 3D models went live in #2210.
+CHANGED: three pictures of the live map, taken 2026-12-28 about 17:28 to 17:35 ET, with the facts read off each card on the same visit: UAL901 (N61115, a 787-9), the ferry Viking Glory, the Space Station. Each says what its shape is and no more than the map's own card does. A ship's length is shown only because this one broadcasts it.
+TO SWAP a picture later: put the new .webp in client/public/landing and edit that one entry; the section hides itself if any of the three has no picture.
+PRIVACY: an airliner in public service whose filed plan the site serves, so it is not on the FAA privacy list; no privately owned aircraft.
+WEIGHT: three lazy pictures, 0.39 MB together; all landing pictures 0.99 MB against the test's 1.1 MB.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.

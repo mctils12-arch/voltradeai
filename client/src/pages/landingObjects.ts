@@ -34,37 +34,43 @@ export interface CloseUp {
 }
 
 /** The day the facts and pictures below were read off the live map. */
-export const PICTURED_ON = "December 27, 2026";
+export const PICTURED_ON = "December 28, 2026";
 
 export const CLOSE_UPS: CloseUp[] = [
   {
     id: "plane",
-    title: "Airbus A321neo",
-    line: "An American Airlines jet in regular service.",
-    facts: [["Registration", "N464AA"], ["Built", "2022"], ["Owner", "American Airlines"], ["Flight", "AAL588"]],
-    then: "29,049 ft up, at 599 mph",
-    model: "The shape is an A321neo, drawn larger than life.",
-    picture: null, // waits for the map's 3D planes
+    title: "Boeing 787-9",
+    line: "A United flight on its way from San Francisco to London, near Lake Tahoe.",
+    facts: [["Registration", "N61115"], ["Built", "2026"], ["Owner", "United Airlines"], ["Flight", "UAL901"]],
+    then: "34,974 ft up, at 633 mph",
+    model: "The shape is a 787-9 in United's usual colors, without the logo, drawn larger than life. The real one may be painted differently.",
+    picture: {
+      src: "/landing/plane-close.webp", width: 1440, height: 900,
+      alt: "A Boeing 787-9 in 3D, white with a blue tail and blue engines, over the lakes and ridges of the Sierra Nevada",
+    },
   },
   {
     id: "ship",
-    title: "Baltic Princess",
+    title: "Viking Glory",
     line: "A passenger ferry between Finland, the Åland islands and Sweden.",
-    facts: [["Type", "Passenger ship"], ["Flag", "Finland"], ["Route", "Turku to Stockholm"]],
-    then: "17.9 knots",
-    model: "The shape is a general ferry, drawn larger than life. Ships don't broadcast their design.",
-    picture: null, // waits for the map's 3D ships
+    facts: [["Type", "Passenger ship"], ["Flag", "Finland"], ["Length", "732 ft"], ["Route", "Turku to Stockholm"]],
+    then: "19 knots, among the islands near Stockholm",
+    model: "The shape is a general passenger ship, sized to the length this one broadcasts. Ships don't broadcast their design.",
+    picture: {
+      src: "/landing/ship-close.webp", width: 1440, height: 900,
+      alt: "A large white passenger ship in 3D with orange lifeboats and a blue funnel, leaving a wake past green islands",
+    },
   },
   {
     id: "satellite",
     title: "International Space Station",
     line: "It circles the Earth every 93 minutes.",
     facts: [["Type", "Space station"], ["First part launched", "November 20, 1998"], ["Status", "Operating"]],
-    then: "265 miles up, at 17,107 mph",
+    then: "263 miles up, at 17,117 mph",
     model: "The shape is NASA's own model of the station, drawn larger than life.",
     picture: {
-      src: "/landing/satellite-close.webp", width: 1280, height: 800,
-      alt: "The International Space Station in 3D over the snow and lakes of Patagonia, with its orbit drawn as a gold line",
+      src: "/landing/satellite-close.webp", width: 1440, height: 900,
+      alt: "The International Space Station in 3D with its solar panels spread, high above the Caspian Sea, its orbit drawn as a gold line",
     },
   },
 ];
@@ -88,11 +94,11 @@ export function closeUpsHtml(all: CloseUp[] = CLOSE_UPS): string {
   return `
 <section class="block" id="close-up">
   <div class="container">
-    <h2>Tap one and see what it is</h2>
+    <h2>Tap one and see what it&nbsp;is</h2>
     <p class="lede">Planes, ships and satellites are 3D on the map. Get close to one, and its card tells you what the site knows about it.</p>
     <div class="closeups">${items}
     </div>
-    <p class="credit">Real screens from the live map, ${PICTURED_ON}. Details from aircraft and ship radio, the FAA register and CelesTrak. <a href="/credits" data-route="/credits">All sources</a></p>
+    <p class="credit">Real screens from the live map, ${PICTURED_ON}. Details from aircraft and ship radio, the FAA register and CelesTrak. Imagery © Esri, Maxar, Earthstar Geographics. <a href="/credits" data-route="/credits">All sources</a></p>
   </div>
 </section>`;
 }
