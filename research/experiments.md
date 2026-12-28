@@ -67,6 +67,20 @@ LOOKED AT: Charleston (sea), Charlotte, Las Vegas, New York, Rocky Mountain Nati
 NOT DONE: a real phone; the retry was tested against MapLibre's own tile manager, not against a refusing server.
 ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
 
+## 2026-12-28 (owner report from the live map, 12:40 ET; market open, draft only) [REPAIR] — SATELLITES: no more fall to the ground, no camera move to the ground spot, a mark that reads at any tilt, and a satellite you can hit (client/src/lib/orbital/{craftCamera,craftCameraHost,groundMark,satTap,modelLayer}.ts + tests; client/src/pages/datamap.tsx; client/src/index.css)
+VERSION: v1.0.1882 (main read v1.0.1873; open PRs hold numbers up to 1.0.1885).
+TERRITORY: T-CLIENT, the satellites layer. The shared tap decision (lib/tapPick, hooks/useTapPick) is not touched.
+ASK (owner, about satellites): hard to click on, and the map thinks something else was clicked; the ground dot looks wrong at an angle; ground lock ends on a blue screen; with the ground spot on as well the view shoots there too fast to see, and the camera is not needed at the ground dot at all.
+FOUND 1 the limit that keeps the camera above the ground when it swings UNDER a craft (v1.0.1872) was measured from the point the view circles. For the ground lock that point is on the ground: past a tilt of about 50 it left some hundred metres. Live: zoom 5.5 became 19.9 over open sea. The same happened for the first frames of ANY lock taken from a tilted map (live: 4.8, 17, 7.6, 4.7).
+FOUND 2 a tap was measured to the MIDDLE of a satellite, 11 px at most for a mouse. The followed one is drawn up to 900 px wide: a tap on its wing took the bay below.
+FOUND 3 the ground spot was one 5 px dot lying flat on the ground, with nothing to say what it belongs to.
+CHANGED: 1 above the horizon the limit is measured from the craft and comes in with the glide; below it nothing changes. 2 the ground lock is gone from the page and the camera; the ground spot switch only shows the mark. 3 the mark is a target that faces the reader, with a dashed line straight up to the satellite, drawn behind it. 4 a satellite counts to the edge of its picture (lib/orbital/satTap). 5 the tools are 38 px high with real icons and carry the satellite's name, which opens its card.
+TESTS: 27 locks from tilted maps, most of which fail on the old limit; tap, mark and tools tests. The two ground lock checks now cover the lock and Orbit in its place.
+NOT CHECKED: a real phone; `npm run visual`.
+STILL OPEN, for the tap decision's own fix: hooks/useTapPick eyeKm reads the eye's height without the raised middle of a lock, so a satellite locked at 1,400 km can count as "above the eye" and lose to a name on the ground.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
