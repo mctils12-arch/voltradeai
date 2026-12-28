@@ -3,6 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
+VERSION: v1.0.1845 (main read v1.0.1828; open PRs hold numbers up to 1.0.1844).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, 2026-12-27, on a phone): "the sats seem glitchy not just a smooth movement figure this out and the speed thing".
+CAUSES (read in the code, then measured on main's build in the live site, phone size, desktop Chrome):
+1. Close in, the twelve satellites drawn as 3D shapes moved only when a pass landed, about once a second (seen at 0.2, 0.8, 1.9, 3.1, 4.3 and 5.4 s), while their own dots glided on underneath. Filmed: the dot leaves the shape, then the shape jumps to it. This is the visible one.
+2. Those twelve were re-picked from scratch every pass, so shapes swapped with their neighbors about every second.
+3. Further out, the map drew the next frame only after the fastest satellite had moved one whole pixel, measured on the ground. A phone has two or three dots to that pixel, and satellites are nearer to the camera than the ground, so all of them stepped together.
+4. On a device the page has judged overloaded, satellite frames came every 300 ms.
+5. The followed satellite's model was put back to the pass's position for one update a second (as old as the pass took to compute).
+NOT THE CAUSE: the clock (every pass is anchored to the moment it was computed for) and the orbit data refresh. Space junk uses the same dots and had cause 3 and 4, but satellites alone hopped the same way without it.
+CHANGE: the shapes glide on the point layer's own clock and speed; shapes on screen keep their place until another is clearly nearer (half the distance); frames come before anything has moved a quarter pixel, counting nearness and sped-up time; satellites, junk and the junk mark wait for ONE shared frame; the overloaded gap is 120 ms; the followed model is put where it is now.
+COST: more frames while satellites are on and the map is still. No frame costs more than before.
+TESTS: 6 new, 1 changed (the paced-repaint test pinned the one-pixel step this replaces; it now pins a quarter pixel). Client suite passes; tsc ratchet 5 <= 5; counter ratchet passes.
+NOT DONE: a real phone; `npm run visual` (no browser on the build machine).
+ROLLBACK: revert the PR.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
