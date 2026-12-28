@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2 } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2, ChevronDown, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -119,6 +119,9 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
+import { mapTakesKey } from "@/lib/mapKeys";
+import { onSignedIn, signInLinkProps } from "@/lib/askSignIn";
+import { trackedProblem, type TrackedProblem } from "@/lib/air/trackedChange";
 // the analyst and the Time Machine are opened from the search sheet; a panel that closes parks the focus it took away on the search field
 import { attachFocusPark } from "@/lib/search/searchFocusPark";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
@@ -156,6 +159,12 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useMapFullscreen } from "@/hooks/useMapFullscreen";
+import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
+import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, KIND_LABEL as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
+import { KindBadge } from "@/components/KindBadge";
+import { YearBar } from "@/components/YearBar";
+import { LayerFinder, type FindRow } from "@/components/LayerFinder";
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { StarLayer } from "@/lib/orbital/starLayer";
@@ -514,7 +523,7 @@ const ORBITAL_LOD_FALLBACK = { camMinKm: 100, fadeBandKm: 150 };
 // 2026-12-27: 30,000 to 60,000 km (was 40,000 to 80,000). On a phone the Earth is already small at 60,000 km, and
 // the owner's 7,300 planes at a quarter strength still lay over it like a lid.
 const MARKER_LOD_FALLBACK = { camMaxKm: 60_000, fadeBandKm: 30_000 };
-const MARKER_LOD_NOTE = "hidden at this camera altitude (LOD) — zoom in";
+const MARKER_LOD_NOTE = HIDDEN_FROM_HERE;
 /** Continent-zoom (< 4.5) aircraft icon thinning: the fraction of planes the
  *  low-zoom symbol layer keeps (rank-filtered). Shared by the layer setup and
  *  the tracked-plane icon hide filter. */
@@ -1133,8 +1142,7 @@ const readGlobePref = (): boolean => {
 // Harness kill switch (v2.4 ZERO-COST-WHEN-OFF assertion): with
 // vt-layers-all-off set, only the base imagery mounts — the harness then
 // asserts NO layer-data API calls fire and measures interactive time.
-const HIST_MIN_YEAR = 1900;
-const HIST_MAX_YEAR = 2026;
+const HIST_MAX_YEAR = histMaxYear();
 // LOCATION DOSSIER radius toggle (research/location_context_engine.md's
 // "radius_km client toggle still not built" gap, filed across the
 // 2026-07-12/13/15 entries) — mirrors server/dossier.ts's own
@@ -1743,7 +1751,7 @@ function TrackedPlanesPanel({ onOpen }: {
   const [reg, setReg] = useState("");
   const [rows, setRows] = useState<Array<TrackedSignalRow & { reg: string; last_pos?: { la: number; lo: number; al: number | null } | null }>>([]);
   const [cap, setCap] = useState(20);
-  const [err, setErr] = useState<string | null>(null);
+  const [problem, setProblem] = useState<TrackedProblem | null>(null);
   const [ownerOnly, setOwnerOnly] = useState(false);
   const load = async () => {
     try {
@@ -1755,9 +1763,10 @@ function TrackedPlanesPanel({ onOpen }: {
       publishTrackedSignals(d.planes || []);
       setCap(d.cap ?? 20);
       setOwnerOnly(d.owner_only === true);
-      setErr(null);
-    } catch { setErr("tracked list unavailable"); }
+      setProblem((p) => (p === readFailed.current ? null : p)); // what a change was refused for stays until the next one
+    } catch { setProblem((p) => p ?? (readFailed.current = trackedProblem("read", null, null))); }
   };
+  const readFailed = useRef<TrackedProblem | null>(null);
   useEffect(() => {
     void load();
     // hidden-tab gate (2026-09-30 page-aware audit: the ONLY /data request
@@ -1765,28 +1774,31 @@ function TrackedPlanesPanel({ onOpen }: {
     const t = window.setInterval(() => { if (!document.hidden) void load(); }, 30_000);
     // tab return, wake from sleep, network back (lib/tabResume.ts)
     const offResume = onTabResume(() => { if (!document.hidden) void load(); });
-    return () => { window.clearInterval(t); offResume(); };
+    const offSignedIn = onSignedIn(() => { setProblem(null); void load(); });
+    return () => { window.clearInterval(t); offResume(); offSignedIn(); };
   }, []);
   const add = async () => {
     const q = reg.trim();
     if (!q) return;
     try {
       const r = await fetch(`/api/data/aircraft/tracked/${encodeURIComponent(q)}`, { method: "POST" });
-      const d = await r.json();
-      if (!r.ok) { setErr(d?.error || "add failed"); return; }
+      const d = await r.json().catch(() => null); // a refusal may come without a readable body
+      if (!r.ok || !d) { setProblem(trackedProblem("add", q.toUpperCase(), r.status, d?.error)); return; }
       setReg("");
-      setErr(null);
+      setProblem(null);
       setRows(d.planes || []);
-    } catch { setErr("add failed — network"); }
+    } catch { setProblem(trackedProblem("add", q.toUpperCase(), null)); }
   };
   const remove = async (tail: string) => {
     try {
       const r = await fetch(`/api/data/aircraft/tracked/${encodeURIComponent(tail)}`, { method: "DELETE" });
-      const d = await r.json();
-      if (r.ok) setRows(d.planes || []);
-    } catch { /* next 30s refresh corrects */ }
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d) { setProblem(trackedProblem("remove", tail, r.status, d?.error)); return; }
+      setProblem(null);
+      setRows(d.planes || []);
+    } catch { setProblem(trackedProblem("remove", tail, null)); }
   };
-  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. Sign in to see and change them.</span>;
+  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. <a {...signInLinkProps}>Sign in</a> to see and change them.</span>;
   return (
     <div className="vt-field-controls" role="group" aria-label="Nonstop tracked planes" data-testid="tracked-planes">
       <span className="vt-legend-note">
@@ -1804,7 +1816,7 @@ function TrackedPlanesPanel({ onOpen }: {
         />
         <button className="vt-satfinder-chip" onClick={() => void add()}>+ Track</button>
       </div>
-      {err && <span className="vt-legend-note">{err}</span>}
+      {problem && <span className="vt-legend-note" role="alert">{problem.text}{problem.signIn && <> <a {...signInLinkProps}>Sign in</a></>}</span>}
       {rows.length > 0 && (
         <span className="vt-legend-note">● position under 2 min old · ◐ transponder heard, no position yet · ○ no signal now</span>
       )}
@@ -1822,7 +1834,7 @@ function TrackedPlanesPanel({ onOpen }: {
             {trackedChipText(p, Date.now())}
           </button>
           <button aria-label={`stop tracking ${p.reg}`} className="vt-satfinder-chip"
-                  style={{ padding: "0 6px" }} onClick={() => void remove(p.reg)}>✕</button>
+                  style={{ padding: "0 6px" }} onClick={() => void remove(p.reg)}><X size={13} aria-hidden /></button>
         </span>
       ))}
     </div>
@@ -1975,7 +1987,7 @@ const LegendPanel = memo(function LegendPanel({
     <div className="vt-legend" data-vt-legend>
       <button className="vt-legend-head" aria-expanded={legendOpen}
               onClick={() => setLegendOpen((v) => !v)}>
-        <span className={`vt-layer-group-chev${legendOpen ? "" : " closed"}`}>▾</span>
+        <span className={`vt-layer-group-chev${legendOpen ? "" : " closed"}`}><ChevronDown size={14} aria-hidden /></span>
         <span>Legend</span>
         {fullOn.length > 0 && (
           <span className="vt-legend-fullcov-head" data-testid="legend-fullcov-head">{fullCoverageHeadline(fullOn)}</span>
@@ -2125,7 +2137,7 @@ const LegendPanel = memo(function LegendPanel({
                                 </button>
                                 <button aria-label={`remove ${label} from watchlist`}
                                         className="vt-satfinder-chip" style={{ padding: "0 6px" }}
-                                        onClick={() => unwatchPlane(p.hex)}>✕</button>
+                                        onClick={() => unwatchPlane(p.hex)}><X size={13} aria-hidden /></button>
                               </span>
                             );
                           })}
@@ -2179,7 +2191,7 @@ const LegendPanel = memo(function LegendPanel({
                     {CLASS_LEGEND.map(([cls, label]) => (
                       <span key={cls} className="vt-legend-chip" data-vt-gnss-cloud-legend={cls}><i style={{ background: GNSS_CLASS_COLOR[cls], opacity: cls === "thin" ? 0.5 : 0.85 }} /> {label}</span>
                     ))}
-                    <span className="vt-legend-note">{GNSS_CLOUD_NAME}: one slab per grid cell and height band (below 10,000 ft · 10,000-25,000 ft · 25,000 ft and up), drawn at that height; tilt the globe to see the stack. NIC 0 can also come from equipment faults or spoofing. A data-quality overlay, no predictive claim.</span>
+                    <span className="vt-legend-note">{GNSS_CLOUD_NAME}: one slab per grid cell and height band (below 10,000 ft · 10,000-25,000 ft · 25,000 ft and up), drawn at that height; tilt the globe to see the stack. A plane can also lose its GPS accuracy through a fault of its own or faked signals. It shows how good the GPS readings are and predicts nothing.</span>
                   </>
                 )}
               </div>
@@ -2868,7 +2880,7 @@ const LegendPanel = memo(function LegendPanel({
                 <span className="vt-legend-chip"><i style={{ background: "#ffb840" }} /> MEO</span>
                 <span className="vt-legend-chip"><i style={{ background: "#d973ff" }} /> GEO</span>
                 <span className="vt-legend-chip">shape = type: ▣ payload · ▮ rocket body · ◆ debris · ● not yet identified</span>
-                <span className="vt-legend-note">the FULL catalog live — near-earth SGP4 + deep-space SDP4 (GPS/GLONASS/Galileo/GEO comms included) · zoom below ~{fmtKm(MINI_MAX_CAM_KM)} camera altitude: the nearest CATALOGUED satellites render as 3D class forms (unidentified stay dots) · click one to identify + FOLLOW it — it zooms in, shows its full SGP4 orbit track, and stays in view while you turn around it, above and below, with the real stars behind it; the card's ✕ ends the focus · click empty ground for Starlink coverage there · fades out by city zoom (LOD) — zoom out to bring the sky back</span>
+                <span className="vt-legend-note">every satellite in the public catalogue, live, navigation and TV satellites far out included · closer in than ~{fmtKm(MINI_MAX_CAM_KM)}, the nearest ones are drawn in 3D (one that is not identified stays a dot) · click one to see what it is and follow it: the view moves in, draws its whole orbit and keeps it in sight while you turn around it; closing its card lets it go · click empty ground for the Starlink coverage there · close over a city they fade out: zoom out to bring the sky back</span>
               </div>
             </div>
           )}
@@ -3956,19 +3968,11 @@ export default function DataMapPage() {
     if (sidePanelsOpen < sidePanelsWereOpenRef.current) focusParkRef.current?.panelClosed();
     sidePanelsWereOpenRef.current = sidePanelsOpen;
   }, [sidePanelsOpen]);
-  // v2.3 fullscreen map mode — nav hidden via a body class; remembered per
-  // session; the map needs a resize after the container jumps.
-  const [fullscreen, setFullscreen] = useState<boolean>(() => {
-    try { return sessionStorage.getItem("vt-map-fs") === "1"; } catch { return false; }
-  });
+  // fullscreen map (lib/mapFullscreen); the map needs a resize after the container jumps
+  const [fullscreen, setFullscreen] = useMapFullscreen();
   useEffect(() => {
-    document.body.classList.toggle("vt-map-fullscreen", fullscreen);
-    try { sessionStorage.setItem("vt-map-fs", fullscreen ? "1" : "0"); } catch {}
     const t = window.setTimeout(() => { try { mapRef.current?.resize(); } catch {} }, 60);
-    return () => {
-      window.clearTimeout(t);
-      document.body.classList.remove("vt-map-fullscreen");
-    };
+    return () => window.clearTimeout(t);
   }, [fullscreen]);
   // ── W1 globe/flat projection toggle (console charter) ──
   // globeSupport: "ok" once the loaded maplibre exposes setProjection;
@@ -4002,7 +4006,7 @@ export default function DataMapPage() {
   useEffect(() => {
     try { window.localStorage.setItem(GLOBE_PREF_KEY, globeOn ? "1" : "0"); } catch {}
     const map = mapRef.current;
-    if (!map || !mapReady || globeSupport !== "ok") return;
+    if (!map || !mapReady || globeSupport !== "ok" || spaceActive) return; // space draws a globe; the way home gives the saved view back
     try {
       // normalize: getProjection() is undefined until a projection was set
       // zero-cost-when-off: with the flat preference the bootstrap style
@@ -4014,7 +4018,7 @@ export default function DataMapPage() {
       setGlobeSupport("unavailable");
       setGlobeOn(false);
     }
-  }, [globeOn, mapReady, globeSupport, enabled.terrain]);
+  }, [globeOn, mapReady, globeSupport, enabled.terrain, spaceActive]);
 
   // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
   // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
@@ -5200,9 +5204,7 @@ export default function DataMapPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       const zin = e.key === "+" || e.key === "=";
       const zout = e.key === "-" || e.key === "_";
-      if ((!zin && !zout) || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if ((!zin && !zout) || !mapTakesKey(e, window.location.hash)) return;
       if (spaceActiveRef.current) {
         e.preventDefault();
         try { spaceHandleRef.current?.nudgeZoom(zout ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY); } catch {}
@@ -9481,7 +9483,7 @@ export default function DataMapPage() {
       if (lodPaused) {
         const minKm = orbitalLodRef.current?.camMinKm ?? ORBITAL_LOD_FALLBACK.camMinKm;
         setStatus("orbital_sats", "active", lastCounts.shown,
-          `hidden at this zoom (LOD) — returns above ~${fmtKm(minKm)} camera altitude; propagation paused, nothing lost`);
+          `hidden this close to the ground: they are back from ~${fmtKm(minKm)} up`);
       } else {
         const grp = satGroupInfoRef.current;
         setStatus("orbital_sats", "active", grp ? grp.count : lastCounts.shown,
@@ -17802,7 +17804,7 @@ export default function DataMapPage() {
     // pretending the layer is fine
     if (l.status === "down") return { dot: "var(--accent-red)", text: "feed down", note: l.status_note || "source outage — auto-recovers" };
     // the note names the missing variable (runtime-derived, layerRuntimeStatus.ts)
-    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: "awaiting API key", note: l.status === "awaiting_key" ? l.status_note : undefined };
+    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: AWAITING_ACCESS, note: l.status === "awaiting_key" ? l.status_note : undefined };
     if (rt?.status === "error") return { dot: "var(--accent-red)", text: rt.note || "feed error — retrying" };
     // v2.4 eternal-spinner rule: loading always carries its note (the OWM
     // "activating" retry note was being dropped here — the production defect).
@@ -17880,7 +17882,7 @@ export default function DataMapPage() {
                     onClick={() => setDescOpen((s) => ({ ...s, [l.id]: !s[l.id] }))}>
               {l.name} <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
             </button>
-            <span className={`vt-kind-badge ${l.kind}`}>{l.kind === "raw" ? "RAW" : "SIGNAL"}</span>
+            <KindBadge kind={l.kind === "raw" ? "raw" : "signal"} />
             <span className="vt-layer-status">
               <i style={{ background: st.dot }} /> {unwired ? "reload to enable" : st.text}
             </span>
@@ -17909,7 +17911,7 @@ export default function DataMapPage() {
         </div>
         {descIsOpen && (
           <div className="vt-layer-desc" role="note">
-            {l.description}
+            {plainText(l.description)}
             <span className="vt-layer-desc-src">Source: {l.source}</span>
           </div>
         )}
@@ -17940,7 +17942,7 @@ export default function DataMapPage() {
           <div style={{ padding: "0 14px" }}>
             <button className="vt-filings-openfull"
                     onClick={() => { window.location.hash = "#/data/gnss-integrity"; setGnssIntegrityOpen(true); }}>
-              Open GNSS integrity signal — Baltic GPS-jamming discrimination →
+              Open GPS interference over the Baltic: jamming or not →
             </button>
           </div>
         )}
@@ -18441,7 +18443,7 @@ export default function DataMapPage() {
           <div style={{ padding: "0 14px" }}>
             <button className="vt-filings-openfull"
                     onClick={() => { window.location.hash = "#/data/wiki-attention-signal"; setWikiAttentionSignalOpen(true); }}>
-              Open attention→volume signal — gate 2 validated, live board →
+              Open attention and trading volume: held up in testing, live table →
             </button>
           </div>
         )}
@@ -18525,7 +18527,7 @@ export default function DataMapPage() {
                     onClick={() => setDescOpen((s) => ({ ...s, powergrid_all: !s.powergrid_all }))}>
               All power grids <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
             </button>
-            <span className="vt-kind-badge raw">RAW</span>
+            <KindBadge />
             <span className="vt-layer-status">
               <i style={{ background: on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
               {on ? "US · Canada · S. America · Europe · Asia" : "off"}
@@ -18608,7 +18610,7 @@ export default function DataMapPage() {
                     onClick={() => setDescOpen((s) => ({ ...s, [descKey]: !s[descKey] }))}>
               {f.spec.label} <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
             </button>
-            <span className="vt-kind-badge raw">RAW</span>
+            <KindBadge />
             <span className="vt-layer-status" data-vt-family-status>
               <i style={{ background: on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
               {on ? status : `off · ${f.regions.length} regions`}
@@ -18958,7 +18960,7 @@ export default function DataMapPage() {
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
                 onClick={() => setGroupCollapsed((s) => ({ ...s, [id]: !s[id] }))}>
-          <span className={`vt-layer-group-chev${isCollapsed ? " closed" : ""}`}>▾</span>
+          <span className={`vt-layer-group-chev${isCollapsed ? " closed" : ""}`}><ChevronDown size={14} aria-hidden /></span>
           <span>{label}</span>
           <span className="vt-layer-group-count">{onCount}/{members.length} on</span>
         </button>
@@ -18979,6 +18981,16 @@ export default function DataMapPage() {
         )}
       </div>
     );
+  };
+
+  // what the panel's search box looks through: every layer in the panel's order, a region family as its one row
+  const findableRows = (): FindRow[] => {
+    const heading = (g: string) => PANEL_GROUPS.find((x) => x.id === g)?.label ?? "More";
+    const known = new Set<string>(PANEL_GROUPS.map((g) => g.id));
+    const ordered = [...PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), ...layers.filter((l) => !known.has(groupOf(l)))];
+    return collapseFamilies(ordered, regionFams).map((l) => (isFamilyEntry(l)
+      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: l.family.regions.map((x) => x.name), render: () => renderFamilyRow(l.family, "onnow") }
+      : { id: l.id, name: l.name, group: heading(groupOf(l)), render: () => renderLayerRow(l) }));
   };
 
   return (
@@ -19194,7 +19206,7 @@ export default function DataMapPage() {
             SIM {fmtSimOffset(simOffsetMs(simSt, Date.now()))} · {simRateLabel(simSt.rate)} — not live
           </span>
           <button className="vt-time-axis-badge-live" onClick={() => resetSimClock()}>
-            ⟲ now
+            <RotateCcw size={12} aria-hidden /> now
           </button>
         </div>
       )}
@@ -19286,21 +19298,10 @@ export default function DataMapPage() {
           <TimeScrubber map={mapRef.current} onClose={() => setTimescrubOpen(false)} />
         </Suspense>
       )}
-      {/* Nuclear-tests time machine bar — appears with the layer; the "Lucy"
-          scrub. Range input drives a GPU filter, so dragging is smooth. */}
       {(enabled.nucleartests || enabled.quakehistory) && (
-        <div className="vt-nuke-timebar" role="group" aria-label="Nuclear test year scrubber">
-          <button className="vt-preset-pill" aria-label={histPlay ? "Pause" : "Play"}
-                  onClick={() => setHistPlay((v) => !v)}>
-            {histPlay ? "❚❚" : "▶"}
-          </button>
-          <input
-            type="range" min={HIST_MIN_YEAR} max={HIST_MAX_YEAR} step={1} value={histYear}
-            aria-label="Test year"
-            onChange={(e) => { setHistPlay(false); setHistYear(Number(e.target.value)); }}
-          />
-          <span className="vt-nuke-year">{histYear}</span>
-        </div>
+        <YearBar quakes={!!enabled.quakehistory} tests={!!enabled.nucleartests} year={histYear} maxYear={HIST_MAX_YEAR}
+                 playing={histPlay} onPlay={() => setHistPlay((v) => !v)}
+                 onYear={(y) => { setHistPlay(false); setHistYear(y); }} />
       )}
 
       {/* FAA chart freshness card (Law V: every layer says how old it is):
@@ -19517,8 +19518,8 @@ export default function DataMapPage() {
                 <LayersIcon size={14} /> Layers
                 {costLoad !== "light" && (
                   <span className="vt-cost-note" data-tier={costLoad} role="status"
-                        title={`Active layer cost budget: ${activeCostWeight} (heavy layers weigh 4x, moderate 2x, light 1x)`}>
-                    {costLoad} load
+                        title={COST_TITLE}>
+                    {COST_LABEL[costLoad]}
                   </span>
                 )}
               </span>
@@ -19536,13 +19537,14 @@ export default function DataMapPage() {
                 </button>
               </span>
             </div>
+            {layers.length > 0 && <LayerFinder entries={findableRows} />}
             {showRawInfo && (
               <div className="vt-layer-info-tip" role="note">
-                <b>RAW DATA</b> layers show sources as-is with attribution — no
-                predictive claim. <b>SIGNAL</b> layers appear only after
-                statistical validation (ladder gate 2). Coverage limits are
-                stated per layer (terrestrial AIS has mid-ocean gaps; ADS-B
-                follows receiver density).
+                <b>{LAYER_KIND_LABEL.raw}</b>: the layer shows what its source reports, with the
+                source named. It does not claim to predict anything. <b>{LAYER_KIND_LABEL.signal}</b>:
+                worked out by us, and shown only once testing has found that it predicts
+                something. Each layer says where its data has gaps: ships are missing in
+                mid-ocean, and planes where nobody runs a receiver.
               </div>
             )}
             {versionSkew && (
@@ -19611,7 +19613,7 @@ export default function DataMapPage() {
             <div className="vt-layer-group" data-vt-celestial>
               <button className="vt-layer-group-head" aria-expanded={celOpen}
                       onClick={() => setCelOpen((v) => !v)}>
-                <span className={`vt-layer-group-chev${celOpen ? "" : " closed"}`}>▾</span>
+                <span className={`vt-layer-group-chev${celOpen ? "" : " closed"}`}><ChevronDown size={14} aria-hidden /></span>
                 <span>Celestial — space view</span>
                 <span className="vt-layer-group-count" data-vt-celestial-state>
                   {/* reference "N/7 ON" family: our five SPACE FRAME handle
@@ -19627,7 +19629,7 @@ export default function DataMapPage() {
                     <span className="vt-layer-ic"><Moon size={15} /></span>
                     <span className="vt-layer-name">
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>Solar-system scale</span>
-                      <span className="vt-kind-badge raw">RAW</span>
+                      <KindBadge />
                       <span className="vt-layer-status">
                         <i style={{ background: spaceActive ? "#4ade80" : "#6680a0" }} />{" "}
                         {spaceActive ? "active — in space view" : "applies past the globe (keep zooming out)"}
@@ -19762,7 +19764,7 @@ export default function DataMapPage() {
                       <span className="vt-layer-ic">{t.icon}</span>
                       <span className="vt-layer-name">
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {t.name}<span className="vt-kind-badge raw">RAW</span>
+                          {t.name}<KindBadge />
                         </span>
                         <span className="vt-layer-status">
                           <i style={{ background: t.on ? "#4ade80" : "#6680a0" }} /> {t.status}
@@ -19879,7 +19881,7 @@ export default function DataMapPage() {
                     <span className="vt-layer-ic"><Clock size={15} /></span>
                     <span className="vt-layer-name">
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>Simulation time</span>
-                      <span className="vt-kind-badge raw">RAW</span>
+                      <KindBadge />
                       <span className="vt-layer-status">
                         <i style={{ background: simIsReal ? "#4ade80" : "#f5a524" }} />{" "}
                         {simIsReal
@@ -19906,7 +19908,7 @@ export default function DataMapPage() {
                         aria-label="Pause simulation time"
                         data-vt-sim-pause
                         onClick={() => setSimRate(0)}>
-                        ⏸ pause
+                        <Pause size={13} aria-hidden /> pause
                       </button>
                       <button
                         className="vt-preset-pill"
@@ -19914,7 +19916,7 @@ export default function DataMapPage() {
                         aria-label="Snap back to real time"
                         data-vt-sim-reset
                         onClick={() => resetSimClock()}>
-                        ⟲ now
+                        <RotateCcw size={13} aria-hidden /> now
                       </button>
                     </span>
                     {/* the reference's continuous "time ×" dial (1×–316k,
@@ -19978,7 +19980,7 @@ export default function DataMapPage() {
               <button className="vt-layer-group-head" aria-expanded={dashOpen}
                       aria-controls="vt-dashboards-list" data-vt-dashboards-head
                       onClick={() => setDashOpen((v) => !v)}>
-                <span className={`vt-layer-group-chev${dashOpen ? "" : " closed"}`}>▾</span>
+                <span className={`vt-layer-group-chev${dashOpen ? "" : " closed"}`}><ChevronDown size={14} aria-hidden /></span>
                 <span>Dashboards &amp; data</span>
                 <span className="vt-layer-group-count" data-vt-dashboards-count>{DASHBOARD_PAGE_COUNT} pages</span>
               </button>
@@ -20011,12 +20013,12 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-validated-signals-launch
                         onClick={() => { window.location.hash = "#/data/validated-signals"; setValidatedSignalsOpen(true); }}>
                   <Sparkles size={13} /> Signals
-                  <span className="vt-streams-launch-sub">validated signal products · gate 2 passed · live boards + API</span>
+                  <span className="vt-streams-launch-sub">what held up in testing · live tables and API</span>
                 </button>
                 <button type="button" className="vt-streams-launch" data-vt-signals-launch
                         onClick={() => { window.location.hash = "#/data/signals"; setSignalsOpen(true); }}>
                   <TrendingUp size={13} /> Signal strength
-                  <span className="vt-streams-launch-sub">ladder position of every data root · what's validated, what isn't</span>
+                  <span className="vt-streams-launch-sub">how far each of our ideas got in testing, passed or not</span>
                 </button>
                 {/* Pipeline-health dashboard launcher (MAP V2 ROADMAP R6(c),
                     2026-07-31): closes the R6 dashboard trio, page-wide like the
@@ -20033,7 +20035,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-gridstress-launch
                         onClick={() => { window.location.hash = "#/data/grid-stress"; setGridStressOpen(true); }}>
                   <Zap size={13} /> Grid stress (TX) — descriptive only
-                  <span className="vt-streams-launch-sub">gate-2 FAILED · non-predictive reading</span>
+                  <span className="vt-streams-launch-sub">{NOT_PROVEN}</span>
                 </button>
                 {/* Crop-conditions launcher (2026-08-04): USDA NASS national
                     weekly condition ratings — an 18-state aggregate, not a
@@ -20042,7 +20044,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-cropcond-launch
                         onClick={() => { window.location.hash = "#/data/crop-conditions"; setCropCondOpen(true); }}>
                   <Leaf size={13} /> Crop conditions — USDA NASS
-                  <span className="vt-streams-launch-sub">weekly corn &amp; soybean condition ratings · RAW</span>
+                  <span className="vt-streams-launch-sub">weekly corn &amp; soybean condition ratings · as reported</span>
                 </button>
                 {/* Drought severity launcher (2026-08-20): CONUS + 8 belt
                     states, not a spatial layer, so it launches from the Dashboards
@@ -20050,7 +20052,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-drought-launch
                         onClick={() => { window.location.hash = "#/data/drought"; setDroughtOpen(true); }}>
                   <Droplet size={13} /> Drought severity — U.S. Drought Monitor
-                  <span className="vt-streams-launch-sub">weekly D0-D4 coverage, CONUS + 8 ag/water states · RAW</span>
+                  <span className="vt-streams-launch-sub">weekly D0-D4 coverage, CONUS + 8 ag/water states · as reported</span>
                 </button>
                 {/* Facilities-near-fires launcher (2026-08-20): a derived
                     cross-tie over the existing fires feed + strategic-sites
@@ -20059,7 +20061,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-firesfacilities-launch
                         onClick={() => { window.location.hash = "#/data/fires-near-facilities"; setFiresFacilitiesOpen(true); }}>
                   <Flame size={13} /> Facilities near active fires
-                  <span className="vt-streams-launch-sub">strategic assets × NASA FIRMS, live radius join · RAW</span>
+                  <span className="vt-streams-launch-sub">strategic assets × NASA FIRMS, live radius join · as reported</span>
                 </button>
                 {/* Plants-under-warnings launcher (2026-11-20, UI coverage batch
                     C): the join of two existing layers (power plants, NWS
@@ -20068,7 +20070,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-plantsalerts-launch
                         onClick={() => { window.location.hash = "#/data/plants-under-alerts"; setPlantsAlertsOpen(true); }}>
                   <Zap size={13} /> Power plants under weather warnings
-                  <span className="vt-streams-launch-sub">US plants × active NWS warning polygons, live join · RAW</span>
+                  <span className="vt-streams-launch-sub">US plants × active NWS warning polygons, live join · as reported</span>
                 </button>
                 {/* Air-quality launcher (2026-08-20): per-site current-conditions
                     readings over the strategic-sites archive, not a spatial layer
@@ -20077,7 +20079,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-airquality-launch
                         onClick={() => { window.location.hash = "#/data/air-quality"; setAirQualityOpen(true); }}>
                   <Wind size={13} /> Air quality at strategic sites
-                  <span className="vt-streams-launch-sub">Universal + US EPA AQI, PM2.5/NO2, 16 sites · RAW</span>
+                  <span className="vt-streams-launch-sub">Universal + US EPA AQI, PM2.5/NO2, 16 sites · as reported</span>
                 </button>
                 {/* US port imports launcher (2026-08-20): monthly Census FT920
                     port-level values; the feed carries port codes, not
@@ -20086,7 +20088,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-portimports-launch
                         onClick={() => { window.location.hash = "#/data/imports"; setPortImportsOpen(true); }}>
                   <Ship size={13} /> US port imports — monthly
-                  <span className="vt-streams-launch-sub">general &amp; containerized value by port of entry, US Census FT920 · RAW</span>
+                  <span className="vt-streams-launch-sub">general &amp; containerized value by port of entry, US Census FT920 · as reported</span>
                 </button>
                 {/* Rail carloads launcher (2026-11-20, UI coverage batch C):
                     system-wide weekly counts with no coordinates, so it launches
@@ -20094,7 +20096,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-railtraffic-launch
                         onClick={() => { window.location.hash = "#/data/rail-traffic"; setRailTrafficOpen(true); }}>
                   <TrainFront size={13} /> Rail carloads — weekly
-                  <span className="vt-streams-launch-sub">Class I railroads by commodity group, STB EP 724 · RAW</span>
+                  <span className="vt-streams-launch-sub">Class I railroads by commodity group, STB EP 724 · as reported</span>
                 </button>
                 {/* Facility media-events launcher (2026-08-20): GDELT unrest/
                     strike mentions geocoded near our strategic sites. NOT a map
@@ -20105,7 +20107,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-facilityevents-launch
                         onClick={() => { window.location.hash = "#/data/facility-events"; setFacilityEventsOpen(true); }}>
                   <Megaphone size={13} /> Media events near facilities
-                  <span className="vt-streams-launch-sub">GDELT unrest/strike mentions · RAW</span>
+                  <span className="vt-streams-launch-sub">GDELT unrest/strike mentions · as reported</span>
                 </button>
                 {/* App Store rankings launcher (2026-08-05): a 16-ticker
                     consumer-app watchlist, not a spatial layer, so it launches
@@ -20113,7 +20115,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-appstore-launch
                         onClick={() => { window.location.hash = "#/data/appstore-rankings"; setAppStoreOpen(true); }}>
                   <Smartphone size={13} /> App Store rankings
-                  <span className="vt-streams-launch-sub">daily rank &amp; rating, 16 consumer-app tickers · RAW</span>
+                  <span className="vt-streams-launch-sub">daily rank &amp; rating, 16 consumer-app tickers · as reported</span>
                 </button>
                 {/* GitHub org engineering-momentum launcher (2026-08-05): a
                     15-org develop-in-public devtools/SaaS watchlist, not a
@@ -20122,7 +20124,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-githubactivity-launch
                         onClick={() => { window.location.hash = "#/data/github-activity"; setGithubActivityOpen(true); }}>
                   <GitBranch size={13} /> GitHub engineering momentum
-                  <span className="vt-streams-launch-sub">weekly merged-PR &amp; commit counts, 15 devtools tickers · RAW</span>
+                  <span className="vt-streams-launch-sub">weekly merged-PR &amp; commit counts, 15 devtools tickers · as reported</span>
                 </button>
                 {/* Cboe VIX term structure launcher (2026-08-07): a national
                     volatility-complex reading, not a spatial layer, so it
@@ -20131,7 +20133,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-vixterm-launch
                         onClick={() => { window.location.hash = "#/data/vix-term-structure"; setVixTermOpen(true); }}>
                   <Waves size={13} /> Volatility term structure
-                  <span className="vt-streams-launch-sub">VIX1D–VIX6M + VVIX daily close · RAW</span>
+                  <span className="vt-streams-launch-sub">VIX1D–VIX6M + VVIX daily close · as reported</span>
                 </button>
                 {/* JODI world oil closing-stock levels launcher (2026-08-21):
                     self-reported TOTCRUDE stock levels by country, not a
@@ -20140,7 +20142,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-jodioil-launch
                         onClick={() => { window.location.hash = "#/data/jodi-oil-stocks"; setJodiOilOpen(true); }}>
                   <Droplet size={13} /> World oil closing-stock levels
-                  <span className="vt-streams-launch-sub">JODI TOTCRUDE by country, monthly · RAW</span>
+                  <span className="vt-streams-launch-sub">JODI TOTCRUDE by country, monthly · as reported</span>
                 </button>
                 {/* DTCC SBSDR equity swap dissemination launcher (2026-08-23):
                     per-event RAW reading, not a spatial layer, so it launches
@@ -20149,7 +20151,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-dtccswaps-launch
                         onClick={() => { window.location.hash = "#/data/dtcc-swaps"; setDtccSwapsOpen(true); }}>
                   <Repeat size={13} /> Equity swap dissemination
-                  <span className="vt-streams-launch-sub">DTCC SBSDR largest notionals, US underliers · RAW</span>
+                  <span className="vt-streams-launch-sub">DTCC SBSDR largest notionals, US underliers · as reported</span>
                 </button>
                 {/* Company fundamentals launcher (2026-11-21): the nightly SEC XBRL
                     record has no coordinates, so it opens as a page from the
@@ -20157,7 +20159,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-xbrlfundamentals-launch
                         onClick={() => { window.location.hash = "#/data/xbrl-fundamentals"; setXbrlFundamentalsOpen(true); }}>
                   <Building2 size={13} /> Company fundamentals (SEC filings)
-                  <span className="vt-streams-launch-sub">reported revenue, income and balance sheet, read nightly, with later changes · RAW</span>
+                  <span className="vt-streams-launch-sub">reported revenue, income and balance sheet, read nightly, with later changes · as reported</span>
                 </button>
                 {/* FMCSA Out-of-Service orders launcher (2026-09-28): per-order
                     enforcement reading with no lat/lon in the upstream dataset,
@@ -20166,7 +20168,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-fmcsaoos-launch
                         onClick={() => { window.location.hash = "#/data/fmcsa-oos"; setFmcsaOosOpen(true); }}>
                   <Truck size={13} /> Out-of-service orders (FMCSA)
-                  <span className="vt-streams-launch-sub">motor-carrier enforcement actions, trailing 45 days · RAW</span>
+                  <span className="vt-streams-launch-sub">motor-carrier enforcement actions, trailing 45 days · as reported</span>
                 </button>
                 {/* European macro cluster launcher (2026-08-08): ECB/Eurostat/
                     Bundesbank regime-input reading, not a spatial layer, so it
@@ -20175,7 +20177,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-eumacro-launch
                         onClick={() => { window.location.hash = "#/data/eu-macro"; setEuMacroOpen(true); }}>
                   <Euro size={13} /> European macro cluster
-                  <span className="vt-streams-launch-sub">EUR/USD, €STR, ECB balance sheet, EA20 IP, Bund 10Y · RAW</span>
+                  <span className="vt-streams-launch-sub">EUR/USD, €STR, ECB balance sheet, EA20 IP, Bund 10Y · as reported</span>
                 </button>
                 {/* EU power markets launcher (2026-08-16): ENTSO-E load/
                     generation-mix/day-ahead-price across 8 bidding zones, not a
@@ -20184,7 +20186,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-eupower-launch
                         onClick={() => { window.location.hash = "#/data/eu-power"; setEuPowerOpen(true); }}>
                   <Plug size={13} /> EU power markets (ENTSO-E)
-                  <span className="vt-streams-launch-sub">load, generation mix, day-ahead price · 8 bidding zones · RAW</span>
+                  <span className="vt-streams-launch-sub">load, generation mix, day-ahead price · 8 bidding zones · as reported</span>
                 </button>
                 {/* Institutional 13F-HR holdings launcher (2026-08-08): manager
                     filings aren't a spatial layer, so it launches from the
@@ -20192,7 +20194,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-filings13f-launch
                         onClick={() => { window.location.hash = "#/data/filings13f"; setFilings13fOpen(true); }}>
                   <Landmark size={13} /> Institutional holdings (13F)
-                  <span className="vt-streams-launch-sub">quarterly manager filings, top holdings by value · RAW</span>
+                  <span className="vt-streams-launch-sub">quarterly manager filings, top holdings by value · as reported</span>
                 </button>
                 {/* US macro regime cluster launcher (2026-08-08): FRED national
                     readings, not a spatial layer, so it launches from the Dashboards
@@ -20200,7 +20202,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-fredmacro-launch
                         onClick={() => { window.location.hash = "#/data/fred-macro"; setFredMacroOpen(true); }}>
                   <Percent size={13} /> US macro cluster (FRED)
-                  <span className="vt-streams-launch-sub">28 series — rates, curve, labor, inflation, activity · RAW</span>
+                  <span className="vt-streams-launch-sub">28 series — rates, curve, labor, inflation, activity · as reported</span>
                 </button>
                 {/* FINRA consolidated short interest + Reg SHO threshold list
                     launcher (2026-08-28): semi-monthly settlement positions,
@@ -20209,7 +20211,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-shortinterest-launch
                         onClick={() => { window.location.hash = "#/data/short-interest"; setShortInterestOpen(true); }}>
                   <TrendingDown size={13} /> Short interest &amp; threshold list (FINRA)
-                  <span className="vt-streams-launch-sub">days-to-cover, settlement change %, threshold securities · RAW</span>
+                  <span className="vt-streams-launch-sub">days-to-cover, settlement change %, threshold securities · as reported</span>
                 </button>
                 {/* USA bilateral goods trade launcher (2026-09-07): UN Comtrade
                     national self-reported readings, not a spatial layer, so it
@@ -20218,7 +20220,7 @@ export default function DataMapPage() {
                 <button type="button" className="vt-streams-launch" data-vt-uncomtrade-launch
                         onClick={() => { window.location.hash = "#/data/un-comtrade"; setUnComtradeOpen(true); }}>
                   <ArrowLeftRight size={13} /> USA bilateral goods trade (UN Comtrade)
-                  <span className="vt-streams-launch-sub">imports/exports vs 6 major partners, monthly · RAW</span>
+                  <span className="vt-streams-launch-sub">imports/exports vs 6 major partners, monthly · as reported</span>
                 </button>
                 </div>
               )}
