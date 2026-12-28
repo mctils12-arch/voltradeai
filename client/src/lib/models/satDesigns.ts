@@ -136,6 +136,26 @@ export const SAT_MODEL_IDS: string[] = Array.from(new Set([
   "sat_gen_geo", "sat_gen_cubesat", "sat_gen_bus", "sat_gen_smallsat", "sat_gen_rocket",
 ]));
 
+/** Longest side of each model as built, metres, solar wings out (test: the meshes agree). */
+export const SAT_SIZE_M: Record<string, number> = { nasa_acrimsat: 1.8, nasa_agena: 7.9, nasa_aim: 2.5, nasa_aqua: 16.7, nasa_aura: 17, nasa_calipso: 9.7, nasa_chandra: 19.5, nasa_cloudsat: 5.1, nasa_cygnss: 1.6, nasa_eo1: 4, nasa_fermi: 15, nasa_goes: 27, nasa_gpm: 12.9, nasa_grace: 3.1, nasa_hinode: 10, nasa_hubble: 13.2, nasa_ibex: 0.9, nasa_icesat2: 9, nasa_icon: 3.8, nasa_iss: 109, nasa_jason1: 9.7, nasa_jason2: 9.7, nasa_landsat13: 4, nasa_landsat45: 7, nasa_landsat7: 9, nasa_landsat8: 10, nasa_mms: 3.5, nasa_npp: 9, nasa_oco2: 9.4, nasa_poes: 7.4, nasa_quikscat: 6, nasa_radarsat1: 15, nasa_sacc: 3, nasa_sdo: 6.2, nasa_seastar: 3.5, nasa_sentinel6: 5.8, nasa_sorce: 3.4, nasa_swas: 4.5, nasa_swift: 5.6, nasa_tdrs2: 21, nasa_terra: 12, nasa_tess: 3.9, nasa_themis: 4, nasa_topex: 11.5, nasa_tselina2: 12, sat_beidou3: 16.6, sat_capella: 3.8, sat_cygnus: 11.5, sat_dragon_cargo: 7.1, sat_dragon_crew: 7.1, sat_galileo: 14.4, sat_gen_bus: 15.9, sat_gen_cubesat: 0.5, sat_gen_flat: 15.6, sat_gen_geo: 31.7, sat_gen_rocket: 9.3, sat_gen_smallsat: 5.4, sat_globalstar2: 10.4, sat_glonass: 6.9, sat_goesr: 10.9, sat_gps_iif: 16.7, sat_gps_iii: 14.1, sat_gps_iir: 11.3, sat_iceye: 3.2, sat_iridium_next: 9.4, sat_lemur2: 0.7, sat_metop: 13, sat_oneweb: 4.9, sat_progress: 10.4, sat_rb_ariane5: 6.3, sat_rb_breezem: 4, sat_rb_centaur: 12.7, sat_rb_cz: 9.5, sat_rb_delta2: 7.8, sat_rb_falcon9: 13.3, sat_rb_fregat: 3.3, sat_rb_sl16: 11.3, sat_rb_sl8: 7, sat_sentinel1: 20, sat_sentinel2: 8.4, sat_sentinel3: 8.2, sat_shenzhou: 16.7, sat_skysat: 1.6, sat_soyuz: 10.4, sat_starlink_d2c: 27.9, sat_starlink_v1: 9.7, sat_starlink_v2: 27.9, sat_superdove: 0.6, sat_tiangong: 52.1, sat_tianzhou: 14.7, sat_worldview: 7 };
+/** long thin booms are left off or cut short in these models, so their size is not the craft's */
+const BOOMS_CUT = new Set(["nasa_themis", "nasa_mms"]);
+
+/** Models whose light version lost the craft itself (thin trusses, meshes and booms go first when triangles are cut):
+ *  these are drawn whole at any size. One of each flies, so it costs nothing that shows. */
+export const DRAW_WHOLE = new Set(["nasa_iss", "nasa_hinode", "nasa_aqua", "nasa_goes", "nasa_gpm", "nasa_tdrs2", "nasa_mms", "nasa_calipso"]);
+
+/** Pure: how much larger or smaller than a 12 m craft one of this size is drawn from afar. At true scale nothing in
+ *  orbit covers a pixel, so sizes are squeezed together, but the order holds: the station is the largest, a CubeSat small. */
+export const satSizeShare = (model: string): number => { const m = SAT_SIZE_M[model]; return m ? Math.min(1.7, Math.max(0.65, (m / 12) ** 0.3)) : 1; };
+
+/** The real size for the card, or null where the shape is a general one and nobody told us this craft's size. */
+export function satSizeText(x: SatDesign): string | null {
+  const m = SAT_SIZE_M[x.model]; if (!m || x.tier === "class" || BOOMS_CUT.has(x.model)) return null;
+  const n = (v: number) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
+  return `${n(m * 3.28084)} ft (${n(m)} m) at its longest${x.tier === "family" ? ", for the sister design" : ""}`;
+}
+
 /** One card line saying what the 3D shape is and where it comes from. */
 export function satDesignLabel(x: SatDesign, name?: string | null): string {
   if (x.model === "nasa_iss" && name && /^ISS \((?!ZARYA)/i.test(name.trim())) return `Model of the whole ${x.of} (${x.source}); this entry is one of its modules`;

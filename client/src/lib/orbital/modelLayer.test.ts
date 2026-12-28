@@ -5,7 +5,7 @@
 // anchor w. Plus the no-GL API smoke: a layer with no anchor draws nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SatModelLayer, glideMini, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
+import { SatModelLayer, designPixels, glideMini, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
 import { OCCLUSION_RADIUS } from './occlusion.js';
 
 const src = MODEL_VERT_SRC('/* prelude stub */', '#define GLOBE');
@@ -108,4 +108,11 @@ test('a satellite drawn as its own design glides with the dots, like the class f
   const m = { index: 7, form: 'bus' as const, design: 'sat_gps', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 };
   const p = glideMini(m, 1);
   assert.ok(Math.abs(p.mercX - 0.0001) < 1e-9 && Math.abs(p.mercY - 0.4999) < 1e-9 && p.altMeters === 500_010);
+});
+
+test('a followed satellite is drawn by its real size from afar, fills the view like any other up close, and never shrinks on the way in', () => {
+  const far = (id: string) => designPixels(MODEL_PIXELS, id);
+  assert.ok(far('nasa_iss') > far('sat_gps_iii') * 1.5 && far('sat_gps_iii') > far('sat_superdove') * 1.4, `${far('nasa_iss')} ${far('sat_gps_iii')} ${far('sat_superdove')}`);
+  assert.equal(designPixels(MODEL_PIXELS * 5, 'nasa_iss'), designPixels(MODEL_PIXELS * 5, 'sat_superdove'));
+  for (const id of ['nasa_iss', 'sat_superdove', 'sat_starlink_v2']) for (let f = MODEL_PIXELS, was = 0; f < 1600; f *= 1.02) { const px = designPixels(f, id); assert.ok(px > was, id); was = px; }
 });

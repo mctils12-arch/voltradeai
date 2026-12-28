@@ -370,7 +370,8 @@ export function craftFloorPx(zoom: number, lengthM: number, where: "air" | "grou
 export function selectedPx(zoom: number, shortSidePx: number, heightM: number, mPerPx: number): number {
   const sky = Math.max(72, Math.min(210, 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57), shortSidePx * 0.42));
   const up = smooth(150, 1200, heightM);
-  return sky * up + 72 * fromAfar(mPerPx) * (1 - up);
+  // a two-seater picked from a few blocks up is still a plane, not a speck under its tag
+  return Math.max(14, sky * up + 72 * fromAfar(mPerPx) * (1 - up));
 }
 
 /** Inspect moves the camera until the craft is this much of the shorter side

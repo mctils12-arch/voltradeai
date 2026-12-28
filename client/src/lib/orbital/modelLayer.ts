@@ -25,6 +25,7 @@ import type {
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
+import { DRAW_WHOLE, satSizeShare } from '../models/satDesigns.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
 import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 import { SmoothPass } from '../models/smoothPass.js';
@@ -139,6 +140,13 @@ export interface MiniModel {
 export function glideMini(m: MiniModel, dt: number): { mercX: number; mercY: number; altMeters: number } {
   const x = m.mercX + (m.velX ?? 0) * dt;
   return { mercX: x - Math.floor(x), mercY: Math.min(1, Math.max(0, m.mercY + (m.velY ?? 0) * dt)), altMeters: m.altMeters + (m.velAlt ?? 0) * dt };
+}
+
+/** Pure: a followed design's longest side in px. `focusPx` is the focus size the camera gives any craft. From afar the
+ *  real sizes show in how large each is drawn; moving in, that fades, so a CubeSat fills the view as the station does. */
+export function designPixels(focusPx: number, model: string): number {
+  const u = Math.min(1, Math.max(0, Math.log2(focusPx / MODEL_PIXELS) / Math.log2(5))), near = u * u * (3 - 2 * u);
+  return focusPx * DESIGN_SPAN * satSizeShare(model) ** (1 - near);
 }
 
 export class SatModelLayer implements CustomLayerInterface {
@@ -327,14 +335,14 @@ export class SatModelLayer implements CustomLayerInterface {
     if (!this.anchor || !c) return 0;
     if (!this.design && !this.mesh) return RING_PIXELS;
     const w = c.clientWidth || 1, h = c.clientHeight || 1, ratio = (c.width || w) / w;
-    return Math.min((this.focusPixels() * (this.design ? DESIGN_SPAN : 1)) / 2 / ratio, 0.35 * Math.min(w, h));
+    return Math.min((this.design ? designPixels(this.focusPixels(), this.design) : this.focusPixels()) / 2 / ratio, 0.35 * Math.min(w, h));
   }
 
   /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
   miniRadiusPx(index: number): number | null {
     const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
     if (!m) return null;
-    return m.design ? DESIGN_MINI_PIXELS / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
+    return m.design ? (DESIGN_MINI_PIXELS * satSizeShare(m.design)) / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
   }
 
   getRenderFailed(): boolean {
@@ -549,15 +557,15 @@ export class SatModelLayer implements CustomLayerInterface {
       const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
       if (designed.size) this.designs.begin(gl2, args, this.map);
       for (const m of Array.from(designed)) {
-        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * ratio, hi: false }, now);
+        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * satSizeShare(m.design as string) * ratio, hi: DRAW_WHOLE.has(m.design as string) }, now);
       }
       if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
-        const size = px * DESIGN_SPAN;
+        const size = designPixels(px, focusDesign);
         this.frame.capture(pd, customLayerTransition(this.map, pd));
         this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
           this.designs.begin(gl2, args, this.map);
-          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio || DRAW_WHOLE.has(focusDesign) }, now);
           this.designs.end(gl2);
         });
       }

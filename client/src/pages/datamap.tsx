@@ -195,7 +195,7 @@ import { mercatorToSphere } from "@/lib/orbital/occlusion";
 import { nightPolygon } from "@/lib/celestial/ephemeris";
 import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
-import { satDesignFor, satDesignLabel } from "@/lib/models/satDesigns";
+import { satDesignFor, satDesignLabel, satSizeText } from "@/lib/models/satDesigns";
 import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
 import { freeShortSide, INSPECT_FILL } from "@/lib/models/craftField";
 import { shipModelFor, shipModelLabel } from "@/lib/models/shipTypes";
@@ -10035,6 +10035,7 @@ export default function DataMapPage() {
           sc?.intlDes ? { label: "Intl desig", value: sc.intlDes } : null,
           sc?.launchDate ? { label: "Launch", value: sc.launchDate } : null,
           sc?.objectType ? { label: "Object", value: sc.objectType } : null,
+          design && satSizeText(design) ? { label: "Real size", value: satSizeText(design)! } : null,
           { label: "NORAD ID", value: String(g.noradId) },
         ].filter(Boolean)) as DetailKV[],
         body: [
