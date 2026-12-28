@@ -43,6 +43,7 @@ import {
 } from "./cifp";
 import { DtppStore, PlateCache, chartsForProcedure, type DtppAirport, type DtppChart, type DtppIndex } from "./dtpp";
 import { georeferencePlate, type GeorefResult } from "./plateGeoref";
+import { placeDiagram, type PlacedDiagram } from "./airportDiagram";
 import { getFlightPlanContext } from "./flightPlans";
 import { laddRegistry } from "./laddRegistry";
 import { holdFor, holdUnlistedPlan } from "./filedPlanPrivacy";
@@ -50,6 +51,8 @@ import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
 import { airportWxWind } from "./airportWx";
+import { landingFor } from "./arrivalLog";
+import { isOwnerSession } from "./ownerAccess";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
@@ -267,6 +270,7 @@ export function metarFetcher(
 }
 
 const GEOREF_CACHE_MAX = 300;
+const DIAGRAM_CACHE_MAX = 50;
 
 // ── routes ─────────────────────────────────────────────────────────────────
 
@@ -369,6 +373,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     res.json({
       airport: ap ? { icao: ap.icao, name: ap.name } : null,
       current, departure,
+      // the landing itself: runway, touchdown, and when it should be in (server/arrivalLog.ts; KCLT only)
+      landing: hex ? landingFor(hex, fix, isOwnerSession(req)) : null,
       atc: { ...atc, cycle: atcData.cycle, honesty: ATC_HONESTY },
       honesty: RUNWAY_HONESTY, cycle: cycleOut(L.cifp.cycle), notForNavigation: NOT_FOR_NAVIGATION,
     });
@@ -570,6 +576,28 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     const p = await plateFor(req, res);
     if (!p || pinnedMismatch(req, res, p, "/georef")) return;
     await georef(req, res, p);
+  });
+
+  // the FAA airport diagram, placed on the ground (server/airportDiagram.ts): the airport card and the lit landing runway
+  const placedDiagrams = new Map<string, PlacedDiagram>();
+  app.get("/api/data/airport-diagram/:airport", async (req: Request, res: Response) => {
+    const id = normAirport(String(req.params.airport));
+    if (!id) return res.status(400).json({ error: "airport ident required (3-4 letters/digits)", notForNavigation: NOT_FOR_NAVIGATION });
+    const L = await load(res);
+    if (!L) return;
+    const ap = cifpAirport(L.cifp.idx, id), chart = dtppAirport(L.dtpp?.idx ?? null, ap, id)?.charts.find((c) => c.code === "APD" && c.userAction !== "D") ?? null;
+    if (!L.dtpp || !ap || !chart) return res.status(404).json({ error: `no FAA airport diagram for ${id}`, notForNavigation: NOT_FOR_NAVIGATION });
+    const { cycle, idx } = L.dtpp, key = `${cycle.ident}|${chart.pdf}`;
+    let placed = placedDiagrams.get(key);
+    if (!placed) {
+      try { placed = placeDiagram((await ctx().plates.get(cycle.ident, chart.pdf)).body, runwayEnds(ap)); }
+      catch (e: unknown) { return res.status(502).json({ error: `airport diagram fetch failed: ${errMsg(e)}`, notForNavigation: NOT_FOR_NAVIGATION }); }
+      placedDiagrams.set(key, placed);
+      while (placedDiagrams.size > DIAGRAM_CACHE_MAX) placedDiagrams.delete(placedDiagrams.keys().next().value as string);
+    }
+    setPlateNotice(res, cycle);
+    res.setHeader("Cache-Control", cycleBoundedCacheControl(cycle.expires, ctx().now()));
+    res.json({ ...placed, airport: ap.icao, name: chart.name, url: plateUrl(ap.icao, chart.pdf, cycle.ident), cycle: cycle.ident, from: idx.from, to: idx.to, notForNavigation: NOT_FOR_NAVIGATION });
   });
 
   app.get("/api/data/plates/:airport/:pdf/georef", async (req: Request, res: Response) => {
