@@ -80,7 +80,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   aircraft_tracked: { mode: "event", note: "fixes only while a tracked tail is broadcasting" },
   aircraftspine: { mode: "session", note: "session-run refresh, about monthly" },
   airport_wx: { mode: "polled", cadenceH: 1 * H, note: "latest snapshot, rewritten every 5 min; no history kept" },
-  airquality: { mode: "polled", cadenceH: 3 * H },
+  airquality: { mode: "session", note: "closed 2026-10-09: Google lets a reading be kept one hour, so the page asks live and nothing is saved" },
   apiusage: { mode: "event", note: "one line per API request" },
   appstore: { mode: "polled", cadenceH: 1 * DAY, note: "polled every 6 h; a new line only when a chart changes" },
   buoys: { mode: "polled", cadenceH: 1 * H },

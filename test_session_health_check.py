@@ -1275,7 +1275,7 @@ def test_quiet_archive_is_an_alarm_the_day_it_goes_stale():
     assert "exceeds cadence-derived threshold ~26h" in f["detail"]
     # a bundled snapshot is another check's (research_state_check.py); a known-quiet stream is named with its reason
     assert "eiaweekly" not in f["detail"]
-    assert "airquality (Google Air Quality API is not enabled" in f["detail"]
+    assert "airquality (closed: Google lets a reading be kept one hour" in f["detail"]
     assert "never refills" in f["fix"]
 
 
