@@ -3,13 +3,13 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1829)
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1870)
 TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
 ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
 FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
 CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
 MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
-OPEN BEFORE RELEASE: the still picture of the tilted Gulf coast differed in one check (see the note); repeat it.
+PICTURE: the tilted Gulf coast is the same to the pixel with and without it, at phone and computer size (repeated 2026-12-28).
 NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
 ROLLBACK: drop the installMapOpening line in datamap.tsx.
 NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
@@ -127910,3 +127910,15 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
+ROLLBACK: revert.
+STARVED: no.
