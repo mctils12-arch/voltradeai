@@ -165,6 +165,8 @@ export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: num
   let shown = 0;
   const ends = Array<number>(6).fill(1e9), step = phone ? 20 : 18; // where each row of text ends: above, below, further above, further below...
   const units = getUnits();
+  // on a nearly level line every row keeps one height, so a gentle tilt can't push one label into the next
+  const level = Math.abs(to.y - from.y) < 60, top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y);
   for (const m of HEIGHT_MARKS) {
     const p = at(m.km);
     if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) continue;
@@ -178,7 +180,7 @@ export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: num
     if (l.row < 0) continue; // no free row: left out, never written over another
     const { text, tx, row } = l, side = row % 2 ? 1 : -1;
     ends[row] = tx - 12;
-    const ty = p.y + side * step * (1 + (row >> 1));
+    const ty = (!level ? p.y : side < 0 ? top : bottom) + side * step * (1 + (row >> 1));
     ctx.beginPath(); ctx.moveTo(p.x, p.y + side * 6); ctx.lineTo(p.x, ty - side * 8); ctx.stroke();
     ctx.lineWidth = 3; ctx.strokeStyle = "rgba(4,8,16,0.8)"; ctx.strokeText(text, tx, ty);
     ctx.fillStyle = "rgba(232,240,252,0.95)"; ctx.fillText(text, tx, ty);
