@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
-import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
+import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, sideBySide, vramBudget } from "./fleetLayer";
 import { ahead, arc, bow, buildFlight, currentFlight, decodeTrack, fillFixes, gapDashes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { GlobeTransform, LngLat } from "@/lib/orbital/mapTransformForTests";
@@ -22,6 +22,15 @@ import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 
 const plane = (o: Partial<AdaptedAircraft>): AdaptedAircraft => ({ icao24: "ab8c8e", callsign: "SBD843", registration: "N843S", lon: -80.9, lat: 35.2, altitude_m: 11000, on_ground: false, velocity_ms: 240, heading: 90, type: "FA7X", category: "A2", provider: null, seen_pos: 5, stale: false, ...o });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("the plane icons are put side by side at whatever size the website draws them, and cut at its edge", () => {
+  const pic = (v: number, size = 3) => ({ width: size, data: new Uint8ClampedArray(size * size * 4).fill(v) });
+  const { size, px } = sideBySide([pic(1), pic(2)]);
+  assert.equal(size, 3);
+  assert.equal(px.length, 2 * 3 * 3 * 4);
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 6; x++) assert.equal(px[(y * 6 + x) * 4 + 3], x < 3 ? 1 : 2, `${x},${y}`);
+  assert.match(FLEET_FRAG, /\(d - 0\.75\)/, "alpha 0.75 is the edge of a registry symbol");
+});
 
 test("a new fix never makes a plane jump: it starts where it was drawn and eases to the new line", () => {
   const a = packFleet([plane({})], 100, 100);

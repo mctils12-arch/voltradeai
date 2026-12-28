@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { candidatesAt, decide, decideAgain, decideHeld, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
 import { attachLayerInteractions, registerClickTarget } from "./mapInteractions";
 import type { LinePickFeature } from "./linePick";
+import { LEAD_ICON } from "./standingSymbols";
 
 // a flat map: 1 degree = 100 px, y down
 type F = LinePickFeature & { half?: number; box?: [number, number, number, number] };
@@ -55,6 +56,27 @@ test("a mark wins over the line and the area under it; an area answers where not
   assert.equal(name(at(map, 200, 114)), "Cable");
   assert.equal(name(at(map, 200, 126)), "Flood Watch", "14 px from the line, inside the area");
   assert.equal(name(at(map, 119, 112)), "Cable", "on the line, 22 px from the mark");
+});
+
+test("on the tilted map a tap on a standing symbol's sign picks it, up above its spot", () => {
+  const stands = (layer: string, x: number, y: number, label: string): F => {
+    const f = point(layer, x, y, label, 40);
+    return { ...f, layer: { ...f.layer, layout: { "icon-image": { name: "vt-dam^#ef4444" }, "icon-size": 0.7 } } } as F;
+  };
+  const dam = stands("dams-pt", 100, 100, "Dam");
+  for (const coarse of [true, false]) {
+    assert.equal(name(at(fake([dam]), 100, 74, coarse)), "Dam", "on its sign");
+    assert.equal(name(at(fake([dam]), 100, 100, coarse)), "Dam", "at its foot");
+  }
+  assert.equal(at(fake([point("dams-pt", 100, 100, "Dam", 40)]), 100, 74, false), null, "a flat one is not up there");
+  assert.equal(name(at(fake([dam, point("sites-pt", 160, 74, "Site")]), 156, 74)), "Site", "the nearest still wins");
+});
+
+test("a city's name on its thin line is still only a name: a line on the map goes first", () => {
+  const map = fake([line("cables-line", { x: 0, y: 100 }, { x: 300, y: 100 }, "Cable"), point("places-label", 100, 100, "Charlotte")]);
+  const flat = map.getLayoutProperty;
+  map.getLayoutProperty = (id, prop) => (id === "places-label" && prop === "icon-image" ? LEAD_ICON : flat(id, prop));
+  assert.equal(name(at(map, 104, 101)), "Cable");
 });
 
 test("what is painted at the very spot is asked for the spot, not for the whole screen", () => {
