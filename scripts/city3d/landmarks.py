@@ -346,6 +346,9 @@ def big_ben(b, whole, parts, k):
     return [(stone, foot, 0, 47.2)], c, [(looks[n], f) for n, f in got.items()]
 
 
+# old copper roofs the source leaves without a color: the Woolworth Building and 40 Wall Street
+COPPER = {"a8c95904-bfb7-4e8e-875c-b3d9d2a93d84": "#8fb3a0", "9c09d7db-98c5-4155-b1df-a37bb84c0023": "#86ab98"}
+
 # Tall buildings whose wall the source leaves out: a point inside, the material, its colour in daylight. From common knowledge of
 # each building, not measured from a picture. A colour the source gives always wins.
 WALLS = [

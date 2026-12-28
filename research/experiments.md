@@ -128097,7 +128097,8 @@ SEEN in the pictures sent to the owner: the MetLife sign repeated in broken lett
 CAUSE: 1 a wall that a photo saw only in part borrows rows from what was seen, so a sign row was borrowed too. 2 The source cuts the Chrysler shaft into 79 upright slivers, and from the Empire State deck only its top two photo rows show, so those two were repeated all the way down. 3 Both new towers were finished after most of the photos.
 FIX: 1 a photo set can name a sign's place and heights; those rows are read as the plain floors below, borrowed columns never take a wall's top three rows, and a tall wall needs three seen rows. 2 One outline per setback, drawn and not photographed. 3 landmarks.py builds both towers, with two new rendered wall types.
 LONDON: the Shard, the Gherkin, 122 Leadenhall Street, the dome of St Paul's, the Elizabeth Tower with its dials, and the Palace of Westminster; two new rendered wall types, classical and gothic stone. Shapes are our own, from published heights and the open footprints; no photo was used.
-COST: two texture layers and about 160 KB more pictures. Frame time NOT yet measured again in Chrome after these changes.
+ROOFS AND LEANING SIDES: the source marks a lean or a pointed roof only by a name and a height. A part whose lean is 60 m or more is now a real slanted face that falls away from the building's middle (One World Trade Center, Hudson Yards, Bank of America Tower), and a pyramid or dome of 6 m or more is smooth and not a stack of steps. The Woolworth Building and 40 Wall Street have copper roofs. Glass that mappers call pure black is ordinary dark glass.
+COST: two texture layers and about 160 KB more pictures; 50 tiles have a small second file (100 KB in all). Frame time NOT yet measured again in Chrome after these changes.
 FALSIFIED BY: a sign still cut up in Midtown, or over 10% more time a frame than the numbers in the entry above.
 ROLLBACK: revert.
 STARVED: no.

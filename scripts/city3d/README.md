@@ -31,7 +31,8 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 
 - New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count
   (3.3 m a floor), 47% neither: those get the middle height of the eight nearest known buildings of their size.
-- Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs are drawn in steps.
+- Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs under 6 m are drawn in steps; taller ones, and tower sides
+  that lean over 60 m or more, are smooth faces in the `s` file.
 - Wall colour and material are the source's where it gives them (about 13,200 New York shapes have a colour), toned down because
   listed colours are stronger than weathered walls. The rest is estimated. Windows are always estimated. No trees.
 - Roofs take the map's own aerial picture (Esri World Imagery, fetched by the browser, never stored in the tiles).

@@ -146,10 +146,56 @@ def slices(p, z0, z1, shape, roof_h):
     return [(p, z0, z1, 0)]
 
 
+def smooth_roof(p, z0, z1, r, mid):
+    """(height the upright walls end at, faces, is it a roof) of a tall pointed roof or of a tower's side that leans in; None for
+    the rest. The source gives no direction for a lean, so it falls away from `mid`, the middle of the whole building."""
+    kind, h = r.get("roof_shape"), min(r.get("roof_height") or 0, z1 - z0)
+    if p.interiors or not p.is_valid or h < 6:
+        return None
+    ring, c, e = np.asarray(p.exterior.coords)[:-1], p.centroid, z1 - h
+    up = lambda pts, x, y, z: landmarks.facing([tuple(map(float, q)) for q in pts], (x, y, z))  # noqa: E731
+    if kind in ("pyramidal", "cone", "dome", "onion"):
+        if len(ring) > 40 or p.area < .8 * p.convex_hull.area:
+            return None
+        rings = [(1.0, e)] if kind in ("pyramidal", "cone") else [(math.cos(t * math.pi / 14), e + h * math.sin(t * math.pi / 14)) for t in range(7)]
+        faces, n = [], len(ring)
+        at = lambda i, s, z: (c.x + (ring[i % n][0] - c.x) * s, c.y + (ring[i % n][1] - c.y) * s, z)  # noqa: E731
+        for (s0, a), (s1, b) in zip(rings, [*rings[1:], (0, z1)]):
+            for i in range(n):
+                m = (ring[i] + ring[(i + 1) % n]) / 2 - (c.x, c.y)
+                if s1 == 0:
+                    faces.append((0, up([at(i, s0, a), at(i + 1, s0, a), (c.x, c.y, b)], *m, .1)))
+                else:
+                    faces += [(0, up([at(i, s0, a), at(i + 1, s0, a), at(i + 1, s1, b)], *m, .1)), (0, up([at(i, s0, a), at(i + 1, s1, b), at(i, s1, b)], *m, .1))]
+        return e, faces, True
+    away = np.array([c.x - mid[0], c.y - mid[1]])
+    if kind != "skillion" or h < 60 or np.hypot(*away) < 3 or p.area < .6 * p.convex_hull.area:
+        return None
+    side = np.roll(ring, -1, 0) - ring
+    side = side[np.hypot(*side.T) > 4]
+    if not len(side):
+        return None
+    side = np.array([[y, -x] for x, y in side] + [[-y, x] for x, y in side]) / np.tile(np.hypot(*side.T), 2)[:, None]
+    d = side[np.argmax(side @ away)]
+    t = ring @ d
+    z = np.maximum(z1 - h * (t - t.min()) / (t.max() - t.min()), max(e, z0))
+    faces = [(0, up([(*a, z) for a, z in zip(ring, z)], *d, .1))]
+    for i in range(len(ring)):
+        j, a, b = (i + 1) % len(ring), max(e, z0), []
+        for q, top in ((i, z[i]), (j, z[j])):
+            b.append((*ring[q], a))
+        b += [(*ring[q], z[q]) for q in (j, i) if z[q] > a + .05]
+        if len(b) > 2:
+            m = (ring[i] + ring[j]) / 2 - (c.x, c.y)
+            faces.append((0, up(b, *m, 0)))
+    return e, faces, False
+
+
 def look(pal, r, h, area, q):
     """Wall colour, glass share, glass colour and window style: the source's own colour or material when it has one, else estimated."""
     mat = (r.get("facade_material") or "").lower()
-    own = rgb(r.get("facade_color")) or rgb(MATERIAL.get(mat))
+    black = mat == "glass" and str(r.get("facade_color")).lower() in ("#000000", "black")  # how mappers write "dark glass"
+    own = (None if black else rgb(r.get("facade_color"))) or rgb(MATERIAL.get(mat))
     old = r.get("subtype") in ("religious", "civic") or r.get("class") in ("castle", "palace", "monument", "museum", "library")
     era = 0 if h < 24 or (old and mat != "glass") else 1 if h < 80 or q % 3 == 0 else 2
     if mat == "glass":
@@ -318,11 +364,17 @@ def build(place, cache, only=None):
                     for r, faces in shapes_:
                         solid.append((gr, look(cfg, r, 300, 1000, q), [(kind, [((mid.x - midx) / k + x, (mid.y - midy) / k + y, z) for x, y, z in pts]) for kind, pts in faces]))
             top = max(d[3] for d in draw)
+            middle = ((c.x - midx) / k, (c.y - midy) / k)
             for r, geom, z0, z1 in draw:
                 face = look(cfg, r, top, whole.area / k / k, q)
                 for p in polys(shapely.affinity.affine_transform(geom, [1 / k, 0, 0, 1 / k, -midx / k, -midy / k])):
                     p = shapely.geometry.polygon.orient(p.simplify(.25))
-                    for s, a, e, ridge in slices(p, z0, z1, r.get("roof_shape"), r.get("roof_height")):
+                    pointed = None if r.get("bare_roof") else smooth_roof(p, z0, z1, r, middle)
+                    if pointed:
+                        up_to, faces, roof = pointed
+                        own = {**r, "facade_color": landmarks.COPPER.get(b["id"]) or r.get("roof_color") or (r.get("facade_color") if r.get("wall_kit") else None) or "#6d757b", "facade_material": "metal", "wall_kit": landmarks.KIT["shed"]}
+                        solid.append((gr, look(cfg, own, 300, 1000, q) if roof and (r.get("facade_material") or "").lower() != "glass" else face, faces))
+                    for s, a, e, ridge in slices(p, z0, up_to, None, None) if pointed else slices(p, z0, z1, r.get("roof_shape"), r.get("roof_height")):
                         rings = [np.round(np.asarray(o.coords)[:-1] * 32).astype(int) for o in [s.exterior, *[o for o in s.interiors if Polygon(o).area > 6]]]
                         if e - a > .2 and len(rings) < 256 and all(3 <= len(o) < 65536 and abs(o).max() < 32000 for o in rings):
                             rec.append((a if a > .5 else -BURY_M - relief, e, ridge, gr, face, rings))

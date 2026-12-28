@@ -1,5 +1,6 @@
 """Tests for scripts/city3d/open_buildings.py (3D city tiles from Overture Maps buildings)."""
 import gzip
+import math
 import os
 import struct
 import sys
@@ -9,7 +10,7 @@ import pytest
 
 shapely = pytest.importorskip("shapely")
 pytest.importorskip("scipy")
-from shapely.geometry import box, mapping  # noqa: E402
+from shapely.geometry import Polygon, box, mapping  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "city3d"))
 import landmarks as L  # noqa: E402
@@ -183,3 +184,22 @@ def test_westminster_keeps_its_gilding_and_gets_gothic_walls():
     out = L.westminster({"id": "x"}, box(0, 0, 90, 40), [(stone, box(0, 0, 90, 40), 0, 25), (stone, box(0, 0, 2, 2), 0, 30), (gold, box(9, 9, 20, 20), 25, 40)], 1.0)
     kits = [r["wall_kit"] for r, *_ in out]
     assert kits[0] == L.KIT["gothic"] and kits[1] == kits[2] == L.KIT["shed"] and out[2][0]["facade_color"] == "#DDBB55"
+
+
+def test_tall_pointed_roofs_and_leaning_sides_are_smooth_and_the_rest_stays_as_it_was():
+    p = box(-10, -10, 10, 10)
+    e, faces, roof = B.smooth_roof(p, 0, 60, {"roof_shape": "pyramidal", "roof_height": 20}, (0, 0))
+    assert e == 40 and roof and len(faces) == 4 and max(q[2] for _, f in faces for q in f) == 60
+    e, faces, roof = B.smooth_roof(p, 0, 60, {"roof_shape": "dome", "roof_height": 20}, (0, 0))
+    assert e == 40 and all(40 <= q[2] <= 60 and math.hypot(q[0], q[1]) <= 14.2 for _, f in faces for q in f)
+    # a corner of One World Trade Center: a triangle against the core, high along the core and down to a point outside
+    e, faces, roof = B.smooth_roof(Polygon([(0, 0), (30, 0), (15, -20)]), 33, 417, {"roof_shape": "skillion", "roof_height": 362}, (15, 30))
+    top = {q for q in faces[0][1]}
+    assert not roof and (0, 0, 417) in top and (30, 0, 417) in top and (15, -20, 55) in top
+    for r in ({"roof_shape": "skillion", "roof_height": 12}, {"roof_shape": "pyramidal", "roof_height": 4}, {"roof_shape": "flat", "roof_height": 90}, {}):
+        assert B.smooth_roof(p, 0, 60, r, (50, 0)) is None
+
+
+def test_glass_that_a_mapper_calls_black_keeps_an_ordinary_glass_color():
+    say = lambda c, m: B.look(B.PLACES["new-york"], {"facade_color": c, "facade_material": m}, 200, 2000, 7)[0]  # noqa: E731
+    assert list(say("#000000", "glass")) == list(say(None, "glass")) and sum(say("#000000", "brick")) < sum(say(None, "brick"))
