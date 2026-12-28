@@ -5,7 +5,7 @@
 
 Outlines, parts (setbacks, spires) and heights come from Overture's buildings theme, which is mostly OpenStreetMap
 (ODbL, share-alike), so every building goes into the "o" files, apart from other areas' own data. No roof photos and
-no trees: roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
+no trees (scan_trees.py adds those where there is a scan): roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
 Needs numpy, scipy, pillow, shapely, and the outlines from Overture's downloader (it prints the two commands).
 """
 import argparse
