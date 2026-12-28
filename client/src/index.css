@@ -3420,7 +3420,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   letter-spacing: 0.02em; color: var(--text-secondary); background: transparent;
   transition: background 0.15s, color 0.15s; white-space: nowrap;
 }
-.vt-preset-pill:hover { color: var(--accent-bright); }
+.vt-preset-pill:not(.vt-preset-pill-on):hover { color: var(--accent-bright); } /* the chosen one keeps its dark words; a tapped phone button stays in :hover */
 .vt-preset-pill-on {
   color: #061018; background: var(--accent);
   box-shadow: 0 2px 8px rgba(77, 159, 255, 0.4);
