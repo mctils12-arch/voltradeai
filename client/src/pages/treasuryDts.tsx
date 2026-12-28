@@ -1,15 +1,9 @@
-// TreasuryDtsView — Treasury Daily Statement, deposits & withdrawals of
-// operating cash, #/data/treasury-dts.
-// server/treasuryDts.ts (BUILD ORDER 6 #2, 2026-07-06) shipped the
-// API-only route (/api/data/dts, keyless FiscalData) with no client view —
-// same "shipped-data-no-UI" gap class as treasuryAuctions.tsx/tff.tsx
-// (2026-08-16/17). RAW display of the day's deposit/withdrawal line items
-// only — NOT a signal; the module's own hypothesis note (withheld-tax
-// deposits form a daily payroll nowcast weeks ahead of BLS releases;
-// corporate-tax/FUTA deltas nowcast macro turns) stays gate-locked. Reuses
-// the generic .vt-filings-*/.vt-shortvol-* CSS — no new styles.
-import { useEffect, useMemo, useState } from "react";
+// Treasury daily statement (#/data/treasury-dts): what went in and out of the
+// government's cash account that day (server/treasuryDts.ts). Reported numbers
+// only, in the statement's own order.
+import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Banknote } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 import { dtsCategoryLabel } from "@/lib/dtsLabel";
 
 interface DtsLine {
@@ -30,7 +24,6 @@ interface DtsResponse {
   time?: string;
   record_date?: string;
   count?: number;
-  note?: string;
   warming_up?: boolean;
   lines?: DtsLine[];
 }
@@ -38,27 +31,12 @@ interface DtsResponse {
 const fmtM = (n: number | null | undefined) =>
   n == null ? "—" : `$${n.toLocaleString(undefined, { maximumFractionDigits: 0 })}M`;
 
-/** Row order the module's own hypothesis names first (never re-sorted
- *  above other rows by amount — that would look like a ranked claim). */
+/** Highlighted in the table: the taxes employers withhold from pay. */
 const isWithheldTax = (category: string) => /withheld/i.test(category);
 
 export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<DtsResponse | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/dts");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<DtsResponse>("/api/data/dts");
+  const data = feed.data;
 
   const { deposits, withdrawals } = useMemo(() => {
     const lines = data?.lines || [];
@@ -71,15 +49,15 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
 
   const renderTable = (label: string, rows: DtsLine[]) => (
     <>
-      <div className="vt-filings-sub vt-shortvol-topheader">{label} — {rows.length} lines, as published</div>
-      {rows.length === 0 && <div className="vt-filings-state">No {label.toLowerCase()} lines in today's statement.</div>}
+      <div className="vt-filings-sub vt-shortvol-topheader">{label}, {rows.length} {rows.length === 1 ? "line" : "lines"} in the statement's own order</div>
+      {rows.length === 0 && <div className="vt-filings-state">This statement has no {label.toLowerCase()} lines.</div>}
       {rows.length > 0 && (
         <div className="vt-filings-tablewrap">
           <table className="vt-filings-table">
             <thead>
               <tr>
                 <th>Category</th><th>Account</th>
-                <th className="num">Today</th><th className="num">MTD</th><th className="num">FYTD</th>
+                <th className="num">That day</th><th className="num">Month so far</th><th className="num">Fiscal year so far</th>
               </tr>
             </thead>
             <tbody>
@@ -88,9 +66,9 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
                     style={isWithheldTax(l.category) ? { background: "var(--bg-card-hover)" } : undefined}>
                   <td data-l="Category"><span className="vt-filings-ticker">{dtsCategoryLabel(l.category)}</span></td>
                   <td data-l="Account">{l.account_type}</td>
-                  <td data-l="Today" className="num">{fmtM(l.today_amt)}</td>
-                  <td data-l="MTD" className="num">{fmtM(l.mtd_amt)}</td>
-                  <td data-l="FYTD" className="num">{fmtM(l.fytd_amt)}</td>
+                  <td data-l="That day" className="num">{fmtM(l.today_amt)}</td>
+                  <td data-l="Month so far" className="num">{fmtM(l.mtd_amt)}</td>
+                  <td data-l="Fiscal year so far" className="num">{fmtM(l.fytd_amt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -106,38 +84,32 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Banknote size={16} />
         <div>
-          <div className="vt-filings-title">Treasury Daily Statement</div>
+          <div className="vt-filings-title">Treasury daily statement</div>
           <div className="vt-filings-sub">
-            operating-cash deposits &amp; withdrawals (cash-flow PROXY, not a signal) ·{" "}
-            {data?.record_date ? `${data.count ?? 0} lines, ${data.record_date}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
+            Money in and out of the US government's cash account.{" "}
+            {data?.record_date ? `Statement of ${data.record_date}, ${data.count ?? 0} lines. ` : ""}
             <a href="https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/deposits-and-withdrawals-of-operating-cash" target="_blank" rel="noreferrer">Treasury Fiscal Data <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — check back shortly.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            all deposit/withdrawal line items from the most recent published Daily Treasury Statement
-            (~1-2 business-day lag), $ millions as published. Category order matches the statement's own
-            source-line ordering, never re-ranked by amount.
+            Amounts are in millions of dollars, one to two business days after the fact. The statement lists its own totals as
+            lines too, so don't add the column up. The highlighted line is income and payroll tax withheld by employers.
           </div>
           <div className="vt-filings-sub">
-            hypothesis under research (gate-locked, no trailing-history determination yet): withheld
-            income/employment tax deposits (highlighted below) form a daily payroll nowcast weeks ahead
-            of BLS releases; corporate-tax and FUTA category deltas nowcast macro turns. Nothing below
-            reflects that hypothesis yet — it is a raw daily table, no model applied.
+            This shows the reported numbers. It is not a forecast. We tested whether growth in withheld taxes tracks growth in
+            payrolls. Over the 31 months we had, it did not clearly do so (September 2026).
           </div>
-          {!data && <div className="vt-filings-state">Loading latest statement…</div>}
-          {data && renderTable("Deposits", deposits)}
-          {data && renderTable("Withdrawals", withdrawals)}
+          {renderTable("Deposits", deposits)}
+          {renderTable("Withdrawals", withdrawals)}
+          <div className="vt-filings-sub vt-streams-foot">Source: U.S. Treasury Fiscal Data, Daily Treasury Statement, Table II, public domain.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

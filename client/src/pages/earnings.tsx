@@ -6,9 +6,12 @@
 // The header states the UTC archive days actually loaded (the route pages by
 // whole days under a 500-release cap: in an earnings week 30 days asked for
 // is about a week loaded) and the footer walks to the older days.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, FileText } from "lucide-react";
 import { coverageWords, loadOlderLabel, type FilingHistoryMeta } from "@/lib/filingCoverage";
+import { FeedBody } from "@/lib/feed";
+import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 import { useFilingHistory } from "@/lib/useFilingHistory";
 
 interface EarningsRow {
@@ -34,12 +37,20 @@ const EXCERPT_LEN = 480;
 /** cards rendered at once; the company filter reaches the rest of what is loaded */
 const VISIBLE_CAP = 200;
 
-export default function EarningsView({ onBack }: { onBack: () => void }) {
+function EarningsView({ onBack, retry }: { onBack: () => void; retry: () => void }) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const { first, filings, coverage, error, loadingOlder, olderError, loadOlder } =
     useFilingHistory<EarningsRow, HistoryPayload>("/api/data/earnings-language/history", "?days=30");
-  const rows = first ? filings : null;
+  const feed = filingFeed(first, error, retry);
+  useWarmRetry(feed.warming, retry);
+  const rows = feed.data && !feed.warming ? filings : null;
+  const cards = useRef(new Map<string, HTMLLIElement>());
+  const toggle = (id: string, isOpen: boolean) => {
+    setExpanded((s) => ({ ...s, [id]: !isOpen }));
+    // closing a long release would leave the reader far below its card
+    if (isOpen) requestAnimationFrame(() => scrollToDetails(cards.current.get(id), "nearest"));
+  };
   const covered = coverageWords(coverage);
   const olderLabel = loadOlderLabel(coverage, loadingOlder);
 
@@ -56,13 +67,13 @@ export default function EarningsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <FileText size={16} />
         <div>
-          <div className="vt-filings-title">Earnings language — SEC 8-K Item 2.02</div>
+          <div className="vt-filings-title">Company earnings releases (SEC 8-K, Item 2.02)</div>
           <div className="vt-filings-sub">
-            as filed · {filings.length.toLocaleString()} releases
-            {covered ? <> · <span data-vt-coverage>{covered}</span> (UTC archive days)</> : null}
-            {" "}· archive began {first?.archive_start || "2026-07-04"} ·
-            prepared remarks/guidance only, Q&A is almost never filed ·{" "}
-            <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K" target="_blank" rel="noreferrer">SEC EDGAR</a>
+            {rows === null ? null : <>{filings.length.toLocaleString()} {filings.length === 1 ? "release" : "releases"}, shown as filed.{" "}</>}
+            {covered ? <><span data-vt-coverage>{covered}</span> (counted by the day we saved them, UTC).{" "}</> : null}
+            Our records start on {first?.archive_start || "2026-07-04"}. These are the written statements only, because
+            companies almost never file the question and answer part.{" "}
+            <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K" target="_blank" rel="noreferrer">Source: SEC EDGAR</a>
           </div>
         </div>
       </div>
@@ -75,15 +86,14 @@ export default function EarningsView({ onBack }: { onBack: () => void }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <span className="vt-filings-count">{visible.length.toLocaleString()} rows</span>
+        {rows !== null && <span className="vt-filings-count">{visible.length.toLocaleString()} {visible.length === 1 ? "release" : "releases"}</span>}
       </div>
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && rows === null && <div className="vt-filings-state">Loading earnings-language releases…</div>}
-      {!error && rows !== null && visible.length === 0 && (
+      {rows === null && <FeedBody feed={feed}>{null}</FeedBody>}
+      {rows !== null && visible.length === 0 && (
         <div className="vt-filings-state">
           {query
-            ? "No releases match that company name in the loaded days."
-            : "No releases archived yet — the poll runs every ~15 minutes and history accumulates from 2026-07-04."}
+            ? "No company with that name filed a release in the days loaded."
+            : "No earnings releases were filed in these days. We check for new ones about every 15 minutes."}
         </div>
       )}
       {visible.length > 0 && (
@@ -94,21 +104,21 @@ export default function EarningsView({ onBack }: { onBack: () => void }) {
               const showFull = isOpen || r.text.length <= EXCERPT_LEN;
               const body = showFull ? r.text : r.text.slice(0, EXCERPT_LEN).trimEnd() + "…";
               return (
-                <li key={r.accession} className="vt-earnings-card">
+                <li key={r.accession} className="vt-earnings-card" ref={(el) => { if (el) cards.current.set(r.accession, el); else cards.current.delete(r.accession); }}>
                   <div className="vt-earnings-card-head">
                     <span className="vt-earnings-company">{r.companyName}</span>
                     <span className="vt-earnings-date">{r.filedAt || "—"}</span>
                   </div>
                   <div className="vt-earnings-tags">
                     {r.itemCodes.map((c) => <span key={c} className="vt-earnings-itemtag">Item {c}</span>)}
-                    {r.truncated && <span className="vt-earnings-itemtag vt-earnings-trunctag">exhibit truncated in archive</span>}
+                    {r.truncated && <span className="vt-earnings-itemtag vt-earnings-trunctag">Long release, shortened here</span>}
                   </div>
                   <p className="vt-earnings-text">{body}</p>
                   <div className="vt-earnings-actions">
                     {r.text.length > EXCERPT_LEN && (
                       <button className="vt-earnings-expandbtn"
-                              onClick={() => setExpanded((s) => ({ ...s, [r.accession]: !s[r.accession] }))}>
-                        {isOpen ? "Show less" : "Read full release"}
+                              onClick={() => toggle(r.accession, isOpen)}>
+                        {isOpen ? "Show less" : r.truncated ? "Read more" : "Read full release"}
                       </button>
                     )}
                     <a href={r.exhibitUrl} target="_blank" rel="noreferrer" className="vt-earnings-linkbtn" aria-label="Open exhibit on SEC.gov">
@@ -124,19 +134,21 @@ export default function EarningsView({ onBack }: { onBack: () => void }) {
           </ul>
           {visible.length > VISIBLE_CAP && (
             <div className="vt-filings-state">
-              showing first {VISIBLE_CAP} of {visible.length.toLocaleString()} rows — narrow with the company filter to see the rest
+              Showing the first {VISIBLE_CAP} of {visible.length.toLocaleString()} releases. Filter by company name to find the rest.
             </div>
           )}
         </div>
       )}
-      {!error && olderLabel && (
+      {rows !== null && olderLabel && (
         <div className="vt-filings-older">
           <button className="vt-filings-filter" onClick={loadOlder} disabled={loadingOlder} data-vt-load-older>
             {olderLabel}
           </button>
-          {olderError && <span role="status">Could not load the older days — the loaded rows are unchanged. Try again.</span>}
+          {olderError && <span role="status">The older days didn't load. What you see is unchanged. Please try again.</span>}
         </div>
       )}
     </div>
   );
 }
+
+export default withFilingRetry<{ onBack: () => void }>(EarningsView);

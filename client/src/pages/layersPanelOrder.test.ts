@@ -28,11 +28,11 @@ const css = read("../index.css");
  *  (v1.0.1599, 584fd29): [harness hook, hash route, opener, first words of
  *  its label]. A launcher may be ADDED to this list; none may leave it. */
 const LAUNCHERS: ReadonlyArray<readonly [string, string, string, string]> = [
-  ["data-vt-streams-launch", "#/data/streams", "setStreamsOpen", "Streams inventory"],
+  ["data-vt-streams-launch", "#/data/streams", "setStreamsOpen", "Data sources"],
   ["data-vt-quality-launch", "#/data/quality", "setQualityOpen", "Data quality"],
   ["data-vt-validated-signals-launch", "#/data/validated-signals", "setValidatedSignalsOpen", "Signals"],
   ["data-vt-signals-launch", "#/data/signals", "setSignalsOpen", "Signal strength"],
-  ["data-vt-pipelinehealth-launch", "#/data/pipeline-health", "setPipelineHealthOpen", "Pipeline health"],
+  ["data-vt-pipelinehealth-launch", "#/data/pipeline-health", "setPipelineHealthOpen", "Service status"],
   ["data-vt-gridstress-launch", "#/data/grid-stress", "setGridStressOpen", "Grid stress (TX)"],
   ["data-vt-cropcond-launch", "#/data/crop-conditions", "setCropCondOpen", "Crop conditions"],
   ["data-vt-drought-launch", "#/data/drought", "setDroughtOpen", "Drought severity"],

@@ -9,8 +9,10 @@
 // ramps into scheduled FDA catalysts, a theta-side input, not directional)
 // stays gate-locked at gate 2 (not attempted). Reuses the generic
 // .vt-filings-*/.vt-ladder-badge-* CSS — no new styles.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Pill } from "lucide-react";
+import { fdaToday, splitMeetings } from "@/lib/fdaMeetings";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface FdaEvent {
   t: "approval" | "adcom";
@@ -39,97 +41,105 @@ interface FdaResponse {
 
 const fmtDate = (d: string | null) => d || "—";
 
+function MeetingTable({ rows }: { rows: FdaEvent[] }) {
+  return (
+    <div className="vt-filings-tablewrap vt-tablewrap-flow">
+      <table className="vt-filings-table">
+        <thead>
+          <tr><th>Meeting date</th><th>Committee</th><th>Company</th><th>Notice</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((e) => (
+            <tr key={e.key}>
+              <td data-l="Meeting date">{e.date ?? "Not found in the notice"}</td>
+              <td data-l="Committee">{e.committee || e.title || "—"}</td>
+              <td data-l="Company">{e.sponsor || "—"}</td>
+              <td data-l="Notice">
+                {e.url ? (
+                  <a href={e.url} target="_blank" rel="noreferrer">Read <ExternalLink size={11} /></a>
+                ) : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function FdaEventsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<FdaResponse | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<FdaResponse>("/api/data/fda-events");
+  const data = feed.data;
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/fda-events");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
-
-  const { approvals, adcoms } = useMemo(() => {
+  const today = fdaToday(Date.now());
+  const { approvals, upcoming, undated, past } = useMemo(() => {
     const events = data?.events || [];
-    // Approvals are backward-looking confirmations — newest first.
-    const ap = events.filter((e) => e.t === "approval").slice()
+    const approved = events.filter((e) => e.t === "approval").slice()
       .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    // AdCom notices are forward-looking catalysts — parsed dates soonest
-    // first; unparsed dates (never guessed) sort after, newest-published
-    // first so the most recent unconfirmed notice is still easy to find.
-    const ac = events.filter((e) => e.t === "adcom").slice().sort((a, b) => {
-      if (a.date && b.date) return a.date.localeCompare(b.date);
-      if (a.date) return -1;
-      if (b.date) return 1;
-      return (b.pub || "").localeCompare(a.pub || "");
-    });
-    return { approvals: ap, adcoms: ac };
-  }, [data]);
+    return { approvals: approved, ...splitMeetings(events, today) };
+  }, [data, today]);
 
   return (
-    <div className="vt-filings-page" role="region" aria-label="FDA binary events">
+    <div className="vt-filings-page" role="region" aria-label="FDA meetings and drug approvals">
       <div className="vt-filings-head">
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Pill size={16} />
         <div>
-          <div className="vt-filings-title">FDA Binary Events</div>
+          <div className="vt-filings-title">FDA meetings and drug approvals</div>
           <div className="vt-filings-sub">
-            drug approvals &amp; advisory-committee meeting notices (RAW, not a signal) ·{" "}
-            {data && !data.warming_up ? `${data.count ?? 0} events` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
+            Upcoming meetings where outside experts advise the FDA on a drug or device, and approvals from the last 30
+            days. Sources:{" "}
             <a href="https://open.fda.gov/apis/drug/drugsfda/" target="_blank" rel="noreferrer">openFDA <ExternalLink size={11} /></a>
-            {" + "}
+            {" and "}
             <a href="https://www.federalregister.gov/" target="_blank" rel="noreferrer">Federal Register <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — check back shortly.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            hypothesis under research (gate-locked, gate 2 not attempted): binary-event timing for
-            biotech options — implied volatility ramps into a scheduled FDA catalyst, a theta-side
-            input, not a directional call. Nothing below reflects that hypothesis yet — these are raw
-            event listings, no model applied.
+            We read each meeting's date from the text of the official notice, so check the notice before you rely on it.
+            Meetings can be moved or cancelled.
           </div>
           <div className="vt-filings-sub">
-            no PDUFA target dates — legally unavailable free (21&nbsp;CFR&nbsp;314.430; ToS-protected
-            aggregator scrapes are not used here). Advisory-committee meeting dates are parsed from the
-            notice text where stated; a miss is labeled "date unconfirmed", never guessed.
+            The FDA's own deadlines for deciding on a drug are not shown, because the FDA may not confirm which applications
+            are pending. A drug missing here can still have a decision coming. This shows reported events. It is not a forecast.
           </div>
 
-          {!data && <div className="vt-filings-state">Loading latest events…</div>}
-
-          {data && (
             <>
+              <div className="vt-filings-sub vt-shortvol-topheader">Upcoming meetings ({upcoming.length})</div>
+              {upcoming.length === 0
+                ? <div className="vt-filings-state">No upcoming meeting has been announced in the newest notices.</div>
+                : <MeetingTable rows={upcoming} />}
+
+              {undated.length > 0 && (
+                <>
+                  <div className="vt-filings-sub vt-shortvol-topheader">Meetings with no date we could read ({undated.length})</div>
+                  <MeetingTable rows={undated} />
+                </>
+              )}
+
               <div className="vt-filings-sub vt-shortvol-topheader">
-                Approvals (backward-looking) — {approvals.length} in the last 30 days
+                Drug approvals in the last 30 days ({approvals.length})
               </div>
-              {approvals.length === 0 && <div className="vt-filings-state">No approvals in the current window.</div>}
+              <div className="vt-filings-sub">
+                These include changes to drugs already on sale, such as a new label, and not only new drugs.
+              </div>
+              {approvals.length === 0 && <div className="vt-filings-state">No approvals in the last 30 days.</div>}
               {approvals.length > 0 && (
-                <div className="vt-filings-tablewrap">
+                <div className="vt-filings-tablewrap vt-tablewrap-flow">
                   <table className="vt-filings-table">
                     <thead>
-                      <tr><th>Date</th><th>Application</th><th>Sponsor</th><th>Brand</th></tr>
+                      <tr><th>Date</th><th>Application</th><th>Company</th><th>Brand</th></tr>
                     </thead>
                     <tbody>
                       {approvals.map((e) => (
                         <tr key={e.key}>
                           <td data-l="Date">{fmtDate(e.date)}</td>
                           <td data-l="Application"><span className="vt-filings-ticker">{e.appl || "—"}</span></td>
-                          <td data-l="Sponsor">{e.sponsor || "—"}</td>
+                          <td data-l="Company">{e.sponsor || "—"}</td>
                           <td data-l="Brand">{e.brand || "—"}</td>
                         </tr>
                       ))}
@@ -138,42 +148,16 @@ export default function FdaEventsView({ onBack }: { onBack: () => void }) {
                 </div>
               )}
 
-              <div className="vt-filings-sub vt-shortvol-topheader">
-                Advisory-committee meetings (forward-looking catalysts) — {adcoms.length} notices
-              </div>
-              {adcoms.length === 0 && <div className="vt-filings-state">No advisory-committee notices in the current window.</div>}
-              {adcoms.length > 0 && (
-                <div className="vt-filings-tablewrap">
-                  <table className="vt-filings-table">
-                    <thead>
-                      <tr><th>Meeting date</th><th>Committee</th><th>Sponsor</th><th>Notice</th></tr>
-                    </thead>
-                    <tbody>
-                      {adcoms.map((e) => (
-                        <tr key={e.key}>
-                          <td data-l="Meeting date">
-                            {e.date ? fmtDate(e.date) : "date unconfirmed"}{" "}
-                            <span className={`vt-ladder-badge vt-ladder-badge-${e.dateConf === "parsed" ? "pass" : "pending"}`}>
-                              {e.dateConf === "parsed" ? "parsed" : "unparsed"}
-                            </span>
-                          </td>
-                          <td data-l="Committee">{e.committee || "—"}</td>
-                          <td data-l="Sponsor">{e.sponsor || "—"}</td>
-                          <td data-l="Notice">
-                            {e.url ? (
-                              <a href={e.url} target="_blank" rel="noreferrer">view <ExternalLink size={11} /></a>
-                            ) : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              {past.length > 0 && (
+                <>
+                  <div className="vt-filings-sub vt-shortvol-topheader">Past meetings ({past.length})</div>
+                  <MeetingTable rows={past} />
+                </>
               )}
             </>
-          )}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

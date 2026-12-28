@@ -11,8 +11,8 @@
 // its own registry entry), so it launches from the panel-top "Streams
 // inventory" list like drought/crop-conditions. Reuses the generic
 // .vt-filings-* table CSS (midas.tsx precedent) — no new styles.
-import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Flame } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 import { firesEmptyNote, type FirePoll } from "@/lib/fireSource";
 
 interface FacilityFireHit {
@@ -46,22 +46,8 @@ const frp = (n: number | null) => (n == null ? "—" : `${n.toFixed(1)} MW`);
 const km = (n: number) => `${n.toFixed(1)} km`;
 
 export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<FiresNearFacilitiesPayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/fires-near-facilities");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<FiresNearFacilitiesPayload>("/api/data/fires-near-facilities");
+  const data = feed.data;
 
   const facilities = data?.facilities ?? [];
 
@@ -71,38 +57,33 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Flame size={16} />
         <div>
-          <div className="vt-filings-title">Facilities near active fires — NASA FIRMS</div>
+          <div className="vt-filings-title">Facilities near active fires (NASA FIRMS)</div>
           <div className="vt-filings-sub">
-            strategic assets with VIIRS fire detections nearby right now — RAW cross-tie, no predictive claim ·{" "}
-            {data?.radius_km != null ? `${data.radius_km} km radius` : ""} ·{" "}
-            <a href="https://firms.modaps.eosdis.nasa.gov" target="_blank" rel="noreferrer">NASA FIRMS <ExternalLink size={11} /></a>
+            Which of the sites we track have a fire seen by satellite nearby.
+            {data?.radius_km != null ? ` We look within ${data.radius_km} km.` : ""}{" "}
+            <a href="https://firms.modaps.eosdis.nasa.gov" target="_blank" rel="noreferrer">Source: NASA FIRMS <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && data && data.awaiting_key && (
-        <div className="vt-filings-state">NASA_FIRMS_MAP_KEY not set — fires feed inactive.</div>
-      )}
-      {!error && data && !data.awaiting_key && data.warming_up && (
-        <div className="vt-filings-state">Fires feed warming up — first detections still loading.</div>
-      )}
+      <FeedBody feed={feed}>
+      {data?.awaiting_key && <div className="vt-filings-state">This feed isn't switched on yet.</div>}
 
-      {!error && data && data.no_detections && (
+      {data?.no_detections && (
         <div className="vt-filings-state" data-vt-fnf-nodata>
           {firesEmptyNote(data, Date.now())}. With no detections there is nothing to check against the facilities; this is not a reading of "no fires nearby".
         </div>
       )}
 
-      {!error && data && data.enabled && !data.warming_up && !data.no_detections && (
+      {data?.enabled && !data.no_detections && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data.note ? data.note + " " : ""}
+            Satellites spot heat, so a flare or a furnace can look like a fire. Detections reach us about three hours after the
+            satellite passes. Do not use this page for safety decisions. It shows what was seen and is not a forecast.
           </div>
           <div className="vt-filings-sub">
-            {data.fires_checked != null ? `${data.fires_checked.toLocaleString()} active detections checked` : ""}
-            {data.facilities_with_fires != null ? ` · ${data.facilities_with_fires} of our strategic facilities have a detection within ${data.radius_km} km` : ""}
+            {data.fires_checked != null ? `We checked ${data.fires_checked.toLocaleString()} fire detections.` : ""}
+            {data.facilities_with_fires != null ? ` ${data.facilities_with_fires} of our sites ${data.facilities_with_fires === 1 ? "has" : "have"} one within ${data.radius_km} km.` : ""}
           </div>
 
           {facilities.length > 0 ? (
@@ -110,30 +91,31 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
               <table className="vt-filings-table">
                 <thead>
                   <tr>
-                    <th>Facility</th><th>Category</th><th>Operator</th>
-                    <th className="num">Fires within {data.radius_km} km</th>
-                    <th className="num">Nearest</th><th className="num">Max FRP</th>
+                    <th>Site</th><th>Type</th><th>Operator</th>
+                    <th className="num">Detections within {data.radius_km} km</th>
+                    <th className="num">Nearest</th><th className="num">Strongest fire (heat output)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {facilities.map((f) => (
                     <tr key={f.id}>
-                      <td data-l="Facility">{f.name}</td>
-                      <td data-l="Category">{f.category ?? "—"}</td>
+                      <td data-l="Site">{f.name}</td>
+                      <td data-l="Type">{f.category ?? "—"}</td>
                       <td data-l="Operator">{f.operator ?? "—"}</td>
-                      <td data-l="Fires within" className="num">{f.fires_within}</td>
+                      <td data-l="Detections nearby" className="num">{f.fires_within}</td>
                       <td data-l="Nearest" className="num">{km(f.nearest_km)}</td>
-                      <td data-l="Max FRP" className="num">{frp(f.max_frp)}</td>
+                      <td data-l="Strongest fire" className="num">{frp(f.max_frp)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">No strategic facility currently has an active fire detection within {data.radius_km} km.</div>
+            <div className="vt-filings-state">None of our sites has a fire detection within {data.radius_km} km right now.</div>
           )}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

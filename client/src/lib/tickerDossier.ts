@@ -202,6 +202,12 @@ export function insiderCluster(rows: InsiderSummary["rows"] | null | undefined):
 // model, regime, bot score vs min. Every value is one the page shows below. ────
 export interface DossierKpi { label: string; value: string; sub?: string; subTone?: "g" | "r"; line: string; tone?: "g" | "r" | "t3" }
 
+/** The server's RISK_ON, as a reader says it. */
+export function regimeWords(composite: string | null | undefined): string {
+  const w = (composite ?? "").replace(/_/g, " ").toLowerCase().trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : "—";
+}
+
 export function dossierKpis(d: Dossier, bot: { score: number | null; minScore: number | null | undefined; verdict: string | null | undefined; busy: boolean }): DossierKpi[] {
   const st = d.stock;
   const t5 = st?.trend?.ret_5d_pct;
@@ -225,7 +231,7 @@ export function dossierKpis(d: Dossier, bot: { score: number | null; minScore: n
     range("5", "Next 5 sessions"),
     { label: "Options-implied vs model", value: fin(ivm) ? `${ivm.toFixed(2)}×` : "—",
       line: fin(imp5) && fin(mod5) ? `implied ±${fmtPct(imp5)} · model ±${fmtPct(mod5)} · 5 sessions` : (o?.reason ?? "options unavailable") },
-    { label: "Regime", value: m?.status === "live" ? (m.composite ?? "—") : "—",
+    { label: "Regime", value: m?.status === "live" ? regimeWords(m.composite) : "—",
       line: m?.status === "live" ? `exposure ${fin(expo) ? `${Math.round(expo * 100)}%` : "—"} · ${m.days_in_regime ?? "—"} days · VIX ${fin(vix) ? vix.toFixed(1) : "—"}` : (m?.reason ?? "market layer unavailable") },
     { label: "Bot score vs min", value: score !== null ? score.toFixed(1) : bot.busy ? "…" : "—", sub: min !== null ? `/ ${min}` : undefined,
       line: score !== null ? (bot.verdict ?? "undecided") : bot.busy ? "scoring through the scan path…" : "no bot score (the look-up could not score this name)",

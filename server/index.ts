@@ -13,6 +13,7 @@ import { requestLog } from "./requestLog";
 import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
+import { warmupNoStore } from "./warmupNoStore";
 import { registerRobots } from "./robots";
 import { registerAdminStats } from "./adminStats";
 import { registerTerms } from "./terms";
@@ -55,6 +56,8 @@ registerTerms(app);
 // (the wxtile PNG proxy stays untouched). Response-side only, so the
 // Stripe webhook's raw-body parsing below is unaffected.
 app.use(compression());
+// Warm-up answers are never cached, whatever cache time a route set first.
+app.use("/api", warmupNoStore);
 const httpServer = createServer(app);
 
 declare module "http" {

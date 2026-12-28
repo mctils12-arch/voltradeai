@@ -342,11 +342,42 @@ export interface PriceStat {
   negative_price_points: number;   // count of published points < 0 in window
 }
 
-let cache: { at: number; stats: PriceStat[]; issues: Record<string, string> } | null = null;
+/** The price in force at one moment. `latest_*` above is the LAST published
+ *  point, which for a day-ahead price is tonight or tomorrow, never now. */
+export interface CurrentPrice {
+  current_ts: string | null;          // start of the period now falls in, UTC
+  current_price: number | null;
+  current_resolution: string | null;  // how long that period lasts
+}
+
+/** The published point that covers `nowMs`, per zone. A zone with no such
+ *  point is absent: a missing period is never filled from its neighbour. The
+ *  finest resolution wins where a zone publishes two. */
+export function currentPrices(obs: PriceObs[], nowMs: number): Map<string, CurrentPrice> {
+  const out = new Map<string, CurrentPrice>();
+  for (const o of obs) {
+    const step = RES_MINUTES[o.res];
+    if (o.price == null || !step) continue;
+    const start = Date.parse(`${o.ts}:00Z`);
+    if (!(start <= nowMs && nowMs < start + step * 60_000)) continue;
+    const have = out.get(o.zone);
+    if (have && RES_MINUTES[have.current_resolution ?? ""] < step) continue;
+    out.set(o.zone, { current_ts: o.ts, current_price: o.price, current_resolution: o.res });
+  }
+  return out;
+}
+
+const NO_CURRENT: CurrentPrice = { current_ts: null, current_price: null, current_resolution: null };
+
+let cache: { at: number; stats: PriceStat[]; issues: Record<string, string>; obs: PriceObs[] } | null = null;
 let polling = false;
 
-export function latestPrices() {
-  return cache;
+/** The cached stats with the price in force at `nowMs` beside them. Worked out
+ *  per call: the poll runs every 2 h, a price period lasts 15 to 60 minutes. */
+export function latestPrices(nowMs = Date.now()): { at: number; stats: Array<PriceStat & CurrentPrice>; issues: Record<string, string> } | null {
+  if (!cache) return null;
+  const now = currentPrices(cache.obs, nowMs);
+  return { at: cache.at, issues: cache.issues, stats: cache.stats.map((s) => ({ ...s, ...(now.get(s.zone) ?? NO_CURRENT) })) };
 }
 
 /** Test-only: `cache`/`seenObs`/`seeded`/`polling` are module-level
@@ -429,11 +460,11 @@ export async function refreshPrices(fetchImpl: FetchFn = fetch as any,
     const obs = await fetchPrices(fetchImpl, env, nowMs, spacingMs);
     if (obs.length) {
       archivePrices(obs, baseDir);
-      cache = { at: Date.now(), stats: computePriceStats(obs), issues: sweepIssues() };
+      cache = { at: Date.now(), stats: computePriceStats(obs), issues: sweepIssues(), obs };
     } else if (!cache) {
       const archived = readRecentArchivedPrices(baseDir, nowMs);
       if (archived.length) {
-        cache = { at: Date.now(), stats: computePriceStats(archived), issues: sweepIssues() };
+        cache = { at: Date.now(), stats: computePriceStats(archived), issues: sweepIssues(), obs: archived };
       }
     }
     gzipOldPriceDays(baseDir, nowMs);

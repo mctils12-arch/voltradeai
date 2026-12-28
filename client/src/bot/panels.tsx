@@ -14,7 +14,7 @@ import { fmtAge, fmtPct, fmtMoney, fmtCompact, fmtCountdown, fmtClockET, fmtOcc,
 import type { StageRow, Issue, DayReview } from "./derive";
 import type { DerivedState, AuditRow } from "./pageState";
 import type { Insight, BotPosition, OpenOrder, LastScan, MarketStatus, BotAccount, BotStatus, Performance, Calendar, Benchmark, Sleeves } from "./useBotData";
-import { CornerDownLeft } from "lucide-react";
+import { Check, CornerDownLeft, X } from "lucide-react";
 import { num } from "./useBotData";
 import { optionExitPlan, optionManagement } from "../../../shared/positionLevels";
 import { KILL_CONFIRM, STOP_CONFIRM } from "../../../shared/haltWords";
@@ -293,7 +293,7 @@ export function LookupCard({ r, busy, history, onPick, onClear, ledger }: { r: L
       </div>
       {gates.length ? (
         <div className="vt-lookup-gates">
-          {gates.map((g) => <span key={g.gate} data-status={g.status}>{g.status === "pass" ? "✓" : g.status === "fail" ? "✗" : "·"} {g.label}<i>{g.status === "fail" || g.status === "unknown" ? g.why : ""}</i></span>)}
+          {gates.map((g) => <span key={g.gate} data-status={g.status}>{g.status === "pass" ? <Check size={12} strokeWidth={2} aria-hidden="true" /> : g.status === "fail" ? <X size={12} strokeWidth={2} aria-hidden="true" /> : "·"} {g.label}<i>{g.status === "fail" || g.status === "unknown" ? g.why : ""}</i></span>)}
           <Help k="lookupGates" />
         </div>
       ) : null}
