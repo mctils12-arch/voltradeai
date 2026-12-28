@@ -100,7 +100,7 @@ export class PastSky {
     this.o = o;
     this.now = o.now ?? (() => performance.now());
     this.layer = new AirLayer({ id: "past-sky-3d", now: this.now, minZoom: 0 });
-    try { o.map.addLayer(this.layer); } catch { /* the style is reloading: the layer keeper adds it */ }
+    try { o.map.addLayer(this.layer); } catch (e) { console.warn("[past sky] the map is loading its style; the layer keeper adds the planes", (e as Error)?.message); }
     this.unregister = registerLayer({ id: this.layer.id, maxFeatures, vramBudget, dispose: () => this.layer.dispose() });
     this.timer = window.setInterval(() => this.look(), REST_MS);
     this.look();
