@@ -15,9 +15,10 @@
 // checked for the query AND for the plan's own flight number and tail.
 
 import type { StoredSwimPlan } from "./swimSfdps";
+import { isScheduledAirlineFlight, type PlanHold } from "./filedPlanPrivacy";
 import type { FindFiledPlan } from "./aircraftFind";
 
-export const FILED_SOURCE = "FAA SWIM SFDPS filed flight plan (as filed/amended with the FAA; times are the FAA's estimates until reported actual)";
+export const FILED_SOURCE = "filed US flight plan, as filed and amended (times are air traffic control's estimates until reported actual)";
 
 export type FiledPhase = "underway" | "upcoming" | "undated" | "landed" | "past";
 /** a flight this long past its ETA with no landing report is over, not late */
@@ -62,11 +63,13 @@ export function pickFiledPlan(plans: readonly StoredSwimPlan[], now: number): St
 export interface FiledPlanStore { plansFor(ident: string, now?: number): StoredSwimPlan[] }
 export type LaddCheck = (hex: string | null, callsign: string) => boolean;
 
-/** The plan for a callsign or tail; "ladd" when it must not be shown; null = none on file. */
-export function lookupFiledPlan(store: FiledPlanStore, isLadd: LaddCheck, ident: string, hex: string | null, now: number): StoredSwimPlan | null | "ladd" {
+/** The plan for a callsign or tail; "ladd" when it must not be shown; "held" when it may not be shown until the FAA's
+ *  own list is in place (filedPlanPrivacy.ts), said alike whether or not a plan exists; null = none on file. */
+export function lookupFiledPlan(store: FiledPlanStore, isLadd: LaddCheck, ident: string, hex: string | null, now: number, hold?: PlanHold): StoredSwimPlan | null | "ladd" | "held" {
   if (isLadd(hex, ident)) return "ladd";
   const p = pickFiledPlan(store.plansFor(ident, now), now);
-  if (!p || !p.callsign) return null;
+  if (!p || !p.callsign) return !isScheduledAirlineFlight(ident) && hold?.(ident) ? "held" : null;
+  if (hold?.(p.callsign)) return "held";
   if (isLadd(null, p.callsign) || (p.registration && isLadd(null, p.registration))) return "ladd";
   return p;
 }
@@ -76,11 +79,12 @@ export function filedPlanFromSwim(
   store: () => FiledPlanStore,
   isLadd: LaddCheck,
   now: () => number = Date.now,
-): (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd" {
-  return (callsign, hex) => {
+  hold?: PlanHold,
+): (callsign: string, hex: string | null, all?: boolean) => FindFiledPlan | null | "ladd" | "held" {
+  return (callsign, hex, all) => {
     const t = now();
-    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t);
-    if (p === null || p === "ladd") return p;
+    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t, all ? undefined : hold);
+    if (p === null || p === "ladd" || p === "held") return p;
     return {
       callsign: p.callsign as string,
       departure: p.departure,
