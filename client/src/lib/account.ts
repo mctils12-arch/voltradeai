@@ -1,9 +1,8 @@
 // ACCOUNTS, client side (2026-12-28): the server refuses data without an account
 // (server/accountGate.ts); these are the addresses and small rules the pages share.
 
-/** Same numbers as server/accountProfile.ts (account.test.ts holds them together). */
-export const PASSWORD_MIN = 8;
-export const NAME_MAX = 60;
+import { MAP_SETTING_KEYS, NAME_MAX, PASSWORD_MIN } from "../../../shared/account";
+export { NAME_MAX, PASSWORD_MIN };
 
 /** The sign-in page, coming back to `next` afterwards. */
 export function signInHref(next?: string, create = false): string {
@@ -34,12 +33,6 @@ export function initials(name: string | null | undefined, email: string): string
   const letters = words.length ? [words[0], words.length > 1 ? words[words.length - 1] : ""].map((w) => Array.from(w)[0] ?? "") : [email[0] ?? ""];
   return letters.join("").toUpperCase();
 }
-
-/** The map's settings a device keeps, which a profile can carry to another device. */
-export const MAP_SETTING_KEYS = [
-  "vt-units", "vt-time-display", "vt-map-view", "vt-map-preset", "vt-map-globe", "vt-terrain-exag",
-  "vt-panel-layout-v1", "vt-line-color-by", "vt-region-picker-v1", "vt-3d-city", "vt-plane-watchlist",
-] as const;
 
 export type KeyStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export function readMapSettings(store: KeyStore): Record<string, string> {

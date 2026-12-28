@@ -1,7 +1,7 @@
 // Run: npx tsx --test client/src/lib/account.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMapSettings, initials, isOwnPage, MAP_SETTING_KEYS, NAME_MAX, newPasswordProblem, PASSWORD_MIN, readMapSettings, safeNext, signInHref } from "./account";
+import { applyMapSettings, initials, isOwnPage, NAME_MAX, newPasswordProblem, PASSWORD_MIN, readMapSettings, safeNext, signInHref } from "./account";
 import * as server from "../../../server/accountProfile";
 
 test("sign-in comes back to the page that was asked for, its map view included", () => {
@@ -20,10 +20,9 @@ test("the Moon page is opened as a page of its own", () => {
   assert.equal(isOwnPage("/moon.html?x=1"), true);
   assert.equal(isOwnPage("/app#/data"), false);
 });
-test("the same limits as the server", () => {
-  assert.equal(PASSWORD_MIN, server.PASSWORD_MIN);
-  assert.equal(NAME_MAX, server.NAME_MAX);
-  assert.deepEqual([...MAP_SETTING_KEYS].sort(), [...server.MAP_SETTING_KEYS].sort());
+test("the limits the pages show are the ones the server enforces", () => {
+  assert.equal(server.passwordProblem("x".repeat(PASSWORD_MIN)), null);
+  assert.equal(server.cleanName("x".repeat(NAME_MAX + 1)), null);
   assert.match(newPasswordProblem("short", "short") ?? "", /8/);
   assert.match(newPasswordProblem("long enough", "different") ?? "", /match/);
   assert.equal(newPasswordProblem("long enough", "long enough"), null);

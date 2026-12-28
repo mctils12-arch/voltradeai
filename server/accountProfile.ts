@@ -10,17 +10,12 @@ import type { Express, Request, Response, NextFunction } from "express";
 import bcrypt from "bcryptjs";
 import { countLimiter } from "./accountGuards";
 import type { Account, AccountSessions } from "./accountSession";
+import { MAP_SETTING_KEYS, NAME_MAX, PASSWORD_MIN } from "../shared/account";
 
-export const NAME_MAX = 60;
-export const PASSWORD_MIN = 8;   // new passwords only; an older, shorter one still signs in
 export const PASSWORD_MAX = 72;  // bcrypt reads no further
 export const MAP_SETTINGS_MAX_BYTES = 20_000;
 
-/** The map's own settings on a device (client localStorage). Nothing else is accepted. */
-export const MAP_SETTING_KEYS: ReadonlySet<string> = new Set([
-  "vt-units", "vt-time-display", "vt-map-view", "vt-map-preset", "vt-map-globe", "vt-terrain-exag",
-  "vt-panel-layout-v1", "vt-line-color-by", "vt-region-picker-v1", "vt-3d-city", "vt-plane-watchlist",
-]);
+const mapSettingKeys: ReadonlySet<string> = new Set(MAP_SETTING_KEYS);
 
 /** A display name as stored: one line, trimmed; "" clears it; null = not usable. */
 export function cleanName(v: unknown): string | null {
@@ -37,7 +32,7 @@ export function cleanMapSettings(v: unknown): Record<string, string> | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const out: Record<string, string> = {};
   for (const [k, s] of Object.entries(v)) {
-    if (!MAP_SETTING_KEYS.has(k) || typeof s !== "string") return null;
+    if (!mapSettingKeys.has(k) || typeof s !== "string") return null;
     out[k] = s;
   }
   return JSON.stringify(out).length <= MAP_SETTINGS_MAX_BYTES ? out : null;
