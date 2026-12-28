@@ -23,6 +23,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { hashIp } from "./requestLog";
 import { registerHeapGauge } from "./heapDiag";
+import { isOwnerSession } from "./ownerAccess";
 
 // ── Route classes & generous global limits ─────────────────────────────────
 // Window is 60s. Limits are per (ipHash, class). Rationale for generosity:
@@ -114,6 +115,7 @@ export function globalRateLimit(
   limits: Record<string, RouteClassLimit> = GLOBAL_LIMITS,
 ) {
   return function globalRateLimitMw(req: Request, res: Response, next: NextFunction) {
+    if (isOwnerSession(req)) return next(); // never true under /api/auth/
     const now = nowFn();
     if (now - lastSweep > 120_000) {
       lastSweep = now;
