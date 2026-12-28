@@ -9,7 +9,7 @@ const fake = (o: { fail?: boolean } = {}) => {
   const f = (async (u: string | URL | Request) => {
     urls.push(String(u));
     if (o.fail) return new Response("no", { status: 503 });
-    return new Response(JSON.stringify(body(/full_(\w+)\.json/.exec(String(u))![1])));
+    return new Response(JSON.stringify(body(/\/trace\/full\/(\w+)$/.exec(String(u))![1])));
   }) as typeof fetch;
   return { f, urls, o };
 };
@@ -18,7 +18,7 @@ test("the whole day comes back in order, ground fixes without an altitude", asyn
   const s = fake(), d = createDayTraces({ fetchImpl: s.f }), a = await d.get("ab8c8e");
   assert.equal(a.status, "ok");
   assert.deepEqual(a.rows.map((r) => [r[0], r[3], r[4]]), [[1_000_000, null, 1], [1_000_060, 1524, 0], [1_000_120, 2743, 0]]);
-  assert.match(s.urls[0], /\/traces\/8e\/trace_full_ab8c8e\.json$/);
+  assert.match(s.urls[0], /\/1\/trace\/full\/ab8c8e$/);
 });
 test("one request serves everybody who looks at the same plane", async () => {
   let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, now: () => t });

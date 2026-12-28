@@ -60,7 +60,7 @@ export interface UseSpaceJunkArgs {
   /** the open card's kind: the mark and the orbit line end with the card */
   cardKind: string | null;
   registryRef: Ref<Map<string, unknown>>;
-  /** a satellite's lock has the camera (or is handing it back): taps are the lock's */
+  /** a satellite's lock has the camera (or is handing it back): what a tap opened waits for it */
   satCameraHeld: () => boolean;
   satcat: { row: (noradId: number) => SatcatRecord | null; state: () => "loading" | "ready" | "error"; ensure: () => Promise<void> };
 }
@@ -98,8 +98,9 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       { timeoutMs: 60_000, repollMs: JUNK_TTL_MS, backoff: JUNK_RETRY_MS },
     );
 
-    // a locked satellite keeps its card and its view from stray taps; let go of it and junk is tappable again
-    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => (args.current.satCameraHeld() ? [] : layer.near(p, r, max)) });
+    // while a satellite has the camera only a tap right on a piece opens it (lib/tapPick.ts decideHeld)
+    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => layer.near(p, r, max) });
+    let waiting = 0;
     const onClick = (e: MapClick) => {
       const oe = e.originalEvent;
       const index = ownPick(oe, ID);
@@ -107,9 +108,19 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       if (index == null || !r) return; // this tap picked something else
       if (oe) oe.__vtFeatClaim = true;
       layer.select(index);
-      // a click brings what it opened to the middle and holds nothing
-      const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
-      if (to) map.easeTo({ center: to, duration: 700 });
+      // a click brings what it opened to the middle and holds nothing; the camera of a followed satellite eases back
+      // onto the ordinary map first
+      const centre = () => {
+        const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
+        if (to) map.easeTo({ center: to, duration: 700 });
+      };
+      window.clearInterval(waiting);
+      if (!args.current.satCameraHeld()) centre();
+      else waiting = window.setInterval(() => {
+        if (layer.selectedId() === r.noradId && args.current.satCameraHeld()) return;
+        window.clearInterval(waiting);
+        if (layer.selectedId() === r.noradId) centre();
+      }, 100);
       const live = { altKm: layer.altMetersOf(index) / 1000, nowMs: Date.now() };
       const show = () => {
         const { satcat, openCard } = args.current;
@@ -127,6 +138,7 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
     map.on("click", onClick as never);
     return () => {
       map.off("click", onClick as never);
+      window.clearInterval(waiting);
       unregister();
       stop();
       layerRef.current = null;
