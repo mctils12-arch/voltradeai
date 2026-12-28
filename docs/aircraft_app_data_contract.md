@@ -174,7 +174,7 @@ no history. `coverage.archive` on endpoint 2 says so (`enabled: false`,
 - `tails`: comma-separated registrations. `hexes`: comma-separated ICAO hexes.
   Up to 20 aircraft per request in total. Anything malformed is HTTP 400.
 - Neither parameter: the server's tracked list (endpoint 6) is used.
-- `Cache-Control: public, max-age=30`. Each aircraft's flight list is
+- `Cache-Control: no-store` (since 2026-12-28: the owner's answer differs). Each aircraft's flight list is
   recomputed at most every 5 minutes (`history_as_of`).
 - The first request for an aircraft reads every local hour file once and can
   take from seconds to more than a minute on a full archive. Later requests are
@@ -241,6 +241,12 @@ match the flight that route returns for it (server/aircraftFlightTrack.ts).
 Before that they were the archive's receive stamps, up to about a minute later.
 
 ## 6. The server's tracked tail list (existing)
+
+Since 2026-12-28 the list is the site owner's: only the signed-in owner's requests
+get it or change it (server/trackedAccess.ts). Anyone else gets `planes: []` with
+`owner_only: true`, a 403 on `POST` and `DELETE`, an empty fleet when
+`GET /api/data/aircraft/fleet` names no tails, and `tracked: null` from
+`GET /api/data/aircraft/find`.
 
 `GET /api/data/aircraft/tracked` returns `planes` (`reg`, `hex` once learned,
 `last_seen` ms, `last_pos`, and since 2026-11-17 `log`), `cap` (20), `poll_s`

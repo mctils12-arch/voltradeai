@@ -177,10 +177,6 @@
    "legacy",
    "Polygon news passthrough from before the refocus. No page reads it: the News tab reads /api/market/news. It was counted as called by a page until 2026-11-20 because /api/newsletter starts the same way. Removal candidate."
   ],
-  "GET /api/data/aircraft/track/:hex": [
-   "partial",
-   "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
-  ],
   "GET /api/data/polar/status": [
    "plumbing",
    "What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10)."

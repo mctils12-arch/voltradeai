@@ -109,11 +109,14 @@ export function isPhotoBase(preset: string): boolean {
   return preset === "natural" || preset === "terrain" || preset === "daily";
 }
 
-/** The photo's tone. "map" is the boost the flat map has always had; under a
- *  relief light the same boost crushed forests to black, so 3D uses less. */
+const near = (far: number, close: number) => ["interpolate", ["linear"], ["zoom"], 9, far, 12, close] as const;
+/** The photo's tone. "map" is the boost the flat map has always had from far
+ *  out; under a relief light the same boost crushed forests to black, so 3D uses
+ *  less. Close in the photo carries the deeper tone of the far picture
+ *  (lib/photoTone.ts), so most of the boost goes away between zoom 9 and 12. */
 export const PHOTO_TONE = {
-  map: { "raster-saturation": 0.18, "raster-contrast": 0.12, "raster-brightness-min": 0 },
-  relief: { "raster-saturation": 0.05, "raster-contrast": 0.05, "raster-brightness-min": 0.04 },
+  map: { "raster-saturation": near(0.18, 0.12), "raster-contrast": near(0.12, 0.04), "raster-brightness-min": near(0, 0.05) },
+  relief: { "raster-saturation": near(0.05, 0.05), "raster-contrast": near(0.05, 0), "raster-brightness-min": near(0.04, 0.05) },
 } as const;
 
 // ── detail, by device budget ───────────────────────────────────────────────
