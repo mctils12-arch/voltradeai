@@ -1,11 +1,11 @@
-// The unseen depth picture at half size, and the ground's triangles in bands: against MapLibre's own classes.
+// The unseen depth picture at half size, against MapLibre's own classes.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { transformSync } from "esbuild";
-import { bandedCells, depthsAtHalfSize, groundInBands } from "./groundDepth.ts";
+import { depthsAtHalfSize } from "./groundDepth.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -79,21 +79,12 @@ test("a window that changes size, a small one, and a terrain that is switched of
   assert.equal(alive, start);
 });
 
-test("the same triangles in bands: every one of MapLibre's, once, with its own corners; the skirts untouched", () => {
-  const { terrain } = scene(), stock = terrain.getTerrainMesh({ canonical: { x: 0, y: 0, z: 3 } }).indexBuffer.buffer.ids as Uint16Array;
-  const n = terrain.meshSize, ours = bandedCells(n), cells = 6 * n * n;
-  const list = (a: Uint16Array) => { const out: string[] = []; for (let i = 0; i < cells; i += 3) out.push(`${a[i]},${a[i + 1]},${a[i + 2]}`); return out.sort(); };
-  assert.equal(ours.length, cells);
-  assert.deepEqual(list(ours), list(stock));
-  // corners the chip has to work out again, with room to remember 32
-  const misses = (a: ArrayLike<number>) => { const held: number[] = []; let m = 0; for (let i = 0; i < cells; i++) if (!held.includes(a[i])) { m++; held.push(a[i]); if (held.length > 32) held.shift(); } return m; };
-  assert.ok(misses(ours) < 0.62 * misses(stock), `${misses(ours)} against ${misses(stock)}`);
-  const fresh = scene().terrain, undo = groundInBands(fresh);
-  uploads.length = 0;
-  const mesh = fresh.getTerrainMesh({ canonical: { x: 0, y: 0, z: 3 } });
-  fresh.getTerrainMesh({ canonical: { x: 1, y: 1, z: 3 } });
-  assert.deepEqual([uploads.length, uploads[0].at, uploads[0].data.length, uploads[0].to === mesh.indexBuffer.buffer], [1, 0, cells, true]);
-  undo();
+test("a phone: many screen pixels on a small page keep the whole picture", () => {
+  const { painter, terrain, drawn } = scene(1080, 2200);
+  painter.context = { ...context, gl: { ...gl, canvas: { clientWidth: 412, clientHeight: 860 } } };
+  depthsAtHalfSize(painter);
+  painter.drawFunctions.terrainDepth(painter, terrain);
+  assert.deepEqual(drawn.at(-1), [1080, 2200]);
 });
 
 test("MapLibre's internals this stands on", () => {
@@ -101,5 +92,4 @@ test("MapLibre's internals this stands on", () => {
   assert.match(readFileSync(join(ML, "render/painter.ts"), "utf8"), /this\.drawFunctions\.terrainDepth\(this, this\.style\.map\.terrain\)/);
   assert.match(readFileSync(join(ML, "shaders/glsl/_prelude.vertex.glsl"), "utf8"), /texture\(u_depth, frag\.xy \* 0\.5 \+ 0\.5\)/, "by share of the screen, so any size will do");
   assert.equal(depthsAtHalfSize(null)(), undefined);
-  assert.equal(groundInBands(null)(), undefined);
 });
