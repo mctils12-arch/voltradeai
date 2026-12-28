@@ -45,6 +45,11 @@ export const OPEN_FILES: ReadonlySet<string> = new Set([
   "newsletter-hero.png", "newsletter-logo.png", "newsletter-mockup.png",
 ]);
 
+/** The plane app's page (/planeapp/), a page of its own beside the site's: the page asks for
+ *  an account, while its icons and manifest stay open, because a phone reads those without
+ *  cookies when the page is added to the home screen. */
+const LOCKED_PAGES: ReadonlySet<string> = new Set(["/planeapp", "/planeapp/index.html"]);
+
 /** One spelling per address, the way the router (case-insensitive) and the file
  *  server (decodes, joins "." and "//") will read it. null = not decodable. */
 export function canonicalPath(raw: string): string | null {
@@ -62,7 +67,7 @@ export function needsAccount(rawPath: string): boolean {
   const p = canonicalPath(rawPath);
   if (p === null) return true;
   if (under(p, "/api")) return !OPEN_API.has(p) && !OPEN_API_BRANCHES.some((b) => under(p, b));
-  return LOCKED_FILES.has(p.split("/")[1] ?? "");
+  return LOCKED_PAGES.has(p) || LOCKED_FILES.has(p.split("/")[1] ?? "");
 }
 
 export interface AccountGateDeps {

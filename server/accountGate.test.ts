@@ -37,6 +37,11 @@ test("other spellings of a locked address are locked too", () => {
   assert.equal(canonicalPath("/A//b/../C/"), "/a/c");
 });
 
+test("the plane app's page needs an account, the files a phone reads to install it don't", () => {
+  for (const p of ["/planeapp", "/planeapp/", "/PlaneApp/index.html", "/planeapp//"]) assert.equal(needsAccount(p), true, p);
+  for (const p of ["/planeapp/manifest.json", "/planeapp/icon-192.png", "/planeapp/assets/index-abc.js"]) assert.equal(needsAccount(p), false, p);
+});
+
 test("every file and folder the site ships is on exactly one list", () => {
   for (const name of fs.readdirSync(path.join(here, "../client/public"))) {
     const n = name.toLowerCase();

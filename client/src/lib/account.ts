@@ -18,8 +18,8 @@ export function safeNext(search: string, fallback = "/app"): string {
   return next && /^\/(?![/\\])/.test(next) ? next : fallback;
 }
 
-/** A file of its own (the Moon page), which the app's router can't open. */
-export const isOwnPage = (href: string) => /\.html([?#]|$)/i.test(href);
+/** A page of its own (the Moon page, the plane app), which the app's router can't open. */
+export const isOwnPage = (href: string) => /(\.html|^\/planeapp\/?)([?#]|$)/i.test(href);
 
 export function newPasswordProblem(password: string, again: string): string | null {
   if (password.length < PASSWORD_MIN) return `Password must be at least ${PASSWORD_MIN} characters`;

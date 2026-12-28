@@ -15,7 +15,9 @@ test("it never sends anyone to another site", () => {
     assert.equal(safeNext(`?next=${encodeURIComponent(bad)}`), "/app", bad);
   }
 });
-test("the Moon page is opened as a page of its own", () => {
+test("the Moon page and the plane app are opened as pages of their own", () => {
+  for (const p of ["/planeapp", "/planeapp/", "/planeapp/?hex=a1b2c3"]) assert.equal(isOwnPage(p), true, p);
+  assert.equal(isOwnPage("/planeapps"), false);
   assert.equal(isOwnPage("/moon.html"), true);
   assert.equal(isOwnPage("/moon.html?x=1"), true);
   assert.equal(isOwnPage("/app#/data"), false);
