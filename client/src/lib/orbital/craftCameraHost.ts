@@ -44,7 +44,7 @@ export class CraftCameraHost {
   get active(): boolean { return this.undo.length > 0; }
 
   /** Lock on, or change the view of a lock that is on. `newTarget`: this is another craft than the one locked. */
-  go(kind: "craft" | "ground" | "inspect" | "orbit" | "board", craft: Craft, newTarget = false): void {
+  go(kind: "craft" | "inspect" | "orbit" | "board", craft: Craft, newTarget = false): void {
     const now = this.o.now();
     this.forgetTap(); // that tap picked a view or another craft
     if (newTarget && this.cam.mode === "board") this.drop(); // its lens and centre are not the ordinary view's
@@ -54,8 +54,8 @@ export class CraftCameraHost {
       if (this.active && isGlobeCenterElevationActive()) pose.elevM = this.map.transform.elevation;
       const view = readView(this.map);
       this.hold(now);
-      this.cam.engage(pose, craft, kind === "ground" ? "ground" : "craft", view, now);
-      if (kind !== "craft" && kind !== "ground") this.cam.go(kind, craft, now);
+      this.cam.engage(pose, craft, "craft", view, now);
+      if (kind !== "craft") this.cam.go(kind, craft, now);
     } else this.cam.go(kind, craft, now);
     this.lastCraft = craft;
     this.o.onMode(this.cam.mode);

@@ -2565,17 +2565,34 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-sat-tools {
   position: absolute; z-index: 12; /* above the detail card — never buried */
   left: 50%; transform: translateX(-50%); bottom: 12px; /* under the Legend's own line (64px up), never behind it */
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 6px; border-radius: 10px;
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-radius: 12px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
   border: 1px solid var(--border-subtle);
   backdrop-filter: blur(6px);
   cursor: grab; touch-action: none; user-select: none;
 }
 .vt-sat-tools:active { cursor: grabbing; }
+/* 2026-12-28 (the owner, at a large monitor): the buttons were 10 px text, and nothing said which satellite they are for */
+.vt-sat-tools-name {
+  min-width: 0; max-width: 220px; height: 38px; padding: 0 8px; border: 0; background: none; cursor: pointer;
+  color: var(--text-primary); font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vt-sat-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+  min-width: 38px; height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  font-size: 14px; font-weight: 500; color: var(--text-secondary);
+  background: var(--surface-2, rgba(255, 255, 255, 0.06)); border: 1px solid var(--border-subtle);
+}
+.vt-sat-tool:hover, .vt-sat-tools-name:hover { color: var(--text-primary); }
+.vt-sat-tool[aria-pressed="true"] { color: #0b1220; background: var(--accent, #4d9fff); border-color: var(--accent, #4d9fff); font-weight: 600; }
+.vt-sat-tool:disabled { cursor: default; opacity: 0.5; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
   .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
+  /* two rows, not three: the folded card at the bottom already carries the name */
+  .vt-sat-tools-name { display: none; }
+  .vt-sat-tool { padding: 0 8px; }
 }
 .vt-sat-tools-min { padding: 2px; }
 

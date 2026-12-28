@@ -191,7 +191,7 @@ test("panels: the craft sits in the middle of what they leave free", () => {
   assert.deepEqual(insetsFrom(desk, [], [{ left: 19, top: 395, right: 290, bottom: 786 }]), { left: 0, top: 0, right: 0, bottom: 0 });
 });
 
-test("Inspect, Orbit, ground lock and on board: the craft (or its ground point) keeps its place through every change", () => {
+test("Inspect, Orbit and on board: the craft keeps its place through every change", () => {
   for (const at of [CRAFTS["ISS, 420 km"], CRAFTS.geostationary]) {
     const r = rig(DESK, at); r.lock(); r.step(120);
     for (const k of ["inspect", "orbit"] as const) {
@@ -200,9 +200,8 @@ test("Inspect, Orbit, ground lock and on board: the craft (or its ground point) 
       const e = projectOnGlobe(r.map.transform, r.craft().lonDeg, r.craft().latDeg, -R * 1000 * 0.999);
       assert.ok(e, `${k}: the Earth is still ahead of the camera`);
     }
-    r.cam.go("ground", r.craft(), r.now()); r.step(120);
-    const c = r.craft(), g = projectOnGlobe(r.map.transform, c.lonDeg, c.latDeg, 0)!;
-    assert.ok(Math.hypot(g.x - 720, g.y - 450) < 0.05, "ground lock centres the point underneath");
+    r.cam.go("craft", r.craft(), r.now()); r.step(120);
+    assert.ok(r.off() < 0.05, "a second press on the lock changes nothing");
     r.cam.go("board", r.craft(), r.now()); r.step(150);
     const cam = r.map.transform.cameraPosition, h = (Math.hypot(cam[0], cam[1], cam[2]) - 1) * R;
     assert.ok(Math.abs(h - r.craft().altKm) < 0.1, `on board: camera ${h.toFixed(1)} km up`);
@@ -523,11 +522,11 @@ test("the swing under is one smooth movement: no step in the camera's path, even
   assert.ok(Math.max(...a) < 0.002, `jerk ${Math.max(...a)}`);
 });
 
-test("a ground lock and the ordinary map keep their tilt limit; letting go from below swings back up first", () => {
+test("the ordinary map keeps its tilt limit; letting go from below swings back up first", () => {
   const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(150);
   r.cam.tiltBy(180); r.step(150); assert.ok(r.map.transform.pitch > 170);
-  r.cam.go("ground", r.craft(), r.now()); r.step(200);
-  assert.ok(r.map.transform.pitch <= 84.01, "on the ground nothing is below");
+  r.cam.go("orbit", r.craft(), r.now()); r.step(200);
+  assert.ok(r.map.transform.pitch <= 84.01, "Orbit comes back up from below by itself");
   r.cam.go("craft", r.craft(), r.now()); r.cam.tiltBy(180); r.step(200); assert.ok(r.map.transform.pitch > 170);
   r.cam.release(r.now());
   const height = () => Math.log(camKm(r.map.transform));
@@ -561,3 +560,20 @@ test("the model shows its top from above, its side from the side and its undersi
   const m = rot(37, 120), det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4]);
   assert.ok(Math.abs(det - 1) < 1e-6, "a turn, not a mirror");
 });
+
+// Seen live 2026-12-28: a lock taken from a tilted map fell to the ground for two frames (map zoom 4.8, 17, 7.6, 4.7),
+// and the ground lock stayed there: blue sea racing by from a hundred metres up.
+for (const tilt of [55, 70, 83.5]) for (const zoom of [2.5, 4.76, 7]) for (const name of ["low and fast, 190 km", "ISS, 420 km", "geostationary"] as const) {
+  test(`a lock from a map tilted ${tilt} at zoom ${zoom} never drops toward the ground: ${name}`, () => {
+    const r = rig(DESK, CRAFTS[name]), c = r.craft(), tr = r.map.transform;
+    tr.setCenter(new LngLat(c.lonDeg - 6, c.latDeg + 4)); tr.setZoom(zoom); tr.setPitch(tilt);
+    const z0 = tr.zoom, height = () => camKm(r.map.transform), h0 = height();
+    r.lock(); r.step();
+    assert.ok(Math.abs(r.map.transform.zoom - z0) < 0.1, `the first frame is the map as it was: zoom ${z0.toFixed(2)} -> ${r.map.transform.zoom.toFixed(2)}`);
+    let low = height(), worst = 0, prev = Math.log(low);
+    r.step(150, () => { const h = height(); low = Math.min(low, h); worst = Math.max(worst, prev - Math.log(h)); prev = Math.log(h); });
+    assert.ok(low > Math.min(h0, 80) * 0.9, `never lower than it started: ${low.toFixed(1)} km, from ${h0.toFixed(1)}`);
+    assert.ok(worst < 0.1, `no fall: ${worst.toFixed(2)} (log of the height) in one frame at most`);
+    assert.ok(r.off() < 0.5, "and it ends on the craft");
+  });
+}
