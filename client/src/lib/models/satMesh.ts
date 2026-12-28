@@ -13,7 +13,7 @@ import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from "../glElev.js";
 import { VT_LIT_GLSL } from "./litShader.js";
 import { craftUrl, requestCraft, sunEnu } from "./craftField.js";
-import { sharedProgram } from "./programCache.js";
+import { craftShaderKind, sharedProgram } from "./programCache.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, type CraftMesh } from "./vtm2.js";
 
 /** half the model's longest side, in the same units as the class forms */
@@ -129,10 +129,10 @@ export class SatMeshes {
   /** True once this design can be drawn; otherwise its download starts. */
   ready(model: string, onReady: () => void): boolean { return requestCraft(model, onReady); }
 
-  /** True when the program for this projection can draw; otherwise it is being
+  /** True when the program can draw; otherwise it is being
    *  built in the background and `wake` asks again. Call before begin(). */
-  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, wake: () => void): boolean {
-    const sd = args.shaderData;
+  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: unknown, wake: () => void): boolean {
+    const sd = craftShaderKind(gl, map, args.shaderData);
     const p = sharedProgram(gl, "satellites:" + sd.variantName, () => ({ vert: SAT_MESH_VERT_SRC(sd.vertexShaderPrelude, sd.define), frag: SAT_MESH_FRAG_SRC }), wake);
     if (!p) return false;
     if (p !== this.program) {

@@ -1037,7 +1037,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
   private drawMarkerModel(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, m: TrackMarker, altM: number, bufferW: number): boolean {
     this.craftShown = false;
     const wake = () => { this.map?.triggerRepaint(); };
-    if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, wake)) return false;
+    if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, this.map, wake)) return false;
     const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
     const px = Math.max(floorCss, m.model.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';

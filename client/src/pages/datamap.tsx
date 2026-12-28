@@ -176,7 +176,7 @@ import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
-import { NOT_LIVE_NOTE, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
+import { NO_SIGNAL_WHY, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
@@ -5786,6 +5786,14 @@ export default function DataMapPage() {
   // another pick, or none, ends it; the ship layer draws the open card's ship large
   const pickedId = detail?.kind === "aircraft" || detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
   useEffect(() => { setInspect(inspectRef.current?.id === pickedId ? inspectRef.current : null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pickedId]);
+  // zoomed out past where it began (Reset view, a pinch), the inspection is over: "Stand back" has nothing to stand back from
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !inspecting) return;
+    const over = () => { const on = inspectRef.current; if (on && map.getZoom() < on.back - 0.5) setInspect(null); };
+    map.on("zoomend", over);
+    return () => { map.off("zoomend", over); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspecting]);
   const planeTargetRef = useRef<() => (HoldTarget & { replay?: boolean }) | null>(() => null);
   planeTargetRef.current = () => {
     // per-frame follow target — the SAME position the marker/tag
@@ -6199,6 +6207,8 @@ export default function DataMapPage() {
   }, [detail?.kind, detail?.trailId, detail?.title]);
   // a flight nobody has heard has no address to poll: ask for it by name until someone does, then open its live card
   const unheard = detail?.kind === "aircraft" && !detail.trailId ? detail.noSignal?.ident ?? null : null;
+  // that card holds the plan and nothing else: no signal badge, no Watch or Follow, no Flown track, nothing to fold away
+  const planOnlyCard = unheard != null && !!detail?.noSignal?.seed;
   useEffect(() => {
     if (!unheard) return;
     return watchForSignal(unheard, (row) => openLiveAircraftRowRef.current(row));
@@ -6221,7 +6231,7 @@ export default function DataMapPage() {
       } catch (e) { bmark("filed-route-fit-failed", { err: String(e).slice(0, 80) }); }
     },
     registry: customLayerRegistryRef.current,
-    flown: { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
+    flown: planOnlyCard ? null : { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
     getLive: () => {
       const lv = airFollowLiveRef.current;
       if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
@@ -7257,7 +7267,7 @@ export default function DataMapPage() {
         // NO SIGNAL BUT A PLAN ON FILE (owner, Dec 2026): its filed route goes on the map, with a card that says so
         if (d.kind !== "live" && d.filed && ans && ans !== "invalid") {
           setNote(filedShownNote(String(ans.reg || Q), d.filed));
-          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, note: d.note, seed: filedSeed(d.filed) });
+          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, seed: filedSeed(d.filed) });
           return;
         }
         if (d.kind === "live") openLiveAircraftRowRef.current(d.row);
@@ -7352,7 +7362,12 @@ export default function DataMapPage() {
         ],
         sourceTag: p.noSignal?.seed ? "FILED PLAN" : "ARCHIVE",
         ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
-        body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
+        // opened for its filed plan: the plan block has said the rest, so only what it cannot know
+        body: p.noSignal?.seed
+          ? heardNow + (lastSeen != null ? `Last position ${fmtAgeShort(Date.now() - lastSeen)} ago. ` : "")
+            + (failed ? "One of the live lookups could not be reached just now. " : "")
+            + `${NO_SIGNAL_WHY} Past flights and the trail come from our own archive.`
+          : heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
           : "No position from this watched plane in our worldwide snapshot or the 24-7 tracked poll. ")
           + (failed ? "One of the live lookups could not be reached just now, so this may be out of date. " : "")
@@ -7366,16 +7381,14 @@ export default function DataMapPage() {
   }, []);
   /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
    *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
-  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; note: string; seed: NoSignalSeed }) => {
+  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; seed: NoSignalSeed }) => {
     const noSignal = { ident: o.ident, seed: o.seed };
     const hex = String(o.hex || "").toLowerCase();
     if (/^[0-9a-f]{6}$/.test(hex)) { openWatchedCb({ hex, reg: o.reg ?? o.ident, noSignal }); return; }
     watchedAbortRef.current?.abort();
     clearTrail();
     setDetail({
-      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
-      facts: [{ label: "Filed as", value: o.seed.times.callsign }],
-      sourceTag: "FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan", body: NO_SIGNAL_WHY, noSignal,
     });
   };
   const openFiledPlanRef = useRef(openFiledPlan);
@@ -19265,12 +19278,13 @@ export default function DataMapPage() {
           // pan is a no-op instead of a follow-killer. Sat conventions
           // unchanged: the lock + focus survive (O6-1).
           // (a locked satellite never gets here: the cluster drives its camera)
+          pendingFollowRef.current = null; // and one the camera is still on its way to is not centered when it gets there
           if (centredRef.current) setCentred(null); // a centered object is let go by any pan
         }}
         craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
-        yieldRig={() => padSlideRef.current || !!centreHoldRef.current?.busy()}
+        yieldRig={() => (centreHoldRef.current?.busy() ? true : padSlideRef.current && "slide")}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight
           card; the 2D twin of the 3D curtain, sharing its clock with the
@@ -20392,7 +20406,7 @@ export default function DataMapPage() {
       )}
       {detail && !detailMin && (
         <div ref={detailCardRef}
-             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}`}
+             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}${planOnlyCard ? " vt-card-planonly" : ""}`}
              role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
           {/* below 768 px: the part of the page the card opens as, and its handle (lib/cardSheet.ts); pulled up it is
               the full page of 2026-12-15 (lib/detailCard.ts) */}
@@ -20411,7 +20425,7 @@ export default function DataMapPage() {
                       style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {detail.title}
                 </span>
-                {detail.kind === "aircraft" && (() => {
+                {detail.kind === "aircraft" && !planOnlyCard && (() => {
                   // DATA-STATE BADGE (human 2026-07-22: "have the adsb on the
                   // card that blinks show the state of the data"): the dot
                   // was always a green pulse regardless of freshness. Now it
@@ -20487,18 +20501,20 @@ export default function DataMapPage() {
             </div>
           </div>
           {/* THE PLANE'S ACTION ROW (owner brief "The aircraft card: Watch vs Follow"; built 2026-12-16): Watch and
-              Follow side by side, directly under the header and OUTSIDE the card's scroll region, so they never
+              Follow side by side, and Inspect beside them, directly under the header and OUTSIDE the card's scroll region, so they never
               scroll away. Two independent toggles: what each says and whether it can be pressed is
-              lib/planeCardActions.ts (neither reads the other's state). wlTick re-renders on a watch-list
+              lib/planeCardActions.ts (neither reads the other's state). Inspect sat under the flight log until 2026-12-28 and
+              was pushed off the card as the log loaded. wlTick re-renders on a watch-list
               change from anywhere. Aircraft cards only. */}
           {detail.kind === "aircraft" && (() => {
+            if (planOnlyCard) return null; // no address to watch, no track to follow
             void wlTick;
             const hex = detail.trailId ? String(detail.trailId) : "";
             const watched = isWatched(getWatchlist(), hex);
             // the camera follows the plane's TRACK, which flightProfile holds once it has two positions
             const row = planeActionRow({ hex, watched, hasTrack: !!flightProfile, following: flightFollow });
             return (
-              <div className="vt-card-actionrow" role="group" aria-label="Watch and follow" data-vt-card-actionrow>
+              <div className="vt-card-actionrow" role="group" aria-label="Watch, follow and inspect" data-vt-card-actionrow>
                 <button
                   className={`vt-card-toggle${row.watch.lit ? " on" : ""}`}
                   aria-pressed={row.watch.pressed}
@@ -20531,6 +20547,14 @@ export default function DataMapPage() {
                   </svg>
                   <span>{row.follow.label}</span>
                 </button>
+                {detail.actions?.map((a) => (
+                  <button key={a.label} className={`vt-card-toggle${inspecting ? " on" : ""}`} aria-pressed={inspecting} data-vt-plane-inspect
+                          title={inspecting ? "Move the camera back out" : "Move the camera in on the 3D model"}
+                          onClick={() => { a.run(); if (cardFull) setDetailMin(true); /* a phone's full-page card steps aside to show it */ }}>
+                    <ZoomIn size={13} strokeWidth={2.4} aria-hidden />
+                    <span>{inspecting ? "Stand back" : a.label}</span>
+                  </button>
+                ))}
               </div>
             );
           })()}
@@ -20735,7 +20759,7 @@ export default function DataMapPage() {
           {/* actions + source tag — always visible without scrolling */}
           {((detail.actions && detail.actions.length > 0) || detail.sourceTag) && (
             <div className="vt-card-actions">
-              {(detail.actions ?? []).map((a) => (
+              {(detail.kind === "aircraft" ? [] : detail.actions ?? []).map((a) => (
                 <button key={a.label}
                         className={`vt-card-actbtn${a.primary ? " vt-card-actbtn-primary" : ""}`}
                         aria-pressed={a.label === "Inspect" && detail.kind !== "satellite" ? inspecting : undefined}

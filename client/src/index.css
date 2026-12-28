@@ -4945,6 +4945,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-nosig-times > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .vt-nosig-times dt { font-size: 12.5px; color: var(--flight-ink-dim); }
 .vt-nosig-times dd { margin: 0; font: 600 13px/1.4 var(--font-mono); color: var(--flight-ink); }
+/* a flight nobody hears: one short line under the plan, nothing to fold away */
+.vt-card-planonly .vt-card-details-toggle { display: none; }
 .vt-nosig-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 .vt-flight-follow {
   margin: 12px 14px 0; display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -6574,16 +6576,17 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   display: flex; flex-direction: column;
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
 }
-/* THE PLANE'S ACTION ROW: Watch and Follow, two equal halves on one row,
-   outside the scroll region so they never scroll away. Off is an outline,
+/* THE PLANE'S ACTION ROW: Watch, Follow and Inspect on one row, each as wide
+   as its words need and sharing what is left, outside the scroll region so they never scroll away. Off is an outline,
    on is filled; a toggle that cannot be offered is dashed and dimmed and its
    title says why. 44 px on a phone and on any touch screen. */
 .vt-card-actionrow {
   flex: 0 0 auto;
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
+  display: flex; gap: 8px;
   padding: 2px 14px 10px;
   border-bottom: 1px solid rgba(120, 168, 255, 0.12);
 }
+.vt-card-actionrow > .vt-card-toggle { flex: 1 1 auto; padding-inline: 8px; gap: 6px; }
 .vt-card-toggle {
   display: flex; align-items: center; justify-content: center; gap: 7px;
   min-width: 0; min-height: 36px; margin: 0; padding: 6px 10px;
@@ -6606,6 +6609,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 @media (max-width: 767px) {
   .vt-map-page .vt-site-card.vt-card-full .vt-card-actionrow { padding: 0 14px 10px; }
 }
+@media (max-width: 374px) { .vt-card-actionrow > .vt-card-toggle > svg { display: none; } }
 
 /* EDGE ARROW to an off-screen selection (owner 2026-12-15: "you can be in
    China, but it's still there"; lib/selectionCamera.ts). The frame loop

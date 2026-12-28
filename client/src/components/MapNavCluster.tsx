@@ -103,8 +103,9 @@ interface MapNavClusterProps {
   craftCamera?: () => CraftCamera | null;
   /** true while the hand (a drag on a centered plane, two fingers) or a
    *  flight has the camera: the rig stands still, since its jumpTo would end
-   *  the gesture, and glides back to its target after (lib/centreHold.ts). */
-  yieldRig?: () => boolean;
+   *  the gesture, and glides back to its target after (lib/centreHold.ts).
+   *  "slide": the page only moves the middle of the view for a moment, and a view on its way goes on after it. */
+  yieldRig?: () => boolean | "slide";
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -326,9 +327,14 @@ export default function MapNavCluster({
         else activeRef.current = false;
         return;
       }
-      if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
-        syncFromMap(); // on from the view the hand or the flight leaves
-        if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
+      const yields = !heldRef.current.size() && !keysRef.current.size && yieldRef.current?.();
+      if (yields) {
+        // on from the view the hand or the flight leaves. The page's own quarter-second slide (a card or the Legend changed
+        // size) only holds up a view the buttons are on the way to: Reset view stopped halfway home, at zoom 8.5
+        const to = yields === "slide" && !followRef.current?.() && (["bearing", "pitch", "zoom", "lng", "lat"] as const).some((k) => rig.cur[k] !== rig.goal[k]) ? { ...rig.goal } : null;
+        syncFromMap();
+        if (to) rig.goal = to;
+        if (to || followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
         else activeRef.current = false;
         return;
       }
@@ -497,15 +503,24 @@ export default function MapNavCluster({
   // one place per verb, so the satellite camera and the rig can never differ on a button
   const turnBy = (deg: number) => { const c = craft(); if (c) c.rotateBy(deg); else rig().goal.bearing += deg; };
   const tiltBy = (deg: number) => { const c = craft(); if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
+  /** Let go of a centered plane BEFORE a new goal is set. The hand-over takes the rig's numbers from the live view, so
+   *  one that came a frame later wiped the goal just set: Reset view needed two presses (found live, 2026-12-28). */
+  const letGo = () => {
+    onUserPan?.();
+    if (!map || !followWasRef.current || followRef.current?.()) return; // nothing was held, or Follow keeps its plane
+    followWasRef.current = false;
+    groundCamera(map);
+    syncRef.current?.();
+  };
   const panHold = (fx: number, fz: number): HoldFn => (dt) => {
     const c = craft();
     // the camera goes the arrow's way, so the craft slides the other way (and stops at the edge)
     if (c) { c.panBy(-fx * CRAFT_PAN_PX_S * dt, -fz * CRAFT_PAN_PX_S * dt); return; }
+    letGo();
     const r = rig();
     const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
     r.goal.lng += d.dLng;
     r.goal.lat = clampLat(r.goal.lat + d.dLat);
-    onUserPan?.();
   };
 
   // hold-button verbs (prototype rates; goals only — the loop damps)
@@ -711,10 +726,10 @@ export default function MapNavCluster({
         const rect = map.getCanvas().getBoundingClientRect();
         const ll = map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
         const r = rig();
+        letGo();
         wake();
         r.goal.lng = ll.lng;
         r.goal.lat = clampLat(ll.lat);
-        onUserPan?.();
         onRecenter?.({ lng: ll.lng, lat: ll.lat });
       } catch {}
       e.stopPropagation();
@@ -780,9 +795,9 @@ export default function MapNavCluster({
     const c = craft();
     if (c) { c.reset(performance.now()); return; } // the plain view OF the satellite, not a flight away from it
     const r = rig();
+    letGo();
     wake();
     r.goal = { ...NAV_HOME } as typeof r.goal;
-    onUserPan?.();
   };
 
   // 30°-tick ring (90° ticks longer) — generated once, prototype geometry

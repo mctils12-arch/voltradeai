@@ -5,6 +5,7 @@ import {
   rootElementName, classifySfdpsPayload, flightChunks, needsFullParse, lightFlight,
   handleSfdpsPayload, sfdpsCounters, sfdpsStatus, startSfdps, routePointsOf, packRoute,
   _resetSfdpsCountersForTests, droppedPlanOver, SWIM_ROUTE_MAX_POINTS, routeShapeSamples, xmlShape, detachString, type StoredSwimPlan,
+  etaPossible, etaCounters, type SwimFlightMessage,
 } from "./swimSfdps";
 import { _resetSwimConnectorForTests } from "./swimConnector";
 
@@ -607,4 +608,64 @@ test("arrival ETA (2026-12-04): parsed from <arrival> runwayTime, kept through m
   const p = store.lookup("DAL1234", now + 60_000);
   assert.equal(p?.arrivalTime, Date.parse("2026-09-28T16:40:00Z"));
   assert.equal(p?.arrivalTimeActual, false);
+});
+
+// ── the ETA follows the departure (2026-12-28: AAL2486 held an ETA 18 min after leaving CLT for STL) ──
+const T = (hhmm: string) => Date.parse(`2026-12-28T${hhmm}:00Z`);
+const times = (o: Partial<SwimFlightMessage>): SwimFlightMessage => ({
+  gufi: "g-eta", callsign: "AAL2486", departure: "KCLT", arrival: "KSTL", cruiseAltFt: null, routeText: null, routePoints: [],
+  messageType: "FH", isAmendment: false, isCancellation: false, isCompleted: false, timestamp: null, departureTime: null, position: null,
+  flightStatus: "ACTIVE", ...o,
+});
+
+test("SwimPlanStore: a departure that moves without a new ETA takes the old ETA along; a new ETA is taken as sent", () => {
+  const store = new SwimPlanStore();
+  store.upsert(times({ departureTime: T("14:40"), arrivalTime: T("16:13") }), T("14:00"));
+  store.upsert(times({ departureTime: T("15:35"), departureTimeActual: true }), T("15:36"));
+  let p = store.lookup("AAL2486", T("15:37"))!;
+  assert.equal(p.departureTime, T("15:35"));
+  assert.equal(p.arrivalTime, T("17:08"), "an hour and 33 minutes after leaving, as first filed");
+  // no departure in the message: nothing moves
+  store.upsert(times({}), T("15:40"));
+  assert.equal(store.lookup("AAL2486", T("15:41"))!.arrivalTime, T("17:08"));
+  // both in the message: as sent
+  store.upsert(times({ departureTime: T("15:35"), departureTimeActual: true, arrivalTime: T("17:02") }), T("15:50"));
+  p = store.lookup("AAL2486", T("15:51"))!;
+  assert.equal(p.arrivalTime, T("17:02"));
+  // a reported departure is final: a later estimate moves neither time
+  store.upsert(times({ departureTime: T("15:55") }), T("15:56"));
+  p = store.lookup("AAL2486", T("15:57"))!;
+  assert.deepEqual([p.departureTime, p.departureTimeActual, p.arrivalTime], [T("15:35"), true, T("17:02")]);
+  // a reported landing never moves
+  store.upsert(times({ arrivalTime: T("17:05"), arrivalTimeActual: true }), T("17:06"));
+  store.upsert(times({ departureTime: T("15:34"), departureTimeActual: true }), T("17:07"));
+  assert.equal(store.lookup("AAL2486", T("17:08"))!.arrivalTime, T("17:05"));
+});
+
+test("SwimPlanStore: an ETA the flight could not make is not kept, whatever sent it", () => {
+  assert.equal(etaPossible("KCLT", "KSTL", T("15:55"), T("16:13")), false, "500 nm in 18 minutes");
+  assert.equal(etaPossible("KCLT", "KSTL", T("15:35"), T("17:06")), true);
+  assert.equal(etaPossible("KJFK", "KLAX", T("12:00"), T("17:00")), true);
+  assert.equal(etaPossible("KCLT", "KCLT", T("12:00"), T("12:30")), true, "a local flight");
+  assert.equal(etaPossible("ZZZZ", "KSTL", T("12:00"), T("12:01")), true, "an airport we cannot place: not judged by distance");
+  assert.equal(etaPossible(null, null, T("12:00"), T("11:59")), false, "but never before it leaves");
+  const store = new SwimPlanStore();
+  const n = etaCounters.impossibleDropped;
+  store.upsert(times({ departureTime: T("15:55"), arrivalTime: T("16:13") }), T("15:42"));
+  const p = store.lookup("AAL2486", T("16:16"))!;
+  assert.equal(p.arrivalTime, undefined);
+  assert.equal(p.departureTime, T("15:55"), "the plan and its departure stay");
+  assert.equal(etaCounters.impossibleDropped, n + 1);
+});
+
+test("SwimPlanStore: an actual departure is read from the message and survives a restart", () => {
+  const xml = FH.replace(/<estimated time="2026-09-28T14:\d\d:00Z"\/>/, '<actual time="2026-09-28T14:35:00Z"/>');
+  assert.notEqual(xml, FH);
+  const [m] = parseSfdpsMessages(xml);
+  assert.equal(m.departureTimeActual, true);
+  assert.equal(parseSfdpsMessages(FH)[0].departureTimeActual, undefined);
+  const a = new SwimPlanStore(), b = new SwimPlanStore();
+  a.upsert(m, 1000);
+  assert.equal(b.restorePlans(JSON.parse(JSON.stringify(a.exportPlans())), 2000), 1);
+  assert.equal(b.lookup("DAL1234", 2001)!.departureTimeActual, true);
 });

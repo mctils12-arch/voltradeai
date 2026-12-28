@@ -23,7 +23,7 @@ import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M } from "../glElev.js";
 import { subsolarPoint } from "../celestial/ephemeris.js";
 import { PAINT_BYTES, VT_PAINT_GLSL, packPaint, type CraftPaint } from "./airPaint.js";
 import { CRAFT_MATERIAL, VT_CRAFT_GLSL } from "./craftShader.js";
-import { sharedProgram } from "./programCache.js";
+import { craftShaderKind, sharedProgram } from "./programCache.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, loadCraftMesh, type CraftMesh } from "./vtm2.js";
 
 /** Aircraft with a tailwheel, which park nose up: [tangent of the parked angle,
@@ -464,7 +464,7 @@ export class CraftField {
   draw(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: MapLibreMap | null, frame: FrameProjection, opts: CraftDrawOptions): void {
     if (!this.data || !this.groups.length) return;
     const pd = args.defaultProjectionData;
-    if (!this.prepare(gl, args, () => map?.triggerRepaint())) return;
+    if (!this.prepare(gl, args, map, () => map?.triggerRepaint())) return;
     this.frameNo++;
     const u = this.u, w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1;
     gl.useProgram(this.program);
@@ -665,12 +665,12 @@ export class CraftField {
   }
 
   /**
-   * True when the program for this projection can draw; otherwise it is being
+   * True when the program can draw; otherwise it is being
    * built in the background and `wake` asks again. Until then the caller keeps
    * its plain shapes.
    */
-  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, wake: () => void): boolean {
-    const sd = args.shaderData;
+  prepare(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, map: unknown, wake: () => void): boolean {
+    const sd = craftShaderKind(gl, map, args.shaderData);
     const p = sharedProgram(gl, CRAFT_KEY + sd.variantName, () => ({ vert: CRAFT_VERT_SRC(sd.vertexShaderPrelude, sd.define), frag: CRAFT_FRAG_SRC }), wake);
     if (!p) return false;
     if (p !== this.program) {

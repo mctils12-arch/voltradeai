@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found in the live check of v1.0.1872; goes out inside the 3D models follow-up) [REPAIR] — RESET VIEW IN ONE PRESS WHILE A PLANE IS CENTERED (client/src/components/MapNavCluster.tsx)
+TERRITORY: T-CLIENT, the map's own controls. No layer, data source or server file.
+FOUND LIVE: with a plane's card open and the plane centered, the first press of Reset view only let go of the plane; the second one moved the view.
+WHY: the press set the goal and then let go. The next frame saw the hold was over and took the rig's numbers, goal included, from the live view, so the goal just set was gone. A double click on the map had the same fault, and a pan lost its first step.
+CHANGED: letGo() ends the hold first and does the hand-over at once; Reset view, double click and the pan buttons call it before they set a goal. Follow still keeps its plane, and a locked satellite is not touched.
+TESTS: 1 new wiring test (order of letting go and setting the goal). NOT CHECKED: this build in a browser.
+ROLLBACK: revert the commit.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
@@ -128108,5 +128116,26 @@ MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,39
 CHECKED on the live map in Mike's Chrome, on and off back to back: following an airliner with its filed route, stops of 0.4 to 1.5 s every 2 s became none over 0.3 s (5.0 and 7.6 frames a second became 10.9 and 13.2; phone size 8.2 became 10). One mouse move with 24 layers: 570 to 617 ms became 25 to 28 ms, same hand cursor.
 FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-directed) [REPAIR] — filed plans: an ETA follows its departure, and the no-signal card says each thing once (v1.0.1886)
+WHY: read on the live site 2026-12-28 after a restart, 31 of 32 airline flights had an ETA; the 20 checked against distance over speed were within 23 min. AAL2486 (CLT to STL) held a departure of 10:55 AM ET and an ETA of 11:13 AM ET. Two public flight trackers list it off the ground about 10:21 to 10:35 AM ET, over an hour behind schedule, and landed at 12:06 to 12:11 PM ET.
+CAUSE: likely, not proven (no raw message can be read from a session). The store took each time on its own: a message that moved the departure and carried no ETA left the first ETA in place, and an estimate could replace a reported departure. The ETA held is the one that fits the flight's schedule, not its real departure.
+CHANGE: server/swimSfdps.ts mergeTimes. (1) A reported departure is final. (2) A new departure without a new ETA moves the old estimate by the same amount. (3) An estimate the flight could not make (over 700 kt across the ground, or before it leaves) is dropped, so "not on file yet" is said instead. Whatever caused AAL2486, (3) stops it being shown. plan-status gets planEta {movedWithDeparture, impossibleDropped} so the cause can be read from the live feed.
+CARD: with no signal the card gave the route and the ETA three times, two buttons that could not work, and the search box's sentence under Details. Now: the plan block once, the route button, and one plain line on why there is no signal and what happens next.
+TESTS: server/swimSfdps.test.ts +3, client/src/lib/air/filedPlan.test.ts +1.
+NEXT: a day after release, read planEta; if movedWithDeparture stays near zero the cause was something else.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner's thread) [REPAIR] — 3D models: no freeze after a satellite, no vanishing craft, Inspect in the card's top row, Reset view while the camera is still arriving (v1.0.1886)
+FOUND: on the live site after v1.0.1872, tapping craft and zooming (3D models thread).
+(1) FREEZE. Closing an inspected satellite's card and jumping to a place within the next second stopped the page for good. Repeated headless on that release: no answer in 160 s, 4 of 4 looks. CAUSE: while the view eases back its centre still hangs at the craft's height (the station: 420 km). craftCameraHost.watchFlights let go of it for easeTo and flyTo, not for jumpTo, so a street-level zoom was drawn from 420 km up and MapLibre asked for up to 1.6 million tiles. CHANGED: a jump that names a place lets go first; one that names none passes. The lock's own fallback uses the map's jump from before the catch.
+(2) VANISHING CRAFT. The first crossing between globe and flat map (about zoom 12) built a second drawing program, 10 seconds on the owner's laptop, and the tapped craft was gone meanwhile. CHANGED: programCache.craftShaderKind builds the globe's kind only. With transition 0 and the fallback matrix, which on a flat frame is the flat matrix, it gives the flat map's positions. A flat-only map keeps the flat kind.
+(3) INSPECT sat under the flight log and slid off the card as the log loaded. Now beside Watch and Follow, outside the scroll region. Zooming out past where it began ends it.
+(4) RESET VIEW, on top of the entry at the top of this file: a press while the camera was still flying to the plane was undone on landing, and the page's quarter-second slide (the Legend changed size) stopped the flight home at zoom 8.5. Both missed in about 1 of 4 tries here.
+TESTS: craftCamera.test.ts +1, programCache.test.ts +2, planeCamera.test.ts and planeCardActions.test.ts extended. visual_check --page craftmodels counts the program builds (1; the old code: 2), looks 40 times at the tapped plane across the crossing, measures the button row at 1440, 768, 390 and 360 px, and presses Reset view 2.6, 1 and 0.6 s after Inspect.
+NOT CHECKED: the live site, a phone, how long the one program takes on the owner's laptop.
 ROLLBACK: revert.
 STARVED: no.

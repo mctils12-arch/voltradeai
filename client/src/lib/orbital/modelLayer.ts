@@ -365,7 +365,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // the class form while a model downloads
     const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
     const wanted = !!(this.anchor && this.design) || this.minis.some((m) => m.design);
-    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.wake) ? gl2 : null;
+    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.map, this.wake) ? gl2 : null;
     const focusDesign = lit && this.anchor && this.design && this.designs.ready(this.design, this.wake) ? this.design : null;
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);

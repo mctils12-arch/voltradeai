@@ -175,13 +175,15 @@ test("RATCHET: the action row sits directly under the header and before the scro
   const between = card.slice(head, row);
   assert.match(between, /\{detail\.kind === "aircraft" && \(\(\) => \{[\s\S]*$/);
   assert.deepEqual((between.match(/<div className="vt-card-[a-z-]+/g) || []).filter((d) => !/vt-card-head-actions$/.test(d)), [], "no other card row above the action row");
-  assert.match(card.slice(row, scroll), /role="group" aria-label="Watch and follow" data-vt-card-actionrow/);
+  assert.match(card.slice(row, scroll), /role="group" aria-label="Watch, follow and inspect" data-vt-card-actionrow/);
 });
 
-test("RATCHET: Watch and Follow are the row's two buttons, Watch first, and neither is anywhere in the scroll region", () => {
+test("RATCHET: Watch, Follow and Inspect are the row's buttons, in that order, and none is anywhere in the scroll region", () => {
   const row = card.slice(card.indexOf('<div className="vt-card-actionrow"'), card.indexOf('<div className="vt-card-scroll om-sb" data-vt-card-scroll>'));
-  assert.equal((row.match(/<button/g) || []).length, 2, "two controls in the row");
-  assert.ok(row.indexOf("data-vt-plane-watch") > 0 && row.indexOf("data-vt-flight-follow") > row.indexOf("data-vt-plane-watch"));
+  assert.equal((row.match(/<button/g) || []).length, 3, "three controls in the row");
+  assert.ok(row.indexOf("data-vt-plane-watch") > 0 && row.indexOf("data-vt-flight-follow") > row.indexOf("data-vt-plane-watch") && row.indexOf("data-vt-plane-inspect") > row.indexOf("data-vt-flight-follow"));
+  // Inspect sat under the flight log and slid off the card as the log loaded (live, 2026-12-28)
+  assert.match(card, /\{\(detail\.kind === "aircraft" \? \[\] : detail\.actions \?\? \[\]\)\.map\(/, "a plane's Inspect is in the row, not repeated below");
   assert.equal((page.match(/data-vt-plane-watch/g) || []).length, 1, "one Watch control on the page's card");
   assert.equal((page.match(/data-vt-flight-follow/g) || []).length, 1, "one Follow control");
   const scrolled = card.slice(card.indexOf("data-vt-card-scroll"));
@@ -245,11 +247,11 @@ test("RATCHET: one scroll region. The card box clips and never scrolls; the regi
   assert.match(block(".vt-site-card-head"), /flex:\s*0 0 auto/);
 });
 
-test("RATCHET: the row is two equal halves that keep their height; toggles are 44 px on a phone and on touch", () => {
+test("RATCHET: the row shares its width by what each button says, and keeps its height; toggles are 44 px on a phone and on touch", () => {
   const row = block(".vt-card-actionrow");
   assert.match(row, /flex:\s*0 0 auto/, "the row is never squeezed by the scroll region");
-  assert.match(row, /display:\s*grid/);
-  assert.match(row, /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  assert.match(row, /display:\s*flex/);
+  assert.match(css, /\.vt-card-actionrow > \.vt-card-toggle \{[^}]*flex:\s*1 1 auto/);
   assert.match(css, /\.vt-card-toggle \{[^}]*min-height:\s*36px/);
   assert.match(css, /@media \(max-width: 767px\), \(pointer: coarse\) \{\s*\.vt-card-toggle \{[^}]*min-height:\s*44px/);
   // on is filled with the accent token, off is an outline, disabled is dashed and dimmed

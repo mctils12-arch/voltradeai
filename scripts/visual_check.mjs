@@ -10411,6 +10411,8 @@ async function main() {
         .map(([icao24, callsign, type, lat, lon, altitude_m, heading]) => ({ icao24, callsign, type, lat, lon, altitude_m, heading, velocity_ms: 0, on_ground: false, category: "A3", registration: "", origin_country: "US" }));
       await page.route("**/api/data/vessels**", (r) => json(r, { enabled: true, time: "1", count: ships.length, total_in_view: ships.length, vessels: ships }));
       await page.route("**/api/data/aircraft?**", (r) => json(r, { source: "fixture", kind: "raw", time: Date.now(), count: planes.length, aircraft: planes }));
+      // one program draws the craft on the flat map and on the globe; a second one takes seconds to build, with the tapped craft gone meanwhile
+      await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, own = P.shaderSource; window.__vtCraftBuilds = []; P.shaderSource = function (sh, src) { if (/in vec4 .*i_engine/.test(src)) window.__vtCraftBuilds.push(/#define GLOBE\b(?!_)/.test(src) ? "globe" : "flat"); return own.call(this, sh, src); }; });
       await page.reload({ waitUntil: "load" });
       for (let i = 0; i < 60 && !(await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)); i++) await page.waitForTimeout(250);
       await page.waitForTimeout(1500);
@@ -10471,13 +10473,40 @@ async function main() {
       if (sel.marker !== true) fail("the selected plane is not drawn as its own type's model");
       const look = await inspect("plane", (s) => s.big);
       if (!(look.tapped.big >= 150) || !(look.near.big >= look.tapped.big * 1.8) || look.back.big > look.near.big * 0.6) fail(`the tapped plane's size: ${JSON.stringify(cmInfo.inspect_plane)}`);
-      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+      // the tapped plane stays a model from the flat map to the globe and back (2026-12-28: it was gone for 10 seconds at about zoom 12)
+      const gone = [];
+      for (const z of [13, 11.5, 9.5, 11.5, 13]) { await view(z, 40); for (let i = 0; i < 8; i++) { await page.waitForTimeout(120); if (!(await state()).marker) gone.push(z); } }
+      if (gone.length) fail(`the tapped plane's model went away while zooming across the globe's edge: ${gone.length} of 40 looks, at zoom ${[...new Set(gone)].join(", ")}`);
+      cmInfo.builds = await page.evaluate(() => window.__vtCraftBuilds);
+      if (cmInfo.builds.length !== 1) fail(`the craft program was built ${cmInfo.builds.length} times (${cmInfo.builds.join(", ")}), not once for both maps`);
+      // Watch, Follow and Inspect stay on one row under the header, their words whole, also at their longest
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [360, 780]]) {
         await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(1200);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         if (over > 1) fail(`${w}: the page is ${over}px too wide`);
+        const row = await page.evaluate(() => {
+          const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
+          const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
+          const now = cut(); ["Watching", "Following", "Stand back"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
+          const long = cut(); t.forEach((e, i) => { e.textContent = was[i]; });
+          return { was, y, now, long };
+        });
+        (cmInfo.row ??= {})[w] = row;
+        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
-      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
+      // a plane the camera holds, or is still moving in on, is let go by ONE press of Reset view, and that ends Inspect
+      cmInfo.reset = [];
+      for (const wait of [2600, 1000, 600]) {
+        await page.waitForTimeout(1500); // the last flight home comes to rest
+        await view(12.5, 40); await page.waitForTimeout(700);
+        await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
+        const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
+        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), says = await page.locator("[data-vt-plane-inspect]").textContent({ timeout: 2000 }).catch(() => "none");
+        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), says]);
+        if (Math.abs(home.z - 3.6) > 0.3 || says !== "Inspect") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and the button says ${says}`);
+      }
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
       if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
