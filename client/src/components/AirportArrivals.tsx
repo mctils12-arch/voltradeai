@@ -14,6 +14,7 @@ import { editionWords, loadDiagram, releaseDiagram, runwayInCrop, type Diagram, 
 import { ARRIVALS_REFRESH_MS, ARRIVAL_AIRPORTS, byDirection, fieldFit, headline, niceMax, parseBoard, type ArrivalRow, type ArrivalsBoard } from "@/lib/air/airportArrivals";
 import { agoWords } from "@/lib/air/landing";
 import { useCardFull } from "@/lib/detailCard";
+import { surfacePixelRatio } from "@/lib/deviceTier";
 import { pollWhenVisible } from "@/lib/tabResume";
 import { fmtClockDay } from "@/lib/timeDisplay";
 
@@ -88,7 +89,7 @@ function FieldPicture({ b, sel }: { b: ArrivalsBoard; sel: string | null }) {
   useEffect(() => {
     const ac = new AbortController();
     let got: Diagram | null = null;
-    const px = Math.ceil((frame.current?.clientWidth || W) * (window.devicePixelRatio || 1));
+    const px = Math.ceil((frame.current?.clientWidth || W) * surfacePixelRatio());
     loadDiagram(b.airport, DIAGRAM_INK, ac.signal, px).then((x) => { if (ac.signal.aborted) { releaseDiagram(x); return; } got = x; setD(x); }, warnDiagram);
     return () => { ac.abort(); releaseDiagram(got); setD(null); };
   }, [b.airport]);
