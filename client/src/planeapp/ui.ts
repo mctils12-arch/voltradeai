@@ -24,6 +24,8 @@ type Snap = "peek" | "half" | "full";
 const STRIP = 58;
 /** the card pulled up: down to its two buttons */
 const HALF = 366;
+/** from this width on, a computer or a tablet: a panel at the side, and the map beside it at its full height */
+const PANEL_FROM = 700;
 /** the bar with Map, Fleet and Schedule */
 const BAR = 64;
 const JET = `<svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><path d="M32 5c3 4 3.5 9 3.5 19L58 39v5l-22.500-7-1 14 8.500 6v3l-11-3-11 3v-3l8.500-6-1-14L6 44v-5l22.500-15C28.500 14 29 9 32 5z"/></svg>`;
@@ -57,7 +59,7 @@ ${SCREENS}
     <div class="why" id="why"></div>
     <section><h2 id="chartH">Altitude</h2><div id="read"><span id="readT" class="num"></span><button id="toLive" hidden>Back to now</button></div>
       <div id="chart"><svg viewBox="0 0 320 92" preserveAspectRatio="none"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="92" x2="0" y2="0"><stop offset="0" stop-color="#38d1c1"/><stop offset=".5" stop-color="#4da3ff"/><stop offset="1" stop-color="#a06bff"/></linearGradient></defs>
-      <path id="area" fill="url(#g)" opacity=".22"/><path id="line" fill="none" stroke="url(#g)" stroke-width="2.500" vector-effect="non-scaling-stroke"/></svg><div id="tzs"></div><div class="pin" hidden></div></div>
+      <path id="area" fill="url(#g)" opacity=".22"/><path id="gap" fill="none" stroke="var(--soft)" stroke-width="1.500" stroke-dasharray="4 5" opacity=".8" vector-effect="non-scaling-stroke"/><path id="line" fill="none" stroke="url(#g)" stroke-width="2.500" vector-effect="non-scaling-stroke"/></svg><div id="tzs"></div><div class="pin" hidden></div></div>
       <div class="why" id="trackWhy"></div></section>
     <section id="zonesS"><h2>Time zones crossed</h2><div id="zones"></div></section>
     <section><h2>Details</h2><dl id="facts"></dl></section>
@@ -81,13 +83,18 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const set = (id: string, v: string) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
   const html = (id: string, v: string) => { const e = $(id) as HTMLElement & { _h?: string }; if (e._h !== v) { e._h = v; e.innerHTML = v; } };
+  const isWide = () => window.innerWidth >= PANEL_FROM; document.body.classList.toggle("wide", isWide());
   let origin = Date.now();
   const view = makeMap($("map"), () => (Date.now() - origin) / 1000), map = view.map;
   let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, detailsOn = kept(DETAILS) !== "off";
   let screens: ReturnType<typeof startScreens> | null = null;
   /** close what was opened last: the search, the plane, then the screen under it */
-  const closeTop = () => { if (!$("search").hidden) closeSearch(); else if (plane) select(null); else screens?.show("map"); };
-  const back = opts.history && backSteps(opts.history, () => (plane ? 1 : 0) + ($("search").hidden ? 0 : 1) + (screens && screens.tab !== "map" ? 1 : 0), closeTop);
+  /** the screen under everything: with a panel the fleet has its place beside the map */
+  const home = () => (box.wide ? "fleet" as const : "map" as const);
+  const opened = () => (plane ? 1 : 0) + ($("search").hidden ? 0 : 1) + (screens && screens.tab !== home() ? 1 : 0);
+  const closeTop = () => { if (!$("search").hidden) closeSearch(); else if (plane) select(null); else screens?.show(home()); };
+  const back = opts.history && backSteps(opts.history, () => opened(), closeTop);
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && opened()) closeTop(); });
   if (back) window.addEventListener("popstate", (e) => back.popped(e.state));
   let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, shownRest = -1, seenPlane = false;
 
@@ -112,15 +119,17 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   // sizes are read once and kept: asking the page for them on every frame is slow
   const sheet = $("sheet");
   const cssPx = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
-  let box = { far: null as boolean | null, w: 0, h: 0, sat: 0, snaps: { peek: 0, half: 0, full: 0 } as Record<Snap, number> };
+  let box = { wide: isWide(), far: null as boolean | null, w: 0, h: 0, sat: 0, snaps: { peek: 0, half: 0, full: 0 } as Record<Snap, number> };
   const measure = () => {
+    const wide = isWide(); document.body.classList.toggle("wide", wide);
     const h = window.innerHeight, sat = cssPx("--sat"), full = h - sat - 8, peek = STRIP + cssPx("--sab");
-    box = { far: box.far, w: $("map").clientWidth, h: $("map").clientHeight, sat, snaps: { peek, half: Math.max(peek, Math.min(full, HALF + cssPx("--sab"), Math.round(h * 0.6))), full } };
+    box = { wide, far: box.far, w: $("map").clientWidth, h: $("map").clientHeight, sat, snaps: { peek, half: Math.max(peek, Math.min(full, HALF + cssPx("--sab"), Math.round(h * 0.6))), full } };
   };
   measure();
   const heights = () => box.snaps;
   let sheetH = -1;
   const place = (h: number) => {
+    if (box.wide) { sheetH = -1; sheet.style.height = ""; sheet.style.transform = plane ? "none" : "translateX(-101%)"; $("body").style.visibility = plane ? "visible" : "hidden"; sheet.classList.remove("strip"); return; }
     const full = heights().full; if (full !== sheetH) { sheetH = full; sheet.style.height = `${full}px`; }
     sheet.style.transform = plane ? `translateY(${Math.max(0, full - h)}px)` : "translateY(100%)";
     // hidden parts must not be reachable by a screen reader or a stray tap
@@ -128,25 +137,26 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     sheet.classList.toggle("strip", !open);
   };
   const setSnap = (s: Snap, move = true) => {
-    measure(); snap = s; const h = plane ? heights()[s] : 0; place(h);
-    $("body").style.paddingBottom = `${Math.max(28, heights().full - h + 28)}px`;
+    measure(); if (box.wide) s = "half"; snap = s; const h = plane && !box.wide ? heights()[s] : 0; place(h);
+    $("body").style.paddingBottom = `${box.wide ? 28 : Math.max(28, heights().full - h + 28)}px`;
     document.body.classList.toggle("open", !!plane);
     document.documentElement.style.setProperty("--sheet", `${s === "full" ? 0 : h}px`);
     chrome();
     if (s === "peek") $("body").scrollTop = 0;
-    if (move && s !== "full") map.easeTo({ padding: { top: 90, bottom: h || floor(), left: 0, right: 0 }, duration: 280 });
+    if (move && s !== "full" && !box.wide) map.easeTo({ padding: { top: 90, bottom: h || floor(), left: 0, right: 0 }, duration: 280 });
   };
   /** how much of the map's foot the bar and the card about the fleet cover */
-  const floor = () => (screens ? cssPx("--sab") + BAR + (parseFloat(document.documentElement.style.getPropertyValue("--mine")) || 0) : 0);
+  const floor = () => (screens && !box.wide ? cssPx("--sab") + BAR + (parseFloat(document.documentElement.style.getPropertyValue("--mine")) || 0) : 0);
   /** what is on the screen beside the map: it depends on the plane, its card and the screen that is open */
   const chrome = () => {
     const onMap = !plane && (screens?.tab ?? "map") === "map", top = !!plane && snap === "full";
-    $("find").hidden = !onMap; $("count").hidden = !onMap; $("tools").hidden = $("info").hidden = plane ? top : !onMap;
+    const free = onMap || box.wide;
+    $("find").hidden = $("count").hidden = !free; $("tools").hidden = $("info").hidden = plane ? top : !free;
     $("close").hidden = !plane; $("here").hidden = !plane; $("tabs").hidden = !!plane; $("mine").hidden = !onMap;
     document.body.classList.toggle("under", !!plane); // the plane's card covers the screen it was opened from
     const reg = plane?.reg ?? "", can = !!plane && !!opts.save && !!screens?.fleet && !screens.readOnly && /^[A-Z0-9-]{2,10}$/.test(reg); $("star").hidden = !can || top;
     if (can) { const on = screens!.saved(reg); $("star").setAttribute("aria-pressed", String(on)); $("star").setAttribute("aria-label", on ? "Saved to your fleet" : "Save to your fleet"); }
-    if (top || !(onMap || plane)) { box$("layerBox", "layers", false); box$("credits", "info", false); }
+    if (top || !(free || plane)) { box$("layerBox", "layers", false); box$("credits", "info", false); }
   };
   const box$ = (id: string, by: string, on: boolean) => { $(id).hidden = !on; $(by).setAttribute("aria-expanded", String(on)); };
   // The card follows the finger from its head, and from its body once that is scrolled to
@@ -171,13 +181,13 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     setSnap(all.reduce((a, b) => (Math.abs(h[b] - at) < Math.abs(h[a] - at) ? b : a)));
   };
   $("head").addEventListener("pointerdown", (e) => {
-    if (!plane || (e.target as Element).closest("button")) return;
+    if (!plane || box.wide || (e.target as Element).closest("button")) return;
     grab(e.clientY); $("head").setPointerCapture?.(e.pointerId);
   });
   $("head").addEventListener("pointermove", (e) => pull(e.clientY));
   $("head").addEventListener("pointerup", drop); $("head").addEventListener("pointercancel", drop);
   let touch: { y: number; mine: boolean | null } | null = null;
-  $("body").addEventListener("touchstart", (e) => { touch = plane && e.touches.length === 1 && !(e.target as Element).closest("#chart") ? { y: e.touches[0].clientY, mine: null } : null; }, { passive: true });
+  $("body").addEventListener("touchstart", (e) => { touch = plane && !box.wide && e.touches.length === 1 && !(e.target as Element).closest("#chart") ? { y: e.touches[0].clientY, mine: null } : null; }, { passive: true });
   $("body").addEventListener("touchmove", (e) => {
     if (!touch) return; const y = e.touches[0].clientY;
     if (touch.mine == null) {
@@ -194,11 +204,13 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     keep(RECENT, JSON.stringify([r, ...readRecent().filter((x) => x.hex !== p.hex)].slice(0, 8)));
   };
   const setFollow = (on: boolean) => { follow = on; $("follow").setAttribute("aria-pressed", String(on)); $("follow").lastElementChild!.textContent = on ? "Following" : "Follow"; $("here").setAttribute("aria-pressed", String(on)); };
+  /** the fleet is what the map shows, and the other planes step back: beside a panel only for its past flights */
+  const overFleet = () => screens?.tab === "fleet" && (!box.wide || screens.past);
   /** the owner's planes in the air carry a white mark, so their ordinary icon stays away */
   const hideOwn = (hex: string | null) => fleet.hide(hex, hex ? [] : (screens?.tags() ?? []).flatMap((t) => (t.at && t.p.hex ? [t.p.hex] : [])));
   function select(seed: PlaneSeed | null) {
     back?.changed(); plane?.stop(); plane = null; setFollow(false); shownFlight = null; shownPlan = null; view.setRoute([]); notes = []; seenPlane = false;
-    hideOwn(seed?.hex.toLowerCase() ?? null); view.focus(!!seed || screens?.tab === "fleet");
+    hideOwn(seed?.hex.toLowerCase() ?? null); view.focus(!!seed || overFleet());
     if (!seed) { setSnap("peek", screens?.tab === "map"); if (screens && screens.tab !== "map") frameFleet(); paintNotes(); return; }
     if (seed.hex && seed.type) screens?.learn(seed.hex.toLowerCase(), seed.type);
     view.setPast([]);
@@ -206,7 +218,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     draw(); setSnap("peek", false); goTo();
     remember(plane);
   }
-  const pad = () => ({ top: 70, bottom: plane ? (snap !== "full" ? heights()[snap] : 0) : floor(), left: 0, right: 0 });
+  const pad = () => box.wide ? { top: 0, bottom: 0, left: 0, right: 0 } : ({ top: 70, bottom: plane ? (snap !== "full" ? heights()[snap] : 0) : floor(), left: 0, right: 0 });
   /** as on the website: come in to the plane, tilt, and stay with it */
   const goTo = () => {
     const p = plane?.position; if (!p) return; seenPlane = true;
@@ -224,7 +236,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     for (const p of pts) { let d = p.lon - lon; d -= Math.round(d / 360) * 360; lon += d; w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, p.lat); n = Math.max(n, p.lat); }
     if (snap === "full") setSnap("half", false);
     map.setPadding(pad()); // fitBounds adds its own padding to the map's
-    map.fitBounds([[w, s], [e, n]], { padding: { top: 40, bottom: 24, left: 66, right: 66 }, pitch: 40, maxZoom: 11, duration: 1400 });
+    map.fitBounds([[w, s], [e, n]], { padding: box.wide ? 90 : { top: 40, bottom: 24, left: 66, right: 66 }, pitch: 40, maxZoom: 11, duration: 1400 });
     $("tilt").setAttribute("aria-pressed", "true");
   };
   const setDetails = (on: boolean) => { detailsOn = on; view.showDetails(on); $("details").setAttribute("aria-checked", String(on)); };
@@ -293,8 +305,8 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   function drawTrack(p: Plane, f: Flight | null) {
     if (f !== shownFlight) {
       shownFlight = f; notes = f ? trackNotes(f).map((n) => { const m = mercOf(n.lon, n.lat); return { ...n, mx: m.x, my: m.y }; }) : [];
-      const d = f ? profilePaths(f, 320, 92) : { line: "", area: "" };
-      $("line").setAttribute("d", d.line); $("area").setAttribute("d", d.area);
+      const d = f ? profilePaths(f, 320, 92) : { line: "", area: "", gap: "" };
+      $("line").setAttribute("d", d.line); $("area").setAttribute("d", d.area); $("gap").setAttribute("d", d.gap);
       const span = f ? Math.max(1, f.t1 - f.t0) : 1;
       crossed = f ? f.crossings.map((c) => (c.t - f.t0) / span) : [];
       html("tzs", f ? f.crossings.map((c) => `<div class="tz" style="left:${(((c.t - f.t0) / span) * 100).toFixed(2)}%"></div>`).join("") : "");
@@ -309,7 +321,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       set("readT", s ? `${placeClock(t * 1000, s.lat, s.lon)}  ${s.gap ? "no altitude sent" : feet(s.altM)}` : "No signal here");
     } else set("readT", "");
     set("trackWhy", p.trackState === "loading" ? "Loading the flown track" : p.trackState === "error" ? "Couldn't load the track. Trying again." : !f ? "No recorded track for this plane yet."
-      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} without signal, dashed on the map` : ""}. ${began(p, f)}Slide to look back.`);
+      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} without signal, shown dashed` : ""}. ${began(p, f)}Slide to look back.`);
   }
   /** what the line shows of the start: recorded, filed, or not known */
   const began = (p: Plane, f: Flight) => {
@@ -437,7 +449,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   $("hits").addEventListener("click", (e) => {
     const b = (e.target as Element).closest<HTMLElement>("button"); if (!b) return;
     if (b.dataset.find != null) return void lookUp();
-    if (b.dataset.port) { const a = ports.find((x) => x[0] === b.dataset.port); closeSearch(); if (a) { screens?.show("map"); map.easeTo({ center: [a[3], a[2]], zoom: 11, pitch: 45, padding: pad(), duration: 1500 }); } return; }
+    if (b.dataset.port) { const a = ports.find((x) => x[0] === b.dataset.port); closeSearch(); if (a) { screens?.show(home()); map.easeTo({ center: [a[3], a[2]], zoom: 11, pitch: 45, padding: pad(), duration: 1500 }); } return; }
     const own = b.dataset.reg ? screens?.fleet?.find((p) => p.reg === b.dataset.reg) : null, s = own ? screens!.seedOf(own) : shown[Number(b.dataset.i)]; if (s) { closeSearch(); select(s); }
   });
 
@@ -454,10 +466,11 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   };
   function paintNotes() {
     const { w, h, sat } = box, taken: Box[] = []; let k = 0, n = 0; const far = map.getZoom() < 7; if (box.far !== far) { box.far = far; $("map").classList.toggle("far", far); }
-    const foot = h - (plane ? (snap === "full" ? h : heights()[snap]) : $("fleet").hidden ? floor() : h * 0.7) - 6, off = !plane && (screens?.tab ?? "map") === "schedule";
+    const foot = box.wide ? h - 6 : h - (plane ? (snap === "full" ? h : heights()[snap]) : $("fleet").hidden ? floor() : h * 0.7) - 6, off = !box.wide && !plane && (screens?.tab ?? "map") === "schedule";
     const hit = (b: Box) => taken.some((t) => b[0] < t[2] + 3 && b[2] > t[0] - 3 && b[1] < t[3] + 3 && b[3] > t[1] - 3);
     // the search bar or the two top buttons, and the column of buttons on the right
-    if (plane || $("fleet").hidden) { taken.push([0, 0, plane ? 66 : w, sat + 66], [w - 66, 0, w, sat + 66 + ($("tools").hidden ? 0 : plane ? 208 : 156)]); } else taken.push([0, 0, w, sat + 4]);
+    if (box.wide) taken.push([w - 66, 0, w, sat + (plane ? 222 : 170)], [0, 0, 240, $("count").classList.contains("fine") ? 0 : sat + 56]);
+    else if (plane || $("fleet").hidden) { taken.push([0, 0, plane ? 66 : w, sat + 66], [w - 66, 0, w, sat + 66 + ($("tools").hidden ? 0 : plane ? 208 : 156)]); } else taken.push([0, 0, w, sat + 4]);
     /** small plain text at a point, on the map itself: to its right, else left, above or below. must: never left out */
     const put = (x: number, y: number, text: string, cls: string, gap: number, must = false) => {
       if (k >= pool.length || off || x < -8 || x > w + 8 || y < sat || y > foot + 8) return;
@@ -519,10 +532,13 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   };
   requestAnimationFrame(loop);
 
-  window.addEventListener("resize", () => setSnap(snap, false));
+  window.addEventListener("resize", () => {
+    const was = box.wide; setSnap(snap, false); if (was === box.wide) return;
+    map.setPadding(pad()); before = null; framed = ""; if (screens?.tab !== "schedule") screens?.show(home());
+  });
   const w = window as unknown as { __back(): boolean; __insets(top: number, bottom: number, ime: number): void };
   /** the Android app's back button: true = handled here */
-  w.__back = () => { if (!$("search").hidden) { closeSearch(); return true; } if (plane) { if (snap !== "peek") setSnap("peek"); else select(null); return true; } if (screens!.tab !== "map") { screens!.show("map"); return true; } return false; };
+  w.__back = () => { if (!$("search").hidden) { closeSearch(); return true; } if (plane) { if (snap !== "peek" && !box.wide) setSnap("peek"); else select(null); return true; } if (screens!.tab !== home()) { screens!.show(home()); return true; } return false; };
   /** bar and keyboard sizes from Android, in CSS pixels */
   w.__insets = (top: number, bottom: number, ime: number) => { const s = document.documentElement.style; s.setProperty("--sat", `${top}px`); s.setProperty("--sab", `${bottom}px`); s.setProperty("--ime", `${ime}px`); setSnap(snap, false); };
   // ── the bar: Map, Fleet, Schedule ──
@@ -531,11 +547,12 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   function frameFleet() {
     if (!screens || screens.tab !== "fleet" || plane) return;
     const ends = screens.ends(), key = JSON.stringify([screens.past, ends, screens.resting().map((r) => r.at)]); if (key === framed) return; framed = key;
+    if (box.wide) { view.focus(overFleet()); if (!screens.past) return view.setPast([]); }
     view.setPast(ends.map(({ from, to }) => bow(from, to)));
     const pts = [...ends.flatMap((e) => [e.from, e.to]), ...(ends.length ? [] : [...screens.tags(), ...screens.resting()].flatMap((t) => (t.at ? [t.at] : [])))]; if (!pts.length) return;
     const lon = pts.map((p) => p.lon), lat = pts.map((p) => p.lat);
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 34, bottom: Math.round(window.innerHeight * 0.7) + 12, left: 34, right: 34 }, pitch: 0, bearing: 0, maxZoom: 8, duration: 700 });
+    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: box.wide ? 90 : { top: 34, bottom: Math.round(window.innerHeight * 0.7) + 12, left: 34, right: 34 }, pitch: 0, bearing: 0, maxZoom: 8, duration: 700 });
   }
   screens = startScreens({
     get, save: opts.save, kept, keep,
@@ -547,12 +564,13 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       if (!plane) hideOwn(null); if (screens.tab === "fleet") frameFleet(); paintNotes(); },
     tab: (t) => {
       back?.changed(); chrome();
-      view.focus(t === "fleet");
-      if (t === "fleet") { const c = map.getCenter(); before ??= { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }; framed = ""; frameFleet(); }
+      view.focus(overFleet());
+      if (t === "fleet") { if (box.wide) { framed = ""; return frameFleet(); } const c = map.getCenter(); before ??= { center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }; framed = ""; frameFleet(); }
       else { view.setPast([]); if (before && t === "map") { map.easeTo({ ...before, padding: pad(), duration: 500 }); before = null; } }
     },
   });
   document.body.dataset.tab = "map"; setSnap("peek", false); setDetails(detailsOn); map.setPadding(pad());
+  if (box.wide) screens.show("fleet");
   if (opts.open) select(opts.open);
   return { select, screens, get plane() { return plane; }, get snap() { return snap; }, fleet, view, openSearch, lookUp, find };
 }

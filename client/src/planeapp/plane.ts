@@ -201,7 +201,8 @@ export class Plane {
   private lines(): void {
     const f = this.flight, plan = this.planState.plan; this.drawnPlan = plan;
     this.lead = this.past ? null : leadIn(f, plan?.origin ?? null, plan?.points ?? []);
-    this.view.setGaps([...(this.lead ? [this.lead] : []), ...(f ? gapLines(f) : [])]);
+    this.view.setGaps([...(this.lead ? [this.lead] : []), // where heights were sent, the dashes hang at height and need no second line below them
+      ...(f ? gapLines(f).filter((_, i) => f.samples[f.breaks[i] - 1].gap || f.samples[f.breaks[i]].gap) : [])]);
     this.view.setPorts([this.from, this.to].filter((p): p is Port => !!p));
   }
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { ahead, arc, bow, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { ahead, arc, bow, buildFlight, currentFlight, decodeTrack, fillFixes, gapDashes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { GlobeTransform, LngLat } from "@/lib/orbital/mapTransformForTests";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
@@ -79,7 +79,12 @@ test("time zone crossings: a tenth of the lookups, the same answer", () => {
 });
 test("a signal gap stays blank in the line, the chart and the 3D shape, and is joined by a dashed line", () => {
   const f = buildFlight(flown(true))!; assert.equal(f.gaps.length, 1);
-  assert.equal([...trackGeometry(f).merc].filter(Number.isNaN).length, 2); assert.equal((profilePaths(f, 320, 92).line.match(/M/g) ?? []).length, 2);
+  // the recorded pieces come first, with one empty place between them; then dashes at height, with no wall under them
+  const t3 = trackGeometry(f), dash = gapDashes(f), n = t3.altM.length - dash.length - 1, kept = [...t3.altM].slice(0, n);
+  assert.equal(kept.filter(Number.isNaN).length, 1); assert.ok(Number.isNaN(t3.altM[n]) && dash.length >= 9 && t3.altM.length <= 2048);
+  dash.forEach((d, i) => { assert.equal(Number.isNaN(t3.altM[n + 1 + i]), i % 3 === 2); if (d) { assert.equal(t3.groundZ[n + 1 + i], t3.altM[n + 1 + i]); assert.ok(d.altM >= f.samples[f.breaks[0] - 1].altM - 1 && d.altM <= f.samples[f.breaks[0]].altM + 1); } });
+  assert.match(profilePaths(f, 320, 92).gap, /^M[\d. ]+L[\d. ]+$/); assert.equal(profilePaths(buildFlight(flown())!, 320, 92).gap, "");
+  assert.equal((profilePaths(f, 320, 92).line.match(/M/g) ?? []).length, 2);
   const g = gapLines(f), end = f.samples[f.breaks[0]]; assert.equal(g.length, 1); assert.ok(Math.abs(g[0][g[0].length - 1][0] - end.lon) < 1e-6, "the dashed line ends where the signal came back");
 });
 test("quality steps down only when frames stay slow, and is remembered", () => {
@@ -191,6 +196,7 @@ test("every field of the site's list is on the map: the large ones by name first
   assert.equal(small.length + big.length, all.filter((a) => a.ty !== "H").length); assert.ok(small.every((f) => f.properties.n && f.properties.c));
   const layers = detailLayers() as { id: string; minzoom?: number }[], at = (id: string) => layers.findIndex((l) => l.id === id);
   assert.ok(layers[at("airports-dot")].minzoom! <= 2); assert.ok(at("airports-name") > at("home-state") && at("home-state") > at("places-city"), "airports claim their room before states and towns"); assert.equal(at("cover"), layers.length - 1);
+  assert.ok(at("strips-name") < at("places-city") && layers[at("strips-name")].minzoom! >= 10, "a private strip never takes a town's room");
 });
 test("all 50 states and the 13 provinces and territories have a name", () => {
   assert.equal(STATE_LABELS.length, 63); assert.equal(new Set(STATE_LABELS.map((s) => s.short)).size, 63);
