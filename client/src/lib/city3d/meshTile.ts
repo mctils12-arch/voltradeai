@@ -45,7 +45,7 @@ export function buildMesh(buf: ArrayBuffer, city: City = ""): MeshTile {
   const len = new Uint16Array(buf.slice(at, at + rings * 2)); at += rings * 2;
   const X = i16(pts), Y = i16(pts);
   const B = (p: number, k: number) => u8[k * parts + p];
-  const V = pts * 9 + parts * 150, position = new Float32Array(V * 3), ground = new Float32Array(V), normal = new Int8Array(V * 4), uv = new Float32Array(V * 2), wall = new Uint8Array(V * 4), glass = new Uint8Array(V * 4), high = new Int16Array(V), mate = new Float32Array(V * 4), plan = new Float32Array(V * 2), rect = new Uint16Array(V * 4), shelves = new Map<number, [number, number]>(); let planRows = 0;
+  const V = pts * 9 + parts * 180, position = new Float32Array(V * 3), ground = new Float32Array(V), normal = new Int8Array(V * 4), uv = new Float32Array(V * 2), wall = new Uint8Array(V * 4), glass = new Uint8Array(V * 4), high = new Int16Array(V), mate = new Float32Array(V * 4), plan = new Float32Array(V * 2), rect = new Uint16Array(V * 4), shelves = new Map<number, [number, number]>(); let planRows = 0;
   const piles = Array.from({ length: 12 }, () => [] as number[]), spans = Array.from({ length: 4 }, () => [Infinity, Infinity, -Infinity, -Infinity, 0]); let index = piles[0], detail = piles[2], o = 0, ring = 0, pt = 0, radius = 0, top = 0;
   const half = 0.5 / 2 ** 15 / unitsPerM;
   let kit = 0, strength = 0, panes = 0, roofTop = 0, tone: readonly number[] | null = null;
