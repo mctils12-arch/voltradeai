@@ -411,6 +411,8 @@ import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, 
 import { watchPanels } from "@/lib/panelArbiter";
 import { attachPanelFrames } from "@/lib/panelFrames";
 import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPadding, type Pad } from "@/lib/cardSheet";
+import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
+import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
@@ -475,7 +477,9 @@ const ORBITAL_LOD_FALLBACK = { camMinKm: 100, fadeBandKm: 150 };
 // CSS-shrinks the map into space the sprites are already gone — no pop at
 // any point on the way out. Registry `lod` blocks (layers.json v2) override
 // per layer when present; a null camera altitude fails OPEN (lib/lod.ts).
-const MARKER_LOD_FALLBACK = { camMaxKm: 80_000, fadeBandKm: 40_000 };
+// 2026-12-27: 30,000 to 60,000 km (was 40,000 to 80,000). On a phone the Earth is already small at 60,000 km, and
+// the owner's 7,300 planes at a quarter strength still lay over it like a lid.
+const MARKER_LOD_FALLBACK = { camMaxKm: 60_000, fadeBandKm: 30_000 };
 const MARKER_LOD_NOTE = "hidden at this camera altitude (LOD) — zoom in";
 /** Continent-zoom (< 4.5) aircraft icon thinning: the fraction of planes the
  *  low-zoom symbol layer keeps (rank-filtered). Shared by the layer setup and
@@ -3125,7 +3129,10 @@ export default function DataMapPage() {
     bmark("space-enter", { zoom: (() => { try { return Number(map.getZoom().toFixed(2)); } catch { return null; } })() });
     try {
       // lazy: the map bundle grows by nothing until a user actually leaves Earth
-      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame");
+      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame").catch(async (e) => {
+        await reloadIfOutdated("space"); // the site was updated under this page: its space view is gone from the server
+        throw e;
+      });
       // the seam reads Earth's disc from the GLOBE — flip mercator first
       try {
         if ((((map as any).getProjection?.() || {}).type ?? "mercator") === "mercator" && typeof (map as any).setProjection === "function") {
@@ -5080,6 +5087,12 @@ export default function DataMapPage() {
   // zoom impulse — no dead notch at the boundary. The ☉ chip (shown while
   // atZoomFloor) is the touch/a11y path and triggers the same continuous
   // outward fly, never a scene swap.
+  // A page left open while the site is updated (lib/freshVersion.ts): it takes the new version on the way back,
+  // unless something is open on the map; and a zoom out that needed the new version goes on into space after it.
+  useEffect(() => attachFreshVersion(() => spaceActiveRef.current || !!document.querySelector(".vt-site-card, .vt-analyst-panel, .vt-timescrub-panel, input:focus, textarea:focus")), []);
+  useEffect(() => {
+    if (mapReady && takeResume() === "space") void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
+  }, [mapReady, enterSpace]);
   // CONTINUOUS ZOOM SEAM (celestial v2 B1 §1: ONE camera, NO entry button —
   // the ☉ chip is deleted): at the zoom floor every further zoom-OUT input
   // is inert to MapLibre, so each input path reads its own raw gesture and
@@ -5140,11 +5153,14 @@ export default function DataMapPage() {
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
     };
-    // pinch-in past the floor (passive observers — MapLibre keeps its own
-    // gesture handling; we only watch for the clamped-at-the-floor case)
+    // PINCH, both ways through the seam in one gesture (2026-12-27). The fingers are on the glass when the view
+    // changes hands, and neither MapLibre nor the frame follows fingers it did not see land, so from the crossing
+    // on this observer drives the zoom of whichever side has the camera until the fingers lift.
     const touches = new Map<number, { x: number; y: number }>();
     let pinchPrev = 0;
     let pinchAcc = 1;
+    let landedIn: "map" | "space" = "map"; // who had the camera when the second finger landed
+    let crossed = false;
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -5152,28 +5168,40 @@ export default function DataMapPage() {
         const [a, b] = Array.from(touches.values());
         pinchPrev = Math.hypot(a.x - b.x, a.y - b.y);
         pinchAcc = 1;
+        landedIn = spaceActiveRef.current ? "space" : "map";
+        crossed = false;
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (spaceActiveRef.current || e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+      if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size !== 2) return;
       const [a, b] = Array.from(touches.values());
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchPrev > 0 && d > 0) {
-        if (atFloor()) {
-          pinchAcc *= pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
-          if (pinchAcc >= 1.25) {
-            const carry = wheelDeltaForFactor(pinchAcc);
-            pinchAcc = 1;
-            touches.clear();
-            void enterSpace({ nudgeDeltaY: carry });
-          }
-        } else {
-          pinchAcc = 1;
-        }
-      }
+      if (!(pinchPrev > 0 && d > 0)) { pinchPrev = d; return; }
+      const out = pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
       pinchPrev = d;
+      if (spaceActiveRef.current) {
+        if (landedIn === "space" && !crossed) return; // the frame's own gesture
+        crossed = true;
+        pinchAcc *= out;
+        // until the frame has loaded the motion adds up, and is handed over with the first move after that
+        if (spaceHandleRef.current) { spaceHandleRef.current.nudgeZoom(wheelDeltaForFactor(pinchAcc)); pinchAcc = 1; }
+        return;
+      }
+      if (landedIn === "space") crossed = true;
+      if (!atFloor() || (crossed && out < 1)) {
+        pinchAcc = 1;
+        if (crossed) map.setZoom(map.getZoom() - Math.log2(out));
+        return;
+      }
+      pinchAcc *= out;
+      if (pinchAcc >= 1.25) {
+        const carry = wheelDeltaForFactor(pinchAcc);
+        pinchAcc = 1;
+        crossed = true;
+        void enterSpace({ nudgeDeltaY: carry });
+      }
     };
     const onPointerEnd = (e: PointerEvent) => {
       touches.delete(e.pointerId);
@@ -7216,7 +7244,7 @@ export default function DataMapPage() {
           { label: "Country (ICAO alloc)", value: countryFromIcao24(hex) ?? countryFromRegistration(p.reg) ?? "—" },
           { label: "ICAO24", value: hex },
         ],
-        sourceTag: p.noSignal?.seed ? "FAA FILED PLAN" : "ARCHIVE",
+        sourceTag: p.noSignal?.seed ? "FILED PLAN" : "ARCHIVE",
         ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
         body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
@@ -7241,7 +7269,7 @@ export default function DataMapPage() {
     setDetail({
       kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
       facts: [{ label: "Filed as", value: o.seed.times.callsign }],
-      sourceTag: "FAA FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+      sourceTag: "FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
     });
   };
   const openFiledPlanRef = useRef(openFiledPlan);
@@ -8930,17 +8958,21 @@ export default function DataMapPage() {
       const f = satFollowRef.current;
       if (!f) return;
       const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
+      // where it is NOW, as smoothFollowFrame has it: the pass is as old as it took to
+      // compute, and putting the model back there for a frame is a twitch every second
+      const g = t ? orbitalGpRef.current?.[f.index] : null, p = g ? propagate(g, simNow()) : null;
+      const at = p ? lonLatToMercator(p.lonDeg, p.latDeg) : null;
       // O5-2b + O6 ring fix: the 3D form AND the focus ring both ride the
       // anchor (rendered at true altitude — no more ground-point parallax);
       // null sentinel tick = both hidden, never a guessed placement.
       satModelLayerRef.current?.setAnchor(
-        t ? { mercX: t.mercX, mercY: t.mercY, altMeters: t.altKm * 1000 } : null);
+        t ? { mercX: at?.x ?? t.mercX, mercY: at?.y ?? t.mercY, altMeters: (p?.altKm ?? t.altKm) * 1000 } : null);
       // O6 tools: the GROUND-SPOT marker — the exact point the object is
       // passing over right now (its nadir; a real geodetic fact).
       try {
         const nsrc: any = map.getSource("sat-nadir");
         if (showNadirRef.current && t) {
-          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [t.lonDeg, t.latDeg] }, properties: {} }] };
+          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p?.lonDeg ?? t.lonDeg, p?.latDeg ?? t.latDeg] }, properties: {} }] };
           if (nsrc) nsrc.setData(fc);
           else {
             map.addSource("sat-nadir", { type: "geojson", data: fc as any });
@@ -9175,6 +9207,7 @@ export default function DataMapPage() {
     // in the close-zoom band without a click — catalogued classes only.
     let miniForms: (FormKind | null)[] | null = null;
     let miniCount = 0;
+    let minisDrawn: ReadonlySet<number> = new Set();
     const updateMinis = () => {
       const modelLayer = satModelLayerRef.current;
       const layer = satLayerRef.current;
@@ -9202,9 +9235,11 @@ export default function DataMapPage() {
           undefined, satFollowRef.current?.index ?? -1,
           pixelToleranceToMercUnits(34, map.getZoom() ?? 0),
           followT ? { x: followT.mercX, y: followT.mercY } : null,
+          minisDrawn,
         );
         miniCount = minis.length;
-        modelLayer.setMinis(minis);
+        minisDrawn = new Set(minis.map((m) => m.index));
+        modelLayer.setMinis(minis, () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
     };
     const publishOrbitalStatus = () => {
@@ -9469,21 +9504,19 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const applied = new Map<string, number>();
-    const applyMarkerLod = () => {
+    const far = farEarth(map, new Set(Object.values(MARKER_LOD_TARGETS).flatMap((t) => t.styleLayers)));
+    let isFar = false, spaceAsked = false;
+    const applyMarkerLod = (e?: { type?: string }) => {
       const camKm = cameraAltitudeKmFromMap(map); // null → fails OPEN (visible)
       for (const [id, cfg] of Object.entries(MARKER_LOD_TARGETS)) {
         const op = lodOpacity(markerLodEnvRef.current[id] ?? MARKER_LOD_FALLBACK, camKm);
         const prevOp = markerLodOpRef.current[id] ?? 1;
         markerLodOpRef.current[id] = op;
         for (const lid of cfg.styleLayers) {
-          let present = false;
-          try { present = !!map.getLayer(lid); } catch {}
-          if (!present) { applied.delete(lid); continue; }
+          if (!map.getLayer(lid)) continue;
           const val = Math.round(op * cfg.baseOpacity * 1000) / 1000;
-          if (applied.get(lid) === val) continue;
-          applied.set(lid, val);
-          try { map.setPaintProperty(lid, "icon-opacity", val); } catch {}
+          // read from the layer, not remembered: one that was taken away and put back at rest came back at full strength
+          if (map.getPaintProperty(lid, "icon-opacity") !== val) map.setPaintProperty(lid, "icon-opacity", val);
         }
         // panel honesty on the 0-crossing, preserving whatever the tick
         // last reported (count, status) — only the note changes here
@@ -9497,13 +9530,18 @@ export default function DataMapPage() {
           });
         }
       }
+      isFar = farNow(isFar, lodOpacity(MARKER_LOD_FALLBACK, camKm));
+      far.set(isFar);
+      if (e?.type === "idle") far.refresh();
+      // the next step out is the space view: have it here before it is asked for
+      if (isFar && !spaceAsked) { spaceAsked = true; void import("@/lib/celestial/spaceFrame").catch(() => { spaceAsked = false; }); }
     };
     map.on("move", applyMarkerLod);
     map.on("resize", applyMarkerLod);
     map.on("idle", applyMarkerLod); // catches layers created after a data tick
     applyMarkerLod();
     return () => {
-      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); } catch {}
+      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); far.release(); } catch {}
     };
   }, [mapReady]);
 
@@ -12209,7 +12247,7 @@ export default function DataMapPage() {
             { label: "ICAO24", value: String(p.icao24 || "—") },
           ],
           sourceTag: "ADS-B",
-          body: `Planned route (gray curtain ahead of the plane): FILED when the FAA SWIM flight plan is available, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
+          body: `Planned route (gray curtain ahead of the plane): FILED when a filed US flight plan is held, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
                 `trail is our own archived feed history — the 3D altitude line + translucent curtain climb at the RECORDED altitude, colored low-teal → cruise-blue → high-violet across this track's altitude range, with the ground trace draped on the terrain (gaps where altitude wasn't broadcast). ` +
                 `Archived history is sampled every 1-5 min, so straight segments join real recorded fixes (never smoothed into invented curves); while this card is open the newest segment extends LIVE at the ~15s feed cadence. ` +
                 `GND SPD is the live broadcast; VERT SPD is the broadcast vertical rate when the selected-plane fast lane has one for the current fix, otherwise (and for replay speeds) derived from consecutive recorded fixes.`,

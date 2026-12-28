@@ -336,6 +336,22 @@ export default function LandingPage() {
       });
     })();
 
+    // ── STOCKS section backdrop (2026-12-28, marketsEarth.ts): loaded when the
+    // section is near. If it can't start, the plain dark section stays.
+    const earth = document.getElementById("markets-earth") as HTMLCanvasElement | null;
+    if (earth) {
+      const near = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        near.disconnect();
+        import("./marketsEarth")
+          .then((m) => (cancelled ? undefined : m.startMarketsEarth(earth)))
+          .then((stop) => { if (!stop) return; if (cancelled) stop(); else cleanups.push(stop); })
+          .catch(() => { /* the plain dark section stays */ });
+      }, { rootMargin: "500px" });
+      near.observe(earth);
+      cleanups.push(() => near.disconnect());
+    }
+
     return () => {
       cancelled = true;
       cleanups.forEach((fn) => fn());
