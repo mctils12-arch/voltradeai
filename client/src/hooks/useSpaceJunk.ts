@@ -63,8 +63,8 @@ export interface UseSpaceJunkArgs {
   registryRef: Ref<Map<string, unknown>>;
   satLayerRef: Ref<SatLayer | null>;
   satGpRef: Ref<GpRecord[] | null>;
-  /** set while a satellite is followed: its open card must survive stray taps */
-  satFollowRef: Ref<unknown>;
+  /** a satellite's lock has the camera (or is handing it back): taps are the lock's */
+  satCameraHeld: () => boolean;
   satcat: { row: (noradId: number) => SatcatRecord | null; state: () => "loading" | "ready" | "error"; ensure: () => Promise<void> };
 }
 
@@ -105,9 +105,8 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
     );
 
     const tolerance = window.matchMedia?.("(pointer: coarse)").matches ? 14 : 8;
-    // a followed satellite keeps its open card from stray taps; once that card is closed, junk is tappable again
-    const followedCardOpen = () => args.current.satFollowRef.current != null && args.current.cardKind === "satellite";
-    hitRef.current = (p) => followedCardOpen() ? null : nearestPick(
+    // a locked satellite keeps its card and its view from stray taps; let go of it and junk is tappable again
+    hitRef.current = (p) => args.current.satCameraHeld() ? null : nearestPick(
       (px) => layer.pick(p.x, p.y, px),
       (px) => pickInLayer(args.current.satLayerRef.current, args.current.satGpRef.current, map, p.x, p.y, px),
       tolerance,
@@ -120,8 +119,8 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
       if (!hit || !r) return;
       if (oe) oe.__vtFeatClaim = true;
       layer.select(hit.index);
-      // a click brings what it opened to the middle and holds nothing; a followed satellite keeps its camera
-      const to = args.current.satFollowRef.current ? null : centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
+      // a click brings what it opened to the middle and holds nothing
+      const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
       if (to) map.easeTo({ center: to, duration: 700 });
       const live = { altKm: hit.altMeters / 1000, nowMs: Date.now() };
       const show = () => {
