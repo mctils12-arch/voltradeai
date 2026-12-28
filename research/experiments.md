@@ -128208,5 +128208,18 @@ FOUND: on the live site after v1.0.1872, tapping craft and zooming (3D models th
 (5) BACK TO LIVE (#2263, its own entry above), first try in a browser with a live plane: on a wide screen opening a past flight folded the card to nothing at the top edge. The time bar is a new one for each flight, and the card's height was still measured from the old one, gone. Both effects that read the bar now start over with it.
 TESTS: craftCamera.test.ts +1, programCache.test.ts +2, planeCamera.test.ts and planeCardActions.test.ts extended. visual_check --page craftmodels counts the program builds (1; the old code: 2), looks 40 times at the tapped plane across the crossing, measures the button row at 1440, 768, 390 and 360 px, and presses Reset view 2.6, 1 and 0.6 s after Inspect. --page detailcard opens a past flight at four sizes, presses Back to live, and on a wide screen Escape: past flight first, the card stays.
 NOT CHECKED: the live site, a phone, how long the one program takes on the owner's laptop.
+
+## 2026-12-28 (owner, 12:40 ET) [REPAIR] — A tap in space stays in space while a satellite has the camera (client/src/lib/tapPick.ts, hooks/{useTapPick.tsx,useSpaceJunk.ts}, pages/datamap.tsx) (v1.0.1882)
+TERRITORY: T-CLIENT, the live map page.
+ASK (owner, verbatim): "So issues with sar hard to click on and it has a different it thinks i click on something else". His photo: a satellite locked over Panama, space junk all around it, and the open card is a bay's name, "Ensenada de Cazones".
+FOUND: while a satellite had the camera, space junk refused every tap, but it was still drawn. So a tap on a dot fell through to what lay behind it, and a place name answers a tap anywhere on its text. The locked satellite's own picture, up to 400 px wide, did not count either: only its middle did.
+CHANGED:
+- While a satellite has the camera, only what is in space answers, within 6 px of a mouse or 9 px of a finger. A piece of junk that opens this way ends the lock, and comes to the middle once the map is back. Anything else opens nothing: off the satellite the tap lets go of it, as before.
+- On the large picture of a picked plane or ship the same holds: what lies behind it does not answer.
+- Opening a card moved the middle of the view off the Legend even when nothing was held there: on a tilted view the whole picture leapt, and a tapped piece of junk went from y 387 to 759 or off the top. It moves now only for something in the middle.
+- A name written on the map (a town, a bay: text without a mark) comes after every mark and line in reach, and before areas.
+CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
+NOT CHECKED: a real mouse on the live map.
+COST: none.
 ROLLBACK: revert.
 STARVED: no.

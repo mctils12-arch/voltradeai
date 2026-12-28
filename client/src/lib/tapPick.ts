@@ -9,7 +9,8 @@
 // drawn near the finger is measured in screen pixels, and
 //   1. the nearest point wins (a moving one is given 3 px),
 //   2. a line wins over a point only when it is clearly nearer,
-//   3. an area wins only when no point and no line is near.
+//   3. a name written on the map (a town, a bay) wins only when no point and no line is near,
+//   4. an area only when there is no name either.
 // Several about as near as each other: where they are at different heights the
 // one in front is meant, the one nearest the eye on the way down. From space
 // that is a satellite, from above the clouds a plane, close in what stands on
@@ -25,7 +26,7 @@ import { clickTargetFor } from "./mapInteractions";
 import { clickTargetCandidates, humanizeLayerId, type LinePickFeature } from "./linePick";
 
 export interface Pt { x: number; y: number }
-export type PickKind = "own" | "point" | "line" | "area";
+export type PickKind = "own" | "point" | "line" | "name" | "area";
 export interface Candidate {
   kind: PickKind;
   /** a map layer's id, or the custom layer's name for "own" */
@@ -152,6 +153,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     return v;
   };
   const named = (id: string) => !!map.getLayoutProperty(id, "text-field");
+  const onlyName = (id: string) => named(id) && !map.getLayoutProperty(id, "icon-image");
   const by = new Map<string, Candidate>();
   const add = (c: Candidate) => {
     const was = by.get(c.key);
@@ -160,7 +162,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   for (const f of near) {
     const id = f.layer?.id ?? "", type = f.layer?.type ?? "";
     if (!id || NOT_THINGS.test(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
-    const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : "point";
+    const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
     const top = under.get(sameThing(f)), hit = top !== undefined;
@@ -171,7 +173,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     else {
       const q = g && map.project(g);
       dist = q ? Math.hypot(q.x - p.x, q.y - p.y) : Infinity;
-      if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
+      if (hit && kind === "name") dist = top * 1e-3; else if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
     const label = featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
@@ -190,7 +192,7 @@ export function withPicked(all: Candidate[], picked: Candidate | null | undefine
   return [...all, { ...picked, dist }].sort((a, b) => RANK[a.kind] - RANK[b.kind] || score(a) - score(b));
 }
 
-const RANK: Record<PickKind, number> = { own: 0, point: 0, line: 1, area: 2 };
+const RANK: Record<PickKind, number> = { own: 0, point: 0, line: 1, name: 2, area: 3 };
 const score = (c: Candidate): number => c.dist - (c.moving ? 3 : 0);
 const propsKey = (f: LinePickFeature): string => JSON.stringify(f.properties ?? {}).slice(0, 300);
 const sameThing = (f: LinePickFeature): string => `${f.layer?.id}|${propsKey(f)}`;
@@ -206,16 +208,16 @@ export function inFront(c: Pick<Candidate, "height">, eyeM: number): number {
 /** One thing, a list to choose from, or null: nothing that can be picked is near. */
 export function decide(all: readonly Candidate[], coarse: boolean, eyeM = Infinity): TapPick | null {
   const R = reach(coarse);
-  const points = all.filter((c) => RANK[c.kind] === 0), areas = all.filter((c) => c.kind === "area");
-  const lines = all.filter((c) => c.kind === "line" && (!areas.length || c.dist <= R.lineOverArea));
+  const points = all.filter((c) => RANK[c.kind] === 0), names = all.filter((c) => c.kind === "name"), areas = all.filter((c) => c.kind === "area");
+  const lines = all.filter((c) => c.kind === "line" && (!(areas.length || names.length) || c.dist <= R.lineOverArea));
   const p = points[0], l = lines[0];
   // a line wins only where it is clearly nearer; what flies over it holds out further: space junk over a sea cable
   const over = !!l && points.some((c) => c.dist <= R.sure * 1.5 && inFront(c, eyeM) > Math.max(1, inFront(l, eyeM)));
-  const first = p && (over || !(l && p.dist > R.sure && l.dist + 8 < p.dist)) ? points : l ? lines : areas;
+  const first = p && (over || !(l && p.dist > R.sure && l.dist + 8 < p.dist)) ? points : l ? lines : names.length ? names : areas;
   if (!first.length) return null;
   // as near as the best one, as far as a finger can tell; under areas all are
   const close = first === lines ? R.close / 2 : R.close;
-  const everything = [...points, ...lines, ...areas], front = (c: Candidate) => inFront(c, eyeM);
+  const everything = [...points, ...lines, ...names, ...areas], front = (c: Candidate) => inFront(c, eyeM);
   // areas cover each other whole, so all of them are offered, the one in front first
   if (first === areas) return areas.length === 1 ? areas[0] : listOf([...areas].sort((a, b) => front(b) - front(a)), everything);
   // what is in front may be a little further from the finger than what it flies over: the two pictures overlap
@@ -223,6 +225,16 @@ export function decide(all: readonly Candidate[], coarse: boolean, eyeM = Infini
   const top = Math.max(...near.map(front)), leader = near.find((c) => front(c) === top)!;
   const tied = first.filter((c) => front(c) >= top && Math.abs(score(c) - score(leader)) < close);
   return tied.length === 1 ? tied[0] : listOf(tied, everything);
+}
+
+/** What may answer where something else has the view: at least this far in front, and only right under the tap. */
+export interface Held { front: number; coarse: boolean; /** the held thing itself */ not?: (c: Candidate) => boolean }
+/** While a satellite has the camera, and on the large picture of a picked plane or ship, what lies behind is not what
+ *  was meant: a tap there picks what is in front and right under it, or nothing. */
+export function decideHeld(all: readonly Candidate[], h: Held): TapPick {
+  const near = h.coarse ? 9 : 6;
+  const free = all.filter((c) => RANK[c.kind] === 0 && c.dist <= near && inFront(c, Infinity) >= h.front && !h.not?.(c));
+  return decide(free, h.coarse) ?? { kind: "list", items: [] };
 }
 
 function listOf(first: Candidate[], all: readonly Candidate[]): TapPick {
