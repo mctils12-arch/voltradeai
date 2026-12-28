@@ -538,7 +538,7 @@ for (const [label, gapMs] of [['30 min', 30 * 60_000], ['2 h', 2 * 3_600_000], [
 
 test('wiring: every fresh payload re-anchors the glide beside setInstances', () => {
   const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
-  assert.match(page, /rebuild\(rowsIn\);\s*\n\s*airLayer\.setTickTime\(\);/);
+  assert.match(page, /rebuild\(rowsIn\);\s*\n(\s*if \(activeTrailRangeRef\.current\) showLivePlanes\(false\);.*\n)?\s*airLayer\.setTickTime\(\);/);
   // the 2D icons: a fresh payload restarts their glide from truth too
   assert.match(page, /glideAnchor = performance\.now\(\); \/\/ fresh REAL positions/);
 });
