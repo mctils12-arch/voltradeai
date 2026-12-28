@@ -17,7 +17,7 @@ test("London's photos: the tip of the Gherkin and the Barbican's towers fall whe
   assert.ok(set.photos.length <= PHOTO_MAX);
   const gherkin = [-0.08033, 51.51447, 195] as const, cromwell = [-0.09276, 51.52054, 140] as const;
   near(at("lf26", ...gherkin), [0.693, 0.2085]); near(at("lc26", ...gherkin), [0.761, 0.527]); near(at("lt26", ...gherkin), [0.6265, 0.361]); near(at("lg26", ...gherkin), [0.577, 0.3397]);
-  near(at("lp26", ...cromwell), [0.523, 0.2018]); near(at("lb26", ...cromwell), [0.664, 0.2567]); near(at("lf26", ...cromwell), [0.0967, 0.1603]);
+  near(at("lp26", ...cromwell), [0.523, 0.2018]); near(at("lb26", ...cromwell), [0.68, 0.2511]); near(at("lf26", ...cromwell), [0.0967, 0.1603]);
 });
 
 test("London's photos: the Shard's tip in the photo taken over the river, looking south", () => near(at("ls26", -0.0865, 51.5045, 308), [0.5408, 0.0964]));
