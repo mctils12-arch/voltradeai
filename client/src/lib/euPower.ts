@@ -57,3 +57,9 @@ export function shownPrice(s: PriceTimes, nowMs: number): ShownPrice {
 export function loadMayBePartial(latest: number | null, mean: number | null): boolean {
   return latest != null && mean != null && mean > 0 && latest < mean / 2;
 }
+
+/** Said behind an average that covers fewer hours than the zone's other sources: ", in 29% of hours". */
+export function hoursShare(points: number, all: readonly number[]): string {
+  const most = Math.max(0, ...all);
+  return most > 0 && points < most * 0.9 ? `, in ${Math.max(1, Math.round((points / most) * 100))}% of hours` : "";
+}

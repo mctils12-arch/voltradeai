@@ -1,5 +1,5 @@
 {
-  "_note": "Curated NHTSA complaints watchlist (BUILD ORDER 6 #4, 2026-07-06). Ticker-mapped make/model/year triples polled via the keyless complaintsByVehicle API — the bounded alternative to the 84MB daily bulk file. Recent model years chosen (complaint velocity on CURRENT product is the signal; old years are static history). Curation additions welcome; every entry costs one API call per poll cycle. Names must match NHTSA's own model list exactly or the API answers 400: on 2026-12-27 f-150, 1500, model y and camry all did, and were replaced by the names NHTSA files complaints under (the F-150 entry is the SuperCrew gas truck only, not every F-150).",
+  "_note": "Curated NHTSA complaints watchlist (BUILD ORDER 6 #4, 2026-07-06). Ticker-mapped make/model/year triples polled via the keyless complaintsByVehicle API — the bounded alternative to the 84MB daily bulk file. Recent model years chosen (complaint velocity on CURRENT product is the signal; old years are static history). Curation additions welcome; every entry costs one API call per poll cycle. Names must match NHTSA's own model list exactly or the API answers 400: on 2026-12-27 f-150, 1500, model y and camry all did, and were replaced by the names NHTSA files complaints under (the F-150 entry is the SuperCrew gas truck only, not every F-150). The RAM 1500 is asked for once: NHTSA answers the Quad Cab and the Crew Cab names with the same complaints, all filed under 1500, so having both counted each one twice (2026-12-28).",
   "vehicles": [
     { "ticker": "TSLA", "make": "tesla", "model": "model 3", "modelYear": 2024 },
     { "ticker": "TSLA", "make": "tesla", "model": "MODEL Y (All Variants)", "modelYear": 2024 },
@@ -13,8 +13,7 @@
     { "ticker": "RIVN", "make": "rivian", "model": "r1t", "modelYear": 2024 },
     { "ticker": "RIVN", "make": "rivian", "model": "r1s", "modelYear": 2024 },
     { "ticker": "STLA", "make": "jeep", "model": "grand cherokee", "modelYear": 2024 },
-    { "ticker": "STLA", "make": "ram", "model": "RAM 1500 QUAD CAB", "modelYear": 2024 },
-    { "ticker": "STLA", "make": "ram", "model": "RAM 1500 CREW CAB", "modelYear": 2024 },
+    { "ticker": "STLA", "make": "ram", "model": "RAM 1500 QUAD CAB", "modelYear": 2024, "name": "1500" },
     { "ticker": "TM", "make": "toyota", "model": "rav4", "modelYear": 2024 },
     { "ticker": "TM", "make": "toyota", "model": "CAMRY HYBRID", "modelYear": 2025 },
     { "ticker": "HMC", "make": "honda", "model": "cr-v", "modelYear": 2024 },

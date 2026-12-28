@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { entsoeMs, loadMayBePartial, shownPrice } from "./euPower";
+import { entsoeMs, hoursShare, loadMayBePartial, shownPrice } from "./euPower";
 
 const at = (iso: string) => Date.parse(iso);
 const base = { latest_ts: "2026-12-28T22:45", latest_price: 91.2, resolution: "PT15M" };
@@ -40,4 +40,10 @@ test("only a load under half the two-day average is flagged as possibly unfinish
   assert.equal(loadMayBePartial(5100, 8200), false);
   assert.equal(loadMayBePartial(null, 8200), false);
   assert.equal(loadMayBePartial(2400, null), false);
+});
+
+test("an average over fewer hours than the zone's other sources says so", () => {
+  assert.equal(hoursShare(14, [48, 48, 14]), ", in 29% of hours"); // Belgium's pumped storage, 2026-12-28
+  assert.equal(hoursShare(46, [48, 48, 46]), "");
+  assert.equal(hoursShare(0, []), "");
 });

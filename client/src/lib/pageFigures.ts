@@ -68,6 +68,14 @@ export function noHoldingsReason(f: FilingTotals): "notice" | "none" | null {
   return worthNothing && (f.entryTotal ?? 0) <= 1 ? "none" : null;
 }
 
+/** What an amended filing's figures are. Without this, one that only adds
+ *  holdings reads as everything the manager owns. */
+export function amendmentWords(f: { submissionType: string | null; amendmentType?: string | null }): string | null {
+  if (!/\/A$/i.test(f.submissionType ?? "")) return null;
+  if (/new holdings/i.test(f.amendmentType ?? "")) return "adds to an earlier filing, not all holdings";
+  return /restatement/i.test(f.amendmentType ?? "") ? "replaces an earlier filing" : "changes an earlier filing";
+}
+
 // ── Treasury auctions ──────────────────────────────────────────────────────
 
 interface AuctionKind { type: string; inflation_indexed?: boolean | null; floating_rate?: boolean | null }

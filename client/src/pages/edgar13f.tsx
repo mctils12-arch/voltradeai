@@ -30,7 +30,7 @@ import { dayFilingsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown,
 import { FeedBody } from "@/lib/feed";
 import { heldAmountText } from "@/lib/dataPageWords";
 import { dayWords } from "@/lib/dayWords";
-import { noHoldingsReason } from "@/lib/pageFigures";
+import { amendmentWords, noHoldingsReason } from "@/lib/pageFigures";
 import { largestOfLine } from "@/lib/figureWords";
 import { pressRow } from "@/lib/pressRow";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
@@ -56,6 +56,7 @@ interface Filing13F {
   managerName: string | null;
   periodOfReport: string | null;
   submissionType: string | null;
+  amendmentType?: string | null;
   entryTotal: number | null;
   valueTotal: number | null;
   otherManagersCount: number | null;
@@ -213,8 +214,9 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                             {f.otherManagersCount ? (
                               <span className="vt-filings-issuername">with {f.otherManagersCount} other {f.otherManagersCount === 1 ? "manager" : "managers"}</span>
                             ) : null}
+                            {amendmentWords(f) ? <span className="vt-filings-issuername">{amendmentWords(f)}</span> : null}
                           </td>
-                          <td data-l="Quarter ended">{f.periodOfReport || "—"}</td>
+                          <td data-l="Quarter ended">{dayWords(f.periodOfReport) || "—"}</td>
                           <td data-l="Filed">{dayWords(f.filedAt?.slice(0, 10)) || "—"}</td>
                           <td data-l="Positions" className="num">
                             {none ? (none === "notice" ? "notice only" : "no holdings listed") : f.entryTotal != null ? f.entryTotal.toLocaleString() : "—"}
@@ -255,7 +257,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
 
           <div className="vt-filings-sub" ref={detailRef}>
             {active
-              ? `Largest holdings first: ${active.managerName || "this manager"}, quarter ended ${active.periodOfReport || "not stated"}.${largestOfLine(holdings.length, active.holdingsTotal ?? active.entryTotal)}`
+              ? `Largest holdings first: ${active.managerName || "this manager"}, quarter ended ${dayWords(active.periodOfReport) || "not stated"}.${largestOfLine(holdings.length, active.holdingsTotal ?? active.entryTotal)}`
               : "Select a filing above to see its largest holdings."}
           </div>
 

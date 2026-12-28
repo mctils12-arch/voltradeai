@@ -308,3 +308,11 @@ test("routes.ts boots the EPA CAMD poll and registers /api/data/plant-operations
   assert.ok(String(manifest.confidence_model).includes("gate-2"), "downstream trading signal stays gated");
   assert.ok(String(manifest.license).toLowerCase().includes("public domain"));
 });
+
+test("a plant's fuel is the one that made most of its output, not its first unit's", () => {
+  const unit = (unitId: string, fuel: string, grossLoad: number | null) => ({ facilityId: 1, facilityName: "P", stateCode: "TX", unitId, date: "2026-07-01", sumOpTime: 24, grossLoad, primaryFuelInfo: fuel, lat: 0, lon: 0, ownerOperator: null });
+  const [p] = aggregateByFacility([unit("G", "Pipeline Natural Gas", 24), unit("C", "Coal", 76)] as never);
+  assert.deepEqual([p.primaryFuelInfo, p.primaryFuelShare], ["Coal", 0.76]);
+  const [none] = aggregateByFacility([unit("G", "Pipeline Natural Gas", null)] as never);
+  assert.deepEqual([none.primaryFuelInfo, none.primaryFuelShare], ["Pipeline Natural Gas", undefined]);
+});

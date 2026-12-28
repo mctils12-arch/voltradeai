@@ -128053,3 +128053,19 @@ NOT CHECKED: which auction each saved point of the past came from (the archive k
 PRIOR: 90% that Germany's highest price matches the auction's after release.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 12:00 ET) [REPAIR] — Second round of live figures held against their publishers: seven more fixed (v1.0.1862)
+TERRITORY: data pages + their server modules (shared, minimal). No bot, strategy or measurement code, no map layer, no poller schedule.
+HOW: 18 more pages of the live site, read Dec 28 about 9:20 AM ET. Matching: federal contracts, FDA approvals, grid generation, insider trades, clinical trials, port imports, truck orders.
+WRONG, AND FIXED:
+1. SEC fundamentals never asked for the year under way, so a company whose year ends before December lacked its newest full year (Apple's to 2026-09-26). One more frame per flow concept a night.
+2. Vehicle complaints: NHTSA answers the RAM 1500 Quad Cab and Crew Cab with the same complaints, so each counted twice. Asked for once, shown as "1500".
+3. Wikipedia attention: OKLO followed the article on a region of Gabon, HOOD a redirect (159 views against 264). Both corrected; their records start again, so the attention signal for them has no baseline for about 20 days, on purpose: a joined series would have read as a jump.
+4. European power by source: an average over fewer hours than the zone's other sources says so (Belgium's pumped storage, 14 of 48 hours).
+5. Texas plants: the fuel shown is the one that made most of the output, with its share (W A Parish is a coal plant with gas units, not a gas plant).
+6. 13F amendments say whether they add to an earlier filing or replace it.
+7. The 13F page's quarter is written as a date.
+NOT FIXED HERE: UN Comtrade's file is built by hand (2026-08 is its newest month; September and October are out). It needs a place in the nightly refresh, which another session owns.
+NOT CHECKED: off-exchange, fails-to-deliver and MIDAS rows (the publishers' files are large zips); the live answers after the change.
+ROLLBACK: revert.
+STARVED: no.

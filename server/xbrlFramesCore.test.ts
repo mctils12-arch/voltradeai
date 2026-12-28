@@ -21,15 +21,15 @@ test("quarters: the quarter in progress and the six before it, newest first, acr
 });
 
 test("years: the last two full calendar years, never the year in progress", () => {
-  assert.deepEqual(yearPeriods(new Date(NIGHT)), ["CY2025", "CY2024"]);
-  assert.equal(yearPeriods(new Date(NIGHT)).length, YEARS_BACK);
+  assert.deepEqual(yearPeriods(new Date(NIGHT)), ["CY2026", "CY2025", "CY2024"]);
+  assert.equal(yearPeriods(new Date(NIGHT)).length, YEARS_BACK + 1);
 });
 
 test("roster: duration concepts read quarters and years, balances read quarter ends only; every key is unique", () => {
   const roster = frameRoster(new Date(NIGHT));
   const duration = XBRL_CONCEPTS.filter((c) => c.kind === "duration").length;
   const instant = XBRL_CONCEPTS.filter((c) => c.kind === "instant").length;
-  assert.equal(roster.length, duration * (QUARTERS_BACK + 1 + YEARS_BACK) + instant * (QUARTERS_BACK + 1));
+  assert.equal(roster.length, duration * (QUARTERS_BACK + 1 + YEARS_BACK + 1) + instant * (QUARTERS_BACK + 1));
   assert.equal(new Set(roster.map((r) => r.key)).size, roster.length);
   assert.equal(new Set(roster.map((r) => frameFileName(r.key))).size, roster.length, "no two frames share a snapshot file");
   assert.ok(roster.some((r) => r.key === "us-gaap/NetIncomeLoss/USD/CY2025"));

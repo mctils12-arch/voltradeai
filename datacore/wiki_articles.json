@@ -4,6 +4,7 @@
     "expansion_rule": "grow only after gate 1 (views-vs-known-events hand-check) passes; every added pair needs the same 200-probe + correct-article check. True small caps often lack articles — that absence is data, not a bug. RIOT was dropped at curation: both candidate titles failed the probe (article renamed; pageviews does not follow redirects).",
     "curated": "2026-07-05, probed live same day",
     "correction_2026_08_18": "GATE 1 session found 3 of the original 22 pairs (PLTR/AMC/SMCI) were pointed at REDIRECT STUB titles — the pageviews API does not follow redirects (the same failure mode RIOT was dropped for at curation, missed here because the 2026-07-05 curation note only records the probe passing, not a redirect check). Live-verified via MediaWiki's own redirects=1 query 2026-08-18: 'Palantir_Technologies'->'Palantir' (stub averaged ~1,128 views/day vs the real article's ~4,065 — pipeline was serving 28% of true attention), 'AMC_Entertainment'->'AMC Theatres' (stub ~8/day vs real ~750/day, a 94x undercount), 'Super_Micro_Computer'->'Supermicro'. All three corrected below to their live canonical (non-redirect) titles; see scripts/wikiattention_gate1.ts for the reusable redirect-safety check and research/experiments.md for the full write-up.",
+    "correction_2026_12_28": "HOOD pointed at 'Robinhood_Markets', a redirect (159 views on 2026-12-26 against the article's 264). OKLO pointed at 'Oklo', a region of Gabon known for its natural reactors (105 views against the company's 70). Both now name the company's own article, read from the pageviews API that day.",
     "schema_version": 1
   },
   "articles": {
@@ -16,7 +17,7 @@
     "GME": "GameStop",
     "AMC": "AMC_Theatres",
     "SOFI": "SoFi",
-    "HOOD": "Robinhood_Markets",
+    "HOOD": "Robinhood_(company)",
     "RIVN": "Rivian",
     "LCID": "Lucid_Motors",
     "IONQ": "IonQ",
@@ -27,7 +28,7 @@
     "CVNA": "Carvana",
     "UPST": "Upstart_Holdings",
     "MARA": "MARA_Holdings",
-    "OKLO": "Oklo",
+    "OKLO": "Oklo_Inc.",
     "JOBY": "Joby_Aviation",
     "ACHR": "Archer_Aviation"
   }

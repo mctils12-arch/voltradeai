@@ -84,6 +84,8 @@ export interface FacilitySummary {
   sumOpTime: number | null;
   sumGrossLoad: number | null;
   primaryFuelInfo: string | null;
+  /** that fuel's part of the output, 0 to 1; absent when no unit reported output */
+  primaryFuelShare?: number;
   lat: number | null;
   lon: number | null;
   ownerOperator: string | null;
@@ -168,7 +170,21 @@ export function aggregateByFacility(rows: EpaCamdDailyRow[]): FacilitySummary[] 
     if (!units.has(r.facilityId)) units.set(r.facilityId, new Set());
     units.get(r.facilityId)!.add(r.unitId);
   }
-  for (const [id, s] of m) s.unitCount = units.get(id)?.size ?? 0;
+  // the fuel that made the most electricity, not that of whichever unit comes first:
+  // W A Parish read "Pipeline Natural Gas" while its coal units made 76% of its output
+  const byFuel = new Map<number, Map<string, number>>();
+  for (const r of rows) {
+    if (!r.primaryFuelInfo || r.grossLoad == null) continue;
+    const f = byFuel.get(r.facilityId) ?? new Map<string, number>();
+    f.set(r.primaryFuelInfo, (f.get(r.primaryFuelInfo) ?? 0) + r.grossLoad);
+    byFuel.set(r.facilityId, f);
+  }
+  for (const [id, s] of m) {
+    s.unitCount = units.get(id)?.size ?? 0;
+    const fuels = [...(byFuel.get(id) ?? [])].sort((a, b) => b[1] - a[1]);
+    const total = fuels.reduce((t, [, mwh]) => t + mwh, 0);
+    if (total > 0) { s.primaryFuelInfo = fuels[0][0]; s.primaryFuelShare = fuels[0][1] / total; }
+  }
   return [...m.values()].sort((a, b) => (b.sumGrossLoad ?? -1) - (a.sumGrossLoad ?? -1));
 }
 

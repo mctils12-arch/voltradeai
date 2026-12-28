@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  auctionLabel, auctionRateText, daysToCoverText, gnssResultLine, gnssSinceAugustLine, isShareClassOnly, noHoldingsReason,
+  amendmentWords, auctionLabel, auctionRateText, daysToCoverText, gnssResultLine, gnssSinceAugustLine, isShareClassOnly, noHoldingsReason,
   signedWhole, splitByMonthAge, spreadDateNote, underlierLabel,
 } from "./pageFigures";
 
@@ -75,4 +75,11 @@ test("the GPS result follows the heights in the table, and a fall shows as a fal
   assert.match(line, /1\.0% at middle height \(4\.3% in August 2026\)/);
   assert.doesNotMatch(line, /strengthen/);
   assert.equal(gnssSinceAugustLine([]), "");
+});
+
+test("an amended 13F says whether it adds to the earlier filing or replaces it", () => {
+  assert.equal(amendmentWords({ submissionType: "13F-HR" }), null);
+  assert.match(amendmentWords({ submissionType: "13F-HR/A", amendmentType: "NEW HOLDINGS" })!, /^adds to/);
+  assert.match(amendmentWords({ submissionType: "13F-HR/A", amendmentType: "RESTATEMENT" })!, /^replaces/);
+  assert.match(amendmentWords({ submissionType: "13F-HR/A" })!, /^changes/); // saved before the type was read
 });

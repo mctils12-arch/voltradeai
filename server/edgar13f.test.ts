@@ -700,3 +700,8 @@ test("the running check: one filing a poll read from its listing is read again f
   assert.equal(pollDocuments("filings13f")?.failed, 0);
   _reset13FCacheForTests();
 });
+
+test("an amendment's own kind is read from the cover page", () => {
+  const xml = "<edgarSubmission><submissionType>13F-HR/A</submissionType><coverPage><isAmendment>true</isAmendment><amendmentNo>2</amendmentNo><amendmentInfo><amendmentType>NEW HOLDINGS</amendmentType></amendmentInfo></coverPage></edgarSubmission>";
+  assert.equal(parse13FPrimaryDoc(xml).amendmentType, "NEW HOLDINGS");
+});

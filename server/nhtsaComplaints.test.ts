@@ -127,3 +127,10 @@ test("refreshComplaints: cold cache backfills from disk when the ENTIRE watchlis
     _resetComplaintsForTests();
   }
 });
+
+test("a truck that NHTSA files under one name is asked for once and shown under it", () => {
+  const rams = VEHICLES.filter((v) => v.make === "ram" && /1500/.test(v.model) && v.modelYear === 2024);
+  assert.equal(rams.length, 1);
+  const [s] = computeVehicleStats(parseComplaints({ results: [{ odiNumber: 1 }] }, rams[0], "x"));
+  assert.deepEqual([s.model, s.total_complaints], ["1500", 1]);
+});

@@ -13,7 +13,7 @@ import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ExternalLink, Plug } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { entsoeMs, loadMayBePartial, shownPrice, spanWords, type PriceTimes } from "@/lib/euPower";
+import { entsoeMs, hoursShare, loadMayBePartial, shownPrice, spanWords, type PriceTimes } from "@/lib/euPower";
 import { fmtDateTime, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { dayWords } from "@/lib/dayWords";
 
@@ -185,7 +185,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
                         <tr key={r.psr}>
                           <td data-l="Source">{r.psr_name}</td>
                           <td data-l="Latest" className="num">{fmtMw(r.latest_mw)}</td>
-                          <td data-l="Two-day average" className="num">{fmtMw(r.window_mean_mw)}</td>
+                          <td data-l="Two-day average" className="num">{fmtMw(r.window_mean_mw)}{hoursShare(r.points_in_window, genmixRows.map((x) => x.points_in_window))}</td>
                           <td data-l="Time">{fmtTs(r.latest_ts)}</td>
                         </tr>
                       ))}
@@ -193,6 +193,12 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
                   </table>
                 </div>
               ) : <div className="vt-filings-state">No power sources have come in yet.</div>}
+              {genmixRows.some((r) => hoursShare(r.points_in_window, genmixRows.map((x) => x.points_in_window))) ? (
+                <div className="vt-filings-sub">
+                  Some sources, above all pumped storage and batteries, have no figure for many hours. Their average covers
+                  only the hours that have one.
+                </div>
+              ) : null}
               <IssuesNote issues={genmix?.issues} />
             </FeedBody>
           )}

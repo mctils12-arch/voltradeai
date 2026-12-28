@@ -14,6 +14,7 @@ interface FacilityRow {
   sumOpTime: number | null;
   sumGrossLoad: number | null;
   primaryFuelInfo: string | null;
+  primaryFuelShare?: number;
   lat: number | null;
   lon: number | null;
   ownerOperator: string | null;
@@ -87,7 +88,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
                   <tr key={f.facilityId}>
                     <td data-l="Plant">{f.facilityName || `Plant ${f.facilityId}`}</td>
                     <td data-l="Owner / operator">{f.ownerOperator || "—"}</td>
-                    <td data-l="Primary fuel">{f.primaryFuelInfo || "—"}</td>
+                    <td data-l="Primary fuel">{f.primaryFuelInfo || "—"}{f.primaryFuelShare != null && f.primaryFuelShare < 0.995 ? ` (${Math.floor(f.primaryFuelShare * 100)}% of the output)` : ""}</td>
                     <td data-l="Units" className="num">{f.unitCount}</td>
                     <td data-l="Gross output (MWh)" className="num">{fmtNum(f.sumGrossLoad)}</td>
                     <td data-l="Operating hours, all units" className="num">{fmtNum(f.sumOpTime)}</td>

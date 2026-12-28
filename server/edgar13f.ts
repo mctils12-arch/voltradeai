@@ -62,6 +62,8 @@ export interface Parsed13FPrimary {
   entryTotal: number | null;       // summaryPage tableEntryTotal
   valueTotal: number | null;       // summaryPage tableValueTotal (USD)
   otherManagersCount: number | null;
+  /** amendments only: "NEW HOLDINGS" (adds to an earlier filing) or "RESTATEMENT" (replaces it) */
+  amendmentType?: string | null;
 }
 
 export interface Filing13F extends Parsed13FPrimary {
@@ -142,6 +144,7 @@ export function parse13FPrimaryDoc(xml: string): Parsed13FPrimary {
     entryTotal: toNum(nsTag(summaryBlock, "tableEntryTotal")),
     valueTotal: toNum(nsTag(summaryBlock, "tableValueTotal")),
     otherManagersCount: toNum(nsTag(summaryBlock, "otherIncludedManagersCount")),
+    amendmentType: nsTag(xml, "amendmentType"),
   };
 }
 
