@@ -207,11 +207,10 @@ export default function PricingPage() {
                 borderRadius: 4,
                 background: billingPeriod === "annual" ? "rgba(10,22,40,0.25)" : "rgba(74,222,128,0.15)",
                 color: billingPeriod === "annual" ? "#0a1628" : "#4ade80",
-                fontSize: 10,
-                fontWeight: 700,
-                letterSpacing: "0.04em",
+                fontSize: 12,
+                fontWeight: 600,
               }}>
-                2 MONTHS FREE
+                2 months free
               </span>
             </button>
           </div>

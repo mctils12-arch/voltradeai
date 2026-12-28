@@ -219,3 +219,25 @@ html *::-webkit-scrollbar-thumb:hover, html .om-sb::-webkit-scrollbar-thumb:hove
 .vt-ck .vt-ds-status { display: inline-block; }
 .vt-ck .vt-ds-status::first-letter { text-transform: capitalize; }
 @media (max-width: 639px) { .vt-filings-page .vt-f4-table .vt-f4-row td:is([data-l="Ticker"], [data-l="Insider"], [data-l="Traded"]) { text-align: left; } }
+
+/* form fields drawn in the page itself: a hairline, not a filled box (inline styles, so !important) */
+.vt-filings-page :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { background-color: transparent !important; border: 1px solid var(--h-rule-strong) !important; border-radius: 9px !important; padding-left: 12px; font-family: var(--font-body); }
+.vt-filings-page select option { background: var(--bg-secondary); }
+.vt-filings-page .vt-graph-counts svg { display: none; }
+.vt-filings-page > :is(.vt-filings-sub, div:not([class])) { padding-inline: var(--h-edge); }
+@media (max-width: 639px) {
+  /* label left, everything else together on the right; a long label wraps before it squeezes the value */
+  .vt-filings-page .vt-filings-table td { justify-content: flex-end; gap: 8px; }
+  .vt-filings-page .vt-filings-table td::before { margin-right: auto; padding-right: 8px; max-width: 45%; white-space: normal; }
+  .vt-filings-page .vt-filings-table:not(.vt-f4-table) td:last-child[data-l]:not([data-l=""])::before { content: attr(data-l); }
+}
+
+/* a table keeps a readable height and the page scrolls: on a short window it was squeezed to a sliver between the notes */
+.vt-filings-page .vt-shortvol-body > .vt-filings-tablewrap { flex: 0 0 auto; max-height: max(420px, calc(100vh - 220px)); }
+.vt-filings-page:has(> .vt-filings-tablewrap) { overflow-y: auto; }
+.vt-filings-page > .vt-filings-tablewrap { flex: 1 1 340px; min-height: 340px; }
+.vt-filings-page > :is(.vt-filings-head, .vt-filings-filters, .vt-filings-sub, .vt-filings-older) { flex: 0 0 auto; }
+.vt-filings-page .vt-earnings-search:not(.vt-streams-search *) { min-width: min(100%, 320px); }
+.vt-filings-page .vt-hist-grid { gap: 28px 48px; }
+.vt-filings-page .vt-sigprod-grid { gap: 28px 56px; }
+.vt-filings-page :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; padding-left: 12px !important; }
