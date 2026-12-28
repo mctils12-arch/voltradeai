@@ -47,5 +47,5 @@ test("wiring: the runway hook renders the ATC rows from the same response; datam
   const hook = fs.readFileSync(path.join(here, "RunwayStatus.tsx"), "utf8");
   assert.match(hook, /AtcFrequencyRows atc=\{data\.atc\}/);
   const page = fs.readFileSync(path.join(here, "..", "pages", "datamap.tsx"), "utf8");
-  assert.match(page, /detail\.kind === "aircraft" && runwayStatus\.atcRow/);
+  assert.match(page, /detail\.kind === "aircraft" && tripReplay == null && runwayStatus\.atcRow/);
 });

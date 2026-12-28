@@ -301,7 +301,7 @@ test('wiring: the selected plane is hidden from BOTH feed renderers, and advance
   const sync = page.slice(page.indexOf('const syncHiddenAircraftIcon = '), page.indexOf('const updateFlightTail = '));
   assert.match(sync, /map\.setFilter\("aircraft-sym", not\)/);
   assert.match(sync, /airRebuildRef\.current\?\.\(\)/);
-  assert.match(page, /frameCore\(\)\.register\(\(_dtMs, nowMs\) => \{[\s\S]{0,1200}updateFlightTail\(nowMs\);\s*\n\s*\}, PRIORITY\.SIM, \{ label: "selected-plane" \}\)/);
+  assert.match(page, /frameCore\(\)\.register\(\(_dtMs, nowMs\) => \{[\s\S]{0,1400}updateFlightTail\(nowMs\);\s*\n\s*\}, PRIORITY\.SIM, \{ label: "selected-plane" \}\)/);
   assert.match(page, /offPlaneFrame\(\);/, 'unregistered on teardown (Law IV)');
 });
 
