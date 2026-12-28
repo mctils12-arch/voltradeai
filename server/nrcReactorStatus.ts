@@ -311,6 +311,16 @@ export function joinToPlants(rows: ReactorStatusRow[], registry: RegistryNuclear
 export async function fetchReactorStatus(fetchImpl: FetchFn = fetch as any,
                                          nowMs?: number): Promise<ReactorStatusRow[]> {
   const year = new Date(nowMs ?? Date.now()).getUTCFullYear();
+  const rows = await fetchReactorYear(year, fetchImpl);
+  // NRC posts the new year's file with only its header before the first report
+  // (read 2026-12-27 for 2027), so an empty current year means the newest day
+  // is still in last year's file.
+  if (rows === null) return []; // the fetch itself failed: last year's file is not today's answer
+  return rows.length ? rows : (await fetchReactorYear(year - 1, fetchImpl)) ?? [];
+}
+
+/** Newest day's rows of one calendar-year file; [] when it holds none, null when it could not be read. */
+async function fetchReactorYear(year: number, fetchImpl: FetchFn): Promise<ReactorStatusRow[] | null> {
   try {
     const r = await fetchImpl(reactorStatusUrl(year), {
       headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" },
@@ -318,14 +328,14 @@ export async function fetchReactorStatus(fetchImpl: FetchFn = fetch as any,
     });
     if (!r.ok) {
       console.error(`[datacore] nrcreactorstatus -> ${r.status}`);
-      return [];
+      return null;
     }
     const rows = parseReactorStatus(await r.text());
     const latest = latestDay(rows);
     return latest ? rows.filter((row) => row.date === latest) : [];
   } catch (e: any) {
     console.error("[datacore] nrcreactorstatus fetch:", e?.message || e);
-    return [];
+    return null;
   }
 }
 
