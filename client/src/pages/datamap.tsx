@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2 } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Truck, Star, Trash2 } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -25,7 +25,7 @@ import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
-  registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
+  serveIcons, twoToneIcon, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
   AIRCRAFT_ICON, VESSEL_ICON, SITE_ICON, AIRCRAFT_CLASS_LABEL, VESSEL_CLASS_LABEL,
   POWER_FUEL_ICON, POWER_FUEL_COLOR, POWER_FUEL_LABEL, FIRE_CONFIDENCE_COLOR,
   EIA_FUEL_TO_CANON, EIA_FUEL_LABEL, quakeMagnitudeColor, volcanoAlertColor,
@@ -340,7 +340,6 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
-import { Cctv, ScanLine } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
@@ -361,9 +360,10 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
-import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
+import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint, stampClickedSymbol, type ClickStamp } from "@/lib/mapInteractions";
 import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
+import { layerSymbol, type MapSymbol } from "@/lib/layerSymbols";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
@@ -380,7 +380,6 @@ import { upsertTideLayer, removeTideLayer, tideCard, tideStatusNote, residLegend
 import { useTideGauge } from "@/components/TideGauge";
 import { addMonitorLayer, removeMonitorLayer, monitorDetail, monitorStatusNote, AIR_MONITORS_LAYER_ID, AIR_MONITORS_POLL_MS, AIR_MONITOR_ICON, AIR_MONITOR_ICON_NONE, NO_READING_COLOR, PRELIMINARY_NOTE, type MonitorDoc, type TrendPoint as AirTrendPoint } from "@/lib/airMonitors";
 import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
-import { Snowflake } from "lucide-react";
 import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
@@ -677,6 +676,8 @@ const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk",
 interface Detail {
   kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk";
   title: string;
+  /** the map symbol that was tapped, in its class colour (lib/layerSymbols.ts); setDetail fills it in */
+  symbol?: MapSymbol | null;
   subtitle: string;
   body: string;
   /** Compact vitals — ONE row of ≤4 chips always visible under the header
@@ -1772,7 +1773,7 @@ function ServiceLegend({ layer }: { layer: LineColorLayer }) {
 function LegendIcon({ icon, color, label }: { icon: string; color: string; label: string }) {
   return (
     <span className="vt-legend-item" data-vt-icon={icon}>
-      <img src={iconDataURL(icon, color)} width={15} height={15} alt="" aria-hidden />
+      <img src={iconDataURL(icon, color)} width={18} height={18} alt="" aria-hidden />
       {label}
     </span>
   );
@@ -3469,7 +3470,10 @@ export default function DataMapPage() {
   const detailRef = useRef<Detail | null>(null);
   const setDetail = useCallback((v: React.SetStateAction<Detail | null>) => {
     detailSeqRef.current++;
-    setDetailState(v);
+    // a card opened by a tap shows the symbol that was tapped
+    const c = clickedRef.current;
+    const tapped = c && performance.now() - c.t <= CLICK_CARD_MS ? c.oe?.__vtFeatSymbol : null;
+    setDetailState(tapped && v && typeof v !== "function" && !v.symbol ? { ...v, symbol: tapped } : v);
   }, []);
   useEffect(() => { detailRef.current = detail; }, [detail]);
   const applySatGroup = useCallback((key: string | null) => {
@@ -4774,13 +4778,13 @@ export default function DataMapPage() {
           try { map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open"); } catch {}
           setMapReady(true);
           // STARTUP TTI (2026-07-22: skeleton-clear crept ~250ms over the
-          // gate as symbol layers accumulated — registerIcons is the one
-          // pre-ready call that scales with layer count, and it adds every
-          // layer's SDF icon synchronously). Defer it to the next frame:
+          // gate as symbol layers accumulated — registering the icons is the
+          // one pre-ready call that scales with layer count). Defer it to
+          // the next frame, and let serveIcons spread it over idle slices:
           // the skeleton clears the instant the BASE map is interactive,
           // and icons are only consumed by symbol layers, which mount
           // behind mapSettled below — so nothing needs them this frame.
-          requestAnimationFrame(() => { if (!cancelled) { try { registerIcons(map); } catch {} } });
+          requestAnimationFrame(() => { if (!cancelled) { try { serveIcons(map); } catch {} } });
           // v2.4 deferred mount: heavy default-on layers wait for the first
           // post-ready idle (base map + aircraft win the initial contention);
           // 4s failsafe so tile errors can't starve them forever.
@@ -5701,7 +5705,7 @@ export default function DataMapPage() {
   // CENTER WHAT A CLICK OPENED. A click on the map is remembered; the first card it opens (at once, or when its
   // handler's fetch lands) sends the camera to the clicked point feature, or to the clicked spot of a line or an
   // area. Planes have their own flight-in; satellites and the sky's bodies their own cameras.
-  const clickedRef = useRef<{ t: number; seq: number; lng: number; lat: number; oe?: { __vtFeatPoint?: [number, number] } } | null>(null);
+  const clickedRef = useRef<{ t: number; seq: number; lng: number; lat: number; oe?: ClickStamp } | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -5710,7 +5714,7 @@ export default function DataMapPage() {
     let seq = 0;
     const before = () => { clickedRef.current = null; seq = detailSeqRef.current; };
     const onClick = (e: MapMouseEvent) => {
-      clickedRef.current = { t: performance.now(), seq, lng: e.lngLat.lng, lat: e.lngLat.lat, oe: e.originalEvent as { __vtFeatPoint?: [number, number] } };
+      clickedRef.current = { t: performance.now(), seq, lng: e.lngLat.lng, lat: e.lngLat.lat, oe: e.originalEvent as ClickStamp };
     };
     el.addEventListener("click", before, { capture: true });
     map.on("click", onClick);
@@ -11348,7 +11352,7 @@ export default function DataMapPage() {
         try {
           if (e?.originalEvent) {
             if (id === "aircraft") e.originalEvent.__vtAirClaim = true;
-            else { e.originalEvent.__vtFeatClaim = true; stampClickedPoint(e.originalEvent, f); }
+            else { e.originalEvent.__vtFeatClaim = true; stampClickedPoint(e.originalEvent, f); stampClickedSymbol(e.originalEvent, f); }
           }
         } catch {}
         opts.onClick(f.properties, e.lngLat);
@@ -15414,7 +15418,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.9 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.9, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 0.8 },
           });
           detach = attachLayerInteractions(map, "fires-sym", (e: any) => {
             const f = e.features?.[0];
@@ -15542,7 +15546,7 @@ export default function DataMapPage() {
           map.addLayer({
             id: RG_LAYER, type: "symbol", source: RG_SOURCE,
             layout: {
-              "icon-image": "vt-gauge",
+              "icon-image": twoToneIcon("vt-gauge", rgColorExpr()),
               "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 8, 0.8],
               // density LOD is the rank filter below (tile-worker side, integer
               // zooms) — no collision pass over ~10k symbols per frame
@@ -16055,7 +16059,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
           });
           detach = attachLayerInteractions(map, "earthquakes-sym", (e: any) => {
             const f = e.features?.[0];
@@ -16240,7 +16244,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
           });
           detach = attachLayerInteractions(map, "meteors-sym", (e: any) => {
             const f = e.features?.[0];
@@ -16405,7 +16409,7 @@ export default function DataMapPage() {
           map.addLayer({
             id: "buoys-sym", type: "symbol", source: "buoys",
             layout: {
-              "icon-image": "vt-buoy",
+              "icon-image": twoToneIcon("vt-buoy", "#22d3ee") as any,
               "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.4, 8, 0.7],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
@@ -17286,7 +17290,12 @@ export default function DataMapPage() {
   }, [enabled.graph, mapSettled, setStatus]);
 
   // ── panel helpers ──
-  const layerIcon = (id: string) =>
+  const layerIcon = (id: string) => {
+    // a layer that draws a symbol shows that symbol; the rest keep an interface icon
+    const sym = layerSymbol(id);
+    return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
+  };
+  const interfaceIcon = (id: string) =>
     id === "imagery" ? <Satellite size={15} /> :
     id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
@@ -17295,32 +17304,9 @@ export default function DataMapPage() {
     id === "weather" ? <CloudRain size={15} /> :
     id === "weather_temp" ? <Thermometer size={15} /> :
     id === "weather_wind" ? <Wind size={15} /> :
-    id === "wind_turbines" ? <Wind size={15} /> :
-    id === "aircraft" ? <Plane size={15} /> :
-    id === "vessels" ? <Ship size={15} /> :
-    id === "sites" ? <MapPin size={15} /> :
-    id === "powerplants" ? <Zap size={15} /> :
-    id === "dams" ? <Waves size={15} /> :
-    id === "plant_operations" ? <Gauge size={15} /> :
-    id === "nrc_reactor_status" ? <Zap size={15} /> :
-    id === "faa_airports" ? <TowerControl size={15} /> :
-    id === "airport_wx" ? <Wind size={15} /> :
-    id === "flight_restrictions" ? <Ban size={15} /> :
     id === "class_airspace" ? <Cylinder size={15} /> :
     id === "gnss_cloud" ? <Radar size={15} /> :
-    id === "border_waits" ? <Milestone size={15} /> :
-    id === "coal_mine_features" ? <Mountain size={15} /> :
-    id === "coal_terminals" ? <ArrowLeftRight size={15} /> :
-    id === "iron_ore_mines" ? <Gem size={15} /> :
-    id === "iron_steel_plants" ? <Factory size={15} /> :
-    id === "chemicals" ? <FlaskConical size={15} /> :
-    id === "lng_shipyards" ? <Anchor size={15} /> :
-    id === "military_installations" ? <Shield size={15} /> :
-    id === "trains" ? <TrainFront size={15} /> :
     id === "rail_network" ? <TrainTrack size={15} /> :
-    id === "fires" ? <Flame size={15} /> :
-    id === "fire_perimeters" ? <Flame size={15} /> :
-    id === "methane_plumes" ? <Cloud size={15} /> :
     id === "nightlights" ? <Moon size={15} /> :
     id === "aerosol" ? <CloudFog size={15} /> :
     id === "vegetation" ? <Leaf size={15} /> :
@@ -17331,18 +17317,6 @@ export default function DataMapPage() {
     id === "floods" ? <Droplet size={15} /> :
     id === "firetemp" ? <ThermometerSun size={15} /> :
     id === "biomass" ? <TreePine size={15} /> :
-    id === "snow_depth" ? <Snowflake size={15} /> :
-    id === "earthquakes" ? <Activity size={15} /> :
-    id === "storm_reports" ? <CloudRain size={15} /> :
-    id === "hurricanes" ? <Wind size={15} /> :
-    id === "volcanoes" ? <Mountain size={15} /> :
-    id === "buoys" ? <Waves size={15} /> :
-    id === "tide_gauges" ? <Waves size={15} /> :
-    id === "air_monitors" ? <Wind size={15} /> :
-    id === "ocean_sensors" ? <Waves size={15} /> :
-    id === "comm_towers" ? <RadioTower size={15} /> :
-    id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
-    id === "plate_readers" ? <ScanLine size={15} /> :
     id === "attention" ? <Eye size={15} /> :
     id === "cot" ? <Scale size={15} /> :
     id === "insider" || id === "earnings" ? <FileText size={15} /> :
@@ -18489,7 +18463,7 @@ export default function DataMapPage() {
     const n = ids.filter((id) => enabled[id]).length;
     return (
       <div key="cameras-all" className="vt-layer-row" data-vt-layer="cameras_all">
-        <span className="vt-layer-ic"><Cctv size={15} /></span>
+        <span className="vt-layer-ic">{layerIcon(CAMERA_LAYER_PREFIX)}</span>
         <span className="vt-layer-name">
           All cameras
           <span className="vt-layer-status">
@@ -20125,7 +20099,11 @@ export default function DataMapPage() {
             {!cardFull && <PanelGrip id="site-card" name="the card" getEl={() => detailCardRef.current} onChanged={() => cardFitRef.current?.()} />}
             <div style={{ flex: "1 1 auto", minWidth: 132 }}>
               <div className="vt-site-card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span title={detail.title}
+                {detail.symbol && (
+                  <img src={iconDataURL(detail.symbol.icon, detail.symbol.color, 24)} width={24} height={24} alt="" aria-hidden
+                       data-vt-card-symbol={detail.symbol.icon} style={{ flex: "none" }} />
+                )}
+                <span title={detail.symbol ? detail.title.replace(/^[✈⚓]\s*/u, "") : detail.title}
                       style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {detail.title}
                 </span>
