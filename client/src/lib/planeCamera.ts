@@ -110,6 +110,14 @@ export function planeCamera(v: CraftView): { lng: number; lat: number; zoom: num
   return { lng: c.lng, lat: c.lat, zoom: zoomAtCamMeters(D + slantM, c.lat, v.camPx) };
 }
 
+/** The map's centre with the craft in the middle of the view: the ground point
+ *  behind it. Height, tilt and heading decide it; the zoom does not. For
+ *  whatever moves the camera to a plane without the rig. */
+export function groundBehind(t: { lng: number; lat: number; elevM?: number | null }, bearing: number, pitch: number): { lng: number; lat: number } {
+  const c = planeCamera({ lng: t.lng, lat: t.lat, altM: t.elevM ?? 0, bearing, pitch, craftZoom: 10, camPx: 1000 });
+  return { lng: c.lng, lat: c.lat };
+}
+
 /** The craft zoom a map zoom stands for right now (Follow engaging). A map
  *  already zoomed in closer than the craft's own height (the camera is below
  *  or beside the plane) gives a view of the craft from a third of that
@@ -166,21 +174,4 @@ export function stepLock(l: FollowLock, target: { lng: number; lat: number }, dt
   if (Math.abs(l.dLat) < 1e-7) l.dLat = 0;
   if (Math.abs(l.dZoom) < 5e-4) l.dZoom = 0;
   return l.dLng !== 0 || l.dLat !== 0 || l.dZoom !== 0;
-}
-
-// ── what covers the bottom of the view ──────────────────────────────────────
-
-/** at most this share of the view's height counts as covered: a taller panel
- *  leaves the plane in a strip too thin to matter, not off the top */
-export const FOLLOW_COVER_MAX = 0.6;
-
-/** The followed plane sits in the middle of what can be SEEN. With the
- *  timeline open the lower 197 px of a 473 px map are covered, so the middle
- *  of the canvas put the plane under the Legend, 40 px above the timeline.
- *  This is the map padding (bottom, px) for that, moving there at the
- *  follow's own rate so opening the timeline glides the view up. */
-export function stepCover(cur: number, coveredPx: number, viewH: number, dt: number): number {
-  const goal = Math.min(Math.max(0, Number.isFinite(coveredPx) ? coveredPx : 0), Math.max(0, viewH) * FOLLOW_COVER_MAX);
-  const next = goal + (cur - goal) * Math.exp(-FOLLOW_SETTLE_PER_S * Math.max(0, dt));
-  return Math.abs(next - goal) < 0.5 ? goal : next;
 }

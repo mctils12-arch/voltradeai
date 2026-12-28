@@ -10,6 +10,7 @@ import type { AnalyzeSection } from "./analyze";
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
 import DataMapPage from "./datamap";
+import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
 import BotDashboard from "./bot";
 import ForecastPage from "./forecast";
 import BrainPage from "./brain";
@@ -323,6 +324,10 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
 
   // Dark-only 2026-05-03: theme persistence effect removed (always dark).
 
+  // the live map has the whole screen: the top bar is put away until the
+  // pointer reaches the top edge (owner 2026-12-27, lib/topBanner.ts)
+  useMapBanner(activeTab);
+
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   useEffect(() => {
     if (!mobileMoreOpen) return;
@@ -574,6 +579,8 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
           )}
         </div>
       </nav>
+
+      <MapBannerTab />
 
       {/* ── Mobile top bar (shown only on mobile) ── */}
       <nav className="mobile-top-bar" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)', borderBottomColor: 'rgba(0, 80, 120, 0.12)' }} {...shellInert}>

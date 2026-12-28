@@ -39,9 +39,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type maplibregl from "maplibre-gl";
+import { PanelGrip } from "@/components/PanelGrip";
+import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, stepCover, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
@@ -89,11 +91,7 @@ interface MapNavClusterProps {
    *  (lib/planeCamera), so the plane sits mid-window instead of its ground
    *  shadow, on the globe too. replay = a recorded position (a long jump
    *  glides; a live one is taken at once). */
-  followTarget?: () => { lng: number; lat: number; elevM?: number; replay?: boolean } | null;
-  /** px at the bottom of the map a panel covers while following (the flight
-   *  timeline): the plane sits in the middle of what is left. Read every
-   *  frame, so it is a stored number, never a layout read. */
-  followCovered?: () => number;
+  followTarget?: () => { lng: number; lat: number; elevM?: number | null; replay?: boolean } | null;
   /** true while a follow is engaged — WAKES the rig (a follow that starts
    *  while the rig sleeps otherwise never recenters until the next user
    *  input; the 300ms fallback tick lurched instead — the 2026-07-21
@@ -103,6 +101,10 @@ interface MapNavClusterProps {
    *  view then: every button, key and the dial move IT, and the rig writes
    *  nothing (two writers on one camera is what broke the lock before). */
   craftCamera?: () => CraftCamera | null;
+  /** true while the hand (a drag on a centered plane, two fingers) or a
+   *  flight has the camera: the rig stands still, since its jumpTo would end
+   *  the gesture, and glides back to its target after (lib/centreHold.ts). */
+  yieldRig?: () => boolean;
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -143,9 +145,9 @@ export default function MapNavCluster({
   onZoomOutAtFloor,
   onUserPan,
   followTarget,
-  followCovered,
   followActive = false,
   craftCamera,
+  yieldRig,
   onRecenter,
   onSuspendedZoom,
   onSuspendedReset,
@@ -172,28 +174,13 @@ export default function MapNavCluster({
   const craftRef = useRef(craftCamera);
   craftRef.current = craftCamera;
   const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
+  const yieldRef = useRef(yieldRig);
+  yieldRef.current = yieldRig;
   const followWasRef = useRef(false); // follow engaged last frame — restore ground clamp on release
   // the lock on the followed craft and the last map zoom this rig wrote (a
   // zoom written by anyone else since is taken over as the user's)
   const lockRef = useRef<{ lock: FollowLock; mapZoom: number } | null>(null);
   const dtRef = useRef(0);
-  // map padding this rig holds under a followed plane (stepCover); 0 = none
-  const coveredRef = useRef(followCovered);
-  coveredRef.current = followCovered;
-  const coverRef = useRef(0);
-  /** Give the padding back without moving the picture: the ground at the
-   *  middle of the canvas becomes the centre. Over the horizon there is no
-   *  such ground, and the centre stays. */
-  const dropCover = () => {
-    if (!map || coverRef.current === 0) return;
-    coverRef.current = 0;
-    const el = map.getContainer();
-    const mid: [number, number] = [el.clientWidth / 2, el.clientHeight / 2];
-    const ll = map.unproject(mid);
-    const back = map.project(ll);
-    const seen = Math.hypot(back.x - mid[0], back.y - mid[1]) < 2;
-    map.jumpTo({ ...(seen ? { center: ll } : {}), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
-  };
   const overloadParityRef = useRef(false); // half-rate camera frames while deviceTier reports overload
   const dragActiveRef = useRef(false); // a mouse orbit/pan drag is in progress — never pace those frames
   // FOLLOW ENGAGE (2026-07-21 video): wake the rig — a follow that starts
@@ -207,17 +194,11 @@ export default function MapNavCluster({
     try {
       if (followActive) {
         wakeRef.current?.();
-        (map.scrollZoom as any)?.enable?.({ around: "center" });
-      } else {
-        (map.scrollZoom as any)?.enable?.();
-        // if the rig was suspended (space entry) before its frame could
-        // restore the clamp, hand the ground-clamped camera back here
-        if (followWasRef.current) {
-          followWasRef.current = false;
-          (map as any).setCenterClampedToGround?.(true);
-          (map as any).setCenterElevation?.(0);
-          dropCover();
-        }
+      } else if (followWasRef.current) {
+        // the follow is over: the same picture, held to the ground again
+        followWasRef.current = false;
+        groundCamera(map);
+        syncRef.current?.();
       }
     } catch { /* handler unavailable mid-teardown */ }
   }, [followActive, map, mapReady]);
@@ -301,7 +282,7 @@ export default function MapNavCluster({
      *  "distance to the craft" while a follow is on; rig.lng/lat are the
      *  craft's. Engaging, or a jump in a replay, leaves an offset that
      *  closes; otherwise the camera moves with the craft exactly. */
-    const followCamera = (ft: { lng: number; lat: number; elevM?: number; replay?: boolean }): { lng: number; lat: number; zoom: number } => {
+    const followCamera = (ft: { lng: number; lat: number; elevM?: number | null; replay?: boolean }): { lng: number; lat: number; zoom: number } => {
       const alt = ft.elevM ?? 0;
       const camPx = (map as any).transform?.cameraToCenterDistance || 1.5 * viewportH();
       const at = () => planeCamera({ lng: ft.lng, lat: ft.lat, altM: alt, bearing: rig.cur.bearing, pitch: rig.cur.pitch, craftZoom: rig.cur.zoom, camPx });
@@ -340,6 +321,13 @@ export default function MapNavCluster({
         heldRef.current.tick(dt);
         keysRef.current.forEach((k) => keyFns[k]?.(dt));
         if (heldRef.current.size() > 0 || keysRef.current.size > 0) rafRef.current = requestAnimationFrame(frame);
+        else activeRef.current = false;
+        return;
+      }
+      if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
+        lockRef.current = null; // on from the view the hand or the flight leaves
+        syncFromMap();
+        if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
         else activeRef.current = false;
         return;
       }
@@ -405,18 +393,16 @@ export default function MapNavCluster({
         // the rig's own numbers from it (they were the craft's)
         followWasRef.current = false;
         lockRef.current = null;
-        try {
-          (map as any).setCenterClampedToGround?.(true);
-          (map as any).setCenterElevation?.(0);
-          dropCover();
-          syncFromMap();
-        } catch {}
+        groundCamera(map);
+        syncFromMap();
       }
 
+      const was = { ...rig.cur };
       const moving = stepRig(rig, dt);
-      try {
+      // a rig with nothing to change writes nothing: jumpTo ends whatever gesture is under way
+      const write = !!ft || (Object.keys(was) as Array<keyof typeof was>).some((k) => was[k] !== rig.cur[k]);
+      if (write) try {
         const fc = ft ? followCamera(ft) : null;
-        if (fc) coverRef.current = stepCover(coverRef.current, coveredRef.current?.() ?? 0, viewportH(), dt);
         // elevation rides INSIDE the jumpTo options: with terrain enabled
         // maplibre's jumpTo unconditionally re-clamps center elevation to
         // the ground FIRST and only then applies options.elevation
@@ -428,7 +414,7 @@ export default function MapNavCluster({
           bearing: rig.cur.bearing,
           pitch: rig.cur.pitch,
           zoom: fc ? fc.zoom : rig.cur.zoom,
-          ...(fc ? { elevation: 0, padding: { top: 0, bottom: coverRef.current, left: 0, right: 0 } } : {}),
+          ...(fc ? { elevation: 0 } : {}), // the padding is the page's (cardSheet viewPadding): the plane sits mid of what the panels leave
         } as any);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):
         // maplibre's _applyUpdatedTransform elevates a camera that would
@@ -465,6 +451,7 @@ export default function MapNavCluster({
       rafRef.current = requestAnimationFrame(frame);
     };
     wakeRef.current = wake;
+    syncRef.current = syncFromMap;
 
     // keyboard — prototype bindings; never captures typing targets, never
     // fights the space frame or the zoom-floor seam handler (+/− at the
@@ -497,6 +484,7 @@ export default function MapNavCluster({
   }, [map, mapReady]);
 
   const wakeRef = useRef<(() => void) | null>(null);
+  const syncRef = useRef<(() => void) | null>(null);
   const wake = () => wakeRef.current?.();
   const rig = () => rigRef.current;
   const atZoomFloor = () => {
@@ -650,11 +638,12 @@ export default function MapNavCluster({
   }, [map, mapReady, followActive]);
 
   // ── canvas mouse scheme (prototype-exact; mouse pointers only) ────────
-  // PLANE VIEW ONLY (dragScheme): everywhere else this effect stays off and
+  // FOLLOW ONLY (dragScheme; the wheel also while the rig rides a centered
+  // plane, so zoom stays about the plane): everywhere else this effect stays off and
   // MapLibre's native mouse handling owns the canvas — left-drag pans,
   // wheel zooms, right-drag rotates, exactly the pre-handoff map feel.
   useEffect(() => {
-    if (!map || !mapReady || !dragScheme) return;
+    if (!map || !mapReady || !(dragScheme || followActive)) return;
     const el = map.getCanvasContainer();
     let drag: { x: number; y: number; mode: "rot" | "pan"; moved: boolean } | null = null;
 
@@ -733,13 +722,13 @@ export default function MapNavCluster({
     };
     const onCtx = (e: MouseEvent) => e.preventDefault();
 
-    el.addEventListener("mousedown", onMouseDown, { capture: true });
+    if (dragScheme) el.addEventListener("mousedown", onMouseDown, { capture: true });
     window.addEventListener("mousemove", onMouseMove, { capture: true });
     window.addEventListener("mouseup", onMouseUp, { capture: true });
     el.addEventListener("click", onClickCapture, { capture: true });
     el.addEventListener("wheel", onWheel, { capture: true, passive: false });
-    el.addEventListener("dblclick", onDblClick, { capture: true });
-    el.addEventListener("contextmenu", onCtx);
+    if (dragScheme) el.addEventListener("dblclick", onDblClick, { capture: true });
+    if (dragScheme) el.addEventListener("contextmenu", onCtx);
     return () => {
       el.removeEventListener("mousedown", onMouseDown, { capture: true } as any);
       window.removeEventListener("mousemove", onMouseMove, { capture: true } as any);
@@ -750,7 +739,7 @@ export default function MapNavCluster({
       el.removeEventListener("contextmenu", onCtx);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, mapReady, dragScheme]);
+  }, [map, mapReady, dragScheme, followActive]);
 
   // compass dial drag/click
   const dialState = useRef<{ grab: number; startBearing: number; moved: boolean } | null>(null);
@@ -824,7 +813,7 @@ export default function MapNavCluster({
     <div className="vt-nav-grip" {...navDrag}
          style={{ cursor: navLocked ? "default" : "grab", touchAction: "none" }}
          title={navLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}>
-      <span className="vt-card-grip" aria-hidden>⠿</span>
+      <PanelGrip id="nav-cluster" name="the map controls" getEl={() => rootRef.current} resize={false} />
       <button className={`vt-nav-gripbtn${navLocked ? " on" : ""}`} aria-pressed={navLocked}
               aria-label={navLocked ? "Unlock controls position" : "Lock controls position"}
               title={navLocked ? "Position locked — click to unlock" : "Lock position"}
@@ -878,7 +867,7 @@ export default function MapNavCluster({
           <div className="vt-nav-card vt-nav-chiprow" {...navDrag}
                style={{ cursor: navLocked ? "default" : "grab", touchAction: "none" }}
                title={navLocked ? "Position locked" : "Drag to move · click the compass to restore"}>
-            <span className="vt-card-grip" aria-hidden>⠿</span>
+            <PanelGrip id="nav-cluster" name="the map controls" getEl={() => rootRef.current} resize={false} />
             <button className="vt-nav-btn" data-vt-nav-restore aria-label="Show map controls"
                     title="Show map controls" onClick={() => setNavMinimized(false)}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

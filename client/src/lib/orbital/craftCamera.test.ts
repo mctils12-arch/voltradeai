@@ -185,6 +185,10 @@ test("panels: the craft sits in the middle of what they leave free", () => {
   r.cam.setInsets(i); r.step(150);
   assert.ok(Math.abs(r.where()!.y - 280) < 0.5, JSON.stringify(r.where()));
   assert.deepEqual(insetsFrom({ left: 0, top: 0, right: 1440, bottom: 900 }, [{ left: 1060, top: 60, right: 1420, bottom: 700 }]), { left: 0, top: 0, right: 380, bottom: 0 });
+  // the legend beside an open card lies over the middle: the craft moves up, the shortest way off it; at the edge it costs nothing
+  const desk = { left: 0, top: 0, right: 1280, bottom: 850 };
+  assert.deepEqual(insetsFrom(desk, [{ left: 69, top: 66, right: 420, bottom: 284 }], [{ left: 432, top: 395, right: 704, bottom: 786 }]), { left: 0, top: 0, right: 0, bottom: 455 });
+  assert.deepEqual(insetsFrom(desk, [], [{ left: 19, top: 395, right: 290, bottom: 786 }]), { left: 0, top: 0, right: 0, bottom: 0 });
 });
 
 test("Inspect, Orbit, ground lock and on board: the craft (or its ground point) keeps its place through every change", () => {
@@ -337,6 +341,22 @@ test("the craft sits in the middle of what a panel leaves free", () => {
   h.host.go("orbit", h.craft()); h.run(240);
   const c = h.craft(), p = projectOnGlobe(h.m.transform, c.lonDeg, c.latDeg, c.altKm * 1000)!;
   assert.ok(Math.abs(p.x - (392 + 1440) / 2) < 1, `x ${p.x}`);
+});
+
+test("a view an open card holds off the middle is taken as it stands, and given back in the middle", () => {
+  const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]);
+  const card = { left: 0, top: 480, right: 412, bottom: 915 };
+  h.setPanels([card]);
+  h.m.transform.setPadding({ left: 0, right: 0, top: 64, bottom: 435 });
+  const c0 = h.m.transform.center, spot = () => projectOnGlobe(h.m.transform, c0.lng, c0.lat, 0)!;
+  const was = spot();
+  h.host.go("craft", h.craft()); h.run(1);
+  assert.ok(Math.hypot(spot().x - was.x, spot().y - was.y) < 12, `the first frame moved the map ${Math.hypot(spot().x - was.x, spot().y - was.y).toFixed(1)} px`);
+  h.run(240);
+  const k = h.craft(), p = projectOnGlobe(h.m.transform, k.lonDeg, k.latDeg, k.altKm * 1000)!;
+  assert.ok(Math.abs(p.y - 240) < 2, `above the card: ${p.y}`);
+  h.host.release(); h.run(400);
+  const q = h.m.transform.padding; assert.deepEqual([q.left, q.right, q.top, q.bottom], [0, 0, 0, 0]);
 });
 
 test("no position for a moment: the view stays in hand", () => {

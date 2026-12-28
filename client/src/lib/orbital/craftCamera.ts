@@ -200,7 +200,7 @@ export class CraftCamera {
     this.tilt.snap(clamp(now.pitch, 0, tiltMaxAt(this.from.altKm)));
     this.logR.snap(Math.log(r0));
     this.panX.snap(0); this.panY.snap(0);
-    this.insX.snap(0); this.insY.snap(0);
+    this.insX.snap(now.shiftX ?? 0); this.insY.snap(now.shiftY ?? 0);
     const f = this.free(); this.insX.setTarget(f.x); this.insY.setTarget(f.y);
     this.logFov.snap(Math.log(this.baseFov));
     this.near.set(0); this.near.go(1, nowMs, ENGAGE_MS);

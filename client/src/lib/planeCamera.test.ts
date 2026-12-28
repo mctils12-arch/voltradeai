@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, stepCover, stepLock, zoomAtCamMeters,
+  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, groundBehind, stepLock, zoomAtCamMeters,
 } from "./planeCamera.ts";
 import { GlobeTransform, LngLat } from "./orbital/mapTransformForTests.ts";
 import { projectOnGlobe } from "./orbital/globeCenterElevation.ts";
@@ -136,30 +136,26 @@ test("on the installed MapLibre's own globe: the plane is in the middle of the v
   }
 });
 
-test("the covered strip: glides, lands exactly, never pushes the plane off the top", () => {
-  let c = 0;
-  const seen: number[] = [];
-  for (let i = 0; i < 120; i++) { c = stepCover(c, 197, 473, 1 / 60); seen.push(c); }
-  assert.ok(seen[0] > 0 && seen[0] < 40, "no jump when the timeline opens");
-  assert.ok(seen.every((v, i) => i === 0 || v >= seen[i - 1]) && c === 197);
-  for (let i = 0; i < 120; i++) c = stepCover(c, 0, 473, 1 / 60);
-  assert.equal(c, 0);
-  for (let i = 0; i < 200; i++) c = stepCover(c, 5000, 400, 1 / 60);
-  assert.equal(c, 240);
-  assert.equal(stepCover(0, NaN, 473, 0.016), 0);
+test("groundBehind: the centre alone, the same at every zoom; the craft's own place when it is on the ground", () => {
+  for (const craftZoom of [6, 9, 12]) {
+    const c = planeCamera({ ...JET, bearing: 40, pitch: 55, craftZoom, camPx: 710 });
+    const g = groundBehind({ lng: JET.lng, lat: JET.lat, elevM: JET.altM }, 40, 55);
+    assert.ok(Math.hypot(c.lng - g.lng, c.lat - g.lat) < 1e-9);
+  }
+  assert.deepEqual(groundBehind({ lng: 3, lat: 4 }, 0, 55), { lng: 3, lat: 4 });
 });
 
 test("wiring: one follow camera writer, and it never leans on the centre's elevation", () => {
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(nav, /\.\.\.\(fc \? \{ elevation: 0, padding: \{ top: 0, bottom: coverRef\.current, left: 0, right: 0 \} \} : \{\}\)/);
-  assert.equal((nav.match(/dropCover\(\);/g) || []).length, 2, "every way out of a follow gives the padding back");
-  assert.match(page, /followCovered=\{\(\) => flightCoveredRef\.current\}/);
+  assert.match(nav, /\.\.\.\(fc \? \{ elevation: 0 \} : \{\}\)/, "the padding is the page's");
+  assert.match(page, /if \(flightFollowRef\.current \|\| centredRef\.current\?\.plane\) return planeGroundPoint\(\);/, "a held plane is measured from the ground behind it: from its shadow it always looks off centre, and was let go");
+  assert.match(page, /yieldRig=\{\(\) => padSlideRef\.current \|\| /);
   assert.doesNotMatch(nav, /elevation: followElev/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
   const marker = page.slice(page.indexOf("const updateFlightMarker = "), page.indexOf("const paintFollowedTrail = "));
   assert.ok(marker.length > 500);
   assert.doesNotMatch(marker, /jumpTo\(/, "the 300 ms fallback recenter was a second writer");
   assert.match(nav, /new TwoFingerGesture\(\)/);
-  assert.match(page, /dragScheme=\{detail\?\.kind === "aircraft" && \(!!flightProfile \|\| flightFollow\) && !spaceActive\}/);
+  assert.match(page, /dragScheme=\{flightFollow && detail\?\.kind === "aircraft" && !spaceActive\}/);
 });

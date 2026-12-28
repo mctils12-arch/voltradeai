@@ -19,7 +19,7 @@ export interface HostOptions {
   /** a tap off the craft let go of it: the ordinary map is coming back */
   onTapOff?(): void;
   /** the map's own box and the panels over it, viewport px */
-  layout?(): { map: Box; panels: Box[] };
+  layout?(): { map: Box; panels: Box[]; loose?: Box[] };
 }
 
 /** how often the panels are measured, ms */
@@ -95,7 +95,7 @@ export class CraftCameraHost {
     if (this.o.layout && nowMs - this.lastLayout >= LAYOUT_EVERY_MS) {
       this.lastLayout = nowMs;
       const l = this.o.layout();
-      this.cam.setInsets(insetsFrom(l.map, l.panels));
+      this.cam.setInsets(insetsFrom(l.map, l.panels, l.loose));
     }
     const f = this.cam.frame(this.lastCraft, nowMs);
     if (!f) return null;
