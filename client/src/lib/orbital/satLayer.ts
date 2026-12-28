@@ -50,7 +50,6 @@ import type { SatPositionsMessage } from './satWorker.js';
 import { cameraAltitudeKmFromMap, metersPerPixel, type MapLike } from '../lod.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition } from '../glElev.js';
 import { isOverloaded } from '../deviceTier.js';
-import { fastestOnScreen, restLabels, waitForFrame } from './glidePace.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -267,13 +266,9 @@ export function nearnessFactor(camAltKm: number | null): number {
  *  which alone made every satellite hop three times a second. */
 export const OVERLOAD_GAP_MS = 120;
 
-/** Wait until something moving at this many CSS pixels a second has gone
- *  GLIDE_STEP_PX: 0 = every frame, null = nothing moves. */
-export function delayForSpeedSec(pxPerSec: number): number | null {
-  if (!(pxPerSec > 0)) return null;
-  const sec = GLIDE_STEP_PX / pxPerSec;
-  return sec <= GLIDE_FRAME_SEC ? 0 : sec;
-}
+// One waiting frame per map: the satellites, the space junk and its mark all ask
+// for the same next frame, not one each.
+const waiting = new WeakSet<object>();
 
 /**
  * GLIDE ANCHOR FROM THE WORKER EPOCH (pulse fix, secondary): the worker
@@ -514,15 +509,10 @@ export class SatLayer implements CustomLayerInterface {
   // clock is warped). See glideDtSecWarp.
   private timeScaleK = 1;
   private now: () => number;
-  // PACED GLIDE (pulse fix): at most ONE pending delayed repaint at a time per
-  // map (see waitForFrame), called off in onRemove.
-  private cancelWait: (() => void) | null = null;
-  private endLabelRest: (() => void) | null = null;
-  // the fastest satellite in view, px/s, for the pass and camera it was measured with
-  private speedPx = 0;
-  private speedFor: Float32Array | null = null;
-  private readonly speedCamera = new Float32Array(16);
-  private cameraStill = false;
+  // PACED GLIDE (pulse fix): at most ONE pending delayed repaint at a time —
+  // scheduled by render() when per-frame motion is sub-pixel but per-tick
+  // motion is not (see glideRepaintDelaySec). Cleared on onRemove.
+  private glideTimer: unknown = null;
   private setTimeoutFn: (cb: () => void, ms: number) => unknown;
   private clearTimeoutFn: (handle: unknown) => void;
 
@@ -572,8 +562,6 @@ export class SatLayer implements CustomLayerInterface {
   onAdd(map: MapLibreMap, gl: AnyGl): void {
     this.map = map;
     this.gl = gl;
-    this.endLabelRest?.();
-    this.endLabelRest = restLabels(map, this.now);
     this.buffer = gl.createBuffer();
     // Program is compiled lazily in render() — it needs the projection
     // shaderData (prelude/variant), which is only available per-frame.
@@ -649,9 +637,6 @@ export class SatLayer implements CustomLayerInterface {
     // B1: MapLibre's own globeness through the globe→mercator band (glElev)
     const trans = customLayerTransition(this.map, pd);
     this.lastTransition = trans;
-    let still = this.frame.valid && this.frame.t === trans;
-    for (let i = 0; still && i < 16; i++) still = this.frame.main[i] === pd.mainMatrix[i];
-    this.cameraStill = still;
     this.frame.capture(pd, trans);
     // O6 pick fix: cache this frame's projection matrix so CPU picking can
     // project candidates EXACTLY like the shader (including altitude — a
@@ -767,67 +752,33 @@ export class SatLayer implements CustomLayerInterface {
     // Cost note (charter '1Hz orbital repaint reconsideration' — resolved):
     // repaint pressure exists ONLY while this layer has data, i.e. while
     // the orbital toggle is on; layer off/empty = zero repaint pressure.
-    if (this.map && this.tickAnchorMs != null && dtSec < MAX_GLIDE_SEC) this.askForFrame(this.map);
-  }
-
-  /** Ask for the next glide frame, when one is needed. */
-  private askForFrame(map: MapLibreMap): void {
-    const delay = this.glideDelaySec(map);
-    if (delay == null) return;
-    // device overloaded (deviceTier governor): leave a gap after each frame, so
-    // the page stays usable; positions stay exact per worker tick
-    const ms = Math.max(delay * 1000, isOverloaded() ? OVERLOAD_GAP_MS : 0);
-    if (ms === 0) { map.triggerRepaint(); return; }
-    this.cancelWait = waitForFrame(map, ms, this.now(), this.setTimeoutFn, this.clearTimeoutFn) ?? this.cancelWait;
-  }
-
-  /**
-   * How long the next glide frame may wait: 0 = draw every frame, null = none is
-   * needed. On a still map this is the fastest satellite really in view; with
-   * none in view the map is left alone. While the camera moves (the map draws
-   * every frame then) it is the worst case on Earth, which costs nothing to know.
-   */
-  private glideDelaySec(map: MapLibreMap): number | null {
-    const warp = Math.max(1, this.timeScaleK);
-    const speed = this.speedInView(map);
-    if (speed != null) return delayForSpeedSec(speed * warp);
-    return glideRepaintDelaySec(map.getCenter().lat, map.getZoom(), null, GLIDE_STEP_PX, this.nearness(map) * warp);
-  }
-
-  private nearness(map: MapLibreMap): number {
-    return nearnessFactor(cameraAltitudeKmFromMap(map as unknown as MapLike));
-  }
-
-  /** px/s of the fastest satellite in view, worked out once per pass and camera;
-   *  null while the last two frames were not drawn from the same camera. */
-  private speedInView(map: MapLibreMap): number | null {
-    const { data, frame } = this;
-    if (!data || !this.cameraStill || typeof map.getCanvas !== 'function') return null;
-    let same = this.speedFor === data;
-    for (let i = 0; same && i < 16; i++) same = this.speedCamera[i] === frame.main[i];
-    if (same) return this.speedPx;
-    const c = map.getCanvas();
-    if (!(c?.clientWidth > 0) || !(c.clientHeight > 0)) return null;
-    this.speedFor = data;
-    this.speedCamera.set(frame.main);
-    const count = this.renderCap != null ? Math.min(this.renderCap, this.total) : this.total;
-    // seen from afar the first few are close to the worst case already: take that, and look no further
-    const worst = (MAX_GROUND_TRACK_SPEED_MPS * this.nearness(map)) / metersPerPixel(map.getCenter().lat, map.getZoom());
-    const near = 0.7 * worst;
-    const seen = fastestOnScreen(
-      data, count, frame, this.getGlobeCamera(), c.clientWidth, c.clientHeight,
-      MAX_GLIDE_SEC, Math.min(near, GLIDE_STEP_PX / GLIDE_FRAME_SEC),
-    );
-    this.speedPx = seen >= near ? Math.max(seen, worst) : seen;
-    return this.speedPx;
+    if (this.map && this.tickAnchorMs != null && dtSec < MAX_GLIDE_SEC) {
+      const map = this.map;
+      const delay = glideRepaintDelaySec(
+        map.getCenter().lat, map.getZoom(), null,
+        GLIDE_STEP_PX, nearnessFactor(cameraAltitudeKmFromMap(map as unknown as MapLike)) * Math.max(1, this.timeScaleK),
+      );
+      // device overloaded (deviceTier governor): leave a gap after each frame, so
+      // the page stays usable; positions stay exact per worker tick
+      const ms = delay == null ? null : Math.max(delay * 1000, isOverloaded() ? OVERLOAD_GAP_MS : 0);
+      if (ms === 0) map.triggerRepaint();
+      else if (ms != null && !waiting.has(map)) {
+        this.glideTimer = this.setTimeoutFn(() => {
+          this.glideTimer = null;
+          waiting.delete(map);
+          this.map?.triggerRepaint();
+        }, ms);
+        waiting.add(map);
+      }
+    }
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
-    this.cancelWait?.();
-    this.cancelWait = null;
-    this.endLabelRest?.();
-    this.endLabelRest = null;
-    this.cameraStill = this.frame.valid = false;
+    if (this.glideTimer != null) {
+      this.clearTimeoutFn(this.glideTimer);
+      this.glideTimer = null;
+      if (this.map) waiting.delete(this.map);
+    }
     if (this.program) gl.deleteProgram(this.program);
     if (this.buffer) gl.deleteBuffer(this.buffer);
     if (this.shapeBuffer) gl.deleteBuffer(this.shapeBuffer);
@@ -867,20 +818,16 @@ export class SatLayer implements CustomLayerInterface {
    * (or pass none) for one-off updates that should always redraw.
    */
   updatePositions(data: Float32Array, meta?: PositionMeta, tickIntervalSec?: number): void {
-    const wasEmpty = this.total === 0;
     this.data = data;
     this.total = Math.floor(data.length / SAT_STRIDE);
     this.meta = meta ?? this.meta;
     this.dataDirty = true;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    if (wasEmpty && this.total === 0) return; // nothing drawn before or after (the junk mark with nothing marked)
     if (tickIntervalSec == null || !this.map) {
       this.skippedRepaintSec = 0;
       this.map?.triggerRepaint();
       return;
     }
-    // still map: setTickTime, called with every pass, asks for what is needed
-    if (this.tickAnchorMs != null && this.speedInView(this.map) != null) return;
     this.skippedRepaintSec += tickIntervalSec;
     const skip = shouldSkipTickRepaint(this.map.getCenter().lat, this.map.getZoom(), this.skippedRepaintSec);
     if (!skip) {
@@ -903,11 +850,8 @@ export class SatLayer implements CustomLayerInterface {
    * keeps returning the exact-tick physics positions.
    */
   setTickTime(tMs?: number): void {
-    const held = this.tickAnchorMs == null || this.getGlideSec() >= MAX_GLIDE_SEC;
     this.tickAnchorMs = tMs ?? this.now();
-    if (!this.map) return;
-    if (held) this.map.triggerRepaint(); // the first pass, or one after a gap: show it now
-    else this.askForFrame(this.map); // keep the glide frame loop going
+    this.map?.triggerRepaint(); // (re)start the glide frame loop
   }
 
   /** Seconds this layer's points are drawn past their pass right now. What is
