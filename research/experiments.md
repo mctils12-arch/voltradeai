@@ -11,6 +11,16 @@ CHANGED: letGo() ends the hold first and does the hand-over at once; Reset view,
 TESTS: 1 new wiring test (order of letting go and setting the goal). NOT CHECKED: this build in a browser.
 ROLLBACK: revert the commit.
 
+## 2026-12-28 (owner-asked, 12:46 ET) [REPAIR] — THE WAY BACK FROM A PAST FLIGHT (client/src/components/PastFlightBar.tsx + .test.ts new; datamap.tsx, FlightProfilePanel.tsx, lib/panelArbiter.ts, index.css)
+TERRITORY: T-CLIENT, the plane card's flight log. No server file, data source or layer. Draft: the owner sees it before it goes live.
+ASK: with a past flight on the map, "Then how do I go back to normal the live plane after the flight log there is no way".
+FOUND: the way was to press the same row again, which nothing said, and it did half the job. The past track went only when the live track's read came back, so a failed read left it; a time bar that had been played or dragged stayed in the past; the view stayed where the old flight was. The time bar's LIVE button jumped to the end of the old flight. A live read already on its way when a flight was picked drew over it.
+CHANGED: a line over the map and one on the card under Watch and Follow, "Past flight · AAL3196 · Dec 22, 2:30 PM", with a "Back to live" button; the number is the one that flight flew under, not the plane's number now. The button, Escape, the same row and the time bar's button take one way back: the live track kept from before is drawn at once and then brought up to date, the clock and the readouts are live, and the view flies to the plane, or rides it at once if Follow is on. Escape again closes the card as before. A late read no longer draws over what was picked since.
+SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to a clear spot, on wide screens only).
+TESTS: 4 new.
+NOT CHECKED YET: in a browser with a live plane.
+ROLLBACK: revert.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.

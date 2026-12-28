@@ -5006,6 +5006,34 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   letter-spacing: 0.8px; padding: 2px 8px; cursor: pointer;
 }
 .vt-flight-live-btn:hover { background: rgba(56, 209, 193, 0.12); }
+/* a past flight is on the map: what it is, and the one way back (components/PastFlightBar) */
+.vt-past-flight { display: flex; align-items: center; gap: 12px; font-family: var(--font-body); color: var(--text-primary); }
+.vt-past-flight-line { flex: 1 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-past-flight-back {
+  flex: none; min-height: 36px; padding: 0 16px; border: none; border-radius: 9px; cursor: pointer;
+  background: #2563eb; color: #fff; font-family: var(--font-body); font-size: 13.5px; font-weight: 600; white-space: nowrap;
+}
+.vt-past-flight-back:hover { background: #3b76f0; }
+.vt-past-flight-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vt-past-flight-map {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 12;
+  padding: 7px 7px 7px 16px; border-radius: 13px; max-width: calc(100% - 24px);
+  background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.35); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+/* the card's own line, under Watch and Follow: outside the scroll region, so the way back is always there */
+.vt-past-flight-line > span { white-space: nowrap; }
+.vt-past-flight-when { color: var(--text-secondary); margin-left: 6px; }
+/* where it is narrow the time goes under the flight */
+.vt-past-flight-card .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
+.vt-past-flight-card .vt-past-flight-when { margin-left: 0; }
+.vt-past-flight-card { flex: none; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
+@media (max-width: 767px) {
+  /* under the search field, which keeps the phone's top edge */
+  .vt-past-flight-map { top: 66px; width: max-content; }
+  .vt-past-flight-map .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
+  .vt-past-flight-map .vt-past-flight-when { margin-left: 0; }
+  .vt-past-flight-back { min-height: 44px; }
+}
 .vt-flight-legend {
   margin-left: auto; display: flex; gap: 14px; font-size: 10px;
   color: var(--flight-ink-dim); align-items: center; flex: none;

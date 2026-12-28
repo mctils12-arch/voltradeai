@@ -175,6 +175,7 @@ import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfile
 import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
+import PastFlightBar, { pastFlightName } from "@/components/PastFlightBar";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
 import { NO_SIGNAL_WHY, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
@@ -4874,6 +4875,8 @@ export default function DataMapPage() {
       // space frame: Escape = fly home — a continuous flight back through
       // the seam (the frame exits itself on landing), never a scene cut
       if (spaceActiveRef.current) { try { spaceHandleRef.current?.flyHome(); } catch {} return; }
+      // a past flight on the map: Escape goes back to the live plane first, and only the next one closes the card
+      if (backToLiveRef.current()) return;
       setDetail(null);
       clearTrail();
       // AUDIT FIX (drive-caught 2026-07-18): Esc must be equivalent to the
@@ -5299,6 +5302,11 @@ export default function DataMapPage() {
   useEffect(() => subscribeWatchlist(() => setWlTick((t) => t + 1)), []);
   const [cardTrips, setCardTrips] = useState<{ hex: string; trips: any[]; coverageNote: string; error?: boolean } | null>(null);
   const [tripReplay, setTripReplay] = useState<number | null>(null); // start_t of the replayed trip
+  const tripName = pastFlightName(cardTrips?.trips.find((t) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
+  const tripReplayRef = useRef<number | null>(null);
+  tripReplayRef.current = tripReplay;
+  /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
+  const backToLiveRef = useRef<() => boolean>(() => false);
   // "retry" on the unavailable note bumps this (the uncached 30-day archive
   // scan measured ~114 s live on 2026-09-30 — a first read can fail/time out)
   const [tripsRetry, setTripsRetry] = useState(0);
@@ -7141,11 +7149,14 @@ export default function DataMapPage() {
     }).catch((e: unknown) => bmark("daytrace-failed", { err: String(e).slice(0, 80) }))
       .finally(() => { if (dayAskRef.current === id) dayAskRef.current = null; });
   };
+  /** the selected plane's live track, kept while a past flight is on the map: going back must not wait for a read */
+  const liveTrackRef = useRef<{ kind: string; id: string; raw: TrackPoint[] } | null>(null);
   const showTrail = async (kind: "aircraft" | "vessels" | "trains", id: string,
       range?: { from: number; to: number }):
       Promise<{ note: string; lastT?: number }> => {
     if (!mapRef.current) return { note: "" };
-    activeTrailRangeRef.current = range ?? null;
+    const want = range ?? null;
+    activeTrailRangeRef.current = want;
     try {
       // plane-tracking T3: a range replays ONE archived trip (server slices
       // the raw window); the no-range path is the legacy recent read.
@@ -7159,6 +7170,9 @@ export default function DataMapPage() {
       if (whole) askDayTrace(id, own);
       const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
+      if (whole) liveTrackRef.current = { kind, id, raw };
+      // a past flight was picked, or left, while this read was on its way: the map is no longer its to draw
+      if (activeTrailRangeRef.current !== want) return { note: "" };
       if (kind === "aircraft") {
         // the flight this read returned is what "Replay this flight" replays — no second read
         const tf = { ...summarizeCardTrack(d), id: id.toLowerCase() };
@@ -7192,6 +7206,28 @@ export default function DataMapPage() {
         lastT,
       };
     } catch { return { note: "trail unavailable" }; }
+  };
+
+  backToLiveRef.current = () => {
+    const d = detailRef.current;
+    if (tripReplayRef.current == null || d?.kind !== "aircraft" || !d.trailId) return false;
+    const id = String(d.trailId);
+    tripReplayRef.current = null;
+    setTripReplay(null);
+    activeTrailRangeRef.current = null;
+    flightClockRef.current = { t: 0, live: true, playing: false };
+    // the live track as it was, at once; the read under it brings it up to date
+    const own = liveTrackRef.current?.id === id ? liveTrackRef.current : { kind: "aircraft", id, raw: [] };
+    archivedTrackRef.current = own;
+    if (airCrumbsRef.current.id === id) paintFollowedTrail(); else paintTrack("aircraft", own.raw);
+    updateFlightMarker();
+    void showTrail("aircraft", id);
+    // Follow stays as the user left it: on, the camera rides the live plane from the next frame; off, it flies there
+    if (!flightFollowRef.current) {
+      if (centredRef.current) setCentred(null);
+      resumeFollow();
+    }
+    return true;
   };
 
   /** ENTITY DOSSIER v2 (ANALYST CONSOLE charter W5) — fetch identity +
@@ -19232,6 +19268,9 @@ export default function DataMapPage() {
       {/* every fidelity adaptation stays visible (deviceTier honesty contract,
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
+      {tripReplay != null && detail?.kind === "aircraft" && !spaceActive && (
+        <PastFlightBar where="map" name={tripName} startSec={tripReplay} onBack={() => { backToLiveRef.current(); }} />
+      )}
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
           positioned every glide tick (the hover-tip ref pattern; hidden when
@@ -19299,6 +19338,8 @@ export default function DataMapPage() {
           onClockChange={updateFlightMarker}
           onPhoneExpand={() => setDetailMin(true)}
           tzMarks={flightProfile.tzMarks}
+          key={tripReplay ?? "live"}
+          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined}
           historical={tripReplay != null}
           sourceNote={tripReplay != null
             ? `archived trip${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`
@@ -20558,6 +20599,12 @@ export default function DataMapPage() {
               </div>
             );
           })()}
+          {/* a past flight is on the map: the card says so where it never scrolls away, with the way back. On a phone
+              the card covers the map, so going back also folds it: what comes back is the plane, live */}
+          {tripReplay != null && detail.kind === "aircraft" && (
+            <PastFlightBar where="card" name={tripName} startSec={tripReplay}
+                           onBack={() => { if (backToLiveRef.current() && cardFull) setDetailMin(true); }} />
+          )}
           {/* THE CARD'S ONE SCROLL REGION (same brief: "Fixed header (identity + Watch + Follow), one scroll
               region for details ... No nested scroll areas"): everything below the header, and below the
               plane's action row, scrolls here and nowhere else, for every card kind */}
@@ -20665,8 +20712,11 @@ export default function DataMapPage() {
                                       className={`vt-trip-row${on ? " on" : ""}`} aria-pressed={on}
                                       title={`${t.quality ? `[${String(t.quality).replace(/_/g, " ")}] ${t.quality_basis || ""} · ` : ""}${t.fixes} archived fixes · ${(t.callsigns || []).join("/") || "no callsign"} · durations are lower bounds (thinned sampling)`}
                                       onClick={() => {
-                                        setTripReplay(on ? null : t.start_t);
-                                        if (!on && Array.isArray(t.bbox) && t.bbox.length === 4) {
+                                        if (on) { if (backToLiveRef.current() && cardFull) setDetailMin(true); return; }
+                                        setTripReplay(t.start_t);
+                                        // each flight starts with its own time bar, not the last one's place in time
+                                        flightClockRef.current = { t: 0, live: true, playing: false };
+                                        if (Array.isArray(t.bbox) && t.bbox.length === 4) {
                                           // 2026-08-11 directive: a past log zooms to WHERE the
                                           // flight happened, then the curtain draws there. maxZoom
                                           // keeps short hops from slamming to street level; follow
@@ -20681,7 +20731,7 @@ export default function DataMapPage() {
                                           // drawn flight is on screen (the bar reopens the card)
                                           if (cardFull) setDetailMin(true);
                                         }
-                                        void showTrail("aircraft", hex, on ? undefined : { from: t.start_t, to: t.end_t });
+                                        void showTrail("aircraft", hex, { from: t.start_t, to: t.end_t });
                                       }}>
                                 <span className="vt-trip-when">
                                   {d0.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
