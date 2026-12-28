@@ -18,6 +18,7 @@
  * the tab is hidden, and with reduced motion the map stands still, no streaks.
  */
 import { frameCore } from "../render/frameCore";
+import { surfacePixelRatio } from "../lib/deviceTier";
 
 export const NORTH = 78, SOUTH = -57;
 /** width of the whole world over its height; east-west is drawn at the scale of 37 degrees, so Europe and the US keep their shape */
@@ -241,7 +242,7 @@ export const startShift = (w: number, ww: number, cssWidth: number) => (180 + (c
 /** Sharpness of each layer, in device pixels per CSS pixel. The map is capped by memory (two copies, about 17 MB each at
  *  most); the soft streaks need less, and are the only part redrawn every frame. */
 export const sharpness = (dpr: number, cw: number, ch: number) => {
-  const most = Math.min(dpr || 1, 2);
+  const most = Math.min(dpr || 1, 2); // the caller passes the site's own cap for the device
   return { map: Math.min(most, 3000 / worldSize(cw, ch).ww), streaks: Math.min(most, Math.max(1, Math.sqrt(900_000 / (cw * ch)))) };
 };
 
@@ -273,7 +274,7 @@ export async function startMarketsEarth(canvas: HTMLCanvasElement): Promise<() =
   const size = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || (w === css.w && h === css.h)) return;
-    const world1 = worldSize(w, h), k = sharpness(window.devicePixelRatio, w, h);
+    const world1 = worldSize(w, h), k = sharpness(surfacePixelRatio(), w, h);
     css = { w, h, ww: world1.ww };
     view = { w: Math.round(w * k.streaks), h: Math.round(h * k.streaks), ww: world1.ww * k.streaks, wh: world1.wh * k.streaks, k: k.streaks };
     canvas.width = view.w; canvas.height = view.h;
