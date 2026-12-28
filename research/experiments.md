@@ -128150,3 +128150,16 @@ TESTS: craftCamera.test.ts +1, programCache.test.ts +2, planeCamera.test.ts and 
 NOT CHECKED: the live site, a phone, how long the one program takes on the owner's laptop.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
+ASK: from the speed measurements of the live map: planes cost 4 to 6 ms a frame with about 158,000 triangles, most smaller than a pixel. Draw simpler shapes for planes that small and keep the close ones, "so nothing looks different".
+COUNTED: below zoom 12 a plane is drawn 23 to 60 pixels long and took its light shape, 1,534 triangles on average.
+CHANGED: every aircraft file carries a third list of triangles over the same corners, 620 on average: the light shape with all that moves an outline by less than about half a pixel at 60 pixels taken out (plane sums of Garland and Heckbert). Wing tips, nose, tail, fin top, blades and paint edges stay. airLayer takes it when the plane is at most 60 of the screen's own pixels long, so a sharp phone screen keeps the light shape where it shows. Zoom 12 and closer is unchanged: the full shape's windows and rotor disc are visible there. Ships and satellites are unchanged.
+MEASURED (test browser, 32 planes of 16 types, before and after): zoom 9.2: 52,412 to 20,458 triangles; 11.5: 52,412 to 26,276; 13: 190,272 to 185,477. Pixels that differ clearly (over 60 of 255): 120 of 7,932 at 9.2, 216 of 14,251 at 11.5, on outlines.
+NOTE: the allowance of 240,000 triangles is the same, so a view with more than about 170 planes now shows more of them as models, not fewer triangles.
+PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and planes cost at most half the time a frame.
+NOT CHECKED: time on the owner's laptop.
+COST: 8.4 MB of model files change once; 236 KB more in all.
+TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
+ROLLBACK: revert.
+STARVED: no.

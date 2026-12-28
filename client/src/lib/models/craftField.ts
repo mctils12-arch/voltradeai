@@ -59,6 +59,8 @@ export interface CraftItem {
   paint?: CraftPaint | null;
   /** full-detail mesh (else the light one) */
   hi: boolean;
+  /** only a few dozen pixels long: the far shape in place of the light one */
+  far?: boolean;
   /** filling the view: the close-up mesh with its own sun shadow */
   close?: boolean;
   /** a ship: floats, and trails foam by `speed` (0 stopped .. 1 fast) */
@@ -391,7 +393,7 @@ export function packCraft(items: readonly CraftItem[], refX: number, refY: numbe
 const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Pure: sort key grouping instances into one draw per mesh and detail level. */
-const drawKey = (it: CraftItem): string => `${it.close ? 2 : it.hi ? 1 : 0}|${it.model}`;
+const drawKey = (it: CraftItem): string => `${it.close ? 2 : it.hi ? 1 : 0}|${it.model}|${it.far ? 1 : 0}`;
 /** asset id of a model's close-up mesh */
 export const closeModel = (model: string): string => `${model}-x`;
 /** craft drawn close up at once, each with its own shadow map */
@@ -399,7 +401,7 @@ export const MAX_CLOSE = 3;
 const SHADOW_PX = 1536;
 
 interface GpuMesh { vbo: WebGLBuffer; ibo: WebGLBuffer; mesh: CraftMesh; bytes: number; used: number }
-interface DrawGroup { model: string; hi: boolean; close: CraftItem | null; casts: boolean; start: number; count: number }
+interface DrawGroup { model: string; hi: boolean; far: boolean; close: CraftItem | null; casts: boolean; start: number; count: number }
 
 /** Clip position (x, y, z, w) of a flat-map point at ground level, doubles. */
 function flatClip(M: ArrayLike<number>, x: number, y: number): [number, number, number, number] {
@@ -453,8 +455,8 @@ export class CraftField {
     this.groups = [];
     list.forEach((it, i) => {
       const g = this.groups[this.groups.length - 1];
-      if (g && !it.close && !g.close && g.model === it.model && g.hi === it.hi) { g.count++; g.casts ||= it.ground || !!it.water; }
-      else this.groups.push({ model: it.model, hi: it.hi, close: it.close ? it : null, casts: it.ground || !!it.water, start: i, count: 1 });
+      if (g && !it.close && !g.close && g.model === it.model && g.hi === it.hi && g.far === !!it.far) { g.count++; g.casts ||= it.ground || !!it.water; }
+      else this.groups.push({ model: it.model, hi: it.hi, far: !!it.far, close: it.close ? it : null, casts: it.ground || !!it.water, start: i, count: 1 });
     });
     this.refX = refX; this.refY = refY;
     this.data = list.length ? packCraft(list, refX, refY) : null;
@@ -552,7 +554,7 @@ export class CraftField {
     (["i_body", "i_belly", "i_tail", "i_accent", "i_engine", "i_form"] as const).forEach((a, k) => this.ptr(gl, a, 4, gl.UNSIGNED_BYTE, true, CRAFT_STRIDE_BYTES, o + 48 + k * 4, 1));
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ibo);
     if (patch) { gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1); return; }
-    const r = g.hi ? q.hi : q.lo;
+    const r = g.hi ? q.hi : g.far ? q.far : q.lo;
     gl.drawElementsInstanced(gl.TRIANGLES, r.count, gl.UNSIGNED_SHORT, r.start * 2, g.count);
   }
 
@@ -690,7 +692,7 @@ export function cssPixelRatio(map: { getCanvas(): { clientWidth: number } } | nu
 
 // ── choosing which craft get a model this frame ─────────────────────────────
 
-export interface CraftCandidate { model: string; lengthM: number; /** index in the caller's rows */ index: number; d2: number; ground: boolean }
+export interface CraftCandidate { model: string; lengthM: number; /** index in the caller's rows */ index: number; d2: number; ground: boolean; /** short enough on screen for the far shape */ far?: boolean }
 
 /** Triangle allowance per frame for one layer. Phones and weak machines draw
  *  fewer models and keep the plain symbol for the rest. */
@@ -723,13 +725,15 @@ export function requestCraft(model: string, onReady: () => void): boolean {
 }
 
 /** Pure: nearest-to-centre first, spend the triangle budget: full detail
- *  while big enough on screen, light mesh after, the rest get none. */
-export function planCraft(cands: CraftCandidate[], budgetTris: number, wantHi: boolean, tris: (model: string) => { hi: number; lo: number } | null): { index: number; hi: boolean }[] {
-  const out: { index: number; hi: boolean }[] = [];
+ *  while big enough on screen, the light mesh after (the far shape for those
+ *  only a few dozen pixels long), the rest get none. */
+export function planCraft(cands: CraftCandidate[], budgetTris: number, wantHi: boolean, tris: (model: string) => { hi: number; lo: number; far?: number } | null): { index: number; hi: boolean; far?: boolean }[] {
+  const out: { index: number; hi: boolean; far?: boolean }[] = [];
   let left = budgetTris, hiLeft = budgetTris * 0.7;
   for (const c of cands.sort((a, b) => a.d2 - b.d2)) {
     const t = tris(c.model); if (!t) continue;
     if (wantHi && t.hi <= hiLeft && t.hi <= left) { out.push({ index: c.index, hi: true }); left -= t.hi; hiLeft -= t.hi; }
+    else if (c.far && t.far && t.far <= left) { out.push({ index: c.index, hi: false, far: true }); left -= t.far; }
     else if (t.lo <= left) { out.push({ index: c.index, hi: false }); left -= t.lo; }
     else break;
   }
@@ -758,7 +762,7 @@ export function chooseClose(plan: readonly { index: number; hi: boolean }[], pxO
 }
 
 /** triangle counts of a loaded mesh */
-export function craftTris(model: string): { hi: number; lo: number } | null {
+export function craftTris(model: string): { hi: number; lo: number; far: number } | null {
   const m = craftMeshNow(craftUrl(model));
-  return m ? { hi: m.hi.count / 3, lo: m.lo.count / 3 } : null;
+  return m ? { hi: m.hi.count / 3, lo: m.lo.count / 3, far: m.far.count / 3 } : null;
 }

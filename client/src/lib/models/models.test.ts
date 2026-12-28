@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decodeVtm2, unpackVtm } from "./vtm2.js";
+import { decodeVtm2, FAR_MAX_PX, unpackVtm } from "./vtm2.js";
 import { AIR_MODEL_IDS, airModelFor, airModelLabel } from "./airTypes.js";
 import { SHIP_MODEL_IDS, shipModelFor, shipModelLabel, shipScale } from "./shipTypes.js";
 import { SAT_MODEL_IDS, satDesignFor, satDesignLabel } from "./satDesigns.js";
@@ -196,11 +196,28 @@ test("satellites: rocket stages get a stage, debris and unknown objects get noth
   assert.equal(satDesignFor({ name: "STARLINK-1007", objectType: null }), null);
 });
 
+test("the far shape: under two thirds of the light one's triangles, the same size to a pixel", () => {
+  let light = 0, far = 0;
+  for (const r of ROWS.filter((r) => r.kind === "aircraft" && !r.id.startsWith("nasa_"))) {
+    const f = gunzipSync(readFileSync(join(DIR, `${r.id}.vtm`))), m = decodeVtm2(f.buffer.slice(f.byteOffset, f.byteOffset + f.byteLength) as ArrayBuffer), at = (i: number, k: number) => m.vertices[i * 16 + k * 2] | (m.vertices[i * 16 + k * 2 + 1] << 8);
+    assert.notEqual(m.far.start, m.lo.start, `${r.id}: no far shape, run node scripts/models/far.mjs`);
+    light += m.lo.count; far += m.far.count;
+    const span = (g: { start: number; count: number }) => [0, 1, 2].flatMap((k) => { let a = 65535, b = 0; for (let i = g.start; i < g.start + g.count; i++) { const q = at(m.indices[i], k); if (q < a) a = q; if (q > b) b = q; } const s = (m.bboxMax[k] - m.bboxMin[k]) / 65535; return [a * s, b * s]; });
+    const px = Math.max(...m.bboxMax.map((v, k) => v - m.bboxMin[k])) / FAR_MAX_PX, A = span(m.lo), B = span(m.far);
+    A.forEach((v, k) => assert.ok(Math.abs(v - B[k]) <= px, `${r.id}: end ${k} moved ${(Math.abs(v - B[k]) / px).toFixed(2)} px`));
+  }
+  assert.ok(far < light * 0.45, `${far / light}`);
+});
+
 test("planCraft: nearest first, detail while it fits, nothing over budget", () => {
   const c = [3, 1, 2].map((d, i) => ({ model: "m", lengthM: 30, index: i, d2: d, ground: false }));
   const tris = () => ({ hi: 1000, lo: 100 });
   assert.deepEqual(planCraft(c, 1600, true, tris), [{ index: 1, hi: true }, { index: 2, hi: false }, { index: 0, hi: false }]);
   assert.deepEqual(planCraft(c, 250, false, tris).map((p) => p.index), [1, 2]);
+  // a plane of a few dozen pixels takes the far shape, so more of them fit; one drawn in full detail never does
+  const small = c.map((k) => ({ ...k, far: k.index !== 1 })), farTris = () => ({ hi: 1000, lo: 100, far: 40 });
+  assert.deepEqual(planCraft(small, 200, false, farTris), [{ index: 1, hi: false }, { index: 2, hi: false, far: true }, { index: 0, hi: false, far: true }]);
+  assert.deepEqual(planCraft(small.slice(0, 1).map((k) => ({ ...k, far: true })), 2000, true, farTris), [{ index: 1, hi: true }]);
   assert.ok(craftTriangleBudget("minimal", false) < craftTriangleBudget("reduced", false));
   assert.equal(craftTriangleBudget("full", true), craftTriangleBudget("full", false) / 4);
 });
