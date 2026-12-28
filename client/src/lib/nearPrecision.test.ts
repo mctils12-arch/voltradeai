@@ -2,7 +2,7 @@
 // The shader itself was also run on a software graphics chip, see research/experiments.md.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FrameProjection, NearFrame, VT_NEAR_GLSL, projectFrameClip } from "./glElev.ts";
+import { FrameProjection, NearFrame, VT_NEAR_GLSL, inDoubles, projectFrameClip } from "./glElev.ts";
 import { CRAFT_ANCHOR_GLSL, CRAFT_VERT_SRC } from "./models/craftField.ts";
 import { planeCamera } from "./planeCamera.ts";
 import { lonLatToMercator } from "./orbital/satBuffer.ts";
@@ -18,7 +18,8 @@ function look(i: number, altM: number, craftZoom: number, t: number) {
   const lng = -77.5 + JET * i / 60, cam = planeCamera({ lng, lat: 37, altM, bearing: 30, pitch: 60, craftZoom, camPx: 1.5 * H });
   tr.setTransitionState(t, 0); tr.setBearing(30); tr.setPitch(60); tr.setZoom(cam.zoom); tr.setCenter(new LngLat(cam.lng, cam.lat));
   const m = lonLatToMercator(lng, 37);
-  return { pd: tr.getProjectionDataForCustomLayer(true), x: m.x, y: m.y };
+  const pd = tr.getProjectionDataForCustomLayer(true);
+  return { pd, exact: inDoubles({ transform: tr }, pd as never), x: m.x, y: m.y };
 }
 const screen = (c: ArrayLike<number>, w: number) => [(c[0] / w + 1) / 2 * W, (1 - c[1] / w) / 2 * H];
 const perM = (y: number) => f(f(Math.cosh(f(f(PI) * f(1 - f(2 * y))))) * f(1 / (2 * PI * R)));
@@ -54,8 +55,8 @@ test("a jet looked at from up close: projected whole it jumps by pixels every fr
   for (const t of [1, 0.4, 0]) for (const [alt, zoom, was] of [[10668, 17, 1.5], [10668, 20, 10], [600, 20, 10]]) {
     let old = 0, now = 0, a: number[] | null = null, b: number[] | null = null;
     for (let i = 0; i < 90; i++) {
-      const { pd, x, y } = look(i, alt, zoom, t), n = new NearFrame().aim(pd, t, x, y, alt), fp = new FrameProjection();
-      fp.capture(pd as never, t);
+      const { pd, exact, x, y } = look(i, alt, zoom, t), n = new NearFrame().aim(exact, t, x, y, alt), fp = new FrameProjection();
+      fp.capture(exact, t);
       const c = projectFrameClip(fp, x, y, alt, new Float64Array(3)), at = screen(c, c[2]);
       const off = (q: number[]) => screen(q, q[2]).map((v, k) => v - at[k]);
       const p = off(whole(pd, t, x, y, alt)), q = off(near(n, pd, t, 0, 0, alt));
@@ -69,8 +70,8 @@ test("a jet looked at from up close: projected whole it jumps by pixels every fr
 
 test("points around the near one land where they always did: the same place, only without the rounding", () => {
   for (const t of [1, 0.4, 0]) {
-    const { pd, x, y } = look(0, 3000, 15, t), n = new NearFrame().aim(pd, t, x, y, 3000), fp = new FrameProjection();
-    fp.capture(pd as never, t);
+    const { pd, exact, x, y } = look(0, 3000, 15, t), n = new NearFrame().aim(exact, t, x, y, 3000), fp = new FrameProjection();
+    fp.capture(exact, t);
     // 40 m, 1 km and 20 km off, higher and lower
     for (const [dx, dy, alt] of [[1e-6, 1e-6, 3010], [-2.5e-5, 1e-5, 2000], [3e-4, -5e-4, 9000], [0, 0, 0]]) {
       const c = projectFrameClip(fp, x + dx, y + dy, alt, new Float64Array(3)), q = near(n, pd, t, dx, dy, alt);
@@ -79,6 +80,16 @@ test("points around the near one land where they always did: the same place, onl
       assert.ok(Math.hypot(p[0] - s[0], p[1] - s[1]) < 0.25 * far, `globe ${t} ${dx},${dy},${alt}: ${p} / ${s}`);
     }
   }
+});
+
+test("contract with the installed maplibre-gl: the globe's matrix comes in 32 bits, and the transform keeps it in doubles", () => {
+  const { pd, exact } = look(0, 10668, 20, 0.4);
+  assert.ok(pd.mainMatrix instanceof Float32Array, "else inDoubles is not needed any more");
+  assert.ok(exact.mainMatrix instanceof Float64Array && exact.mainMatrix !== pd.mainMatrix);
+  assert.equal(exact.fallbackMatrix, pd.fallbackMatrix);
+  const flat = look(0, 10668, 20, 0);
+  assert.equal(flat.exact, flat.pd, "the flat map's is in doubles already");
+  assert.equal(inDoubles(null, pd as never), pd);
 });
 
 test("the craft shader places every anchor this way, and nothing in it projects a whole place", () => {

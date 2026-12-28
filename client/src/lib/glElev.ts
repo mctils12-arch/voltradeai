@@ -119,6 +119,22 @@ export function customLayerTransition(map: unknown, pd: { projectionTransition: 
   return typeof t === "number" && Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : pd.projectionTransition;
 }
 
+/**
+ * The same frame in 64-bit numbers. MapLibre hands custom layers its flat matrix
+ * in doubles but the globe's in 32 bits, which alone moves a plane 50 m from the
+ * camera by a pixel a frame. The transform keeps the globe's in doubles too
+ * (without the correction for the graphics chip's own arc tangent, which a point
+ * worked out here does not need). Without that getter: MapLibre's data as it is.
+ */
+export function inDoubles<T extends CustomProjectionData>(map: unknown, pd: T): CustomProjectionData {
+  if (!(pd.projectionTransition > 0)) return pd;
+  const m = (map as { transform?: { modelViewProjectionMatrix?: unknown } } | null)?.transform?.modelViewProjectionMatrix;
+  if (!(m instanceof Float64Array) || m.length !== 16) return pd;
+  const size = Math.abs(pd.mainMatrix[15]) + Math.abs(pd.mainMatrix[14]);
+  if (Math.abs(m[15] - pd.mainMatrix[15]) + Math.abs(m[14] - pd.mainMatrix[14]) > size * 1e-3) return pd; // not this frame's
+  return { mainMatrix: m, fallbackMatrix: pd.fallbackMatrix, projectionTransition: pd.projectionTransition };
+}
+
 /** A layer's frame projection: the globe (or flat) main matrix, the mercator
  *  fallback and the transition actually drawn with. Arrays reused per frame. */
 export class FrameProjection {

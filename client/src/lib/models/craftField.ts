@@ -19,7 +19,7 @@
 
 import { versioned } from "../fileVersions.js";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, NearFrame, VT_NEAR_GLSL, bindNear } from "../glElev.js";
+import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, NearFrame, VT_NEAR_GLSL, bindNear, inDoubles } from "../glElev.js";
 import { subsolarPoint } from "../celestial/ephemeris.js";
 import { PAINT_BYTES, VT_PAINT_GLSL, packPaint, type CraftPaint } from "./airPaint.js";
 import { CRAFT_MATERIAL, VT_CRAFT_GLSL } from "./craftShader.js";
@@ -475,7 +475,7 @@ export class CraftField {
     if (u.u_projection_fallback_matrix) gl.uniformMatrix4fv(u.u_projection_fallback_matrix, false, pd.fallbackMatrix);
     const M = (frame.t > 0 ? pd.fallbackMatrix : pd.mainMatrix) as ArrayLike<number>;
     const rc = flatClip(M, this.refX, this.refY);
-    bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(pd, frame.t, this.refX, this.refY, this.refAltM * (opts.altScale ?? 1)));
+    bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(inDoubles(map, pd), frame.t, this.refX, this.refY, this.refAltM * (opts.altScale ?? 1)));
     gl.uniform1f(u.u_dt!, opts.dtSec ?? 0);
     gl.uniform1f(u.u_altScale!, opts.altScale ?? 1);
     gl.uniform1f(u.u_cssPx!, cssPixelRatio(map, w));
