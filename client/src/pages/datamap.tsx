@@ -128,7 +128,7 @@ import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import {
   applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
-  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, PHOTO_TONE, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
 } from "@/lib/terrainLook";
 import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
@@ -228,6 +228,8 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { installGroundFill } from "@/lib/groundFill";
+import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
@@ -4706,9 +4708,9 @@ export default function DataMapPage() {
               // resolve; the parent is always present underneath, so the fade
               // costs no blankness. Saturation/contrast lift unchanged.
               { id: "imagery-pin", type: "raster", source: "imagery-pin",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
               { id: "imagery", type: "raster", source: "imagery",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
             ],
           },
           // A1: the camera this browser left the map in, else the US default
@@ -4784,7 +4786,11 @@ export default function DataMapPage() {
         // are queued and re-baked once the camera is still (or after 2 s at
         // most) instead of each one re-baking terrain on the next frame. The
         // previous bake stays on screen meanwhile; nothing is dropped.
-        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        // The photo is drawn the moment it is there, also while the camera moves.
+        // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
+          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
           (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },

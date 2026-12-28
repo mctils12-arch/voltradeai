@@ -60,7 +60,20 @@ Mouse moves over uptown, tilt 64, zoom 10.2, 24 layers on (48 questions a move),
 
 The hand cursor was the same at all 32 spots.
 
-## Left
+## The rest of the page work (Dec 28, 1:28 to 1:38 PM ET, same laptop, v1.0.1875)
+An airliner at 38,000 ft with its filed route, tilt 55, zoom 9.2, terrain, curtain, trail and tag on, 2560x1249. The test
+waits for the graphics chip after every frame, so the rates read a little low. `without` and `with` = the kept zoom, the
+canvas size and the ridden depth of #2268, switched in the open page:
+
+| | frames a second | middle / 99 in 100 / longest | page work | zoom events |
+|---|---|---|---|---|
+| without | 22.2 and 23.8 | 44 / 68 / 76 ms and 42 / 60 / 74 ms | 11.4 and 9.6 ms | 247 and 264 |
+| with | 23.4 and 24.7 | 42 / 58 / 79 ms and 40 / 58 / 63 ms | 9.0 and 8.3 ms | 0 |
+
+Page work is now about a fifth of a frame. The graphics chip has the rest: two ground passes of 752,640 triangles each,
+about 158,000 for 117 plane models, 49,000 for the track.
+
+## Left (before #2268)
 About 20 ms of page work a frame outside the map's own drawing while a plane is followed (phone size): the
 follow camera's `jumpTo` 6, height questions 4, the route curtain's frame work 3, one read of `clientWidth` that forces a
 page layout 4. The rest of a track rebuild (samples, time zones, geometry) is about 20 ms and stays.
