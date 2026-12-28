@@ -205,7 +205,7 @@ import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
 import { freeShortSide, INSPECT_FILL } from "@/lib/models/craftField";
 import { shipModelFor, shipModelLabel } from "@/lib/models/shipTypes";
 import { VesselLayer, symbolHandover } from "@/lib/vesselLayer";
-import { SHIP_GAP_SEC, SHIP_GLIDE_MIN_ZOOM, SHIP_LIMIT_SEC, SHIP_MIN_KT, SHIP_STEP_MS, ShipMotion } from "@/lib/vesselMotion";
+import { SHIP_GAP_SEC, SHIP_GLIDE_MIN_ZOOM, SHIP_LIMIT_SEC, SHIP_MIN_KT, SHIP_STEP_MS, ShipMotion, type LiveShipAnswer, type LiveShipRow } from "@/lib/vesselMotion";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
 import { AirlineGroupNav } from "@/components/AirlineGroupNav";
 import { MapSearch } from "@/components/MapSearch";
@@ -12938,18 +12938,18 @@ export default function DataMapPage() {
     // every ship goes on at its own speed and course between reports and through a short gap (lib/vesselMotion)
     const sailing = new ShipMotion();
     shipMotionRef.current = sailing;
-    const sail = (d: any) => {
+    const sail = <D extends LiveShipAnswer>(d: D): D => {
       if (!d || !Array.isArray(d.vessels)) { sailing.clear(); return d; }
       const now = Date.now(), meta = { time: Number(d.time) / 1000, recvWallMs: now };
       try {
         // the ground ahead of ships in a gap, so that none is carried onto land
         const c = map.getCenter();
-        if (map.getZoom() >= SHIP_GLIDE_MIN_ZOOM) prefetchElevation(d.vessels.filter((v: any) => v.age > SHIP_GAP_SEC / 2 && v.sog >= SHIP_MIN_KT), { center: { lon: c.lng, lat: c.lat }, max: 6 });
+        if (map.getZoom() >= SHIP_GLIDE_MIN_ZOOM) prefetchElevation(d.vessels.filter((v) => (v.age ?? 0) > SHIP_GAP_SEC / 2 && (v.sog ?? 0) >= SHIP_MIN_KT), { center: { lon: c.lng, lat: c.lat }, max: 6 });
       } catch (e) { bmark("ship-ground-failed", { err: String(e).slice(0, 80) }); }
       sailing.take(d.vessels, performance.now(), (v) => (v.age == null ? null : feedRowAgeMs(meta, { seen_pos: v.age }, now)), groundElevationPeek);
       return d;
     };
-    const sailed = (rows: any[]) => { const nowMs = performance.now(); sailing.drawn(nowMs); return rows.map((v) => sailing.placed(v, nowMs)); };
+    const sailed = (rows: LiveShipRow[]) => { const nowMs = performance.now(); sailing.drawn(nowMs); return rows.map((v) => sailing.placed(v, nowMs)); };
     const stopWire = wireLivePoints({
       id: "vessels",
       intervalMs: 20_000,
@@ -12972,7 +12972,7 @@ export default function DataMapPage() {
         };
       }),
       onData: (d) => shipLayer.setVessels(d.vessels || [], sailing),
-      glide: { rows: (d: any) => d.vessels || [], withRows: (d: any, rows: any[]) => ({ ...d, vessels: rows }), velOf: () => null, minZoom: SHIP_GLIDE_MIN_ZOOM, maxSec: SHIP_LIMIT_SEC, stepMs: SHIP_STEP_MS },
+      glide: { rows: (d) => d.vessels || [], withRows: (d, rows) => ({ ...d, vessels: rows }), velOf: () => null, minZoom: SHIP_GLIDE_MIN_ZOOM, maxSec: SHIP_LIMIT_SEC, stepMs: SHIP_STEP_MS },
       toVectors: (d) => sailed(d.vessels || [])
         .filter(vesselDrawsHeadingLine)
         .map((v: any) => ({

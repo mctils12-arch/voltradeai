@@ -26,6 +26,10 @@ const KT = 0.514444, LAND_STEP_SEC = 15;
 
 export interface MovingShip { mmsi: string; lat: number; lon: number; sog?: number | null; cog?: number | null; shiptype?: number | null; /** seconds old at the payload's time */ age?: number | null }
 
+/** A feed answer as the page gets it: more fields than these, passed on untouched. */
+export type LiveShipRow = MovingShip & Record<string, unknown>;
+export interface LiveShipAnswer { vessels?: LiveShipRow[]; time?: unknown }
+
 /** Seconds a ship is carried on from its report; 0 = it stays there. */
 export function shipLimitSec(v: Pick<MovingShip, 'sog' | 'cog' | 'shiptype'>): number {
   if (v.sog == null || v.cog == null || !(v.sog >= SHIP_MIN_KT) || v.sog > 70) return 0;
