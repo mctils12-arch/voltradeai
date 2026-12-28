@@ -4345,6 +4345,7 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
 // The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
 // page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
 // category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/altimeter"] = { kind: "raw", s: [] }; // plane heights as sent
 FIXTURES["/api/data/airport-wx"] = (req) => {
   const now = Date.now(), M = 60_000;
   const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
