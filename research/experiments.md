@@ -15,6 +15,17 @@ COST: an estimated 1 to 2 MB written once a minute. No rate is raised for any pr
 TESTS: 9 new (one stops a real process and finds both saved copies, planes and filed plans), 2 source pins updated to the corrected line. The poller test fails on the old code.
 PRIOR: 85% that adsb.fi refuses under 2% of requests in the first hour with the zoomed-out map open (was 7%). LIVE CHECK: /api/health aircraft_providers.lanes.adsbfi: `sent` lists tracked-backup, `refused` empty or close to it; after the next release coverage.snapshot.kept.restored_at_boot is in the thousands.
 SWITCH: LIVE_POSITIONS_KEEP=0. ROLLBACK: revert.
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1870)
+TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
+ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
+FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
+CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
+MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
+PICTURE: the tilted Gulf coast is the same to the pixel with and without it, at phone and computer size (repeated 2026-12-28).
+NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
+ROLLBACK: drop the installMapOpening line in datamap.tsx.
+NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
+STARVED: no.
 
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
