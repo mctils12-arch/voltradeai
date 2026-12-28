@@ -326,3 +326,7 @@ export function duration(sec: number): string {
   const m = Math.max(0, Math.round(sec / 60));
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
 }
+
+/** why a card has no route: the server's own note says whether a plan is held back */
+export const noRoute = (note: string): string => /LADD/.test(note) ? "Its owner keeps the filed route private."
+  : /privacy list/.test(note) ? "Filed routes are shown for airline flights only for now." : "No filed route or known route for this plane right now.";

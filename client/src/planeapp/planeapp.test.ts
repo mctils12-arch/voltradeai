@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { ahead, arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { ahead, arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
 import { backSteps } from "./back";
+import { PLAN_HELD_NOTE } from "../../../server/filedPlanPrivacy";
+import { LADD_WITHHELD_NOTE } from "../../../server/laddRegistry";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 
 const plane = (o: Partial<AdaptedAircraft>): AdaptedAircraft => ({ icao24: "ab8c8e", callsign: "SBD843", registration: "N843S", lon: -80.9, lat: 35.2, altitude_m: 11000, on_ground: false, velocity_ms: 240, heading: 90, type: "FA7X", category: "A2", provider: null, seen_pos: 5, stale: false, ...o });
@@ -137,4 +139,10 @@ test("the phone's back button closes what is open, one press each, and then leav
   open.push("card"); back.changed(); run();
   const again = backSteps(h, () => open.length, () => { open.pop(); }, (f) => { jobs.push(f); });
   again.changed(); run(); assert.equal(at, 1);
+});
+
+test("a filed route the server holds back is never called missing", () => {
+  assert.match(noRoute(`x ${PLAN_HELD_NOTE}`), /airline flights only/);
+  assert.match(noRoute(`x ${LADD_WITHHELD_NOTE}`), /owner keeps/);
+  assert.match(noRoute("nothing on file"), /No filed route/);
 });

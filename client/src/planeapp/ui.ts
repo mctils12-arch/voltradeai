@@ -10,8 +10,7 @@ import type { FleetLink, FleetOut } from "./fleet";
 import { cleanQuery } from "./fleetCore";
 import {
   KT_PER_MS, ago, ahead, departedAt, duration, feet, knots, nm, placeClock, placeClockDay, profilePaths, progress, readingAt, trackNotes,
-  type Flight, type TrackNote,
-} from "./data";
+  type Flight, type TrackNote, noRoute } from "./data";
 
 type Snap = "peek" | "half" | "full";
 /** the card pulled down: its name and one line of numbers */
@@ -244,7 +243,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     }
     const filed = plan?.source === "FILED_FAA";
     set("why", p.past && !p.stale ? "" : st.status === "loading" ? "Looking for its route" : st.status === "error" ? "Couldn't load the route. Trying again."
-      : !has ? (/LADD/.test(JSON.stringify(record(plan).honesty ?? "")) ? "Its owner keeps the filed route private." : "No filed route or known route for this plane right now.")
+      : !has ? noRoute(String(record(plan).honesty ?? ""))
       : `${filed ? "Route filed with the FAA" : plan!.source === "HISTORY_PREDICTED" ? "Predicted from its past flights, not filed" : "Usual route for this flight number, not filed"}${plan!.cruiseAltFt ? `, cruise ${plan!.cruiseAltFt.toLocaleString("en-US")} ft${plan!.cruiseAltEstimated ? " (estimate)" : ""}` : ""}.${plan!.pathEstimated ? " The line itself is an estimate." : ""}${plan!.deviation?.state === "OFF_PLAN" ? " It is off that route now." : ""}`);
     if (p.past && !p.stale) $("route").hidden = true;
     drawTrack(p, f);
