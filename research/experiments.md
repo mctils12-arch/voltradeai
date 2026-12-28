@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, by voice 15:14 ET) [PRODUCT] — THE CLOSEST ZOOM FOLLOWS HOW SHARP THE PHOTO IS IN EACH PLACE (client/src/render/imageryZoomLimit.ts + test, lib/baseImagery.ts, components/MapNavCluster.tsx, pages/datamap.tsx) (v1.0.1906)
+TERRITORY: T-CLIENT, the map's zoom limit. No layer, data source or server file.
+ASK: "you can only zoom in so close to the ground at certain layers ... you only have imagery probably 200 feet in this area, maybe 10 feet in this area ... you sort of have to calculate that".
+FOUND: the limit went by the deepest tile level the photo server has. In many places the deep levels are the coarser photo enlarged, so the map let you into a blur. The zoom buttons stopped at 17.5 everywhere, and two picture modes had no limit.
+CHANGED: 1 the stop is the nearer of two: the deepest tile level, and where one pixel of the photo, by the resolution its owner states, covers 2 screen pixels. 2 every mode with a photo under it has the limit, the zoom buttons too. 3 it never pulls the view back while the map moves; at rest it eases back, only when more than a third of a level past. 4 a plane, ship or satellite the camera holds has no ground stop, and one tapped on the ground can be looked at until it fills the view.
+MEASURED WITH THIS BUILD: @@
+TESTS: 11 for the limit, 3 of them new.
+FALSIFIED BY: a place whose photo is sharp at its stop and could be entered further, or a held craft that can't be reached up close.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
