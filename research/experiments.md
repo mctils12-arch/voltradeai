@@ -127961,3 +127961,15 @@ TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts
 LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner's thread, 11:45 ET) [REPAIR] — Whole-day plane tracks: asked at the provider's present address, and a failure is recorded instead of read as "no flights" (server/dayTraceSource.ts, trackedPlanes.ts, aircraftDayTrace.ts, routes.ts) (v1.0.1872)
+TERRITORY: server aircraft modules. DRAFT until the owner has seen it.
+SEEN: on the live site GET /api/data/aircraft/daytrace answered "empty" for planes in the air, so the plane page drew their start as a dashed estimate. Found by the plane page's thread.
+CAUSE: the provider's live map is at https://adsb.lol (its own llms.txt); the code still asked globe.adsb.lol. fetchDayTrace turned every failure into an empty list and logged nothing, so neither the route nor the 15-minute backfill of the tracked planes showed it. NOT KNOWN: the status this server was given, and since when.
+TERMS, read 2026-12-28 on adsb.lol's pages: data ODbL 1.0; 500 requests a day per address without a key, stated for api.adsb.lol. Nothing is said there about the map's track files, so requests are kept few.
+CHANGED: (1) adsb.lol, our own User-Agent, no Referer, no key. (2) dayTraceSource.ts: ok / none (404) / refused / failed, one log line per change. (3) 401, 403 or 429 stops every request for 6 h (30 min for 429, or Retry-After if longer); a refusal is never answered with another address or name. (4) The backfill asks for a plane heard since its last answer, a quiet one every 6 h; it was every plane every 15 minutes. (5) The daytrace answer carries `upstream`, the owner's tracked list `day_trace`.
+HISTORY: the tracked planes' permanent log is written from the live feeds and never from this source, so it lost nothing to this. The backfill's extra points go to the shared hour files, which are kept 30 days. Past days are in the provider's daily archive (github.com/adsblol/globe_history, ODbL).
+TESTS: dayTraceSource.test.ts, 8; one existing expectation follows the new address.
+NOT CHECKED: that the new address answers this server. `upstream` says so within a minute of the release; if it is refused, ask the provider.
+ROLLBACK: revert.
+STARVED: no.
