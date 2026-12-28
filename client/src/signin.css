@@ -1,0 +1,68 @@
+/* SIGN-IN (2026-12-28): sign in, sign up and password reset over the city at night
+   (lib/nightCity.ts). Same type, fields and buttons as the front page; theme tokens only.
+   From 900 px the city fills the window with the form on its dark left; below that it is a
+   band above the form. */
+.vt-signin { position: relative; isolation: isolate; min-height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-body); letter-spacing: normal; }
+.vt-signin *, .vt-signin *::before { box-sizing: border-box; }
+.vt-signin-city { position: absolute; inset: 0 0 auto 0; height: clamp(230px, 38dvh, 420px); z-index: -1; overflow: hidden; }
+.vt-signin-city img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+.vt-signin-city canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vt-signin-city::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 58%, var(--bg-primary) 96%); }
+.vt-signin[data-mode="signup"] .vt-signin-city { height: clamp(200px, 29dvh, 420px); }
+body:has(.vt-signin)::after { display: none; } /* the old screen-line texture (index.css) would lie over the picture */
+
+.vt-signin header { padding: 10px 24px; }
+.vt-signin header a { display: inline-flex; align-items: center; min-height: 44px; font-size: 20px; font-weight: 700; letter-spacing: -0.03em; color: var(--text-primary); text-decoration: none; }
+.vt-signin header span:nth-child(1) { color: var(--text-secondary); }
+.vt-signin header span:nth-child(2) { color: var(--accent); font-size: 15px; font-weight: 600; margin-left: 4px; }
+
+.vt-signin main { width: 100%; max-width: 448px; margin: calc(clamp(230px, 38dvh, 420px) - 124px) auto 0; padding: 0 24px 40px; }
+.vt-signin[data-mode="signup"] main { margin-top: calc(clamp(200px, 29dvh, 420px) - 100px); }
+.vt-signin h1 { margin: 0; font-family: var(--font-body); text-transform: none; font-size: 34px; line-height: 1.1; letter-spacing: -0.035em; font-weight: 700; color: inherit; }
+.vt-signin p { margin: 10px 0 0; font-size: 16px; line-height: 1.55; letter-spacing: normal; color: var(--text-secondary); overflow-wrap: anywhere; }
+.vt-signin form { display: grid; gap: 18px; margin-top: 24px; }
+.vt-signin form > p { margin: 0; }
+
+.vt-signin-field > div:first-child { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 8px; gap: 12px; font-size: 14px; line-height: 1.4; color: var(--text-secondary); }
+.vt-signin-field > div:first-child span { color: var(--text-secondary); }
+.vt-signin-box { position: relative; }
+.vt-signin-box input { width: 100%; height: 50px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary);
+  font: 400 16px var(--font-body); letter-spacing: normal; }
+.vt-signin-box input[type="password"], .vt-signin-box input[autocomplete$="password"] { padding-right: 72px; }
+.vt-signin-box input:hover { border-color: var(--text-tertiary); }
+.vt-signin-box input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.vt-signin-box input:-webkit-autofill { -webkit-text-fill-color: var(--text-primary); box-shadow: 0 0 0 100px var(--bg-secondary) inset; caret-color: var(--text-primary); }
+.vt-signin button { font-family: var(--font-body); letter-spacing: normal; cursor: pointer; }
+.vt-signin-box button { position: absolute; top: 3px; right: 3px; height: 44px; min-width: 60px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text-secondary); font-size: 14px; font-weight: 500; }
+.vt-signin-box button:hover { color: var(--text-primary); }
+.vt-signin-field > div:first-child button, .vt-signin-other button { position: relative; padding: 0; border: 0; background: none; color: var(--accent-bright); font-size: inherit; font-weight: 500; }
+.vt-signin-field > div:first-child button::after, .vt-signin-other button::after { content: ""; position: absolute; inset: -12px -8px; } /* a 44 px target around small text */
+.vt-signin-field > div:first-child button:hover, .vt-signin-other button:hover, .vt-signin p a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.vt-signin p a { color: var(--accent-bright); }
+
+.vt-signin-keep { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: -8px 0; font-size: 15px; color: var(--text-secondary); cursor: pointer; }
+.vt-signin-keep input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.vt-signin .vt-signin-go { width: 100%; min-height: 50px; border: 0; border-radius: 10px; background: var(--accent); color: var(--bg-primary); font-size: 16px; font-weight: 600; transition: background .15s; }
+.vt-signin main > .vt-signin-go { margin-top: 24px; }
+.vt-signin-go:hover:not(:disabled) { background: var(--accent-bright); }
+.vt-signin-go:active:not(:disabled) { transform: translateY(1px); }
+.vt-signin-go:disabled { opacity: 0.6; cursor: default; }
+.vt-signin a:focus-visible, .vt-signin button:focus-visible, .vt-signin-keep input:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 3px; }
+
+.vt-signin .vt-signin-small { font-size: 14px; }
+.vt-signin .vt-signin-other { margin-top: 28px; min-height: 24px; }
+.vt-signin .vt-signin-notice { color: var(--accent-orange); }
+.vt-signin .vt-signin-ok { color: var(--accent-green); }
+.vt-signin .vt-signin-bad { font-size: 15px; color: var(--accent-red); }
+.vt-signin > small { display: none; }
+
+@media (min-width: 900px) {
+  .vt-signin .vt-signin-city, .vt-signin[data-mode="signup"] .vt-signin-city { inset: 0; height: 100%; }
+  .vt-signin-city img { object-position: 100% 100%; }
+  .vt-signin-city::after { background: linear-gradient(90deg, var(--bg-primary) 8%, color-mix(in srgb, var(--bg-primary) 93%, transparent) 28%, transparent 49%); }
+  .vt-signin header { padding: 22px clamp(40px, 6.5vw, 120px); }
+  .vt-signin main, .vt-signin[data-mode="signup"] main { flex: 1; display: flex; flex-direction: column; justify-content: center; max-width: 400px; margin: 0 0 0 clamp(40px, 6.5vw, 120px); padding: 16px 0 72px; }
+  .vt-signin h1 { font-size: 42px; }
+  .vt-signin > small { display: block; position: absolute; right: 28px; bottom: 20px; font-size: 13px; color: var(--text-secondary); }
+}

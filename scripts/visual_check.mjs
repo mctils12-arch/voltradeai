@@ -5948,7 +5948,9 @@ async function main() {
         if (name === "signin" && url.searchParams.get("next") !== "/app#/data") fail(`the page asked for is not remembered (${url.search})`);
         if (await page.locator("[data-vt-map]").count()) fail("the map is on the page of a signed-out visitor");
         const boxes = await page.locator('input[type="password"]').count();
-        if (boxes !== (name === "signup" ? 2 : 1)) fail(`${boxes} password boxes`);
+        if (boxes !== 1) fail(`${boxes} password boxes`);
+        const city = await page.evaluate(() => { const i = document.querySelector(".vt-signin-city img"), r = i?.getBoundingClientRect(); return !!i && i.naturalWidth > 0 && r.width >= innerWidth - 1 && r.height >= 190; });
+        if (!city) fail("the city picture is missing or too small");
         if (name === "signup" && !(await page.locator('input[autocomplete="name"]').count())) fail("no box for a name");
       }
       if (name === "profile") {
