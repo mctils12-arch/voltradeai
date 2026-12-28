@@ -127841,6 +127841,17 @@ CHANGED: the manifest says so. The test writes a record through archiveGp and re
 NOT A FAULT: nrcreactorstatus reads late because NRC itself has posted nothing after 12-23 (its 2026 page, read 00:07Z). The four FAA chart rows wait on the bake settings already on the owner's list.
 ALSO, air quality: Google billing was switched on at about 19:05 ET. The 00:13Z sweep brought readings for 15 of 16 sites and one refusal (cushing_plains), and the page said the API was not enabled, because any one refusal set that note. It is now set only when no site answered; the refused site keeps its own line in `issues`. New test, fails before.
 LIVE CHECK after deploy: archive:satellites leaves not_fresh.
+
+## 2026-12-28 (owner-asked site review, 06:40 ET) [REPAIR] — Taxes page: right for gains without other income, for wash sales and for the tax year, on the 2026 tables (alphadesk/alphadesk/tax_engine.py; client/src/pages/taxes.tsx, lib/taxTrades.ts, lib/stateTax.ts, lib/errorText.ts; test_tax_engine_2026.py) (v1.0.1856)
+TERRITORY: alphadesk tax engine and its page. No bot file: the bot's own tax filter (tax_filter.py, server/taxAware.ts) does not use this engine.
+WHY NOW: the page is used for year-end sales, and it was off by thousands. Split from the larger page round so it can go first.
+FOUND by running the engine, single filer: 1 no other income: a $60,000 long-term gain owed $1,582.50, right is $0 (what is left of the standard deduction was thrown away). 2 a loss of $5,000 with a rebuy sold for +$6,000 taxed $6,000, right is $1,000: the loss has to move into the new shares. 3 a closed position, and the rest of one purchase, counted as wash sales. 4 two trades with no symbol counted as one stock. 5 a sale on Dec 30 and one on Jan 5 were netted in one year. 6 the wash-sale list was read against another list's positions, so with an open trade above it the wrong loss could be dropped. 7 self-employment tax ignored wages. 8 the live page still used the 2025 tables.
+CHANGED: the seven above; the 2026 tables come from the waiting #2218, unchanged. The page takes shares still held (symbol, account, buy date), refuses amounts below zero, says when a figure is older than the inputs, and Enter works. State rates are the 2026 ones from #2218.
+CHECKED against Rev. Proc. 2025-32 (brackets, 0% and 15% limits, standard deduction: every number), Pub. 550's rule, 26 CFR 1.1091-1 (30 days each side, earliest purchase first, one purchase for one loss; its example 1 is a test), Rev. Rul. 2008-5 (a rebuy in an IRA loses the loss) and SSA (wage base $184,500).
+LIMITS, said on the page: trades carry no share count, so one rebuy is taken to replace the whole lot; the state part is one flat rate. Not covered: options on the same stock, carried-over losses from earlier years, qualified dividends.
+TESTS: 20 in test_tax_engine_2026.py (15 worked examples new), taxTrades +2; the engine's own selftest 79 pass, its example trades moved from 2025 to 2026 because only the tax year counts now.
+MERGE NOTE: #2218 and #2240 change taxes.tsx too (new look). At their turn keep their layout and this file's logic.
+NOT CHECKED: `npm run visual`.
 ROLLBACK: revert.
 STARVED: no.
 
@@ -127877,6 +127888,7 @@ NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
+<<<<<<< HEAD
 ## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1866)
 ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
 FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
@@ -127886,3 +127898,15 @@ PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame i
 TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
 ROLLBACK: revert.
 STARVED: no.
+=======
+## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
+VERSION: v1.0.1857.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
+DATA: 7,846 PHMSA operator reports, 2010-01-01 to 2026-01-31: 5,850 hazardous liquid, 1,996 gas transmission or gathering; 77 with a death or an in-patient injury. Every row has a position and a date.
+FOUND AND FIXED: (1) the source date was the download day. It is now the date of PHMSA's file inside the zip, 2026-02-27, so the layer says STALE: the DOT portal's copy is ten months behind. (2) three gas reports carry a positive longitude that puts Louisiana and Alabama pipelines in Asia; the sign is restored, the card says so, confidence "derived". Guam and the Marianas are exempt.
+PAGE: one effect, a legend block, a facilities row. Below zoom 4 only reports with a death or injury are drawn. The "status changed" legend row appears only when the file holds such changes (none yet: that needs two builds of the asset layers).
+CHECKED: every feature through scripts/tileset_bake.py; builder and client tests.
+FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
+STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
+ROLLBACK: revert.
+>>>>>>> origin/main
