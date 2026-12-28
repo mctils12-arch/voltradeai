@@ -54,6 +54,8 @@ import { aircraftLiveLookup, type AircraftLiveLookup, type AircraftLiveState } f
 import { nearestAirport } from "./airportsIndex";
 import { loadEntitySpine } from "./aircraftEntities";
 import { normalizeReg, TRACKED_CAP, type TrackedPlane } from "./trackedPlanes";
+import { isOwnerSession } from "./ownerAccess";
+import { TRACKED_OWNER_NOTE } from "./trackedAccess";
 import { HOT_TIER_FLOOR_DAYS, effectiveRetentionDays, retentionConfig } from "./archiveOffload";
 import { r2ConfigFromEnv } from "./r2Client";
 import { registerHeapGauge, trackMap } from "./heapDiag";
@@ -904,6 +906,8 @@ export interface TrackDataDeps {
   live?: () => AircraftLiveLookup | null;
   /** the server's tracked tail list (routes.ts passes the poller's registry) */
   tracked?: () => TrackedPlane[];
+  /** the tracked list is the owner's: nobody else is told what is on it (trackedAccess.ts) */
+  isOwner?: (req: object) => boolean;
   nearest?: NearestAirportFn;
   faaByReg?: (reg: string) => string | null;
 }
@@ -925,6 +929,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
   const base = () => deps.baseDir || archiveBaseDir();
   const live = deps.live ?? aircraftLiveLookup;
   const tracked = deps.tracked ?? (() => []);
+  const isOwner = deps.isOwner ?? isOwnerSession;
   // QC-2 rule of the trips route: fixed-wing fields only
   const nearest: NearestAirportFn = deps.nearest ?? ((la, lo) => nearestAirport(la, lo, 6, ["L", "M", "S", "W"]));
   const faaByReg = deps.faaByReg ?? ((reg: string) => faaHexForReg(reg));
@@ -1094,7 +1099,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
     const parsed = parseFleetQuery(req.query as Record<string, unknown>);
     if (!parsed.ok) return res.status(400).json({ error: parsed.error });
     const t = now();
-    const trackedPlanes = tracked();
+    const owner = isOwner(req), trackedPlanes = owner ? tracked() : [];
     // no tails given: the server's tracked list IS the saved fleet
     const asks: FleetAsk[] = parsed.value.explicit
       ? parsed.value.asks
@@ -1166,10 +1171,10 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
           live_note: lv.live_note,
         };
       });
-      res.set("Cache-Control", "public, max-age=30");
+      res.set("Cache-Control", "no-store"); // the owner's answer is not a visitor's
       res.json({
         at: t, kind: "raw",
-        asked: parsed.value.explicit ? "the tails/hexes in the request" : "no tails given: the server's tracked list",
+        asked: parsed.value.explicit ? "the tails/hexes in the request" : owner ? "no tails given: the server's tracked list" : `no tails given. ${TRACKED_OWNER_NOTE}`,
         count: aircraft.length,
         aircraft,
         limits: {
