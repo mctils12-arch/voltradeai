@@ -61,7 +61,10 @@ import {
   TZ_MARK_WIDTH_PX,
   altRampColor,
 } from './trackModel.js';
-import { AIR_MESHES, AIR_MESH_STRIDE, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
+import type { TierReading } from '../deviceTier.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, craftFloorPx, cssPixelRatio, metresPerPx, requestCraft } from '../models/craftField.js';
+import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
@@ -138,6 +141,8 @@ export const MARKER_DOT_RGBA: [number, number, number, number] =
 
 /** glyph size on screen, px (airLayer's AIR_PIXELS sizing convention). */
 export const MARKER_PIXELS = 30;
+/** the selected plane's own 3D model is never smaller than this (CSS px) */
+export const MARKER_MODEL_MIN_PX = 72;
 /** ground dot radius on screen, px. */
 export const MARKER_DOT_PX = 5;
 
@@ -560,6 +565,10 @@ export interface TrackMarker {
   /** AIR_SHAPE code — the selected aircraft's class silhouette
    *  (symbols-not-dots holds for the marker too). */
   shape: number;
+  /** the aircraft type's 3D model; null = the class silhouette above */
+  model?: AirModel | null;
+  /** standing on the ground (wheels down) */
+  onGround?: boolean;
   /** the position is an ESTIMATE or held (no real fix for over 30 s): the
    *  glyph, drop line and ground dot are drawn at TRACK_ESTIMATED_ALPHA */
   estimated?: boolean;
@@ -613,6 +622,9 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** the last tail input (getTailEnd — the planned-route seam source). */
   private tail: TrackTail | null = null;
   private marker: TrackMarker | null = null;
+  /** the selected plane as its own type's model */
+  private readonly craft = new CraftField({ meshBudgetMB: 4 });
+  private craftShown = false;
   private altScale = 1;
   private dirty = false;
   private tailDirty = false;
@@ -680,6 +692,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
           this.mGlyphBuffer, this.mDotBuffer, this.mLineBuffer]) if (b) gl.deleteBuffer(b);
       }
     } catch { /* context gone — handles are already invalid */ }
+    this.craft.dropGl(gl ? (gl as WebGL2RenderingContext) : null);
     this.program = this.mProgram = null;
     this.buffer = this.indexBuffer = this.tailBuffer = this.tailIndexBuffer = null;
     this.mGlyphBuffer = this.mDotBuffer = this.mLineBuffer = null;
@@ -982,6 +995,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.mGlyphShape = shape;
     }
 
+    // standing on the ground as a full-size model: nothing to drop a line to
+    if (m.onGround && this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : 0, w)) return;
     // 1) AGL drop line (only when altitude is known — never invent AGL)
     if (hasAlt) {
       if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_LINE_RGBA));
@@ -1000,6 +1015,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
     gl.enableVertexAttribArray(this.mALocal);
     gl.vertexAttribPointer(this.mALocal, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, DOT_SEGS * 3);
+    if (this.drawMarkerModel(gl, args, m, hasAlt ? m.altM : altZ / (this.altScale || 1), w)) {
+      gl.disableVertexAttribArray(this.mALocal);
+      return;
+    }
     // 3) the aircraft at altitude (altFrac 1): world-space 3D mesh, nose
     // along the track, pitched by the climb (airLayer's airWorldVertex)
     if (this.mU.color) gl.uniform4fv(this.mU.color, faded(MARKER_GLYPH_RGBA));
@@ -1011,6 +1030,30 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (this.mU.world) gl.uniform1f(this.mU.world, 0);
     gl.disableVertexAttribArray(this.mALocal);
   }
+
+  /** True when the selected plane's own model was drawn. While it is still
+   *  downloading (or the type has none) the class silhouette stands in. */
+  private drawMarkerModel(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, m: TrackMarker, altM: number, bufferW: number): boolean {
+    this.craftShown = false;
+    const wake = () => { this.map?.triggerRepaint(); };
+    if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, wake)) return false;
+    const zoom = this.map?.getZoom() ?? 0, floorCss = Math.max(MARKER_MODEL_MIN_PX, craftFloorPx(zoom, m.model.lengthM) * 1.8);
+    const px = Math.max(floorCss, m.model.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
+    const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
+    const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(m.model.model), () => this.map?.triggerRepaint());
+    this.craft.setItems([{
+      model: m.model.model, mercX: m.mercX, mercY: m.mercY, altM, headingDeg: m.headingDeg,
+      climb: Number.isFinite(m.climb) ? (m.climb as number) : 0, velX: 0, velY: 0, ground: !!m.onGround, scaleX: 1, scaleY: 1,
+      floorPx: floorCss * cssPixelRatio(this.map, bufferW),
+      band: m.onGround || Number.isNaN(m.altM) ? AIR_BAND.GROUND : m.altM < 3000 ? AIR_BAND.LOW : AIR_BAND.CRUISE, paint: m.model.painted?.paint, hi: true, close,
+    }], m.mercX, m.mercY);
+    this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() });
+    this.craftShown = this.craft.size > 0;
+    return this.craftShown;
+  }
+
+  /** the selected plane was drawn as its own type's model (harness seam) */
+  isMarkerModelShown(): boolean { return this.craftShown; }
 
   private bindProjection(
     gl: WebGL2RenderingContext,
@@ -1112,4 +1155,4 @@ export class FlightTrackLayer implements CustomLayerInterface {
 // (≤ 25 pieces). 2048 is the full-tier ceiling (terrainFollow.trackBudget). maxFeatures counts TRAIL POINTS,
 // not aircraft — this layer draws one selected aircraft's history.
 export const maxFeatures = FT_MAX_FEATURES;
-export const vramBudget = 2; // MB
+export const vramBudget = 2 + 4; // MB: track strips, then the selected plane's model

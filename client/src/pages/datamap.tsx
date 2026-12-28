@@ -194,7 +194,10 @@ import { mercatorToSphere } from "@/lib/orbital/occlusion";
 import { nightPolygon } from "@/lib/celestial/ephemeris";
 import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
-import { loadRealModel, realModelLabel } from "@/lib/orbital/realMesh";
+import { satDesignFor, satDesignLabel } from "@/lib/models/satDesigns";
+import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
+import { shipModelFor, shipModelLabel } from "@/lib/models/shipTypes";
+import { VesselLayer, symbolHandover } from "@/lib/vesselLayer";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
 import { AirlineGroupNav } from "@/components/AirlineGroupNav";
 import { MapSearch } from "@/components/MapSearch";
@@ -2029,7 +2032,7 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ background: "#a06bff" }} /> Track: {fmtAltitudeCompact(TRACK_ALT_DOMAIN_M[1])} and up</span>
                     <span className="vt-legend-chip"><i style={{ background: "#1e5fd6" }} /> Ground trace</span>
                     <span className="vt-legend-chip"><i style={{ background: "#8fd0ff", opacity: TRACK_ESTIMATED_ALPHA }} /> Faded plane + last stretch: estimated position (no fix for 30 s+)</span>
-                    <span className="vt-legend-note">zoom in (z8+): planes become 3D silhouettes at their real altitude, with a drop-line to the ground — shape = broadcast aircraft class (light / airliner / heavy / fast / rotor), color = altitude band; tilt the map to see them fly above the terrain. Click a plane: its archived track draws in 3D — an altitude line and translucent curtain colored teal→blue→violet by altitude on one fixed scale, plus a ground trace draped on the terrain; the bottom ALTITUDE/TIME panel replays the same track (gaps where altitude wasn't broadcast)</span>
+                    <span className="vt-legend-note">zoom in (z8+): planes become 3D at their real altitude, with a drop-line to the ground — each drawn as its own type where we have a model (airliners in their airline's usual colors, without logos; private planes in paint schemes of ours; all tinted by altitude band while small), else the class shape (light / airliner / heavy / fast / rotor) in its altitude color; the card says which; tilt the map to see them fly above the terrain. Click a plane: its archived track draws in 3D — an altitude line and translucent curtain colored teal→blue→violet by altitude on one fixed scale, plus a ground trace draped on the terrain; the bottom ALTITUDE/TIME panel replays the same track (gaps where altitude wasn't broadcast)</span>
                     {/* O6-4: operator filter — broadcast callsign prefixes (ICAO
                         telephony codes), one airline's sky at a time */}
                     <div className="vt-satfinder-groups vt-legend-airlines" style={{ width: "100%", marginTop: 4 }}>
@@ -2110,6 +2113,7 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon={VESSEL_ICON.cargo} color={VESSEL_COLOR.cargo} label="Cargo" />
                     <LegendIcon icon={VESSEL_ICON.passenger} color={VESSEL_COLOR.passenger} label="Passenger" />
                     <LegendIcon icon={VESSEL_ICON.fishing} color={VESSEL_COLOR.fishing} label="Fishing / Tug / Small" />
+                    <span className="vt-legend-note">zoom in (z11+): ships become 3D — a general shape for the type each one broadcasts, stretched to its broadcast length and beam, never its own design; a ship that sends no type keeps the symbol</span>
                   </>
                 )}
                 {enabled.trains && <LegendIcon icon="vt-train" color="#2dd4bf" label="Train" />}
@@ -5685,6 +5689,10 @@ export default function DataMapPage() {
   }, [mapReady]);
   const flightMarkerPosRef = useRef<{ lng: number; lat: number; altDisp: number } | null>(null);
   const flightShapeRef = useRef(0);
+  /** the selected plane's own 3D model (lib/models/airTypes); null = class silhouette */
+  const flightModelRef = useRef<ReturnType<typeof paintedModelFor>>(null);
+  /** the selected plane's last fix said wheels on the ground */
+  const flightOnGroundRef = useRef(false);
   // ── FOLLOW ↔ FREE LOOK around the selection (owner 2026-12-15; lib/selectionCamera.ts) ──
   // Where the selected MOVING thing is drawn right now: the plane's marker (it glides between fixes), else
   // its last real fix; a satellite's propagated position. Static features (lines, sites) have no arrow.
@@ -6665,6 +6673,7 @@ export default function DataMapPage() {
     // prefers them over derivation while live)
     lastLiveKtsRef.current = row.velocity_ms == null ? null : row.velocity_ms * 1.94384;
     lastLiveHeadingRef.current = row.heading ?? null;
+    flightOnGroundRef.current = row.on_ground === true;
     if (opts.vsFpm != null) lastLiveVsRef.current = { t: fix.t, fpm: opts.vsFpm };
     syncSignalRef.current(); // back this instant, not at the next second's check
     const before = airCrumbsRef.current.crumbs;
@@ -6887,6 +6896,8 @@ export default function DataMapPage() {
             headingDeg: headingDeg ?? 0,
             climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
             shape: flightShapeRef.current,
+            model: flightModelRef.current,
+            onGround: flightOnGroundRef.current,
             estimated: !!tailEnd?.estimated,
           });
           syncHiddenAircraftIcon(map, fid);
@@ -6914,6 +6925,7 @@ export default function DataMapPage() {
           // from the recorded fixes; null either way -> level)
           climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
           shape: flightShapeRef.current,
+          model: flightModelRef.current,
         });
       }
       flightMarkerPosRef.current = { lng: lon, lat, altDisp: Number.isNaN(alt) ? 0 : displayAltReal(map, alt, lon, lat) };
@@ -7149,7 +7161,7 @@ export default function DataMapPage() {
     }
     const open = vesselClickRef.current;
     if (!open) return `${h.name}: the map is centred on its last position; turn on the vessels layer to open its card.`;
-    void open({ cls: classifyVessel(h.shiptype), name: h.name, mmsi: h.mmsi, kts: null, heading: 0, destination: "" }, { lng: h.lon, lat: h.lat });
+    void open({ cls: classifyVessel(h.shiptype), shiptype: h.shiptype, name: h.name, mmsi: h.mmsi, kts: null, heading: 0, destination: "" }, { lng: h.lon, lat: h.lat });
     return null;
   }, []);
   const openKeyCb = useCallback(() => {
@@ -9179,6 +9191,17 @@ export default function DataMapPage() {
     // O6-2: per-index class forms (null until SATCAT lands); minis appear
     // in the close-zoom band without a click — catalogued classes only.
     let miniForms: (FormKind | null)[] | null = null;
+    // each mini's own design, worked out once when it first comes into view
+    const miniDesigns = new Map<number, string | null>();
+    const miniDesign = (index: number, altMeters: number): string | null => {
+      let m = miniDesigns.get(index);
+      if (m === undefined) {
+        const g = orbitalGpRef.current?.[index], sc = g ? satcatByNorad?.get(g.noradId) : undefined;
+        m = g && sc ? satDesignFor({ name: g.name ?? sc.name, objectType: sc.objectType, rcsSize: sc.rcsSize, altKm: altMeters / 1000 })?.model ?? null : null;
+        miniDesigns.set(index, m);
+      }
+      return m;
+    };
     let miniCount = 0;
     let minisDrawn: ReadonlySet<number> = new Set();
     const updateMinis = () => {
@@ -9211,8 +9234,8 @@ export default function DataMapPage() {
           minisDrawn,
         );
         miniCount = minis.length;
-        minisDrawn = new Set(minis.map((m) => m.index));
-        modelLayer.setMinis(minis, () => layer.getGlideSec());
+          minisDrawn = new Set(minis.map((m) => m.index));
+          modelLayer.setMinis(minis.map((m) => ({ ...m, design: miniDesign(m.index, m.altMeters) })), () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
     };
     const publishOrbitalStatus = () => {
@@ -9451,6 +9474,7 @@ export default function DataMapPage() {
           if (g && satcatByNorad) {
             satLayerRef.current?.setShapeCodes(shapeCodesFromSatcat(g, satcatByNorad));
             miniForms = formsFromSatcat(g, satcatByNorad); // O6-2 minis unlock
+            miniDesigns.clear();
           }
         }).catch(() => {});
       },
@@ -9757,6 +9781,7 @@ export default function DataMapPage() {
       // constellation name stem; null = honestly unmapped, never guessed).
       if (satcatState === "error") ensureSatcat(); // failed earlier → retry on demand (this card stays honest, the next click enriches)
       const sc = satcatByNorad?.get(g.noradId) ?? null;
+      const design = sc ? satDesignFor({ name: g.name ?? sc.name, objectType: sc.objectType, rcsSize: sc.rcsSize, altKm }) : null;
       const op = sc
         ? resolveOperator(sc.owner, sc.country) ??
           resolveOperator(nameStemForOperator(g.name ?? sc.name), sc.country)
@@ -9783,24 +9808,13 @@ export default function DataMapPage() {
         // (unknown class = honest ring-only follow, never a guessed spacecraft)
         const focusForm = sc ? classFormNamed(sc.objectType, sc.rcsSize, g.name ?? sc.name) : null;
         satModelLayerRef.current?.setForm(focusForm);
-        // O5-3b: REAL model where a verified public asset exists. Cleared
-        // FIRST so the previous target's model never rides this orbit.
-        satModelLayerRef.current?.setRealMesh(null);
-        // name passed through: ISS MODULE entries (e.g. "ISS (UNITY)"
-        // 25575) resolve to the station model — live report 2026-07-16
-        if (realModelLabel(g.noradId, g.name ?? sc?.name)) {
-          const wantNorad = g.noradId;
-          loadRealModel(wantNorad, g.name ?? sc?.name).then((mesh) => {
-            if (!mesh) return; // fetch/decode failed → representative form stays
-            if (satFollowRef.current?.noradId !== wantNorad) return;
-            satModelLayerRef.current?.setRealMesh(mesh);
-          });
-        }
+        // its own design where we have one (lib/models/satDesigns); set on
+        // every follow so the previous target's model never rides this orbit
+        satModelLayerRef.current?.setDesign(design?.model ?? null);
         // O6 ring fix: seed the altitude-anchored ring/model IMMEDIATELY
         // (the next worker tick takes over) — no geojson ground-point ring.
         satModelLayerRef.current?.setAnchor({ mercX: t.mercX, mercY: t.mercY, altMeters: s.altMeters });
       }
-      const realLabel = realModelLabel(g.noradId, g.name ?? sc?.name);
       // feature claim (round 16): the sat card owns this click — the
       // deferred click-off handler drops the plane curtain but not the card
       try { if (e?.originalEvent) e.originalEvent.__vtFeatClaim = true; } catch {}
@@ -9864,8 +9878,8 @@ export default function DataMapPage() {
             ? "FOLLOWING: the camera stays on this object as it moves. Drag to turn and tilt around it, all the way under it, with the real stars behind; pinch or scroll to zoom, two fingers (or right-drag) to slide it, double tap to centre. Tap anywhere off it (or \"sat lock\") to let go and be back on the ordinary map; the orbit track stays until you close this card (✕)."
             : "No live position this tick (incomplete or decayed elements, or filtered out by a group chip) — identity only, nothing followed.",
           t ? "Orbit track shown: one full period, SGP4-propagated from the epoch elements — the real path, not a drawn ellipse." : null,
-          t && realLabel
-            ? `On-map 3D: ${realLabel}.`
+          t && design
+            ? `On-map 3D: ${satDesignLabel(design, g.name ?? sc?.name)}.`
             : t && sc ? `On-map 3D: ${formLabel(classFormNamed(sc.objectType, sc.rcsSize, g.name ?? sc.name))}.` : null,
           isStationComplex(g.name)
             ? "One station, one object: modules cataloged separately (e.g. UNITY, NAUKA) are collapsed into this single entry — visiting vehicles stay separate."
@@ -12098,7 +12112,7 @@ export default function DataMapPage() {
             displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, altM, lon, lat, onGround, false),
           });
           airRows = built.rows;
-          airLayer.setInstances(built.inst, built.groups);
+          airLayer.setInstances(built.inst, built.groups, built.models);
           return built;
         };
         airPayloadRef.current = rowsIn; // terrain toggles re-datum without waiting a poll
@@ -12248,6 +12262,8 @@ export default function DataMapPage() {
         // the click-time stat chips; the replay marker's class silhouette
         // keeps SYMBOLS-NOT-DOTS for the selected craft.
         flightShapeRef.current = shapeForCategory(p.category ?? null);
+        flightModelRef.current = paintedModelFor({ type: p.type, callsign: p.callsign, icao24: p.icao24 });
+        flightOnGroundRef.current = false; // until its next fix says so
         lastLiveKtsRef.current = p.kts != null && p.kts !== "" ? Number(p.kts) : null;
         lastLiveHeadingRef.current = p.heading != null ? Number(p.heading) : null;
         flightClockRef.current = { t: 0, live: true, playing: false };
@@ -12265,7 +12281,8 @@ export default function DataMapPage() {
             { label: "ICAO24", value: String(p.icao24 || "—") },
           ],
           sourceTag: "ADS-B",
-          body: `Planned route (gray curtain ahead of the plane): FILED when a filed US flight plan is held, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
+          body: `On-map 3D: ${airModelLabel(p.type, p.callsign, p.icao24)}. ` +
+                `Planned route (gray curtain ahead of the plane): FILED when a filed US flight plan is held, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
                 `trail is our own archived feed history — the 3D altitude line + translucent curtain climb at the RECORDED altitude, colored low-teal → cruise-blue → high-violet across this track's altitude range, with the ground trace draped on the terrain (gaps where altitude wasn't broadcast). ` +
                 `Archived history is sampled every 1-5 min, so straight segments join real recorded fixes (never smoothed into invented curves); while this card is open the newest segment extends LIVE at the ~15s feed cadence. ` +
                 `GND SPD is the live broadcast; VERT SPD is the broadcast vertical rate when the selected-plane fast lane has one for the current fix, otherwise (and for replay speeds) derived from consecutive recorded fixes.`,
@@ -12488,7 +12505,18 @@ export default function DataMapPage() {
       return;
     }
     setStatus("vessels", "loading");
-    return wireLivePoints({
+    // from VESSEL_3D_MIN_ZOOM each ship is a lit model of its class; the
+    // symbols under them only turn transparent, so they stay clickable
+    const shipLayer = new VesselLayer({
+      onCovered: (all) => {
+        if (!map.getLayer("vessels-sym")) return;
+        const next = symbolHandover(map.getPaintProperty("vessels-sym", "icon-opacity"), all);
+        if (next !== null) map.setPaintProperty("vessels-sym", "icon-opacity", next as any);
+      },
+    });
+    try { map.addLayer(shipLayer); } catch (e) { console.warn("[VT] ship models wait for the layer keeper:", e); }
+    customLayerRegistryRef.current.set("vessels-3d", shipLayer);
+    const stopWire = wireLivePoints({
       id: "vessels",
       intervalMs: 20_000,
       toFeatures: (d) => (d.vessels || []).map((v: any) => {
@@ -12498,13 +12526,17 @@ export default function DataMapPage() {
           geometry: { type: "Point", coordinates: [v.lon, v.lat] },
           properties: {
             icon: VESSEL_ICON[cls], cls, color: VESSEL_COLOR[cls],
-            heading: v.cog ?? 0,
+            // where the bow points when the ship sends it, else its course
+            heading: v.hdg ?? v.cog ?? 0,
+            m3d: !!shipModelFor(v.shiptype, v.name, v.len),
+            shiptype: v.shiptype ?? null, len: v.len ?? null, beam: v.beam ?? null,
             name: v.name, mmsi: v.mmsi,
             kts: v.sog == null ? null : Math.round(v.sog),
             destination: v.destination || "",
           },
         };
       }),
+      onData: (d) => shipLayer.setVessels(d.vessels || []),
       toVectors: (d) => (d.vessels || [])
         .filter(vesselDrawsHeadingLine)
         .map((v: any) => ({
@@ -12539,7 +12571,11 @@ export default function DataMapPage() {
             { label: "Flag", value: flag || "—" },
           ],
           sourceTag: "AIS",
-          body: `${p.destination ? `Destination (AIS-broadcast): ${p.destination}` : "Destination: not broadcast"}`,
+          body: [
+            p.destination ? `Destination (AIS-broadcast): ${p.destination}` : "Destination: not broadcast",
+            p.len ? `Size (AIS-broadcast): ${p.len} m long${p.beam ? `, ${p.beam} m wide` : ""}` : null,
+            `On-map 3D: ${shipModelLabel(p.shiptype, p.name, p.len, p.beam)}.`,
+          ].filter(Boolean).join("\n"),
           trailId: p.mmsi, trailKind: "vessels", dossierKey,
           links: [
             { label: "MarineTraffic", href: `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${p.mmsi}` },
@@ -12554,6 +12590,12 @@ export default function DataMapPage() {
         setDetail(prev => prev && prev.trailId === p.mmsi ? { ...prev, trailNote: note, trailLastT: lastT } : prev);
       }),
     });
+    return () => {
+      stopWire();
+      customLayerRegistryRef.current.delete("vessels-3d"); // intentional removal, not a restore case
+      try { if (map.getLayer("vessels-3d")) map.removeLayer("vessels-3d"); } catch (e) { console.warn("[VT] ship models removal:", e); }
+      shipLayer.dispose();
+    };
   }, [enabled.vessels, mapReady, layers, wireLivePoints, setStatus]);
 
   // ── cable ships (RAW; lib/cableShips.ts): the vessel feed filtered by MMSI on the server ──
