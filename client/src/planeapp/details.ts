@@ -77,11 +77,11 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
     { id: "strips-name", type: "symbol", source: FIELDS, minzoom: 10.5, filter: ["!", PUBLIC_USE], layout: { ...portText, "text-field": ["concat", ["get", "n"], "\n", ["get", "c"]], "text-size": 11 }, paint: text(blue) },
     { id: "places-water", type: "symbol", ...place, layout: { ...name, "text-offset": [0, 0] }, filter: waterLabelFilter(wet, water), paint: text("rgba(125,211,252,0.95)") },
     { id: "places-city", type: "symbol", ...place, layout: name, filter: ["all", town, kind("city", "island"), standing], paint: text("rgba(202,213,228,0.92)") },
-    { id: "places-state", type: "symbol", ...place, minzoom: 2.8, filter: ["all", kind("state"), ["!", HOME], shown], maxzoom: 8, layout: { ...stateText, "text-field": ["get", "name"] }, paint: statePaint },
+    { id: "places-state", type: "symbol", ...place, minzoom: 2.8, filter: ["all", kind("state"), ["!", HOME], shown], maxzoom: 8, layout: { ...stateText, "text-field": ["case", ["==", ["slice", ["get", "name"], 0, 10], "Estado de "], ["slice", ["get", "name"], 10], ["get", "name"]] }, paint: statePaint },
     // two letters from far out, the whole name from closer
     { id: "home-state", type: "symbol", source: STATE_NAMES, minzoom: 2.3, maxzoom: 8.5, layout: { ...stateText, "text-field": ["step", ["zoom"], ["get", "short"], 4.6, ["get", "name"]] }, paint: statePaint },
     // every airport has a dot; the names come in as the map comes closer, the large ones first
-    { id: "fields-dot", type: "circle", source: FIELDS, minzoom: NEAR_FROM, paint: dot([0.9, 1.1, 3], 0.6) },
+    { id: "fields-dot", type: "circle", source: FIELDS, minzoom: 6, paint: dot([0.9, 1.1, 3], 0.6) },
     { id: "airports-dot", type: "circle", source: AIRPORTS, minzoom: 2, paint: dot([0.9, 1.7, 4], 0.75) },
     { id: "fields-name", type: "symbol", source: FIELDS, minzoom: 8, filter: PUBLIC_USE, layout: { ...portText, "text-field": ["step", ["zoom"], ["get", "n"], 10.5, ["concat", ["get", "n"], "\n", ["get", "c"]]], "text-size": 11 }, paint: text(blue) },
     { id: "airports-name", type: "symbol", source: AIRPORTS, minzoom: 2.3, filter: near,

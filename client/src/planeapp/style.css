@@ -120,4 +120,20 @@ dl{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:0}dt{font-siz
 .msg{padding:14px 0;color:var(--soft)}
 #nogl{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:40px;color:var(--soft)}
 .maplibregl-control-container{display:none}
+/* a computer or a tablet: search, the two screens and the open plane in a panel at the side, the map beside it */
+body.wide{--panel:min(380px,46vw)}
+body.wide::before{content:"";position:fixed;left:0;top:0;bottom:0;width:var(--panel);background:var(--raised);border-right:1px solid var(--line)}
+body.wide #map,body.wide #notes{left:var(--panel)}
+body.wide #find{width:calc(var(--panel) - 32px);right:auto;background:var(--bg)}
+body.wide #count{left:calc(var(--panel) + 16px);top:calc(var(--sat) + 16px)}
+body.wide #tools,body.wide.under #tools{top:calc(var(--sat) + 16px)}body.wide #layerBox,body.wide.under #layerBox{top:calc(var(--sat) + 16px)}
+body.wide #info,body.wide.under #info{left:calc(var(--panel) + 8px);bottom:calc(var(--sab) + 4px)}body.wide #credits{left:calc(var(--panel) + 16px);right:auto;width:360px;bottom:calc(var(--sab) + 44px)}
+body.wide #tabs{left:16px;right:auto;width:calc(var(--panel) - 32px);top:calc(var(--sat) + 76px);bottom:auto;height:48px;padding:4px;gap:4px;border:0;border-radius:14px}
+body.wide #tabs button{flex-direction:row;gap:8px;font-size:14px;font-weight:600;border-radius:10px}body.wide #tabs [data-tab=map]{display:none}body.wide #tabs [aria-current]{background:#12294a}
+body.wide #close,body.wide #star{top:calc(var(--sat) + 76px);background:var(--bg)}body.wide #star{left:calc(var(--panel) - 60px);right:auto}
+body.wide #sheet,body.wide #fleet,body.wide #schedule{left:0;right:auto;width:calc(var(--panel) - 1px);top:calc(var(--sat) + 132px);bottom:0;border:0;border-radius:0;background:var(--raised)}
+body.wide #schedule{padding-top:10px}body.wide .stop{background:var(--bg)}
+body.wide .grip,body.wide #head::before{display:none}body.wide #head{padding-top:4px}body.wide #sheet{transition:none}
+body.wide #search{right:auto;width:calc(var(--panel) - 1px);background:var(--raised)}body.wide #search form{background:var(--bg)}
+@media (hover:hover){button{cursor:pointer}.plane:hover,.flight:hover,.row:hover{background:rgba(77,159,255,.07)}.glass:hover,.stop:hover{border-color:#33486a}}
 @media (prefers-reduced-motion:reduce){#sheet{transition:none}}

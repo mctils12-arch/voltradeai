@@ -5,6 +5,8 @@ import { AirLayer, AIR_3D_MIN_ZOOM, pickNearestAircraftScreen, pickNearestAircra
 import { FlightTrackLayer } from "@/lib/air/flightTrackLayer";
 import { ESRI_IMAGERY_TILES } from "@/lib/baseImagery";
 import { surfacePixelRatio } from "@/lib/deviceTier";
+import { installGroundFill } from "@/lib/groundFill";
+import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { DEFAULT_SKY } from "@/lib/globeAtmosphere";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
 import { IMAGERY_PIN_MAXZOOM, baseMapMotionOptions, baseRasterPaint } from "@/render/mapBaseConfig";
@@ -57,7 +59,7 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
     container, maxPitch: 84, renderWorldCopies: false, maxTileCacheZoomLevels: 8, ...baseMapMotionOptions(),
     // three device pixels per point cost the phone 2.25 times the work of two, for no visible gain
     pixelRatio: Math.min(surfacePixelRatio(), ratio),
-    center: [-81.8, 34.8], zoom: 3.35, pitch: 40, attributionControl: false,
+    center: [-81.8, 34.8], zoom: container.clientWidth > 900 ? 4.4 : 3.35, pitch: 40, attributionControl: false,
     style: {
       version: 8, glyphs: GLYPHS, projection: { type: "globe" }, sky: DEFAULT_SKY,
       sources: {
@@ -84,6 +86,8 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
       ],
     },
   });
+  // as on the website's map: coarse ground first, then the sharp tiles, all in one tone
+  if (tiles) installGroundFill(map, "imagery", (tm) => installPhotoTone(tm, createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
   map.touchZoomRotate.enableRotation();
   map.touchPitch.enable();
 
