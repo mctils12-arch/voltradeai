@@ -13,6 +13,8 @@ import { requestLog } from "./requestLog";
 import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
+import { ownerAccess } from "./ownerAccess";
+import { requireOwner } from "./auth";
 import { registerRobots } from "./robots";
 import { registerAdminStats } from "./adminStats";
 import { registerTerms } from "./terms";
@@ -35,6 +37,7 @@ app.set("trust proxy", true); // Bug 36: Railway runs behind a reverse proxy
 app.use(securityHeaders());
 startVisitHistory(); // persisted daily visit ledger fed by requestLog (server/visitHistory.ts)
 app.use(requestLog());
+app.use(ownerAccess(requireOwner)); // the signed-in owner is not limited by the next two
 app.use(globalRateLimit());
 app.use(antiScraping());
 const strictAuth = createStrictAuthLimiter();

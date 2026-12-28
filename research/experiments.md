@@ -3,6 +3,20 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
+WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
+MEASURED (the middleware itself, fed a visitor's requests): both weather layers on, a new view every 2 s: refused after 4.5 s, then for 15 minutes. A 3D city at 30 tiles a second: refused after 6 s. Opening the map with every layer on plus the first weather view: refused after 7 s. The map code knows 110 data addresses; the limit that starts scoring was 80 in 10 s, set when a full load asked for 40 to 60.
+CHANGED: the two tile services are exempt like all other tiles (they stay under the general limits in rateLimit.ts); the distinct-address limits go 80 -> 140 and 200 -> 260.
+TESTS: three new ones through the real middleware (weather panning and a 3D city; every layer on, with the addresses read from the map's own code and 10 to spare; a sweep is still blocked). The first two fail on the old code. A test fails when the map grows to within 10 addresses of the limit.
+ALSO (asked for by the owner the same day: "on my account unlimited access no restrictions"): while the owner is signed in, neither the scorer nor the general request limits apply to the owner's requests (server/ownerAccess.ts + test, new; one line each in rateLimit.ts and antiScraping.ts; two imports and one line in index.ts). The owner is whoever auth.ts's requireOwner says, asked with the request's session; auth.ts is untouched. It works from an address that is already blocked and does not unblock it for anyone else.
+STILL APPLIES TO THE OWNER: everything under /api/auth/ (sign-in, sign-up, reset), suppliers' own limits, the spend caps on paid tiles, the symbol look-up queue (it guards the server's memory), API-key tiers. A session lasts 24 h, so the limits come back when it ends.
+OWNER TESTS: 8, with the real auth.ts, a real session table and the real limiters: owner never limited; signed-out visitor, normal account, made-up and expired sessions, and headers claiming to be the owner all still blocked; sign-in still limited; a failed look-up leaves the limits on.
+NOT CHANGED: request-rate limits for everyone else, honeypots, block length, sign-in.
+PRIOR: 90% that no map visitor is refused by this scorer in the week after deploy.
+LIVE CHECK after deploy: pan the map with both weather layers on for 30 s; no 403 or 429.
+ROLLBACK: revert.
+
 ## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
 VERSION: v1.0.1833 (main at v1.0.1832).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
@@ -127773,10 +127787,20 @@ FOR MIKE (no new decision): the three reaction-speed choices stay his (wishlist 
 NEXT: (ll1) save the log window monthly (retention 30 days); (ll2) the floor trigger's first determined verdict ~2027-02-05; rg1-judge 2027-03-24; e4c small tooling.
 STARVED: no — the queue left waits on Mike's calls and on dates, not on capacity.
 
-## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1849)
+## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1853)
 TERRITORY: landing page only, a new section between the map sections and the stocks section.
 ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
 CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+## 2026-12-27 (owner's thread, 21:25 ET) [REPAIR] — Google 3D sharp instead of far-away and blurry; a refused piece is asked for again (client/src/lib/google3d.ts, Google3dView.tsx, google3d.test.ts) (v1.0.1850)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner's phone picture of uptown Charlotte, 19:48 ET: towers with no windows, a missing piece at the lower left.
+FOUND in the code: 1 a phone accepted an error of 28, and the renderer counts that in CSS pixels (setResolutionFromRenderer reads getSize), so on a 3x screen a feature 80 real pixels wide could stay a blur. 2 the renderer marks a piece failed for good after one bad answer, and the site's own copying guard answers 429 above 150 requests in 10 s; the coarse piece above it then stays. 3 textures had no anisotropic filtering, so walls and streets seen at a slant smear.
+CHANGED: 1 error 28 to 10 on phones, 16 to 8 elsewhere; pixel ratio up to 2 on phones (was 1.5); tile memory 256 to 512 MB on phones, 768 to 1,024 elsewhere. 2 a 429, 502, 503 or 504 for a piece is asked again after 1, 3 and 8 s. 3 anisotropy up to 8.
+NEEDS #2215 with it, which takes Google 3D pieces out of the copying guard. Without it the finer view asks for more pieces and meets the guard sooner.
+COST: none added. Google bills the root request only; pieces inside a session are free.
+MEASURED 21:40 ET on real tiles over uptown Charlotte, in the owner's signed-in Chrome (Intel Iris Xe) on the live site, at a phone's size (360x780), the live view's own error target changed by hand. At 28: 205 pieces, 0 failed, 119 MB, windows visible. At 10: 255 requests in under 10 s, the site's own guard answered 429 to 13 and 403 to 82, 95 pieces failed for good and the ground had blue holes like the ones in the owner's picture. 231 MB, 99 pieces drawn; settled at about 50 frames a second, 23 to 32 while loading.
+CORRECTED: the guard makes the holes; the error target alone does not explain them. Do not release this before #2215.
+NOT CHECKED: this branch's build itself on real tiles, 10 with no request refused, and a real phone.
 ROLLBACK: revert.
 STARVED: no.
