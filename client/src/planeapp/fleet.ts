@@ -5,12 +5,12 @@ import { FleetCore, type FleetFrame, type FleetView } from "./fleetCore";
 import type { Fetcher } from "./api";
 
 export type ToWorker =
-  | { k: "start"; base: string; origin: number } | { k: "view"; view: FleetView } | { k: "hide"; hex: string | null } | { k: "pause"; on: boolean }
+  | { k: "start"; base: string; origin: number } | { k: "view"; view: FleetView } | { k: "hide"; hex: string | null; own: string[] } | { k: "pause"; on: boolean }
   | { k: "row"; id: number; seq: number; kind: "fleet" | "air"; i: number } | { k: "search"; id: number; q: string; max?: number } | { k: "everyone"; id: number };
 
 export interface FleetLink {
   origin: number;
-  view(v: FleetView): void; hide(hex: string | null): void; pause(on: boolean): void;
+  view(v: FleetView): void; hide(hex: string | null, own?: string[]): void; pause(on: boolean): void;
   row(seq: number, kind: "fleet" | "air", i: number): Promise<AdaptedAircraft | null>;
   search(q: string, max?: number): Promise<AdaptedAircraft[]>;
   everyone(): Promise<number | null>;
@@ -30,7 +30,7 @@ export function workerFleet(make: () => Worker, base: string, out: FleetOut): Fl
   const ask = <T,>(m: (id: number) => ToWorker) => new Promise<T>((ok) => { waiting.set(++id, ok as (v: unknown) => void); send(m(id)); });
   send({ k: "start", base, origin });
   return {
-    origin, view: (view) => send({ k: "view", view }), hide: (hex) => send({ k: "hide", hex }), pause: (on) => send({ k: "pause", on }),
+    origin, view: (view) => send({ k: "view", view }), hide: (hex, own = []) => send({ k: "hide", hex, own }), pause: (on) => send({ k: "pause", on }),
     row: (seq, kind, i) => ask((n) => ({ k: "row", id: n, seq, kind, i })),
     search: async (q, max) => (await ask<AdaptedAircraft[] | null>((n) => ({ k: "search", id: n, q, max }))) ?? [],
     everyone: () => ask((n) => ({ k: "everyone", id: n })), stop: () => w.terminate(),
@@ -40,7 +40,7 @@ export function workerFleet(make: () => Worker, base: string, out: FleetOut): Fl
 export function localFleet(get: Fetcher, out: FleetOut): FleetLink {
   const origin = Date.now(), core = new FleetCore(get, origin, out), t = setInterval(() => core.tick(), 1000);
   return {
-    origin, view: (v) => { core.view = v; core.tick(); }, hide: (h) => core.hide(h), pause: (on) => { core.paused = on; core.tick(); },
+    origin, view: (v) => { core.view = v; core.tick(); }, hide: (h, own) => core.hide(h, own), pause: (on) => { core.paused = on; core.tick(); },
     row: async (s, k, i) => core.row(s, k, i), search: async (q, max) => core.search(q, max), everyone: () => core.everyone().catch(() => null), stop: () => clearInterval(t),
   };
 }

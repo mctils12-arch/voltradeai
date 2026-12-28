@@ -43,7 +43,8 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { freeShortSide } from "@/lib/models/craftField";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
@@ -64,6 +65,8 @@ import {
   panDelta,
   stepRig,
   zoomGoalStep,
+  FOLLOW_MAP_MAX_ZOOM,
+  RIG_BUTTON_MAX_ZOOM,
   type Rig,
 } from "@/lib/cameraRig";
 import type { CraftCamera } from "@/lib/orbital/craftCamera";
@@ -91,7 +94,7 @@ interface MapNavClusterProps {
    *  (lib/planeCamera), so the plane sits mid-window instead of its ground
    *  shadow, on the globe too. replay = a recorded position (a long jump
    *  glides; a live one is taken at once). */
-  followTarget?: () => { lng: number; lat: number; elevM?: number | null; replay?: boolean } | null;
+  followTarget?: () => { lng: number; lat: number; elevM?: number | null; replay?: boolean; /** how long the craft is: zooming in stops at it */ lengthM?: number | null } | null;
   /** true while a follow is engaged — WAKES the rig (a follow that starts
    *  while the rig sleeps otherwise never recenters until the next user
    *  input; the 300ms fallback tick lurched instead — the 2026-07-21
@@ -103,8 +106,12 @@ interface MapNavClusterProps {
   craftCamera?: () => CraftCamera | null;
   /** true while the hand (a drag on a centered plane, two fingers) or a
    *  flight has the camera: the rig stands still, since its jumpTo would end
-   *  the gesture, and glides back to its target after (lib/centreHold.ts). */
-  yieldRig?: () => boolean;
+   *  the gesture, and glides back to its target after (lib/centreHold.ts).
+   *  "slide": the page only moves the middle of the view for a moment, and a view on its way goes on after it. */
+  yieldRig?: () => boolean | "slide";
+  /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
+   *  step (lib/air/planeTag) */
+  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -148,6 +155,7 @@ export default function MapNavCluster({
   followActive = false,
   craftCamera,
   yieldRig,
+  onFollowFrame,
   onRecenter,
   onSuspendedZoom,
   onSuspendedReset,
@@ -176,6 +184,8 @@ export default function MapNavCluster({
   const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
+  const aimedRef = useRef(onFollowFrame);
+  aimedRef.current = onFollowFrame;
   const followWasRef = useRef(false); // follow engaged last frame — restore ground clamp on release
   // the lock on the followed craft and the last map zoom this rig wrote (a
   // zoom written by anyone else since is taken over as the user's)
@@ -278,6 +288,14 @@ export default function MapNavCluster({
     if (!map || !mapReady) return;
     const rig = rigRef.current;
 
+    let projection: { type: unknown; at: (z: number) => number } | null = null;
+    /** how much of a globe the map is at a zoom: the follow camera has to know (lib/planeCamera) */
+    const globeness = (): ((z: number) => number) => {
+      const type = (map.getProjection?.() as { type?: unknown } | undefined)?.type;
+      if (projection?.type !== type || !projection) projection = { type, at: globenessOf(type) };
+      return projection.at;
+    };
+
     /** The followed craft's camera for this frame. The rig's zoom means
      *  "distance to the craft" while a follow is on; rig.lng/lat are the
      *  craft's. Engaging, or a jump in a replay, leaves an offset that
@@ -285,7 +303,7 @@ export default function MapNavCluster({
     const followCamera = (ft: { lng: number; lat: number; elevM?: number | null; replay?: boolean }): { lng: number; lat: number; zoom: number } => {
       const alt = ft.elevM ?? 0;
       const camPx = (map as any).transform?.cameraToCenterDistance || 1.5 * viewportH();
-      const at = () => planeCamera({ lng: ft.lng, lat: ft.lat, altM: alt, bearing: rig.cur.bearing, pitch: rig.cur.pitch, craftZoom: rig.cur.zoom, camPx });
+      const at = () => planeCamera({ lng: ft.lng, lat: ft.lat, altM: alt, bearing: rig.cur.bearing, pitch: rig.cur.pitch, craftZoom: rig.cur.zoom, camPx, globeAt: globeness() });
       let f = lockRef.current;
       if (!f) {
         const c = map.getCenter(), mapZoom = map.getZoom();
@@ -295,6 +313,8 @@ export default function MapNavCluster({
       // a quarter of the view is the longest replay step taken without a glide
       const maxJump = ft.replay ? camMetersAtZoom(rig.cur.zoom, ft.lat, camPx) / 6 / 111_320 : null;
       stepLock(f.lock, ft, dtRef.current, maxJump);
+      // a plane that comes down to land under a close camera: it backs off, to where the map still has a picture
+      rig.goal.zoom = Math.min(rig.goal.zoom, closest(ft, FOLLOW_MAP_MAX_ZOOM));
       const want = at();
       const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom));
       f.mapZoom = zoom;
@@ -326,9 +346,14 @@ export default function MapNavCluster({
         else activeRef.current = false;
         return;
       }
-      if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
-        syncFromMap(); // on from the view the hand or the flight leaves
-        if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
+      const yields = !heldRef.current.size() && !keysRef.current.size && yieldRef.current?.();
+      if (yields) {
+        // on from the view the hand or the flight leaves. The page's own quarter-second slide (a card or the Legend changed
+        // size) only holds up a view the buttons are on the way to: Reset view stopped halfway home, at zoom 8.5
+        const to = yields === "slide" && !followRef.current?.() && (["bearing", "pitch", "zoom", "lng", "lat"] as const).some((k) => rig.cur[k] !== rig.goal[k]) ? { ...rig.goal } : null;
+        syncFromMap();
+        if (to) rig.goal = to;
+        if (to || followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
         else activeRef.current = false;
         return;
       }
@@ -416,6 +441,7 @@ export default function MapNavCluster({
           zoom: fc ? fc.zoom : rig.cur.zoom,
           ...(fc ? { elevation: 0 } : {}), // the padding is the page's (cardSheet viewPadding): the plane sits mid of what the panels leave
         } as any);
+        if (ft) aimedRef.current?.(ft);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):
         // maplibre's _applyUpdatedTransform elevates a camera that would
         // land inside the mesh by CORRECTING pitch/zoom — but this rig
@@ -497,15 +523,24 @@ export default function MapNavCluster({
   // one place per verb, so the satellite camera and the rig can never differ on a button
   const turnBy = (deg: number) => { const c = craft(); if (c) c.rotateBy(deg); else rig().goal.bearing += deg; };
   const tiltBy = (deg: number) => { const c = craft(); if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
+  /** Let go of a centered plane BEFORE a new goal is set. The hand-over takes the rig's numbers from the live view, so
+   *  one that came a frame later wiped the goal just set: Reset view needed two presses (found live, 2026-12-28). */
+  const letGo = () => {
+    onUserPan?.();
+    if (!map || !followWasRef.current || followRef.current?.()) return; // nothing was held, or Follow keeps its plane
+    followWasRef.current = false;
+    groundCamera(map);
+    syncRef.current?.();
+  };
   const panHold = (fx: number, fz: number): HoldFn => (dt) => {
     const c = craft();
     // the camera goes the arrow's way, so the craft slides the other way (and stops at the edge)
     if (c) { c.panBy(-fx * CRAFT_PAN_PX_S * dt, -fz * CRAFT_PAN_PX_S * dt); return; }
+    letGo();
     const r = rig();
     const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
     r.goal.lng += d.dLng;
     r.goal.lat = clampLat(r.goal.lat + d.dLat);
-    onUserPan?.();
   };
 
   // hold-button verbs (prototype rates; goals only — the loop damps)
@@ -530,6 +565,12 @@ export default function MapNavCluster({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
 
+  /** the closest the camera goes to the held craft, as a zoom (lib/planeCamera) */
+  const closest = (ft: { lat: number; elevM?: number | null; lengthM?: number | null }, mapMax: number): number => closestPlaneZoom({
+    lat: ft.lat, altM: ft.elevM ?? 0, pitch: rig().cur.pitch, lengthM: ft.lengthM, mapMax, shortSidePx: freeShortSide(map),
+    camPx: (map as unknown as { transform?: { cameraToCenterDistance?: number } } | null)?.transform?.cameraToCenterDistance || 1.5 * viewportH(),
+  });
+
   /** all button/key/wheel zoom goes through the runaway-proof step:
    *  map bounds + imagery ceiling + goal-ahead cap (live fix 2026-07-20:
    *  hold-zoom flew uncontrollably into blank placeholder tiles). */
@@ -539,7 +580,10 @@ export default function MapNavCluster({
     const r = rig();
     let minZ = 0, maxZ = 22;
     try { if (map) { minZ = map.getMinZoom(); maxZ = map.getMaxZoom(); } } catch {}
-    r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ);
+    const ft = lockRef.current ? followRef.current?.() : null;
+    // on a held plane the zoom is the distance to it: way in, and a stop before the camera goes through it
+    if (ft) r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, Infinity, Math.max(r.goal.zoom, closest(ft, Math.min(maxZ, RIG_BUTTON_MAX_ZOOM))));
+    else r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ);
   };
 
   // hold-to-repeat wiring (pointer capture; touch-friendly). Press/release
@@ -711,10 +755,10 @@ export default function MapNavCluster({
         const rect = map.getCanvas().getBoundingClientRect();
         const ll = map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
         const r = rig();
+        letGo();
         wake();
         r.goal.lng = ll.lng;
         r.goal.lat = clampLat(ll.lat);
-        onUserPan?.();
         onRecenter?.({ lng: ll.lng, lat: ll.lat });
       } catch {}
       e.stopPropagation();
@@ -780,9 +824,9 @@ export default function MapNavCluster({
     const c = craft();
     if (c) { c.reset(performance.now()); return; } // the plain view OF the satellite, not a flight away from it
     const r = rig();
+    letGo();
     wake();
     r.goal = { ...NAV_HOME } as typeof r.goal;
-    onUserPan?.();
   };
 
   // 30°-tick ring (90° ticks longer) — generated once, prototype geometry

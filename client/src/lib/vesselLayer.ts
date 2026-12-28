@@ -127,7 +127,7 @@ export class VesselLayer implements CustomLayerInterface {
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     const wake = () => { this.map?.triggerRepaint(); };
-    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, wake)) return false;
+    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
     const zoom = this.map?.getZoom() ?? 0, floor = selectedPx(zoom, freeShortSide(this.map), true, this.inspect);
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === "minimal";
     const px = Math.max(floor, s.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
@@ -148,7 +148,7 @@ export class VesselLayer implements CustomLayerInterface {
     const map = this.map as MapLibreMap, t = performance.now(), bufferW = gl.drawingBufferWidth || 1;
     const wake = () => { this.planKey = ""; this.planAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: the symbols come back now, not at the next plan
-    if (this.field.size && !this.field.prepare(gl, args, wake)) { this.planKey = ""; this.planAt = -1e9; }
+    if (this.field.size && !this.field.prepare(gl, args, this.map, wake)) { this.planKey = ""; this.planAt = -1e9; }
     if (t - this.planAt < PLAN_MS) return;
     this.planAt = t;
     const zoom = map.getZoom(), c = map.getCenter(), key = `${zoom.toFixed(2)}|${c.lng.toFixed(5)}|${c.lat.toFixed(5)}|${map.getBearing().toFixed(0)}|${map.getPitch().toFixed(0)}|${bufferW}|${isOverloaded()}|${this.shown}`;
@@ -166,7 +166,7 @@ export class VesselLayer implements CustomLayerInterface {
     // does not flip back to symbols while the next one downloads
     this.models.forEach((m) => requestCraft(m, wake));
     const loaded = cands.filter((k) => requestCraft(k.model, wake));
-    const ready = loaded.length && this.field.prepare(gl, args, wake) ? loaded : [];
+    const ready = loaded.length && this.field.prepare(gl, args, this.map, wake) ? loaded : [];
     const tier = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier ?? "full";
     const picked = planShips(ready, craftTriangleBudget(tier, isOverloaded()) / 2, zoom >= VESSEL_HI_ZOOM, craftTris);
     const ratio = cssPixelRatio(map, bufferW), ref = lonLatToMercator(c.lng, c.lat);
