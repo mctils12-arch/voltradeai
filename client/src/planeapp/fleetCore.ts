@@ -16,6 +16,9 @@ import { record, type Fetcher } from "./api";
 export const AREA_POLL_MS = 15_000;
 /** floats per plane: x, y, heading, style, icon, rank, vx, vy, fix time, ease x, ease y */
 export const PLANE_STRIDE = 11;
+/** a plane is drawn dark once nobody has heard it for this long. The site's two minutes left half the
+ *  country dark for a while after each restart of its server; what is older than that already stands still */
+const DIM_SEC = 300;
 /** how long a plane is carried along its broadcast track without a new fix */
 export const FLEET_GLIDE_SEC = PLANE_HOLD_AFTER_SEC;
 /** a new fix is eased in over this long, so no plane jumps */
@@ -73,7 +76,7 @@ export function packFleet(rows: AdaptedAircraft[], now: number, receivedAt: numb
     if (!a.on_ground) up++;
     inst[o] = m.x; inst[o + 1] = m.y; inst[o + 2] = a.heading ?? 0;
     // the website's colour rule: ground, under 3,000 m, the rest; dim when the fix is old
-    inst[o + 3] = (a.on_ground ? 0 : a.altitude_m != null && a.altitude_m < 3000 ? 1 : 2) + (a.stale ? 3 : 0);
+    inst[o + 3] = (a.on_ground ? 0 : a.altitude_m != null && a.altitude_m < 3000 ? 1 : 2) + (a.stale && (a.seen_pos ?? Infinity) > DIM_SEC ? 3 : 0);
     inst[o + 4] = Math.max(0, FLEET_ICONS.indexOf(AIRCRAFT_ICON[classifyAircraft(a.type, a.category)]));
     inst[o + 5] = rankOf(hex || a.callsign);
     inst[o + 6] = v.vx; inst[o + 7] = v.vy; inst[o + 8] = receivedAt - (a.seen_pos ?? 0);
@@ -101,6 +104,7 @@ export class FleetCore {
   private areaWait = 0;
   private world: { at: number; rows: AdaptedAircraft[] } | null = null;
   private hidden: string | null = null;
+  private own: ReadonlySet<string> = new Set();
   private seq = 0;
   private prev: { inst: Float32Array; at: number; index: Map<string, number> } | null = null;
   private drawn = new Map<number, { fleet: AdaptedAircraft[]; air: AdaptedAircraft[] }>();
@@ -167,7 +171,7 @@ export class FleetCore {
   }
   private pack(): void {
     const now = this.sec(), show = this.hidden ? this.rows.filter((a) => a.icao24 !== this.hidden) : this.rows;
-    const p = packFleet(show, now, this.receivedAt, this.prev);
+    const flat = this.own.size ? show.filter((a) => !this.own.has(a.icao24!)) : show, p = packFleet(flat, now, this.receivedAt, this.prev);
     this.prev = { inst: p.inst, at: now, index: p.index };
     // the close 3D shapes: only what is around the view, moved up to this moment
     const v = this.view;
@@ -178,11 +182,12 @@ export class FleetCore {
       air.inst[i * n] += air.inst[i * n + 6] * age; air.inst[i * n + 1] += air.inst[i * n + 7] * age;
     });
     const seq = ++this.seq;
-    this.drawn.set(seq, { fleet: show, air: air.rows as AdaptedAircraft[] }); this.drawn.delete(seq - 3);
-    this.out({ seq, inst: p.inst.slice(), count: show.length, air: air.inst, airGroups: air.groups, up: p.up, at: now });
+    this.drawn.set(seq, { fleet: flat, air: air.rows as AdaptedAircraft[] }); this.drawn.delete(seq - 3);
+    this.out({ seq, inst: p.inst.slice(), count: flat.length, air: air.inst, airGroups: air.groups, up: p.up + (flat === show ? 0 : show.filter((a) => this.own.has(a.icao24!) && !a.on_ground).length), at: now });
   }
-  /** the selected plane is drawn by its own track, so it leaves this set */
-  hide(hex: string | null): void { if (hex === this.hidden) return; this.hidden = hex; if (this.rows.length) this.pack(); }
+  /** the selected plane is drawn by its own track, so it leaves this set. The owner's planes have a
+   *  mark of their own on the flat map; the close 3D shapes keep them */
+  hide(hex: string | null, own: readonly string[] = []): void { if (hex === this.hidden && own.length === this.own.size && own.every((h) => this.own.has(h))) return; this.hidden = hex; this.own = new Set(own); if (this.rows.length) this.pack(); }
   row(seq: number, kind: "fleet" | "air", i: number): AdaptedAircraft | null { return this.drawn.get(seq)?.[kind][i] ?? null; }
   /** the whole world once, for search */
   async everyone(): Promise<number> {
