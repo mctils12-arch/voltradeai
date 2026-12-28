@@ -80,3 +80,15 @@ test("a file the folder holds is served; a missing one is 404, not the page; pag
     assert.deepEqual(await (await fetch(`${base}/api/ok`)).json(), { ok: 1 });
   });
 });
+
+test("a page whose address is also a folder answers at that address, without a redirect", async () => {
+  const dir = distDir();
+  fs.mkdirSync(path.join(dir, "newsletter"));
+  const app = express();
+  serveStatic(app, dir);
+  await withServer(app, async (base) => {
+    const r = await fetch(`${base}/newsletter`, { redirect: "manual" });
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /<title>Newsletter \| VolTradeAI<\/title>/);
+  });
+});

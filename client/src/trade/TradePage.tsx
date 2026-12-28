@@ -158,7 +158,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   }, []);
 
   const tpl = TRADE_TEMPLATES[tier];
-  const lookupBox = <LookupBox value={lookup} onChange={typeLookup} onSubmit={() => runLookup(lookup)} busy={q.isLoading} inputRef={lookupRef} />;
+  const lookupBox = <LookupBox value={lookup} onChange={typeLookup} onSubmit={() => runLookup(lookup)} busy={q.isLoading} inputRef={lookupRef} reads={symbolFromInput} hint={NOT_A_SYMBOL} />;
 
   // data ticks: the analyze query is the page's pulse (bodies fetch on their own)
   const tickCount = useRef(0); const lastUpdated = useRef(q.dataUpdatedAt);

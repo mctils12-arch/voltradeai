@@ -113,8 +113,9 @@ export function serveStatic(app: Express, distDir?: string) {
     // `packed` holds only names found in distPath, so req.path cannot leave it
     res.sendFile(`${req.path.slice(1)}.br`, { root: distPath }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
   });
-  // index: false, so the front page gets its head below like every other page
-  app.use(express.static(distPath, { setHeaders: cacheHeaders, index: false }));
+  // index: false, so the front page gets its head below like every other page;
+  // redirect: false, because `newsletter` is also a folder and /newsletter is the page's address
+  app.use(express.static(distPath, { setHeaders: cacheHeaders, index: false, redirect: false }));
 
   // SPA fallback: any unmatched route returns a fresh index.html.
   // No-cache headers ensure the user always gets the latest bundle references.

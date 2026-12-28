@@ -223,3 +223,18 @@ test("refresh: cold cache with nothing archived either stays honestly null, neve
                           Date.parse("2026-09-09T12:00:00Z"), base, 0);
   assert.equal(latestGeneration(), null, "no archive and no live result means warming_up is the honest state, not a fabricated one");
 });
+
+test("computeGenerationStats: a fuel that stopped reporting over a day ago no longer holds the figures back", () => {
+  const rows = [];
+  for (let h = 0; h < 48; h++) {
+    const period = new Date(Date.UTC(2026, 8, 7, h)).toISOString().slice(0, 13);
+    rows.push(ROW(period, "ISNE", "NG", String(1000 + h)));
+    if (h < 5) rows.push(ROW(period, "ISNE", "OIL", "10"));
+  }
+  const s = computeGenerationStats(parseGeneration(ENVELOPE(rows), "2026-09-09"))[0];
+  assert.equal(s.latest_period, "2026-09-08T23");
+  assert.equal(s.total_mwh, 1047);
+  // within the day it is still waited for
+  const near = computeGenerationStats(parseGeneration(ENVELOPE(rows.filter((r) => String((r as { period: string }).period) < "2026-09-07T10")), "2026-09-09"))[0];
+  assert.equal(near.latest_period, "2026-09-07T04");
+});

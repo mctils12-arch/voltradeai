@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { classifyFleetAnswer, fleetWarmingLine, FLEET_ROW_WARMING_NOTE, WARM_RETRY_S_DEFAULT } from "./fleetWarming";
 
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16); // UTC HH:MM, stable in a test
@@ -41,4 +42,9 @@ test("a normal answer is ok", () => {
 
 test("the row's note says building and when the row asks again", () => {
   assert.match(FLEET_ROW_WARMING_NOTE, /^adding up flights after a restart, checking again in 5 minutes$/);
+});
+
+test("a failed ask while a saved answer shows is asked again", () => {
+  const src = readFileSync(new URL("../pages/fleetUtilization.tsx", import.meta.url), "utf8");
+  assert.equal((src.match(/setError\(true\); askAgainForKept\(\)/g) ?? []).length, 2);
 });

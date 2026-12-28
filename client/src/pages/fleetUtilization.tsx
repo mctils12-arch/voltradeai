@@ -8,7 +8,7 @@
 // server module's own docstring). Reuses the generic .vt-filings-* CSS
 // (atsSummary.tsx precedent) — no new styles.
 import { CopyLink } from "@/components/CopyLink";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
 import { FeedBody, keptAtOf, WARMUP_RETRY_MS, type Feed } from "@/lib/feed";
 import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
@@ -65,6 +65,7 @@ const basisLabel = (o: OwnerRow) => {
 
 export default function FleetUtilizationView({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<FleetResponse | null>(null);
+  const dataRef = useRef<FleetResponse | null>(null);
   const [error, setError] = useState(false);
   const [warming, setWarming] = useState<{ retryS: number; dueAt: string | null; askedAt: number } | null>(null);
   const [ask, setAsk] = useState(0);
@@ -74,6 +75,8 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
     let stop = false;
     let again: ReturnType<typeof setTimeout> | null = null;
     setLoading(true);
+    // a saved answer on screen promises to update by itself, so one failed ask doesn't end the asking
+    const askAgainForKept = () => { if (keptAtOf(dataRef.current)) again = setTimeout(() => setAsk((n) => n + 1), WARMUP_RETRY_MS); };
     (async () => {
       try {
         const r = await fetch("/api/data/fleet-utilization");
@@ -88,14 +91,15 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
           again = setTimeout(() => setAsk((n) => n + 1), a.retryS * 1000);
           return;
         }
-        if (a.kind === "error") { setError(true); return; }
+        if (a.kind === "error") { setError(true); askAgainForKept(); return; }
         setWarming(null);
         setError(false);
+        dataRef.current = d;
         setData(d);
         // the last saved answer, sent while the series is built: asked again until it is new
         if (keptAtOf(d)) again = setTimeout(() => setAsk((n) => n + 1), WARMUP_RETRY_MS);
       } catch {
-        if (!stop) setError(true);
+        if (!stop) { setError(true); askAgainForKept(); }
       } finally {
         if (!stop) setLoading(false);
       }

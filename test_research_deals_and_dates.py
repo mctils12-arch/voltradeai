@@ -94,6 +94,12 @@ def test_without_a_name_nothing_is_claimed_from_a_headline():
 def test_names_are_matched_as_the_press_writes_them():
     pat = lambda n: catalyst._name_pattern([n])  # noqa: E731
     assert pat("ZIM Integrated Shipping Services Ltd.").search("ZIM jumps") and pat("NVIDIA Corporation").search("Nvidia's bid")
+    # the legal name cut short in the middle, but never after "of"
+    assert pat("ZIM Integrated Shipping Services Ltd.").search("ZIM Integrated Shipping agrees").group() == "ZIM Integrated Shipping"
+    assert not pat("Trustees of Philadelphia Foundry Inc.").search("Trustees of").group().endswith("of")
+    zim = ["ZIM Integrated Shipping Services Ltd."]
+    d = catalyst.detect_deal([news("ZIM Integrated Shipping agrees to be acquired by Hapag-Lloyd for $35 per share in cash")], 30.0, zim)
+    assert (d.kind, d.deal_price) == ("pending_acquisition", 35.0)
     assert not pat("American Airlines Group Inc.").search("American buyers") and pat("American Airlines Group Inc.").search("American Airlines deal")
     assert not pat("Target Corporation").search("a price target") and not pat("Acme Inc.").search("Acmeville")
 

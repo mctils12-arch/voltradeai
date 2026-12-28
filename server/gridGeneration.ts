@@ -304,6 +304,9 @@ export function latestGenerationPoll(): PollState | null {
   return lastPoll;
 }
 
+/** How long the newest hours wait for a fuel that reported before. */
+const FUEL_WAIT_MS = 24 * 3600_000;
+
 /** Pure aggregation, extracted so a disk-backfilled day's raw obs can be
  *  turned into the same stats shape a live sweep produces (cold-cache-no-
  *  disk-backfill fix thread, research/open_questions.md's module audit
@@ -325,8 +328,10 @@ export function computeGenerationStats(obs: GenerationObs[]): RespondentGenerati
       if (r.mwh != null) has.get(r.period)!.add(r.fueltype);
     }
     const periods = Array.from(has.keys()).sort().reverse();
-    const fuels = new Set(rows.filter((r) => r.mwh != null).map((r) => r.fueltype)).size;
-    const whole = fuels > 0 ? periods.find((p) => has.get(p)!.size === fuels) : undefined;
+    // Nor is one that stopped reporting more than a day before the newest hour: it would hold every figure back to its last hour.
+    const from = Date.parse(`${periods[0]}:00Z`) - FUEL_WAIT_MS;
+    const fuels = Array.from(new Set(periods.filter((p) => !(Date.parse(`${p}:00Z`) < from)).flatMap((p) => Array.from(has.get(p)!))));
+    const whole = fuels.length > 0 ? periods.find((p) => fuels.every((f) => has.get(p)!.has(f))) : undefined;
     const latestPeriod = whole ?? periods[0];
     const atLatest = rows.filter((r) => r.period === latestPeriod);
     const fuel_mix = atLatest

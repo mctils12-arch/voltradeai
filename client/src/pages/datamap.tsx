@@ -12986,7 +12986,7 @@ export default function DataMapPage() {
           const p = f.properties;
           const units: { unit: string; power: number | null }[] = JSON.parse(p.units || "[]");
           const avgPower = typeof p.avgPower === "number" ? p.avgPower : null;
-          const statusLabel: Record<string, string> = { full: "Full power", reduced: "Reduced power", outage: "Outage", unknown: "No reading today" };
+          const statusLabel: Record<string, string> = { full: "Full power", reduced: "Reduced power", outage: "Outage", unknown: "No reading" };
           const dossierKey = `nrcreactor:${p.idx}:${Date.now()}`;
           setDetail({
             kind: "nrcreactor",
@@ -13000,7 +13000,7 @@ export default function DataMapPage() {
             ],
             sourceTag: "NRC Power Reactor Status",
             body: `${p.owner ? `Operator: ${p.owner}\n` : ""}` +
-                  `Per-unit % of rated thermal power today:\n` +
+                  `Per-unit % of rated thermal power${d.date ? ` in the NRC report of ${d.date}` : ""}:\n` +
                   units.map((u) => `  ${u.unit}: ${u.power != null ? `${u.power}%` : "not reported"}`).join("\n") +
                   `\n\nU.S. NRC daily Power Reactor Status Report — NRC collects this once daily (4am-8am ET), not a live/real-time feed. RAW ground-truth reading, no predictive claim — outage-adjacent signals stay gate-locked until ladder validation.`,
             dossierKey,

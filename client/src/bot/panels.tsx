@@ -261,13 +261,14 @@ export function KpiStrip({ perf, account, status, market, calendar, bench, now, 
 }
 
 // ── look-up (2026-10-22, human-asked): the box in the Watch header and the card ────
-export function LookupBox({ value, onChange, onSubmit, busy, inputRef }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; inputRef?: React.Ref<HTMLInputElement> }) {
+/** `reads` says whether the page understands what was typed: the bot's own reader, unless the page brings another. */
+export function LookupBox({ value, onChange, onSubmit, busy, inputRef, reads = parseLookupInput, hint = LOOKUP_HINT }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; inputRef?: React.Ref<HTMLInputElement>; reads?: (v: string) => unknown; hint?: string }) {
   return (
     <form className="vt-lookup-box" onSubmit={(e) => {
       e.preventDefault();
       const box = e.currentTarget.elements[0] as HTMLInputElement;
-      if (parseLookupInput(value)) { onSubmit(); return; }
-      box.setCustomValidity(LOOKUP_HINT);
+      if (reads(value)) { onSubmit(); return; }
+      box.setCustomValidity(hint);
       box.reportValidity();
     }}>
       <input ref={inputRef} value={value} onChange={(e) => { e.target.setCustomValidity(""); onChange(e.target.value); }} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />

@@ -13,7 +13,8 @@ test("the box accepts a symbol or an OCC code (looked up by its underlying) and 
   assert.equal(parseLookupInput("12345"), null);
   // the box says why nothing opened, instead of doing nothing
   const box = readFileSync(new URL("./panels.tsx", import.meta.url), "utf8");
-  assert.match(box, /if \(parseLookupInput\(value\)\) \{ onSubmit\(\); return; \}\s*box\.setCustomValidity\(LOOKUP_HINT\);\s*box\.reportValidity\(\);/);
+  assert.match(box, /reads = parseLookupInput, hint = LOOKUP_HINT \}/, "the bot page brings neither, so it keeps its own reader and words");
+  assert.match(box, /if \(reads\(value\)\) \{ onSubmit\(\); return; \}\s*box\.setCustomValidity\(hint\);\s*box\.reportValidity\(\);/);
 });
 
 test("gate rows keep the scan's order; after the first failure the rest read as skipped; an unavailable gate is unknown", () => {

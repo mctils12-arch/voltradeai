@@ -128087,5 +128087,6 @@ WRONG, AND FIXED:
 7. The 13F page's quarter is written as a date.
 NOT FIXED HERE: UN Comtrade's file is built by hand (2026-08 is its newest month; September and October are out). It needs a place in the nightly refresh, which another session owns.
 NOT CHECKED: off-exchange, fails-to-deliver and MIDAS rows (the publishers' files are large zips); the live answers after the change.
+SECOND READING of the whole joined release (three read-only reviews, 10:05 ET), all small, each with a test: (a) the look-up box in All panels takes BRK.B and RDS.A again (it had the bot page's stricter reader); (b) the year-of-volatility chart no longer breaks when the next stock has a shorter history than the point the mouse rests on, and says how many days it covers; (c) Research knows a company by its legal name cut short in the middle ("ZIM Integrated Shipping"); (d) a fuel that stopped reporting over a day before no longer holds a grid operator's figures at its last hour; (e) the company aircraft page keeps asking after one failed check while a saved answer shows; (f) /newsletter answers without a redirect; (g) the nuclear plant card on the map names the report's date and not "today".
 ROLLBACK: revert.
 STARVED: no.

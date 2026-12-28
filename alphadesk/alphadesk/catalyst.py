@@ -96,6 +96,10 @@ def _name_pattern(names: Sequence[str]) -> Optional["re.Pattern[str]"]:
         short = words[:2] if words[0].lower() in _SHARED_FIRST else words[:1]
         if len("".join(short)) >= 3 and (len(short) == 1 or len(words) >= 2):
             found.add(tuple(short))
+        # "ZIM Integrated Shipping": cut short anywhere, but not after "of" or "and".
+        for n in range(2, len(words)):
+            if words[n - 1][:1].isupper():
+                found.add(tuple(words[:n]))
     found = {w for w in found if not (len(w) == 1 and w[0].lower() in _SHARED_FIRST)}
     if not found:
         return None
