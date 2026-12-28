@@ -79,6 +79,8 @@ test("the ranking on a phone: the profile dock and the open card first; buttons 
   assert.deepEqual([page.shrink, page.move, page.hide], [undefined, undefined, undefined], "a phone's full-screen page is never shortened, moved or hidden");
   assert.equal(at(".vt-site-card-min").move, true, "its folded pill is");
   assert.equal(at("[data-vt-legend-float]").hide, true);
+  // the scale / zoom line stood under the timeline and was hidden while a flight was open: it moves aside now
+  assert.deepEqual([at(".vt-map-statusbar").move, at(".vt-map-statusbar").fit, at(".vt-map-statusbar").hide], [true, true, true]);
   assert.equal(at("[data-vt-nav]").phone, undefined, "the map controls are not moved on phones");
 });
 

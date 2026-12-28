@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CARD_MIN_ROOM_PX, CARD_PANEL_GAP_PX, FOLLOW_LABEL, WATCH_LABEL,
-  cardRoomAbove, followToggle, planeActionRow, watchToggle,
+  panelBesideCard, cardRoomAbove, followToggle, planeActionRow, watchToggle,
 } from "./planeCardActions.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -259,6 +259,14 @@ test("RATCHET: the row is two equal halves that keep their height; toggles are 4
   // tokens only: no colour literal in the new rules
   const mine = cssRaw.slice(cssRaw.indexOf("/* THE CARD'S ONE SCROLL REGION"), cssRaw.indexOf("/* EDGE ARROW to an off-screen selection"));
   assert.doesNotMatch(mine, /#[0-9a-fA-F]{3,8}\b/, "no hex colour in the action-row rules");
+});
+
+test("a timeline standing beside the card leaves it the page's height (the owner's 529 px window: 50 px of readings before)", () => {
+  assert.equal(panelBesideCard(68, 352, 428), true);
+  assert.equal(panelBesideCard(68, 352, 0), false, "the full-width dock is under it");
+  assert.equal(panelBesideCard(68, 352 * 1.3, 428), false, "a card scaled up past it is not clear");
+  const under = cardRoomAbove({ cardTop: 64, panelTop: 276 }).maxHeight, beside = cardRoomAbove({ cardTop: 64, panelTop: 473 }).maxHeight;
+  assert.deepEqual([under, beside], [200, 397]);
 });
 
 test("RATCHET: the side card ends above the altitude/time panel, from a ResizeObserver, never a map event (Law I)", () => {

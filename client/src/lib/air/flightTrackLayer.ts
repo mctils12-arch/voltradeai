@@ -152,9 +152,13 @@ export interface TrackGeomInput {
   /** ground elevation per sample in the DISPLAY datum (queryTerrainElevation
    *  output — ALREADY exaggeration-scaled; 0 = terrain off / sea level). */
   groundZ: Float32Array;
-  /** ramp domain over the visible track (REAL meters). */
+  /** colour ramp domain (metres; trackModel.TRACK_ALT_DOMAIN_M). */
   altMin: number;
   altMax: number;
+  /** the altitude each sample is COLOURED by (true MSL) where altM is a
+   *  display height (above a flat map, lifted over the terrain mesh).
+   *  Default: altM. */
+  colorAltM?: Float32Array;
   /** REAL meters the curtain bottom sits below groundZ — the drape overlap.
    *  Callers pass CURTAIN_BELOW_TERRAIN_M with terrain ON (scaled by
    *  altScale internally so it stays 40 real meters under the exaggerated
@@ -274,6 +278,7 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
   };
 
   const { merc, altM, groundZ, altMin, altMax } = input;
+  const tint = input.colorAltM ?? altM;
   const traceLift = TRACE_ABOVE_TERRAIN_M * altScale;
   const curtainDrop = (input.drapeBelowM ?? CURTAIN_BELOW_TERRAIN_M) * altScale;
 
@@ -291,8 +296,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     const topA = altM[i] * altScale, topB = altM[i + 1] * altScale;
     const botA = groundZ[i] - curtainDrop, botB = groundZ[i + 1] - curtainDrop;
     // side/dir/width all 0: side 0 zeroes the screen extrusion (world-space
@@ -312,8 +317,8 @@ export function buildTrackVertices(input: TrackGeomInput, altScale: number): Flo
     const ax = merc[i * 2], ay = merc[i * 2 + 1];
     const bx = merc[i * 2 + 2], by = merc[i * 2 + 3];
     if (!wrapOk(ax, bx)) continue;
-    const ca = altRampColor(altM[i], altMin, altMax);
-    const cb = altRampColor(altM[i + 1], altMin, altMax);
+    const ca = altRampColor(tint[i], altMin, altMax);
+    const cb = altRampColor(tint[i + 1], altMin, altMax);
     ribbon(ax, ay, altM[i] * altScale, bx, by, altM[i + 1] * altScale,
       ALT_LINE_WIDTH_PX, [ca[0], ca[1], ca[2], 1], [cb[0], cb[1], cb[2], 1]);
   }
@@ -341,6 +346,8 @@ export interface TrackTail {
   fromMercX: number; fromMercY: number; fromAltM: number; fromGroundZ: number;
   toMercX: number; toMercY: number; toAltM: number; toGroundZ: number;
   altMin: number; altMax: number;
+  /** the altitudes the two ends are coloured by (TrackGeomInput.colorAltM) */
+  fromColorAltM?: number; toColorAltM?: number;
   drapeBelowM?: number;
   /** TERRAIN-FOLLOWING (2026-09-30): interior points between from and to,
    *  each with the RENDERED ground under it, so a long tail's trace and
@@ -368,8 +375,11 @@ export function buildTailVertices(tail: TrackTail, altScale: number): Float32Arr
     merc[(k + 1) * 2] = p.mercX; merc[(k + 1) * 2 + 1] = p.mercY; altM[k + 1] = p.altM; groundZ[k + 1] = p.groundZ;
   });
   merc[(n - 1) * 2] = tail.toMercX; merc[(n - 1) * 2 + 1] = tail.toMercY; altM[n - 1] = tail.toAltM; groundZ[n - 1] = tail.toGroundZ;
+  const cFrom = tail.fromColorAltM, cTo = tail.toColorAltM;
+  const colorAltM = cFrom != null && cTo != null && Number.isFinite(cFrom) && Number.isFinite(cTo)
+    ? Float32Array.from({ length: n }, (_, k) => cFrom + ((cTo - cFrom) * k) / (n - 1)) : undefined;
   const out = buildTrackVertices(
-    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM },
+    { merc, altM, groundZ, altMin: tail.altMin, altMax: tail.altMax, drapeBelowM: tail.drapeBelowM, colorAltM },
     altScale,
   );
   if (tail.estimated) {
