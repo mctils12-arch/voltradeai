@@ -127,7 +127,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       choose.dirty = true;
       if (!settled && !touched) {
         // the lowest of five places close by: the middle of the map can be a tower's roof
-        const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), step = far * GROUND_LOOK / 6378137;
+        const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), step = far * GROUND_LOOK / ell.radius.x;
         const found = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([n, e]) => groundUnder(lat + n * step, lon + e * step / Math.cos(lat)));
         const heights = found.filter((h): h is number => h != null), g = heights.length ? Math.min(...heights) : null;
         settled = g != null;
