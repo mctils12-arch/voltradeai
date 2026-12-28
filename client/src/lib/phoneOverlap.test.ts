@@ -89,7 +89,7 @@ test("RATCHET 2, the analyst: the Legend pill and the north-lock button leave th
   // the north-lock button goes under the layers button; the 2D / 3D switch has the top-left corner
   assert.ok(block.includes(`${AN} [data-vt-nav-fab] { top: 68px; bottom: auto; }`));
   assert.ok(flat.includes(`${AN} .vt-nav-viewfab { top: 12px; right: auto; bottom: auto; left: 12px; }`));
-  // the search field is away for the analyst at every width, so the pill's dock (64 px in) is free
+  // the search field is away for the analyst below 1280 px, so the pill's dock (64 px in) is free
   assert.match(css, /\.vt-map-page\[data-vt-analyst-open="true"\] \.vt-map-search \{ display: none; \}/);
   // these two rules come after the selection bar's (which lifts both by their bottom edge), so the dock wins a tie:
   // a pill with both a top and a bottom would stretch between them
@@ -171,6 +171,9 @@ test("RATCHET: the harness battery that measures all four states is wired, at bo
   // the rule itself: inside the page, on top at its centre, meeting no other control, lying on no sheet
   const rule = harness.slice(harness.indexOf("function phoneOverlapFailures(s, need) {"), harness.indexOf("// ── THE WAY INTO THE MAP SETTINGS"));
   for (const words of ["leaves the map page", "is on top at its centre", "cover each other", "lies on", "is not on screen"]) assert.ok(rule.includes(words), words);
-  // exactly one pair is the design and is not counted
-  assert.match(harness, /const PO_DESIGNED = new Set\(\["the search field\|the layers sheet"\]\);/);
+  // no pair is excused. One was until 2026-12-27, the search field lying on the layers sheet: it now steps aside
+  // while the sheet is open (owner: "blocks that pop up dont block things")
+  assert.match(harness, /const PO_DESIGNED = new Set\(\[\]\);/);
+  const clear = read("../mapClear.css");
+  assert.match(clear, /\.vt-map-page\[data-vt-panel-open="true"\]:not\(\[data-vt-search-open="true"\]\) \.vt-map-search \{ display: none; \}/);
 });
