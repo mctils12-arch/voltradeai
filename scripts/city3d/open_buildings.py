@@ -33,6 +33,22 @@ RELEASE = "2026-12-16.0"
 DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
 FLOOR_M, BURY_M, PODIUM_M = 3.3, 3.0, 20
+# Towers at Canary Wharf whose height is missing or wrong in the source, metres over the street: published by the Council on Vertical
+# Urbanism ("published"), else read off Matt Brown's aerial photos of July 8, 2026 (within about 3 m of the published ones).
+HEIGHTS = {
+    "48368bf5-55ba-41c3-a258-75d51b54dc60": 233.2,  # Landmark Pinnacle, published
+    "b0939932-881e-4c5c-8797-8a0a91c38f5c": 219.8,  # Newfoundland, published
+    "892661e0-dc5c-4c0f-b70f-d590a1f41377": 215.8,  # Aspen, published
+    "e18d7e8a-1633-4c46-abd3-bcdb5e9aab29": 214.5,  # Valiant Tower, published, and its two parts
+    "3c35398a-daef-3b2e-8893-3e4dd713c70a": 214.5,
+    "9df1696d-ac87-3a2f-8832-82e95f4248f7": 208,
+    "926104a9-6e3c-4c0e-847e-4ce89ca1005e": 187.2,  # Wardian, published, and the lower of the pair
+    "c1aa1eca-62fe-49cc-86ac-ca2f06d625ec": 169,
+    "0f1d8bfa-654a-40b3-a4a1-624eec65d071": 194,
+    "207561e0-862a-4afb-9e96-615ffffec8ba": 145,
+    "df7ce21f-41f6-4c43-8338-0361af031f86": 92,
+    "362eb072-7da0-4b30-a066-b34b7036398f": 83,
+}
 # west, south, east, north; pal: wall colours by height class
 PLACES = {
     "new-york": {
@@ -82,10 +98,19 @@ def rgb(s):
     return [round(v * 255) for v in colorsys.hls_to_rgb(h, min(max(l, .22), .88), min(a, .5))]
 
 
+def misread(r, h, n):
+    """A height nobody measured on the spot, against floors somebody counted. Heights a program read off a satellite picture come
+    out far too low for towers (27 m for the 75 floors of Landmark Pinnacle); a scan can be older than what stands there now."""
+    by = next((s.get("dataset") for s in r.get("sources") or [] if s.get("property") == "/properties/height"), None)
+    return bool(by) and 6 <= n <= 200 and (by == "Microsoft ML Buildings" or h < 2 * n)
+
+
 def height_of(r):
     """(metres, how it is known) of one row: its height, else its floors, else (None, 'guess')."""
     h, n = r.get("height"), r.get("num_floors")
-    if h and 1.5 <= h <= 900:
+    if r.get("id") in HEIGHTS:
+        return HEIGHTS[r["id"]], "height"
+    if h and 1.5 <= h <= 900 and not misread(r, h, n or 0):
         return float(h), "height"
     if n and 0 < n <= 200:
         return n * FLOOR_M + 1.0, "floors"
