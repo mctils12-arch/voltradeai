@@ -46,7 +46,9 @@ HEIGHTS = {
     "c1aa1eca-62fe-49cc-86ac-ca2f06d625ec": 169,
     "0f1d8bfa-654a-40b3-a4a1-624eec65d071": 194,
     "207561e0-862a-4afb-9e96-615ffffec8ba": 145,
-    "df7ce21f-41f6-4c43-8338-0361af031f86": 92,
+    "df7ce21f-41f6-4c43-8338-0361af031f86": 121,
+    "55529b60-0de4-477d-957f-8278f55a225f": 119,
+    "abbf168e-bd47-4658-80c5-cb0f5d2da0e2": 104,
     "362eb072-7da0-4b30-a066-b34b7036398f": 83,
     "44d6fcce-172b-4d76-a1c9-013d90c0a0fa": 20,  # the foot of 8 Canada Square, whose tower is an outline of its own
 }
