@@ -120,7 +120,7 @@ void main() {
     if ((vStyle & 8) == 0) c *= 0.62 + 0.38 * smoothstep(0.0, 5.0, vH);
   }
   outColor = vec4(srgb(film(haze(c, vPos))), 1.0);
-  if (uPhotoOn > 0.5) { vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, 0.90); }
+  if (uPhotoOn > 0.5) { vec3 o = outColor.rgb; o = mix(vec3(dot(o, vec3(0.3, 0.59, 0.11))), o, 0.70); outColor.rgb = mix(vec3(0.47, 0.48, 0.49), o, 0.90) * vec3(0.92, 0.90, 0.87); }
 }`;
 
 /** heights from above and depth from the sun: the two small pictures the light is worked out from */
