@@ -12,7 +12,7 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
@@ -126,7 +126,10 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       controls.adjustHeight = true;
       choose.dirty = true;
       if (!settled && !touched) {
-        const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
+        // the lowest of five places close by: the middle of the map can be a tower's roof
+        const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), step = far * GROUND_LOOK / 6378137;
+        const found = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([n, e]) => groundUnder(lat + n * step, lon + e * step / Math.cos(lat)));
+        const heights = found.filter((h): h is number => h != null), g = heights.length ? Math.min(...heights) : null;
         settled = g != null;
         // a new place has no rough picture under it yet: load that with the rest, not only what is on screen
         if (g != null && Math.abs(g - ground) > far * GROUND_OFF) { place(g); steps.touched(); return; }
@@ -152,6 +155,8 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     let resized = true;
     const size = () => {
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
+      if (camera.userData.size && camera.userData.size !== `${w}x${h}`) steps.touched(); // a turned phone shows new ground, as a move does
+      camera.userData.size = `${w}x${h}`;
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();

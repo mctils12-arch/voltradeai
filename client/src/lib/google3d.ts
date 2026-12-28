@@ -149,6 +149,9 @@ export class LoadSteps {
 /** The view opens on the map's ground height. It moves to Google's own only when that is this share of the
  *  camera distance away: a move chooses and fetches the pieces again. */
 export const GROUND_OFF = 0.03;
+/** How far from the middle the ground is looked for, as a share of the camera distance: on a slope of
+ *  30 percent that is still less than GROUND_OFF. */
+export const GROUND_LOOK = 0.08;
 
 /** When a costly step runs: only after something changed, not sooner than `gapMs` after the last run;
  *  after a costly run it rests `share` times as long as that run took. */
