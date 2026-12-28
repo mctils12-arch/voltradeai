@@ -273,7 +273,7 @@ test("a timeline standing beside the card leaves it the page's height (the owner
 
 test("RATCHET: the side card ends above the altitude/time panel, from a ResizeObserver, never a map event (Law I)", () => {
   const a = page.indexOf("// THE SIDE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL");
-  const z = page.indexOf("}, [profileShown, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);", a);
+  const z = page.indexOf("}, [profileShown, tripReplay, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);", a);
   assert.ok(a > 0 && z > a, "the fitting effect is in datamap.tsx");
   const fx = page.slice(a, z);
   assert.match(fx, /const profileShown = detail\?\.kind === "aircraft" && !!flightProfile && !spaceActive;/);

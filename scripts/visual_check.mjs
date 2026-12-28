@@ -17644,6 +17644,32 @@ async function main() {
         if (phone && !(await page.locator("[data-vt-selection-bar]").count())) fail(`@${tag}: after tapping a log row the full card still covers the map`);
         if (await page.locator("[data-vt-selection-bar]").count()) await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(300);
+        // THE WAY BACK (Mike, 2026-12-28: "how do I go back to normal the live plane after the flight log there is no way"):
+        // the past flight is named over the map and on the card, and one press, or one Escape, puts the live plane back
+        const past = () => page.evaluate(() => {
+          const line = (w) => document.querySelector(`[data-vt-past-flight="${w}"]`)?.getBoundingClientRect(), r = document.querySelector("[data-vt-card-actionrow]")?.getBoundingClientRect(), m = line("map"), c = line("card");
+          const btn = document.querySelector('[data-vt-past-flight="card"] [data-vt-back-to-live]')?.getBoundingClientRect(), cam = window.__vtMap.getCenter();
+          return { map: !!m, card: !!c, text: (document.querySelector('[data-vt-past-flight="map"]')?.textContent || "").replace(/\s+/g, " "), underRow: !!(c && r && c.top >= r.bottom - 1), inside: !!(btn && btn.right <= innerWidth && btn.width > 60), mapIn: !!m && m.left >= 0 && m.right <= innerWidth,
+            open: !!document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)'), lng: cam.lng, row: [...document.querySelectorAll("[data-vt-card-actionrow] button")].map((b) => b.textContent.trim()) };
+        });
+        const nearPlane = async () => { let q; for (let i = 0; i < 24; i++) { q = await past(); if (Math.abs(q.lng - head.lo) < 1.5) return true; await page.waitForTimeout(250); } return q.lng; };
+        const p1 = await past(); (dcInfo.past ??= {})[tag] = [p1];
+        if (!p1.map || !p1.card || !/^Past flight · N685GD /.test(p1.text) || !p1.underRow || !p1.inside || !p1.mapIn) fail(`@${tag}: the past flight is not named on the map and under the card's buttons: ${JSON.stringify(p1)}`);
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-past-${tag}.png`) }).catch(() => {});
+        await page.click('[data-vt-past-flight="card"] [data-vt-back-to-live]', { timeout: 3000 }).catch(() => fail(`@${tag}: no Back to live to press`));
+        await page.waitForTimeout(500);
+        const p2 = await past(); dcInfo.past[tag].push(p2);
+        if (p2.map || p2.card) fail(`@${tag}: Back to live left the past flight's line up`);
+        if (phone === p2.open) fail(`@${tag}: after Back to live the card is ${p2.open ? "still over a phone's map" : "gone"}`);
+        const home = await nearPlane(); if (home !== true) fail(`@${tag}: Back to live did not bring the camera to the plane (longitude ${home}, plane ${head.lo})`);
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-live-${tag}.png`) }).catch(() => {});
+        if (!phone) {
+          await page.locator("[data-vt-trip-row]").nth(1).scrollIntoViewIfNeeded().catch(() => {}); await page.locator("[data-vt-trip-row]").nth(1).click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(900);
+          if (!(await past()).card) fail(`@${tag}: the row did not bring the past flight back`);
+          await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+          const p3 = await past(); if (p3.map || p3.card || !p3.open) fail(`@${tag}: the first Escape has to leave the past flight and keep the card: ${JSON.stringify(p3)}`);
+          await nearPlane();
+        }
         // replay off again (tap the same row)
         const onRow = page.locator('[data-vt-trip-row][aria-pressed="true"]').first();
         if (await onRow.count()) { await onRow.scrollIntoViewIfNeeded().catch(() => {}); await onRow.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); }
