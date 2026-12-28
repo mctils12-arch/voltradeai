@@ -77,7 +77,8 @@ export function registerOwnPicker(map: object, id: string, picker: OwnPicker): (
 
 // ── what is near ──
 export interface PickMap {
-  queryRenderedFeatures(at: Pt | [[number, number], [number, number]]): LinePickFeature[];
+  /** a spot as [x, y] or a box: MapLibre takes a plain { x, y } for options and answers for the whole screen */
+  queryRenderedFeatures(at: [number, number] | [[number, number], [number, number]]): LinePickFeature[];
   getPaintProperty(id: string, name: string): unknown;
   getLayoutProperty(id: string, name: string): unknown;
   project(ll: [number, number]): Pt;
@@ -146,7 +147,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   const near = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]) ?? [];
   // painted at the very spot, the top one first
   const under = new Map<string, number>();
-  if (near.length) for (const f of map.queryRenderedFeatures(p) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
+  if (near.length) for (const f of map.queryRenderedFeatures([p.x, p.y]) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
   const seen = new Map<string, boolean>();
   const drawn = (id: string, type: string) => {
     let v = seen.get(id);

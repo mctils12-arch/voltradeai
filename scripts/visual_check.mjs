@@ -18602,7 +18602,7 @@ async function main() {
         });
         await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30], ["Low site", -98, 37.3]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
         // the row is made here: the harness answers a small view with no row to copy, and a plane without an address is not drawn
-        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
+        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, icao24: "abc0f1", callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
         await page.route(/\/api\/data\/aircraft\/global/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
         await edit(/\/api\/data\/alerts(\?|$)/, (d) => { d.alerts = [{ id: "fx.area", event: "Flood Watch", severity: "Moderate", area: "Test area", ends: null, rings: [[[-101, 36], [-95, 36], [-95, 42], [-101, 42], [-101, 36]]] }]; d.count = 1; });
         await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
