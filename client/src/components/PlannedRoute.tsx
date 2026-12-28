@@ -212,6 +212,11 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       <div key="n" style={line}>{plan.label || "No flight plan available"}</div>,
       <div key="n2" style={line}>{plan.privacy === "LADD" || plan.filed ? "nothing drawn" : "no filed or predicted route · nothing drawn"}</div>,
     ];
+  } else if (on && st.status === "ok" && plan?.filed) {
+    // no live signal: the card above already says the route, the times and that it is a plan (NoSignalPlan.tsx),
+    // so nothing is repeated under the buttons; the server's own words stay on the tooltip
+    tip = [plan.label, plan.honesty].filter(Boolean).join(" ");
+    if (st.refreshFailed) lines = [<div key="r" style={line}>could not be refreshed just now</div>];
   } else if (on && st.status === "ok" && plan) {
     const route = planRouteText(plan);
     const age = planAgeSec(plan, st.receivedAtMs, Date.now());
@@ -234,7 +239,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       <div key="d" style={line}>
         <span data-vt-plan-vectoring={vectors ? "" : undefined}
               style={{ color: off || vectors ? "var(--accent-orange)" : "var(--flight-ink)" }}>
-          {plan.filed ? "not live: the plan, not the plane's position" : vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
+          {vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
         </span>
         {wasReplanned(plan) && " · re-planned"}
         {" · "}{fmtAgeShort(age)} old{st.refreshFailed && " · refresh failed"}
@@ -266,7 +271,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
           className={`vt-route-opt vt-route-opt-plan${on ? " on" : ""}`}
           aria-pressed={on}
           data-vt-plan-toggle
-          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = filed flight plan · PREDICTED = estimated route)"
+          title={plan?.filed && tip ? tip : "Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = filed flight plan · PREDICTED = estimated route)"}
           onClick={onToggle}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>

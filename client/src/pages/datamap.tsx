@@ -176,7 +176,7 @@ import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
-import { NOT_LIVE_NOTE, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
+import { NO_SIGNAL_WHY, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
@@ -6192,6 +6192,8 @@ export default function DataMapPage() {
   }, [detail?.kind, detail?.trailId, detail?.title]);
   // a flight nobody has heard has no address to poll: ask for it by name until someone does, then open its live card
   const unheard = detail?.kind === "aircraft" && !detail.trailId ? detail.noSignal?.ident ?? null : null;
+  // that card holds the plan and nothing else: no signal badge, no Watch or Follow, no Flown track, nothing to fold away
+  const planOnlyCard = unheard != null && !!detail?.noSignal?.seed;
   useEffect(() => {
     if (!unheard) return;
     return watchForSignal(unheard, (row) => openLiveAircraftRowRef.current(row));
@@ -6214,7 +6216,7 @@ export default function DataMapPage() {
       } catch (e) { bmark("filed-route-fit-failed", { err: String(e).slice(0, 80) }); }
     },
     registry: customLayerRegistryRef.current,
-    flown: { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
+    flown: planOnlyCard ? null : { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
     getLive: () => {
       const lv = airFollowLiveRef.current;
       if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
@@ -7250,7 +7252,7 @@ export default function DataMapPage() {
         // NO SIGNAL BUT A PLAN ON FILE (owner, Dec 2026): its filed route goes on the map, with a card that says so
         if (d.kind !== "live" && d.filed && ans && ans !== "invalid") {
           setNote(filedShownNote(String(ans.reg || Q), d.filed));
-          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, note: d.note, seed: filedSeed(d.filed) });
+          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, seed: filedSeed(d.filed) });
           return;
         }
         if (d.kind === "live") openLiveAircraftRowRef.current(d.row);
@@ -7345,7 +7347,12 @@ export default function DataMapPage() {
         ],
         sourceTag: p.noSignal?.seed ? "FILED PLAN" : "ARCHIVE",
         ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
-        body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
+        // opened for its filed plan: the plan block has said the rest, so only what it cannot know
+        body: p.noSignal?.seed
+          ? heardNow + (lastSeen != null ? `Last position ${fmtAgeShort(Date.now() - lastSeen)} ago. ` : "")
+            + (failed ? "One of the live lookups could not be reached just now. " : "")
+            + `${NO_SIGNAL_WHY} Past flights and the trail come from our own archive.`
+          : heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
           : "No position from this watched plane in our worldwide snapshot or the 24-7 tracked poll. ")
           + (failed ? "One of the live lookups could not be reached just now, so this may be out of date. " : "")
@@ -7359,16 +7366,14 @@ export default function DataMapPage() {
   }, []);
   /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
    *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
-  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; note: string; seed: NoSignalSeed }) => {
+  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; seed: NoSignalSeed }) => {
     const noSignal = { ident: o.ident, seed: o.seed };
     const hex = String(o.hex || "").toLowerCase();
     if (/^[0-9a-f]{6}$/.test(hex)) { openWatchedCb({ hex, reg: o.reg ?? o.ident, noSignal }); return; }
     watchedAbortRef.current?.abort();
     clearTrail();
     setDetail({
-      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
-      facts: [{ label: "Filed as", value: o.seed.times.callsign }],
-      sourceTag: "FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan", body: NO_SIGNAL_WHY, noSignal,
     });
   };
   const openFiledPlanRef = useRef(openFiledPlan);
@@ -20385,7 +20390,7 @@ export default function DataMapPage() {
       )}
       {detail && !detailMin && (
         <div ref={detailCardRef}
-             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}`}
+             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}${planOnlyCard ? " vt-card-planonly" : ""}`}
              role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
           {/* below 768 px: the part of the page the card opens as, and its handle (lib/cardSheet.ts); pulled up it is
               the full page of 2026-12-15 (lib/detailCard.ts) */}
@@ -20404,7 +20409,7 @@ export default function DataMapPage() {
                       style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {detail.title}
                 </span>
-                {detail.kind === "aircraft" && (() => {
+                {detail.kind === "aircraft" && !planOnlyCard && (() => {
                   // DATA-STATE BADGE (human 2026-07-22: "have the adsb on the
                   // card that blinks show the state of the data"): the dot
                   // was always a green pulse regardless of freshness. Now it
@@ -20485,6 +20490,7 @@ export default function DataMapPage() {
               lib/planeCardActions.ts (neither reads the other's state). wlTick re-renders on a watch-list
               change from anywhere. Aircraft cards only. */}
           {detail.kind === "aircraft" && (() => {
+            if (planOnlyCard) return null; // no address to watch, no track to follow
             void wlTick;
             const hex = detail.trailId ? String(detail.trailId) : "";
             const watched = isWatched(getWatchlist(), hex);

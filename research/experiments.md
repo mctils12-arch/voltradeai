@@ -128076,3 +128076,13 @@ HARNESS: older batteries click one layer's mark and expect its card; the harness
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-directed) [REPAIR] — filed plans: an ETA follows its departure, and the no-signal card says each thing once (v1.0.1874)
+WHY: read on the live site 2026-12-28 after a restart, 31 of 32 airline flights had an ETA; the 20 checked against distance over speed were within 23 min. AAL2486 (CLT to STL) held a departure of 10:55 AM ET and an ETA of 11:13 AM ET. Two public flight trackers list it off the ground about 10:21 to 10:35 AM ET, over an hour behind schedule, and landed at 12:06 to 12:11 PM ET.
+CAUSE: likely, not proven (no raw message can be read from a session). The store took each time on its own: a message that moved the departure and carried no ETA left the first ETA in place, and an estimate could replace a reported departure. The ETA held is the one that fits the flight's schedule, not its real departure.
+CHANGE: server/swimSfdps.ts mergeTimes. (1) A reported departure is final. (2) A new departure without a new ETA moves the old estimate by the same amount. (3) An estimate the flight could not make (over 700 kt across the ground, or before it leaves) is dropped, so "not on file yet" is said instead. Whatever caused AAL2486, (3) stops it being shown. plan-status gets planEta {movedWithDeparture, impossibleDropped} so the cause can be read from the live feed.
+CARD: with no signal the card gave the route and the ETA three times, two buttons that could not work, and the search box's sentence under Details. Now: the plan block once, the route button, and one plain line on why there is no signal and what happens next.
+TESTS: server/swimSfdps.test.ts +3, client/src/lib/air/filedPlan.test.ts +1.
+NEXT: a day after release, read planEta; if movedWithDeparture stays near zero the cause was something else.
+ROLLBACK: revert.
+STARVED: no.
