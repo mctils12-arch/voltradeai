@@ -239,6 +239,8 @@ import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
+import { installLineNames } from "@/lib/lineNames";
+import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
@@ -4777,6 +4779,10 @@ export default function DataMapPage() {
         installGroundLookups(map);
         // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
         installCanvasSize(map);
+        // Names along roads, rails and rivers: the same places, worked out on plain
+        // numbers, without the ground's height at every bend (lib/lineNames.ts).
+        installLineNames(map);
+        installNameDraw(map); // names and icons: each setting sent once (lib/nameDraw.ts)
         // A fast zoom out: wider tiles of every layer are ready, and the levels on
         // the way aren't asked for (lib/wideTiles.ts).
         installWideTiles(map);
