@@ -1,0 +1,96 @@
+// The landing page says only what the product does today (2026-12-27).
+// Before: it sold automated trading on a visitor's own brokerage account
+// (owner-only in code, and /about says it is not offered), showed an invented
+// NVDA quote and tape, printed "figures shown on this page are placeholders",
+// and linked Privacy, Disclosures and Security to "#".
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const read = (f: string) => fs.readFileSync(path.join(here, f), "utf8");
+const body = read("_landing_body.html.txt");
+const landing = read("landing.tsx");
+const app = read("../App.tsx");
+const visible = body.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ");
+
+test("no sale of automated trading, no price and no checkout on the page", () => {
+  for (const re of [/connect your brokerage/i, /automated trading/i, /strateg(y|ies)/i, /\bbot\b/i, /\$\s?\d/, /\/ ?month/i, /most popular/i]) {
+    assert.ok(!re.test(visible), `landing copy must not match ${re}`);
+  }
+  assert.ok(!body.includes("/pricing"), "paying does not work yet, so the page sends nobody to it");
+});
+
+test("no placeholder text, invented quotes or invented customers", () => {
+  for (const re of [/placeholder/i, /lorem/i, /NVDA/, /trusted by/i, /testimonial/i, /customers? (say|love)/i]) {
+    assert.ok(!re.test(visible), `landing copy must not match ${re}`);
+  }
+});
+
+test("every link leads somewhere: a section on the page, a route in App.tsx or a server page", () => {
+  const hrefs = [...body.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(hrefs.length > 10);
+  const serverPages = new Set(["/terms", "/api/_internal/export"]);
+  for (const h of hrefs) {
+    assert.notEqual(h, "#", "a bare # link goes nowhere");
+    if (h.startsWith("#")) { assert.ok(body.includes(`id="${h.slice(1)}"`), `${h} has no section`); continue; }
+    const route = h.split("#")[0];
+    assert.ok(route === "/" || serverPages.has(route) || app.includes(`path="${route}"`), `${h} has no route`);
+  }
+});
+
+test("every picture on the page is a file we ship, with a description", () => {
+  const imgs = [...body.matchAll(/<img\b[\s\S]*?>/g)].map((m) => m[0]);
+  assert.ok(imgs.length >= 4);
+  for (const img of imgs) {
+    const src = /src="\/([^"]+)"/.exec(img)?.[1];
+    assert.ok(src && fs.existsSync(path.join(here, "../../public", src)), `missing picture: ${src}`);
+    assert.ok(/alt="[^"]{12,}"/.test(img), `no description: ${src}`);
+  }
+});
+
+test("the paid tools are worded as planned, and the footer states the limits", () => {
+  assert.match(visible, /planning paid tools[\s\S]*They aren&rsquo;t ready yet/);
+  assert.match(visible, /Not for navigation/);
+  assert.match(visible, /can drop out far from land/);
+});
+
+test("the page is about the whole site, not one product (owner, 2026-12-27)", () => {
+  for (const re of [/In the air/, /At sea/, /Power and industry/, /Weather and hazards/, /Markets/, /Data access/, /open to everyone/i]) assert.match(visible, re);
+});
+
+test("the page asks for nothing it does not use: no location prompt, no third-party script", () => {
+  assert.ok(!/geolocation/.test(landing + body), "the old map script asked every visitor for their location and never used it");
+  assert.ok(!/cdnjs|jsdelivr|new Function/.test(landing + body));
+});
+
+test("the live globe hooks the visual harness drives stay in place", () => {
+  for (const s of ['id="data-intel"', 'id="di-globe"']) assert.ok(body.includes(s));
+  for (const s of ["__vtGlobe", '"di-air-p"', '"di-sites-p"']) assert.ok(landing.includes(s));
+});
+
+test("the feeds number is the count of feeds with saved data, never layers added to archives (owner asked, 2026-12-27)", () => {
+  // It read 331 "data streams recording": 279 map layers plus 52 archive folders.
+  assert.match(visible, /feeds with saved data/);
+  assert.ok(!/streams recording/.test(visible));
+  assert.ok(!/streams_recording/.test(read("landingStats.ts")));
+});
+
+test("the app's shared heading rule (spaced capitals) does not reach this page", () => {
+  const shared = read("../index.css");
+  assert.match(shared, /h1, h2, h3, \.section-heading \{[^}]*text-transform: uppercase/, "the rule this guards against");
+  const css = read("_landing_styles.css.txt");
+  assert.match(css, /\.vt-landing-root h1, \.vt-landing-root h2, \.vt-landing-root h3 \{ font-family: var\(--sans\); text-transform: none;/);
+});
+
+test("space junk: a real screen, light, and honest about what is missing (owner, 2026-12-27)", () => {
+  const at = body.indexOf('id="space-junk"');
+  assert.ok(at > 0 && at < body.indexOf('id="markets"'), "it comes after the map sections and before the stocks");
+  const part = body.slice(at, body.indexOf("</section>", at));
+  assert.match(part, /real screen from the live map/);
+  assert.match(part, /too small to track aren&rsquo;t shown/);
+  assert.match(part, /loading="lazy"/);
+  assert.ok(fs.statSync(path.join(here, "../../public/landing/space-junk.webp")).size <= 180_000, "a phone downloads this");
+});

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Send, X, MessageSquareText } from "lucide-react";
+import { PanelGrip, usePanelSpot } from "@/components/PanelGrip";
 
 /**
  * AnalystPane — ANALYST CONSOLE W6 (CLIENT half): the chat pane for
@@ -90,6 +91,8 @@ export default function AnalystPane({ onClose, onMapCommand }: {
   const [busy, setBusy] = useState(false);
   const [traceOpen, setTraceOpen] = useState<Record<number, boolean>>({});
   const endRef = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const paneDrag = usePanelSpot("analyst", paneRef);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const commit = (next: ChatItem[]) => { sessionHistory = next; setItems(next); };
@@ -265,8 +268,9 @@ export default function AnalystPane({ onClose, onMapCommand }: {
   };
 
   return (
-    <div className="vt-analyst-panel" data-vt-analyst-panel role="dialog" aria-label="Analyst">
-      <div className="vt-analyst-head">
+    <div className="vt-analyst-panel" data-vt-analyst-panel role="dialog" aria-label="Analyst" ref={paneRef}>
+      <div className="vt-analyst-head vt-panel-bar" {...paneDrag}>
+        <PanelGrip id="analyst" name="the analyst" getEl={() => paneRef.current} />
         <span className="vt-analyst-title">
           <MessageSquareText size={14} /> Analyst
           <span className="vt-analyst-title-sub">answers only from platform data</span>

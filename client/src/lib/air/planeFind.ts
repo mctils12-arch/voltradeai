@@ -22,6 +22,8 @@
 
 import { fmtClockDay, type TimeMode } from '../timeDisplay.js';
 import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from '../units.js';
+import type { FiledPhase, FiledTimes } from './filedPlan.js';
+import { pollWhenVisible } from '../tabResume.js';
 import { WATCH_LIVE_MAX_AGE_MS, decodeLiveRow, fmtAgeShort, type WatchedRow } from './watchedLookup.js';
 
 /** a `heard` reading this young reads "is being heard now" */
@@ -58,7 +60,7 @@ export interface PlaneFindAnswer {
   upstream?: string | null;
   /** 2026-12-04: a not-live tail's FAA-filed plan (route ends, ETD, ETA) */
   filed_plan?: FindFiledPlan | null;
-  filed?: 'found' | 'none' | 'withheld_ladd' | 'not_needed' | 'unavailable';
+  filed?: 'found' | 'none' | 'withheld_ladd' | 'held_private' | 'not_needed' | 'unavailable';
 }
 
 /** GET /api/data/aircraft/find's filed_plan (FAA SWIM SFDPS, as filed) */
@@ -71,7 +73,25 @@ export interface FindFiledPlan {
   arrival_actual: boolean;
   cruise_alt_ft: number | null;
   status: string | null;
+  /** where the flight stands by its filed times (2026-12-27) */
+  phase?: FiledPhase;
   updated_at: number;
+}
+
+/** The Find answer's plan as the no-signal card reads it (lib/air/filedPlan.ts). */
+export function filedSeed(p: FindFiledPlan): { route: string; times: FiledTimes; cruiseAltFt: number | null } {
+  return {
+    route: `${p.departure ?? '?'} → ${p.arrival ?? '?'}`, cruiseAltFt: p.cruise_alt_ft,
+    times: {
+      callsign: p.callsign, departureMs: p.departure_time, arrivalMs: p.arrival_time, arrivalActual: p.arrival_actual,
+      status: p.status, phase: p.phase ?? 'undated', updatedMs: p.updated_at,
+    },
+  };
+}
+
+/** The search box's line once the filed route is on the map and the card open. */
+export function filedShownNote(label: string, p: FindFiledPlan): string {
+  return `${label} has no live signal. Showing its filed route, ${p.departure ?? '?'} → ${p.arrival ?? '?'}.`;
 }
 
 /** a filed time in the site-wide time setting (lib/timeDisplay.ts — Part 16,
@@ -92,16 +112,17 @@ function relTime(ms: number, nowMs: number): string {
  */
 export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_plan'>, nowMs: number, mode?: TimeMode): string {
   if (ans.filed === 'withheld_ladd') {
-    return 'its FAA flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
+    return 'its filed flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
   }
+  if (ans.filed === 'held_private') return 'filed plans are shown for airline flights only for now, so none is shown for it';
   const p = ans.filed_plan;
-  if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no FAA flight plan is on file for it right now' : '';
+  if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no US flight plan is on file for it right now' : '';
   const route = `${p.departure ?? '?'} → ${p.arrival ?? '?'}`;
-  const parts = [`FAA flight plan on file: ${route}`];
+  const parts = [`Filed flight plan: ${route}`];
   if (finite(p.departure_time)) parts.push(`${p.departure_time > nowMs ? 'departs' : 'departed'} ${fmtFiled(p.departure_time, nowMs, mode)} (${relTime(p.departure_time, nowMs)})`);
   if (finite(p.arrival_time)) parts.push(`${p.arrival_actual ? 'landed' : 'ETA'} ${fmtFiled(p.arrival_time, nowMs, mode)} (${relTime(p.arrival_time, nowMs)})`);
   else parts.push('no ETA filed');
-  return `${parts.join(', ')} — as filed with the FAA, not a tracked position`;
+  return `${parts.join(', ')} — as filed, not a tracked position`;
 }
 
 /** 'invalid' = the server refused the query's shape; null = unreachable. */
@@ -109,9 +130,10 @@ export type PlaneFindOutcome = PlaneFindAnswer | 'invalid' | null;
 
 export type PlaneFindDecision =
   | { kind: 'live'; row: WatchedRow; note: string }
-  | { kind: 'heard'; note: string }
-  | { kind: 'last_seen'; hex: string | null; reg: string | null; note: string }
-  | { kind: 'unknown'; note: string };
+  | { kind: 'heard'; note: string; filed?: FindFiledPlan }
+  | { kind: 'last_seen'; hex: string | null; reg: string | null; note: string; filed?: FindFiledPlan }
+  /** filed (all three): a plan is on file, so its route is drawn and a card opened (2026-12-27) */
+  | { kind: 'unknown'; note: string; filed?: FindFiledPlan };
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
@@ -183,9 +205,10 @@ export function decidePlaneFind(
     }
   }
   const plan = filedPlanSentence(ans, nowMs);
+  const filed = ans.filed === 'found' && ans.filed_plan ? { filed: ans.filed_plan } : {};
   const withPlan = (note: string): string => (plan ? `${note}. ${plan[0].toUpperCase()}${plan.slice(1)}` : note);
   if (ans.state === 'heard' && ans.heard && finite(ans.heard.at)) {
-    return { kind: 'heard', note: withPlan(heardSentence(label, ans.heard, nowMs, ans.last_seen, system)) };
+    return { kind: 'heard', ...filed, note: withPlan(heardSentence(label, ans.heard, nowMs, ans.last_seen, system)) };
   }
   const ls = ans.last_seen;
   if (ans.state === 'last_seen' && ls && finite(ls.at) && finite(ls.lat) && finite(ls.lon)) {
@@ -194,13 +217,13 @@ export function decidePlaneFind(
     const alt = finite(ls.alt_ft) ? ` at ${fmtMeters(ls.alt_ft * M_PER_FT, 0, system)}` : '';
     const via = VIA_TEXT[String(ls.via || '')];
     return {
-      kind: 'last_seen', hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,
+      kind: 'last_seen', ...filed, hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,
       note: withPlan(`${head} — last seen ${fmtAgeShort(Math.max(0, nowMs - ls.at))} ago near ${fmtLatLon(ls.lat, ls.lon)}${alt}${via ? ` (${via})` : ''}`
         + (ans.hex ? '; its archived trips are on the card' : '')),
     };
   }
   return {
-    kind: 'unknown',
+    kind: 'unknown', ...filed,
     note: withPlan(`no "${q}" in the current view, our worldwide feed, the 24/7 tracked list or the provider's lookup right now${upstreamCaveat(ans.upstream)}`
       + ' — it may be on the ground with its transponder off, or outside receiver coverage; type searches (e.g. B738) cover the current view only; watched planes stay reachable via their archive'),
   };
@@ -220,6 +243,32 @@ export async function fetchPlaneFind(
   } catch {
     return null; // aborted or unreachable — the caller words it, a lookup never throws
   }
+}
+
+/** how often a flight nobody has heard is looked up again while its card is open */
+export const UNHEARD_RECHECK_MS = 30_000;
+/**
+ * An open card for a flight with no signal and no known address: there is
+ * nothing to poll by, so it is searched for again until someone hears it.
+ * `onLive` fires once; the returned function stops it (card closed).
+ */
+export function watchForSignal(ident: string, onLive: (row: WatchedRow) => void, o: {
+  fetchImpl?: typeof fetch; now?: () => number; poll?: typeof pollWhenVisible;
+} = {}): () => void {
+  const ac = new AbortController();
+  let busy = false;
+  let stopPoll = () => {};
+  const stop = () => { ac.abort(); stopPoll(); };
+  stopPoll = (o.poll ?? pollWhenVisible)(async () => {
+    if (busy || ac.signal.aborted) return;
+    busy = true;
+    const ans = await fetchPlaneFind(ident, { signal: ac.signal, fetchImpl: o.fetchImpl });
+    busy = false;
+    if (ac.signal.aborted) return;
+    const d = decidePlaneFind(ident, ans, (o.now ?? Date.now)());
+    if (d.kind === 'live') { stop(); onLive(d.row); }
+  }, UNHEARD_RECHECK_MS);
+  return stop;
 }
 
 // ── the three honest signal states of a tracked / watched plane ─────────────

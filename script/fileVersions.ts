@@ -15,7 +15,7 @@ import path from "node:path";
 
 /** client/public folders whose files are fetched by a fixed name. The rules in
  *  client/src/lib/deviceStore/rules.ts name the same folders (test). */
-export const VERSIONED_FOLDERS = ["tiles", "cables", "airspace", "datacenters", "platforms", "ocean", "tz", "space", "models"] as const;
+export const VERSIONED_FOLDERS = ["tiles", "cables", "airspace", "datacenters", "platforms", "ocean", "tz", "space", "space/moon", "space/moon/relief", "models"] as const;
 
 export interface FileVersions {
   files: Record<string, string>;

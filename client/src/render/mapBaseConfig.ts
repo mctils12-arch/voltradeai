@@ -64,7 +64,8 @@ export const RASTER_FADE_MS = 300;
  * the bottom of Law II's crossfade band: a collision-culled symbol now
  * resolves with a short fade instead of popping in/out frame to frame.
  * (Before the map's first idle MapLibre still places fully, so the first
- * paint is complete.)
+ * paint is complete. lib/manyLayers.ts ends that phase after 4 s: a map
+ * that is moved while many layers load may never reach an idle.)
  */
 export const SYMBOL_FADE_MS = 150;
 

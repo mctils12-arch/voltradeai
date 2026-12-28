@@ -6,7 +6,7 @@
 // observation): no predictive claim is made or implied here — the
 // air-quality-at-industrial-sites → activity hypothesis stays filed and
 // ladder-gated in open_questions.md. Not a spatial map layer (a per-site
-// reading table over the existing strategic-sites archive, not its own
+// reading table over the strategic-sites list, not its own
 // registry entry), so it launches from the panel-top "Streams inventory"
 // list like drought/fires-near-facilities. Reuses the generic .vt-filings-*
 // table CSS — no new styles.
@@ -46,11 +46,11 @@ interface AqReading {
 interface AqBudget {
   monthly_free_tier?: number;
   daily_call_budget?: number;
-  poll_interval_hours?: number;
+  calls_today?: number;
+  refresh_minutes?: number;
   site_count?: number;
   sites_this_cycle?: number;
   rotating_subset?: boolean;
-  projected_calls_per_day?: number;
 }
 interface AqPayload {
   kind?: string;
@@ -131,24 +131,24 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
             current conditions at our tracked ports, hubs and mills — RAW readings, no predictive claim ·{" "}
             {data?.attribution ?? ""} ·{" "}
             <a href="https://developers.google.com/maps/documentation/air-quality" target="_blank" rel="noreferrer">
-              Air Quality API <ExternalLink size={11} />
+              Google Maps Air Quality API <ExternalLink size={11} />
             </a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
+      {error && <div className="vt-filings-state">Feed error — try again in a minute.</div>}
       {!error && !data && <div className="vt-filings-state">Loading…</div>}
       {!error && inactive && (
         <div className="vt-filings-state">GOOGLE_MAPS_API_KEY not set — air-quality feed inactive.</div>
       )}
       {!error && data && !inactive && data.awaiting_enable && (
         <div className="vt-filings-state">
-          The Air Quality API is not yet enabled on the Google Cloud project — readings populate on the next poll once it is.
+          The Air Quality API is not enabled on the Google Cloud project — readings return within ten minutes once it is.
         </div>
       )}
       {!error && data && !inactive && !data.awaiting_enable && data.warming_up && (
-        <div className="vt-filings-state">Warming up — the first poll is still in flight.</div>
+        <div className="vt-filings-state">Warming up — the first readings are on their way.</div>
       )}
 
       {!error && data && !inactive && !data.warming_up && (
@@ -162,16 +162,16 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
           {data.note && <div className="vt-filings-sub">{data.note}</div>}
           {budget && (
             <div className="vt-filings-sub">
-              Free-tier budget: polling every {budget.poll_interval_hours}h across {budget.site_count} sites
-              {budget.rotating_subset ? " (rotating subset — not every site is read every cycle)" : " (every site every cycle)"}
-              {budget.projected_calls_per_day != null && budget.daily_call_budget != null
-                ? ` · ~${budget.projected_calls_per_day} of ${budget.daily_call_budget} calls/day`
+              Free-tier budget: {budget.site_count} sites, asked again after {budget.refresh_minutes} minutes when the page is open
+              {budget.rotating_subset ? " (rotating subset — not every site is read every time)" : ""}
+              {budget.calls_today != null && budget.daily_call_budget != null
+                ? ` · ${budget.calls_today} of ${budget.daily_call_budget} calls today`
                 : ""}
             </div>
           )}
           {issues.length > 0 && (
             <div className="vt-filings-sub">
-              Sites with a read issue this cycle: {issues.map(([id, msg]) => `${id} (${msg})`).join(" · ")}
+              Sites with a read issue: {issues.map(([id, msg]) => `${id} (${msg})`).join(" · ")}
             </div>
           )}
 
@@ -219,7 +219,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">No readings in the current cycle.</div>
+            <div className="vt-filings-state">No current readings.</div>
           )}
         </div>
       )}

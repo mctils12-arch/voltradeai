@@ -68,6 +68,36 @@
    "shrink": {"feature_count": 0.25, "floats": 0.25, "fixed": 0.2}
   },
   {
+   "id": "cable_status_updates",
+   "label": "Submarine cables planned in 2022: what sources say happened since",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "hand-compiled list, one public source per cable; changed by a reviewed edit, then scripts/dataset_manifest.py record-committed",
+   "artifacts": [
+    "client/public/cables/cable_status_updates.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.1
+   },
+   "manifest": {
+    "count": "len:updates",
+    "built_at": "commit",
+    "licence": "facts from public announcements, in our own words; each row links its source",
+    "attribution": null,
+    "sources": [
+     {
+      "id": "announcements",
+      "name": "Operators', suppliers' and regulators' announcements and trade press (linked per row)",
+      "as_of": "value:compiled",
+      "licence": "facts only, linked"
+     }
+    ]
+   }
+  },
+  {
    "id": "cable_faults",
    "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
    "layer": "submarine_cables",
@@ -85,6 +115,19 @@
     "faults": 0.1,
     "with_marker": 0.1
    }
+  },
+  {
+   "id": "infra_events",
+   "label": "Historic infrastructure events: sabotage, cuts and ruptures of pipelines and undersea cables (reported by the named sources; not detected by us)",
+   "layer": "infra_events",
+   "storage": "repo",
+   "builder": "scripts/infra_events_build.py",
+   "artifacts": ["client/public/infra/infra_events.json"],
+   "rebuild_every_h": 168,
+   "max_age_h": 2160,
+   "budget_s": 60,
+   "rebuild_note": "No upstream to poll: the list changes only when a session appends an event to datacore/infra_events.json (each row citing its pages) and runs the builder, so a weekly rebuild is a cheap no-op. max_age_h is measured from the record's `reviewed` date: investigations move slowly, so a record nobody has re-checked for 90 days is called stale, which is true.",
+   "shrink": {"feature_count": 0.1, "events": 0.1, "sites": 0.1}
   },
   {
    "id": "offshore_platforms",
@@ -145,6 +188,23 @@
    }
   },
   {
+   "id": "refineries",
+   "label": "US petroleum refineries (EIA-820 capacity)",
+   "layer": "refineries",
+   "storage": "repo",
+   "builder": "scripts/refineries_build.py",
+   "artifacts": [
+    "client/public/refineries/refineries.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 13140,
+   "budget_s": 1800,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.2
+   }
+  },
+  {
    "id": "cable_ships",
    "label": "Cable ships (Wikidata cable layers with an MMSI)",
    "layer": "cable_ships",
@@ -178,7 +238,8 @@
    "builder": "scripts/pipelines_build.py",
    "artifacts": [
     "client/public/tiles/pipelines.meta.json",
-    "client/public/tiles/pipelines.pmtiles"
+    "client/public/tiles/pipelines.pmtiles",
+    "client/public/tiles/pipelines_gem.json"
    ],
    "rebuild_every_h": 720,
    "max_age_h": 2160,
@@ -240,6 +301,25 @@
    }
   },
   {
+   "id": "asset_events",
+   "label": "Pipeline incidents (US PHMSA operator reports since 2010)",
+   "layer": "asset_events",
+   "storage": "repo",
+   "builder": "scripts/asset_events_build.py",
+   "builder_note": "three steps, run by hand: build (--cache DIR --out DIR), scripts/tileset_bake.py DIR/spec.json, then --publish ARCHIVE through the shrink guard. The source date is PHMSA's own file date; the DOT portal's copy can lag by months, and past half a year the layer says STALE",
+   "artifacts": [
+    "client/public/tiles/asset_events.meta.json",
+    "client/public/tiles/asset_events.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.02,
+    "by_system.hl": 0.02,
+    "by_system.gt": 0.02
+   }
+  },
+  {
    "id": "dams",
    "label": "US dams (USACE National Inventory of Dams)",
    "layer": "dams",
@@ -293,6 +373,28 @@
    "shrink": {
     "feature_count": 0.05,
     "km": 0.05
+   }
+  },
+  {
+   "id": "rail_network",
+   "label": "Rail network (track lines)",
+   "layer": "rail_network",
+   "storage": "repo",
+   "builder": "scripts/rail_network_build.py",
+   "artifacts": [
+    "client/public/tiles/rail_network.meta.json",
+    "client/public/tiles/rail_network.pmtiles"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 4320,
+   "budget_s": 3600,
+   "rebuild_note": "BTS refreshes NARN a few times a year (last 2026-10-19): quarterly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_country.US": 0.05,
+    "by_country.CA": 0.1,
+    "by_country.MX": 0.2
    }
   },
   {
@@ -822,6 +924,23 @@
       "share_alike": false
      }
     ]
+   }
+  },
+  {
+   "id": "critical_minerals",
+   "label": "US critical-mineral deposits (USGS)",
+   "layer": "critical_minerals",
+   "storage": "repo",
+   "builder": "scripts/critical_minerals_build.py",
+   "artifacts": [
+    "client/public/minerals/critical_minerals.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 17520,
+   "budget_s": 900,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.25
    }
   },
   {

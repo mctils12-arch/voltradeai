@@ -202,8 +202,14 @@ export class SweepScheduler {
   private interest: { bbox: BBox; at: number }[] = [];
   private viewportDiscs: { lat: number; lon: number; radiusNm: number; at: number }[] = [];
   creditedTotal = 0;
+  /** what an empty disc still weighs (see discScore) */
+  private readonly weightK: number;
+  /** how long a disc whose last answer held no aircraft may go unvisited */
+  private readonly emptyMaxAgeMs: number;
 
-  constructor(plan: PlanDisc[], opts: { now: number; typeRefreshMs?: number; types?: string[] }) {
+  constructor(plan: PlanDisc[], opts: { now: number; typeRefreshMs?: number; types?: string[]; weightK?: number; emptyMaxAgeMs?: number }) {
+    this.weightK = opts.weightK ?? DISC_WEIGHT_K;
+    this.emptyMaxAgeMs = opts.emptyMaxAgeMs ?? MAX_DISC_AGE_MS;
     this.typeRefreshMs = opts.typeRefreshMs ?? DEFAULT_TYPE_REFRESH_S * 1000;
     // first pass: pretend every disc was last seen long ago, weighted by
     // its mask prior — dense regions are visited first
@@ -254,15 +260,16 @@ export class SweepScheduler {
 
   discScore(s: DiscState, now: number): number {
     const age = Math.max(0, now - s.lastAt);
-    let score = age * Math.sqrt(Math.max(0, s.residual) + DISC_WEIGHT_K);
+    let score = age * Math.sqrt(Math.max(0, s.residual) + this.weightK);
     if (this.inInterest(s.disc, now)) score *= INTEREST_BOOST;
-    if (age > MAX_DISC_AGE_MS) score *= 1000; // nothing goes unvisited forever
+    if (age > (s.residual > 0 ? MAX_DISC_AGE_MS : this.emptyMaxAgeMs)) score *= 1000; // nothing goes unvisited forever
     return score;
   }
 
   /** The next job: an overdue type batch first (cheap, global), else the
-   *  highest-scoring disc. */
-  next(now: number): SweepJob | null {
+   *  highest-scoring disc. `only` limits the discs considered (the failover's
+   *  regional provider); absent = the whole plan. */
+  next(now: number, only?: (d: PlanDisc) => boolean): SweepJob | null {
     let due: TypeBatchState | null = null;
     for (const b of this.batches) {
       if (now - b.lastAt >= this.typeRefreshMs && (!due || b.lastAt < due.lastAt)) due = b;
@@ -271,6 +278,7 @@ export class SweepScheduler {
     let best: DiscState | null = null;
     let bestScore = -1;
     for (const s of this.discs) {
+      if (only && !only(s.disc)) continue;
       const sc = this.discScore(s, now);
       if (sc > bestScore) { bestScore = sc; best = s; }
     }

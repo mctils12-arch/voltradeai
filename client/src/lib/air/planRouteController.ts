@@ -24,6 +24,7 @@
 
 import {
   PLAN_REFRESH_MS,
+  fetchFiledRoute,
   fetchFlightPlan,
   labelableFixIndices,
   planDestLabel,
@@ -67,6 +68,8 @@ export const PLAN_AIRPORT_RADIUS_M = 20_000;
 /** bounded DEM fill-in rebuilds (the live track's elevRetry precedent). */
 export const PLAN_DEM_RETRIES = 3;
 export const PLAN_DEM_RETRY_MS = 2500;
+/** no-signal card, first live fix: the ordinary plan is asked for at most this often */
+export const PLAN_LIVE_SWITCH_MIN_MS = 1500;
 
 // ── the card-row store ──────────────────────────────────────────────────────
 
@@ -254,7 +257,15 @@ export interface PlanLive {
 
 export interface PlanRouteDeps {
   map: PlanMapLike;
-  hex: string;
+  /** null = the aircraft's address is not known (a flight number nobody hears);
+   *  only its filed route can then be asked for */
+  hex: string | null;
+  /** the tail or flight number a card with NO live signal was opened for. While
+   *  getLive() is null its FILED route is asked for and drawn whole; the first
+   *  live fix switches back to the ordinary plan at once. */
+  getFiledIdent?: () => string | null;
+  /** once per start, when a filed route is first drawn (the page frames it) */
+  onFiledRoute?: (plan: FlightPlan) => void;
   store: PlanRouteStore;
   /** the plane's latest real fix (query params + DEM radius centre). */
   getLive: () => PlanLive | null;
@@ -495,6 +506,7 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     } : null);
     ensureLayer();
     layer.setVectoringAllowed(planVectoringAllowed(p));
+    layer.setWholeRoute(!!p.filed);
     const unchanged = reason === 'dem' && sameArrays(shownAlt, d.altDisp) && sameArrays(shownGround, d.groundZ);
     if (!unchanged) {
       layer.setPlan(
@@ -514,6 +526,7 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
       layer.setOriginal(null);
     }
     const text = planDestLabel(p);
+    if (labelEl) labelEl.setAttribute('data-vt-plan-notlive', p.filed ? 'true' : 'false');
     if (labelEl && text && dense.n >= 2) {
       const chip = labelEl.querySelector('[data-vt-plan-dest-text]');
       if (chip) chip.textContent = text;
@@ -532,6 +545,13 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     }
   };
 
+  let filedShown = false;
+  /** the last request was for the filed route of an aircraft with no signal */
+  let askedFiled = false;
+  /** the identifier to ask the filed route for, null while a live fix exists */
+  const filedIdentNow = (): string | null => {
+    try { return deps.getLive() ? null : normCallsign(deps.getFiledIdent?.()); } catch (e) { reportPlanError('filed-ident', e); return null; }
+  };
   const apply = (next: FlightPlan) => {
     plan = next;
     store.set({
@@ -546,10 +566,18 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     demRetries = 0;
     meshDone = 0;
     rebuild('plan');
+    if (next.filed && planDrawable(next) && !filedShown) {
+      filedShown = true;
+      try { deps.onFiledRoute?.(next); } catch (e) { reportPlanError('filed-shown', e); }
+    }
   };
 
   const doFetch = (_reason: string) => {
     if (stopped) return;
+    const ident = filedIdentNow();
+    if (!hex && !ident) return; // nothing to ask about
+    const askedBefore = askedFiled;
+    askedFiled = !!ident;
     inFlight?.abort();
     const ac = new AbortController();
     inFlight = ac;
@@ -561,15 +589,21 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     const q: PlanQuery = live
       ? { callsign: cs, lat: live.lat, lon: live.lon, altM: live.altM, trkDeg: live.trkDeg }
       : { callsign: cs };
-    fetchFlightPlan(hex, q, ac.signal, deps.fetchImpl).then(
+    (ident || !hex
+      ? fetchFiledRoute(ident as string, hex, ac.signal, deps.fetchImpl)
+      : fetchFlightPlan(hex, q, ac.signal, deps.fetchImpl)).then(
       (p) => {
         if (stopped || ac.signal.aborted) return;
         inFlight = null;
+        // a plane that WAS live and went quiet with nothing on file: the plan
+        // it was flying stays drawn (never replaced by nothing)
+        if (ident && !planDrawable(p) && plan && !plan.filed && planDrawable(plan)) { store.set({ refreshFailed: false }); return; }
         apply(p);
       },
       (err: unknown) => {
         if (stopped || ac.signal.aborted) return;
         inFlight = null;
+        askedFiled = askedBefore; // a failed switch to the live plan is tried again
         reportPlanError('fetch', err); // counted + logged once, never silent
         // Law V: a failed refresh keeps the last plan drawn and says so
         if (plan) store.set({ refreshFailed: true });
@@ -590,6 +624,8 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
       lastFetchStartMs: lastFetchStart, nowMs: now(), inFlight: inFlight != null,
     })) doFetch('callsign');
     if (!plan) return;
+    // the aircraft is heard again: the plan from its real position, at once
+    if (hex && !inFlight && askedFiled && !filedIdentNow() && now() - lastFetchStart >= PLAN_LIVE_SWITCH_MIN_MS) { doFetch('live'); return; }
     // terrain toggled / exaggeration moved: re-datum the SAME plan (the live
     // curtain's repaintTrail3d counterpart), detected in the frame loop
     if (readDatumKey() !== datumKey) { demRetries = 0; meshDone = 0; rebuild('datum'); }
@@ -615,7 +651,11 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
 
   return {
     layer,
-    refetch: (reason = 'manual') => doFetch(reason),
+    refetch: (reason = 'manual') => {
+      // 'signal': only when the first request is out and it asked the other question
+      if (reason === 'signal' && (kick != null || askedFiled === !!filedIdentNow())) return;
+      doFetch(reason);
+    },
     setEtaText(text) {
       const e = labelEl?.querySelector('[data-vt-plan-dest-eta]') as HTMLElement | null | undefined;
       if (!e) return;

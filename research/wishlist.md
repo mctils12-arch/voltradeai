@@ -1,5 +1,12 @@
 # Data / Access Wishlist — human reviews weekly
 
+## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
+aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
+
+## 2026-12-16 — air-quality monitors: two small asks (NOT A SPEND REQUEST)
+1. OpenAQ API key (free): OpenAQ v3 (open-licence global monitor aggregator) answers 401 without a key. Register at explore.openaq.org, set OPENAQ_API_KEY on Railway; the air_monitors layer then adds monitors outside the US/Canada/Mexico (today only US embassy monitors there). Build-first: AirNow's public files already cover North America for free; OpenAQ is the only open-licence path for the rest of the world.
+2. AirNow notification: the AirNow Data Exchange Guidelines ask data users to make their use known to AirNow and keep contact details current (signed form to dmc@airnowtech.org). A human action; the layer already meets the display conditions (preliminary label, agency credit, values as received, EPA colours).
+
 ## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
 
 WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
@@ -2304,6 +2311,15 @@ server/durability.test.ts pins the current stray signature and says
 exactly what to update once you apply this. The monetization
 tripwire already forces a review before billing activates — this
 proposal is now part of that checklist.
+**UPDATE 2026-12-06: BUILT, awaiting the owner's merge** (draft PR,
+`manual-review`, v1.0.1603; the owner's 2026-12-06 directive authorizes
+Workstream F work on billing.ts). billing.ts now uses the connection
+auth.ts exports instead of opening a second file, so there is no second
+path at all; the durability ratchet's stray set is empty.
+server/billingDatabase.test.ts: 0 of 8 pass on the old file, 8 of 8 on
+the new one. A SECOND defect was found while testing and is filed at the
+end of this file (2026-12-06, billing routes mounted before the cookie
+parser).
 
 ## BLOCKED-FOR-MIKE (standing list per the overnight directive
 2026-07-05: items needing paid keys, spend, or a human-only decision.
@@ -5159,12 +5175,12 @@ WHAT THIS IS: the licence class of every aircraft-position provider this server 
 | `airplaneslive` | non-commercial | API guide: "No SLA, No Uptime Guarantee, Non-Commercial Use". Commercial access by arrangement. | 1 request/s (API guide). No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (2nd), sweep failover (2nd). Production's request was REFUSED 403 on 2026-12-06. | airplanes.live/api-guide |
 | `adsbfi` | non-commercial | "for personal, non-commercial use only. You may not license, sell, rent, or lease any part of the data or the service." Must cite adsb.fi with a link. | 1 request/s public; feeders: /v2/snapshot (whole world) once per 30 s. No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (3rd), gap-fill, sweep failover (1st), tracked-planes backup. It carried every non-scope row of the world snapshot on 2026-12-06. | github.com/adsbfi/opendata README |
 | `opensky` | licensed | Non-profit research and education only. ANY operational REST use in a live product or automated system, and any use by a commercial entity, needs a written licence. Several accounts to get more requests: forbidden. | credits/day: 400 anonymous, 4,000 account, 8,000 active feeder; 14,400/hour licensed. A world query costs 4 credits. | n/a (box or world) | declared, DISABLED | only while OPENSKY_CLIENT_ID + OPENSKY_CLIENT_SECRET are set; production reported them NOT set on 2026-12-06 | openskynetwork.github.io/opensky-api/rest.html, opensky-network.org/about/terms-of-use |
-| `flyitalyadsb` | commercial | The provider's own statement: commercial use "allowed on every plan, Free included", one attribution line, CC BY-SA 4.0. Reselling the data as an API or feed is "agreed case by case". | free key: 30/min and 300,000/month; Pro EUR 49/month + VAT: 300/min, 10 million/month, whole world in one request | 500 km (free) | declared, DISABLED | no | flyitalyadsb.com/en/dati/confronto (its comparison page) |
+| `flyitalyadsb` | commercial | CC BY-SA 4.0. Terms (version of 27 October 2026) and commercial-use page, read 2026-12-27: commercial use on every plan, Free included; own server with a cache allowed; received data may be kept with the credit. Forbidden without a written agreement: reselling or redistributing it in real time as an API or feed. Credit with a link where users see the data. | free key: 30/min and 300,000/month (100/min per IP); Pro EUR 49/month + VAT: 300/min, 10 million/month, whole world in one request | 500 km (free) | declared, DISABLED | sweep failover, Europe and the Middle East only, and only while FLYITALYADSB_API_KEY is set (not set on 2026-12-27) | flyitalyadsb.com/terms, /data/api/docs/commercial-use, /data/api/docs/adsbx-v2, /data/api/docs/limits-and-errors (2026-12-27) |
 | `adsbexchange` | licensed | Community API: personal, non-commercial only. Its terms forbid use "as an input to ... any algorithmic trading system ... or investment decision platform" and inside any product offered to third parties. Commercial use = Enterprise, annual contract. | Community: 10,000 requests/month for USD 10, USD 0.0015 per extra request. Enterprise: by quote. | 250 nm | declared, DISABLED | no | rapidapi.com/adsbx/api/adsbexchange-com1 (+ /pricing), adsbexchange.com/data |
 
 NOT VERIFIED (kept out of the table's claims; each is also in the provider's file under `verified.unverified`):
 - airplanes.live: the terms-of-use page sits behind a bot check and was not read. "Internal business use is allowed" and "the API answers feeder addresses only since August 2026" come from third parties and a forum post by the provider's account, not from its documentation. The 403 to production is measured.
-- FlyItalyADSB: the commercial-use statement is its marketing page; no terms-of-service text was read, nor its request paths. The registry therefore marks it `termsRead: false`, and the licence rule keeps such a provider off while billing signals are present.
+- FlyItalyADSB (updated 2026-12-27): its terms and API documentation have now been read and the registry marks it `termsRead: true`, so it may run while billing signals are present. NOT verified: its coverage (the shares are its own figures; it says about 7% of its receivers are in Asia with the Middle East) and a live answer (no key exists yet, so the parser is tested on the documentation's example). Its rows never enter the shared aircraft archive that /api/v1 sells from (server/globalAircraft.ts NOT_ARCHIVED_PROVIDERS).
 - adsb.lol feeder key: the sponsor page equates it with the paid "tower" plan (72,000 requests a MONTH, about 2,400 a day sustained), while the API page lists 7,200/day and says "there is no weekly or monthly quota". Which holds for a feeder is not established. Its data cap is stated as 2 GB/day on one page and 20 GB/month on another.
 - OpenSky and ADS-B Exchange Enterprise licence prices: not published.
 
@@ -5686,6 +5702,7 @@ PROPOSED: "SHARED (any session, serialize + minimize): server/routes.ts, datacor
 PRESERVES: T-CLIENT's ownership of datamap.tsx's own logic, and UI INTEGRATION. DROPS: nothing. RESOLVES: the territory conflict, and moves the unwritten "few wiring lines, last commit" practice into the constitution.
 
 ### P3 (conflict). SESSION BUDGET fall-through vs FINISH WHAT WAS STARTED's open-PR cap
+CLOSED 2026-12-27: the human removed the open-PR cap ("As many as you need get rid of that rule"), so there is no conflict left to settle.
 CURRENT (SESSION BUDGET): "Hard limits: each action is its own PR and log entry; read-before-write rigor never relaxes for later actions; [NO-ACTION] is correct only when the queue is empty AND research would duplicate filed work; the anti-churn rule stands — padding to look busy remains forbidden."
 CURRENT (STANDING BEHAVIORS, FINISH WHAT WAS STARTED): "Total open PRs stay under 10 across the repo; at the cap no new PR is opened until existing ones merge."
 CASE: at the cap, a session with queued work must keep working (fall-through) but may not open a PR, and neither rule says what to do. Tonight a five-branch chain sat pushed and unopened for exactly this reason. Open PRs right now: 5.
@@ -5842,3 +5859,33 @@ Adapters are built and tested; each serves nothing until its key is set in Railw
 - UK National Highways, Netherlands RWS, Ireland TII: no open camera-image feed found in the time box.
 
 UPDATE 2026-12-26 (nightly product run) to the 2026-12-08 CADENCE SCHEDULER entry: the underwater sensors layer went STALE on /api/health (11 days old; it is meant to refresh daily so the Argo floats are where they last surfaced). A session rebuilt it by hand tonight (49 seconds, v1.0.1790). Without a scheduled run it goes stale again around 2027-01-06. Mike, plain words: one scheduled task that runs `python3 scripts/dataset_scheduler.py run --max 1` each night and opens a PR would keep every built map layer fresh (cable faults, cable ships, comm towers and others are past their rebuild dates too, though still inside their stale limits). Your call; no spend.
+
+## 2026-12-27 — MONETIZATION TRIPWIRE additions: Global Energy Monitor on the pipelines layer, and cable status look-ups (cables and pipelines details; no spend)
+
+Built under Mike's 2026-12-15 rule ("it's not commercial yet, so just build it"). No new source joins the list; two already on it are used in one more place.
+- **Global Energy Monitor (`gem`, commercial_ok false)** now gives the pipelines layer its owners, parent companies and most statuses. AT SWITCH: get GEM's commercial exemption, or delete client/public/tiles/pipelines_gem.json and rebuild the tiles without scripts/pipelines_gem.py. Still open from 2026-12-07: how gem-data.zip was downloaded.
+- **TeleGeography 2022 (`telegeography-2022`)**: client/public/cables/cable_status_updates.json holds 37 facts of our own finding, keyed by that release's cable ids. AT SWITCH: re-key them to Wikidata or drop them with the catalogue.
+STILL MISSING, free: UK (NSTA), Australian (Geoscience Australia) and British Columbia (BC Energy Regulator) pipeline registers publish operator and status. This session's machine could not reach their servers; terms are to be read at the source first. 24 cables planned in 2022 have no public page that says what became of them (`not_found` in the file).
+
+## [FROZEN-PATH PROPOSAL · filed 2026-12-06] Billing's signed-in routes are mounted before the cookie parser: every one answers 401, to everyone
+
+WHAT WAS MEASURED (a scratch express app mounted in the order server/index.ts uses, with a valid session cookie; not committed):
+- `GET /api/billing/status` -> 401 "Not authenticated". `POST /api/billing/checkout` -> 401.
+- A route mounted after `cookieParser()` in the same app -> 200 and sees the cookie.
+WHY: server/index.ts line 62 calls `registerBillingRoutes(app)` before `express.json()` (line 64) and before `registerRoutes()`, which is where `app.use(cookieParser())` lives (server/routes.ts line 223). That order is deliberate for the WEBHOOK, which needs the raw body. But the same call registers checkout, portal, status and the owner's tier override, and Express runs handlers in registration order: those four run with no `req.cookies` (so `requireAuth` refuses everyone) and no parsed `req.body` (so `plan: "annual"` in a JSON body is never read; only `?plan=` would be).
+WHAT IT MEANS: with the database fix merged, a Stripe webhook can change a user's tier, but nobody can START a checkout, open the portal or read their status from the site. The sandbox end-to-end test cannot pass until this is fixed too. Billing is dark today (no STRIPE_SECRET_KEY on production: /api/health licensing reads ok and the webhook answers 503), so nothing has been lost.
+NOT VERIFIED: I did not run server/index.ts itself against a signed-in session; the reproduction mirrors its mount order line for line.
+PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH and the owner's Workstream F authorization covers it), before / after:
+- BEFORE: one `registerBillingRoutes(app)` registers the webhook and the four signed-in routes together, ahead of every parser.
+- AFTER, option A (smallest): in billing.ts, give the four signed-in routes their own `cookieParser()` and `express.json()` as route-level middleware. index.ts and routes.ts are untouched; the webhook keeps its raw body.
+- AFTER, option B: split billing.ts into `registerBillingWebhook(app)` (stays where it is) and `registerBillingRoutes(app)` (called after the parsers). Cleaner; touches index.ts as well.
+- Either way: a test that mounts the app in index.ts's real order and requires 200 for a signed-in status call and a JSON `plan` that is honoured.
+RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.
+
+**UPDATE 2026-12-06 (later the same day): BUILT as option A, awaiting the owner's merge** (draft PR, `manual-review`, v1.0.1599, stacked on the database fix). The four routes read their own cookie; the three that take a body parse it after the session check, capped at 10 kB; the webhook is unchanged. server/billingMountOrder.test.ts mounts the app in index.ts's order: 2 of 7 pass before, 7 of 7 after, and its first test reads index.ts and routes.ts so a reorder there fails it.
+
+## 2026-12-27 — adsb.fi's disc endpoint moves to /v3 [T-DATACORE] [data]
+adsb.fi's README marks `/v2/lat/{lat}/lon/{lon}/dist/{nm}` as deprecated in favour of `/v3/lat/{lat}/lon/{lon}/dist/{nm}`. Our disc requests (server/coverageGapFill.ts `adsbFiDiscUrl`, server/aircraftViewportRoute.ts) still use /v2, which answers today. Before switching: one request to each for the same disc, and compare the list's key (`aircraft` against `ac`), the units of `now` and the row fields that mapPointAircraft reads. Its own PR.
+
+## 2026-12-27 — A backup copy of the space junk orbits (needs Mike's yes: `.github/workflows/` is frozen)
+The space junk layer reads two lists from CelesTrak in the visitor's browser. The 6-hour mirror (`celestial-catalog-mirror.yml`) already keeps a copy of the active satellites for when CelesTrak does not answer; it could keep these too, by adding two downloads: `gp.php?NAME=DEB&FORMAT=csv` and `gp.php?NAME=R/B&FORMAT=csv` (1.9 MB together). Mike, plain words: with it, the layer still fills on a day CelesTrak is down or refuses a visitor. No spend. The layer works without it.

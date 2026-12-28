@@ -85,7 +85,6 @@ BASELINE = {
     "alphadesk/alphadesk/edgar.py": 1,
     "alphadesk/alphadesk/llm_reader.py": 1,
     "alphadesk/alphadesk/market.py": 1,
-    "alphadesk/alphadesk/providers.py": 6,
 }
 
 SCAN_DIRS = ("strategies", "alphadesk")
