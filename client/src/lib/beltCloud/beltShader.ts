@@ -15,6 +15,8 @@
 // so satellites, planes and the map's own layers stay readable under it.
 
 export const BELT_STEPS = 44;
+/** no gas shows farther out than this, Earth radii, even on the fullest day (a test holds it to the field) */
+export const BELT_LIT_R = 7.9;
 /** how much of the gas the smoke may move around (0 = perfectly smooth), and what the smoke noise averages (scripts and the test measure it) */
 export const SMOKE = 0.9, SMOKE_MEAN = 0.47;
 /** the most the cloud may cover of what is behind it; the rest is light added on top */
@@ -57,7 +59,7 @@ vec2 hit(vec3 ro, vec3 rd, float r) { // near and far distance to a sphere at th
 
 void main() {
   vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
-  vec2 span = hit(u_cam, rd, u_rMax);
+  vec2 span = hit(u_cam, rd, ${BELT_LIT_R.toFixed(1)});
   float t = max(span.x, 0.0), tEnd = span.y;
   o_front = o_back = vec4(0.0);
   if (tEnd <= t) return;
@@ -65,6 +67,8 @@ void main() {
   // the other; the second pass cuts the Earth out of the far one at full
   // sharpness, so a small soft picture never leaves a ragged globe
   float tMid = -dot(u_cam - u_earth, rd);
+  // the Earth is solid: well inside its disc nothing beyond it is ever shown
+  bool blocked = hit(u_cam - u_earth, rd, 0.93).y > 0.0;
   bool far = false;
 
   float logR = 1.0 / log(u_rMax);
@@ -78,16 +82,17 @@ void main() {
     float ds = 0.115 * r;
     if (i == 0) { t += ds * jitter; p = u_cam + rd * t; r = max(length(p), 1.0); }
     if (t >= tEnd) break;
-    if (!far && t > tMid) { far = true; o_front = vec4(sum, 1.0 - clear); sum = vec3(0.0); clear = 1.0; }
+    if (!far && t > tMid) { if (blocked) break; far = true; o_front = vec4(sum, 1.0 - clear); sum = vec3(0.0); clear = 1.0; }
     float s = abs(p.z) / r;
     vec2 f = texture(u_field, vec2(log(r) * logR, s)).rg;
-    if (f.x + f.y > 0.02) {
+    if (f.x > 0.25 || f.y > 0.3) {
       float L = r / max(1.0 - s * s, 0.02);
       float outer = smoothstep(2.3, 3.0, L);
       float gain = mix(mix(u_gain.x, u_gain.y, smoothstep(1.6, 2.2, L)), mix(u_gain.z, u_gain.w, smoothstep(4.5, 6.6, L)), outer);
       float e = clamp(f.x + gain * step(0.004, f.x), 0.0, 1.0);
       e = pow(smoothstep(0.42, 1.0, e), 1.5) * mix(0.55, 1.0, outer);
       float q = pow(smoothstep(0.35, 1.0, f.y + u_gainP * step(0.004, f.y)), 1.4);
+      if (e + q > 0.0015) { // the smoke's six reads only where there is gas
       // smoke: strands that follow the field lines, torn and curled by a slow
       // swirl (reading the noise at a place another noise has pushed)
       vec3 swirl = texture(u_noise, p * 0.13).rgb; // three unlike noises in one read
@@ -112,6 +117,7 @@ void main() {
         sum += clear * a * mix(0.62, 1.28, clamp(lit, 0.0, 1.0)) * (blue * sigE + amber * sigQ) / sig;
         clear *= 1.0 - a;
       }
+      }
     }
     t += ds;
   }
@@ -131,6 +137,13 @@ uniform vec3 u_earth;
 uniform float u_alpha;
 uniform float u_ground; // how much of the near gas is kept over the map itself
 uniform vec2 u_part; // the share of the small pictures in use this frame
+// the camera the small pictures were made with; they are made fewer times than
+// the view moves, and slid to where the gas is now in between
+uniform vec3 u_cam0;
+uniform vec3 u_fwd0;
+uniform vec3 u_right0; // over its length squared
+uniform vec3 u_up0;    // the same
+uniform vec3 u_deep0;  // dot(point - cam0, deep0) = 1 on the plane of fwd0
 uniform sampler2D u_front;
 uniform sampler2D u_back;
 vec4 soft(sampler2D s, vec2 uv) { // four neighbours: takes the walk's grain out
@@ -143,7 +156,9 @@ void main() {
   float b = dot(ro, rd), miss = sqrt(max(dot(ro, ro) - b * b, 0.0)); // how far the line of sight passes from the Earth's middle
   float edge = max(fwidth(miss), 1e-5);
   float earth = b < 0.0 ? 1.0 - smoothstep(1.0 - edge, 1.0 + edge, miss) : 0.0;
-  vec2 uv = v_ndc * 0.5 + 0.5;
+  vec3 v = u_cam + rd * max(-b, 0.05) - u_cam0; // the point of this line of sight nearest the Earth's middle
+  vec3 off = v / max(dot(v, u_deep0), 1e-4) - u_fwd0;
+  vec2 uv = clamp(vec2(dot(off, u_right0), dot(off, u_up0)) * 0.5 + 0.5, 0.0, 1.0);
   vec4 front = soft(u_front, uv) * mix(1.0, u_ground, earth);
   vec4 back = soft(u_back, uv) * (1.0 - earth);
   vec4 c = front + back * (1.0 - front.a);

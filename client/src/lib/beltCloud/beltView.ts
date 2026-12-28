@@ -33,11 +33,19 @@ export const MAX_PIXELS = { wide: 230_000, narrow: 90_000 } as const;
 const NOISE = 48;
 const FADE_HALF_LIFE_MS = 140;
 
-const UNIFORMS = ["cam", "fwd", "right", "up", "earth", "light", "near", "dense", "ground", "rMax", "gain", "gainP", "alpha", "field", "noise", "front", "back", "part"] as const;
+const UNIFORMS = ["cam", "fwd", "right", "up", "earth", "light", "near", "dense", "ground", "rMax", "gain", "gainP", "alpha", "field", "noise", "front", "back", "part", "cam0", "fwd0", "right0", "up0", "deep0"] as const;
 interface Pass { program: WebGLProgram; at: Record<string, WebGLUniformLocation | null> }
 
-/** While the view moves the gas is worked out with fewer pixels, then once more in full when it stops. */
-const MOVING = { start: 0.16, min: 0.06, max: 0.4, slowMs: 22, fastMs: 18, settleMs: 160 } as const;
+/**
+ * While the view moves the gas is worked out 20 times a second with fewer
+ * pixels, slid with the camera in every frame between, and worked out once in
+ * full when the view stops. How many pixels: as many as this device's graphics
+ * chip does in gasMs, by its own clock; without that clock, by frame length.
+ */
+const MOVING = { everyMs: 50, turn: 0.06, zoom: 1.06, start: 0.16, min: 0.06, max: 0.6, gasMs: 2.5, slowMs: 22, fastMs: 18, settleMs: 160 } as const;
+
+/** the gas is worked out this much past the edges, so there is some to slide in */
+const MARGIN = 1.06;
 
 /** The graphics half: the gas worked out small into two pictures, then joined at full size. */
 export class BeltRenderer {
@@ -50,6 +58,13 @@ export class BeltRenderer {
   private target: WebGLFramebuffer | null = null;
   private pictures: WebGLTexture[] = [];
   private small = { w: 0, h: 0 };
+  /** the pose the small pictures were made for, and the share of them in use */
+  private made: { pose: BeltPose; u: ReturnType<typeof uniformsOf>; pw: number; ph: number } | null = null;
+  private clock: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
+  private asked: { query: WebGLQuery; share: number } | null = null;
+  /** gas worked out so far, and what the last timed one took on the graphics chip */
+  gasDraws = 0;
+  gasMs: number | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -93,6 +108,7 @@ export class BeltRenderer {
     gl.uniform1i(this.gas.at.field, 0); gl.uniform1i(this.gas.at.noise, 1); gl.uniform1f(this.gas.at.rMax, FIELD.rMax);
     gl.useProgram(this.join.program);
     gl.uniform1i(this.join.at.front, 2); gl.uniform1i(this.join.at.back, 3);
+    this.clock = gl.getExtension("EXT_disjoint_timer_query_webgl2");
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     gl.clearColor(0, 0, 0, 0);
   }
@@ -110,29 +126,76 @@ export class BeltRenderer {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
   }
 
-  draw(pose: BeltPose | null, w: number, h: number, alpha: number, gains: BeltGains, dpr = 1, share = 1): void {
+  /** does the gas have to be worked out again, or can the last one be slid under this camera? */
+  stale(pose: BeltPose, w: number, h: number): boolean {
+    const a = this.made?.pose.cam, b = pose.cam;
+    if (!a || this.small.w !== this.fit(w, h).w || this.small.h !== this.fit(w, h).h) return true;
+    const la = Math.hypot(a[0], a[1], a[2]), lb = Math.hypot(b[0], b[1], b[2]);
+    return Math.max(la / lb, lb / la) > MOVING.zoom || Math.acos(Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb))) > MOVING.turn;
+  }
+  private fit(w: number, h: number): { w: number; h: number } {
+    const k = Math.min(1, Math.sqrt((w < 700 ? MAX_PIXELS.narrow : MAX_PIXELS.wide) / Math.max(1, w * h)));
+    return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+  }
+
+  /** gas: work it out again, with this share of the pictures' pixels; null slides the last one. Answers a new timing, once. */
+  draw(pose: BeltPose | null, w: number, h: number, alpha: number, gains: BeltGains, dpr = 1, gas: number | null = 1): { ms: number; share: number } | null {
     const gl = this.gl;
-    if (!gl || gl.isContextLost()) return;
+    if (!gl || gl.isContextLost()) return null;
     const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
-    if (!pose || !(alpha > 0)) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clear(gl.COLOR_BUFFER_BIT); return; }
-    const k = Math.min(1, Math.sqrt((w < 700 ? MAX_PIXELS.narrow : MAX_PIXELS.wide) / Math.max(1, w * h)));
-    this.size(gl, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-    // while the view moves only a corner of the pictures is used: fewer pixels, no new memory
-    const side = Math.sqrt(Math.min(1, Math.max(0.05, share))), pw = Math.max(8, Math.round(this.small.w * side)), ph = Math.max(8, Math.round(this.small.h * side));
-    const u = uniformsOf(pose);
-    for (const pass of [this.gas, this.join]) {
-      gl.useProgram(pass.program);
-      for (const n of ["cam", "fwd", "right", "up", "earth", "light"] as const) gl.uniform3f(pass.at[n], u[n][0], u[n][1], u[n][2]);
-      gl.uniform1f(pass.at.near, u.near); gl.uniform1f(pass.at.dense, u.dense); gl.uniform1f(pass.at.ground, u.ground);
-      gl.uniform1f(pass.at.alpha, alpha); gl.uniform4f(pass.at.gain, ...gains.electrons); gl.uniform1f(pass.at.gainP, gains.protons);
-      gl.uniform2f(pass.at.part, pw / this.small.w, ph / this.small.h);
-      const first = pass === this.gas;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, first ? this.target : null);
-      gl.viewport(0, 0, first ? pw : cw, first ? ph : ch);
+    if (!pose || !(alpha > 0)) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clear(gl.COLOR_BUFFER_BIT); return null; }
+    const u = uniformsOf(pose), wide = { ...u, right: u.right.map((v) => v * MARGIN) as unknown as V3, up: u.up.map((v) => v * MARGIN) as unknown as V3 }, timing = this.readClock(gl);
+    if (gas !== null || !this.made) {
+      const f = this.fit(w, h);
+      this.size(gl, f.w, f.h);
+      // while the view moves only a corner of the pictures is used: fewer pixels, no new memory
+      const side = Math.sqrt(Math.min(1, Math.max(0.05, gas ?? 1))), pw = Math.max(8, Math.round(f.w * side)), ph = Math.max(8, Math.round(f.h * side));
+      this.made = { pose, u: wide, pw, ph };
+      gl.useProgram(this.gas.program);
+      this.camera(gl, this.gas, wide);
+      gl.uniform3f(this.gas.at.light, u.light[0], u.light[1], u.light[2]);
+      gl.uniform1f(this.gas.at.near, u.near); gl.uniform1f(this.gas.at.dense, u.dense);
+      gl.uniform4f(this.gas.at.gain, ...gains.electrons); gl.uniform1f(this.gas.at.gainP, gains.protons);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+      gl.viewport(0, 0, pw, ph);
+      const q = this.clock && !this.asked ? gl.createQuery() : null;
+      if (q) gl.beginQuery(this.clock!.TIME_ELAPSED_EXT, q);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (q) { gl.endQuery(this.clock!.TIME_ELAPSED_EXT); this.asked = { query: q, share: gas ?? 1 }; }
+      this.gasDraws++;
     }
+    const m = this.made, at = this.join.at, sq = (v: V3): number => v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    const r = m.u.right, up = m.u.up, n: V3 = [r[1] * up[2] - r[2] * up[1], r[2] * up[0] - r[0] * up[2], r[0] * up[1] - r[1] * up[0]];
+    const deep = n[0] * m.u.fwd[0] + n[1] * m.u.fwd[1] + n[2] * m.u.fwd[2], r2 = sq(r), u2 = sq(up);
+    gl.useProgram(this.join.program);
+    this.camera(gl, this.join, u);
+    gl.uniform3f(at.cam0, m.u.cam[0], m.u.cam[1], m.u.cam[2]); gl.uniform3f(at.fwd0, m.u.fwd[0], m.u.fwd[1], m.u.fwd[2]);
+    gl.uniform3f(at.right0, r[0] / r2, r[1] / r2, r[2] / r2); gl.uniform3f(at.up0, up[0] / u2, up[1] / u2, up[2] / u2);
+    gl.uniform3f(at.deep0, n[0] / deep, n[1] / deep, n[2] / deep);
+    gl.uniform1f(at.ground, u.ground); gl.uniform1f(at.alpha, alpha);
+    gl.uniform2f(at.part, m.pw / this.small.w, m.ph / this.small.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, cw, ch);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.draws++;
+    return timing;
+  }
+
+  private camera(gl: WebGL2RenderingContext, pass: Pass, u: ReturnType<typeof uniformsOf>): void {
+    for (const n of ["cam", "fwd", "right", "up", "earth"] as const) gl.uniform3f(pass.at[n], u[n][0], u[n][1], u[n][2]);
+  }
+
+  /** the graphics chip's own time for the last asked gas, once it is known; never waits for it */
+  private readClock(gl: WebGL2RenderingContext): { ms: number; share: number } | null {
+    const a = this.asked;
+    if (!a || !gl.getQueryParameter(a.query, gl.QUERY_RESULT_AVAILABLE)) return null;
+    const ms = gl.getParameter(this.clock!.GPU_DISJOINT_EXT) ? null : (gl.getQueryParameter(a.query, gl.QUERY_RESULT) as number) / 1e6;
+    gl.deleteQuery(a.query);
+    this.asked = null;
+    if (ms === null) return null;
+    this.gasMs = ms;
+    return { ms, share: a.share };
   }
 
   dispose(): void {
@@ -243,6 +306,11 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, reading:
   return { from, to, len, labels };
 }
 
+/** the share of the pixels to work out while moving, from what a share took on the graphics chip */
+export function fitShare(share: number, ms: number): number {
+  return Math.min(MOVING.max, Math.max(MOVING.min, share * Math.min(1.5, Math.max(0.1, MOVING.gasMs / Math.max(0.05, ms)))));
+}
+
 export type BeltHidden = "below" | "flat" | null;
 
 export class BeltView implements CustomLayerInterface {
@@ -268,6 +336,7 @@ export class BeltView implements CustomLayerInterface {
   private gainsTo = [0, 0, 0, 0, 0];
   private share: number = MOVING.start; // of the still picture's pixels, while moving
   private movedAt = -1e9;
+  private gasAt = -1e9;
   private sharp = true;
   private relabel = false;
   private hidden: BeltHidden | undefined;
@@ -299,8 +368,8 @@ export class BeltView implements CustomLayerInterface {
   }
 
   get error(): string | null { return this.renderer.error; }
-  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; gains: number[]; share: number; error: string | null } {
-    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: this.renderer.draws, marks: this.marks, drawMs: this.drawMs, gains: [...this.gains], share: this.sharp ? 1 : this.share, error: this.renderer.error };
+  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; gains: number[]; share: number; gasDraws: number; gasMs: number | null; error: string | null } {
+    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: this.renderer.draws, marks: this.marks, drawMs: this.drawMs, gains: [...this.gains], share: this.sharp ? 1 : this.share, gasDraws: this.renderer.gasDraws, gasMs: this.renderer.gasMs, error: this.renderer.error };
   }
 
   /** today's counts (data tick: sets a target only) */
@@ -348,8 +417,9 @@ export class BeltView implements CustomLayerInterface {
     if (this.relabel) { this.relabel = false; moved = true; }
     for (let i = 0; i < 5; i++) if (Math.abs(this.gains[i] - this.gainsTo[i]) > 0.002) { this.gains[i] = lerpTowards(this.gains[i], this.gainsTo[i], 300, dt); moved = true; }
     if (!this.sharp) {
-      // the frame's own length says what this device can spare: give pixels back at once when it runs long
-      if (dt > MOVING.slowMs) this.share = Math.max(MOVING.min, this.share * 0.8);
+      // no graphics clock: the frame's own length says what this device can spare
+      if (this.renderer.gasMs !== null) { /* fitShare has it */ }
+      else if (dt > MOVING.slowMs) this.share = Math.max(MOVING.min, this.share * 0.8);
       else if (dt < MOVING.fastMs) this.share = Math.min(MOVING.max, this.share * 1.02);
       if (performance.now() - this.movedAt > MOVING.settleMs) { this.sharp = true; moved = true; }
     }
@@ -360,7 +430,11 @@ export class BeltView implements CustomLayerInterface {
     const t0 = performance.now(), on = this.alpha > 0.004 && this.pose;
     // one picture dot per page pixel at most: the gas is soft, and only the Earth's cut edge would gain
     const dpr = Math.min(1, surfacePixelRatio());
-    this.renderer.draw(on ? this.pose : null, this.w, this.h, this.alpha, on ? { electrons: this.gains.slice(0, 4) as unknown as BeltGains["electrons"], protons: this.gains[4] } : NO_GAINS, dpr, this.sharp ? 1 : this.share);
+    // moving: work the gas out again only every so often, or when the camera has gone too far to slide it
+    const now = !on || this.sharp || t0 - this.gasAt >= MOVING.everyMs || this.renderer.stale(this.pose!, this.w, this.h);
+    if (now) this.gasAt = t0;
+    const timed = this.renderer.draw(on ? this.pose : null, this.w, this.h, this.alpha, on ? { electrons: this.gains.slice(0, 4) as unknown as BeltGains["electrons"], protons: this.gains[4] } : NO_GAINS, dpr, now ? (this.sharp ? 1 : this.share) : null);
+    if (timed) this.share = fitShare(timed.share, timed.ms);
     this.marks = this.scale.place(on ? this.pose : null, this.w, this.h, this.alpha, this.reading);
     this.drawMs = performance.now() - t0;
     setGauge("radiationBelts.drawMs", this.drawMs);
