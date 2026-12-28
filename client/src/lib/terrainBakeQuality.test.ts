@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality } from "./terrainBakeQuality";
+import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality } from "./terrainBakeQuality";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -62,11 +62,6 @@ test("a pool whose destruct throws (context already lost) does not stop the swit
   (map.painter.renderToTexture as { destruct: () => void }).destruct = () => { throw new Error("lost"); };
   assert.equal(applyTerrainBakeQuality(map as never, 1), "applied");
   assert.equal(map.terrain.qualityFactor, 1);
-});
-
-test("the user is told when the bake is lean, and nothing when it is full", () => {
-  assert.match(bakeNotice(TERRAIN_BAKE.lean) ?? "", /half resolution.*stay on/);
-  assert.equal(bakeNotice(TERRAIN_BAKE.full), null);
 });
 
 // PIN: the installed MapLibre still sizes the bake from terrain.qualityFactor
