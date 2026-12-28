@@ -48,6 +48,7 @@ import { SAT_STRIDE, readSatAt } from './satBuffer.js';
 import { cameraFromClippingPlane, type Vec3 } from './occlusion.js';
 import type { SatPositionsMessage } from './satWorker.js';
 import { cameraAltitudeKmFromMap, metersPerPixel, type MapLike } from '../lod.js';
+import { earthRadiusPx, farCrowd } from './farCrowd.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition } from '../glElev.js';
 import { isOverloaded } from '../deviceTier.js';
 import { fastestOnScreen, restLabels, waitForFrame } from './glidePace.js';
@@ -321,6 +322,9 @@ export function tickAnchorFromSimEpoch(
   return perfNowMs - lagReal;
 }
 
+/** an identified object's glyph, in point sizes */
+const GLYPH_SCALE = 2.6;
+
 /** Exported for satLayer.test.ts, which pins the far-side-cull block to the
  * CPU mirror in ./occlusion (the shader inlines that module's math — GLSL
  * can't import TS, so the test is the sync mechanism). */
@@ -335,6 +339,7 @@ in float a_shape;          // SYMBOLS NOT DOTS: 0=unidentified(dot) 1=payload 2=
 uniform float u_size;
 uniform float u_dtSec;     // seconds since the worker tick, CPU-clamped to MAX_GLIDE_SEC
 uniform float u_opacity;   // LOD envelope fade (EARTH TWIN A1) — 1 = fully visible
+uniform vec2 u_near;       // size and opacity of marks near a small, crowded Earth (./farCrowd)
 uniform vec4 u_colorLEO;
 uniform vec4 u_colorMEO;
 uniform vec4 u_colorGEO;
@@ -396,9 +401,10 @@ void main() {
 #endif
   gl_Position = vtProject3D(g_xy, g_alt);
   // identified objects draw as type glyphs and need more pixels to read
-  gl_PointSize = a_shape > 0.5 ? u_size * 2.6 : u_size;
+  float high = smoothstep(2.0e6, 2.0e7, g_alt); // 0 in low orbit, 1 from the navigation satellites up
+  gl_PointSize = (a_shape > 0.5 ? u_size * ${GLYPH_SCALE} : u_size) * mix(u_near.x, 1.0, high);
   v_color = cls < 0.5 ? u_colorLEO : (cls < 1.5 ? u_colorMEO : u_colorGEO);
-  v_color.a *= u_opacity;
+  v_color.a *= u_opacity * mix(u_near.y, 1.0, high);
   v_shape = a_shape;
 }`;
 
@@ -472,6 +478,7 @@ export class SatLayer implements CustomLayerInterface {
   private uSize: WebGLUniformLocation | null = null;
   private uDtSec: WebGLUniformLocation | null = null;
   private uOpacity: WebGLUniformLocation | null = null;
+  private uNear: WebGLUniformLocation | null = null;
   private uColorLEO: WebGLUniformLocation | null = null;
   private uColorMEO: WebGLUniformLocation | null = null;
   private uColorGEO: WebGLUniformLocation | null = null;
@@ -690,6 +697,7 @@ export class SatLayer implements CustomLayerInterface {
     const dtSec = this.getGlideSec();
     if (this.uDtSec) gl.uniform1f(this.uDtSec, dtSec);
     if (this.uOpacity) gl.uniform1f(this.uOpacity, this.globalOpacity);
+    if (this.uNear) { const c = this.crowd(gl); gl.uniform2f(this.uNear, c.size, c.opacity); }
     if (this.uColorLEO) gl.uniform4f(this.uColorLEO, ...this.colorLEO);
     if (this.uColorMEO) gl.uniform4f(this.uColorMEO, ...this.colorMEO);
     if (this.uColorGEO) gl.uniform4f(this.uColorGEO, ...this.colorGEO);
@@ -820,6 +828,14 @@ export class SatLayer implements CustomLayerInterface {
     );
     this.speedPx = seen >= near ? Math.max(seen, worst) : seen;
     return this.speedPx;
+  }
+
+  /** How much the marks near the Earth give way at this camera (./farCrowd). */
+  private crowd(gl: AnyGl): { size: number; opacity: number } {
+    const alt = this.map ? cameraAltitudeKmFromMap(this.map as never) : null;
+    const focal = gl.drawingBufferHeight / 2 / Math.tan((((this.map?.getVerticalFieldOfView?.() ?? 36.87) / 2) * Math.PI) / 180);
+    const mark = this.pointSize * (this.shapeCodes ? GLYPH_SCALE : 1);
+    return farCrowd(this.total, mark, alt == null ? NaN : earthRadiusPx(alt, focal));
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -1103,6 +1119,7 @@ export class SatLayer implements CustomLayerInterface {
     this.uSize = gl.getUniformLocation(p, 'u_size');
     this.uDtSec = gl.getUniformLocation(p, 'u_dtSec');
     this.uOpacity = gl.getUniformLocation(p, 'u_opacity');
+    this.uNear = gl.getUniformLocation(p, 'u_near');
     this.uColorLEO = gl.getUniformLocation(p, 'u_colorLEO');
     this.uColorMEO = gl.getUniformLocation(p, 'u_colorMEO');
     this.uColorGEO = gl.getUniformLocation(p, 'u_colorGEO');

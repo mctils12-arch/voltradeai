@@ -364,3 +364,14 @@ test('withoutRepaint: tail and marker updates inside it ask MapLibre for no fram
   layer.setTail(null);
   assert.equal(repaints, 2, 'the hold is released even when the update throws');
 });
+
+test('colour follows the TRUE altitude when the drawn height is another datum (flat map, lifted over the mesh)', () => {
+  const a = buildTrackVertices(input2({ altMin: 0, altMax: 12500, colorAltM: new Float32Array([10000, 10000]) }), 1);
+  const want = altRampColor(10000, 0, 12500);
+  for (const q of [4, 6, 8, 10]) near(vertAt(a, q)[9], want[0], 1e-6, 'curtain tops and line at both ends');
+  near(vertAt(a, 4)[2], 1000, 1e-3, 'the drawn height is untouched');
+  const tail = { fromMercX: 0.2, fromMercY: 0.4, fromAltM: 900, fromGroundZ: 0, toMercX: 0.2001, toMercY: 0.4, toAltM: 900, toGroundZ: 0, altMin: 0, altMax: 12500 };
+  const t = buildTailVertices({ ...tail, fromColorAltM: 10000, toColorAltM: 10000 }, 1);
+  near(vertAt(t, 4)[9], want[0], 1e-6, 'the live tail has the curtain\'s colour: no seam at the last fix');
+  near(vertAt(buildTailVertices(tail, 1), 4)[9], altRampColor(900, 0, 12500)[0], 1e-6, 'without it: the drawn height, as before');
+});

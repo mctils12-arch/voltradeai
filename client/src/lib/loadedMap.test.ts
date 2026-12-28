@@ -14,6 +14,8 @@ import {
   styleActiveLayersOnly, terrainDataOnce, terrainTileMatches, tilesTouch, uploadHeightsOnce, writeChangedLabels,
 } from "./loadedMap.ts";
 
+import { installTerrainCoordCache } from "./terrainCoordCache.ts";
+
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
 const ml = (p: string) => readFileSync(join(ML, p), "utf8");
@@ -61,6 +63,36 @@ test("terrain: a map tile is matched with the terrain tiles it touches, once whi
   undo();
   assert.equal(Object.keys(m._getTerrainCoordsForRegularTile(id(5, 9, 21))).length, 1);
   terrainTileMatches(null)();
+});
+
+test("terrain: together with the 3D terrain's own memory of this (terrainCoordCache) the answers stay MapLibre's", () => {
+  const id = (z: number, x: number, y: number) => ({ key: `${z}/${x}/${y}`, canonical: { z, x, y } });
+  const ground = [[id(3, 2, 5), id(3, 3, 5)], [id(4, 4, 10), id(4, 5, 10)], [id(3, 2, 5), id(3, 3, 5)]];
+  const asked = [id(5, 9, 21), id(3, 3, 5), id(2, 1, 2), id(5, 0, 0)];
+  // terrain goes on and off, so either of the two can be the first to attach
+  for (const order of ["cache first", "class first"]) {
+    class Manager {
+      _tiles: Record<string, { tileID: ReturnType<typeof id> }> = {};
+      _renderableTilesKeys: string[] = [];
+      set(ids: ReturnType<typeof id>[]) { this._tiles = Object.fromEntries(ids.map((t) => [t.key, { tileID: t }])); this._renderableTilesKeys = ids.map((t) => t.key); }
+      _getTerrainCoordsForRegularTile(tile: ReturnType<typeof id>) {
+        const out: Record<string, unknown> = {};
+        for (const key of this._renderableTilesKeys) if (tilesTouch(this._tiles[key].tileID.canonical, tile.canonical)) out[key] = tile.key;
+        return out;
+      }
+    }
+    const plain = Manager.prototype._getTerrainCoordsForRegularTile;
+    const m = new Manager();
+    let undo = () => {};
+    if (order === "class first") undo = terrainTileMatches(m);
+    installTerrainCoordCache(m);
+    if (order === "cache first") undo = terrainTileMatches(m);
+    for (const g of ground) {
+      m.set(g);
+      for (let frame = 0; frame < 2; frame++) for (const t of asked) assert.deepEqual(m._getTerrainCoordsForRegularTile(t), plain.call(m, t), `${order} ${t.key}`);
+    }
+    undo();
+  }
 });
 
 // ── B and C. layers without a tile ──────────────────────────────────────────

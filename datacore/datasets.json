@@ -301,6 +301,25 @@
    }
   },
   {
+   "id": "asset_events",
+   "label": "Pipeline incidents (US PHMSA operator reports since 2010)",
+   "layer": "asset_events",
+   "storage": "repo",
+   "builder": "scripts/asset_events_build.py",
+   "builder_note": "three steps, run by hand: build (--cache DIR --out DIR), scripts/tileset_bake.py DIR/spec.json, then --publish ARCHIVE through the shrink guard. The source date is PHMSA's own file date; the DOT portal's copy can lag by months, and past half a year the layer says STALE",
+   "artifacts": [
+    "client/public/tiles/asset_events.meta.json",
+    "client/public/tiles/asset_events.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.02,
+    "by_system.hl": 0.02,
+    "by_system.gt": 0.02
+   }
+  },
+  {
    "id": "dams",
    "label": "US dams (USACE National Inventory of Dams)",
    "layer": "dams",

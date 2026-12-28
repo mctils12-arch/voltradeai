@@ -40,6 +40,8 @@ import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraf
 import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { isOwnerSession } from "./ownerAccess";
+import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { swimEnvVarNames, swimProductsEnvStatus } from "./swimConnector";
 import { registerSwimCaptureRoutes, startSwimCapture, startSwimStoreKeep, runFlightRestrictionTextCheck } from "./swimCapture";
 import { bootFaaTfrList } from "./faaTfrList";
@@ -887,6 +889,9 @@ export interface PlanContext {
   /** FAA LADD privacy program membership (server/laddRegistry.ts): FAA-sourced
    *  plans are never served for these aircraft. Defaults to the shared registry. */
   isLadd?: (hex: string, callsign: string | null) => boolean;
+  /** flights whose filed plan is held back until the FAA's own private-aircraft list is in
+   *  place (server/filedPlanPrivacy.ts). Absent = none (production sets it). */
+  holdPlan?: PlanHold;
   /** FAA CIFP for SID/STAR expansion of filed route text; MUST NOT block
    *  (production: the shared store's peek()). Absent = procedures unresolved. */
   cifp?: (() => { idx: CifpIndex; cycle: { ident: string } } | null) | null;
@@ -1029,10 +1034,10 @@ export function filedCandidate(
   return {
     source: "FILED_FAA",
     label: pathEstimated
-      ? `FILED — FAA SWIM flight plan ${pair} (route text only; path drawn great-circle, estimated)`
+      ? `FILED — US flight plan ${pair} (route text only; path drawn great-circle, estimated)`
       : kind === "corridor"
-        ? `FILED — FAA SWIM flight plan ${pair} (route text names ${interior.length === 1 ? "1 fix" : `${interior.length} fixes`}; legs between them drawn direct)`
-        : `FILED — FAA SWIM flight plan ${pair}`,
+        ? `FILED — US flight plan ${pair} (route text names ${interior.length === 1 ? "1 fix" : `${interior.length} fixes`}; legs between them drawn direct)`
+        : `FILED — US flight plan ${pair}`,
     origin, destination,
     cruiseAltFt: cruise ?? typicalCruiseFt(len),
     cruiseAltEstimated: cruise == null,
@@ -1048,7 +1053,7 @@ export function filedCandidate(
         cifpCycle: cifp?.cycle.ident ?? null,
       },
     } : {}),
-    honesty: `Route FILED with the FAA (SWIM SFDPS${p.amendments ? `, amended ${p.amendments}×` : ""})` +
+    honesty: `Route as FILED for this flight${p.amendments ? ` (amended ${p.amendments}×)` : ""}` +
       (pathEstimated ? "; the message carried route text only, so the path between the filed airports is a great-circle estimate" : "") +
       (!pathEstimated && kind === "radial" ? "; some route points are INFERRED from fix-radial-distance tokens using the navaid's filed magnetic variation (typically within a few NM, not a surveyed fix)" : "") +
       (!pathEstimated && kind === "corridor" ? "; the route text names only one or two fixes, each placed at its FAA NASR position after checking it lies in the corridor between the filed airports (a same-named fix elsewhere is never used); the legs between them are drawn direct" : "") +
@@ -1147,15 +1152,17 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
   // this aircraft's data, and the FAA's feed carries that obligation. Skip
   // the SWIM plan; non-FAA predictions (route DB, our own ADS-B history) stay.
   const ladd = (ctx.isLadd ?? ((h, c) => laddRegistry().isLadd(h, c)))(q.hex, cs);
+  const held = !ladd && !!cs && !!ctx.holdPlan?.(cs);
   const withLaddNote = (r: FlightPlanResponse): FlightPlanResponse =>
-    ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" } : r;
+    ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" }
+      : held ? { ...r, honesty: `${r.honesty} ${PLAN_HELD_NOTE}` } : r;
   if (!cs) return withLaddNote(noneResponse(q, "the aircraft broadcasts no callsign, so there is no route to look up", now));
   const pos: LatLon | null = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
   const obsAltM = q.altFt != null ? q.altFt / FT_PER_M : null;
 
   let cand: Candidate | null = null;
   let noneReason = "";
-  const filed = ladd ? null : ctx.swim.lookup(cs, now);
+  const filed = ladd || held ? null : ctx.swim.lookup(cs, now);
   if (filed) cand = filedCandidate(filed, airportRefFromIdent, ctx.cifp ? ctx.cifp() : null);
   if (!cand) {
     // route DB and the (bounded, cached) history scan run concurrently
@@ -1360,21 +1367,55 @@ export function parsePlanQuery(hexRaw: string, query: Record<string, unknown>): 
 /** Plan first-seen/amendment history survives a deploy (derivedSnapshot, rows only, no routes) so
  *  planHistory.planFirstSeenMs is no longer censored at container uptime. Loss is bounded by the interval. */
 export const PLAN_HISTORY_SNAPSHOT = "swim_plan_history";
+/** The plans themselves (2026-12-28). The feed sends a flight's times once, when it is filed, changed
+ *  or departs, so a plan lost in a restart came back from the next track message without its ETA and
+ *  stayed that way until the flight landed. A listed private aircraft's plan is never written. */
+export const PLAN_STORE_SNAPSHOT = "swim_plans";
 export const PLAN_HISTORY_SAVE_MS = 5 * 60_000;
-export function startPlanHistoryPersistence(swim: SwimPlanStore, dir?: string, saveMs = PLAN_HISTORY_SAVE_MS): () => void {
+export function startPlanHistoryPersistence(
+  swim: SwimPlanStore, dir?: string, saveMs = PLAN_HISTORY_SAVE_MS,
+  isLadd: (callsign: string | null) => boolean = (cs) => laddRegistry().isLadd(null, cs),
+): () => void {
+  const savePlans = () => {
+    saveSnapshot(PLAN_STORE_SNAPSHOT, { at: Date.now(), data: { plans: swim.exportPlans((p) => isLadd(p.callsign) || isLadd(p.registration ?? null)) } }, dir);
+  };
+  try {
+    const plans = (loadSnapshot(PLAN_STORE_SNAPSHOT, dir)?.data as { plans?: unknown } | undefined)?.plans;
+    const n = swim.restorePlans(plans);
+    if (n) console.log(`[swim] restored ${n} filed plans`);
+  } catch (e) {
+    console.warn("[swim] plan restore failed:", e instanceof Error ? e.message : String(e));
+  }
   try {
     const snap = loadSnapshot(PLAN_HISTORY_SNAPSHOT, dir);
     const rows = (snap?.data as { rows?: unknown } | undefined)?.rows;
-    const n = swim.seedHistory(rows);
+    const n = swim.seedHistory(rows); // for a plan the copy above did not hold
     if (n) console.log(`[swim] restored first-seen history for ${n} plans`);
   } catch (e) {
     console.warn("[swim] plan-history restore failed:", e instanceof Error ? e.message : String(e));
   }
   const t = setInterval(() => {
     saveSnapshot(PLAN_HISTORY_SNAPSHOT, { at: Date.now(), data: { rows: swim.exportHistory() } }, dir);
+    savePlans();
   }, saveMs);
   t.unref?.();
-  return () => clearInterval(t);
+  // a release stops the process with SIGTERM; bot.ts exits only after its own network call, so this
+  // synchronous write (like visitHistory.ts's) is done first and nothing since the last save is lost
+  process.on("SIGTERM", savePlans);
+  return () => { clearInterval(t); process.off("SIGTERM", savePlans); };
+}
+
+/** The context a request is answered from. The signed-in owner's holds nothing back and
+ *  keeps its own deviation tracker: a tracker remembers a plan's events by aircraft, and
+ *  those of a held plan must never reach a visitor's answer. */
+const ownerCtx = new WeakMap<PlanContext, PlanContext>();
+export function planContextFor(req: object, ctx: PlanContext): PlanContext {
+  return isOwnerSession(req) ? ownerPlanContext(ctx) : ctx;
+}
+export function ownerPlanContext(ctx: PlanContext): PlanContext {
+  let o = ownerCtx.get(ctx);
+  if (!o) ownerCtx.set(ctx, o = { ...ctx, holdPlan: undefined, tracker: new DeviationTracker({ max: 200 }) });
+  return o;
 }
 
 let defaultCtx: PlanContext | null = null;
@@ -1396,10 +1437,14 @@ export function getFlightPlanContext(): PlanContext {
     // SWIM amendments land on every tracked aircraft flying that callsign
     onAmended: (plan, detail) => {
       if (!plan.callsign) return;
-      for (const t of tracker.forCallsign(plan.callsign)) {
-        if (laddRegistry().isLadd(t.hex, plan.callsign)) continue; // FAA data, LADD aircraft
-        tracker.addEvent(t, "PLAN_AMENDED", detail, Date.now());
-      }
+      const note = (tr: DeviationTracker) => {
+        for (const t of tr.forCallsign(plan.callsign as string)) {
+          if (laddRegistry().isLadd(t.hex, plan.callsign)) continue; // its filed plan is not shown
+          tr.addEvent(t, "PLAN_AMENDED", detail, Date.now());
+        }
+      };
+      if (!holdUnlistedPlan(plan.callsign)) note(tracker);
+      if (defaultCtx) note(ownerPlanContext(defaultCtx).tracker);
     },
   });
   startPlanHistoryPersistence(swim);
@@ -1412,6 +1457,7 @@ export function getFlightPlanContext(): PlanContext {
     recentFixes: (hex) => recentTrackCached("aircraft", hex),
     cifp: () => sharedCifpStore().peek(),
     versions,
+    holdPlan: holdUnlistedPlan,
   };
   return defaultCtx;
 }
@@ -1480,7 +1526,8 @@ export function registerFlightPlanRoutes(app: Express, ctx: PlanContext = getFli
     const q = parsePlanQuery(String(req.params.hex || ""), req.query as Record<string, unknown>);
     if ("error" in q) return res.status(400).json({ error: q.error });
     try {
-      res.json(await resolveFlightPlan(q, ctx));
+      res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
+      res.json(await resolveFlightPlan(q, planContextFor(req, ctx)));
     } catch (e) {
       // a plan is decoration on a live aircraft: an internal failure degrades
       // to an honest NONE, never a 500 the client must special-case
