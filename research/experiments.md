@@ -15,6 +15,7 @@ TESTS: 19 new ones; where MapLibre's own classes load under node the patched one
 NOT REACHED: 30 frames a second with everything on. About 60 label and icon layers, 450-650 draws, are what is left.
 PRIOR: 80% that the loaded map with every layer on stays above 15 frames a second on that laptop after deploy.
 ADDED 2026-12-27 21:58 ET: the hurried label placement at rest (manyLayers.ts, installPlacementPace) stops after two rounds. Satellites and planes draw a still map all the time, and every such frame would have been up to twice as long. Tested with a clock, not measured on the live page.
+- ADDED 2026-12-27 22:10 ET: with the new 3D terrain (#2184) merged in: its memory of tile matches (terrainCoordCache) and ours stand in front of the same MapLibre function; a test shows the answers stay MapLibre's in either order. Its sharper photo, finer mesh and relief light go through the paths we handle (read, not measured live: the test computer was offline).
 ROLLBACK: remove installLoadedMap(map) from datamap.tsx; revert for the rest.
 STARVED: no.
 
