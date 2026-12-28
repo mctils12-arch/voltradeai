@@ -79,6 +79,7 @@ const ROWS: Row[] = [
   ["dc3", "Douglas DC-3 / C-47", 19.65, "DC3 DC3S C47", "DC3T"],
   ["be18", "Beechcraft 18 Twin Beech", 10.73, "BE18"],
   ["c402", "Cessna 402C", 11.09, "C402"],
+  ["c207", "Cessna 207 Stationair", 9.68, "C207"],
   ["be23", "Beechcraft Musketeer / Sundowner", 7.62, "BE23 BE19", "BE24"],
   ["c172", "Cessna 172", 8.28, "C172", "C72R C175"],
   ["c170", "Cessna 170", 7.84, "C170"],
