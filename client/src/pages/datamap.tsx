@@ -216,6 +216,7 @@ import { satelliteIdentityLines, nameStemForOperator, buildNoradIndex } from "@/
 import { followTarget } from "@/lib/orbital/follow";
 import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
 import { GroundMark } from "@/lib/orbital/groundMark";
+import { NameShade } from "@/lib/orbital/nameShade";
 import { MARK_RADIUS_PX, satellitesNear } from "@/lib/orbital/satTap";
 import { insetsFrom, type CameraMap } from "@/lib/orbital/craftCameraMap";
 import type { CraftFrame } from "@/lib/orbital/craftCamera";
@@ -9123,6 +9124,7 @@ export default function DataMapPage() {
 
     // the target on the ground under the followed craft; it never moves the camera
     const groundMark = new GroundMark(map, "orbital_sats", customLayerRegistryRef.current);
+    const nameShade = new NameShade(map); // place names make way for the locked craft
     const teardown = () => {
       try { satWorkerRef.current?.postMessage({ type: "stop" }); } catch {}
       try { satWorkerRef.current?.terminate(); } catch {}
@@ -9169,6 +9171,7 @@ export default function DataMapPage() {
         if (map.getLayer("sat-focus-ring")) map.removeLayer("sat-focus-ring");
         if (map.getSource("sat-focus")) map.removeSource("sat-focus");
         groundMark.dispose();
+        nameShade.dispose();
       } catch {}
       setSatFollowing(false);
     };
@@ -9228,6 +9231,7 @@ export default function DataMapPage() {
       // GROUND SPOT rides the same frame-fresh fix (human 2026-07-20: "the
       // ground point is laggy still"); from on board there is no line to draw
       groundMark.show(showNadirRef.current && !onBoard ? c : null);
+      nameShade.show(view && !onBoard ? model?.focusRadiusPx() ?? null : null, frameCore().now());
     };
     // a new map object can stand behind this effect after a context loss: one host per run
     const host = new CraftCameraHost(map as unknown as CameraMap, glRef.current.LngLat, {
@@ -9268,6 +9272,7 @@ export default function DataMapPage() {
       setSatFollowing(false); // tools cluster goes with the focus
       setSatLockMode(null);
       groundMark.show(null);
+      nameShade.show(null, 0);
     };
     // O6-1: the card's X (and layer teardown) end the focus completely
     stopSatFocusRef.current = stopFollow;

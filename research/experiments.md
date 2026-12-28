@@ -128242,5 +128242,12 @@ CHANGED:
 CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
 NOT CHECKED: a real mouse on the live map.
 COST: none.
+
+## 2026-12-28 [REPAIR] — Place names make way for a locked satellite (client/src/lib/orbital/nameShade.ts new)
+ASK: in pictures of the space station over Argentina, "Chubut Province" and "Santa Cruz Province" read in pieces through it, so it looked see-through.
+CAUSE: the craft is solid and covers the names; they showed in the real gaps between its solar wings.
+CHANGED: while a satellite is locked and drawn, an unseen marker of its size takes part in the map's own spacing of names, a few times a second. Nothing on board, nothing when let go.
+FALSIFIED BY: a name read through a locked satellite, a name missing well clear of it, or names flickering around it.
+TESTS: 3 new. Not seen in a browser yet.
 ROLLBACK: revert.
 STARVED: no.
