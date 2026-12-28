@@ -52,7 +52,9 @@
 // second as their limit, and the viewport chain may be asking them too).
 // Requests are strictly sequential. A failure backs that provider off 30 s
 // doubling to 15 min, Retry-After honored in full; 401/403 (the provider is
-// refusing this server) backs off 30 min at once.
+// refusing this server) backs off 30 min at once. Since 2026-12-27 a refusal
+// (429, 503, 401, 403) on ANY path that asks the provider holds all of them,
+// and requests leave one at a time (providers/aircraft/lane.ts).
 //
 // LICENSING. adsb.fi and airplanes.live are NON-COMMERCIAL
 // (providerCompliance.ts): neither is asked while billing is active or in
@@ -79,7 +81,9 @@ import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from ".
 import { majorAirportPoints } from "./airportsIndex";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
+import { failoverBackoffMs } from "./providers/aircraft/backoff";
 import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import type { AircraftPoint } from "./datacoreArchive";
 
@@ -88,10 +92,7 @@ export const FAILOVER_ORIGIN = "sweep-failover";
 export const DEFAULT_FAILOVER_RPS = 0.5;
 export const MAX_FAILOVER_RPS = 1;
 export const FAILOVER_TIMEOUT_MS = 12_000;
-export const FAILOVER_BACKOFF_BASE_MS = 30_000;
-export const FAILOVER_BACKOFF_MAX_MS = 15 * 60_000;
-/** 401/403: the provider is refusing this server, not having a bad minute */
-export const FAILOVER_REFUSED_BACKOFF_MS = 30 * 60_000;
+export { FAILOVER_BACKOFF_BASE_MS, FAILOVER_BACKOFF_MAX_MS, FAILOVER_REFUSED_BACKOFF_MS, failoverBackoffMs } from "./providers/aircraft/backoff";
 /** how long the idle loop sleeps between looks at the governor */
 export const FAILOVER_IDLE_POLL_MS = 2_000;
 /** the loop's first look, after boot (the sweep's own start delay) */
@@ -101,6 +102,14 @@ export const FAILOVER_START_DELAY_MS = 20_000;
 export const FAILOVER_DISC_MAX_FAILS = 2;
 /** state-change log lines: at most one per this long */
 export const FAILOVER_LOG_EVERY_MS = 5 * 60_000;
+/** EMPTY DISCS WAIT LONGER (2026-12-27). About 1,600 requests an hour is all
+ *  there is for some 700 discs, and most of those hold no aircraft these
+ *  receivers can hear. With the adsb.lol sweep's own order each was still
+ *  visited every 45 min, which left the United States, where nearly all the
+ *  aircraft are, minutes behind. A disc whose last answer was empty now waits
+ *  up to 3 h; one that held anything keeps the 45 min. */
+export const FAILOVER_EMPTY_MAX_AGE_MS = 3 * 60 * 60_000;
+export const FAILOVER_WEIGHT_K = 1;
 /** the window `discs_refreshed_last_cycle` counts over (the snapshot's age limit) */
 export const FAILOVER_CYCLE_WINDOW_MS = 10 * 60_000;
 
@@ -186,13 +195,6 @@ export function failoverOffReason(env: NodeJS.ProcessEnv = process.env): string 
   return null;
 }
 
-/** Backoff after the n-th failure in a row (n >= 1). */
-export function failoverBackoffMs(status: number, failures: number, retryAfterMs: number | null): number {
-  if (status === 401 || status === 403) return Math.max(FAILOVER_REFUSED_BACKOFF_MS, retryAfterMs ?? 0);
-  const own = Math.min(FAILOVER_BACKOFF_MAX_MS, FAILOVER_BACKOFF_BASE_MS * 2 ** Math.max(0, failures - 1));
-  return Math.max(own, retryAfterMs ?? 0);
-}
-
 interface ProviderState {
   p: FailoverDiscProvider;
   /** smallest gap between two requests (ms) */
@@ -237,7 +239,7 @@ export interface FailoverStatus {
   /** seconds spent active since boot (the current stretch included) */
   active_s_total: number;
   rps_per_provider: number;
-  /** steps not taken because a provider's shared budget had no free turn */
+  /** steps not taken because a provider's shared budget had no free turn, or its lane was in use */
   budget_skips_total: number;
   requests_total: number;
   ok_total: number;
@@ -325,6 +327,9 @@ export function createSweepFailover(deps: {
   demand?: () => boolean;
   /** when the feed was last asked for (status only) */
   lastDemandAt?: () => number | null;
+  /** how the disc order treats empty discs (tests compare; defaults FAILOVER_WEIGHT_K, FAILOVER_EMPTY_MAX_AGE_MS) */
+  weightK?: number;
+  emptyMaxAgeMs?: number;
   /** false = build it without starting the timer loop (tests drive tick()) */
   start?: boolean;
   /** A provider's shared request budget (providers/aircraft/budget.ts), or
@@ -332,6 +337,10 @@ export function createSweepFailover(deps: {
    *  turn only when one is free and no viewer is queued, else it comes back.
    *  Default: the process-wide budgets, EXCEPT when `fetchImpl` is injected. */
   budgets?: (providerKey: string) => ProviderBudget | null;
+  /** A provider's one send lane (providers/aircraft/lane.ts): one request at a
+   *  time, and one backoff for every path. The failover sends only when the
+   *  lane is empty. Same default as `budgets`. */
+  lanes?: (providerKey: string) => ProviderLane | null;
 } = {}): SweepFailover {
   const env = deps.env ?? process.env;
   const governor = deps.governor ?? adsbLolGovernor;
@@ -340,6 +349,7 @@ export function createSweepFailover(deps: {
   const now = deps.now ?? Date.now;
   const demand = deps.demand ?? (() => true);
   const budgets = deps.budgets ?? (deps.fetchImpl ? () => null : (key: string) => providerBudget(key));
+  const lanes = deps.lanes ?? (deps.fetchImpl ? () => null : (key: string) => providerLane(key));
   /** steps not taken because the provider's shared budget had no free turn */
   let budgetSkips = 0;
   const offReason = failoverOffReason(env);
@@ -348,7 +358,9 @@ export function createSweepFailover(deps: {
   const limitMs = deps.timeoutMs ?? FAILOVER_TIMEOUT_MS;
   // the sweep's own value-weighted disc scheduler, with no type lane: a
   // disc's weight is every aircraft its last answer held
-  const scheduler = new SweepScheduler(deps.plan ?? worldPlan(), { now: now(), types: [] });
+  const scheduler = new SweepScheduler(deps.plan ?? worldPlan(), {
+    now: now(), types: [], weightK: deps.weightK ?? FAILOVER_WEIGHT_K, emptyMaxAgeMs: deps.emptyMaxAgeMs ?? FAILOVER_EMPTY_MAX_AGE_MS,
+  });
   // only providers this mode may ask: in commercial mode that is FlyItalyADSB alone
   const provs: ProviderState[] = (deps.providers ?? failoverProviders(env)).filter((p) => legacyCallAllowed(p.key, env)).map((p) => ({
     p, gapMs: Math.max(gapMs, p.minGapMs ?? 0), nextAt: 0, backoffUntil: 0, failures: 0,
@@ -432,7 +444,7 @@ export function createSweepFailover(deps: {
   };
 
   /** the earliest a provider can be asked: its pace, its backoff, its month */
-  const dueAt = (s: ProviderState, t: number): number => Math.max(s.nextAt, s.backoffUntil, s.p.month?.heldUntil(t) ?? 0);
+  const dueAt = (s: ProviderState, t: number): number => Math.max(s.nextAt, s.backoffUntil, s.p.month?.heldUntil(t) ?? 0, lanes(s.p.key)?.heldUntil(t) ?? 0);
   const regionalOnDuty = (s: ProviderState, t: number): boolean => dueAt(s, t) - t < FAILOVER_REGION_HANDOVER_MS;
   /** May `s` be asked for this disc now? A provider with a region: only its
    *  own discs. The others: every disc that no regional provider is on duty for. */
@@ -451,7 +463,8 @@ export function createSweepFailover(deps: {
     return best;
   };
 
-  const fetchDisc = async (s: ProviderState, d: PlanDisc): Promise<{ status: number; raw: unknown; retryAfterMs: number | null }> => {
+  /** null = the lane sent nothing (the provider asked us to wait meanwhile) */
+  const fetchDisc = async (s: ProviderState, d: PlanDisc): Promise<{ status: number; raw: unknown; retryAfterMs: number | null } | null> => {
     // strongly-held deadline: an abort signal that is not honoured must not
     // be able to freeze a sequential loop (the 2026-10-12 sweep wedge)
     const ac = new AbortController();
@@ -461,7 +474,14 @@ export function createSweepFailover(deps: {
     });
     deadline.catch(() => {});
     try {
-      const r = await Promise.race([fetchImpl(s.p.url(d.lat, d.lon, d.radiusNm), { headers: s.p.headers ? { ...UA, ...s.p.headers } : UA, signal: ac.signal }), deadline]);
+      const ask = () => {
+        s.requests++;
+        return fetchImpl(s.p.url(d.lat, d.lon, d.radiusNm), { headers: s.p.headers ? { ...UA, ...s.p.headers } : UA, signal: ac.signal });
+      };
+      const lane = lanes(s.p.key);
+      const out = await Promise.race([lane ? lane.send("sweep-failover", ask, lane.gapMs) : ask().then((res) => ({ sent: true as const, res })), deadline]);
+      if (!out.sent) return null;
+      const r = out.res;
       const status = r.status ?? (r.ok ? 200 : 0);
       s.p.month?.note(r.headers, now());
       if (!r.ok) {
@@ -492,15 +512,17 @@ export function createSweepFailover(deps: {
     // and the tracked backup. No free turn: nothing is sent, the disc stays
     // first in the queue, and this provider is looked at again when a
     // background turn can be free.
+    // Likewise while another path's request is in the provider's lane, or was
+    // answered less than the lane's gap ago: viewers go first there too.
     const budget = budgets(s.p.key);
-    if (budget && !budget.tryTake(t, "sweep-failover", "bg")) {
+    const lane = lanes(s.p.key);
+    if ((lane && !lane.idle(t)) || (budget && !budget.tryTake(t, "sweep-failover", "bg"))) {
       budgetSkips++;
-      s.nextAt = t + Math.max(50, budget.backgroundWaitMs(t));
+      s.nextAt = t + Math.max(50, budget?.backgroundWaitMs(t) ?? 0, lane?.waitMs(t) ?? 0);
       return null;
     }
     const d = job.state.disc;
     s.nextAt = t + s.gapMs;
-    s.requests++;
     let res: FailoverStepResult;
     // a failed disc stays first in the queue for the other provider, unless
     // the provider rejected the request itself (4xx other than a rate limit
@@ -513,8 +535,13 @@ export function createSweepFailover(deps: {
         scheduler.markDisc(job.state, at, job.state.residual, false);
       } else discFails.set(d.id, n);
     };
+    /** the shared backoff when the answer started one, else this path's own */
+    const waitUntil = (status: number, retryAfterMs: number | null, at: number): number =>
+      lane?.heldUntil(at) || at + failoverBackoffMs(status, s.failures, retryAfterMs);
     try {
-      const { status, raw, retryAfterMs } = await fetchDisc(s, d);
+      const got = await fetchDisc(s, d);
+      if (!got) return null; // nothing was sent: the disc stays first
+      const { status, raw, retryAfterMs } = got;
       const at = now();
       s.last_status = status;
       if (status !== 200) {
@@ -522,7 +549,7 @@ export function createSweepFailover(deps: {
         if (status === 429) s.rate_limited++;
         if (status === 401 || status === 403) s.refused++;
         s.last_error = `${s.p.key} ${status}`;
-        s.backoffUntil = at + failoverBackoffMs(status, s.failures, retryAfterMs);
+        s.backoffUntil = waitUntil(status, retryAfterMs, at);
         noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, String(status), at);
         discFailed(status, at);
         res = { provider: s.p.key, ok: false, status, count: 0, error: s.last_error };
@@ -547,7 +574,7 @@ export function createSweepFailover(deps: {
       s.failed++; s.failures++;
       s.last_status = 0;
       s.last_error = errMsg(e);
-      s.backoffUntil = at + failoverBackoffMs(0, s.failures, null);
+      s.backoffUntil = waitUntil(0, null, at);
       noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, s.last_error, at);
       discFailed(0, at);
       res = { provider: s.p.key, ok: false, status: 0, count: 0, error: s.last_error };

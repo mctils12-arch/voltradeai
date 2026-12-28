@@ -38,6 +38,7 @@ import { trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import type { UpstreamGovernor } from "./adsbGovernor";
 import type { ProviderBudget } from "./providers/aircraft/budget";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 
 export interface AircraftViewportDeps {
   /** the archive's strategic sites (adaptive thinning keeps more near them) */
@@ -59,6 +60,8 @@ export interface AircraftViewportDeps {
   heldRows?: (bbox: BBox) => SnapRow[];
   /** a provider's request budget (default in production: the process-wide one, providers/aircraft/budget.ts) */
   budgets?: (providerKey: string) => ProviderBudget | null;
+  /** a provider's one send lane (default in production: the process-wide one, providers/aircraft/lane.ts) */
+  lanes?: (providerKey: string) => ProviderLane | null;
 }
 
 export interface AircraftViewportHandle {
@@ -82,8 +85,9 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   const archiveAircraft = deps.archiveAircraft ?? archiveAircraftToDisk;
   const gapFiller = (): GapFiller => deps.gapFill ?? sharedGapFiller();
   const heldRows = deps.heldRows ?? ((bbox: BBox): SnapRow[] => aircraftLiveLookup()?.inBbox(bbox) ?? []);
-  /** ms each registered provider's viewport backoff still has to run (0 or less = none) */
-  const backoffWaits = (): number[] => AIRCRAFT_PROVIDERS.map((p) => backoffUntil(p.key) - Date.now());
+  const lanes = deps.lanes ?? (deps.fetchImpl ? () => null : (key: string) => providerLane(key));
+  /** ms until each registered provider may be asked again: this path's own backoff, or the one all paths keep (0 or less = now) */
+  const backoffWaits = (): number[] => AIRCRAFT_PROVIDERS.map((p) => Math.max(backoffUntil(p.key), lanes(p.key)?.heldUntil() ?? 0) - Date.now());
   // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
   // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
   const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
@@ -135,6 +139,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       onDisc: (ok) => progress?.note(ok),
       // tests only (absent in production: fetchDiscs' own defaults apply)
       fetchImpl: deps.fetchImpl, governor: deps.governor, env: deps.env, budgets: deps.budgets,
+      lanes: deps.lanes,
     });
     const { sources, discsOk } = fetched;
     // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes
