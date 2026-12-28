@@ -17,8 +17,10 @@
 // It reads MapLibre internals, pinned by groundPass.test.ts; if one is missing
 // that part stays as MapLibre has it.
 
+import { GLOBE_RADIUS_M } from "./orbital/occlusion";
+
 type Restore = () => void;
-const EXTENT = 8192, EARTH_M = 6371008.8;
+const EXTENT = 8192, EARTH_M = GLOBE_RADIUS_M;
 /** blocks along a tile's side */
 export const BLOCKS = 8;
 /** cells of a band inside a block: the chip still remembers a corner when the next row needs it */
