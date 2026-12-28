@@ -4,8 +4,8 @@
 // Draw: one symbol per flash (vt-lightning: a cloud with a bolt — weather
 // lightning, not the power-plant bolt), colour and opacity by AGE. The age
 // fade is driven by the shared frame loop (render/frameCore.ts, Law I): the
-// loop moves a single "now" target and rewrites two paint expressions at
-// FADE_HZ — never on a map event, never per data tick. Coverage: each
+// loop moves a single "now" target and rewrites two paint expressions every
+// FADE_EVERY_MS — never on a map event, never per data tick. Coverage: each
 // satellite's field-of-view bounds AS THE FILES PUBLISH THEM, drawn as a dashed
 // outline: outside them GLM sees nothing, so an empty area there is a gap in
 // coverage, not clear sky.
@@ -27,8 +27,12 @@ export const LIGHTNING_ICON = "vt-lightning";
 export const LIGHTNING_POLL_MS = 60_000;
 export const LIGHTNING_ATTRIBUTION = "NOAA GOES-R GLM (NOAA Open Data on AWS)";
 export const LIGHTNING_SOURCE_URL = "https://registry.opendata.aws/noaa-goes/";
-/** Paint rewrites per second for the age fade (the fade spans minutes; 4 Hz is smooth). */
-export const FADE_HZ = 4;
+/** Time between paint rewrites for the age fade. The two expressions read each
+ *  flash's time, so MapLibre builds every lightning tile again for each rewrite
+ *  (up to 12,000 symbols, and all their labels' cross-tile matching). At 4 a
+ *  second that was most of a 1 s frame over the US with every layer on
+ *  (2026-12-27). A flash loses 0.45 opacity in 280 s: 10 s is a step of 0.016. */
+export const FADE_EVERY_MS = 10_000;
 
 // ── Law IV (RENDERING & MOTION LAW): declared cap, VRAM budget, teardown ─────
 /** Matches server SERVE_CAP (newest kept; the response and status line state the cut). */
@@ -103,7 +107,7 @@ export function fovFeatures(d: LightningResponse | null | undefined): { type: "F
 
 /** Paint expressions for "now" (epoch seconds): colour by age band, opacity fades with age.
  *  (Size is NOT age-driven: icon-size is a layout property, and rewriting it would
- *  re-place every symbol at FADE_HZ.) */
+ *  re-place every symbol on each fade step.) */
 export function agePaint(nowSec: number): { color: unknown[]; opacity: unknown[] } {
   const [b0, b1, b2] = AGE_BANDS;
   return {
@@ -121,7 +125,9 @@ export function lightningLayerDefs(nowSec: number): Record<string, unknown>[] {
     },
     {
       id: LIGHTNING_LAYER_ID, type: "symbol", source: LIGHTNING_SOURCE_ID,
-      layout: { "icon-image": LIGHTNING_ICON, "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.34, 6, 0.48, 10, 0.6], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "t"] },
+      layout: { "icon-image": LIGHTNING_ICON, "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.34, 6, 0.48, 10, 0.6], "icon-allow-overlap": true, "icon-ignore-placement": true,
+        // newest on top, by the minute: MapLibre draws every distinct key separately
+        "symbol-sort-key": ["round", ["/", ["get", "t"], 60]] },
       paint: { "icon-color": p.color, "icon-opacity": p.opacity, "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
     },
   ];
@@ -147,14 +153,14 @@ export function removeLightningLayers(map: LightningMap): boolean {
   }
 }
 
-/** Frame-loop callback factory (Law I): at most FADE_HZ times a second, move the
+/** Frame-loop callback factory (Law I): at most once every FADE_EVERY_MS, move the
  *  age expressions to the wall-clock now. `register` wraps frameCore().register. */
 export function startAgeFade(map: LightningMap, register: (fn: (dt: number, now: number) => void, opts: { label: string }) => () => void, clock: () => number = Date.now): () => void {
   stopFade?.();
   let last = 0;
   const off = register(() => {
     const now = clock();
-    if (now - last < 1000 / FADE_HZ) return;
+    if (now - last < FADE_EVERY_MS) return;
     last = now;
     if (!map.getLayer(LIGHTNING_LAYER_ID) || !map.setPaintProperty) return;
     const p = agePaint(now / 1000);

@@ -2207,6 +2207,8 @@ const FIXTURES = {
       { id: "nucleartests", name: "Nuclear tests 1945–1998 (time machine)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "SIPRI / Johnston archive nuclear explosions catalog", description: "2,027 located tests, emplacement symbols, year-slider scrub." },
       { id: "radiation", name: "Ambient radiation (gamma)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "BfS · Health Canada · STUK/FMI · EPA RadNet", description: "Observed gamma dose-rate monitors, four national networks." },
       { id: "nukeaccidents", name: "Nuclear accidents & incidents", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "Wikidata (CC0 1.0), curated", description: "46 accident/incident sites 1949–2024, INES-tinted." },
+      // historic infrastructure events (2026-12-28, lib/infraEvents.ts): served from dist/public/infra, no mock route
+      { id: "infra_events", name: "Infrastructure events (sabotage, cuts, ruptures)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "Curated published reports and official notices; Wikidata (CC0)", description: "Reported sabotage, cuts and ruptures of pipelines and undersea cables since 2022, following the Time Machine." },
       { id: "pfas", name: "PFAS drinking-water detections (EPA UCMR 5)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "U.S. EPA UCMR 5, public domain", description: "3,417 water systems with a detected PFAS compound." },
       { id: "cancerrates", name: "County cancer rates (NCI State Cancer Profiles)", kind: "raw", status: "live", field: true, group: "hazards", costTier: "moderate", source: "National Cancer Institute, State Cancer Profiles, public domain", description: "County-level incidence/mortality choropleth, 3,143 US counties." },
       { id: "methane_plumes", name: "Methane plumes (GEM GMET)", kind: "raw", status: "live", group: "environmental", costTier: "moderate", source: "Global Energy Monitor GMET (CC BY 4.0)", description: "Satellite methane-plume detections, nearest-asset match." },
@@ -18324,6 +18326,111 @@ async function main() {
     console.log("\n[PANELS APART] " + JSON.stringify(paInfo) + (paFailures.length ? "\n  ✗ " + paFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-panels", width: 1440, label: "panels", screenshot: path.join(OUT, "data-panels-card-legend-open-1440.png"),
                    tti: null, perf: {}, failures: paFailures, warnings: [], info: { panels: paInfo } });
+  }
+
+  // ── SPACE PINCH battery (2026-12-27, owner on his phone: "I can go to space maxes out on the earth") ──
+  // Real touches (CDP), because a browser that takes a pinch for the page only does so for real ones: MapLibre lets go
+  // of touch-action when its own zoom is switched off, and every pinch in the space view then grew the page instead.
+  //   one pinch closes from the whole Earth into space, the next goes on, the fingers opening come back to the map;
+  //   the marks on the ground are faded before the Earth is small, and are back after it;
+  //   a page left open over an update of the site (its space file is gone) takes the new version and goes on.
+  // And, with scroll bars drawn (this harness hides them otherwise): a box is resized by the edge its bar stands on.
+  // `--page spacepinch` alone.
+  if (!only || only === "data" || only === "spacepinch") {
+    const spFailures = [], spInfo = {};
+    const fail = (m) => spFailures.push("space pinch: " + m);
+    const ready = async (page) => {
+      for (let i = 0; i < 80 && !(await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap).catch(() => false)); i++) await page.waitForTimeout(250);
+      await page.waitForTimeout(1500);
+    };
+    const own = async (page) => page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+    for (const stale of [false, true]) {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 760 }, hasTouch: true, isMobile: true });
+      const page = await ctx.newPage();
+      try {
+        await own(page);
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        await ready(page);
+        const cdp = await ctx.newCDPSession(page);
+        const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+        const pinch = async (from, to) => {
+          const at = (d) => [{ x: 206 - d, y: 360 - d, id: 1 }, { x: 206 + d, y: 360 + d, id: 2 }];
+          await touch("touchStart", at(from).slice(0, 1)); await touch("touchStart", at(from));
+          for (let i = 1; i <= 12; i++) { await touch("touchMove", at(from + ((to - from) * i) / 12)); await page.waitForTimeout(30); }
+          await touch("touchEnd", []); await page.waitForTimeout(1200);
+        };
+        const state = () => page.evaluate(() => {
+          const m = window.__vtMap;
+          return {
+            z: m.getZoom(), grown: visualViewport.scale, dist: window.__vtSpace?.getState?.()?.bodies?.find((b) => b.id === "earth")?.distM ?? null,
+            plane: m.getLayer("aircraft-sym-lo") ? m.getPaintProperty("aircraft-sym-lo", "icon-opacity") : null,
+          };
+        });
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90, 35], zoom: -1.9 }));
+        await page.waitForTimeout(1200);
+        const far = await state();
+        if (far.plane !== null && far.plane !== 0) fail(`the plane icons still cover the far Earth (opacity ${far.plane})`);
+        if (stale) {
+          await page.route(/\/assets\/spaceFrame/, (r) => r.fulfill({ status: 404, body: "gone" }));
+          // the entry named by the server is another one until the page is loaded again
+          await page.route(/\/app$/, (r) => (r.request().isNavigationRequest() ? r.fallback() : r.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEWBUILD.js"></script>' })));
+          let loads = 0;
+          page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) { loads++; void page.unroute(/\/assets\/spaceFrame/); } });
+          // (the file was fetched ahead when the Earth got small; this visit must not have it)
+          await page.reload({ waitUntil: "commit" }); await page.route(/\/assets\/spaceFrame/, (r) => r.fulfill({ status: 404, body: "gone" }));
+          loads = 0;
+          await ready(page);
+          await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90, 35], zoom: -2 })); await page.waitForTimeout(600);
+          await pinch(120, 40);
+          for (let i = 0; i < 40 && !(await state().catch(() => ({}))).dist; i++) await page.waitForTimeout(500);
+          const after = await state();
+          spInfo.updated = { loads, ...after };
+          if (loads !== 1) fail(`a page left open over an update loaded ${loads} times on the way to space (1 wanted)`);
+          if (!after.dist) fail("a page left open over an update did not go on into space");
+          continue;
+        }
+        await pinch(120, 40);
+        const one = await state();
+        await pinch(120, 40);
+        const two = await state();
+        await page.screenshot({ path: path.join(OUT, "data-spacepinch-412.png") });
+        if (!one.dist) fail(`a pinch at the whole Earth did not go on into space (zoom ${one.z})`);
+        if (!(two.dist > one.dist * 2)) fail(`the next pinch did not go further out (${one.dist} to ${two.dist} m)`);
+        for (let i = 0; i < 6 && (await state()).dist; i++) await pinch(40, 120);
+        const back = await state();
+        if (back.dist) fail("the fingers opening did not come back to the map");
+        if (!(back.z > two.z + 0.05)) fail(`the pinch that came back did not go on over the map (zoom ${two.z} to ${back.z})`);
+        for (const [k, v] of Object.entries({ one, two, back })) if (v.grown !== 1) fail(`the browser took the pinch for the page (${k}: page grown ${v.grown})`);
+        spInfo.pinch = { far, one, two, back };
+      } catch (e) {
+        fail(`${stale ? "updated site" : "pinch"}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      } finally { await ctx.close(); }
+    }
+    const bars = await chromium.launch({ headless: true, args: GL_ARGS, ignoreDefaultArgs: ["--hide-scrollbars"], executablePath: existsSync(exePath) ? exePath : undefined });
+    try {
+      const page = await (await bars.newContext({ viewport: { width: 1280, height: 620 } })).newPage();
+      await own(page);
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      await ready(page);
+      await openTimeMachineFromSearch(page, { ordinary: true });
+      await page.waitForSelector(".vt-timescrub-panel", { timeout: 8000 });
+      await page.waitForTimeout(800);
+      const box = () => page.evaluate(() => { const e = document.querySelector(".vt-timescrub-panel"), r = e.getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, bar: e.offsetWidth - e.clientWidth }; });
+      const drag = async (x, y, dx, dy) => {
+        await page.mouse.move(x - 40, y - 40); await page.mouse.move(x, y); await page.mouse.down();
+        await page.mouse.move(x + dx / 2, y + dy / 2); await page.mouse.move(x + dx, y + dy); await page.mouse.up(); await page.waitForTimeout(500);
+      };
+      const a = await box();
+      if (a.bar < 6) fail(`no scroll bar on the box to try (${a.bar} px)`);
+      await drag(a.r - 6, a.b - 6, -40, -60);
+      const c = await box();
+      spInfo.bars = { a, c };
+      if (Math.abs(a.r - 40 - c.r) > 3 || Math.abs(a.b - 60 - c.b) > 3) fail(`a box with a scroll bar did not follow its corner (${JSON.stringify({ a, c })})`);
+    } catch (e) {
+      fail("scroll bars: battery stopped: " + String(e?.message || e).split("\n")[0]);
+    } finally { await bars.close(); }
+    console.log("\n[SPACE PINCH] " + JSON.stringify(spInfo) + (spFailures.length ? "\n  ✗ " + spFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-spacepinch", width: 412, label: "space pinch", screenshot: path.join(OUT, "data-spacepinch-412.png"), tti: null, perf: {}, failures: spFailures, warnings: [], info: { spacepinch: spInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────

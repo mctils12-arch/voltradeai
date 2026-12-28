@@ -63,3 +63,16 @@ test("every box the user opens has a frame, and what stands beside the layers sh
     assert.ok(css.includes(`.vt-map-page[data-vt-panel-open="true"] ${sel} { right: calc(var(--vt-layers-w, 320px) + ${off}px); }`), sel);
   }
 });
+
+test("a scroll bar on a box's edge gives way to the hand (Windows: a press on a bar sends no pointermove)", () => {
+  const css = readFileSync(new URL("../mapClear.css", import.meta.url), "utf8");
+  const src = readFileSync(new URL("./panelFrames.ts", import.meta.url), "utf8");
+  assert.match(css, /\[data-vt-held\] \* \{ pointer-events: none; \}/);
+  assert.match(css, /\[data-vt-held="bar"\] \{ overflow: hidden !important; scrollbar-gutter: stable; \}/);
+  assert.match(src, /window\.addEventListener\("pointerdown", onPress, cap\)/, "the edge is looked up before the arbiter gives a shortened box its height back");
+});
+
+test("in the space view the browser leaves every touch to the page", () => {
+  const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  assert.match(css, /\.vt-space-active, \.vt-space-active \* \{ touch-action: none !important; \}/);
+});
