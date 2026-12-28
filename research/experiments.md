@@ -3,6 +3,19 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1913)
+TERRITORY: T-CLIENT, the Google 3D view only. No server file, data source or layer; Google's session and its price are as before.
+ASK: Google 3D is "still slow" on the owner's phone.
+FOUND, on the live page: the first pieces are whole states, whose flat faces lie kilometres above the city. The camera controls keep the camera over whatever is under it, so 0.6 s after the tap they lifted it by 4,853 m. Everything loaded for that height; when that was done the view was put back and loaded again.
+CHANGED: 1) the controls leave the height alone until the first picture is there, and the view opens on the map's own ground height (lib/elevation), not at sea level. 2) four load steps: the whole view rough with its neighbours; sharp, only what is on screen; the sharp neighbours; the versions in between. A touch goes to the last step. 3) the viewer's code and the ground height are fetched when the button shows, and Google's first file at the tap.
+MEASURED in the owner's Chrome on real buildings, uptown Charlotte at zoom 15.5, by changing the live page in place, 360 x 612 at pixel ratio 3, every piece fetched anew over a made-up phone link (30 Mbps, 60 ms): the city stands there after 3.4 s (5.3 before) and is sharp after 7.9 s (12.5 before); 328 files instead of 360. Computer width 1422 x 550 on the real link, twice each: 5.4 and 3.6 s (6.9 and 5.8), sharp 13.9 and 11.3 s (15.9 and 14.6).
+LOOKED AT: a drag as soon as it is sharp, and one in the middle of loading: rough at the new edge for a moment, no hole.
+TRIED AND DROPPED: fetching only what is on screen whenever the camera rests. Sharp in 7 s, but every move after it turned the whole view to mush. Unpacking 12 pieces at a time instead of 5: no gain.
+TESTS: 1 new (the real tile renderer on a made-up city: pieces and time until sharp, bare ground while moving).
+NOT CHECKED: this build in a browser (the numbers are from the live page changed in place), and a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
