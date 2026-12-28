@@ -151,7 +151,6 @@ function globeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
   return { lng: c.lng, lat: c.lat, zoom: zoomAtCamMeters(D + slantM, c.lat, v.camPx) };
 }
 
-<<<<<<< HEAD
 /** The zoom to write while the camera rides with a craft. The exact one drifts
  *  by a millionth of a level a frame as the craft changes latitude, and for
  *  MapLibre any change is a zoom: it works out the paint of every layer again
@@ -162,7 +161,8 @@ function globeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
 export const FOLLOW_ZOOM_HOLD = 5e-5;
 export function rideZoom(live: number, exact: number): number {
   return Math.abs(exact - live) < FOLLOW_ZOOM_HOLD ? live : exact;
-=======
+}
+
 // ── how close ───────────────────────────────────────────────────────────────
 
 /** at the closest the plane is this many times as long as the shorter side of
@@ -179,7 +179,6 @@ export function closestPlaneZoom(v: { lat: number; altM: number; pitch: number; 
   const stop = zoomAtCamMeters(((v.lengthM || CLOSEST_LENGTH_M) * v.camPx) / (CLOSEST_FILL * Math.max(1, v.shortSidePx)), v.lat, v.camPx);
   const above = camMetersAtZoom(v.mapMax, v.lat, v.camPx) - axisToGround(v.altM, v.pitch).slantM;
   return above > 0 ? Math.min(stop, zoomAtCamMeters(above, v.lat, v.camPx)) : stop;
->>>>>>> origin/main
 }
 
 /** The map's centre with the craft in the middle of the view: the ground point

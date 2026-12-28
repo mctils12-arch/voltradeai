@@ -43,12 +43,8 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-<<<<<<< HEAD
-import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock } from "@/lib/planeCamera";
-=======
-import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
->>>>>>> origin/main
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {

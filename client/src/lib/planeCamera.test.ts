@@ -3,17 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-<<<<<<< HEAD
-  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, FOLLOW_ZOOM_HOLD, groundBehind, rideZoom, stepLock, zoomAtCamMeters,
-} from "./planeCamera.ts";
-import { GlobeTransform, LngLat } from "./orbital/mapTransformForTests.ts";
-=======
-  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, groundBehind, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
+  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, FOLLOW_ZOOM_HOLD, groundBehind, rideZoom, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
 import { GlobeTransform, LngLat, type TestTransform } from "./orbital/mapTransformForTests.ts";
 import { FrameProjection, inDoubles, projectFrameToScreen } from "./glElev.ts";
 import { lonLatToMercator } from "./orbital/satBuffer.ts";
 import { projectionFor } from "./terrainLook.ts";
->>>>>>> origin/main
 import { projectOnGlobe } from "./orbital/globeCenterElevation.ts";
 
 type V3 = [number, number, number];
@@ -226,7 +220,6 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(page, /dragScheme=\{flightFollow && detail\?\.kind === "aircraft" && !spaceActive\}/);
 });
 
-<<<<<<< HEAD
 test("riding with a craft in level flight is not a zoom: the map's own zoom stands, the craft stays put", () => {
   const at = (sec: number) => planeCamera({ lng: JET.lng, lat: JET.lat + (sec * 250) / 111_320, altM: JET.altM, bearing: 30, pitch: 60, craftZoom: 11, camPx: CAM_PX });
   let live = at(0).zoom, steps = 0, drifted = 0;
@@ -247,7 +240,8 @@ test("a zoom that is one is passed on exactly", () => {
   assert.equal(rideZoom(11, 11.0004), 11.0004);
   assert.equal(rideZoom(11, 10.2), 10.2);
   assert.equal(rideZoom(11, 11), 11);
-=======
+});
+
 test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
   const body = (from: string, to: string) => {
@@ -270,5 +264,4 @@ test("wiring: a centered plane is let go before the new goal is set, so Reset vi
   assert.match(slide, /const to = yields === "slide" && !followRef\.current\?\.\(\)[\s\S]*syncFromMap\(\);\s*if \(to\) rig\.goal = to;/);
   assert.ok(letGo.indexOf("onUserPan?.()") < letGo.indexOf("followRef.current?.()"), "the page lets go, then the target is read");
   assert.match(letGo, /followWasRef\.current = false;\s*groundCamera\(map\);\s*syncRef\.current\?\.\(\);/, "and the frame has nothing left to take over");
->>>>>>> origin/main
 });
