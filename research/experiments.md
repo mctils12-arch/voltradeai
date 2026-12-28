@@ -128375,3 +128375,15 @@ KNOWN: floors times 3.3 is a few meters off for an office tower (4 m floors) or 
 FALSIFIED BY: a building that now stands taller than in any photo of it.
 ROLLBACK: revert; the old tiles' names come back.
 STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on Canary Wharf's towers (v1.0.1913)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2285 (London's photos) and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: London's second cluster of towers is the other place people look at in 3D London, and the same July 8, 2026 flight went past it on two sides.
+SHIPPED: six of Matt Brown's photos (Wikimedia Commons, CC BY 4.0) as the third set in shared/cityPhotoSets.ts. photoSetFor() picks the set: photos already on stay as before when the view moves off a little, but give way when another set is clearly nearer, so a flight from the City to Canary Wharf changes them once.
+CHECKED: cameras solved from each photo's own details plus tower tips and corners, within about 7 dots in a picture 1,189 across; our rebuilt towers drawn from all six cameras and held against the photos by eye. canaryPhotos.test.ts puts One Canada Square's tip where each photo shows it, and moves from one set to the next and back.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: seen from the west and the south only; the east and north sides repeat what is seen of the same building.
+FALSIFIED BY: Canary Wharf full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.
