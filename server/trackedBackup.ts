@@ -49,8 +49,9 @@ import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
 import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { failoverBackoffMs } from "./providers/aircraft/backoff";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
-import { failoverBackoffMs } from "./sweepFailover";
 import type { AircraftPoint } from "./datacoreArchive";
 import { activeHexes, foldTrackedRows, rawAircraftRows, upstreamBaseMs, type TrackedRegistry } from "./trackedPlanes";
 
@@ -191,11 +192,16 @@ export function createTrackedBackup(deps: {
    *  watched tails must not be starved by the sweep failover. Default: the
    *  process-wide budget, EXCEPT when `fetchImpl` is injected (tests). */
   budget?: ProviderBudget | null;
+  /** adsb.fi's one send lane (providers/aircraft/lane.ts): after its turn the
+   *  request goes out alone, and a refusal on any path holds this one too.
+   *  Same default as `budget`. */
+  lane?: ProviderLane | null;
   /** the wait for a reserved turn (tests inject; default a real, unref'd timer) */
   sleep?: (ms: number) => Promise<void>;
 } = {}): TrackedBackup {
   const env = deps.env ?? process.env;
   const budget = deps.budget !== undefined ? deps.budget : (deps.fetchImpl ? null : providerBudget(TRACKED_BACKUP_PROVIDER));
+  const lane = deps.lane !== undefined ? deps.lane : (deps.fetchImpl ? null : providerLane(TRACKED_BACKUP_PROVIDER));
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   const limitMs = deps.timeoutMs ?? TRACKED_BACKUP_TIMEOUT_MS;
@@ -212,20 +218,29 @@ export function createTrackedBackup(deps: {
   let lastError: string | null = null;
   let rowsLast: number | null = null;
 
-  const get = async (url: string): Promise<{ status: number; raw: unknown; retryAfterMs: number | null }> => {
+  /** a string = the lane sent nothing, and why */
+  const get = async (url: string): Promise<{ status: number; raw: unknown; retryAfterMs: number | null } | "held" | "busy"> => {
     // a held deadline, as in sweepFailover.ts: an abort signal that is not
     // honoured must not be able to freeze a self-rescheduling loop
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { ac.abort(); reject(new Error(`request exceeded ${limitMs}ms hard deadline`)); }, limitMs);
+      // the wait in the lane comes on top: the deadline is the request's
+      timer = setTimeout(() => { ac.abort(); reject(new Error(`request exceeded ${limitMs}ms hard deadline`)); }, limitMs + (lane ? TRACKED_BACKUP_BUDGET_WAIT_MS : 0));
     });
     // the race below reports the deadline; this only keeps a deadline that
     // fires after the race is decided from being an unhandled rejection
     deadline.catch(() => undefined);
     try {
       // UA only: the adsb.lol key header is for api.adsb.lol and is never sent here
-      const r = await Promise.race([fetchImpl(url, { headers: { ...UA }, signal: ac.signal }), deadline]);
+      const ask = () => {
+        c.requests++;
+        lastAt = now();
+        return fetchImpl(url, { headers: { ...UA }, signal: ac.signal });
+      };
+      const out = await Promise.race([lane ? lane.send("tracked-backup", ask, TRACKED_BACKUP_BUDGET_WAIT_MS) : ask().then((res) => ({ sent: true as const, res })), deadline]);
+      if (!out.sent) return out.why;
+      const r = out.res;
       const status = r.status ?? (r.ok ? 200 : 0);
       if (!r.ok) {
         // parseRetryAfter answers in SECONDS
@@ -243,7 +258,9 @@ export function createTrackedBackup(deps: {
     failures++;
     lastStatus = status;
     lastError = error;
-    const wait = failoverBackoffMs(status, failures, retryAfterMs);
+    // the shared backoff when this answer started one, else this path's own
+    const held = lane?.heldUntil(now()) ?? 0;
+    const wait = held ? held - now() : failoverBackoffMs(status, failures, retryAfterMs);
     backoffUntil = now() + wait;
     noteBackoff(TRACKED_BACKUP_PROVIDER, "tracked-backup", backoffUntil, error, now());
     if (failures === 1 || failures % TRACKED_BACKUP_LOG_EVERY === 0) {
@@ -256,7 +273,8 @@ export function createTrackedBackup(deps: {
       const none = (skipped: TrackedBackupSkip | null, status: number | null, error: string | null, requests: number): TrackedBackupOutcome =>
         ({ points: [], registry, heard: 0, requests, ok: false, skipped, status, error, upstreamNowMs: null });
       if (trackedBackupOffReason(env)) return none("off", null, null, 0);
-      if (nowMs < backoffUntil) return none("backoff", null, null, 0);
+      // our own backoff, or the one every path to adsb.fi keeps
+      if (nowMs < backoffUntil || lane?.heldUntil(nowMs)) return none("backoff", null, null, 0);
       const hexes = trackedBackupHexes(registry);
       const url = trackedBackupUrl(hexes);
       if (!url) return none("no-hex", null, null, 0);
@@ -269,12 +287,15 @@ export function createTrackedBackup(deps: {
         if (wait == null) { c.skipped_budget++; return none("budget", null, null, 0); }
         if (wait > 0) await sleep(wait);
       }
-      c.requests++;
-      lastAt = nowMs;
       let status = 0;
       let raw: unknown = null;
       try {
         const res = await get(url);
+        if (typeof res === "string") {
+          if (res === "held") return none("backoff", null, null, 0);
+          c.skipped_budget++;
+          return none("budget", null, null, 0);
+        }
         status = res.status;
         raw = res.raw;
         if (status !== 200) {

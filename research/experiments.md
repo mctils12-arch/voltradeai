@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1860)
+## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1868)
 TERRITORY: T-CLIENT map layers, one new server route. SHARED: datamap.tsx, datacore/layers.json, routes.ts (two lines). mapIcons.ts untouched (#2238), far-out fading of the whole map is #2229's and not repeated here.
 ASK (Mike, verbatim): "You should be able th see the ocean salinity those floating sensors in the ocean i can see them from space need to be a zoom level".
 SALINITY DATA: NASA SMAP sea surface salinity (JPL CAP 8-day running mean, 0.25 degree, GIBS; newest day about 13 days old) and NOAA CFSv2 ocean model (AWS open data, 1 degree, 5 m, four runs a day). Both US public domain, no key. Checked against the top reading of 3,432 Argo dives (8-16 Dec): satellite typically 0.16 off within 30 degrees of the equator, 5.6 off in the Mediterranean, 0.63 above 50 degrees; model 0.17 off everywhere but the Black Sea, where it is 15 too salty. So the satellite counts in warm water where it agrees with the model, the model fills the rest, and the Black Sea and the Caspian are blank. The finished blend against 1,538 floats of 20-25 Dec: typically 0.15 off, 90% within 0.48 (satellite alone 0.22 and 0.95). Legend, card and row say it is an estimate, which source, and its date.
@@ -127639,6 +127639,30 @@ SUITES: client 2,716 of 2,717 and server 5,070 of 5,072 on the first full run; t
 DOWNSTREAM: (1) returning visitors make fewer requests -> request-log counts of /tiles/ fall; do not read that as fewer visitors. (2) a map file refreshed without a new build cannot happen (files ship in the image); a bucket archive replaced without its manifest falls back to the old one-hour rule.
 CI FIX CARRIED HERE: the typecheck gate failed this PR at random (scripts/tsc_ratchet.sh piped into `grep -q` under pipefail, so an early match read as "tsc did not run"); now a here-string, with a test that fails on the old line every time.
 ROLLBACK: revert the commit. If only the worker misbehaves after it is switched on: set DEVICE_STORE_DEFAULT_ON false; sw.js is served no-cache, so a fixed or empty worker reaches every device on its next visit.
+
+## 2026-12-27 (owner session, 17:30 ET) [REPAIR] — US planes minutes old on the zoomed-out map: adsb.fi refused us at half its own limit. One send lane per provider, one shared backoff, and empty ocean asked less often (v1.0.1852; draft, `manual-review`)
+TERRITORY: T-DATACORE (server/providers/aircraft/lane.ts and backoff.ts new; sweepFailover.ts, trackedBackup.ts, coverageGapFill.ts, aircraftTiling.ts, aircraftViewportRoute.ts, globalSweep.ts SweepScheduler options, providers/aircraft/{health,budget,adsbfi}.ts; tests) + shared (package.json, research/*). No open PR touches these files. Nothing of the bot's is touched.
+MEASURED ON PRODUCTION (2026-12-27, 21:50Z, 16 min after a restart, zoomed-out map in use): adsb.fi asked 38 times by the sweep failover, 29 answered, 9 refused (429). Of 7,314 aircraft over the US, median age 29 s, 10% older than 487 s, 958 older than 5 min; anything older than 10 min has already been dropped, so the picture is kinder than the feed.
+CAUSE (inferred from the logs; adsb.fi does not say why it refuses):
+1. NOT VOLUME. The failover sends about 27 a minute at most, the tracked backup 2 to 6. The published limit is 60. NOT RELEASES either: the first refusal of the day (19:11:18Z) came 12 s after the zoomed-out sweep started and 51 min before the first release; the same refusals are in the logs of 2026-12-25.
+2. SPACING. The shared budget (2026-12-06) hands out turns 1,112 ms apart, which is when a request may be sent, not when it arrives. A new connection (the backup's request every 30 s always opens one) or a stalled event loop delays one request and not the next. The refusals came within about 1 s of another path's answered request.
+3. LOCKSTEP. Each path backed off alone for 30, 60, 120, 240 s: whole multiples of the backup's 30 s tick, so a refused sweep came back right behind the backup's next request and was refused again.
+4. EMPTY OCEAN. In the sweep's own order every disc is visited at least every 45 min. About 620 of the 717 discs hold no aircraft, and that alone takes about half the requests.
+CHANGE: (a) lane.ts: every path sends through one lane per provider; a request leaves only 1,050 ms after the ANSWER to the one before, so arrivals are at least that far apart whatever happens in between. (b) a 429, 503, 401 or 403 on any path holds all paths (30 s doubling to 15 min, Retry-After in full, 401/403 30 min), up to 20% longer at random; the first success ends it. (c) the failover's order: weight of an empty disc 1 (was 4), and a disc whose last answer was empty may wait 3 h (was 45 min). The adsb.lol sweep's order is unchanged.
+NOT DONE: no change of address or identity, no second way in, no higher rate: the failover's ceiling stays 0.5 a second.
+REPLAY (server/providerLaneReplay.ts: the real failover, backup and viewport chain on a virtual clock against a provider that refuses anything under 1 s apart; aircraft placed as production had them; 4 h; ages from hour 1 on, weighted by aircraft):
+| | requests | refused | US median / 90% / 99% age | elsewhere median / 90% |
+| before | 5,934 | 69 | 122 / 266 / 552 s | 246 / 1,059 s |
+| lane only | 6,623 | 0 | 105 / 212 / 357 s | 221 / 954 s |
+| lane + order | 6,623 | 0 | 71 / 143 / 248 s | 149 / 777 s |
+The replay is milder than production was (1% refused against 24%), so its "before" is not the live "before". Ages there are time since the disc was asked; production's are the aircraft's own.
+WHAT WOULD SHOW THIS WRONG: checks.aircraft_providers.lanes.adsbfi.refused still growing on production with the zoomed-out map open. Then the refusals are not about spacing (an address shared with someone else, or a limit that is not published) and the next step is to ask adsb.fi, not to tune.
+PRIOR: P(refusals fall below 1% of requests) 0.8; P(90% of US aircraft under 200 s old after 30 min of use) 0.65.
+MEASURE AFTER RELEASE: that counter, and the US ages, 30 min after the zoomed-out map is opened, against the numbers above.
+WHEN HE CHARGES: adsb.fi's terms forbid commercial use, so none of this survives billing. For the US the free candidate is the FAA's SWIM feed, already connected here for flight plans: the FAA's users forum briefing of 2023-09 calls selling apps based on it "a valid usage"; the FAA says there is no charge for the data; the guideline of 2024-09 asks that it never be used for operating the airspace or as the only source for safety, police or court matters, and caps use at 200 GB a day. Not read: the access agreement itself. Not built: its positions are not drawn on the map.
+FILED: adsb.fi's README calls /v2/lat/lon/dist deprecated; the four paths still use it (wishlist).
+REGRESSION TESTS: server/aircraftProviderLane.test.ts, 10 new. server/aircraftProviderRegistry.test.ts: the list of files in the registry folder gains the two new ones.
+ROLLBACK: revert. SWEEP_FAILOVER_ENABLED=0 still stops the failover alone.
 STARVED: no.
 ## 2026-12-27 (owner's thread, 15:20 ET) [PRODUCT] — new landing page for the whole site; the old page sold things the site does not do (client/src/pages/_landing_*, landing.tsx, client/public/landing/, client/index.html, landingClaims.test.ts) (v1.0.1815)
 WHY: Mike asked what the site needs before it can be offered to users, "that might be rebuilding the landing page or more" (12-27). Read as a signed-out visitor the same day, the page offered automated trading on a visitor's own brokerage account for $30/month (requireOwner in code; /about says it is not offered), showed an invented NVDA quote and tape, printed "figures shown on this page are placeholders ... replace before launch", linked Privacy, Disclosures and Security to "#", and had no way to open the map.
@@ -127719,7 +127743,7 @@ FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not avai
 CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
 NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
 
-## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1860)
+## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1868)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
 FOUND:
@@ -127818,5 +127842,82 @@ FOUND on the live map in the owner's Chrome with phone size and phone rules impo
 CHANGED: 1 a row's tag keeps its own width at every size. 2 on a phone, labels are 11 px or more, names 14.5 px, and a name's press area is 44 px with no added row height beyond 8 px of padding.
 CHECKED on the same page with the same rules applied: no text under 11 px left in the panel.
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
+ROLLBACK: revert.
+STARVED: no.
+## 2026-12-28 (owner-directed session, Sunday evening ET, market closed) [REPAIR] — the freshness table called the satellite archive dead while it was being written (v1.0.1853)
+ASK: Mike, 2026-12-27, "all fix them" and "Release them"; this is what the live check after #2185 found.
+TERRITORY: datacore/manifests/satellites.json (one line), server/streamsInventory.test.ts, server/airQuality.ts + test. No bot, strategy or measurement code.
+FOUND, 2026-12-28 00:02-00:07Z: /api/data/satellites served all four groups from the new source (17 / 11,153 / 40 / 556) with no write error in the logs, yet /api/data/freshness still read archive:satellites "dead". The archive keeps one folder per group; the inventory scan looks inside folders only when the manifest says "layout": "per_entity_dirs", and this manifest did not.
+CHANGED: the manifest says so. The test writes a record through archiveGp and reads it back under the real manifest; it fails without the line. satellites is the only other stream kept in folders.
+NOT A FAULT: nrcreactorstatus reads late because NRC itself has posted nothing after 12-23 (its 2026 page, read 00:07Z). The four FAA chart rows wait on the bake settings already on the owner's list.
+ALSO, air quality: Google billing was switched on at about 19:05 ET. The 00:13Z sweep brought readings for 15 of 16 sites and one refusal (cushing_plains), and the page said the API was not enabled, because any one refusal set that note. It is now set only when no site answered; the refused site keeps its own line in `issues`. New test, fails before.
+LIVE CHECK after deploy: archive:satellites leaves not_fresh.
+
+## 2026-12-28 (owner-asked site review, 06:40 ET) [REPAIR] — Taxes page: right for gains without other income, for wash sales and for the tax year, on the 2026 tables (alphadesk/alphadesk/tax_engine.py; client/src/pages/taxes.tsx, lib/taxTrades.ts, lib/stateTax.ts, lib/errorText.ts; test_tax_engine_2026.py) (v1.0.1856)
+TERRITORY: alphadesk tax engine and its page. No bot file: the bot's own tax filter (tax_filter.py, server/taxAware.ts) does not use this engine.
+WHY NOW: the page is used for year-end sales, and it was off by thousands. Split from the larger page round so it can go first.
+FOUND by running the engine, single filer: 1 no other income: a $60,000 long-term gain owed $1,582.50, right is $0 (what is left of the standard deduction was thrown away). 2 a loss of $5,000 with a rebuy sold for +$6,000 taxed $6,000, right is $1,000: the loss has to move into the new shares. 3 a closed position, and the rest of one purchase, counted as wash sales. 4 two trades with no symbol counted as one stock. 5 a sale on Dec 30 and one on Jan 5 were netted in one year. 6 the wash-sale list was read against another list's positions, so with an open trade above it the wrong loss could be dropped. 7 self-employment tax ignored wages. 8 the live page still used the 2025 tables.
+CHANGED: the seven above; the 2026 tables come from the waiting #2218, unchanged. The page takes shares still held (symbol, account, buy date), refuses amounts below zero, says when a figure is older than the inputs, and Enter works. State rates are the 2026 ones from #2218.
+CHECKED against Rev. Proc. 2025-32 (brackets, 0% and 15% limits, standard deduction: every number), Pub. 550's rule, 26 CFR 1.1091-1 (30 days each side, earliest purchase first, one purchase for one loss; its example 1 is a test), Rev. Rul. 2008-5 (a rebuy in an IRA loses the loss) and SSA (wage base $184,500).
+LIMITS, said on the page: trades carry no share count, so one rebuy is taken to replace the whole lot; the state part is one flat rate. Not covered: options on the same stock, carried-over losses from earlier years, qualified dividends.
+TESTS: 20 in test_tax_engine_2026.py (15 worked examples new), taxTrades +2; the engine's own selftest 79 pass, its example trades moved from 2025 to 2026 because only the tax year counts now.
+MERGE NOTE: #2218 and #2240 change taxes.tsx too (new look). At their turn keep their layout and this file's logic.
+NOT CHECKED: `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 (asked for after the filed-route release, Sun) [REPAIR] — FILED PLANS FOLLOW THE FEED'S OWN AGREEMENT: airline flights only until the FAA's monthly private-aircraft list is in place, and no filed plan is presented as FAA data (server/filedPlanPrivacy.ts new; server/industryLadd.ts and the laddRegistry.ts hook taken unchanged from the open position-reports change, #2213; filed-plan texts on the server and the card) (v1.0.1854)
+READ: "SWIM Cloud Distribution Service, Service Access Agreement v1.0" (support.swim.faa.gov, read 2026-12-27). (a) Privacy Policies: nothing, history included, may be displayed or distributed for an aircraft on the LADD list; the list to use is the IndustryLADD download, applied within five business days of its monthly publication; it is for general aviation and on-demand aircraft, by registration, call sign or flight number. (b) Using our Services: redistributed information may not be characterized as FAA data. (c) SCDS Usage Standards: tell users of the acceptable use.
+BEFORE: listed aircraft were known only from what community receivers saw, so one they had not seen could have its plan shown; and the texts said "FAA SWIM flight plan", "filed with the FAA", "FAA FILED PLAN".
+CHANGE: (1) while the list is missing or out of date, a filed plan is shown only for a scheduled airline's flight number (117 codes; an operator not in the table is held back, never shown by mistake). Asked at every place a filed plan is served: Find, the filed route, the planned route, plan versions, procedures, and the amendment events. A held flight gets the same answer whether or not a plan exists, and is not told its owner asked for privacy. The route prediction for a live plane is unchanged. (2) When the list is in date it decides and this rule steps aside; no further change is needed. (3) Texts say "filed flight plan"; the card adds "Not for navigation or flight safety."
+KEPT: the wire value FILED_FAA, which older clients read. NOT IN THIS CHANGE: the traffic-management and notices texts, which come under the same agreement and still name the FAA.
+COST, said plainly: no filed route for private, charter and fractional flights (N-numbers, NetJets) until the list is there.
+NOT KNOWN: whether the FAA reads the airline-only rule as enough. It rests on the agreement's own words for who the list covers.
+THE SIGNED-IN OWNER (owner's choice the same evening, "Only for my account"): sees every filed plan except a listed aircraft's; everyone else gets the rule above. Who the owner is comes from server/ownerAccess.ts (taken unchanged, with its line in index.ts, from the open map-tiles change #2215), which asks auth.ts's own check. The two answers are kept apart: Find's 30-second cache and its shared in-flight lookups have a key of their own for the owner, the owner has a deviation tracker of its own (a tracker remembers amendments by aircraft and shows them to the next asker), nothing of it is archived, and all five routes send no-store.
+filedPlanOwner.test.ts, 5 new, over real HTTP: owner first then visitor, visitor first, twelve at once, a wrong session, a listed aircraft, and an amendment remembered for the owner.
+TESTS: filedPlanPrivacy.test.ts 6 new, two more cases in the LADD tests of flightPlans and flightPlanVersions; expected wording updated in 8 assertions, none loosened.
+
+## 2026-12-27 (follow-up to the filed-route change, Sun) [REPAIR] — FILED PLANS WERE THROWN AWAY BY THE MESSAGE THAT CONFIRMS THEM (server/swimSfdps.ts, server/aircraftFindFiled.ts, their tests) (v1.0.1854)
+FOUND: checking v1.0.1817 live. Of 8 airline flights read at about 23:31Z and again after, most answered with a route and NO times; DAL338 had departure 21:23Z and ETA 03:24Z at 23:31Z and neither at 23:37Z, in one server process (planStoreSize 4,9xx, no restart between). KLM628, heading out over the Atlantic, was on file at 23:34Z and gone two minutes later.
+CAUSE (1): SFDPS message type HX was read as a CANCELLATION. The FAA's SFDPS Data Consumer Reference Manual v2.1.4, section 2.1, calls it "Converted Route Information", re-sent with each FH (plan) and AH (amendment). So every plan was removed moments after it was stored and rebuilt from track and handoff messages without its times, tail number or requested altitude. 12,729 HX messages in the first 20 minutes read, against 2,312 FH and 9,632 AH. The reading dates from the reader's first version, written before a live message had been seen; its test pinned the wrong meaning.
+CAUSE (2): fdpsFlightStatus DROPPED was treated as a cancellation too. The FIXM US extension defines it as "data updates terminated before the flight landed"; whether it is still airborne is unknown. That is a flight leaving radar over an ocean, the very case the filed route exists for.
+CAUSE (3), smaller: DH (departure), which carries the actual departure and the ETA it gives, took the light path that reads no times.
+CHANGE: HX keeps the plan, refreshes it, takes the light path (its fixes are not stored: a route swap between the filed text and the converted fixes would count as an amendment each time) and is never an amendment. DROPPED keeps the plan until 90 min past its ETA, or 2 h after the last message with no ETA. DH gets the full parse. CANCELLED and COMPLETED still remove a plan.
+TEST THAT CHANGED MEANING, said plainly: two assertions expected HX to cancel. They now expect a CANCELLED status to, and HX not to; nothing was removed or loosened.
+DOWNSTREAM: the plan of a live plane also stops flickering back to a plan with no times; plan versions (flightPlanVersionStore) see one long-lived plan in place of a removed and rebuilt one, so "ended" counts fall and per-flight version counts can rise; full parses fall by the HX count (about 12,700 of 26,000 in 20 min).
+PRIOR: 85% that within 30 minutes of the deploy at least 8 of 10 airline flights read from /api/data/aircraft/filed/ carry both times (before: 1 to 2 of 6).
+TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratchet 5 <= 5.
+NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1855)
+TERRITORY: landing page only, a new section between the map sections and the stocks section.
+ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
+CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
+VERSION: v1.0.1857.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
+DATA: 7,846 PHMSA operator reports, 2010-01-01 to 2026-01-31: 5,850 hazardous liquid, 1,996 gas transmission or gathering; 77 with a death or an in-patient injury. Every row has a position and a date.
+FOUND AND FIXED: (1) the source date was the download day. It is now the date of PHMSA's file inside the zip, 2026-02-27, so the layer says STALE: the DOT portal's copy is ten months behind. (2) three gas reports carry a positive longitude that puts Louisiana and Alabama pipelines in Asia; the sign is restored, the card says so, confidence "derived". Guam and the Marianas are exempt.
+PAGE: one effect, a legend block, a facilities row. Below zoom 4 only reports with a death or injury are drawn. The "status changed" legend row appears only when the file holds such changes (none yet: that needs two builds of the asset layers).
+CHECKED: every feature through scripts/tileset_bake.py; builder and client tests.
+FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
+STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
+ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
 ROLLBACK: revert.
 STARVED: no.
