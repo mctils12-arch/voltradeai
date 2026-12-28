@@ -6,7 +6,7 @@ window.moonRun = async (RAW, kind, site, ms, settle = 2500) => {
   window.Worker = function (u, o) {
     if (!String(u).includes('moonReliefWorker')) return new W(u, o);
     window.__w = 'worker';
-    return new W(URL.createObjectURL(new Blob(['const F=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");return F(i>=0?"' + RAW + '"+s.slice(i+1):u,o)};\n' + wsrc], { type: 'text/javascript' })));
+    return new W(URL.createObjectURL(new Blob(['self.__f=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");return self.__f(i>=0?"' + RAW + '"+s.slice(i+1):u,o)};\n' + wsrc], { type: 'text/javascript' })));
   };
   await new Promise(async (ok, no) => { const e = document.createElement('script'); e.src = URL.createObjectURL(new Blob([(await (await F(RAW + kind + '/vtsf.js')).text()) + ';window.VTSF=VTSF'], { type: 'text/javascript' })); e.onload = ok; e.onerror = no; document.head.append(e); });
   document.body.innerHTML = '<div id=c style="position:fixed;inset:0;background:#000"></div>'; document.body.style.margin = 0;

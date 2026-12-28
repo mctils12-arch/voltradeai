@@ -12,7 +12,7 @@ window.trial = async (RAW, kind, o, settle = 4500, ms = 4500) => {
   window.Worker = function (u, q) {
     if (!String(u).includes('moonReliefWorker')) return new W(u, q);
     if (o.noWorker) throw new Error('no worker');
-    return new W(URL.createObjectURL(new Blob(['const F=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");' + (o.noFine ? 'if(s.includes("/relief/"))return Promise.reject(new Error("off"));' : '') + 'return F(i>=0?"' + RAW + '"+s.slice(i+1).split("?")[0]:u,o)};\n' + wsrc], { type: 'text/javascript' })));
+    return new W(URL.createObjectURL(new Blob(['self.__f=self.fetch.bind(self);self.fetch=(u,o)=>{const s=String(u),i=s.indexOf("/space/moon/");' + (o.noFine ? 'if(s.includes("/relief/"))return Promise.reject(new Error("off"));' : '') + 'return self.__f(i>=0?"' + RAW + '"+s.slice(i+1).split("?")[0]:u,o)};\n' + wsrc], { type: 'text/javascript' })));
   };
   const V = (window.__V ??= {}); if (!V[kind]) { (0, eval)((await (await F(RAW + kind + '/vtsf.js')).text()) + ';window.VTSF=VTSF'); V[kind] = window.VTSF; }
   document.body.innerHTML = '<div id=c style="position:fixed;inset:0;background:#000"></div>'; document.body.style.margin = 0;
