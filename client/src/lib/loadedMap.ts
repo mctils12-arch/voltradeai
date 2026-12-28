@@ -39,12 +39,15 @@
 //     in view are kept, however many a tilted view needs.
 //  M. installIconsTogether() (./iconsTogether.ts): icons with a draw order are
 //     drawn a tile at a time, not one by one.
+//  N. depthsAtHalfSize() (./groundDepth.ts): the 3D ground's unseen depth
+//     picture at half size.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
 
 import { installLabelWrite } from "./labelWrite.ts";
+import { depthsAtHalfSize } from "./groundDepth.ts";
 import { installGroundPictures } from "./groundPictures.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 
@@ -660,7 +663,7 @@ export function letPagePaintFirst(map: unknown, frame: (f: () => void) => unknow
 
 interface HeightView { getAllTiles?(): HeightTile[] }
 
-/** Install A-J, L and M. The terrain, the height tiles and the first labels come later
+/** Install A-J and L-N. The terrain, the height tiles and the first labels come later
  *  than the map, so A, D, E, G, H and J look for them before each frame until they
  *  have been seen once. */
 export function installLoadedMap(map: unknown): Restore {
@@ -672,7 +675,7 @@ export function installLoadedMap(map: unknown): Restore {
   const painter = m.painter, stock = painter.render;
   if (typeof stock !== "function") return () => undo.forEach((f) => f());
   const wrapped = function (this: PainterLike, ...args: unknown[]): unknown {
-    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture)); }
+    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture), depthsAtHalfSize(m.painter as never)); }
     if (!order) for (const id in m.style?.tileManagers) {
       if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore); break; }
     }
