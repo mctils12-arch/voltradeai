@@ -2,7 +2,8 @@ import { useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { LIVE_SCANNER } from "@/lib/liveRefresh";
-import { scannerGapLine, type ScannerGap } from "@/lib/scannerWords";
+import { filterLine, passesFilter, scannerGapLine, type ScannerFilter, type ScannerGap } from "@/lib/scannerWords";
+import { staleLine } from "@/lib/refreshWords";
 import { Search, RefreshCw, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
 import SectorHeatmap from "@/components/SectorHeatmap";
 import { Button, Figure, Group, Meter, Notice, Segmented } from "@/components/house";
@@ -37,7 +38,7 @@ interface MarketSnapshotResponse {
 
 type SortKey = "ticker" | "close" | "change_pct" | "volume" | "vwap";
 type SortDir = "asc" | "desc";
-type FilterMode = "all" | "gainers" | "losers" | "high_volume";
+type FilterMode = ScannerFilter;
 type ViewMode = "table" | "heatmap";
 
 // Helpers
@@ -129,13 +130,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   // Apply filter
   const filtered = tickers.filter(t => {
     if (search && !t.ticker.toLowerCase().includes(search.toLowerCase())) return false;
-    if (filter === "gainers") return t.change_pct !== null && t.change_pct > 1;
-    if (filter === "losers") return t.change_pct !== null && t.change_pct < -1;
-    if (filter === "high_volume") {
-      const median = 2_000_000;
-      return t.volume > median;
-    }
-    return true;
+    return passesFilter(filter, t);
   });
 
   // Apply sort
@@ -165,7 +160,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   // Loading, failed and empty read the same in both views.
   const state = isLoading || (isFetching && tickers.length === 0) ? (
     <div role="status"><Notice title="Loading market data">The first load can take a few seconds.</Notice></div>
-  ) : isError ? (
+  ) : isError && tickers.length === 0 ? (
     <Notice tone="bad" title="The market data could not be loaded" action={<Button onClick={() => refetch()}>Try again</Button>} />
   ) : tickers.length === 0 ? (
     // No data AT ALL is a feed/state problem, not the user's filter —
@@ -210,6 +205,8 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
           <Segmented value={filter} onChange={setFilter} items={FILTERS} label="Filter" />
         </div>
 
+        {filterLine(filter) && <p className="vt-h-note" style={{ marginBottom: 12 }}>{filterLine(filter)}</p>}
+        {isError && tickers.length > 0 && <Notice tone="warn">{staleLine(dataUpdatedAt)}</Notice>}
         {state}
         {gap && <Notice tone="warn">{gap}</Notice>}
 

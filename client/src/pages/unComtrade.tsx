@@ -49,7 +49,7 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <ArrowLeftRight size={16} />
         <div>
-          <div className="vt-filings-title">US goods trade by partner (UN Comtrade)</div>
+          <h1 className="vt-filings-title">US goods trade by partner (UN Comtrade)</h1>
           <div className="vt-filings-sub">
             Monthly imports and exports with {data?.partnerCount ? `${data.partnerCount} ` : ""}major partners.{" "}
             {data?.archiveLatestPeriod ? `The newest month is ${fmtPeriod(data.archiveLatestPeriod)}. ` : ""}

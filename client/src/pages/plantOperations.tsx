@@ -46,7 +46,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Gauge size={16} />
         <div>
-          <div className="vt-filings-title">Power plant output, Texas (EPA)</div>
+          <h1 className="vt-filings-title">Power plant output, Texas (EPA)</h1>
           <div className="vt-filings-sub">
             Electricity each plant generated in one quarter, as its owner reports it to the EPA.{" "}
             {data?.year && data?.quarter ? `Quarter ${data.quarter} of ${data.year}. ` : ""}

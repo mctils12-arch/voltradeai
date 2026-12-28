@@ -60,7 +60,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Radio size={16} />
         <div>
-          <div className="vt-filings-title">GPS interference over the Baltic Sea</div>
+          <h1 className="vt-filings-title">GPS interference over the Baltic Sea</h1>
           <div className="vt-filings-sub">
             Aircraft that lost GPS accuracy near Gdańsk and Gotland, from the signals they send.
           </div>
@@ -72,7 +72,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
         <div className="vt-streams-body om-sb">
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>Result</span>
+              <h2>Result</h2>
               <span className="vt-quality-section-sub">
                 {data.region?.candidate_label ?? "Baltic corridor"} compared with New York and Paris
               </span>
@@ -93,7 +93,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
 
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>By height</span>
+              <h2>By height</h2>
               <span className="vt-quality-section-sub">higher counts as real only when chance would give it less than 1 time in 100</span>
             </div>
             {bands.length === 0 && (
@@ -135,7 +135,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>What it is based on</span></div>
+            <div className="vt-quality-section-head"><h2>What it is based on</h2></div>
             <div className="vt-filings-sub">
               {data.freshness?.candidate.days_read.length ?? 0} day{data.freshness?.candidate.days_read.length === 1 ? "" : "s"} of flights
               {data.freshness?.candidate.days_missing.length ? `, with ${data.freshness.candidate.days_missing.length} more missing` : ""}
@@ -146,7 +146,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>What to keep in mind</span></div>
+            <div className="vt-quality-section-head"><h2>What to keep in mind</h2></div>
             <div className="vt-filings-sub">
               Only positions that aircraft send themselves are counted. Positions worked out by ground receivers are left out,
               because they say nothing about the aircraft's own GPS. A high rate at every height would point to bad data and
@@ -165,7 +165,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>Sources</span></div>
+            <div className="vt-quality-section-head"><h2>Sources</h2></div>
             <div className="vt-filings-sub">
               Aircraft positions come from adsb.lol (ODbL 1.0), with adsb.fi and airplanes.live as backups for
               non-commercial use.

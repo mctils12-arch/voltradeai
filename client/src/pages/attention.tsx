@@ -18,6 +18,10 @@ import { completeDayTotal, newestTotalDay, throughCompleteDay } from "@/lib/data
 import { shapeSeries } from "@/lib/historySeries";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { dayWords } from "@/lib/dayWords";
+import { asLookup, readKept, writeKept } from "@/lib/keptInSession";
+
+/** the ticker looked up here, kept for this browser tab */
+const KEPT = "vt-lookup-attention";
 
 interface TickerRow { ticker: string; article: string; views: number; }
 interface Today { date: string; symbols?: number; count?: number; seed_size?: number; tickers?: TickerRow[]; warming_up?: boolean; }
@@ -46,8 +50,9 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
   // the newest day in the archive is still filling up; the server names the last whole one
   const completeDay = today?.date ?? hist.data?.today?.date ?? null;
   const trend = useMemo(() => throughCompleteDay(hist.data?.trend ?? [], completeDay), [hist.data, completeDay]);
-  const [query, setQuery] = useState("");
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(() => readKept(KEPT, asLookup));
+  const [query, setQuery] = useState(asked ?? "");
+  const pressed = useRef(false);
   const lookup = useFeed<{ article?: string | null; series?: TickerPoint[] }>(
     asked ? `/api/data/attention/history?ticker=${encodeURIComponent(asked)}&days=90` : null,
   );
@@ -59,11 +64,13 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
     e?.preventDefault();
     const t = query.trim().toUpperCase();
     if (!t) return;
+    pressed.current = true;
+    writeKept(KEPT, t);
     if (t === asked) lookup.retry(); else setAsked(t);
   };
 
-  // the answer opens under the search box, below the fold on a phone
-  useEffect(() => { if (asked && lookup.data) scrollToDetails(resultRef.current, "nearest"); }, [asked, lookup.data]);
+  // the answer opens under the search box, below the fold on a phone; one that was there when the page opened stays put
+  useEffect(() => { if (pressed.current && asked && lookup.data) scrollToDetails(resultRef.current, "nearest"); }, [asked, lookup.data]);
 
   const trendVals = useMemo(() => trend.map((t) => t.total_views), [trend]);
   const totalDay = newestTotalDay(trend);
@@ -75,7 +82,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Eye size={16} />
         <div>
-          <div className="vt-filings-title">Company attention on Wikipedia</div>
+          <h1 className="vt-filings-title">Company attention on Wikipedia</h1>
           <div className="vt-filings-sub">
             How many people read each company's Wikipedia article each day.
             {today ? ` ${today.count ?? ranked.length} of ${today.seed_size ?? ranked.length} companies reported on ${dayWords(today.date)}.` : ""}{" "}
@@ -114,7 +121,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
               placeholder="Look up a ticker, for example GME"
               aria-label="Look up a ticker's pageview history"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); if (!e.target.value) writeKept(KEPT, null); }}
             />
             <button type="submit" className="vt-filings-filter" disabled={lookup.loading || !query.trim()}>
               <Search size={13} /> {lookup.loading ? "Searching…" : "Search"}
@@ -125,6 +132,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
                 {article ? ` (${article})` : ""}
               </span>
             )}
+            <p className="sr-only" role="status">{asked && lookup.data ? `${series.length} day${series.length === 1 ? "" : "s"} for ${asked}` : ""}</p>
           </form>
 
           {asked && (

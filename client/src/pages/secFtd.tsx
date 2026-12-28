@@ -43,7 +43,7 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingDown size={16} />
         <div>
-          <div className="vt-filings-title">Fails to deliver (SEC)</div>
+          <h1 className="vt-filings-title">Fails to deliver (SEC)</h1>
           <div className="vt-filings-sub">
             Shares that were sold but not delivered on time.{" "}
             {s ? `File for the ${halfMonthLabel(s.period)}, newest day ${dayWords(s.newest_date)}. ` : ""}

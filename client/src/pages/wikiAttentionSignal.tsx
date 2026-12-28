@@ -45,7 +45,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingUp size={16} />
         <div>
-          <div className="vt-filings-title">Wikipedia attention and trading volume</div>
+          <h1 className="vt-filings-title">Wikipedia attention and trading volume</h1>
           <div className="vt-filings-sub">
             {data
               ? attentionHeadline(tickers, minDays)
@@ -59,7 +59,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
         <div className="vt-streams-body om-sb">
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>Newest day</span>
+              <h2>Newest day</h2>
               <span className="vt-quality-section-sub">
                 the score says how far a company's page views are above its own normal; {data.z_threshold ?? 2} or more is unusual
               </span>
@@ -105,7 +105,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
 
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>What happened after such days in the past</span>
+              <h2>What happened after such days in the past</h2>
               <span className="vt-quality-section-sub">
                 {data.validated_effect?.study_date ? `study of ${dayWords(data.validated_effect.study_date)}, ` : ""}leaving out days with company news
               </span>
@@ -150,7 +150,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>What to keep in mind</span></div>
+            <div className="vt-quality-section-head"><h2>What to keep in mind</h2></div>
             <div className="vt-filings-sub">
               Volumes are compared with each stock's own normal, so 1.2x means a fifth more than usual. A result counts only when
               the odds of chance are below {data.validated_effect?.bonferroni_alpha ?? 0.005}, a strict bar because we tested several groups at once. The
@@ -171,7 +171,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>Sources</span></div>
+            <div className="vt-quality-section-head"><h2>Sources</h2></div>
             <div className="vt-filings-sub">
               Page views: Wikimedia pageviews API (CC0/CC-BY), English Wikipedia, readers only. Company news in the study: SEC
               EDGAR, public domain. Worked out {relativeAge(data.generated_at)}.

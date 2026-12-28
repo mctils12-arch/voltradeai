@@ -79,7 +79,7 @@ export default function JodiOilStocksView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Droplet size={16} />
         <div>
-          <div className="vt-filings-title">World oil stocks by country (JODI)</div>
+          <h1 className="vt-filings-title">World oil stocks by country (JODI)</h1>
           <div className="vt-filings-sub">
             Oil in storage at the end of the month, in thousand barrels, as countries report it.{" "}
             {data?.archiveLatestPeriod ? `The newest month is ${data.archiveLatestPeriod}. ` : ""}

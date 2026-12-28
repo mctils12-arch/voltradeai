@@ -125,7 +125,7 @@ export default function CropConditionsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Sprout size={16} />
         <div>
-          <div className="vt-filings-title">Crop conditions (USDA)</div>
+          <h1 className="vt-filings-title">Crop conditions (USDA)</h1>
           <div className="vt-filings-sub">
             How US corn and soybean fields are rated each week during the growing season.
             {data?.latest_week ? ` Newest rating is for the week ending ${data.latest_week}.` : ""}{" "}

@@ -61,7 +61,7 @@ export default function TffView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Scale size={16} />
         <div>
-          <div className="vt-filings-title">Financial futures: who holds what (CFTC)</div>
+          <h1 className="vt-filings-title">Financial futures: who holds what (CFTC)</h1>
           <div className="vt-filings-sub">
             Positions of dealers and leveraged funds in stock index, interest rate and currency futures.{" "}
             {data?.report_date ? `${data.count ?? 0} markets as of ${dayWords(data.report_date)}. ` : ""}

@@ -66,7 +66,7 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Megaphone size={16} />
         <div>
-          <div className="vt-filings-title">Media events near tracked facilities</div>
+          <h1 className="vt-filings-title">Media events near tracked facilities</h1>
           <div className="vt-filings-sub">
             News articles from the last 48 hours that mention protests, strikes or violence in the area around the sites we
             track.{" "}

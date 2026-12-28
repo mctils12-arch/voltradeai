@@ -47,7 +47,7 @@ export function HistorySection({ heading, state, reason, retry, children }: {
 }) {
   return (
     <div className="vt-hist-section" data-vt-hist-section data-state={state}>
-      <div className="vt-hist-heading">{heading}</div>
+      <h2 className="vt-hist-heading">{heading}</h2>
       {state === "loading" && <div className="vt-hist-skel" aria-busy="true" aria-label="Loading history" />}
       {state === "error" && <div className="vt-shortvol-spark-empty">The history didn't load.{retry && <>{" "}<button type="button" className="vt-feed-retry" onClick={retry}>Try again</button></>}</div>}
       {state === "off" && <div className="vt-shortvol-spark-empty">{reason ?? "This archive is switched off."}</div>}

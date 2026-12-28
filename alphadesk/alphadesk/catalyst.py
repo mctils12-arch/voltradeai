@@ -210,6 +210,10 @@ _TALKS_TERMS = ("talks", "interest", "rumor", "rumour", "exploring", "considerin
                 "approached", "weighing", "in play", "rival bid", "rival offer")
 
 
+# These say no deal is signed, even beside "to be acquired".
+_BEFORE_A_DEAL = ("in talks", "advanced talks", "early talks", "exploring", "considering", "weighing", "rumor", "rumour")
+
+
 def _status(text: str) -> str:
     t = re.sub(r"\bwithout interest\b", "", text.lower())
 
@@ -217,10 +221,14 @@ def _status(text: str) -> str:
         return re.search(r"\b(?:" + "|".join(re.escape(k) for k in terms) + r")\b", t) is not None
 
     if has("shareholders approve", "stockholders approve", "shareholders approved", "stockholders approved", "approve the",
-           "approved the", "voted in favor", "back the takeover", "backs", "shareholder approval"):
+           "approved the", "voted in favor", "back the takeover", "backs", "received shareholder approval",
+           "obtained shareholder approval", "received stockholder approval", "obtained stockholder approval"):
         return "shareholder_approved"
+    if has(*_BEFORE_A_DEAL):
+        return "in_talks"
     if has("regulatory", "antitrust", "awaiting approval", "pending approval",
-           "closing conditions", "regulatory approval", "subject to approval"):
+           "closing conditions", "regulatory approval", "subject to approval", "shareholder approval",
+           "stockholder approval"):
         return "regulatory_pending"
     if has("definitive agreement", "merger agreement", "to be acquired",
            "agreed to acquire", "tender offer"):

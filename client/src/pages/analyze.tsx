@@ -1239,7 +1239,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
   // Scroll to results when loaded
   useEffect(() => {
     if (data && !data.error && resultsRef.current) {
-      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }), 100);
     }
   }, [data]);
 

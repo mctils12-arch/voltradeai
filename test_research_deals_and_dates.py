@@ -161,3 +161,11 @@ def test_the_report_gets_that_day_from_the_quote(monkeypatch):
     r = engine.analyze("X", provider=Sample())
     assert (r.as_of, r.price_stale) == ("2026-12-04", True)
     assert engine.analyze("X", provider=providers.SampleProvider()).as_of == ""
+
+
+def test_the_stage_of_a_deal_is_read_as_it_is_written():
+    from alphadesk import catalyst as c
+    assert c._status("Acme to be acquired by BigCo for $30 per share, subject to shareholder approval") == "regulatory_pending"
+    assert c._status("Acme in talks to be acquired by BigCo for $30 per share") == "in_talks"
+    assert c._status("Acme received shareholder approval of the merger") == "shareholder_approved"
+    assert c._status("Acme to be acquired by BigCo for $30 per share") == "announced"

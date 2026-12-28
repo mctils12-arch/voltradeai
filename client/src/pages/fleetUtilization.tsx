@@ -124,7 +124,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Plane size={16} />
         <div>
-          <div className="vt-filings-title">How much company aircraft fly</div>
+          <h1 className="vt-filings-title">How much company aircraft fly</h1>
           <div className="vt-filings-sub">
             Flights and hours in the air for company fleets, from our own saved aircraft positions and the FAA registry.
             {data?.as_of ? ` Updated ${dayWords(data.as_of.slice(0, 10))}.` : ""}{" "}

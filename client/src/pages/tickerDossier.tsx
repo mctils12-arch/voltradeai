@@ -220,7 +220,7 @@ export default function TickerDossierPage() {
         <form className="vt-ds-search" role="search" onSubmit={(e) => { e.preventDefault(); go(input); }}>
           <Search size={14} aria-hidden="true" />
           <input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Symbol, e.g. RKLB" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
-          <button type="submit" className="vt-ds-btn" disabled={!parseSymbol(input) || q.isFetching}>{q.isFetching ? "building…" : "Open"}</button>
+          <button type="submit" className="vt-ds-btn" disabled={!parseSymbol(input)}>{q.isLoading ? "building…" : "Open"}</button>
         </form>
         {recent.length ? <div className="vt-ds-recent">{recent.filter((s) => s !== sym).map((s) => <button key={s} type="button" className="vt-ds-btn" data-small="true" onClick={() => go(s)}>{s}</button>)}</div> : null}
         {d && !q.isLoading ? (

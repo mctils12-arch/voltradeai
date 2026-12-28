@@ -33,17 +33,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { gridStyle } from "@/cockpit/zoneModel";
 import { useCockpitLayout } from "@/cockpit/useCockpitLayout";
 import { useTier } from "@/cockpit/useTier";
-import { useNow } from "@/cockpit/useNow";
+import { useNowWhile } from "@/cockpit/useNow";
 import { useFlip } from "@/cockpit/useFlip";
 import { FloatWin } from "@/cockpit/FloatWin";
 import { PanelBoundary } from "@/cockpit/PanelBoundary";
 import { Panel, LookupBox, NotRecorded, ICONS } from "@/bot/panels";
 import { extractErrorMessage } from "@/lib/errorText";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
-import { getActiveTicker, normalizeTicker, setActiveTicker, subscribeActiveTicker } from "@/lib/activeTicker";
+import { getActiveTicker, setActiveTicker, subscribeActiveTicker } from "@/lib/activeTicker";
 import { resetTradeBackdrop, setTradeBackdrop } from "@/lib/tradeBackdrop";
 // the hero tile states its PRICE's own as-of (2026-11-11): "alpaca · 2 s" read as fresh while the price was the previous close
 import { priceAsOfLabel } from "@/lib/liveRefresh";
+import { keepGood, staleLine, type Kept } from "@/lib/refreshWords";
+import { walkTabs } from "@/lib/tabKeys";
 import {
   useAnalyze, AnalyzeEmptyState, RecommendationCard, VolSurfaceChart, VolMetricsPanel, EdgeFactorsPanel,
   SentimentPanel, EarningsIntelPanel, FundamentalsPanel, ValuationPanel, SpreadCard, LivePriceBar,
@@ -54,14 +56,16 @@ import { ScannerBody } from "@/pages/scanner";
 import { NewsBody } from "@/pages/news";
 import { WatchlistBody } from "@/pages/watchlist";
 import { ResearchBody } from "@/pages/research";
-import { PlannerBody } from "@/pages/planner";
 import { verdictTone } from "@/lib/verdictTone";
-import { TaxesBody } from "@/pages/taxes";
 import { actionWords, atExpiry, plainWords, signalWords, spreadAgainstRead } from "@/lib/tradeWords";
 import { Button, Direction, Facts, Figure, Group, Meter, Notice } from "@/components/house";
 import { TRADE_PANEL_IDS, TRADE_TEMPLATES, TRADE_TITLES, panelForTab, type AnalyzeSectionId, type TradePanelId, type TradeTab } from "./zones";
 import TradeSheet from "./TradeSheet";
 import { routeForSection, sectionForRoute, type SectionId } from "./tradeSections";
+import { NOT_A_SYMBOL, lookupStatus, symbolFromInput } from "./lookupWords";
+import { KeptForms } from "./KeptForms";
+import { PlannerBody } from "@/pages/planner";
+import { TaxesBody } from "@/pages/taxes";
 import { NO_REQUESTS, isRequested, requestLoad, type HeavyLoad, type HeavyRequests } from "./heavyLoads";
 
 const MINUS = "−";
@@ -71,9 +75,9 @@ const fmtSignedPct = (n: number | null | undefined, d = 2) => (n === null || n =
 /** Small in-panel tab row (the cockpit vocabulary has none; .vt-bot-tabs in index.css). */
 function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: readonly { id: T; label: string }[] }) {
   return (
-    <div className="vt-bot-tabs" role="tablist">
+    <div className="vt-bot-tabs" role="tablist" onKeyDown={walkTabs}>
       {items.map((it) => (
-        <button key={it.id} type="button" role="tab" className="vt-bot-tab" aria-selected={value === it.id} data-active={value === it.id ? "true" : undefined} onClick={() => onChange(it.id)}>{it.label}</button>
+        <button key={it.id} type="button" role="tab" className="vt-bot-tab" aria-selected={value === it.id} tabIndex={value === it.id ? 0 : -1} data-active={value === it.id ? "true" : undefined} onClick={() => onChange(it.id)}>{it.label}</button>
       ))}
     </div>
   );
@@ -99,17 +103,29 @@ function readView(): "page" | "panels" {
 function writeView(v: "page" | "panels"): void {
   try { localStorage.setItem(VIEW_KEY, v); } catch (err) { console.debug("trade: the view choice is kept for this visit only", err); }
 }
-/** "#/analyze/options/SPY" as the tab and section the shell would read from it */
-function routeParts(hash: string): [TradeTab, AnalyzeSectionId] {
-  const [root, sub] = hash.replace("#/", "").split("/");
-  return [root as TradeTab, (sub ?? "options") as AnalyzeSectionId];
+/** One line for a screen reader, always on the page: the look-up is running, then it landed. The price goes on
+ *  moving; the line is said once per look-up. */
+function LookupStatus({ sym, loading, price }: { sym: string | null; loading: boolean; price: number | null }) {
+  const landed = useRef<{ sym: string; line: string } | null>(null);
+  const line = lookupStatus(sym, loading, price);
+  if (sym && price !== null) { if (landed.current?.sym !== sym) landed.current = { sym, line }; } else landed.current = null;
+  return <p className="sr-only" role="status">{landed.current?.line ?? line}</p>;
 }
 
 export default function TradePage({ tab, section, menuPress = 0, authenticated, isOwner }: { tab: TradeTab; section: AnalyzeSectionId; /** counts menu choices: choosing the open one again still opens it */ menuPress?: number; authenticated: boolean; isOwner: boolean }) {
   const sym = useSyncExternalStore(subscribeActiveTicker, getActiveTicker, getActiveTicker);
   const q = useAnalyze(sym);
-  const data = q.data && !q.data.error ? q.data : undefined;
-  const now = useNow(1000);
+  // a refresh that fails leaves the last good figures where they are, with their time
+  const kept = useRef<Kept<NonNullable<typeof q.data>> | null>(null);
+  kept.current = keepGood(kept.current, sym, q.data, q.dataUpdatedAt);
+  const data = kept.current?.data;
+  const didNotLoad = q.isError || !!q.data?.error;
+  const { refetch } = q;
+  // the page (TradeSheet) or the ten panels at once; the page is what opens, and the choice is remembered
+  const [view, setViewState] = useState<"page" | "panels">(readView);
+  const setView = useCallback((v: "page" | "panels") => { setViewState(v); writeView(v); }, []);
+  // only the panels show an age that counts up; the page would be drawn again every second for nothing
+  const now = useNowWhile(view === "panels");
   const { tier, w: pageW, h: pageH, touch } = useTier();
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -121,8 +137,17 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   // one look-up box; "/" focuses it like the bot page
   const [lookup, setLookup] = useState(sym ?? "");
   const lookupRef = useRef<HTMLInputElement | null>(null);
-  useEffect(() => { setLookup(sym ?? ""); }, [sym]);
-  const runLookup = useCallback((raw: string) => { const t = normalizeTicker(raw); if (t) setActiveTicker(t); }, []);
+  /** what was typed is no symbol: said until the box changes */
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { setLookup(sym ?? ""); setProblem(null); }, [sym]);
+  const typeLookup = useCallback((v: string) => { setLookup(v); setProblem(null); }, []);
+  const runLookup = useCallback((raw: string) => {
+    const t = symbolFromInput(raw);
+    if (!t) { setProblem(NOT_A_SYMBOL); return; }
+    setLookup(t); setProblem(null);
+    if (t === sym && didNotLoad) void refetch(); // the page says to try again: the same symbol asks again
+    else setActiveTicker(t);
+  }, [sym, didNotLoad, refetch]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -133,7 +158,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   }, []);
 
   const tpl = TRADE_TEMPLATES[tier];
-  const lookupBox = <LookupBox value={lookup} onChange={setLookup} onSubmit={() => runLookup(lookup)} busy={q.isFetching} inputRef={lookupRef} />;
+  const lookupBox = <LookupBox value={lookup} onChange={typeLookup} onSubmit={() => runLookup(lookup)} busy={q.isLoading} inputRef={lookupRef} />;
 
   // data ticks: the analyze query is the page's pulse (bodies fetch on their own)
   const tickCount = useRef(0); const lastUpdated = useRef(q.dataUpdatedAt);
@@ -154,7 +179,11 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   // in-panel tabs (the Stock panel opens on Fundamentals, which reads the analyze data already loaded; on
   // Research from the Research tab)
   const [stockTab, setStockTab] = useState<"research" | "fundamentals" | "events">(tab === "research" ? "research" : "fundamentals");
-  useEffect(() => { if (tab === "research") setStockTab("research"); }, [tab]);
+  useEffect(() => {
+    if (tab === "research") setStockTab("research");
+    else if (tab === "analyze" && section === "fundamentals") setStockTab("fundamentals");
+    else if (tab === "analyze" && section === "earnings") setStockTab("events");
+  }, [tab, section]);
   const [planTab, setPlanTab] = useState<"plan" | "taxes">(tab === "taxes" ? "taxes" : "plan");
   useEffect(() => { if (tab === "taxes") setPlanTab("taxes"); if (tab === "planner") setPlanTab("plan"); }, [tab]);
   // HEAVY LOADS (trade/heavyLoads.ts): research, insights and the ETF builder each run a Python process on the
@@ -170,24 +199,19 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
       <Button onClick={() => loadNow(what)}>{label}</Button>
     </div>
   );
-  const pick = useCallback((t: string) => { const s = normalizeTicker(t); if (s) setActiveTicker(s); }, []);
+  const pick = useCallback((t: string) => { const s = symbolFromInput(t); if (s) setActiveTicker(s); }, []);
   /** the panel has room: it fills the page (zoomed) or is a window over it */
   const roomy = (id: TradePanelId) => L.flags.zoomed === id || L.flags.floating.includes(id);
 
-  // the page (TradeSheet) or the ten panels at once; the page is what opens, and the choice is remembered
-  const [view, setViewState] = useState<"page" | "panels">(readView);
-  const setView = useCallback((v: "page" | "panels") => { setViewState(v); writeView(v); }, []);
   const [sheet, setSheet] = useState<SectionId>(() => sectionForRoute(tab, section));
-  const heading = useRef<SectionId | null>(null); // a press inside the page that also changes the address
-  useEffect(() => { setSheet(heading.current ?? sectionForRoute(tab, section)); heading.current = null; }, [tab, section, menuPress]);
+  useEffect(() => { setSheet(sectionForRoute(tab, section)); }, [tab, section, menuPress]);
   const openSection = useCallback((id: SectionId) => {
     setSheet(id);
     const to = routeForSection(id, sym);
-    if (sectionForRoute(tab, section) !== sectionForRoute(...routeParts(to))) heading.current = id;
     if (window.location.hash !== to) window.location.hash = to;
-  }, [sym, tab, section]);
+  }, [sym]);
 
-  const ageMs = q.dataUpdatedAt ? now - q.dataUpdatedAt : null;
+  const ageMs = kept.current ? Math.max(0, now - kept.current.at) : null;
   const rec = data?.recommendation;
   const ef = data?.edge_factors;
   const atmIv = data?.atm_iv ?? null;
@@ -199,18 +223,20 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
   const range = data && hi52 !== null && lo52 !== null && hi52 > lo52 ? Math.max(0, Math.min(100, ((data.spot - lo52) / (hi52 - lo52)) * 100)) : null;
 
   const needsSym = (what: string) => <div className="vt-bot-empty">{what} will show here once a symbol is open. Type one in the look-up box, or press /.</div>;
-  const loading = <div className="vt-bot-empty" role="status">Loading {sym}…</div>;
-  const failed = q.isError || q.data?.error ? <Notice tone="bad" title={`${sym} did not load`}>{q.data?.error ?? extractErrorMessage(q.error, "Try the look-up again.")}</Notice> : null;
+  const loading = <div className="vt-bot-empty">Loading {sym}…</div>;
+  const stale = data && didNotLoad && kept.current ? <Notice tone="warn">{staleLine(kept.current.at)}</Notice> : null;
+  const failed = didNotLoad && !data ? <Notice tone="bad" title={`${sym} did not load`}>{q.data?.error ?? extractErrorMessage(q.error, "Try the look-up again.")}</Notice> : null;
 
   const stockBody: Record<"research" | "fundamentals" | "events", ReactNode> = {
     research: (isRequested(heavy, "research", sym) ? <ResearchBody ticker={sym} /> : onRequest("research", `Load research for ${sym}`, `A verdict on ${sym} from six weighted parts: fundamentals, valuation, supply and demand, market context, SEC filings and options. It takes several seconds.`)),
-    fundamentals: (data ? <>{data.fundamentals ? <><LivePriceBar f={data.fundamentals} spot={data.spot} high52={data.high_52} low52={data.low_52} /><FundamentalsPanel f={data.fundamentals} /></> : <NotRecorded what="no fundamentals" />}{data.valuation ? <ValuationPanel valuation={data.valuation} /> : null}</> : failed ?? loading),
-    events: (data ? <>{data.earnings_intel ? <EarningsIntelPanel intel={data.earnings_intel} /> : <NotRecorded what="no earnings history" />}{data.sentiment ? <SentimentPanel sentiment={data.sentiment} /> : <NotRecorded what="no sentiment read" />}</> : failed ?? loading),
+    fundamentals: (data ? <>{stale}{data.fundamentals ? <><LivePriceBar f={data.fundamentals} spot={data.spot} high52={data.high_52} low52={data.low_52} /><FundamentalsPanel f={data.fundamentals} /></> : <NotRecorded what="no fundamentals" />}{data.valuation ? <ValuationPanel valuation={data.valuation} /> : null}</> : failed ?? loading),
+    events: (data ? <>{stale}{data.earnings_intel ? <EarningsIntelPanel intel={data.earnings_intel} /> : <NotRecorded what="no earnings history" />}{data.sentiment ? <SentimentPanel sentiment={data.sentiment} /> : <NotRecorded what="no sentiment read" />}</> : failed ?? loading),
   };
   const freshBody: Record<TradePanelId, ReactNode> = {
     kpi: null,
     options: !sym ? <AnalyzeEmptyState /> : failed ?? (!data ? loading : (
       <>
+        {stale}
         {view === "page" ? null : data.recommendation ? <RecommendationCard rec={data.recommendation} ticker={data.ticker} /> : <NotRecorded what="no recommendation in this read" />}
         <Group title="Top scored spread" meta={`${data.spread_count ?? data.top_spreads?.length ?? 0} scored`}>
           {data.top_spreads?.[0] ? (
@@ -262,7 +288,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
     plan: (
       <>
         <Tabs value={planTab} onChange={setPlanTab} items={[{ id: "plan", label: "Trade plan" }, { id: "taxes", label: "Taxes" }]} />
-        {planTab === "plan" ? <PlannerBody ticker={sym} /> : <TaxesBody />}
+        <KeptForms open={planTab} sym={sym} plan={PlannerBody} taxes={TaxesBody} />
       </>
     ),
     etf: !sym ? needsSym("The ETF builder") : isRequested(heavy, "etf", sym) ? <ETFBuilderView ticker={sym} /> : onRequest("etf", `Load ETF holdings for ${sym}`, `Holdings, cost drag and replication, if ${sym} is an ETF. It takes several seconds.`),
@@ -297,18 +323,16 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
     ? <div key={id} ref={L.slotRef(id)} className="vt-bot-ghost" role="button" tabIndex={0} onClick={() => L.onDock(id)} onKeyDown={(e) => { if (e.key === "Enter") L.onDock(id); }} style={extraStyle}>{TRADE_TITLES[id]} is open as a window. Click to put it back.</div>
     : <div key={id} ref={L.slotRef(id)} style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, ...extraStyle }}>{panelEl(id, extraStyle)}</div>;
 
-  /** a section of the page: the same body the panel of that name shows */
-  const sectionBody = (id: SectionId): ReactNode => {
-    switch (id) {
-      case "fundamentals": return stockBody.fundamentals;
-      case "earnings": return stockBody.events;
-      case "research": return stockBody.research;
-      case "plan": return <PlannerBody ticker={sym} />;
-      case "taxes": return <TaxesBody />;
-      case "screener": return <ScannerBody onSelectTicker={pick} />;
-      default: return freshBody[id];
-    }
-  };
+  /** a section of the page: the same body the panel of that name shows. Plan and Taxes are always in it, hidden
+   *  once another section is open, so what was typed there is still there on the way back. */
+  const sectionBody = (id: SectionId): ReactNode => (
+    <>
+      {id === "plan" || id === "taxes" ? null : id === "fundamentals" ? stockBody.fundamentals : id === "earnings" ? stockBody.events
+        : id === "research" ? stockBody.research : id === "screener" ? <ScannerBody onSelectTicker={pick} /> : freshBody[id]}
+      <KeptForms open={id === "plan" || id === "taxes" ? id : null} sym={sym} plan={PlannerBody} taxes={TaxesBody} />
+    </>
+  );
+  const status = <LookupStatus sym={sym} loading={q.isLoading} price={data?.spot ?? null} />;
 
   const layoutKey = `${tier}|${L.flags.zoomed ?? ""}|${L.flags.floating.join(",")}`;
   useFlip(layoutKey, L.slots);
@@ -317,7 +341,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
     <div className="vt-bot-kpi vt-bot-area-kpi" data-testid="trade-kpi" data-empty={sym ? undefined : "true"}>
       <Tile label={sym ? <>{sym}{data?.company_name && data.company_name !== sym ? `, ${data.company_name}` : null}</> : "Symbol"} hero
         value={sym ? (data ? <>${fmtPx(data.spot)} <span style={{ fontSize: 14 }}><Figure tone={(change ?? 0) < 0 ? "down" : change ? "up" : undefined}>{fmtSignedPct(change)}</Figure></span></> : q.isLoading ? "…" : "—") : "—"}
-        sub={sym ? (data ? (priceAsOfLabel(data) || `${data.data_source ?? "chain"}${ageMs !== null ? `, ${Math.round(ageMs / 1000)} s ago` : ""}`) : "Type a symbol, or press /") : "One symbol fills every panel"} />
+        sub={problem ? <span role="alert" className="vt-bot-r">{problem}</span> : sym ? (data ? (priceAsOfLabel(data) || `${data.data_source ?? "chain"}${ageMs !== null ? `, ${Math.round(ageMs / 1000)} s ago` : ""}`) : "Type a symbol, or press /") : "One symbol fills every panel"} />
       <Tile label="Verdict" value={rec ? <Direction tone={verdictTone(rec.action)} size={18}>{actionWords(rec.action)}</Direction> : "—"} sub={rec ? signalWords(rec.signal) : undefined} />
       <Tile label="Implied volatility" value={data ? `${fmtPx(atmIv, 1)}%` : "—"} sub={data ? atExpiry(`realized ${fmtPx(rv20, 1)}% over 20 days`, data.atm_iv_expiry) : undefined} />
       <Tile label="Volatility premium" value={vrp !== null ? `${vrp < 0 ? MINUS : "+"}${Math.abs(vrp).toFixed(1)}` : "—"} sub={data ? `${vrpWord ?? "—"}, skew ${fmtPx(data.skew, 1)}` : undefined} />
@@ -331,7 +355,7 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
     const grid = !tpl.scrolls; // the width the ten panels were made for
     return (
       <TradeSheet sym={sym} data={data} loading={q.isLoading} failed={failed} asOf={data ? priceAsOfLabel(data) : ""}
-        section={sheet} onSection={openSection} lookup={lookup} onLookup={setLookup} onSubmit={() => runLookup(lookup)} busy={q.isFetching}
+        section={sheet} onSection={openSection} lookup={lookup} onLookup={typeLookup} onSubmit={() => runLookup(lookup)} busy={q.isLoading} problem={problem} status={status}
         inputRef={lookupRef as React.RefObject<HTMLInputElement>} touch={touch} body={sectionBody}
         rail={grid ? <><section><h2>Watchlist</h2>{freshBody.watchlist}</section><section><h2>Screener</h2><ScannerBody onSelectTicker={pick} compact /></section></> : null}
         onPanels={grid ? () => { window.location.hash = routeForSection("options", sym); setView("panels"); } : undefined}
@@ -341,6 +365,8 @@ export default function TradePage({ tab, section, menuPress = 0, authenticated, 
 
   return (
     <div ref={rootRef} className="vt-bot-page" data-world="trade" data-touch={touch ? "true" : undefined} data-tier={tier} tabIndex={-1} data-testid="trade-cockpit">
+      <h1 className="sr-only">{sym ? `${sym}, all panels` : "Trade, all panels"}</h1>
+      {status}
       {L.flags.zoomed ? (
         // the strip at its natural height, as on the bot page: its tiles carry an 86 px minimum from the l tier up, which a fixed 76 px track clipped
         <div className="vt-bot-grid" style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)", gridTemplateAreas: '"kpi" "centre"' }} data-scrolls={tpl.scrolls ? "true" : undefined}>

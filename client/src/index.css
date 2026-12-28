@@ -243,6 +243,11 @@
 /* ── Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-font-smoothing: antialiased; scroll-behavior: smooth; background: #050a13; }
+/* a reader who asked their device for less motion: no smooth scrolling and no turning wheels, on any page */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-spin, .vt-spin, .vt-fc-spin, .vt-ds-spin { animation: none !important; }
+}
 
 /* ═══ SHARED SCROLLBAR — the .om-sb spec (satellite-UX 2026-07-18 §4,
    human-approved design doc): 6px, transparent track, #324e7d thumb that

@@ -73,7 +73,7 @@ export default function DtccSwapsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Repeat size={16} />
         <div>
-          <div className="vt-filings-title">Equity swap reports (DTCC)</div>
+          <h1 className="vt-filings-title">Equity swap reports (DTCC)</h1>
           <div className="vt-filings-sub">
             Privately traded swaps on US stocks and funds, as reported to regulators. Largest dollar amounts first.{" "}
             <a href="https://pddata.dtcc.com/gtr/sbsdr" target="_blank" rel="noreferrer">Source: DTCC SBSDR <ExternalLink size={11} /></a>

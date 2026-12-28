@@ -60,7 +60,7 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Flame size={16} />
         <div>
-          <div className="vt-filings-title">Facilities near active fires (NASA FIRMS)</div>
+          <h1 className="vt-filings-title">Facilities near active fires (NASA FIRMS)</h1>
           <div className="vt-filings-sub">
             Which of the sites we track have a fire seen by satellite nearby.
             {data?.radius_km != null ? ` We look within ${data.radius_km} km.` : ""}{" "}

@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
+import { staleLine } from "@/lib/refreshWords";
 import { extractErrorMessage } from "@/lib/errorText";
 import { pctOrNa, squeezeTone } from "@/lib/panelFigures";
 import { insightWords, missingLine } from "@/lib/insightWords";
@@ -368,7 +369,7 @@ export interface InsightsViewProps {
 }
 
 export default function InsightsView({ ticker, filter = "all" }: InsightsViewProps) {
-  const { data, isLoading, isError, error } = useQuery<InsightsResult>({
+  const { data, isLoading, isError, error, dataUpdatedAt } = useQuery<InsightsResult>({
     queryKey: ["/api/insights", ticker],
     queryFn: async () => {
       const res = await apiRequest("GET", `/api/insights/${ticker}`);
@@ -385,7 +386,8 @@ export default function InsightsView({ ticker, filter = "all" }: InsightsViewPro
 
   if (isLoading) return <div role="status"><Notice>Loading {ticker}…</Notice></div>;
 
-  if (isError || data?.error) {
+  // a refresh that fails leaves the figures that are there, with their age
+  if (data?.error || (isError && !data)) {
     return <Notice tone="bad">{data?.error || extractErrorMessage(error, "This data could not be loaded. Try again in a moment.")}</Notice>;
   }
 
@@ -396,6 +398,7 @@ export default function InsightsView({ ticker, filter = "all" }: InsightsViewPro
 
   return (
     <div data-testid="section-insights">
+      {isError && <Notice tone="warn">{staleLine(dataUpdatedAt)}</Notice>}
       <div className="vt-h-parts">
         {showSmartMoney && <InsiderCard data={data.insider} />}
         {showSmartMoney && <InstitutionalCard data={data.institutional} />}

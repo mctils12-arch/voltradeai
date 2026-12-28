@@ -31,6 +31,7 @@ import { heldAmountText } from "@/lib/dataPageWords";
 import { dayWords } from "@/lib/dayWords";
 import { noHoldingsReason } from "@/lib/pageFigures";
 import { largestOfLine } from "@/lib/figureWords";
+import { pressRow } from "@/lib/pressRow";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { useFilingHistory } from "@/lib/useFilingHistory";
@@ -139,7 +140,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Landmark size={16} />
         <div>
-          <div className="vt-filings-title">What big investors hold (SEC 13F)</div>
+          <h1 className="vt-filings-title">What big investors hold (SEC 13F)</h1>
           <div className="vt-filings-sub">
             Holdings that large investment managers reported to the SEC, shown as filed.{" "}
             {loaded ? <>{filings.length.toLocaleString()} {filings.length === 1 ? "filing" : "filings"}.{" "}</> : null}
@@ -201,7 +202,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                         return (
                         <tr
                           key={f.accession}
-                          onClick={() => setSelected(f.accession === selected ? null : f.accession)}
+                          {...pressRow(() => setSelected(f.accession === selected ? null : f.accession))}
                           style={{ cursor: "pointer" }}
                           aria-selected={f.accession === selected}
                         >

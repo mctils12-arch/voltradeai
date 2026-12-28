@@ -55,7 +55,7 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Waves size={16} />
         <div>
-          <div className="vt-filings-title">Expected volatility by time frame (Cboe)</div>
+          <h1 className="vt-filings-title">Expected volatility by time frame (Cboe)</h1>
           <div className="vt-filings-sub">
             How large a swing options prices expect in the S&amp;P 500, from one day to six months ahead.{" "}
             {latest ? `Closing values of ${dayWords(latest.date)}. ` : ""}

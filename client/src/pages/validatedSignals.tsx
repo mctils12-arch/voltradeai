@@ -128,7 +128,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Sparkles size={16} />
         <div>
-          <div className="vt-filings-title">Signals</div>
+          <h1 className="vt-filings-title">Signals</h1>
           <div className="vt-filings-sub">
             {data ? `${count} pattern${count === 1 ? "" : "s"} that held up on past data. None of them is a trading rule.`
               : "Patterns that held up when we tested them on past data."}
@@ -168,7 +168,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Signals</span>
+                <h2>Signals</h2>
                 <span className="vt-quality-section-sub">newest reading, terms of use, and how to get the data</span>
               </div>
               {count === 0 ? (
@@ -182,7 +182,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Being tested</span>
+                <h2>Being tested</h2>
                 <span className="vt-quality-section-sub">{data.in_validation.length} with no result yet, so not signals</span>
               </div>
               {data.in_validation.length === 0 ? (
@@ -209,7 +209,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>The stages of a test</span>
+                <h2>The stages of a test</h2>
                 <span className="vt-quality-section-sub">a signal on this page has passed stage 2</span>
               </div>
               <div className="vt-sigprod-gates">

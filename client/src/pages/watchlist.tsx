@@ -1,13 +1,19 @@
-import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { LIVE_QUOTES } from "@/lib/liveRefresh";
 import { normalizeTicker } from "@/lib/activeTicker";
 import { extractErrorMessage } from "@/lib/errorText";
+import { asSymbols, readKept, writeKept } from "@/lib/keptInSession";
 import { watchQuote, type WatchQuote } from "@/lib/panelFigures";
 import { Trash2, Search } from "lucide-react";
 import { Button, Figure, Notice } from "@/components/house";
 import "@/house.market.css";
+
+const LIST_KEY = ["/api/watchlist"];
+/** the list of a visitor who is not signed in, kept for this browser tab */
+const VISITOR_LIST = "vt-visitor-watchlist";
+const NO_TICKERS: string[] = [];
 
 const NOT_AVAILABLE = <Figure tone="quiet">n/a</Figure>;
 const LOADING = <Figure tone="quiet"><span role="img" aria-label="Loading">…</span></Figure>;
@@ -59,7 +65,8 @@ function WatchlistRow({
 // its footer line rather than the page subtitle.
 
 export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicker: (ticker: string) => void; authenticated?: boolean }) {
-  const [tickers, setTickers] = useState<string[]>([]);
+  const queryClient = useQueryClient();
+  const [visitorList, setVisitorList] = useState<string[]>(() => readKept(VISITOR_LIST, asSymbols) ?? []);
   const [input, setInput] = useState("");
   const [saveError, setSaveError] = useState<string | null>(null);
   const isLoggedIn = !!authenticated;
@@ -76,11 +83,18 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
     retry: 1,
   });
 
-  useEffect(() => {
-    if (watchlistData?.tickers && Array.isArray(watchlistData.tickers)) {
-      setTickers(watchlistData.tickers);
+  // One list, read from where it lives: the account's cached answer, so that
+  // coming back to this page shows what was changed here, or the visitor's own.
+  const tickers = !isLoggedIn ? visitorList : Array.isArray(watchlistData?.tickers) ? watchlistData.tickers : NO_TICKERS;
+  const changeList = (change: (list: string[]) => string[]) => {
+    if (isLoggedIn) {
+      queryClient.setQueryData<{ tickers: string[] }>(LIST_KEY, (old) => ({ tickers: change(old?.tickers ?? []) }));
+      return;
     }
-  }, [watchlistData]);
+    const next = change(visitorList);
+    setVisitorList(next);
+    writeKept(VISITOR_LIST, next);
+  };
 
   // Fetch prices using useQuery (Bug 8: error handling, Bug 9: use useQuery)
   const symbolsKey = tickers.join(",");
@@ -106,12 +120,16 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
   const saveTicker = async (t: string) => {
     if (tickers.includes(t)) return;
     setSaveError(null);
-    setTickers(prev => [...prev, t]);
+    const listWasRead = !!watchlistData;
+    if (isLoggedIn) await queryClient.cancelQueries({ queryKey: LIST_KEY }); // a read under way would bring the old list back
+    changeList(prev => prev.includes(t) ? prev : [...prev, t]);
     if (!isLoggedIn) return;
     try {
       await apiRequest("POST", "/api/watchlist/add", { ticker: t });
+      if (!listWasRead) void readWatchlist(); // the saved names were never on the page: this one is not the whole list
     } catch (err) {
-      setTickers(prev => prev.filter(x => x !== t));
+      if (listWasRead) changeList(prev => prev.filter(x => x !== t));
+      else void queryClient.resetQueries({ queryKey: LIST_KEY });
       setSaveError(`${t} could not be saved to your watchlist. ${extractErrorMessage(err, "Try again in a moment.")}`);
     }
   };
@@ -130,13 +148,14 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
   const removeTicker = async (t: string) => {
     const before = tickers;
     setSaveError(null);
-    setTickers(prev => prev.filter(x => x !== t));
+    if (isLoggedIn) await queryClient.cancelQueries({ queryKey: LIST_KEY });
+    changeList(prev => prev.filter(x => x !== t));
     if (!isLoggedIn) return;
     try {
       await apiRequest("POST", "/api/watchlist/remove", { ticker: t });
     } catch (err) {
       // Back where it was, without undoing anything else done meanwhile.
-      setTickers(prev => prev.includes(t) ? prev : [...prev.slice(0, before.indexOf(t)), t, ...prev.slice(before.indexOf(t))]);
+      changeList(prev => prev.includes(t) ? prev : [...prev.slice(0, before.indexOf(t)), t, ...prev.slice(before.indexOf(t))]);
       setSaveError(`${t} could not be removed from your watchlist. ${extractErrorMessage(err, "Try again in a moment.")}`);
     }
   };

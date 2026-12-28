@@ -40,7 +40,7 @@ export default function OccVolumeView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingDown size={16} />
         <div>
-          <div className="vt-filings-title">Options volume by who traded (OCC)</div>
+          <h1 className="vt-filings-title">Options volume by who traded (OCC)</h1>
           <div className="vt-filings-sub">
             Contracts cleared in one trading day, published the night after.{" "}
             {data?.report_date ? `Report of ${dayWords(data.report_date)}. ` : ""}

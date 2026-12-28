@@ -19,20 +19,20 @@ test("the Data tab keeps its shell under the sign-in view; no other tab does", (
 });
 
 test("a plain sign-in from the Data tab returns to the Data tab", () => {
-  assert.equal(tabAfterSignIn(null, "data", "bot"), "data");
+  assert.equal(tabAfterSignIn(null, "data"), "data");
 });
 
-test("a plain sign-in from any other tab lands where it did before (the bot page)", () => {
+test("a plain sign-in from any other tab returns to that tab, not to the owner's bot page", () => {
   for (const tab of ["analyze", "research", "scanner", "news", "watchlist", "planner", "taxes"]) {
-    assert.equal(tabAfterSignIn(null, tab, "bot"), "bot", tab);
+    assert.equal(tabAfterSignIn(null, tab), tab, tab);
   }
 });
 
 test("the tab that asked for the sign-in wins, from the Data tab too", () => {
-  assert.equal(tabAfterSignIn("bot", "data", "bot"), "bot");
-  assert.equal(tabAfterSignIn("forecast", "data", "bot"), "forecast");
-  assert.equal(tabAfterSignIn("data", "data", "bot"), "data"); // an expired session noticed on the map
-  assert.equal(tabAfterSignIn("brain", "analyze", "bot"), "brain");
+  assert.equal(tabAfterSignIn("bot", "data"), "bot");
+  assert.equal(tabAfterSignIn("forecast", "data"), "forecast");
+  assert.equal(tabAfterSignIn("data", "data"), "data"); // an expired session noticed on the map
+  assert.equal(tabAfterSignIn("brain", "analyze"), "brain");
 });
 
 test("a key belongs to the sign-in view only when its target is inside the view", () => {
@@ -54,8 +54,14 @@ test("home.tsx: the sign-in view replaces the shell only when the tab does not k
 });
 
 test("home.tsx: the tab after sign-in comes from the rule, never a bare default", () => {
-  assert.match(home, /setActiveTab\(tabAfterSignIn\(pendingTab, activeTab, "bot"\)\);/);
+  assert.match(home, /setActiveTab\(tabAfterSignIn\(pendingTab, activeTab\)\);/);
   assert.doesNotMatch(home, /setActiveTab\(pendingTab \|\| "bot"\)/);
+});
+
+test("home.tsx: the browser's Back closes the sign-in view, and closing it forgets the tab that asked", () => {
+  assert.match(home, /const onHash = \(\) => \{\s*closeSignIn\(\);/, "any change of address closes it before the address is read");
+  assert.match(home, /const closeSignIn = \(\) => \{ setShowLogin\(false\); setSessionNotice\(null\); setPendingTab\(null\); \};/);
+  assert.match(home, /onClick=\{closeSignIn\}/, "BACK does the same");
 });
 
 test("home.tsx: over the map, the shell's own controls are inert and the view is drawn by SignInOverMap", () => {

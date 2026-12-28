@@ -117,7 +117,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Wind size={16} />
         <div>
-          <div className="vt-filings-title">Air quality at strategic sites</div>
+          <h1 className="vt-filings-title">Air quality at strategic sites</h1>
           <div className="vt-filings-sub">
             Recent air readings at the ports, hubs and mills we track.
             {data?.attribution ? ` ${data.attribution}.` : ""}{" "}

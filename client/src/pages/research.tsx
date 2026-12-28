@@ -3,6 +3,7 @@ import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
 import { useQuery, useIsFetching } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
+import { staleLine } from "@/lib/refreshWords";
 import { extractErrorMessage } from "@/lib/errorText";
 import { filingWords, moveBasis, oldPriceLine, priceLine, tidyText } from "@/lib/insightWords";
 import { dayWords, stripPictographs } from "@/lib/tradeWords";
@@ -154,7 +155,7 @@ function ReadRow({ label, value, sub }: { label: ReactNode; value?: string; sub?
 // input + body. No input here — the host owns the symbol.
 
 export function ResearchBody({ ticker }: { ticker: string | null }) {
-  const { data, isFetching, error } = useQuery<ResearchReport>({
+  const { data, isFetching, error, dataUpdatedAt } = useQuery<ResearchReport>({
     queryKey: ["/api/research", ticker],
     queryFn: async () => {
       const r = await apiRequest("GET", `/api/research/${encodeURIComponent(ticker ?? "")}`);
@@ -169,7 +170,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
     retryDelay: transientRetryDelay,
   });
 
-  if (error) return <Notice tone="bad">{extractErrorMessage(error, "The research report could not be loaded. Try again in a moment.")}</Notice>;
+  if (error && !data) return <Notice tone="bad">{extractErrorMessage(error, "The research report could not be loaded. Try again in a moment.")}</Notice>;
   // In flight: a panel has no submit button to say so
   if (ticker && isFetching && !data) return <div role="status"><Notice>Analyzing {ticker}…</Notice></div>;
   if (!ticker && !isFetching) return <Notice>Enter a symbol to get a research verdict and the reasons for it.</Notice>;
@@ -190,6 +191,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
 
   return (
     <div>
+      {error && <Notice tone="warn">{staleLine(dataUpdatedAt)}</Notice>}
       {deal && (
         <Notice tone="warn" title="Special situation: pending acquisition"
           action={deal.catalyst.url ? <a className="vt-h-link inline-flex items-center gap-1" href={deal.catalyst.url} target="_blank" rel="noopener noreferrer">Source <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" /></a> : undefined}>

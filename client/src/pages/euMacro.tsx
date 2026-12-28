@@ -91,7 +91,7 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Euro size={16} />
         <div>
-          <div className="vt-filings-title">European economy: key figures</div>
+          <h1 className="vt-filings-title">European economy: key figures</h1>
           <div className="vt-filings-sub">
             The euro against the dollar, the overnight interest rate, the central bank's balance sheet, factory output and
             the German 10-year bond yield.{" "}

@@ -107,7 +107,7 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <FlaskConical size={16} />
         <div>
-          <div className="vt-filings-title">Clinical trial date changes</div>
+          <h1 className="vt-filings-title">Clinical trial date changes</h1>
           <div className="vt-filings-sub">
             Company drug trials whose expected finish date or status changed in the last 14 days.
             {loaded ? ` ${(data?.tracked ?? 0).toLocaleString()} trials tracked. ${data?.from_saved ? SAVED_ROWS_LINE : ageLabel(data?.time, now)}` : ""}{" "}

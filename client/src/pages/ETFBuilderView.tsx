@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
 import { setActiveTicker } from "@/lib/activeTicker";
+import { staleLine } from "@/lib/refreshWords";
 import { extractErrorMessage } from "@/lib/errorText";
 import { signedBps, topAndDrags } from "@/lib/panelFigures";
 import { stripPictographs } from "@/lib/tradeWords";
@@ -601,7 +602,7 @@ export interface ETFBuilderViewProps {
 }
 
 export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
-  const { data, isLoading, isError, error } = useQuery<ETFResult>({
+  const { data, isLoading, isError, error, dataUpdatedAt } = useQuery<ETFResult>({
     queryKey: ["/api/etf", ticker],
     queryFn: async () => {
       const r = await apiRequest("GET", `/api/etf/${ticker}`);
@@ -646,7 +647,7 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
 
       {/* When the ticker isn't an ETF, the backend says what it is (REIT,
           stock, index and so on) and may suggest an ETF. */}
-      {(isError || data?.error) && !isLoading && (
+      {((isError && !data) || data?.error) && !isLoading && (
         <ETFErrorPanel
           message={data?.error || extractErrorMessage(error, "The ETF could not be loaded. Check that the symbol is an ETF, such as SPY, and try again.")}
           classification={data?.error_classification}
@@ -657,6 +658,7 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
 
       {data && !data.error && data.info && (
         <>
+          {isError && <Notice tone="warn">{staleLine(dataUpdatedAt)}</Notice>}
           <ETFHeader info={data.info} holdingsCount={data.holdings_returned || 0} />
 
           {/* Shown only for a really partial list (under 90% coverage). With

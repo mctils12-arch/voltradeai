@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback } from "react";
 import * as topojson from "topojson-client";
 import type { Topology } from "topojson-specification";
 import { surfacePixelRatio } from "@/lib/deviceTier";
+import { reducedMotion } from "@/cockpit/useTier";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -164,6 +165,8 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
   const nodesRef = useRef<CityNode[]>([]);
   const connsRef = useRef<[number, number][]>([]);
   const landRef = useRef<LandPolygon[]>([]);
+  /** less motion asked for: draws the one still frame again (does nothing while the map moves) */
+  const redrawRef = useRef<() => void>(() => undefined);
 
   const resolveState = useCallback((): AnimState => {
     if (isLoading) return "loading";
@@ -188,6 +191,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
           }
         }
         landRef.current = polys;
+        redrawRef.current();
       })
       .catch(() => {});
     return () => { dead = true; };
@@ -202,6 +206,12 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
 
     let alive = true;
     let lastT = 0;
+    const still = reducedMotion();
+    redrawRef.current = () => {
+      if (!still || !alive) return;
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(frame);
+    };
 
     // ── Cached offscreen layers ──────────────────────────────────────
     let landCanvas: HTMLCanvasElement | null = null;
@@ -377,6 +387,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
         (pos) => {
           userLocRef.current = { lat: pos.coords.latitude, lon: pos.coords.longitude };
           rebuild();
+          redrawRef.current();
         },
         () => rebuild(),
       );
@@ -397,6 +408,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
       cachedW = 0;
       cachedH = 0;
       glowSpriteCache.clear();
+      redrawRef.current();
     }
     resize();
     window.addEventListener("resize", resize);
@@ -424,7 +436,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
     // -- Frame --
     function frame(now: number) {
       if (!alive) return;
-      const dt = lastT ? (now - lastT) / 1000 : 0.016;
+      const dt = still ? 0 : lastT ? (now - lastT) / 1000 : 0.016;
       lastT = now;
 
       const w = window.innerWidth;
@@ -434,7 +446,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
       const particles = particlesRef.current;
 
       // State transitions
-      const next = resolveState();
+      const next = still ? "idle" : resolveState();
       if (next === "loaded" && prevRef.current === "loading") {
         burstTimeRef.current = now;
       }
@@ -706,7 +718,7 @@ export default function DataWorldMap({ isLoading, hasData, ticker }: DataWorldMa
         ctx!.drawImage(edgeFadeCanvas, 0, 0, w, h);
       }
 
-      rafRef.current = requestAnimationFrame(frame);
+      if (!still) rafRef.current = requestAnimationFrame(frame);
     }
 
     rafRef.current = requestAnimationFrame(frame);

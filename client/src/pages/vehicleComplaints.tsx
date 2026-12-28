@@ -56,7 +56,7 @@ export default function VehicleComplaintsView({ onBack }: { onBack: () => void }
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Car size={16} />
         <div>
-          <div className="vt-filings-title">Vehicle complaints</div>
+          <h1 className="vt-filings-title">Vehicle complaints</h1>
           <div className="vt-filings-sub">
             Safety complaints that drivers filed with the US regulator, NHTSA.{" "}
             {data && !data.warming_up ? `${data.count ?? 0} vehicles from ${groups.length} carmakers. ` : ""}

@@ -59,7 +59,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Cloud size={16} />
         <div>
-          <div className="vt-filings-title">Methane hotspots: plumes seen near each site</div>
+          <h1 className="vt-filings-title">Methane hotspots: plumes seen near each site</h1>
           <div className="vt-filings-sub">
             Methane plumes seen by satellite, grouped by the nearest known mine or oil and gas site.{" "}
             {stats && !feed.warming ? `${stats.length} site${stats.length === 1 ? "" : "s"}. ` : ""}

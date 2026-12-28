@@ -103,7 +103,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Plug size={16} />
         <div>
-          <div className="vt-filings-title">Power in Europe</div>
+          <h1 className="vt-filings-title">Power in Europe</h1>
           <div className="vt-filings-sub">
             How much power eight countries use and what makes it, and the price set a day ahead in 17 price areas. Italy and
             Sweden are split into several price areas.{" "}

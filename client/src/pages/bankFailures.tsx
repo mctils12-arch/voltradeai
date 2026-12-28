@@ -76,7 +76,7 @@ export default function BankFailuresView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Building2 size={16} />
         <div>
-          <div className="vt-filings-title">US bank failures</div>
+          <h1 className="vt-filings-title">US bank failures</h1>
           <div className="vt-filings-sub">
             {feed.warming || !data ? "The most recent US banks" : `The ${failures.length} most recent US banks`} to fail or need FDIC help, newest first.{" "}
             {data?.from_saved ? SAVED_ROWS_LINE : readAtLine("List last read", data?.time)}{" "}

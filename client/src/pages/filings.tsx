@@ -140,7 +140,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <FileText size={16} />
         <div>
-          <div className="vt-filings-title">Insider trades (SEC Form 4)</div>
+          <h1 className="vt-filings-title">Insider trades (SEC Form 4)</h1>
           <div className="vt-filings-sub">
             Trades company insiders reported to the SEC, shown as filed.{" "}
             {loaded ? <>{filings.length.toLocaleString()} {filings.length === 1 ? "filing" : "filings"}.{" "}</> : null}
@@ -151,9 +151,9 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
           </div>
         </div>
       </div>
-      <div className="vt-filings-filters" role="tablist" aria-label="Filter transactions">
+      <div className="vt-filings-filters" role="group" aria-label="Filter transactions">
         {([["all", "All"], ["open_market", "Open market"], ["buys", "Buys"], ["sells", "Sells"]] as [Filter, string][]).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={filter === k}
+          <button key={k} type="button" aria-pressed={filter === k}
                   className={`vt-filings-filter${filter === k ? " active" : ""}`}
                   onClick={() => setFilter(k)}>
             {label}

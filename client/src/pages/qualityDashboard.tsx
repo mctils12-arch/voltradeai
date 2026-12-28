@@ -130,7 +130,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <ShieldCheck size={16} />
         <div>
-          <div className="vt-filings-title">Data quality</div>
+          <h1 className="vt-filings-title">Data quality</h1>
           <div className="vt-filings-sub">
             How fresh our data is, how much of it we have checked, and how much we hold.
           </div>
@@ -149,7 +149,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
           <>
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Data sources</span>
+                <h2>Data sources</h2>
                 <span className="vt-quality-section-sub">
                   {data.streams_warming_up
                     ? "the server is still counting them after a restart"
@@ -177,7 +177,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-freshness>
               <div className="vt-quality-section-head">
-                <span>Freshness</span>
+                <h2>Freshness</h2>
                 <span className="vt-quality-section-sub">
                   every source, scheduled job and map dataset, against how often it should update
                 </span>
@@ -237,7 +237,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
               return (
                 <section className="vt-quality-section" data-vt-quality-layers>
                   <div className="vt-quality-section-head">
-                    <span>Map layers</span>
+                    <h2>Map layers</h2>
                     <span className="vt-quality-section-sub">every layer of the data map, against the source that feeds it</span>
                   </div>
                   <div className="vt-filings-sub" data-vt-layers-summary>{layerHealthSummary(layers)}</div>
@@ -283,7 +283,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Positions checked</span>
+                <h2>Positions checked</h2>
                 <span className="vt-quality-section-sub">how many positions we have compared with satellite pictures so far</span>
               </div>
               <div className="vt-quality-grid">
@@ -304,7 +304,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-checks>
               <div className="vt-quality-section-head">
-                <span>Compared with the source</span>
+                <h2>Compared with the source</h2>
                 <span className="vt-quality-section-sub">our recording against the source's own record, and what we did about the difference</span>
               </div>
               <div className="vt-quality-check">
@@ -321,7 +321,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>How much we hold</span>
+                <h2>How much we hold</h2>
                 <span className="vt-quality-section-sub">
                   <Database size={12} style={{ verticalAlign: -2, marginRight: 3 }} />
                   {fmtBytes(data.archive.total_bytes)} across {data.archive.total_files.toLocaleString()} files on our server
@@ -351,7 +351,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-files>
               <div className="vt-quality-section-head">
-                <span>Archive files</span>
+                <h2>Archive files</h2>
                 <span className="vt-quality-section-sub">
                   how many files each source has, the first and the newest, and what is also held off-site
                 </span>
@@ -396,7 +396,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-offsite>
               <div className="vt-quality-section-head">
-                <span>Off-site copy</span>
+                <h2>Off-site copy</h2>
                 <span className="vt-quality-section-sub">a second copy of what we record, kept apart from our server and compared with it</span>
               </div>
               <div className="vt-quality-check">

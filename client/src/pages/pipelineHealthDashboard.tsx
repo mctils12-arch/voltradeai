@@ -100,7 +100,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Activity size={16} />
         <div>
-          <div className="vt-filings-title">Service status</div>
+          <h1 className="vt-filings-title">Service status</h1>
           <div className="vt-filings-sub">
             How well our server, its data feeds and its scheduled jobs have been running.
           </div>
@@ -125,7 +125,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
           <>
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Uptime</span>
+                <h2>Uptime</h2>
                 <span className="vt-quality-section-sub">
                   share of checks that found everything working
                 </span>
@@ -147,7 +147,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>The last 24 hours</span>
+                <h2>The last 24 hours</h2>
                 <span className="vt-quality-section-sub">
                   each bar is one check, oldest first; red means that something was not working
                 </span>
@@ -179,7 +179,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>What wasn't working</span>
+                <h2>What wasn't working</h2>
                 <span className="vt-quality-section-sub">
                   {data.window_24h.sample_count === 0 ? "no check ran in the last 24 hours" : worstChecks.length === 0 ? "nothing in the last 24 hours" : "failed checks in the last 24 hours"}
                 </span>
@@ -208,7 +208,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         {jobs && (
           <section className="vt-quality-section" data-vt-jobs={jobs.failed ? "unread" : jobs.rows.length}>
             <div className="vt-quality-section-head">
-              <span>Scheduled jobs</span>
+              <h2>Scheduled jobs</h2>
               <span className="vt-quality-section-sub">
                 {jobs.failed ? "not read" : `${jobs.summary}${jobs.read ? ` · read ${jobs.read}` : ""}`}
               </span>
@@ -243,7 +243,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         {edgar && (
           <section className="vt-quality-section" data-vt-edgar={edgar.failed ? "unread" : edgar.rows.length}>
             <div className="vt-quality-section-head">
-              <span>SEC filings</span>
+              <h2>SEC filings</h2>
               <span className="vt-quality-section-sub">
                 {edgar.failed ? "not read" : `${edgar.summary}${edgar.read ? ` · read ${edgar.read}` : ""}`}
               </span>

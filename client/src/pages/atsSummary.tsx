@@ -92,7 +92,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Landmark size={16} />
         <div>
-          <div className="vt-filings-title">Off-exchange trading volume (FINRA)</div>
+          <h1 className="vt-filings-title">Off-exchange trading volume (FINRA)</h1>
           <div className="vt-filings-sub">
             Which stocks traded most away from the exchanges, and which venues handled the most large trades.
             {data?.weekly?.week_start ? ` Newest week starts ${dayWords(data.weekly.week_start)}.` : ""}{" "}

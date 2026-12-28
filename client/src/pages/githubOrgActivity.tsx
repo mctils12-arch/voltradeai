@@ -76,7 +76,7 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <GitBranch size={16} />
         <div>
-          <div className="vt-filings-title">GitHub activity of software companies</div>
+          <h1 className="vt-filings-title">GitHub activity of software companies</h1>
           <div className="vt-filings-sub">
             Code changes published each week by 15 listed software companies.
             {data?.time ? ` Updated ${new Date(data.time).toLocaleString()}.` : ""}{" "}

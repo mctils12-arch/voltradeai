@@ -87,7 +87,7 @@ export default function FdaEventsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Pill size={16} />
         <div>
-          <div className="vt-filings-title">FDA meetings and drug approvals</div>
+          <h1 className="vt-filings-title">FDA meetings and drug approvals</h1>
           <div className="vt-filings-sub">
             Upcoming meetings where outside experts advise the FDA on a drug or device, and approvals from the last 30
             days. Sources:{" "}
