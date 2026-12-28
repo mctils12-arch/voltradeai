@@ -143,6 +143,14 @@ export default function AnalystPane({ onClose, onMapCommand }: {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   };
 
+  // Escape inside the pane closes the pane, and nothing on the map behind it
+  const onPaneKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    onClose();
+  };
+
   const loginHref = `/login?next=${encodeURIComponent("/app#/data")}`;
 
   const renderResp = (it: ChatItem) => {
@@ -268,7 +276,7 @@ export default function AnalystPane({ onClose, onMapCommand }: {
   };
 
   return (
-    <div className="vt-analyst-panel" data-vt-analyst-panel role="dialog" aria-label="Analyst" ref={paneRef}>
+    <div className="vt-analyst-panel" data-vt-analyst-panel role="dialog" aria-label="Analyst" ref={paneRef} onKeyDown={onPaneKey}>
       <div className="vt-analyst-head vt-panel-bar" {...paneDrag}>
         <PanelGrip id="analyst" name="the analyst" getEl={() => paneRef.current} />
         <span className="vt-analyst-title">
