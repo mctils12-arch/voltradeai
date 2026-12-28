@@ -12,8 +12,11 @@
   --sans: 'Geist', system-ui, -apple-system, sans-serif;
   --mono: 'Geist Mono', ui-monospace, monospace;
   background: var(--bg); color: var(--ink); font-family: var(--sans);
+  letter-spacing: normal;
   -webkit-font-smoothing: antialiased; min-height: 100vh; overflow-x: hidden;
 }
+/* index.css sets every heading in spaced Inter capitals and spaces all body text; this page doesn't */
+.vt-landing-root h1, .vt-landing-root h2, .vt-landing-root h3 { font-family: var(--sans); text-transform: none; color: inherit; }
 .vt-landing-root *, .vt-landing-root *::before, .vt-landing-root *::after { box-sizing: border-box; margin: 0; padding: 0; }
 .vt-landing-root a { color: inherit; text-decoration: none; }
 .vt-landing-root a:focus-visible, .vt-landing-root button:focus-visible, .vt-landing-root input:focus-visible {
@@ -93,10 +96,16 @@
 .vt-landing-root .form-note { font-size: 13px; color: var(--muted); }
 
 /* data section: live globe behind, counters in front */
-#data-intel { overflow: hidden; }
-#data-intel #di-globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(ellipse at 70% 40%, #0a1428 0%, #04070f 65%); }
+#data-intel { overflow: hidden; background: radial-gradient(ellipse at 77% 34%, #0a1428 0%, #04070f 65%); }
+#data-intel #di-globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 #data-intel #di-globe canvas { pointer-events: none !important; }
-#data-intel .di-globe-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(90deg, rgba(4,7,15,0.78) 0%, rgba(4,7,15,0.36) 55%, rgba(4,7,15,0.04) 100%); }
+#data-intel .di-globe-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(4,7,15,0.72) 0%, rgba(4,7,15,0.42) 100%); }
+/* wide screens: the globe has the empty right side to itself, so it never
+   turns under the counters; narrower ones keep it dimmed behind them */
+@media (min-width: 1200px) {
+  #data-intel #di-globe { left: 55%; bottom: 320px; }
+  #data-intel .di-globe-shade { display: none; }
+}
 #data-intel .container { z-index: 2; }
 #data-intel .dataintel-stats { display: flex; flex-wrap: wrap; gap: 28px 64px; margin: 44px 0 36px; }
 #data-intel .dataintel-stat { display: flex; flex-direction: column; gap: 4px; }
@@ -133,7 +142,6 @@
   .vt-landing-root .split-flip .shot { order: 0; }
   .vt-landing-root .hero-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .vt-landing-root .hero-globe { max-width: 560px; margin: 0 auto; }
-  #data-intel .di-globe-shade { background: linear-gradient(180deg, rgba(4,7,15,0.72) 0%, rgba(4,7,15,0.42) 100%); }
 }
 @media (max-width: 640px) {
   .vt-landing-root .container { padding: 0 20px; }

@@ -4,8 +4,8 @@ AlphaDesk — configuration.
 Reads the SAME environment-variable names you already have set for your data
 vendors, so existing keys work with zero changes. These are your own vendor
 credentials (Alpaca / Polygon / Finnhub) — not anything carried over from a
-prior codebase. Each source is independently optional; the engine degrades to
-sample data for whatever isn't configured.
+prior codebase. Each source is independently optional; whatever isn't
+configured is named in the report as not available.
 """
 from __future__ import annotations
 

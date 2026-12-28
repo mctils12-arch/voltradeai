@@ -283,7 +283,7 @@ export function parseGpCsv(csv: string): GpRecord[] {
 // ---------------------------------------------------------------------------
 
 /** Split one CSV line into fields, honoring RFC-4180 double-quoting. */
-function parseCsvLine(line: string): string[] {
+export function parseCsvLine(line: string): string[] {
   const out: string[] = [];
   let cur = '';
   let inQuotes = false;

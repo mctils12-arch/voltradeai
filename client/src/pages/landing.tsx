@@ -163,7 +163,8 @@ export default function LandingPage() {
               layers: [{ id: "space", type: "background", paint: { "background-color": "#04070f" } }],
             } as any,
             center: [-50, 22],
-            zoom: phone ? 1.15 : 1.45,
+            // 1200px and up the slot is only the right side of the section
+            zoom: phone ? 1.15 : window.matchMedia("(min-width: 1200px)").matches ? 1.6 : 1.45,
           });
           globeMap.on("load", async () => {
             if (cancelled) return;
