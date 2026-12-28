@@ -3591,7 +3591,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       capLines.push(
         { text: "distances/sizes compressed for visibility", color: amberHi },
         { text: "— labels always show real values", color: amberHi },
-        { text: `compression ${Math.round(scaleSt.c * 100)}% · size ×${Math.round(scaleSt.s)} · Sun cap ×${SUN_SIZE_MULT_CAP} · time ${rateStr} · Earth + Moon true`, color: amberLo },
+        ...(w < 520 // a phone: the one line ran off the screen
+          ? [`compression ${Math.round(scaleSt.c * 100)}% · size ×${Math.round(scaleSt.s)} · Sun cap ×${SUN_SIZE_MULT_CAP}`, `time ${rateStr} · Earth + Moon true`]
+          : [`compression ${Math.round(scaleSt.c * 100)}% · size ×${Math.round(scaleSt.s)} · Sun cap ×${SUN_SIZE_MULT_CAP} · time ${rateStr} · Earth + Moon true`]
+        ).map((text) => ({ text, color: amberLo })),
       );
     } else {
       capLines.push(

@@ -2591,6 +2591,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    their clicks and drives the frame's exponential zoom, so one instrument
    works street→Neptune. The button column is raised above the frame's
    bottom-left scale bar + honesty caption. */
+/* 2026-12-27: MapLibre sets touch-action on its canvas only while its own touch zoom is on, and the frame turns that
+   off. Without this line a phone's browser took every pinch and drag in space for the page: the view stopped at the
+   Earth, or the whole page grew. */
+.vt-space-active, .vt-space-active * { touch-action: none !important; }
 .vt-space-active .maplibregl-ctrl { display: none; }
 .vt-space-active .maplibregl-ctrl.maplibregl-ctrl-group { display: block; }
 .vt-space-active .maplibregl-ctrl-group button.maplibregl-ctrl-compass { display: none; }
@@ -2600,6 +2604,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    bodies from the camera's true position instead. Suspended, not disposed:
    it resumes instantly at the seam. */
 .vt-space-active .vt-celestial-sky { display: none; }
+.vt-map-page:has(.vt-space-active) .vt-device-mark { display: none; } /* it stands where the frame writes its scale */
 /* (the style-preset switch and imagery-date chip are SIBLINGS of the map
    container, not descendants — they hide via !spaceActive in JSX instead) */
 .vt-space-active .maplibregl-canvas { will-change: transform, opacity; }

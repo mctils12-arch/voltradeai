@@ -399,6 +399,8 @@ import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, 
 import { watchPanels } from "@/lib/panelArbiter";
 import { attachPanelFrames } from "@/lib/panelFrames";
 import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPadding, type Pad } from "@/lib/cardSheet";
+import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
+import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
@@ -3088,7 +3090,10 @@ export default function DataMapPage() {
     bmark("space-enter", { zoom: (() => { try { return Number(map.getZoom().toFixed(2)); } catch { return null; } })() });
     try {
       // lazy: the map bundle grows by nothing until a user actually leaves Earth
-      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame");
+      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame").catch(async (e) => {
+        await reloadIfOutdated("space"); // the site was updated under this page: its space view is gone from the server
+        throw e;
+      });
       // the seam reads Earth's disc from the GLOBE — flip mercator first
       try {
         if (((map as any).getProjection?.() || {}).type !== "globe" && typeof (map as any).setProjection === "function") {
@@ -5017,6 +5022,12 @@ export default function DataMapPage() {
   // zoom impulse — no dead notch at the boundary. The ☉ chip (shown while
   // atZoomFloor) is the touch/a11y path and triggers the same continuous
   // outward fly, never a scene swap.
+  // A page left open while the site is updated (lib/freshVersion.ts): it takes the new version on the way back,
+  // unless something is open on the map; and a zoom out that needed the new version goes on into space after it.
+  useEffect(() => attachFreshVersion(() => spaceActiveRef.current || !!document.querySelector(".vt-site-card, .vt-analyst-panel, .vt-timescrub-panel, input:focus, textarea:focus")), []);
+  useEffect(() => {
+    if (mapReady && takeResume() === "space") void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
+  }, [mapReady, enterSpace]);
   // CONTINUOUS ZOOM SEAM (celestial v2 B1 §1: ONE camera, NO entry button —
   // the ☉ chip is deleted): at the zoom floor every further zoom-OUT input
   // is inert to MapLibre, so each input path reads its own raw gesture and
@@ -5077,11 +5088,14 @@ export default function DataMapPage() {
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
     };
-    // pinch-in past the floor (passive observers — MapLibre keeps its own
-    // gesture handling; we only watch for the clamped-at-the-floor case)
+    // PINCH, both ways through the seam in one gesture (2026-12-27). The fingers are on the glass when the view
+    // changes hands, and neither MapLibre nor the frame follows fingers it did not see land, so from the crossing
+    // on this observer drives the zoom of whichever side has the camera until the fingers lift.
     const touches = new Map<number, { x: number; y: number }>();
     let pinchPrev = 0;
     let pinchAcc = 1;
+    let landedIn: "map" | "space" = "map"; // who had the camera when the second finger landed
+    let crossed = false;
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -5089,28 +5103,40 @@ export default function DataMapPage() {
         const [a, b] = Array.from(touches.values());
         pinchPrev = Math.hypot(a.x - b.x, a.y - b.y);
         pinchAcc = 1;
+        landedIn = spaceActiveRef.current ? "space" : "map";
+        crossed = false;
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (spaceActiveRef.current || e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+      if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size !== 2) return;
       const [a, b] = Array.from(touches.values());
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchPrev > 0 && d > 0) {
-        if (atFloor()) {
-          pinchAcc *= pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
-          if (pinchAcc >= 1.25) {
-            const carry = wheelDeltaForFactor(pinchAcc);
-            pinchAcc = 1;
-            touches.clear();
-            void enterSpace({ nudgeDeltaY: carry });
-          }
-        } else {
-          pinchAcc = 1;
-        }
-      }
+      if (!(pinchPrev > 0 && d > 0)) { pinchPrev = d; return; }
+      const out = pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
       pinchPrev = d;
+      if (spaceActiveRef.current) {
+        if (landedIn === "space" && !crossed) return; // the frame's own gesture
+        crossed = true;
+        pinchAcc *= out;
+        // until the frame has loaded the motion adds up, and is handed over with the first move after that
+        if (spaceHandleRef.current) { spaceHandleRef.current.nudgeZoom(wheelDeltaForFactor(pinchAcc)); pinchAcc = 1; }
+        return;
+      }
+      if (landedIn === "space") crossed = true;
+      if (!atFloor() || (crossed && out < 1)) {
+        pinchAcc = 1;
+        if (crossed) map.setZoom(map.getZoom() - Math.log2(out));
+        return;
+      }
+      pinchAcc *= out;
+      if (pinchAcc >= 1.25) {
+        const carry = wheelDeltaForFactor(pinchAcc);
+        pinchAcc = 1;
+        crossed = true;
+        void enterSpace({ nudgeDeltaY: carry });
+      }
     };
     const onPointerEnd = (e: PointerEvent) => {
       touches.delete(e.pointerId);
@@ -9368,21 +9394,19 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const applied = new Map<string, number>();
-    const applyMarkerLod = () => {
+    const far = farEarth(map, new Set(Object.values(MARKER_LOD_TARGETS).flatMap((t) => t.styleLayers)));
+    let isFar = false, spaceAsked = false;
+    const applyMarkerLod = (e?: { type?: string }) => {
       const camKm = cameraAltitudeKmFromMap(map); // null → fails OPEN (visible)
       for (const [id, cfg] of Object.entries(MARKER_LOD_TARGETS)) {
         const op = lodOpacity(markerLodEnvRef.current[id] ?? MARKER_LOD_FALLBACK, camKm);
         const prevOp = markerLodOpRef.current[id] ?? 1;
         markerLodOpRef.current[id] = op;
         for (const lid of cfg.styleLayers) {
-          let present = false;
-          try { present = !!map.getLayer(lid); } catch {}
-          if (!present) { applied.delete(lid); continue; }
+          if (!map.getLayer(lid)) continue;
           const val = Math.round(op * cfg.baseOpacity * 1000) / 1000;
-          if (applied.get(lid) === val) continue;
-          applied.set(lid, val);
-          try { map.setPaintProperty(lid, "icon-opacity", val); } catch {}
+          // read from the layer, not remembered: one that was taken away and put back at rest came back at full strength
+          if (map.getPaintProperty(lid, "icon-opacity") !== val) map.setPaintProperty(lid, "icon-opacity", val);
         }
         // panel honesty on the 0-crossing, preserving whatever the tick
         // last reported (count, status) — only the note changes here
@@ -9396,13 +9420,18 @@ export default function DataMapPage() {
           });
         }
       }
+      isFar = farNow(isFar, lodOpacity(MARKER_LOD_FALLBACK, camKm));
+      far.set(isFar);
+      if (e?.type === "idle") far.refresh();
+      // the next step out is the space view: have it here before it is asked for
+      if (isFar && !spaceAsked) { spaceAsked = true; void import("@/lib/celestial/spaceFrame").catch(() => { spaceAsked = false; }); }
     };
     map.on("move", applyMarkerLod);
     map.on("resize", applyMarkerLod);
     map.on("idle", applyMarkerLod); // catches layers created after a data tick
     applyMarkerLod();
     return () => {
-      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); } catch {}
+      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); far.release(); } catch {}
     };
   }, [mapReady]);
 
