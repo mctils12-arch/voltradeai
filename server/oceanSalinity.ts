@@ -9,8 +9,9 @@
  *   - NOAA CFSv2 (the Climate Forecast System's ocean, 1 degree, 5 m deep, four runs a day, open data on AWS): a computer
  *     model. Right within 0.17 typically and never blank, but coarse.
  * So the satellite is used where it reads well (full weight to 30 degrees, none past 45) AND agrees with the model
- * (full weight within 1, none past 2); the model fills the rest. The share is sent with the field, so the map can say
- * which one a tapped value came from. The Black Sea and the Caspian are left blank: the model has them at ocean
+ * (full weight within 1, none past 2); the model fills the rest. The blend against 1,538 other floats (20-25 December):
+ * typically 0.15 off, 90% within 0.48; the satellite alone 0.22 and 0.95. The share is sent with the field, so the map
+ * can say which one a tapped value came from. The Black Sea and the Caspian are left blank: the model has them at ocean
  * salinity (34, floats read 19) and SMAP only says "under 30".
  *
  * COST: nothing until someone turns the layer on. Then one bake at most every BAKE_EVERY_MS: about 550 KB down, a
