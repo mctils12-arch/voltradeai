@@ -18,3 +18,10 @@ export const httpGetFrom = (base: string): Fetcher => async (path, signal) => {
   } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
 };
 export const httpGet: Fetcher = httpGetFrom("");
+/** the one thing the page can change: the owner's own list of saved planes. The server
+ *  refuses it to anyone who isn't signed in as the owner. */
+export type Saver = (reg: string, saved: boolean) => Promise<void>;
+export const httpSave: Saver = async (reg, saved) => {
+  const r = await fetch(`/api/data/aircraft/tracked/${encodeURIComponent(reg)}`, { method: saved ? "POST" : "DELETE", headers: { accept: "application/json" } });
+  if (!r.ok) throw new ApiError(r.status, `HTTP ${r.status}`);
+};

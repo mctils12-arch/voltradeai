@@ -360,11 +360,11 @@ const NO_ALT = -(2 ** 31); // Int32 sentinel: no altitude on this fix
 export async function readFleetHistories(
   hexes: readonly string[], baseDir: string, nearest?: NearestAirportFn,
   caps: { perHex?: number; total?: number } = {},
-): Promise<{ byHex: Map<string, AircraftHistory>; scan: ArchiveScanStats }> {
+): Promise<{ byHex: Map<string, AircraftHistory>; types: Map<string, string>; scan: ArchiveScanStats }> {
   const perHex = Math.max(1, Math.min(caps.perHex ?? FLEET_SCAN_CAP_PER_HEX,
     Math.floor((caps.total ?? FLEET_SCAN_CAP_TOTAL) / Math.max(1, hexes.length))));
-  const cols = new Map<string, { col: FixColumns; regs: Set<string> }>();
-  for (const h of hexes) cols.set(h, { col: new FixColumns(perHex), regs: new Set() });
+  const cols = new Map<string, { col: FixColumns; regs: Set<string>; type: string | null }>();
+  for (const h of hexes) cols.set(h, { col: new FixColumns(perHex), regs: new Set(), type: null });
   const callsigns: string[] = [""]; // index 0 = none
   const callIdx = new Map<string, number>();
   const push = (row: Record<string, unknown>): boolean => {
@@ -377,6 +377,7 @@ export async function readFleetHistories(
       if (!ci && callsigns.length < 65_535) { ci = callsigns.length; callsigns.push(f.c); callIdx.set(f.c, ci); }
     }
     if (f.rg && a.regs.size < 5) a.regs.add(f.rg);
+    if (typeof row.ty === "string" && row.ty) a.type = row.ty; // read oldest first: the newest one stays
     a.col.push(f.t, f.la, f.lo, f.al, f.g, ci);
     return true;
   };
@@ -401,7 +402,7 @@ export async function readFleetHistories(
       from_tracked_log: fromLog.get(h) ?? 0,
     }, nearest));
   }
-  return { byHex, scan };
+  return { byHex, types: new Map(Array.from(cols).flatMap(([h, a]) => (a.type ? [[h, a.type] as const] : []))), scan };
 }
 
 // ── track assembly (pure) ───────────────────────────────────────────────────
@@ -913,7 +914,7 @@ export interface TrackDataDeps {
 }
 
 interface Cached<T> { at: number; data: T }
-function cacheSet<T>(m: Map<string, Cached<T>>, key: string, v: Cached<T>, cap: number): void {
+function cacheSet<V>(m: Map<string, V>, key: string, v: V, cap: number): void {
   m.delete(key);
   m.set(key, v);
   while (m.size > cap) {
@@ -1081,7 +1082,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
   });
 
   // ── fleet ────────────────────────────────────────────────────────────────
-  const histCache = new Map<string, Cached<AircraftHistory>>();
+  const histCache = new Map<string, Cached<AircraftHistory> & { type?: string | null }>();
   const regCache = new Map<string, Cached<{ hex: string; t: number } | null>>();
   trackMap("aircraftTrackData.histCache", histCache, 64);
   trackMap("aircraftTrackData.regCache", regCache, 256);
@@ -1146,7 +1147,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
           const still = stale.filter((h) => { const c = histCache.get(h); return !c || now() - c.at > FLEET_CACHE_MS; });
           if (!still.length) return null;
           const r = await readFleetHistories(still, base(), nearest);
-          for (const [h, hist] of r.byHex) cacheSet(histCache, h, { at: now(), data: hist }, 64);
+          for (const [h, hist] of r.byHex) cacheSet(histCache, h, { at: now(), data: hist, type: r.types.get(h) ?? null }, 64);
           return r.scan;
         });
       }
@@ -1158,6 +1159,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
         return {
           tail: x.ask.tail ?? tp?.reg ?? null,
           hex,
+          type: hist?.type ?? null, // ICAO type code of its newest archived fix that carried one
           resolved_by: x.r.resolved_by,
           resolution: { basis: x.r.basis, ...(x.r.conflicts ? { conflicts: x.r.conflicts } : {}) },
           tracked: tp ? { reg: tp.reg, added_t: Math.round(tp.added_at / 1000), last_seen_t: tp.last_seen ? Math.round(tp.last_seen / 1000) : null } : null,
@@ -1187,7 +1189,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
           fixes: "archived fixes in the flight", from: "first fix {la, lo} degrees", to: "last fix {la, lo} degrees",
           from_airport: "nearest fixed-wing airport within 6 km of the first fix (OurAirports) or null", to_airport: "same for the last fix",
           max_alt_m: "highest archived altitude, metres: barometric where the aircraft sent one, else geometric (the archive's al)",
-          callsigns: "callsigns seen", quality: "complete | taxi_only | partial_start | signal_lost_airborne | partial_both", quality_basis: "why",
+          callsigns: "callsigns seen", off_t: "last heard on the ground before take-off, else start_t", on_t: "first heard on the ground after landing, else end_t", quality: "complete | taxi_only | partial_start | signal_lost_airborne | partial_both", quality_basis: "why",
           is_flight: "false = ground movement only", verified: "both ends agree with an airport's position and elevation",
           bbox: "[minLon, minLat, maxLon, maxLat]",
         },
