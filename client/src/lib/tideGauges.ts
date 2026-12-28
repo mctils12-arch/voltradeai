@@ -12,7 +12,7 @@
 //
 // Hermetic (no React, no maplibre): `npx tsx --test client/src/lib/tideGauges.test.ts`.
 
-import { zoomedInOnly } from "./farPoints.ts";
+import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
 import { fmtClockDay, fmtRelative } from "./timeDisplay.ts";
 
@@ -109,7 +109,7 @@ export function upsertTideLayer(map: TideMap, d: TidePayload): number {
   const src = map.getSource(TIDE_SOURCE_ID) as { setData?: (x: unknown) => void } | undefined;
   if (src?.setData) src.setData(fc);
   else map.addSource(TIDE_SOURCE_ID, { type: "geojson", data: fc, attribution: TIDE_ATTRIBUTION });
-  if (!map.getLayer(TIDE_LAYER_ID)) map.addLayer(zoomedInOnly(tideLayerDef()));
+  if (!map.getLayer(TIDE_LAYER_ID)) map.addLayer(zoomedInOnly(tideLayerDef(), AT_SEA));
   return fc.features.length;
 }
 export function removeTideLayer(map: TideMap | null | undefined): boolean {

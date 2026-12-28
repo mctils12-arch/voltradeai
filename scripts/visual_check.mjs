@@ -12646,7 +12646,7 @@ async function main() {
       // the legend is read above; collapsed here so on a phone it does not lie over the symbol being tapped
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-155, 30], zoom: 3.4, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-150, 51], zoom: 4.3, pitch: 0, bearing: 0 }));
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
@@ -15649,10 +15649,13 @@ async function main() {
       if (/Salinity/.test(land?.title || "")) fail("a tap on land opened a salinity card");
       await clear();
       await openPanel();
-      await look([-155, 30], 4.2);
+      await look([-155, 30], 3.3); // a computer screen still shows the round Earth here
+      await page.waitForTimeout(500);
+      if ((await state()).sensors !== 0) fail("sensors drawn while the round Earth still shows");
+      await look([-155, 30], 4.8);
       await page.waitForTimeout(800);
       const near = (salInfo.near = await state());
-      if (!(near.sensors > 20)) fail(`${near.sensors} sensors drawn over the Pacific at zoom 4.2`);
+      if (!(near.sensors > 20)) fail(`${near.sensors} sensors drawn over the Pacific at zoom 4.8`);
       if (near.row) fail("the row still says to zoom in");
       await shot("near-1440");
       // a float's card: what it measured, newest dive first, by depth

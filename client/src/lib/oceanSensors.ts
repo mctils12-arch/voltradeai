@@ -13,7 +13,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
-import { zoomedInOnly } from "./farPoints.ts";
+import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
@@ -116,7 +116,7 @@ export interface SensorMap {
 
 export function addSensorLayer(map: SensorMap, doc: SensorDoc): void {
   if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { type: "geojson", data: sensorFeatures(doc), attribution: OCEAN_SENSORS_ATTRIBUTION });
-  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef()));
+  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef(), AT_SEA));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */

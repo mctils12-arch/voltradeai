@@ -390,7 +390,7 @@ import { addMonitorLayer, removeMonitorLayer, monitorDetail, monitorStatusNote, 
 import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
 import { Snowflake } from "lucide-react";
 import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
-import { useTooFar, zoomedInOnly, ZOOMED_IN_LAYERS, ZOOM_IN_NOTE } from "@/lib/farPoints";
+import { useTooFar, zoomedInOnly, AT_SEA, ZOOM_IN_NOTE } from "@/lib/farPoints";
 import SalinityLegend from "@/components/SalinityLegend";
 import { useSalinity } from "@/lib/salinity/useSalinity";
 import type { SalinityCard } from "@/lib/salinity/salinity";
@@ -16652,7 +16652,7 @@ export default function DataMapPage() {
               "icon-ignore-placement": true,
             },
             paint: { "icon-color": "#22d3ee", "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
-          }) as any);
+          }, AT_SEA) as any);
           detach = attachLayerInteractions(map, "buoys-sym", (e: any) => {
             const f = e.features?.[0];
             if (!f) return;
@@ -17706,7 +17706,7 @@ export default function DataMapPage() {
               ) : null;
             })()}
             {unwired && <span className="vt-layer-covnote">site updated — reload the page to enable this new layer</span>}
-            {on && tooFar && ZOOMED_IN_LAYERS.has(l.id) && <span className="vt-layer-covnote" data-testid={`zoom-in-${l.id}`}>{ZOOM_IN_NOTE}</span>}
+            {on && tooFar(l.id) && <span className="vt-layer-covnote" data-testid={`zoom-in-${l.id}`}>{ZOOM_IN_NOTE}</span>}
             {!unwired && st.note && <LayerNote text={st.note} />}
           </span>
           <button
