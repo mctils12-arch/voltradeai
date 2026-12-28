@@ -347,7 +347,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       if (rec.length) { h += "<h2>Recent</h2>"; for (const r of rec) add(r, r.reg || r.callsign || r.hex.toUpperCase(), typeInfo(r.type).label || r.callsign, ""); }
       const tr = (tracked ?? []).filter((t) => t?.hex && !rec.some((r) => r.hex === String(t.hex).toLowerCase()));
       if (tr.length) { h += "<h2>Saved on your site</h2>"; for (const t of tr) add({ hex: t.hex!, reg: t.reg }, t.reg, "", t.last_seen ? ago(Date.now() - t.last_seen) : "Not seen yet"); }
-      if (!rec.length && !tr.length && !message) h += `<div class="msg">Type a callsign like DAL1243 or a tail number like N843S.</div>`;
+      if (!rec.length && !tr.length && !message) h += `<div class="msg">Type a callsign like DAL1243 or a tail number like N12345.</div>`;
     }
     html("hits", h);
   };
