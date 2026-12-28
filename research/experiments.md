@@ -127920,3 +127920,15 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
+ROLLBACK: revert.
+STARVED: no.
