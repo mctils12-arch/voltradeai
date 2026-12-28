@@ -46,13 +46,13 @@ test('CubeSat-class language: ONLY for SMALL-RCS payloads, and always labeled de
   assert.ok(!rb.find((l) => l.includes('CubeSat')), 'a small rocket body is not a CubeSat');
 });
 
-test('status decode: documented CelesTrak codes, raw code always shown, unknown codes honest', () => {
+test('status decode: documented CelesTrak codes in words, unknown codes honest', () => {
   assert.equal(OPS_STATUS_DECODE['+'], 'operational');
   assert.equal(OPS_STATUS_DECODE['D'], 'decayed');
   const ok = satelliteIdentityLines(base, null);
-  assert.ok(ok.find((l) => l === 'Status: operational (SATCAT code +)'));
+  assert.ok(ok.find((l) => l === 'Status: operational'));
   const weird = satelliteIdentityLines({ ...base, opStatus: 'Z' }, null);
-  assert.ok(weird.find((l) => l.includes('code not in decode table') && l.includes('code Z')),
+  assert.ok(weird.find((l) => l.includes('does not explain') && l.includes('code Z')),
     'an undocumented code is stated as such, never guessed');
 });
 
@@ -92,6 +92,7 @@ test('missing catalog: loading vs not-in-catalog vs unavailable read differently
   const loading = satelliteIdentityLines(null, null, 'loading');
   assert.equal(loading.length, 1);
   assert.ok(loading[0].includes('still downloading'));
+  assert.doesNotMatch(loading[0], /reopen/, 'the open card fills itself in (lib/liveCard)');
   const absent = satelliteIdentityLines(null, null, 'ready');
   assert.ok(absent[0].includes('Not in the SATCAT catalog'),
     'catalog loaded but object absent = a per-object gap, never misdescribed as an outage');
