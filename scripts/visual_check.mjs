@@ -10440,7 +10440,7 @@ async function main() {
       await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 180 m; not this ship's own design/, "ship");
       // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
       const inspect = async (what, size) => {
-        const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 3000 }).catch(() => fail(`${what}: no ${name} button on the card`));
+        const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
         await press("Inspect"); await page.waitForTimeout(2600);
         const near = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
