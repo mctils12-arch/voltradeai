@@ -2,6 +2,7 @@ import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 import { typeInfo, countryFromIcao24 } from "@/lib/air/planeIdentity";
 import { decidePlaneFind, fetchPlaneFind, filedPlanSentence, type PlaneFindAnswer } from "@/lib/air/planeFind";
 import { airportCode, type PlanAirport } from "@/lib/air/flightPlan";
+import { backSteps, type Steps } from "./back";
 import { ApiError, list, record, type Fetcher } from "./api";
 import { CREDIT, mercOf, type MapView } from "./map";
 import { Plane, type PlaneSeed, type Trip, type TripPort } from "./plane";
@@ -58,7 +59,7 @@ const keep = (key: string, v: string): void => { try { localStorage.setItem(key,
 interface Recent { hex: string; reg: string; callsign: string; type: string }
 const readRecent = (): Recent[] => { try { return list(JSON.parse(kept(RECENT) || "[]")).slice(0, 8) as Recent[]; } catch { return []; } };
 
-export interface AppOpts { open?: PlaneSeed; frame?: (now: number, moving: boolean) => void }
+export interface AppOpts { open?: PlaneSeed; frame?: (now: number, moving: boolean) => void; history?: Steps }
 export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () => number) => MapView, get: Fetcher, makeFleet: (out: FleetOut) => FleetLink, opts: AppOpts = {}) {
   root.innerHTML = SHELL;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -67,6 +68,8 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   let origin = Date.now();
   const view = makeMap($("map"), () => (Date.now() - origin) / 1000), map = view.map;
   let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, zonesAuto = "", detailsOn = kept(DETAILS) !== "off";
+  const back = opts.history && backSteps(opts.history, () => (plane ? 1 : 0) + ($("search").hidden ? 0 : 1), () => { if ($("search").hidden) select(null); else closeSearch(); });
+  if (back) window.addEventListener("popstate", (e) => back.popped(e.state));
   let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, shownRest = -1, seenPlane = false;
 
   // ── planes around the view, worked out in their own thread ──
@@ -160,7 +163,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   };
   const setFollow = (on: boolean) => { follow = on; $("follow").setAttribute("aria-pressed", String(on)); set("follow", on ? "Following" : "Follow"); $("here").setAttribute("aria-pressed", String(on)); };
   function select(seed: PlaneSeed | null) {
-    plane?.stop(); plane = null; setFollow(false); shownFlight = null; shownPlan = null; view.setRoute([]); notes = []; seenPlane = false;
+    back?.changed(); plane?.stop(); plane = null; setFollow(false); shownFlight = null; shownPlan = null; view.setRoute([]); notes = []; seenPlane = false;
     if (zonesAuto) { zonesAuto = ""; setZones(false); }
     fleet.hide(seed?.hex.toLowerCase() ?? null); view.focus(!!seed);
     if (!seed) { setSnap("peek"); paintNotes(); return; }
@@ -354,12 +357,12 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     if (cleanQuery(q.value) === k && !$("search").hidden) { hits = r; paintSearch(); }
   };
   const openSearch = () => {
-    $("search").hidden = false; q.value = ""; message = ""; hits = []; paintSearch(); q.focus();
+    $("search").hidden = false; back?.changed(); q.value = ""; message = ""; hits = []; paintSearch(); q.focus();
     // until the whole world is in, the planes on screen are searched
     void fleet.everyone().then(find);
     get("/api/data/aircraft/tracked").then((d) => { tracked = list(record(d).planes) as Saved[]; if (!$("search").hidden) paintSearch(); }).catch((e) => console.warn("planes: the saved planes didn't load", e));
   };
-  const closeSearch = () => { q.blur(); $("search").hidden = true; busy++; };
+  const closeSearch = () => { q.blur(); $("search").hidden = true; busy++; back?.changed(); };
   const lookUp = async () => {
     const k = cleanQuery(q.value); if (k.length < 2) return;
     const me = ++busy; message = `Looking up ${k}`; paintSearch();
@@ -432,7 +435,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
 
   window.addEventListener("resize", () => setSnap(snap, false));
   const w = window as unknown as { __back(): boolean; __insets(top: number, bottom: number, ime: number): void };
-  /** the phone's back button: true = handled here */
+  /** the Android app's back button: true = handled here */
   w.__back = () => { if (!$("search").hidden) { closeSearch(); return true; } if (plane) { if (snap !== "peek") setSnap("peek"); else select(null); return true; } return false; };
   /** bar and keyboard sizes from Android, in CSS pixels */
   w.__insets = (top: number, bottom: number, ime: number) => { const s = document.documentElement.style; s.setProperty("--sat", `${top}px`); s.setProperty("--sab", `${bottom}px`); s.setProperty("--ime", `${ime}px`); setSnap(snap, false); };

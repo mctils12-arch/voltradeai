@@ -8,6 +8,7 @@ import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
+import { backSteps } from "./back";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 
 const plane = (o: Partial<AdaptedAircraft>): AdaptedAircraft => ({ icao24: "ab8c8e", callsign: "SBD843", registration: "N843S", lon: -80.9, lat: 35.2, altitude_m: 11000, on_ground: false, velocity_ms: 240, heading: 90, type: "FA7X", category: "A2", provider: null, seen_pos: 5, stale: false, ...o });
@@ -114,4 +115,26 @@ test("a second recording only fills what the first one misses", () => {
   const all = fillFixes(main, extra);
   assert.equal(all.length, 10 + 9 + 9); assert.ok(all.every((p, i) => !i || p.t > all[i - 1].t));
   assert.equal(fillFixes([], extra).length, 30); assert.equal(fillFixes(main, []).length, 10);
+});
+
+test("the phone's back button closes what is open, one press each, and then leaves the page", async () => {
+  const entries: unknown[] = [null]; let at = 0; const open: string[] = [], jobs: (() => void)[] = [];
+  const run = () => { while (jobs.length) jobs.shift()!(); };
+  const h = { get state() { return entries[at]; }, pushState(s: unknown) { entries.splice(++at, entries.length, s); }, go(d: number) { at += d; jobs.push(() => back.popped(entries[at])); } };
+  const back = backSteps(h, () => open.length, () => { open.pop(); back.changed(); }, (f) => { jobs.push(f); });
+  const press = () => { if (at === 0) return "left"; h.go(-1); run(); return "stayed"; };
+  open.push("card"); back.changed(); run(); open.push("search"); back.changed(); run();
+  assert.equal(at, 2);
+  assert.equal(press(), "stayed"); assert.deepEqual(open, ["card"]);
+  assert.equal(press(), "stayed"); assert.deepEqual(open, []);
+  assert.equal(press(), "left");
+  // a search that turns into a card is one step, and closing it on the page takes the step back
+  open.push("search"); back.changed(); run(); open.pop(); back.changed(); open.push("card"); back.changed(); run();
+  assert.equal(at, 1);
+  open.pop(); back.changed(); run();
+  assert.equal(at, 0); assert.equal(press(), "left");
+  // a page that reloads itself with its card open keeps the step it had
+  open.push("card"); back.changed(); run();
+  const again = backSteps(h, () => open.length, () => { open.pop(); }, (f) => { jobs.push(f); });
+  again.changed(); run(); assert.equal(at, 1);
 });

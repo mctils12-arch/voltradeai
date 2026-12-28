@@ -17,7 +17,7 @@ try {
   let app: ReturnType<typeof startApp> | null = null;
   const quality = new Quality((r) => app?.view.map.setPixelRatio(Math.min(surfacePixelRatio(), r)), store);
   let open; try { open = JSON.parse(sessionStorage.getItem(REOPEN) || "null") ?? undefined; sessionStorage.removeItem(REOPEN); } catch (e) { console.warn("planes: can't tell which plane was open", e); }
-  app = startApp(root, (el, now) => createMap(el, { ratio: quality.ratio, base: location.origin, now }), httpGet, makeFleet, { open, frame: (t, moving) => quality.frame(t, moving) });
+  app = startApp(root, (el, now) => createMap(el, { ratio: quality.ratio, base: location.origin, now }), httpGet, makeFleet, { open, history: window.history, frame: (t, moving) => quality.frame(t, moving) });
   Object.assign(window, { __planes: app }); // a handle for checks, like the site's __vtMap
   watchForUpdate(() => {
     const p = app!.plane;
