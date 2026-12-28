@@ -73,7 +73,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             The share of each day's volume that was sold short. This is not short interest.{" "}
             {today ? `${today.symbols.toLocaleString()} stocks and funds on ${dayWords(today.date)}. ` : ""}
-            <a href="https://cdn.finra.org/equity/regsho/daily/" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
+            <a href="https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data/daily-short-sale-volume-files" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

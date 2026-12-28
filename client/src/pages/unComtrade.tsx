@@ -53,7 +53,7 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             Monthly imports and exports with {data?.partnerCount ? `${data.partnerCount} ` : ""}major partners.{" "}
             {data?.archiveLatestPeriod ? `The newest month is ${fmtPeriod(data.archiveLatestPeriod)}. ` : ""}
-            <a href="https://comtradeapi.un.org" target="_blank" rel="noreferrer">UN Comtrade Database <ExternalLink size={11} /></a>
+            <a href="https://comtrade.un.org/en/trade-statistics" target="_blank" rel="noreferrer">UN Comtrade Database <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

@@ -70,7 +70,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
             How many shares of each stock are sold short, counted twice a month, and stocks whose sales keep failing to
             settle.
             {data?.si ? ` Newest count is for ${dayWords(data.si.settlement_date)}.` : ""}{" "}
-            <a href="https://api.finra.org" target="_blank" rel="noreferrer">Source: FINRA Query API <ExternalLink size={11} /></a>
+            <a href="https://www.finra.org/finra-data/browse-catalog/equity-short-interest" target="_blank" rel="noreferrer">Source: FINRA short interest <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

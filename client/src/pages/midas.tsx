@@ -50,7 +50,7 @@ export default function MidasView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             Cancelled, hidden and odd-lot trading by stock. The SEC releases one file a quarter, several months late.{" "}
             {s ? `Now showing ${quarterFileLabel(s.period)}, newest day ${dayWords(s.newest_date)}. ` : ""}
-            <a href="https://www.sec.gov/data/foiadocsmidasdata" target="_blank" rel="noreferrer">SEC MIDAS <ExternalLink size={11} /></a>
+            <a href="https://www.sec.gov/data-research/sec-markets-data/market-structure-data-security-exchange" target="_blank" rel="noreferrer">SEC market structure data (MIDAS) <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

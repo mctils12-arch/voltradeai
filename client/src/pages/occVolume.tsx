@@ -44,7 +44,7 @@ export default function OccVolumeView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             Contracts cleared in one trading day, published the night after.{" "}
             {data?.report_date ? `Report of ${dayWords(data.report_date)}. ` : ""}
-            <a href="https://marketdata.theocc.com/volume-query" target="_blank" rel="noreferrer">OCC volume query <ExternalLink size={11} /></a>
+            <a href="https://www.theocc.com/market-data/market-data-reports/volume-and-open-interest/volume-query" target="_blank" rel="noreferrer">OCC volume query <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

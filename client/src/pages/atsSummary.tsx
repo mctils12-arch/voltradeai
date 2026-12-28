@@ -95,7 +95,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             Which stocks traded most away from the exchanges, and which venues handled the most large trades.
             {data?.weekly?.week_start ? ` Newest week starts ${dayWords(data.weekly.week_start)}.` : ""}{" "}
-            <a href="https://api.finra.org" target="_blank" rel="noreferrer">Source: FINRA Query API <ExternalLink size={11} /></a>
+            <a href="https://otctransparency.finra.org" target="_blank" rel="noreferrer">Source: FINRA OTC Transparency <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

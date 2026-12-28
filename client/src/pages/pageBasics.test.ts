@@ -21,3 +21,12 @@ test("every box on the sign-in page has a name, and says what a password manager
   assert.ok(inputs.length >= 8, `found ${inputs.length}`);
   for (const i of inputs) { assert.match(i, /aria-label="/); assert.match(i, /autoComplete="(?:username|email|current-password|new-password)"/); }
 });
+
+test("a Source link opens a page people can read, not the address our server reads from", () => {
+  // each of these answered an error page or a bare file when opened (2026-12-27)
+  const dead = ["https://api.finra.org", "https://cdn.finra.org", "https://comtradeapi.un.org", "https://wikimedia.org/api/", "https://marketdata.theocc.com",
+    "https://www.sec.gov/data/foiadocsmidasdata", "https://www.epa.gov/airmarkets/", "https://www.census.gov/foreign-trade/reference/products/"];
+  for (const f of fs.readdirSync(import.meta.dirname).filter((x) => x.endsWith(".tsx"))) {
+    for (const m of read(f).matchAll(/href="(https:[^"]+)"/g)) assert.ok(!dead.some((d) => m[1].startsWith(d)), `${f}: ${m[1]}`);
+  }
+});

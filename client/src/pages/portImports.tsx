@@ -109,8 +109,8 @@ export default function PortImportsView({ onBack }: { onBack: () => void }) {
             What each port brought in, by value and by container weight.{" "}
             {months.length > 0 ? `${months.length} month${months.length === 1 ? "" : "s"} on file. ` : ""}
             Source: {data?.attribution ?? "U.S. Census Bureau (USA Trade Online / FT920)"}.{" "}
-            <a href="https://www.census.gov/foreign-trade/reference/products/catalog/ft920.html" target="_blank" rel="noreferrer">
-              FT920 <ExternalLink size={11} />
+            <a href="https://www.census.gov/foreign-trade/data/index.html" target="_blank" rel="noreferrer">
+              Census trade data <ExternalLink size={11} />
             </a>
           </div>
         </div>

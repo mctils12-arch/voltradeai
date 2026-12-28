@@ -48,7 +48,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
           <div className="vt-filings-sub">
             Electricity each plant generated in one quarter, as its owner reports it to the EPA.{" "}
             {data?.year && data?.quarter ? `Quarter ${data.quarter} of ${data.year}. ` : ""}
-            <a href="https://www.epa.gov/airmarkets/cedri-and-other-data-access-tools"
+            <a href="https://campd.epa.gov/"
                target="_blank" rel="noreferrer">EPA Clean Air Markets Division <ExternalLink size={11} /></a>
           </div>
         </div>

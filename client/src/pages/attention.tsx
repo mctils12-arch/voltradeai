@@ -82,7 +82,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             How many people read each company's Wikipedia article each day.
             {today ? ` ${today.count ?? ranked.length} of ${today.seed_size ?? ranked.length} companies reported on ${dayWords(today.date)}.` : ""}{" "}
-            <a href="https://wikimedia.org/api/rest_v1/" target="_blank" rel="noreferrer">Source: Wikimedia pageviews API <ExternalLink size={11} /></a>
+            <a href="https://pageviews.wmcloud.org/" target="_blank" rel="noreferrer">Source: Wikimedia page views <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

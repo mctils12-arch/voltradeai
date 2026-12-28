@@ -341,7 +341,7 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
   },
   "data/un-comtrade": {
     license: "UN Comtrade (UN Statistics Division) bilateral goods-trade database, keyless preview tier — the archive's own recorded terms (scripts/un_comtrade_ingest.py, datacore/un_comtrade/bilateral_trade.json) are 'free with citation; bulk redistribution of the raw database needs UN Comtrade permission' — CONDITIONAL like the issuer-authored Form 4/13F/earnings-language/DTCC streams and the informational-use-terms OCC/Cboe/FINRA streams above, NOT freely resellable like the government-work-product or CC0/CC-BY streams (eu-macro/attention/CFTC-COT/USAspending/FRED/crop-conditions/bank-failures/NRC/jodi/methane-plumes).",
-    attribution: "UN Comtrade Database, https://comtradeapi.un.org",
+    attribution: "UN Comtrade Database, https://comtrade.un.org",
     resell: "conditional",
   },
   "data/short-interest": {
