@@ -21,6 +21,41 @@ In an empty working folder with the area's `area.json` (needs numpy, scipy, pill
 - Wall colour and windows are estimated everywhere (27 towers have their real colour set by hand).
 - The county gives no reuse terms for its outlines beyond a no-warranty notice: ask before selling this.
 
+## A place from open outlines: New York and London
+
+    python3 open_buildings.py new-york --cache FOLDER     # about 2 minutes; also: london
+
+One command, no laser scan and no rented server: Overture Maps buildings and building parts (mostly OpenStreetMap, ODbL,
+so `o` files only), from Overture's own downloader (the script prints the two commands when the files are missing), on the ground of the AWS Terrain Tiles. To add a place, give it a box and
+wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/lib/city3d/regions.ts`.
+
+- New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count
+  (3.3 m a floor), 47% neither: those get the middle height of the eight nearest known buildings of their size.
+- Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs under 6 m are drawn in steps; taller ones, and tower sides
+  that lean over 60 m or more, are smooth faces in the `s` file.
+- Wall colour and material are the source's where it gives them (about 13,200 New York shapes have a colour), toned down because
+  listed colours are stronger than weathered walls. The rest is estimated. Windows are always estimated. No trees.
+- Roofs take the map's own aerial picture (Esri World Imagery, fetched by the browser, never stored in the tiles).
+
+### Famous buildings and the look of the walls
+
+- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center, 53 West 53rd, One Vanderbilt, 270 Park; in London the Shard, the Gherkin, 122 Leadenhall Street, St Paul's, the Elizabeth Tower and the Palace of Westminster) and a list of about thirty
+  more whose wall colour the source leaves out. Heights and shapes come from published descriptions. Openly licensed photos
+  were looked at to judge colour and proportion; no photo or model is copied into anything. Shapes upright blocks cannot give
+  are written as a small `s` file (`VTM1`) beside the tile's `o` file.
+- `facades.py FOLDER` renders the 27 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
+  no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
+
+### Real photos on the walls (Midtown)
+
+`shared/cityPhotoSets.ts` lists openly licensed photos (paid use allowed with credit, no share-alike), where each was taken
+from, and the places that have changed since. The map lays them back onto the buildings (`client/src/lib/city3d/photo.ts`);
+the site fetches each photo from Wikimedia Commons once and serves its own copy (`server/cityPhotos.ts`). Computers only.
+
+- A piece of wall no photo shows repeats what is seen of the same building, else it stays drawn. Photos are from 2009 to 2023.
+- To add a photo: note its position, view and focal length from its details, then line up eight or more roof corners of known
+  buildings until they sit within about a building's edge of the picture, and list newer buildings as gaps.
+
 ## A whole country: the Netherlands
 
 `run_country.sh nl` builds every map tile on a rented server and uploads it to the tiles bucket under `city3d/nl/`. Buildings
