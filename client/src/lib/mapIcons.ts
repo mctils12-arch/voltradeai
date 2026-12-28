@@ -1307,6 +1307,24 @@ function twoTonePicture(name: string, color: string, px: number): ImageData | nu
   return img;
 }
 
+/** A shape's coverage at any size, for the standing symbols of the tilted map (lib/standingSymbols.ts):
+ *  one-colour shapes are cut from their distance field, two-tone ones are drawn, body and water apart. */
+export interface SymbolCoverage { size: number; body: Uint8ClampedArray; water: Uint8ClampedArray | null }
+export function symbolCoverage(name: string, scale: number): SymbolCoverage | null {
+  const size = Math.round(S * scale), two = twoTone[name];
+  if (two) return { size, body: draw(S, two.body, size / S).data, water: draw(S, two.water, size / S).data };
+  const f = rasterOf(name);
+  if (!f) return null;
+  const body = new Uint8ClampedArray(size * size * 4), n = f.width, k = n / size, slope = 8 * (size / S);
+  const at = (x: number, y: number) => f.data[(Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))) * 4 + 3];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) * k - 0.5, v = (y + 0.5) * k - 0.5, i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j;
+    const d = (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q;
+    body[(y * size + x) * 4 + 3] = 255 * Math.max(0, Math.min(1, (d / 255 - 0.75) * slope + 0.5));
+  }
+  return { size, body, water: null };
+}
+
 /** One raster per shape for the whole session: the map registration, the
  *  legend, a second map (the landing globe, the procedures panel) and a
  *  re-registration after a lost WebGL context all read the same pixels
@@ -1394,7 +1412,7 @@ function answerMissing(map: IconMap): void {
   if (!map.on || answering.has(map)) return;
   answering.add(map);
   map.on("styleimagemissing", (e: { id: string }) => {
-    if (e.id.startsWith("vt-")) addIcon(map, e.id);
+    if (e.id.startsWith("vt-") && !e.id.includes("^")) addIcon(map, e.id);   // "^": lib/standingSymbols.ts draws it
   });
 }
 

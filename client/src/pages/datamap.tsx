@@ -15,6 +15,7 @@ import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
 import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
+import { StandingSymbols, type StandMap } from "@/lib/standingSymbols";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
@@ -7580,6 +7581,14 @@ export default function DataMapPage() {
       setCityStatus(null);
     };
   }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
+
+  // On the tilted map the symbols stand up as solid signs and city names hang over their city (lib/standingSymbols.ts).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const standing = new StandingSymbols({ map: map as unknown as StandMap, cityNames: ["places-city"] });
+    return () => { try { standing.dispose(); } catch { /* the map is gone, and its layers with it */ } };
+  }, [mapReady]);
 
   // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
   // own guard cannot fire on the globe projection).

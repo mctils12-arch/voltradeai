@@ -127880,3 +127880,15 @@ NOT CHECKED: the live map in a browser, frame rate, a real phone, `npm run visua
 ROLLBACK: revert.
 NEXT: look at it on the owner's phone after release; the space junk shapes stay with their layer.
 STARVED: no.
+## 2026-12-28 (owner-asked, 07:52 ET) [PRODUCT] — Symbols and labels stand up on the tilted map (client/src/lib/standingSymbols.ts new; mapIcons.ts, layerSymbols.ts, datamap.tsx) (v1.0.1856)
+TERRITORY: how symbol layers look past 40 degrees of tilt. The flat map, the 3D models, planes, ships, trains and wind are not touched. Sits on top of the redrawn symbols (#2238).
+ASK (Mike, verbatim): "how do we make the labels look more 3d on the map".
+FOUND: on the tilted map a flat symbol centred on its spot floats, and one that turns with the map (cameras, plate readers) lies on the ground and shrinks to a dash; line names lie down too.
+CHANGED: past 40 degrees (back under 28) each registry symbol is asked for as "<symbol>^<colour>", a picture of the same drawing as a solid block on a stem, foot and soft shadow on the spot; towers and turbines stand without a stem. Line and road names face the viewer. City names hang on a thin line over the city. Symbols with a heading stay flat. Every layer gets back exactly what it had.
+WHY THIS WAY: they stay maplibre's own symbol layers, so hills hide them, taps, filters and clutter rules go on, and a frame draws the same number of symbols. Moving symbols with icon-translate shifts them along the ground, not up; patching maplibre's shaders is brittle; an own billboard layer needs its own data feed and tap handling.
+SPEED, live site in the owner's Chrome (Intel Iris Xe, 2560x1305), 17 layers on, own tab, the new code run on the page: flat view z8.4, today's symbols 50 to 67 ms a frame, redrawn ones 50 to 67. Tilted 64 degrees z10.2: flat 117 to 167 ms, standing 100 to 150. No difference beyond the spread between runs; the tilted map with many layers is slow by itself. The first tilt laid 16 layers out again within 8 s with one long task of 335 ms (the outline is drawn with fewer passes since, about 2 ms a picture in Node). 74 pictures, about 24 KB each.
+TESTS: standingSymbols.test.ts new (11).
+CHECKED by eye on the live site: Tri-Cities and uptown Charlotte, 2560 px wide and at 412x800.
+NOT DONE: buildings do not hide a symbol behind them (maplibre draws symbols over 3D buildings). NOT CHECKED: a real phone's frame rate, `npm run visual` (no browser in this container).
+ROLLBACK: revert.
+STARVED: no.
