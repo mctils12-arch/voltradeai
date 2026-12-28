@@ -229,6 +229,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNot
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installMapOpening } from "@/lib/mapOpening";
+import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
 import { installViewOnce } from "@/lib/viewOnce";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
@@ -4759,6 +4760,8 @@ export default function DataMapPage() {
         // The ground's height and what is under the mouse, asked thousands of
         // times, answered once per view and per mouse move (lib/groundLookups.ts).
         installGroundLookups(map);
+        // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
+        installCanvasSize(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.

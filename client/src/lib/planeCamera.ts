@@ -110,6 +110,18 @@ export function planeCamera(v: CraftView): { lng: number; lat: number; zoom: num
   return { lng: c.lng, lat: c.lat, zoom: zoomAtCamMeters(D + slantM, c.lat, v.camPx) };
 }
 
+/** The zoom to write while the camera rides with a craft. The exact one drifts
+ *  by a millionth of a level a frame as the craft changes latitude, and for
+ *  MapLibre any change is a zoom: it works out the paint of every layer again
+ *  and announces the start, the step and the end of a zoom, on every frame.
+ *  `live` stands while the exact one is within FOLLOW_ZOOM_HOLD of it: under a
+ *  tenth of a pixel at the edge of a 4K view, nothing at the craft, since the
+ *  centre is the craft's own whatever the zoom. */
+export const FOLLOW_ZOOM_HOLD = 5e-5;
+export function rideZoom(live: number, exact: number): number {
+  return Math.abs(exact - live) < FOLLOW_ZOOM_HOLD ? live : exact;
+}
+
 /** The map's centre with the craft in the middle of the view: the ground point
  *  behind it. Height, tilt and heading decide it; the zoom does not. For
  *  whatever moves the camera to a plane without the rig. */

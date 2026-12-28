@@ -43,7 +43,7 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock } from "@/lib/planeCamera";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
@@ -296,7 +296,7 @@ export default function MapNavCluster({
       const maxJump = ft.replay ? camMetersAtZoom(rig.cur.zoom, ft.lat, camPx) / 6 / 111_320 : null;
       stepLock(f.lock, ft, dtRef.current, maxJump);
       const want = at();
-      const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom));
+      const zoom = rideZoom(map.getZoom(), Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom)));
       f.mapZoom = zoom;
       return { lng: want.lng + f.lock.dLng, lat: clampLat(want.lat + f.lock.dLat), zoom };
     };
