@@ -163,7 +163,7 @@ function ApiKeys() {
       )}
       {active.length >= data.max_keys ? <p className="vt-acct-note">You have {data.max_keys} keys, the most an account can have. Turn one off to make another.</p> : (
         <form className="vt-acct-form" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-          <label>What is the key for?<input value={label} maxLength={60} required placeholder="My laptop" onChange={(e) => setLabel(e.target.value)} /></label>
+          <label>What is the key for?<input value={label} maxLength={60} required placeholder="For example, my laptop" onChange={(e) => setLabel(e.target.value)} /></label>
           <div className="vt-acct-actions"><button className="vt-acct-btn" disabled={create.isPending || !label.trim()}>{create.isPending ? "Making it…" : "Make a key"}</button></div>
         </form>
       )}
@@ -234,7 +234,7 @@ export default function ProfilePage({ me }: { me: Me }) {
             <Row title="Devices" note={p.keptDevices ? `${p.keptDevices} ${p.keptDevices === 1 ? "device stays" : "devices stay"} signed in for up to 30 days.` : "No device is set to stay signed in."}><Devices /></Row>
             <Row title="Map settings" note="Your view, units and watched planes, to carry from one device to another."><MapSettings savedAt={p.mapSavedAt} /></Row>
             <Row title="API keys" note={<>Use the data in your own software{limits ? <>, up to {limits.perMinute} requests a minute and {limits.perDay.toLocaleString("en-US")} a day</> : null}. <a href="/developers" onClick={go("/developers")}>How it works</a></>}><ApiKeys /></Row>
-            <Row title="Delete account" note="Removes your account, name, watchlist, saved map and API keys. It can't be undone."><DeleteAccount allowed={p.canDelete} /></Row>
+            <Row title="Delete account" note="Removes your account, name, watchlist, saved map and API keys. It can&rsquo;t be undone."><DeleteAccount allowed={p.canDelete} /></Row>
             <footer className="vt-acct-foot"><a href="/contact" onClick={go("/contact")}>Contact</a><a href="/terms">Terms</a></footer>
           </>
         )}

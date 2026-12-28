@@ -953,7 +953,7 @@ export default function LoginPage({ onLogin, notice, intro, create }: LoginProps
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
             <input
-              type="password" placeholder={`Password (${PASSWORD_MIN} or more characters)`} autoComplete="new-password" aria-label="Password" value={password}
+              type="password" placeholder={`Password (${PASSWORD_MIN}+ characters)`} autoComplete="new-password" aria-label="Password" value={password}
               onChange={e => setPassword(e.target.value)} required
               style={inputStyle}
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}

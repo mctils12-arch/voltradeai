@@ -22,7 +22,7 @@
 .vt-acct-nav-links { display: flex; gap: 4px; }
 
 .vt-acct-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 9px;
-  border: 1px solid var(--border); background: transparent; color: var(--text-primary); font: 600 15px/1 var(--font-body); letter-spacing: normal;
+  border: 1px solid var(--border-color); background: transparent; color: var(--text-primary); font: 600 15px/1 var(--font-body); letter-spacing: normal;
   text-decoration: none; white-space: nowrap; cursor: pointer; transition: background .15s, border-color .15s; }
 .vt-acct-btn:hover:not(:disabled) { border-color: var(--text-secondary); }
 .vt-acct-btn:active:not(:disabled) { background: var(--bg-card-hover); }
@@ -35,7 +35,7 @@
 
 .vt-acct-main { padding-top: 48px; padding-bottom: 96px; }
 .vt-acct-head { display: flex; align-items: center; gap: 24px; padding-bottom: 40px; }
-.vt-acct-badge { flex: none; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border);
+.vt-acct-badge { flex: none; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border-color);
   background: var(--bg-secondary); color: var(--accent-bright); font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
 .vt-acct-head h1 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.05; letter-spacing: -0.04em; font-weight: 700; overflow-wrap: anywhere; }
 .vt-acct-head p { color: var(--text-secondary); font-size: 16px; margin-top: 8px; overflow-wrap: anywhere; }
@@ -45,7 +45,7 @@
 .vt-acct-row > div:first-child p { color: var(--text-secondary); font-size: 15px; margin-top: 8px; max-width: 36ch; }
 .vt-acct-form { display: grid; gap: 16px; max-width: 460px; }
 .vt-acct-form label { display: grid; gap: 8px; font-size: 14px; color: var(--text-secondary); }
-.vt-acct-form input { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-secondary);
+.vt-acct-form input { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--border-color); background: var(--bg-secondary);
   color: var(--text-primary); font: 400 16px var(--font-body); letter-spacing: normal; }
 .vt-acct-form input[readonly] { background: transparent; color: var(--text-secondary); }
 .vt-acct-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -64,7 +64,7 @@
 .vt-acct-keys li:first-child { padding-top: 0; }
 .vt-acct-keys b { display: block; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
 .vt-acct-keys span { display: block; font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
-.vt-acct-newkey { display: grid; gap: 12px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-secondary); }
+.vt-acct-newkey { display: grid; gap: 12px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-secondary); }
 .vt-acct-newkey code { font: 400 14px/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: all; }
 
 .vt-acct-foot { padding-top: 32px; border-top: 1px solid var(--border-subtle); font-size: 14px; color: var(--text-secondary); }
@@ -80,3 +80,4 @@
   .vt-acct-row { grid-template-columns: minmax(0, 1fr); padding: 28px 0; gap: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { .vt-acct-wait-bar { animation: none; } }
+.vt-acct-row > div:first-child a { color: var(--accent-bright); text-underline-offset: 3px; }

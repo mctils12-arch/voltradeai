@@ -17,7 +17,7 @@ export function useMe(watch = false) {
     retry: retryTransient,
     // a sign-in that ends while the map is open is noticed within minutes, or on coming back to the tab
     refetchInterval: watch ? 5 * 60_000 : false,
-    refetchOnWindowFocus: watch,
+    refetchOnWindowFocus: watch ? "always" : false,
   });
 }
 

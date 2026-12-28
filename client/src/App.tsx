@@ -140,7 +140,7 @@ function LoginRoute() {
   return (
     <LoginPage
       create={asked.has("new")}
-      intro={asked.has("next") ? "A free account opens the map and everything on it." : null}
+      intro={asked.has("next") ? "A free account opens the whole site." : null}
       onLogin={async () => { await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); go(); }}
     />
   );
