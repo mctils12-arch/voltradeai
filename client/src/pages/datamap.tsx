@@ -240,6 +240,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNot
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installPhotoLoader } from "@/lib/photoLoader";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
@@ -393,7 +394,7 @@ import { gibsLatestDate as sstGibsLatestDate, gibsServedDate as sstGibsServedDat
 import { GIBS_SST, SST_MAX_ZOOM, SST_LATENCY_DAYS, SST_SOURCE, SST_LAYER, sstGradientCss, sstTicks, sstStatus, bindDisposeMap as sstBindDispose, dispose as sstDispose } from "@/lib/seaSurfaceTemp";
 import { useGibsDateClamp } from "@/lib/gibsLatest";
 import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
-import { attachImageryZoomLimit, imageryZoomStop } from "@/render/imageryZoomLimit";
+import { attachImageryZoomLimit, imageryZoomStop, type CloserLook } from "@/render/imageryZoomLimit";
 import { attachMapPerfHud } from "@/render/mapPerfHud";
 import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
@@ -447,7 +448,7 @@ import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPaddi
 import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
 import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
-import { groundBehind } from "@/lib/planeCamera";
+import { CLOSEST_LENGTH_M, groundBehind } from "@/lib/planeCamera";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
@@ -4821,8 +4822,12 @@ export default function DataMapPage() {
         // previous bake stays on screen meanwhile; nothing is dropped.
         // The photo is drawn the moment it is there, also while the camera moves.
         // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
-        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
-          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        // Photos are fetched and unpacked in a worker (lib/photoLoader.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => {
+          installPhotoLoader(maplibregl as unknown as Parameters<typeof installPhotoLoader>[0], tm._source,
+            () => new Worker(new URL("../lib/photoWorker.ts", import.meta.url), { type: "module" }));
+          installPhotoTone(tm, createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context));
+        });
         bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
@@ -5801,6 +5806,7 @@ export default function DataMapPage() {
   // ── FOLLOW ↔ FREE LOOK around the selection (owner 2026-12-15; lib/selectionCamera.ts) ──
   // Where the selected MOVING thing is drawn right now: the plane's marker (it glides between fixes), else
   // its last real fix; a satellite's propagated position. Static features (lines, sites) have no arrow.
+  const closerLookRef = useRef<CloserLook>(() => null);
   const selectedLonLat = (): { lon: number; lat: number; altM?: number } | null => {
     const d = detailRef.current;
     if (!d) return null;
@@ -5816,6 +5822,12 @@ export default function DataMapPage() {
       return t ? { lon: t.lonDeg, lat: t.latDeg, altM: t.altKm * 1000 } : null;
     }
     return null;
+  };
+  // what may be seen closer than the ground's photo is sharp: a held craft has a stop of its own (lib/planeCamera, the satellite camera)
+  closerLookRef.current = () => {
+    if (flightFollowRef.current || centredRef.current?.plane || satFollowRef.current?.lockMode || inspectRef.current) return "held";
+    const kind = detailRef.current?.kind, at = kind === "vessel" ? shipLayerRef.current?.getSelectedLonLat() : kind === "aircraft" && flightOnGroundRef.current ? selectedLonLat() : null;
+    return at ? { lng: at.lon, lat: at.lat, lengthM: kind === "vessel" ? 200 : flightModelRef.current?.lengthM || CLOSEST_LENGTH_M } : null;
   };
   const selectionFollowing = () => flightFollowRef.current || !!satFollowRef.current?.lockMode;
   // FREE LOOK: hand the camera back; the selection, its highlight and its track stay
@@ -7879,8 +7891,8 @@ export default function DataMapPage() {
     // panel note points to it.
     if (enabled.imagery) setStatus("imagery", "active", undefined, "capture date of the view centre shown on-map (bottom-left); dates vary within a view");
     else setStatus("imagery", "off");
-    // the camera stops where Esri's imagery stops (owner report 2026-12-06)
-    if (esriDrawn) return attachImageryZoomLimit(map);
+    // the camera stops where the photo of the place stops being sharp, under every picture of the ground (render/imageryZoomLimit)
+    if (enabled.imagery && mapPreset !== "minimal") return attachImageryZoomLimit(map as unknown as Parameters<typeof attachImageryZoomLimit>[0], () => closerLookRef.current());
   }, [enabled.imagery, mapReady, setStatus, mapPreset]);
 
   // `?perf=1`: frame times, tiles, long tasks and heap, with "copy numbers",
@@ -7970,7 +7982,7 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !cityShown) return;
-    const layer = new CityLayer({ map, phone: handheld(window.innerWidth, window.innerHeight, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    const layer = new CityLayer({ map, phone: handheld(window.screen.width, window.screen.height, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
