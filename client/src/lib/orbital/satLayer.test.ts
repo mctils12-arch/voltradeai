@@ -21,7 +21,11 @@ import {
   glideRepaintDelaySec,
   tickAnchorFromEpoch,
   MAX_ANCHOR_LAG_MS,
+  GLIDE_STEP_PX,
+  OVERLOAD_GAP_MS,
+  nearnessFactor,
 } from './satLayer.js';
+import { setOverloaded } from '../deviceTier.js';
 import { metersPerPixel } from '../lod.js';
 import { OCCLUSION_RADIUS } from './occlusion.js';
 
@@ -273,7 +277,8 @@ test('render in the dead band schedules ONE paced repaint timer instead of a per
   const { SAT_STRIDE } = await import('./satBuffer.js');
   let repaints = 0;
   const timers: Array<{ cb: () => void; ms: number }> = [];
-  const fakeMap = { getZoom: () => 7, getCenter: () => ({ lat: 0 }), triggerRepaint: () => { repaints++; } };
+  // z4: a quarter pixel takes the fastest satellite 153 ms (it was one whole pixel, at z7, until 2026-12-27)
+  const fakeMap = { getZoom: () => 4, getCenter: () => ({ lat: 0 }), triggerRepaint: () => { repaints++; } };
   const layer = new SatLayer({
     now: () => 1100,
     setTimeoutFn: (cb, ms) => { timers.push({ cb: cb as () => void, ms }); return timers.length; },
@@ -288,8 +293,8 @@ test('render in the dead band schedules ONE paced repaint timer instead of a per
   assert.equal(layer.getRenderFailed(), false, 'stubbed render path must not trip the failure latch');
   assert.equal(repaints, before, 'dead band: no synchronous per-frame repaint request');
   assert.equal(timers.length, 1, 'exactly one paced repaint timer scheduled');
-  const expectedMs = (metersPerPixel(0, 7) / MAX_GROUND_TRACK_SPEED_MPS) * 1000;
-  assert.ok(Math.abs(timers[0].ms - expectedMs) < 1e-6, 'timer waits until ~one pixel of worst-case motion');
+  const expectedMs = GLIDE_STEP_PX * (metersPerPixel(0, 4) / MAX_GROUND_TRACK_SPEED_MPS) * 1000;
+  assert.ok(Math.abs(timers[0].ms - expectedMs) < 1e-6, 'timer waits until the fastest has moved a quarter pixel');
   // a second render while the timer is pending must not stack another
   layer.render(gl, RENDER_ARGS());
   assert.equal(timers.length, 1, 'single pending timer, never a pile-up');
@@ -318,6 +323,71 @@ test('render at close zoom keeps the continuous glide loop (no timer, direct rep
   assert.equal(layer.getRenderFailed(), false);
   assert.equal(repaints, before + 1, 'close zoom: per-frame repaint request continues');
   assert.equal(timers.length, 0, 'no paced timer needed when the per-frame loop runs');
+});
+
+test('no satellite steps more than a quarter pixel between frames, at any zoom (owner 2026-12-27: "not just a smooth movement")', () => {
+  for (let z = 0; z <= 14; z += 0.5) {
+    for (const near of [1, 2, 4]) {
+      const d = glideRepaintDelaySec(0, z, null, GLIDE_STEP_PX, near);
+      if (d == null) { assert.ok(z < 1, `z${z}: always moving`); continue; }
+      const stepPx = (MAX_GROUND_TRACK_SPEED_MPS * near * d) / metersPerPixel(0, z);
+      assert.ok(stepPx <= GLIDE_STEP_PX + 1e-9, `z${z}: ${stepPx} px`);
+    }
+  }
+  assert.ok(GLIDE_STEP_PX <= 0.25);
+  // it asked for one frame a second here, a step of three quarters of a pixel
+  assert.ok(glideRepaintDelaySec(0, 2.6, null, GLIDE_STEP_PX, 1)! < 0.45);
+});
+
+test('nearnessFactor: a low satellite is nearer than the ground, so it crosses the screen faster', () => {
+  assert.equal(nearnessFactor(null), 1, 'no camera height: the ground speed');
+  assert.ok(Math.abs(nearnessFactor(10_000) - 1.058) < 0.001);
+  assert.equal(nearnessFactor(1100), 2);
+  for (const km of [50, 550, 700]) assert.equal(nearnessFactor(km), 4, `${km} km: capped`);
+});
+
+test('satellites and space junk on one map wait for the same frame; an overloaded device keeps a gap, not a hop', async () => {
+  const { SatLayer } = await import('./satLayer.js');
+  const { SAT_STRIDE } = await import('./satBuffer.js');
+  const timers: Array<{ cb: () => void; ms: number }> = [];
+  let zoom = 4, repaints = 0;
+  const map = { getZoom: () => zoom, getCenter: () => ({ lat: 0 }), triggerRepaint: () => { repaints++; } };
+  const gl = makeGlStub();
+  const mk = () => {
+    const l = new SatLayer({ now: () => 1100, setTimeoutFn: (cb, ms) => { timers.push({ cb: cb as () => void, ms }); return timers.length; }, clearTimeoutFn: () => {} });
+    l.onAdd(map as any, gl); l.updatePositions(new Float32Array(SAT_STRIDE)); l.setTickTime(1000);
+    return l;
+  };
+  const sats = mk(), junk = mk();
+  sats.render(gl, RENDER_ARGS()); junk.render(gl, RENDER_ARGS());
+  assert.equal(timers.length, 1, 'one frame asked for, not one each');
+  timers[0].cb();
+  junk.render(gl, RENDER_ARGS()); sats.render(gl, RENDER_ARGS());
+  assert.equal(timers.length, 2, 'and again after it was drawn');
+  junk.onRemove(map as any, gl); // it held the wait
+  sats.render(gl, RENDER_ARGS());
+  assert.equal(timers.length, 3, 'a layer that leaves does not take the frame with it');
+  timers[2].cb();
+  zoom = 9;
+  setOverloaded(true);
+  try {
+    const before = repaints;
+    sats.render(gl, RENDER_ARGS());
+    assert.equal(repaints, before);
+    assert.equal(timers[3].ms, OVERLOAD_GAP_MS);
+    assert.ok(OVERLOAD_GAP_MS <= 150, 'three hops a second is what this replaced');
+  } finally { setOverloaded(false); }
+});
+
+test('getGlideSec: what stands on a satellite can move by the same amount as its dot', async () => {
+  const { SatLayer } = await import('./satLayer.js');
+  let now = 1000;
+  const l = new SatLayer({ now: () => now });
+  assert.equal(l.getGlideSec(), 0, 'no pass yet');
+  l.setTickTime(1000); now = 1400;
+  assert.equal(l.getGlideSec(), 0.4);
+  now = 60_000;
+  assert.equal(l.getGlideSec(), MAX_GLIDE_SEC);
 });
 
 test('getGlobeCamera: non-null through the whole transition band, null only at full mercator (2026-07-31 far-side pick fix)', async () => {
