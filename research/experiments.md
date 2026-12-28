@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1829)
+TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
+ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
+FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
+CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
+MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
+OPEN BEFORE RELEASE: the still picture of the tilted Gulf coast differed in one check (see the note); repeat it.
+NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
+ROLLBACK: drop the installMapOpening line in datamap.tsx.
+NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — EVERY LAYER ON, ONCE LOADED: about 9 to 20 frames a second on the owner's laptop; lightning was most of a one-second frame (client/src/lib/loadedMap.ts + test, new; lightning.ts + test, riverGauges.ts, airMonitors.ts, refineries.ts, snotel.ts, two lines of client/src/pages/datamap.tsx) (v1.0.1825)
 TERRITORY: T-CLIENT map speed. Builds on the many-layers change (PR #2201) and needs it first. No bot, strategy or measurement code.
 WHY: owner: all layers on, no slowdown. #2201 made opening the map about 3 times faster and left the loaded map as it was.
