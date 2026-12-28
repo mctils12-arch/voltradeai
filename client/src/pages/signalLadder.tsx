@@ -64,7 +64,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingUp size={16} />
         <div>
-          <div className="vt-filings-title">Signal strength</div>
+          <h1 className="vt-filings-title">Signal strength</h1>
           <div className="vt-filings-sub">
             What we tested, how it came out, and what failed.
           </div>
@@ -88,7 +88,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>How far each one got</span>
+                <h2>How far each one got</h2>
                 <span className="vt-quality-section-sub">
                   counting the stage where each one is now, or where it failed
                 </span>
@@ -116,16 +116,16 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>By subject</span>
+                <h2>By subject</h2>
                 <span className="vt-quality-section-sub">choose one to narrow the list below</span>
               </div>
               <div className="vt-ladder-cat-chips">
-                <button type="button" className={`vt-ladder-cat-chip${activeCategory === null ? " vt-ladder-cat-chip-on" : ""}`}
+                <button type="button" aria-pressed={activeCategory === null} className={`vt-ladder-cat-chip${activeCategory === null ? " vt-ladder-cat-chip-on" : ""}`}
                         onClick={() => setActiveCategory(null)}>
                   All ({data.summary.total})
                 </button>
                 {categories.map((c) => (
-                  <button key={c.cat} type="button"
+                  <button key={c.cat} type="button" aria-pressed={activeCategory === c.cat}
                           className={`vt-ladder-cat-chip${activeCategory === c.cat ? " vt-ladder-cat-chip-on" : ""}`}
                           onClick={() => setActiveCategory(c.cat === activeCategory ? null : c.cat)}>
                     {c.label} ({c.count})
@@ -136,7 +136,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>The list</span>
+                <h2>The list</h2>
                 <span className="vt-quality-section-sub">{visibleRoots.length} shown, furthest stage first</span>
               </div>
               <div className="vt-ladder-list">

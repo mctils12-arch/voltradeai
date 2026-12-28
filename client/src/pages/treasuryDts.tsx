@@ -85,7 +85,7 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Banknote size={16} />
         <div>
-          <div className="vt-filings-title">Treasury daily statement</div>
+          <h1 className="vt-filings-title">Treasury daily statement</h1>
           <div className="vt-filings-sub">
             Money in and out of the US government's cash account.{" "}
             {data?.record_date ? `Statement of ${dayWords(data.record_date)}, ${data.count ?? 0} lines. ` : ""}

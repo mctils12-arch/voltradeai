@@ -105,7 +105,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Database size={16} />
         <div>
-          <div className="vt-filings-title">Data sources</div>
+          <h1 className="vt-filings-title">Data sources</h1>
           <div className="vt-filings-sub">
             {inv && !inventory.warming
               ? `${streams.length} archived streams, ${fmtBytes(totalBytes)} in all. This is every data source we record.`
@@ -119,9 +119,9 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
       </div>
 
       <div className="vt-streams-body om-sb">
-        <div className="vt-filings-filters" role="tablist" aria-label="Filter by health">
+        <div className="vt-filings-filters" role="group" aria-label="Filter by health">
           {FILTERS.map((f) => (
-            <button key={f} type="button" role="tab" aria-selected={filter === f}
+            <button key={f} type="button" aria-pressed={filter === f}
                     className={`vt-filings-filter${filter === f ? " active" : ""}`}
                     onClick={() => setFilter(f)}>
               {f === "all" ? "all" : HEALTH_LABEL[f]} {streams.length > 0 ? `(${counts[f] ?? 0})` : ""}
@@ -184,7 +184,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
         {feeds ? (
           <section className="vt-streams-feeds" data-vt-faa-feeds data-state={feeds.view ? (feeds.failed ? "stale" : "ready") : "unreadable"} aria-label="FAA live feeds">
             <div className="vt-streams-feedshead">
-              <span className="vt-streams-name">FAA live feeds</span>
+              <h2 className="vt-streams-name">FAA live feeds</h2>
               <span className="vt-filings-sub" data-vt-faa-feeds-say>
                 {feeds.view ? feedsSentence(feeds.view) : "The feed status could not be read just now."}
                 {feeds.view && feeds.failed ? " · the last update didn't load, so this is the one before it" : ""}

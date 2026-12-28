@@ -62,7 +62,7 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Electric grid generation by fuel (EIA)</div>
+          <h1 className="vt-filings-title">Electric grid generation by fuel (EIA)</h1>
           <div className="vt-filings-sub">
             Hourly electricity generated from each fuel, as the EIA publishes it. {newestHoursLine(respondents.map((r) => r.latest_period))}{" "}
             {data?.time ? <>We last checked for newer hours at {dayWords(fmtDateTime(data.time))}. </> : null}

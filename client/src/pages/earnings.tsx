@@ -68,7 +68,7 @@ function EarningsView({ onBack, retry }: { onBack: () => void; retry: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <FileText size={16} />
         <div>
-          <div className="vt-filings-title">Company earnings releases (SEC 8-K, Item 2.02)</div>
+          <h1 className="vt-filings-title">Company earnings releases (SEC 8-K, Item 2.02)</h1>
           <div className="vt-filings-sub">
             {rows === null ? null : <>{filings.length.toLocaleString()} {filings.length === 1 ? "release" : "releases"}, shown as filed.{" "}</>}
             {covered ? <><span data-vt-coverage>{covered}</span> (counted by the day we saved them, UTC).{" "}</> : null}

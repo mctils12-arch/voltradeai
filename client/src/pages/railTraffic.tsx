@@ -46,7 +46,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrainFront size={16} />
         <div>
-          <div className="vt-filings-title">Rail carloads by week, large US railroads</div>
+          <h1 className="vt-filings-title">Rail carloads by week, large US railroads</h1>
           <div className="vt-filings-sub">
             Carloads as the railroads report them to their regulator.{" "}
             <span data-vt-rail-week>{data?.latestWeek ? `The newest week is ${dayWords(data.latestWeek)}. ` : ""}</span>

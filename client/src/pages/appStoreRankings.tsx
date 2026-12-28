@@ -54,7 +54,7 @@ export default function AppStoreRankingsView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Smartphone size={16} />
         <div>
-          <div className="vt-filings-title">App Store rankings for well-known consumer apps</div>
+          <h1 className="vt-filings-title">App Store rankings for well-known consumer apps</h1>
           <div className="vt-filings-sub">
             Daily US chart position and star rating for the apps of 16 listed companies.
             {data?.from_saved ? ` ${SAVED_ROWS_LINE}` : data?.time ? ` Updated ${new Date(data.time).toLocaleString()}.` : ""}{" "}

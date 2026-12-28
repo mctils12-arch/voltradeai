@@ -5497,7 +5497,7 @@ async function main() {
         if (l1 !== "2026-11-18:0 2026-11-17:0 2026-11-16:1") fail(`after closing the newest day and opening the oldest the lines are "${l1}"`);
         if ((await rowCount()) !== 25) fail(`the oldest day opened with ${await rowCount()} rows, expected its first 25`);
         // a filter keeps every day's line and says what matched
-        await page.locator('.vt-filings-filter[role="tab"]', { hasText: "Buys" }).first().click();
+        await page.locator('.vt-filings-filter[aria-pressed]', { hasText: "Buys" }).first().click();
         await page.waitForTimeout(200);
         const l2 = await lines();
         if (l2.length !== 3) fail(`a filter left ${l2.length} day lines, expected 3`);
@@ -6102,7 +6102,7 @@ async function main() {
           else {
             await btn.hover();
             await page.waitForTimeout(150);
-            const items = await page.$$eval(".nav-dropdown-menu [role='menuitem'] .analyze-dropdown-label", (els) => els.map((e) => (e.textContent || "").trim()));
+            const items = await page.$$eval(".nav-dropdown-menu .analyze-dropdown-item .analyze-dropdown-label", (els) => els.map((e) => (e.textContent || "").trim()));
             if (items.join(",") !== "Bot,Dossier,Forecast,Brain") fail(`the AI Engine menu reads [${items.join(", ")}]`);
             const inside = await page.evaluate(() => { const m = document.querySelector(".nav-dropdown-menu"); if (!m) return false; const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
             if (!inside) fail("the AI Engine menu leaves the viewport");
@@ -23133,7 +23133,7 @@ async function main() {
       if (!inn.signOutShown) siFailures.push("signinreturn: after signing in the header still offers Sign in");
       await page.close();
 
-      // 2 ── every other tab behaves as before: the view replaces the shell, a plain sign-in lands on the bot page
+      // 2 ── on every other tab the view replaces the shell, and a plain sign-in returns to the tab it was pressed on
       const other = await openApp(ctx, "#/scanner", siErrors);
       await other.waitForSelector('.desktop-nav button[aria-label="Sign in"]', { timeout: 15000 });
       await other.click('.desktop-nav button[aria-label="Sign in"]');
@@ -23147,7 +23147,7 @@ async function main() {
       await other.waitForSelector("main.page-container", { timeout: 8000 }).catch(() => {});
       await other.waitForTimeout(600);
       siInfo.otherTabAfter = await other.evaluate(() => location.hash);
-      if (siInfo.otherTabAfter !== "#/bot") siFailures.push(`signinreturn: a plain sign-in from the Scanner tab landed on ${siInfo.otherTabAfter} (it lands on the bot page, as before)`);
+      if (siInfo.otherTabAfter !== "#/scanner") siFailures.push(`signinreturn: a plain sign-in from the Scanner tab landed on ${siInfo.otherTabAfter}, not on the Scanner tab`);
       await other.close();
     } catch (e) {
       siFailures.push("signinreturn: battery crashed: " + String(e?.message || e).split("\n")[0]);

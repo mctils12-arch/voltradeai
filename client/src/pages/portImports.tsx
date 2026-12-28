@@ -104,7 +104,7 @@ export default function PortImportsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Ship size={16} />
         <div>
-          <div className="vt-filings-title">US port imports by month</div>
+          <h1 className="vt-filings-title">US port imports by month</h1>
           <div className="vt-filings-sub">
             What each port brought in, by value and by container weight.{" "}
             {months.length > 0 ? `${months.length} month${months.length === 1 ? "" : "s"} on file. ` : ""}

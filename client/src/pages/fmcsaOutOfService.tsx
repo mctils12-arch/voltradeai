@@ -71,7 +71,7 @@ export default function FmcsaOosView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Truck size={16} />
         <div>
-          <div className="vt-filings-title">Truck and bus companies ordered off the road (FMCSA)</div>
+          <h1 className="vt-filings-title">Truck and bus companies ordered off the road (FMCSA)</h1>
           <div className="vt-filings-sub">
             Out-of-service orders issued in the last 45 days. Such an order bars a company from operating.{" "}
             {data?.from_saved ? SAVED_ROWS_LINE : readAtLine("List last read", data?.time)}{" "}

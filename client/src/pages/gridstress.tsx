@@ -118,7 +118,7 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Grid stress, Texas (ERCOT)</div>
+          <h1 className="vt-filings-title">Grid stress, Texas (ERCOT)</h1>
           <div className="vt-filings-sub">
             {reading ? `Reading for ${dayWords(reading.date)}. We hold ${data?.history_depth_days ?? 0} days in all.` : "How busy the Texas grid is for the time of year."}
           </div>

@@ -143,7 +143,7 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Droplet size={16} />
         <div>
-          <div className="vt-filings-title">Drought severity (U.S. Drought Monitor)</div>
+          <h1 className="vt-filings-title">Drought severity (U.S. Drought Monitor)</h1>
           <div className="vt-filings-sub">
             How much of the lower 48 states and eight farm states is in drought, updated weekly.
             {aois.length > 0 ? ` Newest map is dated ${dayWords(latest.get(aois[0])!.map_date)}.` : ""}{" "}

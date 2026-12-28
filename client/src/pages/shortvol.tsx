@@ -7,6 +7,11 @@ import { FeedBody, useFeed } from "@/lib/feed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { historyCount, noHistoryLine } from "@/lib/shortVolumeWords";
 import { dayWords } from "@/lib/dayWords";
+import { pressRow } from "@/lib/pressRow";
+import { asLookup, readKept, writeKept } from "@/lib/keptInSession";
+
+/** the ticker looked up here, kept for this browser tab */
+const KEPT = "vt-lookup-short-volume";
 
 interface TopRatioRow { symbol: string; short_ratio: number; total_vol: number; market: string; }
 interface Summary {
@@ -41,8 +46,8 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
   const trendFeed = useFeed<{ trend?: TrendPoint[] }>("/api/data/short-volume/history?days=60");
   const today = dayFeed.data?.summary ?? null;
   const trend = trendFeed.data?.trend ?? [];
-  const [query, setQuery] = useState("");
-  const [symbol, setSymbol] = useState<string | null>(null);
+  const [symbol, setSymbol] = useState<string | null>(() => readKept(KEPT, asLookup));
+  const [query, setQuery] = useState(symbol ?? "");
   const historyFeed = useFeed<{ series?: SymbolPoint[]; days_on_file?: number }>(
     symbol ? `/api/data/short-volume/history?symbol=${encodeURIComponent(symbol)}&days=90` : null,
   );
@@ -50,15 +55,19 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
 
   // The history opens above the list, a screen or more from the row that was
   // pressed, so it is brought into view when it is asked for.
+  // One that was there when the page opened stays where it is.
   const historyRef = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
   const openHistory = (raw: string) => {
     const sym = raw.trim().toUpperCase();
     if (!sym) return;
+    pressed.current = true;
+    writeKept(KEPT, sym);
     if (sym === symbol) { historyFeed.retry(); scrollToDetails(historyRef.current); }
     setSymbol(sym);
     setQuery(sym);
   };
-  useEffect(() => { if (symbol) scrollToDetails(historyRef.current); }, [symbol]);
+  useEffect(() => { if (symbol && pressed.current) scrollToDetails(historyRef.current); }, [symbol]);
   const lookupSymbol = (e: FormEvent) => { e.preventDefault(); openHistory(query); };
 
   const trendVals = useMemo(() => trend.map((t) => t.agg_short_ratio), [trend]);
@@ -69,7 +78,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingUp size={16} />
         <div>
-          <div className="vt-filings-title">Short-sale volume (FINRA)</div>
+          <h1 className="vt-filings-title">Short-sale volume (FINRA)</h1>
           <div className="vt-filings-sub">
             The share of each day's volume that was sold short. This is not short interest.{" "}
             {today ? `${today.symbols.toLocaleString()} stocks and funds on ${dayWords(today.date)}. ` : ""}
@@ -108,7 +117,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
               placeholder="Look up a ticker"
               aria-label="Look up a ticker's short-volume history"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); if (!e.target.value) writeKept(KEPT, null); }}
             />
             <button type="submit" className="vt-filings-filter" disabled={(historyFeed.loading && !!symbol) || !query.trim()}>
               <Search size={13} /> {historyFeed.loading && symbol ? "Searching…" : "Search"}
@@ -118,6 +127,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
                 {historyCount(series.length, symbol)}
               </span>
             )}
+            <p className="sr-only" role="status">{symbol && historyFeed.data ? historyCount(series.length, symbol) : ""}</p>
           </form>
 
           {symbol && (
@@ -168,9 +178,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
                 </thead>
                 <tbody>
                   {today.top_ratio.map((r) => (
-                    <tr key={r.symbol} tabIndex={0} style={{ cursor: "pointer" }} aria-selected={r.symbol === symbol}
-                        onClick={() => openHistory(r.symbol)}
-                        onKeyDown={(e) => { if (e.key === "Enter") openHistory(r.symbol); }}>
+                    <tr key={r.symbol} {...pressRow(() => openHistory(r.symbol))} style={{ cursor: "pointer" }} aria-selected={r.symbol === symbol}>
                       <td data-l="Ticker"><span className="vt-filings-ticker">{r.symbol}</span></td>
                       <td data-l="Sold short" className="num">{pct(r.short_ratio)}</td>
                       <td data-l="Total volume" className="num">{r.total_vol.toLocaleString()}</td>

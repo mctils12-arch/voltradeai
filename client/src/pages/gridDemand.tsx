@@ -57,7 +57,7 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Electric grid demand (EIA)</div>
+          <h1 className="vt-filings-title">Electric grid demand (EIA)</h1>
           <div className="vt-filings-sub">
             Hourly electricity demand by grid operator, published by the EIA one to two hours later.{" "}
             {data?.time ? <>Read {dayWords(fmtDateTime(data.time))}. </> : null}

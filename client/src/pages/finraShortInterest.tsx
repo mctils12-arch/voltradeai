@@ -65,7 +65,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingDown size={16} />
         <div>
-          <div className="vt-filings-title">Short interest and late deliveries (FINRA)</div>
+          <h1 className="vt-filings-title">Short interest and late deliveries (FINRA)</h1>
           <div className="vt-filings-sub">
             How many shares of each stock are sold short, counted twice a month, and stocks whose sales keep failing to
             settle.

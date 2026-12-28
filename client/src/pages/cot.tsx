@@ -14,6 +14,18 @@ import { FeedBody, useFeed } from "@/lib/feed";
 import { marketMatchesLine } from "@/lib/dataPageWords";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { dayWords } from "@/lib/dayWords";
+import { asLookup, readKept, writeKept } from "@/lib/keptInSession";
+
+/** the search made here and the market opened from it, kept for this browser tab */
+const KEPT = "vt-lookup-cot";
+interface Picked { code: string; market: string }
+function asSearch(v: unknown): { asked: string; picked: Picked | null } | null {
+  const o = (v ?? {}) as { asked?: unknown; picked?: { code?: unknown; market?: unknown } | null };
+  const asked = asLookup(o.asked);
+  if (!asked) return null;
+  const code = asLookup(o.picked?.code), market = asLookup(o.picked?.market);
+  return { asked, picked: code && market ? { code, market } : null };
+}
 
 interface MarketRow {
   code: string;
@@ -60,11 +72,14 @@ export default function CotView({ onBack }: { onBack: () => void }) {
   const hist = useFeed<{ trend?: TrendPoint[] }>("/api/data/cot/history?weeks=52");
   const today = live.warming ? null : live.data;
   const trend = useMemo(() => hist.data?.trend ?? [], [hist.data]);
-  const [query, setQuery] = useState("");
-  const [asked, setAsked] = useState<string | null>(null);
+  const [kept] = useState(() => readKept(KEPT, asSearch));
+  const [query, setQuery] = useState(kept?.asked ?? "");
+  const [asked, setAsked] = useState<string | null>(kept?.asked ?? null);
   const found = useFeed<{ matches?: MarketMatch[] }>(asked ? `/api/data/cot/history?q=${encodeURIComponent(asked)}` : null);
   const matches = asked && found.data ? found.data.matches ?? [] : null;
-  const [picked, setPicked] = useState<{ code: string; market: string } | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(kept?.picked ?? null);
+  useEffect(() => { writeKept(KEPT, asked ? { asked, picked } : null); }, [asked, picked]);
+  const pressed = useRef(false);
   const detail = useFeed<{ series?: MarketPoint[] }>(picked ? `/api/data/cot/history?code=${encodeURIComponent(picked.code)}&weeks=104` : null);
   const series = detail.data?.series ?? [];
   const detailRef = useRef<HTMLDivElement>(null);
@@ -78,7 +93,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
   };
 
   // a picked market opens under the search box: bring it into view, again once its rows are in
-  useEffect(() => { if (picked) scrollToDetails(detailRef.current, "start"); }, [picked, detail.data]);
+  useEffect(() => { if (picked && pressed.current) scrollToDetails(detailRef.current, "start"); }, [picked, detail.data]);
 
   const trendVals = useMemo(() => trend.map((t) => t.total_open_interest), [trend]);
   const ranked = useMemo(() => {
@@ -99,7 +114,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Scale size={16} />
         <div>
-          <div className="vt-filings-title">Futures positions by trader type (CFTC)</div>
+          <h1 className="vt-filings-title">Futures positions by trader type (CFTC)</h1>
           <div className="vt-filings-sub">
             Who holds futures contracts, from the CFTC's weekly Commitments of Traders report.
             {today ? ` ${today.count} markets, positions as of ${dayWords(today.report_date)}.` : ""}{" "}
@@ -147,6 +162,9 @@ export default function CotView({ onBack }: { onBack: () => void }) {
                 {marketMatchesLine(matches.length)}
               </span>
             )}
+            <p className="sr-only" role="status">
+              {picked && detail.data ? `${picked.market}: ${series.length} saved week${series.length === 1 ? "" : "s"}` : matches ? marketMatchesLine(matches.length) : ""}
+            </p>
           </form>
 
           {asked && !found.data && <FeedBody feed={found}>{null}</FeedBody>}
@@ -166,7 +184,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
                       <td data-l="Market">{m.market}</td>
                       <td data-l="Commodity">{m.commodity || "—"}</td>
                       <td data-l="Open contracts" className="num">{fmt(m.open_interest)}</td>
-                      <td><button className="vt-filings-filter" onClick={() => setPicked({ code: m.code, market: m.market })}>View →</button></td>
+                      <td><button className="vt-filings-filter" onClick={() => { pressed.current = true; setPicked({ code: m.code, market: m.market }); }}>View →</button></td>
                     </tr>
                   ))}
                 </tbody>

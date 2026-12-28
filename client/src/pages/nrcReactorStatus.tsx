@@ -54,7 +54,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Nuclear reactor status (NRC daily report)</div>
+          <h1 className="vt-filings-title">Nuclear reactor status (NRC daily report)</h1>
           <div className="vt-filings-sub">
             How close to full power each US nuclear plant is running.{" "}
             {data?.date ? `Report of ${dayWords(data.date)}. ` : ""}
@@ -64,9 +64,9 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
         </div>
       </div>
 
-      <div className="vt-filings-filters" role="tablist" aria-label="Filter by status">
+      <div className="vt-filings-filters" role="group" aria-label="Filter by status">
         {FILTERS.map((f) => (
-          <button key={f} role="tab" aria-selected={filter === f}
+          <button key={f} type="button" aria-pressed={filter === f}
                   className={`vt-filings-filter${filter === f ? " active" : ""}`}
                   onClick={() => setFilter(f)}>
             {f === "all" ? "All" : STATUS_LABEL[f]}

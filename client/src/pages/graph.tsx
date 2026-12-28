@@ -7,6 +7,8 @@ import { ArrowLeft, Search, Share2, Building2, User, Factory, Ship, Landmark } f
 import { useFeed } from "@/lib/feed";
 import { lookupEntity, searchTerm, type GraphAnswer, type GraphRequest } from "@/lib/graphSearch";
 import { scrollToDetails } from "@/lib/scrollToDetails";
+import { asGraph, nameLast, previousStop, stepBack, stepTo, type GraphStop } from "@/lib/graphTrail";
+import { readKept, writeKept } from "@/lib/keptInSession";
 
 type NodeType = "company" | "person" | "facility" | "vessel" | "institution";
 type EdgeType = "insider_of" | "operates" | "calls_at" | "owns";
@@ -49,16 +51,23 @@ function facilitySub(attrs: Record<string, any>): string {
 }
 
 const REBUILD_RETRY_MS = 15_000;
+/** the names opened here, kept for this browser tab */
+const KEPT = "vt-lookup-graph";
 
 export default function GraphView({ onBack }: { onBack: () => void }) {
   const summaryFeed = useFeed<Summary>("/api/data/graph");
   const summary = summaryFeed.data;
-  const [query, setQuery] = useState("");
-  const [hops, setHops] = useState(1);
-  const [request, setRequest] = useState<GraphRequest | null>(null);
+  const [kept] = useState(() => readKept(KEPT, asGraph));
+  const last = kept?.trail[kept.trail.length - 1] ?? null;
+  const [query, setQuery] = useState(last?.label ?? "");
+  const [hops, setHops] = useState(kept?.hops ?? 1);
+  const [request, setRequest] = useState<GraphRequest | null>(last ? { entity: last.entity, hops: kept?.hops ?? 1 } : null);
+  /** the names opened one after another, the open one last */
+  const [trail, setTrail] = useState<GraphStop[]>(kept?.trail ?? []);
+  useEffect(() => { writeKept(KEPT, trail.length ? { trail, hops } : null); }, [trail, hops]);
   const [answer, setAnswer] = useState<GraphAnswer<Neighborhood> | null>(null);
   const [tick, setTick] = useState(0);
-  const [opened, setOpened] = useState<{ id: string; label: string } | null>(null);
+  const [opened, setOpened] = useState<{ id: string; label: string } | null>(last ? { id: last.entity, label: last.label } : null);
   const resultRef = useRef<HTMLDivElement>(null);
   const reveal = useRef(false);
 
@@ -83,19 +92,36 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
     if (result && reveal.current) { reveal.current = false; scrollToDetails(resultRef.current); }
   }, [result]);
 
-  const open = (entity: string, h = hops) => { if (entity.trim()) setRequest({ entity: entity.trim(), hops: h }); };
-  const submit = (e: React.FormEvent) => { e.preventDefault(); open(searchTerm(query, opened)); };
+  const open = (entity: string, label = entity) => {
+    if (!entity.trim()) return;
+    // a search that found nothing is no place to go back to
+    const found = answer?.state !== "missing" && !(result && !center);
+    setTrail((t) => stepTo(found ? t : stepBack(t), { entity: entity.trim(), label: label.trim() }));
+    setRequest({ entity: entity.trim(), hops });
+  };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); open(searchTerm(query, opened), query); };
   const jumpTo = (nodeId: string, label: string) => {
     setQuery(label);
     setOpened({ id: nodeId, label });
     reveal.current = true;
-    open(nodeId);
+    open(nodeId, label);
+  };
+  const before = previousStop(trail);
+  const goBack = () => {
+    if (!before) return;
+    setTrail(stepBack(trail));
+    setQuery(before.label);
+    setOpened({ id: before.entity, label: before.label });
+    reveal.current = true;
+    setRequest({ entity: before.entity, hops });
   };
   const loading = !!request && !answer;
 
   const nodesById = new Map((result?.nodes || []).map((n) => [n.id, n]));
   const centerId = result?.entity;
   const center = centerId ? nodesById.get(centerId) : null;
+  const centerLabel = center?.label;
+  useEffect(() => { if (centerId && centerLabel) setTrail((t) => nameLast(t, { entity: centerId, label: centerLabel })); }, [centerId, centerLabel]);
   const direct = (result?.edges || [])
     .filter((e) => e.from === centerId || e.to === centerId)
     .map((edge) => {
@@ -111,7 +137,7 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Share2 size={16} />
         <div>
-          <div className="vt-filings-title">Everything Graph</div>
+          <h1 className="vt-filings-title">Everything Graph</h1>
           <div className="vt-filings-sub">
             How companies, their insiders, power plants, ports and ships are connected.{" "}
             {summary?.counts
@@ -138,18 +164,26 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
             type="search" className="vt-earnings-search"
             placeholder="Ticker, ship number (MMSI) or SEC number (CIK)"
             aria-label="Search the Everything Graph"
-            value={query} onChange={(e) => setQuery(e.target.value)}
+            value={query} onChange={(e) => { setQuery(e.target.value); if (!e.target.value) writeKept(KEPT, null); }}
           />
           {[1, 2, 3].map((h) => (
-            <button key={h} type="button" role="tab" aria-selected={hops === h}
+            <button key={h} type="button" aria-pressed={hops === h}
                     className={`vt-filings-filter${hops === h ? " active" : ""}`}
-                    onClick={() => { setHops(h); if (request) open(result?.entity ?? request.entity, h); }}>
+                    onClick={() => { setHops(h); if (request) setRequest({ entity: result?.entity ?? request.entity, hops: h }); }}>
               {h} step{h > 1 ? "s" : ""}
             </button>
           ))}
           <button type="submit" className="vt-filings-filter" disabled={loading || !query.trim()}>
             <Search size={13} /> {loading ? "Searching…" : "Search"}
           </button>
+          {before && (
+            <button type="button" className="vt-filings-filter" onClick={goBack}>
+              <ArrowLeft size={13} aria-hidden="true" /> Back to {before.label}
+            </button>
+          )}
+          <p className="sr-only" role="status">
+            {result && center ? `${center.label}: ${direct.length.toLocaleString()} direct connection${direct.length === 1 ? "" : "s"}` : ""}
+          </p>
         </form>
 
         {!request && (

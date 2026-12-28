@@ -129,7 +129,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Percent size={16} />
         <div>
-          <div className="vt-filings-title">US economy: key figures (FRED)</div>
+          <h1 className="vt-filings-title">US economy: key figures (FRED)</h1>
           <div className="vt-filings-sub">
             Interest rates, jobs, inflation, activity, money and oil, from the Federal Reserve Bank of St. Louis.{" "}
             <a href="https://fred.stlouisfed.org" target="_blank" rel="noreferrer">Source: FRED, St. Louis Fed <ExternalLink size={11} /></a>
@@ -148,7 +148,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
           {groups.map((g) => (
             <section className="vt-quality-section" key={g.category}>
               <div className="vt-quality-section-head">
-                <span>{g.category}</span>
+                <h2>{g.category}</h2>
               </div>
               <div className="vt-gridstress-grid">
                 {g.items.map((s) => (

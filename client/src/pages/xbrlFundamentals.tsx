@@ -2,7 +2,7 @@
 // reported to the SEC, read every night (server/xbrlFrames.ts). The figures and
 // the line on the last read come from lib/fundamentalsView.ts (tested).
 // Reported numbers only.
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import {
@@ -11,6 +11,10 @@ import {
   type CompanyPayload, type FundamentalsPayload, type LookupProblem,
 } from "../lib/fundamentalsView";
 import { dayWords } from "@/lib/dayWords";
+import { asLookup, readKept, writeKept } from "@/lib/keptInSession";
+
+/** the company looked up here, kept for this browser tab */
+const KEPT = "vt-lookup-fundamentals";
 
 const FIELD_STYLE = { background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text-primary)", padding: "5px 8px" } as const;
 const REVISIONS_SHOWN = 25;
@@ -18,7 +22,7 @@ const REVISIONS_SHOWN = 25;
 export default function XbrlFundamentalsView({ onBack }: { onBack: () => void }) {
   const feed = useFeed<FundamentalsPayload>("/api/data/xbrl-fundamentals");
   const data = feed.data;
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => readKept(KEPT, asLookup) ?? "");
   const [company, setCompany] = useState<CompanyPayload | null>(null);
   const [lookup, setLookup] = useState<"idle" | "loading" | LookupProblem>("idle");
   const [allRevisions, setAllRevisions] = useState(false);
@@ -35,6 +39,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
   const search = async (typed: string) => {
     const q = typed.trim();
     if (!q) return;
+    writeKept(KEPT, q);
     setLookup("loading");
     setCompany(null);
     try {
@@ -50,6 +55,8 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
       setLookup("error");
     }
   };
+  // a refresh of the page opens the same company again
+  useEffect(() => { if (query) void search(query); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Company fundamentals as filed with the SEC">
@@ -57,7 +64,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Building2 size={16} />
         <div>
-          <div className="vt-filings-title">Company fundamentals, as filed with the SEC</div>
+          <h1 className="vt-filings-title">Company fundamentals, as filed with the SEC</h1>
           <div className="vt-filings-sub">
             What companies reported in their own quarterly and annual filings. We read them every night.{" "}
             <a href="https://www.sec.gov/search-filings/edgar-application-programming-interfaces" target="_blank" rel="noreferrer">SEC EDGAR <ExternalLink size={11} /></a>
@@ -72,15 +79,18 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
           <div className="vt-filings-sub" data-vt-fundamentals-run>{runLine(data, Date.now())}</div>
           {changeLine(data) && <div className="vt-filings-sub">{changeLine(data)}</div>}
 
-          <div className="vt-filings-title" style={{ fontSize: 14 }}>Look up a company</div>
+          <h2 className="vt-filings-title" style={{ fontSize: 14 }}>Look up a company</h2>
           <form className="vt-filings-sub" onSubmit={onLookup} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <input
               type="text" aria-label="Ticker or CIK" placeholder="Ticker or SEC number (CIK)" value={query}
-              onChange={(e) => setQuery(e.target.value)} style={{ ...FIELD_STYLE, flex: "1 1 200px", minWidth: 0 }}
+              onChange={(e) => { setQuery(e.target.value); if (!e.target.value) writeKept(KEPT, null); }} style={{ ...FIELD_STYLE, flex: "1 1 200px", minWidth: 0 }}
             />
             <button type="submit" className="vt-icon-btn" style={{ width: "auto", padding: "5px 12px" }} disabled={lookup === "loading" || data.warming_up}>
               {lookup === "loading" ? "Looking…" : "Show numbers"}
             </button>
+            <span className="sr-only" role="status">
+              {lookup === "loading" ? "Looking" : lookup === "none" ? LOOKUP_WORDS.none : company ? `${companyTitle(company)}: ${facts.length === 0 ? "nothing on file" : `${facts.length} figures`}` : ""}
+            </span>
           </form>
           {data.warming_up && <div className="vt-filings-state">Nothing is recorded yet, so there is nothing to look up.</div>}
           {lookup === "none" && <div className="vt-filings-state">{LOOKUP_WORDS.none}</div>}
@@ -95,7 +105,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
           )}
           {company && facts.length > 0 && (
             <>
-              <div className="vt-filings-title" data-vt-fundamentals-company style={{ fontSize: 14 }}>{companyTitle(company)}</div>
+              <h2 className="vt-filings-title" data-vt-fundamentals-company style={{ fontSize: 14 }}>{companyTitle(company)}</h2>
               <div className="vt-filings-sub">The number is the one the SEC held when we last read it. The link opens the filing that it comes from.</div>
               <div className="vt-filings-tablewrap vt-tablewrap-flow">
                 <table className="vt-filings-table">
@@ -116,7 +126,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
             </>
           )}
 
-          <div className="vt-filings-title" style={{ fontSize: 14 }}>Numbers that changed after we recorded them</div>
+          <h2 className="vt-filings-title" style={{ fontSize: 14 }}>Numbers that changed after we recorded them</h2>
           {revisions.length === 0 && (
             <div className="vt-filings-state">
               None yet. A change appears here when a later filing reports a different number for a period already on record.
@@ -163,7 +173,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
             </div>
           )}
 
-          <div className="vt-filings-title" style={{ fontSize: 14 }}>What is recorded</div>
+          <h2 className="vt-filings-title" style={{ fontSize: 14 }}>What is recorded</h2>
           <div className="vt-filings-sub">
             Many companies' quarters don't end with the calendar quarter. The SEC puts each one in the calendar quarter it is
             nearest to, so figures can appear under a quarter that has not ended yet.

@@ -96,7 +96,7 @@ export default function PlantsUnderAlertsView({ onBack }: { onBack: () => void }
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Power plants under weather warnings</div>
+          <h1 className="vt-filings-title">Power plants under weather warnings</h1>
           <div className="vt-filings-sub">
             US power plants inside an active warning area of the National Weather Service.{" "}
             {ready && <><span data-vt-pua-age>{`Warnings read ${ageLabel(data!.as_of, now)}.`}</span>{" "}</>}

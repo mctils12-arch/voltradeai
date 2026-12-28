@@ -75,7 +75,7 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Handshake size={16} />
         <div>
-          <div className="vt-filings-title">Federal contract awards</div>
+          <h1 className="vt-filings-title">Federal contract awards</h1>
           <div className="vt-filings-sub">
             Contracts and changes to contracts of $25,000 or more.{" "}
             {data?.contracts && !feed.warming ? `${contractsLine(data.count ?? data.contracts.length, data.contracts.length, matchedCount)} ` : ""}

@@ -57,7 +57,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Anchor size={16} />
         <div>
-          <div className="vt-filings-title">Port calls and how long ships stay</div>
+          <h1 className="vt-filings-title">Port calls and how long ships stay</h1>
           <div className="vt-filings-sub">
             From the position signals that ships send.{" "}
             {data?.generated_at ? `${workedOutLine(data.generated_at)} ` : ""}
@@ -70,9 +70,9 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
         </div>
       </div>
 
-      <div className="vt-filings-filters" role="tablist" aria-label="Filter by activity">
+      <div className="vt-filings-filters" role="group" aria-label="Filter by activity">
         {FILTERS.map((f) => (
-          <button key={f} role="tab" aria-selected={filter === f}
+          <button key={f} type="button" aria-pressed={filter === f}
                   className={`vt-filings-filter${filter === f ? " active" : ""}`}
                   onClick={() => setFilter(f)}>
             {FILTER_LABEL[f]}

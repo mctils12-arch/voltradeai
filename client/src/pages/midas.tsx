@@ -46,7 +46,7 @@ export default function MidasView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Radar size={16} />
         <div>
-          <div className="vt-filings-title">How small stocks trade (SEC MIDAS)</div>
+          <h1 className="vt-filings-title">How small stocks trade (SEC MIDAS)</h1>
           <div className="vt-filings-sub">
             Cancelled, hidden and odd-lot trading by stock. The SEC releases one file a quarter, several months late.{" "}
             {s ? `Now showing ${quarterFileLabel(s.period)}, newest day ${dayWords(s.newest_date)}. ` : ""}

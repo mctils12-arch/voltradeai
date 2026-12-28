@@ -67,7 +67,7 @@ export default function TreasuryAuctionsView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Tag size={16} />
         <div>
-          <div className="vt-filings-title">US Treasury auctions</div>
+          <h1 className="vt-filings-title">US Treasury auctions</h1>
           <div className="vt-filings-sub">
             How much demand each sale of government debt drew, and who bought it.{" "}
             {data?.count != null && !feed.warming ? `${data.count} auctions in the last 30 days. ` : ""}
