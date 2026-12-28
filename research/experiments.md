@@ -3,6 +3,19 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1916)
+TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
+ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
+FOUND: the page of v1.0.1888 was an app of its own with its own map code, icons, card and look: 2,600 lines that copied the map page and fell behind it with every map release. Planes were icons at every zoom.
+CHANGED: /planeapp/ draws DataMapPage itself, so its search, layers button, 3D planes, card, height chart, past flights and phone sheet are the site's, and every later map fix arrives there by itself. What differs is lib/planesPage.ts: 17 layers that go with planes are listed, 5 are on at first, and its view is remembered under a key of its own (vt-planes-view), so the main map and this one never change each other.
+KEPT: the address and the home screen icon; Fleet and Schedule with their code and tests, now in the site's colors on the site's phone bar; names and dots for all 49,000 airfields (planeapp/airportNames.ts); the saved planes come only to the signed-in owner, as before; the phone's back button closes the list, then the card.
+ON A COMPUTER: the bar is a strip at the top and a list is a column beside the map.
+GONE: the look-alike map, its plane layer and worker, its card and its build. The features it had alone (labels on the owner's flying planes, arcs of past flights on the Fleet screen) go with it.
+ONE WIRING PIN CHANGED: blackbox.test.ts looked for "DataMapPage()" and now looks for "DataMapPage(", because the page takes a prop.
+TESTS: planeapp 13 (5 new: the layer list, the two memories apart, a tapped flight found in the card's log, the home screen page, the airports).
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert; the old page comes back with its build.
+
 ## 2026-12-28 (owner-asked, 14:13 ET) [PRODUCT] — A PAST FLIGHT HAS THE MAP TO ITSELF, WITH THE RECORDED PLANES OF THAT DAY AROUND IT (client/src/lib/air/pastFlight.ts, pastSky.ts new; datamap.tsx, PastFlightBar.tsx, airLayer.ts, detailCard.ts, index.css)
 TERRITORY: T-CLIENT, the selected plane and the flight log. Reads the three past flight answers of the server draft (#2270); without them it falls back to our own archive. Draft: the owner sees it before it goes live.
 ASK: "when I click on a past flight it get weird it should just show me the past flight not what it currently doing"; "it shouldn't show other planes that are live as it does this but if we have the past data on the real planes from the past flight we could add those"; "you could access when watched as well".

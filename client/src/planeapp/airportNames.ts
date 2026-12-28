@@ -43,7 +43,7 @@ export const airportFeatures = (rows: readonly AirportRow[]) => ({
 export function addAirportNames(map: MlMap): () => void {
   const empty = { type: "FeatureCollection" as const, features: [] };
   let gone = false, asked = false;
-  for (const id of [AIRPORTS, FIELDS]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty, maxzoom: 12, attribution: "Airports: OurAirports (public domain)" });
+  for (const id of [AIRPORTS, FIELDS]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty, maxzoom: 12 });
   const planes = ["aircraft-veclines", "aircraft-sym", "aircraft-sym-lo", "aircraft-3d"].find((id) => map.getLayer(id));
   for (const l of airportLayers()) if (!map.getLayer(l.id)) map.addLayer(l, planes);
   fetch("/planeapp/airports.json").then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<AirportRow[]>; })
