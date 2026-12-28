@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
+TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
+ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
+FOUND 1: a graphics chip counts in 32 bits, and a place on the whole earth in 32 bits is good to 1 or 2 m. The step changes as the plane moves, so it jumped: the plain shape, drop line, dot and the end of the track at every close zoom, the 3D models only while the map is still part globe (a jet up high without 3D terrain). MapLibre hands custom layers the globe's matrix in 32 bits too (the flat one comes in doubles).
+FOUND 2: the follow camera is worked out on the globe. Where the map is flat its aim was 30 m off for a jet at 35,000 ft: 80 px at the old closest zoom, off the top of the view from closer. The globe's own aim was 0.1% short of the height (MapLibre lifts by 6371008.8 m and zooms on 6378137 m).
+FOUND 3: MapLibre's near plane stands 150 m off for a jet up high, which cut track and plain shape from up close; the smoothing box and the close-up mesh went by the ground's zoom, not the plane's distance.
+CHANGED: vtNear3D (glElev): the CPU projects one point at the plane in doubles, every vertex is a short way from it. planeCamera is exact on both maps and blends as MapLibre does. A held plane has its own end of the zoom: where it is 1.2 times as long as the view's shorter side; near the ground the old end stays, so no blank tiles.
+MEASURED: the layer's real code and shaders, run frame by frame on a software graphics chip (Mesa), jet at 35,000 ft, 230 m/s, closest zoom of today (17.5): largest step between two frames 3 px (A321 model, globe) and 8 px (plain shape, 3D terrain) before, 0.0 to 0.2 after; 68 to 125 px above the middle before, under 6 after. By the shader's own output at zoom 20: 16 to 45 px before, 0.000 after.
+TESTS: 7 new; planeCamera.test's own model of MapLibre's lift corrected to 6371008.8.
+NOT CHECKED YET: in a browser. SATELLITES seen close have the same fault in satMesh.ts and modelLayer.ts; they can use the same helper.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 12:42 ET) [REPAIR] — THE TAG OVER A FOLLOWED PLANE HOLDS STILL (client/src/lib/air/planeTag.ts + .test.ts new; flightTrackLayer.ts, MapNavCluster.tsx, datamap.tsx, index.css)
 TERRITORY: T-CLIENT, the selected plane. No server file, data source or layer. Draft: the owner sees it before it goes live.
 ASK: "It get laggy on the plane and the card that is displayed above as well shakes", following a jet on the tilted map near Richmond.
