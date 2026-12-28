@@ -886,7 +886,7 @@ export class AirLayer implements CustomLayerInterface {
     const inst = this.inst; if (!inst || !this.models.length || !this.map) return;
     const t = this.now(), wake = () => { this.craftPlanAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: back to the plain shapes now, not at the next plan
-    if (this.craftDrawn && !this.craft.prepare(gl, args, wake)) this.craftPlanAt = -1e9;
+    if (this.craftDrawn && !this.craft.prepare(gl, args, this.map, wake)) this.craftPlanAt = -1e9;
     if (t - this.craftPlanAt < CRAFT_PLAN_MS) return;
     this.craftPlanAt = t;
     const zoom = this.map.getZoom(), cands: CraftCandidate[] = [];
@@ -901,7 +901,7 @@ export class AirLayer implements CustomLayerInterface {
     }
     cands.sort((p, q) => p.d2 - q.d2);
     const loaded = cands.filter((c) => requestCraft(c.model, wake));
-    const ready = loaded.length && this.craft.prepare(gl, args, wake) ? loaded : [];
+    const ready = loaded.length && this.craft.prepare(gl, args, this.map, wake) ? loaded : [];
     const tier = ((globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier) ?? 'full';
     const plan = planCraft(ready, craftTriangleBudget(tier, isOverloaded()), zoom >= CRAFT_HI_ZOOM, craftTris);
     const ratio = cssPixelRatio(this.map, bufferW), centre = this.map.getCenter(), ref = lonLatToMercator(centre.lng, centre.lat);

@@ -142,6 +142,8 @@ export function panDelta(
  *  where real imagery still exists; pinch/native zoom keeps the map's own
  *  maxZoom for users who deliberately go deeper. */
 export const RIG_BUTTON_MAX_ZOOM = 17.5;
+/** the map zoom a camera that follows a plane down to the ground backs off to */
+export const FOLLOW_MAP_MAX_ZOOM = 19;
 
 /** Max zoom-levels the GOAL may run ahead of the camera. The prototype
  *  accumulates held input into the goal and lets damping chase it — over a
@@ -160,8 +162,10 @@ export function zoomGoalStep(
   delta: number,
   minZoom: number,
   maxZoom: number,
+  /** a held plane has its own (lib/planeCamera closestPlaneZoom) */
+  buttonMax: number = RIG_BUTTON_MAX_ZOOM,
 ): number {
-  const ceiling = Math.min(maxZoom, RIG_BUTTON_MAX_ZOOM);
+  const ceiling = Math.min(maxZoom, buttonMax);
   const bounded = Math.min(ceiling, Math.max(minZoom, goalZoom + delta));
   return Math.min(curZoom + RIG_ZOOM_MAX_AHEAD, Math.max(curZoom - RIG_ZOOM_MAX_AHEAD, bounded));
 }

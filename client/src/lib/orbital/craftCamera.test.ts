@@ -55,7 +55,7 @@ interface Toggle { enable(): void; disable(): void; isEnabled(): boolean }
 type Gestures = Record<"scrollZoom" | "dragPan" | "dragRotate" | "doubleClickZoom" | "touchZoomRotate", Toggle>;
 interface TestMap extends Gestures {
   transform: TestTransform; clamped: boolean;
-  getMinZoom(): number; getCanvasContainer(): El; stop(): void; jumpTo(): void; fire(t: string): void;
+  getMinZoom(): number; getCanvasContainer(): El; stop(): void; jumpTo(o?: object): void; fire(t: string): void;
   setCenterClampedToGround(v: boolean): void; _getTransformForUpdate(): TestTransform; _applyUpdatedTransform(t: TestTransform): void;
   easeTo?: (o: object) => void; flyTo?: (o: object) => void;
 }
@@ -252,6 +252,9 @@ function hostRig(size: { w: number; h: number }, first: (s: number) => Craft) {
   const m = r.map;
   const easeTo = () => { flights.push("easeTo"); }, flyTo = () => { flights.push("flyTo"); };
   m.easeTo = easeTo; m.flyTo = flyTo;
+  const never = m.jumpTo; let onJump: ((o: { center?: [number, number] }) => void) | null = null;
+  const jumpTo = (o?: object) => { if (onJump) onJump(o as { center?: [number, number] }); else never(); };
+  m.jumpTo = jumpTo;
   let panels: { left: number; top: number; right: number; bottom: number }[] = [];
   let at = first;
   const host = new CraftCameraHost(m as unknown as CameraMap, LngLat, {
@@ -262,7 +265,7 @@ function hostRig(size: { w: number; h: number }, first: (s: number) => Craft) {
   const run = (n: number) => { for (let i = 0; i < n; i++) { r.advance(); host.frame(craft(), r.now()); } };
   const off = () => { const c = craft(); const p = projectOnGlobe(m.transform, c.lonDeg, c.latDeg, c.altKm * 1000); return p ? Math.hypot(p.x - size.w / 2, p.y - size.h / 2) : Infinity; };
   const tap = (x: number, y: number, heldMs = 60) => { r.el.emit("pointerdown", touch(1, x, y)); r.skip(heldMs); r.win.emit("pointerup", touch(1, x, y)); };
-  return { tap, tapsOff: () => tapsOff, r, m, host, modes, flights, craft, run, off, easeTo, flyTo, setPanels: (p: typeof panels) => { panels = p; }, setCraft: (f: typeof first) => { at = f; } };
+  return { tap, tapsOff: () => tapsOff, r, m, host, modes, flights, craft, run, off, easeTo, flyTo, jumpTo, onJump: (f: typeof onJump) => { onJump = f; }, setPanels: (p: typeof panels) => { panels = p; }, setCraft: (f: typeof first) => { at = f; } };
 }
 
 test("the lock takes the gestures when it starts and gives everything back however it ends", () => {
@@ -322,6 +325,22 @@ test("going somewhere else ends the lock; a bare tilt from elsewhere does not", 
   assert.deepEqual(h.flights, [], "the terrain toggle's tilt must not fight the lock"); assert.ok(h.host.active);
   h.m.flyTo({ center: [10, 50], zoom: 8 });
   assert.deepEqual(h.flights, ["flyTo"], "a search hit flies"); assert.ok(!h.host.active, "and the lock let go first");
+});
+
+test("a jump while a closed card is still easing back leaves nothing of the craft's height behind", () => {
+  // live, 2026-12-28: the station's 420 km stayed under a street-level view, and the map went for 1.6 million tiles
+  for (const wait of [1, 6, 20, 45]) {
+    const h = hostRig(DESK, CRAFTS["ISS, 420 km"]), m = h.m; let height = NaN;
+    h.onJump((o) => { height = m.transform.elevation; if (o.center) { m.transform.setZoom(13.6); m.transform.setCenter(new LngLat(...o.center)); } });
+    h.host.go("inspect", h.craft()); h.run(240); h.host.cam.tiltBy(40); h.run(120); h.host.leave(); h.run(wait);
+    assert.ok(h.host.active && m.transform.elevation > 1000, `still on its way down after ${wait} frames: ${h.host.active} ${m.transform.elevation}`);
+    m.jumpTo({ bearing: 10 }); assert.ok(h.host.active && height > 1000, "a jump that names no place passes and ends nothing");
+    m.jumpTo({ center: [21.43, 61.13], zoom: 13.6 });
+    assert.equal(height, 0, `${wait} frames in: on the ground before it jumps`); assert.ok(!h.host.active);
+    h.run(90);
+    assert.ok(Math.abs(m.transform.center.lat - 61.13) < 1e-6 && m.transform.elevation === 0, "and nothing pulls the view back");
+    assert.equal(m.jumpTo, h.jumpTo, "the map's own jump is its own again");
+  }
 });
 
 test("picking another satellite glides from this one, with no jump", () => {

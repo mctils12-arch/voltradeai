@@ -152,7 +152,7 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(page, /if \(flightFollowRef\.current \|\| centredRef\.current\?\.plane\) return planeGroundPoint\(\);/, "a held plane is measured from the ground behind it: from its shadow it always looks off centre, and was let go");
   assert.match(page, /insetsFrom\(\{ left: b\.left \+ free\.left/, "the Legend never lies over what a card is about");
   assert.match(page, /padSlideRef\.current = map\.isEasing\(\);/, "a slide that is cut short does not leave the rig waiting");
-  assert.match(page, /yieldRig=\{\(\) => padSlideRef\.current \|\| /);
+  assert.match(page, /yieldRig=\{\(\) => \(centreHoldRef\.current\?\.busy\(\) \? true : padSlideRef\.current && "slide"\)\}/);
   assert.doesNotMatch(nav, /elevation: followElev/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
   assert.match(nav, /const syncFromMap = \(\) => \{\s*lockRef\.current = null;/, "Follow off and on again glides from the view there is");
@@ -161,4 +161,28 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.doesNotMatch(marker, /jumpTo\(/, "the 300 ms fallback recenter was a second writer");
   assert.match(nav, /new TwoFingerGesture\(\)/);
   assert.match(page, /dragScheme=\{flightFollow && detail\?\.kind === "aircraft" && !spaceActive\}/);
+});
+
+test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {
+  const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
+  const body = (from: string, to: string) => {
+    const a = nav.indexOf(from), b = nav.indexOf(to, a);
+    assert.ok(a > 0 && b > a, from);
+    return nav.slice(a, b);
+  };
+  const reset = body("const resetView = () => {", "\n  };");
+  const dbl = body("const onDblClick = (", "onRecenter?.(");
+  const pan = body("const panHold = (", "\n  };");
+  for (const [name, src, goal] of [["reset", reset, "r.goal = "], ["double click", dbl, "r.goal.lng = "], ["pan", pan, "r.goal.lng += "]] as const) {
+    assert.ok(src.indexOf("letGo()") > 0 && src.indexOf("letGo()") < src.indexOf(goal), `${name}: let go first`);
+    assert.doesNotMatch(src, /onUserPan/, `${name}: letGo tells the page`);
+  }
+  const letGo = body("const letGo = () => {", "\n  };");
+  // pressed while the camera is still on its way to the plane, or while a panel slides the view: it still gets home
+  const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(page, /onUserPan=\{\(\) => \{[\s\S]{0,700}?pendingFollowRef\.current = null;[\s\S]{0,120}?if \(centredRef\.current\) setCentred\(null\);/);
+  const slide = body("const yields = ", "\n      }\n");
+  assert.match(slide, /const to = yields === "slide" && !followRef\.current\?\.\(\)[\s\S]*syncFromMap\(\);\s*if \(to\) rig\.goal = to;/);
+  assert.ok(letGo.indexOf("onUserPan?.()") < letGo.indexOf("followRef.current?.()"), "the page lets go, then the target is read");
+  assert.match(letGo, /followWasRef\.current = false;\s*groundCamera\(map\);\s*syncRef\.current\?\.\(\);/, "and the frame has nothing left to take over");
 });
