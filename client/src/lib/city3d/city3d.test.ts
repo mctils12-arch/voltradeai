@@ -9,7 +9,8 @@ import { KITS, kitAt, kitFor, kitOf, Made } from "./kits.ts";
 import { buildMesh, STYLE_ROOF } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import { buildAnyMesh } from "./solidTile.ts";
-import { growTrees, parseTrees } from "./treeTile.ts";
+import { crownLight, growTrees, parseTrees, SUN as TREE_SUN } from "./treeTile.ts";
+import { SUN } from "./cityLight.ts";
 import { lookedAt, MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
 import { verifyLayerContract } from "../../render/layerContract.ts";
 
@@ -108,6 +109,17 @@ test("trees: one leaf a measured cell (two under a tall crown), on the ground ti
   assert.ok(Math.abs(z(0) - (2 * 112.5 + 4 - 0.8)) < 0.3 && x(0) < -50, `${z(0)} ${x(0)}`);
   assert.ok(Math.abs(z(1) - (2 * 187.5 + 12 - 0.8)) < 0.3 && z(2) < z(1) - 1 && x(1) > 50);
   assert.deepEqual(growTrees(t, 2), growTrees(t, 2));
+});
+
+test("a crown is bright towards the sun and dark behind it, takes its green from the picture, and costs no leaf more", () => {
+  const cells = 12, height = new Uint8Array(cells * cells); for (let j = 0; j < cells; j++) for (let k = 0; k < cells; k++) { const d = Math.hypot(k - 5.5, j - 5.5); if (d < 5) height[j * cells + k] = Math.round((8 + 1.2 * Math.sqrt(25 - d * d)) * 5); }
+  const t = { n: 2, cells, unitsPerM: 1 / 2 ** 15 / (cells * 2), ground: new Int16Array(4), height }, light = crownLight(t, 2), at = (k: number, j: number) => light(j * cells + k);
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(TREE_SUN[i] - SUN.toArray()[i]) < 1e-9, "the buildings' sun");
+  assert.ok(at(2, 3) > at(5, 5) && at(5, 5) > at(9, 8), "the sun stands in the south-west"); for (let i = 0; i < height.length; i++) if (height[i]) assert.ok(light(i) >= 0.3 && light(i) <= 1.2);
+  const green = { size: 2, rgba: [10, 60, 10, 255, 10, 60, 10, 255, 120, 110, 40, 255, 120, 110, 40, 255] }, plain = growTrees(t, 1), painted = growTrees(t, 1, green), n = new DataView(plain.buffer).getUint32(8, true), C = 16 + n * 10;
+  assert.equal(n, 2 * height.filter(Boolean).length); assert.equal(painted.length, plain.length); assert.deepEqual(painted.slice(16, C), plain.slice(16, C)); // same leaves, same places
+  const red = (a: Uint8Array, north: boolean) => { let sum = 0, m = 0; for (let i = 0; i < n; i++) { const y = Buffer.from(a).readIntLE(16 + i * 9 + 3, 3); if (y > 0 === north) { sum += a[C + i * 3] - a[C + i * 3 + 1]; m++; } } return sum / m; };
+  assert.ok(red(painted, true) < red(painted, false) - 10, "north row first: green there, tan in the south");
 });
 
 test("tree tiles packed tight read back the same: a step of height, the cells west and south as the guess", () => {

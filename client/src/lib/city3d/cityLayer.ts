@@ -19,7 +19,7 @@ import type { LookFiles } from "./looks.ts";
 import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
-import { growTrees, gzip, parseTrees } from "./treeTile.ts";
+import { growTrees, gzip, parseTrees, type TreePhoto } from "./treeTile.ts";
 import { CITY_PHOTO_SETS, type CityPhotoSet } from "@shared/cityPhotoSets";
 import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
@@ -258,13 +258,21 @@ export class CityLayer implements CustomLayerInterface {
       this.trees = new TreeRender(this.draw, STEPS[this.governor.step].treeSplats, () => this.repaint());
     }
     const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer()));
-    const spz = await gzip(growTrees(t, exag));
+    const spz = await gzip(growTrees(t, exag, await this.treePhoto(h)));
     if (h.ctl.signal.aborted || !this.trees) return;
     const m = await this.trees.add(h.want.x, h.want.y, t.unitsPerM, spz);
     if (!m) return;
     if (h.ctl.signal.aborted) { this.trees.remove(m); return; }
     if (h.trees) this.trees.remove(h.trees);
     h.trees = m; h.treeExag = exag;
+  }
+
+  /** what the ground under the trees looks like from above: the leaves take their greens from it, or keep their own when it does not come */
+  private async treePhoto(h: Held): Promise<TreePhoto | undefined> {
+    try {
+      const img = await this.mapPhoto(h, 448), size = img.width, g = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true })!; g.drawImage(img, 0, 0); img.close();
+      return { size, rgba: g.getImageData(0, 0, size, size).data };
+    } catch { return undefined; /* a picture that did not come is no reason to leave the trees out */ }
   }
 
   private repaint(): void { if (!this.disposed) this.map.triggerRepaint(); }
