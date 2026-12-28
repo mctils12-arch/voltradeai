@@ -15,7 +15,9 @@ CAUSES (read in the code, then measured on main's build in the live site, phone 
 5. The followed satellite's model was put back to the pass's position for one update a second (as old as the pass took to compute).
 NOT THE CAUSE: the clock (every pass is anchored to the moment it was computed for) and the orbit data refresh. Space junk uses the same dots and had cause 3 and 4, but satellites alone hopped the same way without it.
 CHANGE: the shapes glide on the point layer's own clock and speed; shapes on screen keep their place until another is clearly nearer (half the distance); frames come before anything has moved a quarter pixel, counting nearness and sped-up time; satellites, junk and the junk mark wait for ONE shared frame; the overloaded gap is 120 ms; the followed model is put where it is now.
-COST: more frames while satellites are on and the map is still. No frame costs more than before.
+COST: more frames while satellites are on and the map is still: at zoom 4.2, 49 a second against 9 to 28 on main, same laptop. The layer itself asks for about 8; MapLibre follows
+each with about 0.15 s of its own label placement passes, so the map now hardly rests while satellites are on. No single frame costs more than before. That is battery on a phone, measured on none.
+MEASURED (phone size, satellites and junk, still map, 95th percentile gap between frames, main then this): zoom 2.4 746 / 134 ms, 4.2 322 / 41, 5 to 5.2 148 / 30, 6 tilted 50 / 27. Single short runs on a shared laptop.
 TESTS: 6 new, 1 changed (the paced-repaint test pinned the one-pixel step this replaces; it now pins a quarter pixel). Client suite passes; tsc ratchet 5 <= 5; counter ratchet passes.
 NOT DONE: a real phone; `npm run visual` (no browser on the build machine).
 ROLLBACK: revert the PR.
