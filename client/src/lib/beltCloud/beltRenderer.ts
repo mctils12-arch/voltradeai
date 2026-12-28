@@ -1,5 +1,5 @@
 // beltRenderer - the graphics half of the space radiation cloud: the gas worked
-// out small into two pictures, then joined, with the height scale, over whatever
+// out small into two pictures, smoothed, then joined, with the height scale, over whatever
 // is already drawn. Works in any WebGL2 context: the map's own while the map is
 // up, and one of its own in the space view.
 //
@@ -12,7 +12,7 @@
 // custom layer (setDirty, setBaseState).
 
 import { getUnits } from "../units.ts";
-import { BELT_FRAG, BELT_JOIN, BELT_MARK_FRAG, BELT_MARK_VERT, BELT_VERT } from "./beltShader.ts";
+import { BELT_FRAG, BELT_JOIN, BELT_MARK_FRAG, BELT_MARK_VERT, BELT_SMOOTH, BELT_VERT } from "./beltShader.ts";
 import {
   BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, fieldTexels, markReading, markText, projectPose, scaleAxis, smokeTexels, uniformsOf,
   type BeltGains, type BeltPose, type BeltReading, type V3,
@@ -39,10 +39,11 @@ export class BeltRenderer {
   gasDraws = 0;
   gasMs: number | null = null;
   private gas!: Pass;
+  private smooth!: Pass;
   private join!: Pass;
   private mark!: Pass;
   private vao: WebGLVertexArrayObject | null = null;
-  private target: WebGLFramebuffer | null = null;
+  private targets: WebGLFramebuffer[] = []; // the walk's, the smooth one's
   private pictures: WebGLTexture[] = [];
   private textures: WebGLTexture[] = [];
   private small = { w: 0, h: 0 };
@@ -51,7 +52,8 @@ export class BeltRenderer {
   private clock: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private asked: { query: WebGLQuery; share: number } | null = null;
   private words = new Map<string, { row: number; width: number }>();
-  private wordsKey = "";
+  private wordsFor: { phone: boolean; dpr: number; units: string; reading: BeltReading | null } | null = null;
+  private texts: string[][] = [];
   private sheet = { w: 1, h: 1, dpr: 1 };
 
   private readonly gl: Gl;
@@ -75,6 +77,7 @@ export class BeltRenderer {
       return { program: p, at: Object.fromEntries(UNIFORMS.map((n) => [n, gl.getUniformLocation(p, `u_${n}`)])) };
     };
     this.gas = pass(BELT_VERT, BELT_FRAG);
+    this.smooth = pass(BELT_VERT, BELT_SMOOTH);
     this.join = pass(BELT_VERT, BELT_JOIN);
     this.mark = pass(BELT_MARK_VERT, BELT_MARK_FRAG);
     this.vao = gl.createVertexArray();
@@ -93,13 +96,12 @@ export class BeltRenderer {
     tex(gl.TEXTURE_3D, gl.REPEAT); // 1: the smoke
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, NOISE, NOISE, NOISE, 0, gl.RGBA, gl.UNSIGNED_BYTE, smokeTexels(NOISE));
     gl.bindTexture(gl.TEXTURE_3D, null);
-    this.pictures = [tex(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE), tex(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE)]; // 2, 3
-    tex(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE); // 4: the words of the height scale
-    this.target = gl.createFramebuffer();
+    tex(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE); // 2: the words of the height scale
+    this.pictures = [0, 1, 2, 3].map(() => tex(gl.TEXTURE_2D, gl.CLAMP_TO_EDGE)); // near, far; near, near over far
+    this.targets = [gl.createFramebuffer()!, gl.createFramebuffer()!];
     gl.useProgram(this.gas.program);
     gl.uniform1i(this.gas.at.field, 0); gl.uniform1i(this.gas.at.noise, 1); gl.uniform1f(this.gas.at.rMax, FIELD.rMax);
-    gl.useProgram(this.join.program);
-    gl.uniform1i(this.join.at.front, 0); gl.uniform1i(this.join.at.back, 1);
+    for (const p of [this.smooth, this.join]) { gl.useProgram(p.program); gl.uniform1i(p.at.front, 0); gl.uniform1i(p.at.back, 1); }
     gl.useProgram(this.mark.program);
     gl.uniform1i(this.mark.at.words, 0);
     this.clock = gl.getExtension("EXT_disjoint_timer_query_webgl2");
@@ -115,9 +117,9 @@ export class BeltRenderer {
     gl.colorMask(true, true, true, true);
     if (blend) { gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
   }
-  private use(gl: Gl, unit: number, target: number, t: WebGLTexture): void { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); }
+  private use(gl: Gl, unit: number, target: number, t: WebGLTexture | null): void { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(target, t); }
 
-  /** the two small pictures, made again only when the window's size changes */
+  /** the small pictures, made again only when the window's size changes */
   private size(gl: Gl, w: number, h: number): void {
     if (this.small.w === w && this.small.h === h) return;
     this.small = { w, h };
@@ -125,9 +127,10 @@ export class BeltRenderer {
     this.pictures.forEach((t, i) => {
       this.use(gl, 0, gl.TEXTURE_2D, t);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[i >> 1]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + (i & 1), gl.TEXTURE_2D, t, 0);
+      if (i & 1) gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     });
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
   }
   private fit(w: number, h: number): { w: number; h: number } {
     const k = Math.min(1, Math.sqrt((w < 700 ? MAX_PIXELS.narrow : MAX_PIXELS.wide) / Math.max(1, w * h)));
@@ -150,8 +153,8 @@ export class BeltRenderer {
     const gl = this.gl, timing = this.readClock(gl), f = this.fit(w, h), u = uniformsOf(pose);
     const wide = { ...u, right: u.right.map((v) => v * MARGIN) as unknown as V3, up: u.up.map((v) => v * MARGIN) as unknown as V3 };
     this.begin(gl, false);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
     this.size(gl, f.w, f.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[0]);
     // while the view moves only a corner of the pictures is used: fewer pixels, no new memory
     const side = Math.sqrt(Math.min(1, Math.max(0.05, share))), pw = Math.max(8, Math.round(f.w * side)), ph = Math.max(8, Math.round(f.h * side));
     this.made = { pose, u: wide, pw, ph };
@@ -167,7 +170,14 @@ export class BeltRenderer {
     if (q) gl.beginQuery(this.clock!.TIME_ELAPSED_EXT, q);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (q) { gl.endQuery(this.clock!.TIME_ELAPSED_EXT); this.asked = { query: q, share }; }
-    gl.bindTexture(gl.TEXTURE_2D, null); this.use(gl, 1, gl.TEXTURE_3D, null as unknown as WebGLTexture);
+    this.use(gl, 1, gl.TEXTURE_3D, null);
+    // the grain out, near over far, still small
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[1]);
+    gl.useProgram(this.smooth.program);
+    gl.uniform2f(this.smooth.at.part, pw / f.w, ph / f.h);
+    this.use(gl, 1, gl.TEXTURE_2D, this.pictures[1]); this.use(gl, 0, gl.TEXTURE_2D, this.pictures[0]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.use(gl, 1, gl.TEXTURE_2D, null); this.use(gl, 0, gl.TEXTURE_2D, null);
     this.gasDraws++;
     return timing;
   }
@@ -187,10 +197,10 @@ export class BeltRenderer {
     gl.uniform3f(at.deep0, n[0] / deep, n[1] / deep, n[2] / deep);
     gl.uniform1f(at.ground, u.ground); gl.uniform1f(at.alpha, alpha);
     gl.uniform2f(at.part, m.pw / this.small.w, m.ph / this.small.h);
-    this.use(gl, 1, gl.TEXTURE_2D, this.pictures[1]); this.use(gl, 0, gl.TEXTURE_2D, this.pictures[0]);
+    this.use(gl, 1, gl.TEXTURE_2D, this.pictures[3]); this.use(gl, 0, gl.TEXTURE_2D, this.pictures[2]);
     gl.viewport(0, 0, vw, vh);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.bindTexture(gl.TEXTURE_2D, null); this.use(gl, 1, gl.TEXTURE_2D, null as unknown as WebGLTexture);
+    this.use(gl, 1, gl.TEXTURE_2D, null); this.use(gl, 0, gl.TEXTURE_2D, null);
     this.draws++;
   }
 
@@ -202,11 +212,11 @@ export class BeltRenderer {
   scalePass(pose: BeltPose, w: number, h: number, vw: number, vh: number, alpha: number, reading: BeltReading | null): number {
     const gl = this.gl;
     this.write(gl, w < 600, Math.min(3, vw / w), reading);
-    const l = layoutHeightScale(pose, w, h, reading, (t) => this.words.get(t)?.width ?? t.length * 7);
+    const l = layoutHeightScale(pose, w, h, this.texts, (t) => this.words.get(t)?.width ?? t.length * 7);
     if (!l) return 0;
     this.begin(gl, true);
     gl.useProgram(this.mark.program);
-    this.use(gl, 0, gl.TEXTURE_2D, this.textures[4]);
+    this.use(gl, 0, gl.TEXTURE_2D, this.textures[2]);
     gl.viewport(0, 0, vw, vh);
     const at = this.mark.at;
     gl.uniform2f(at.page, w, h); gl.uniform1f(at.alpha, alpha);
@@ -237,11 +247,11 @@ export class BeltRenderer {
 
   /** every text the scale can need, written once onto one sheet; again only when a reading, the units or the screen changes */
   private write(gl: Gl, phone: boolean, dpr: number, reading: BeltReading | null): void {
-    const units = getUnits(), texts: string[] = [];
-    for (const m of HEIGHT_MARKS) for (const t of labelTexts(m, units, phone, reading)) texts.push(t);
-    const key = `${phone}|${dpr}|${texts.join("|")}`;
-    if (key === this.wordsKey) return;
-    this.wordsKey = key;
+    const units = getUnits(), had = this.wordsFor;
+    if (had && had.phone === phone && had.dpr === dpr && had.units === units && had.reading === reading) return;
+    this.wordsFor = { phone, dpr, units, reading };
+    this.texts = HEIGHT_MARKS.map((m) => labelTexts(m, units, phone, reading));
+    const texts = this.texts.flat();
     this.words.clear();
     const c = document.createElement("canvas"), pen = c.getContext("2d", { willReadFrequently: true });
     if (!pen) return;
@@ -260,7 +270,7 @@ export class BeltRenderer {
     this.sheet = { w: c.width, h: c.height, dpr };
     this.unpack(gl);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this.use(gl, 0, gl.TEXTURE_2D, this.textures[4]);
+    this.use(gl, 0, gl.TEXTURE_2D, this.textures[2]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, c);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
@@ -280,17 +290,18 @@ export class BeltRenderer {
   /** gives everything back; the context itself is its owner's */
   dispose(): void {
     const gl = this.gl;
-    for (const p of [this.gas, this.join, this.mark]) if (p) gl.deleteProgram(p.program);
+    for (const p of [this.gas, this.smooth, this.join, this.mark]) if (p) gl.deleteProgram(p.program);
     for (const t of this.textures.splice(0)) gl.deleteTexture(t);
     if (this.asked) gl.deleteQuery(this.asked.query);
-    gl.deleteFramebuffer(this.target); gl.deleteVertexArray(this.vao);
+    for (const t of this.targets.splice(0)) gl.deleteFramebuffer(t);
+    gl.deleteVertexArray(this.vao);
     this.asked = null; this.made = null;
   }
 }
 
 const ROW_PX = 20, PAD = 4;
 /** a mark's text with what the satellites counted there, then without */
-function labelTexts(m: (typeof HEIGHT_MARKS)[number], units: ReturnType<typeof getUnits>, phone: boolean, reading: BeltReading | null): string[] {
+export function labelTexts(m: (typeof HEIGHT_MARKS)[number], units: ReturnType<typeof getUnits>, phone: boolean, reading: BeltReading | null): string[] {
   const counted = phone ? null : markReading(m, reading), name = markText(m, units, phone);
   return counted ? [`${name} · ${counted}`, name] : [name];
 }
@@ -298,7 +309,7 @@ function labelTexts(m: (typeof HEIGHT_MARKS)[number], units: ReturnType<typeof g
 interface Pt { x: number; y: number }
 export interface ScaleLabel extends Pt { text: string; tx: number; ty: number; width: number }
 /** Where the line, the marks and their text go, in page pixels; null when the line would point nearly at the viewer. */
-export function layoutHeightScale(pose: BeltPose, w: number, h: number, reading: BeltReading | null, widthOf: (text: string) => number): { from: Pt; to: Pt; len: number; labels: Array<ScaleLabel | null> } | null {
+export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: readonly string[][], widthOf: (text: string) => number): { from: Pt; to: Pt; len: number; labels: Array<ScaleLabel | null> } | null {
   const axis = scaleAxis(pose);
   const at = (km: number): Pt | null => {
     const r = 1 + km / EARTH_R_KM, p = projectPose(pose, [axis[0] * r, axis[1] * r, axis[2] * r]);
@@ -309,17 +320,17 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, reading:
   for (let km = 0; km < BELT_PEAK_KM.inner && !(from = at(km)); km += 50);
   const to = at(HEIGHT_MARKS[HEIGHT_MARKS.length - 1].km);
   if (!from || !to) return null;
-  const len = Math.hypot(to.x - from.x, to.y - from.y), phone = w < 600, step = phone ? 20 : 18, units = getUnits();
+  const len = Math.hypot(to.x - from.x, to.y - from.y), phone = w < 600, step = phone ? 20 : 18;
   if (len < 90) return null;
   // on a nearly level line every row keeps one height, so a gentle tilt can't push one label into the next
   const level = Math.abs(to.y - from.y) < 60, top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y);
   const placed: ScaleLabel[] = [];
-  const labels = HEIGHT_MARKS.map((m): ScaleLabel | null => {
+  const labels = HEIGHT_MARKS.map((m, i): ScaleLabel | null => {
     const p = at(m.km);
     if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) return null;
     if (m.minor && len < 1400) return null; // hard against the ground until close in
     // text starts at its mark and runs outward, clear of the globe, on the first free row
-    for (const text of labelTexts(m, units, phone, reading)) {
+    for (const text of texts[i]) {
       const width = widthOf(text), tx = Math.max(6, p.x - width + 4);
       for (let row = 0; row < 6; row++) { // above, below, further above, further below...
         const ty = (!level ? p.y : row % 2 ? bottom : top) + (row % 2 ? 1 : -1) * step * (1 + (row >> 1));

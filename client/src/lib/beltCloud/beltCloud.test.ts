@@ -7,7 +7,7 @@ import {
   BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, NO_GAINS, beltLevel, beltStatusNote, fieldTexels, fluxAt,
   gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
-import { layoutHeightScale, type ScaleLabel } from "./beltRenderer";
+import { labelTexts, layoutHeightScale, type ScaleLabel } from "./beltRenderer";
 import { fitShare } from "./beltView";
 import { BELT_COVER, BELT_FRAG, BELT_JOIN, BELT_LIT_R, BELT_STEPS, SMOKE, SMOKE_MEAN } from "./beltShader";
 
@@ -159,7 +159,7 @@ test("the smoke is the same every time, and wraps", () => {
 test("the walk is bounded, and the Earth is cut out in the full-size pass", () => {
   assert.ok(BELT_STEPS <= 64);
   assert.ok(BELT_FRAG.includes(`i < ${BELT_STEPS}`));
-  assert.match(BELT_JOIN, /u_back, uv\) \* \(1\.0 - earth\)/);
+  assert.match(BELT_JOIN, /u_back, uv, 0\.0\) \* \(1\.0 - earth\)/);
 });
 
 test("the space view's camera sees the same Earth: right face up front, rolled and slid with it", () => {
@@ -179,7 +179,7 @@ test("the space view's camera sees the same Earth: right face up front, rolled a
 test("height labels never sit on each other, at any turn of the globe, computer or phone", () => {
   let shown = 0;
   for (const [w, h] of [[1280, 529], [1920, 1000], [390, 844]] as const) for (const dist of [5, 9, 17, 30]) for (let lon = -180; lon < 180; lon += 24) for (const lat of [-50, -20, 0, 22, 55]) {
-    const l = layoutHeightScale(poseFromGlobeMatrix(globeMatrix(lat, lon, dist, w / h))!, w, h, reading, (t) => t.length * 6.6);
+    const l = layoutHeightScale(poseFromGlobeMatrix(globeMatrix(lat, lon, dist, w / h))!, w, h, HEIGHT_MARKS.map((m) => labelTexts(m, "imperial", w < 600, reading)), (t) => t.length * 6.6);
     const boxes = (l?.labels ?? []).filter((b): b is ScaleLabel => b !== null);
     shown += boxes.length;
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(a.tx + a.width <= b.tx || b.tx + b.width <= a.tx || Math.abs(a.ty - b.ty) >= 12, `${w}x${h} ${dist} ${lat},${lon}: "${a.text}" on "${b.text}"`);
@@ -198,7 +198,7 @@ test("no gas is cut off: even on the fullest day it ends inside the walk", () =>
 });
 
 test("while moving, the pixels worked out follow what the graphics chip took", () => {
-  near(fitShare(0.2, 2), 0.2, 1e-9, "on budget");
-  assert.ok(fitShare(0.2, 4) < 0.12 && fitShare(0.2, 1.4) > 0.25);
+  near(fitShare(0.2, 1.6), 0.2, 1e-9, "on budget");
+  assert.ok(fitShare(0.2, 3.2) < 0.12 && fitShare(0.2, 1.1) > 0.25);
   assert.ok(fitShare(0.06, 500) >= 0.06 && fitShare(0.6, 0.01) <= 0.6);
 });

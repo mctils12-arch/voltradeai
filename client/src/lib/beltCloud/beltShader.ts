@@ -124,7 +124,31 @@ void main() {
   if (far) o_back = vec4(sum, 1.0 - clear); else o_front = vec4(sum, 1.0 - clear);
 }`;
 
-/** Second pass, at the screen's own sharpness: far gas, the Earth's disc cut out of it, near gas on top. */
+/**
+ * Second pass, still small: takes the walk's grain out, and lays the near gas
+ * over the far once for all, so the full-size pass reads one picture a dot.
+ */
+export const BELT_SMOOTH = `#version 300 es
+precision highp float;
+in vec2 v_ndc;
+layout(location = 0) out vec4 o_front; // the near gas alone, for over the Earth
+layout(location = 1) out vec4 o_both;  // near over far, for beside it
+uniform vec2 u_part; // the share of the small pictures in use this frame
+uniform sampler2D u_front;
+uniform sampler2D u_back;
+vec4 soft(sampler2D s, vec2 uv) { // four neighbours
+  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = 0.75 * px;
+  uv = min(uv * u_part, u_part - 1.5 * px); // never past the part drawn
+  return 0.25 * (texture(s, uv + d) + texture(s, uv - d) + texture(s, uv + vec2(d.x, -d.y)) + texture(s, uv + vec2(-d.x, d.y)));
+}
+void main() {
+  vec2 uv = v_ndc * 0.5 + 0.5;
+  o_front = soft(u_front, uv);
+  vec4 back = soft(u_back, uv);
+  o_both = o_front + back * (1.0 - o_front.a);
+}`;
+
+/** Third pass, at the screen's own sharpness: the gas slid under this frame's camera, the Earth's disc cut out of the far part. */
 export const BELT_JOIN = `#version 300 es
 precision highp float;
 in vec2 v_ndc;
@@ -136,7 +160,7 @@ uniform vec3 u_up;
 uniform vec3 u_earth;
 uniform float u_alpha;
 uniform float u_ground; // how much of the near gas is kept over the map itself
-uniform vec2 u_part; // the share of the small pictures in use this frame
+uniform vec2 u_part;
 // the camera the small pictures were made with; they are made fewer times than
 // the view moves, and slid to where the gas is now in between
 uniform vec3 u_cam0;
@@ -145,12 +169,7 @@ uniform vec3 u_right0; // over its length squared
 uniform vec3 u_up0;    // the same
 uniform vec3 u_deep0;  // dot(point - cam0, deep0) = 1 on the plane of fwd0
 uniform sampler2D u_front;
-uniform sampler2D u_back;
-vec4 soft(sampler2D s, vec2 uv) { // four neighbours: takes the walk's grain out
-  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = 0.75 * px;
-  uv = min(uv * u_part, u_part - 1.5 * px); // never past the part drawn
-  return 0.25 * (texture(s, uv + d) + texture(s, uv - d) + texture(s, uv + vec2(d.x, -d.y)) + texture(s, uv + vec2(-d.x, d.y)));
-}
+uniform sampler2D u_back; // near over far
 void main() {
   vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up), ro = u_cam - u_earth;
   float b = dot(ro, rd), miss = sqrt(max(dot(ro, ro) - b * b, 0.0)); // how far the line of sight passes from the Earth's middle
@@ -158,10 +177,11 @@ void main() {
   float earth = b < 0.0 ? 1.0 - smoothstep(1.0 - edge, 1.0 + edge, miss) : 0.0;
   vec3 v = u_cam + rd * max(-b, 0.05) - u_cam0; // the point of this line of sight nearest the Earth's middle
   vec3 off = v / max(dot(v, u_deep0), 1e-4) - u_fwd0;
-  vec2 uv = clamp(vec2(dot(off, u_right0), dot(off, u_up0)) * 0.5 + 0.5, 0.0, 1.0);
-  vec4 front = soft(u_front, uv) * mix(1.0, u_ground, earth);
-  vec4 back = earth < 1.0 ? soft(u_back, uv) * (1.0 - earth) : vec4(0.0);
-  vec4 c = front + back * (1.0 - front.a);
+  vec2 px = 1.0 / vec2(textureSize(u_front, 0));
+  vec2 uv = min(clamp(vec2(dot(off, u_right0), dot(off, u_up0)) * 0.5 + 0.5, 0.0, 1.0) * u_part, u_part - px);
+  vec4 c = vec4(0.0);
+  if (earth > 0.0) c += textureLod(u_front, uv, 0.0) * (u_ground * earth);
+  if (earth < 1.0) c += textureLod(u_back, uv, 0.0) * (1.0 - earth);
   o = vec4(c.rgb, c.a * ${BELT_COVER.toFixed(2)}) * u_alpha; // premultiplied: light over the map, hardly any cover
 }`;
 

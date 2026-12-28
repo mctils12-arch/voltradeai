@@ -33,7 +33,7 @@ const FADE_HALF_LIFE_MS = 140;
  * full when the view stops. How many pixels: as many as this device's graphics
  * chip does in gasMs, by its own clock; without that clock, by frame length.
  */
-const MOVING = { everyMs: 50, start: 0.16, min: 0.06, max: 0.6, gasMs: 2, slowMs: 22, fastMs: 18, settleMs: 160 } as const;
+const MOVING = { everyMs: 50, start: 0.16, min: 0.06, max: 0.6, gasMs: 1.6, slowMs: 22, fastMs: 18, settleMs: 160 } as const;
 
 /** the share of the pixels to work out while moving, from what a share took on the graphics chip */
 export function fitShare(share: number, ms: number): number {
