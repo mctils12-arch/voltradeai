@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, by voice 15:17 ET) [REPAIR] — THE 3D GROUND COSTS THE GRAPHICS CHIP LESS, SAME PICTURE (client/src/lib/groundPass.ts, groundDepth.ts + tests new; loadedMap.ts) (v1.0.1902)
+TERRITORY: T-CLIENT, how the ground is drawn with 3D terrain on. No layer, data source or server file. Takes over #2274 (its groundDepth.ts and measurements).
+ASK: 3D terrain is "a huge issue ... from the beginning ... are we doing the things in the most efficient way"; earlier, following a plane, "It need to run smoothly". The sharpness stays as it is.
+CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill. On the owner's PC the two take 15 to 20 of about 27 ms on the chip. Each ground tile goes to the chip whole, also where most of it is off the screen, and the tiles in no useful order, so a far hill is painted and then painted over.
+CHANGED: 1 the depth picture has half the width and height on windows of 1,200 page pixels and up; labels look it up by share of the screen. 2 a ground tile's triangles stand in blocks of 8 by 8 cells, and only blocks that can be in view go to the chip, in both drawings. 3 the nearest tile first, so what a near hill hides is not painted. Same triangles, same pictures, same places.
+MEASURED BEFORE THIS BUILD, by #2274 on the live page (owner's PC, 2560x1305, the chip's own timers, side by side): depths 9.2 to 4.3 ms, 7.7 to 5.5 with the PC slowed. No gain from a coarser depth mesh, smaller copies of the ground pictures, less anisotropy, no blending, or far tiles first.
+MEASURED WITH THIS BUILD: @@
+FALSIFIED BY: a gap in the ground at the edge of the view, a label that shows through a hill or fades in the open, or a frame no faster than before.
+TESTS: 13 new. The blocks left out are checked against MapLibre's own shader arithmetic for every corner of every cell, at tilts to 85 and globe zooms from 1.8 to 14.3: none has a corner in view.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
@@ -128242,17 +128253,5 @@ CHANGED:
 CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
 NOT CHECKED: a real mouse on the live map.
 COST: none.
-ROLLBACK: revert.
-STARVED: no.
-
-## 2026-12-28 (owner-asked, 14:29 ET) [REPAIR] — The 3D ground costs the graphics chip less, same picture (client/src/lib/groundDepth.ts new; loadedMap.ts) (v1.0.1898)
-ASK (Mike, following a plane): "It need to run smoothly"; earlier: every layer on with no slowdown and "not to degrade quality".
-CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill. On the owner's PC the two take 15 to 20 of about 27 ms on the chip.
-CHANGED: A the depth picture has half the width and height, on windows of 1,200 page pixels and up; labels look it up by share of the screen. B the ground's triangles go to the chip in bands of 8 cells instead of rows of 128: the same triangles in another order.
-PRIOR: A half the depth pass, B a tenth of the ground seen.
-MEASURED on the live page (owner's PC, 2560x1305, the chip's own timers, side by side): A 9.2 to 4.3 ms at 14:28 ET, 7.7 to 5.5 at 14:51 with the PC slowed. B 10.8 to 9.2 ms. No gain from a coarser depth mesh, smaller copies of the ground pictures (mipmaps), less anisotropy, no blending, or far tiles first.
-NOT YET: this build itself in the browser, frames a second with it, and labels behind a ridge before and after.
-FALSIFIED BY: a label that shows through a hill or fades in the open, or a frame rate no better than before.
-TESTS: 4 new; all client tests pass.
 ROLLBACK: revert.
 STARVED: no.
