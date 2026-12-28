@@ -119,6 +119,7 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
+import { mapTakesKey } from "@/lib/mapKeys";
 // the analyst and the Time Machine are opened from the search sheet; a panel that closes parks the focus it took away on the search field
 import { attachFocusPark } from "@/lib/search/searchFocusPark";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
@@ -156,6 +157,10 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useMapFullscreen } from "@/hooks/useMapFullscreen";
+import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
+import { YearBar } from "@/components/YearBar";
+import { LayerFinder, type FindRow } from "@/components/LayerFinder";
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { StarLayer } from "@/lib/orbital/starLayer";
@@ -1115,8 +1120,7 @@ const readGlobePref = (): boolean => {
 // Harness kill switch (v2.4 ZERO-COST-WHEN-OFF assertion): with
 // vt-layers-all-off set, only the base imagery mounts — the harness then
 // asserts NO layer-data API calls fire and measures interactive time.
-const HIST_MIN_YEAR = 1900;
-const HIST_MAX_YEAR = 2026;
+const HIST_MAX_YEAR = histMaxYear();
 // LOCATION DOSSIER radius toggle (research/location_context_engine.md's
 // "radius_km client toggle still not built" gap, filed across the
 // 2026-07-12/13/15 entries) — mirrors server/dossier.ts's own
@@ -3938,19 +3942,11 @@ export default function DataMapPage() {
     if (sidePanelsOpen < sidePanelsWereOpenRef.current) focusParkRef.current?.panelClosed();
     sidePanelsWereOpenRef.current = sidePanelsOpen;
   }, [sidePanelsOpen]);
-  // v2.3 fullscreen map mode — nav hidden via a body class; remembered per
-  // session; the map needs a resize after the container jumps.
-  const [fullscreen, setFullscreen] = useState<boolean>(() => {
-    try { return sessionStorage.getItem("vt-map-fs") === "1"; } catch { return false; }
-  });
+  // fullscreen map (lib/mapFullscreen); the map needs a resize after the container jumps
+  const [fullscreen, setFullscreen] = useMapFullscreen();
   useEffect(() => {
-    document.body.classList.toggle("vt-map-fullscreen", fullscreen);
-    try { sessionStorage.setItem("vt-map-fs", fullscreen ? "1" : "0"); } catch {}
     const t = window.setTimeout(() => { try { mapRef.current?.resize(); } catch {} }, 60);
-    return () => {
-      window.clearTimeout(t);
-      document.body.classList.remove("vt-map-fullscreen");
-    };
+    return () => window.clearTimeout(t);
   }, [fullscreen]);
   // ── W1 globe/flat projection toggle (console charter) ──
   // globeSupport: "ok" once the loaded maplibre exposes setProjection;
@@ -3984,7 +3980,7 @@ export default function DataMapPage() {
   useEffect(() => {
     try { window.localStorage.setItem(GLOBE_PREF_KEY, globeOn ? "1" : "0"); } catch {}
     const map = mapRef.current;
-    if (!map || !mapReady || globeSupport !== "ok") return;
+    if (!map || !mapReady || globeSupport !== "ok" || spaceActive) return; // space draws a globe; the way home gives the saved view back
     try {
       // normalize: getProjection() is undefined until a projection was set
       // zero-cost-when-off: with the flat preference the bootstrap style
@@ -3996,7 +3992,7 @@ export default function DataMapPage() {
       setGlobeSupport("unavailable");
       setGlobeOn(false);
     }
-  }, [globeOn, mapReady, globeSupport, enabled.terrain]);
+  }, [globeOn, mapReady, globeSupport, enabled.terrain, spaceActive]);
 
   // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
   // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
@@ -5174,9 +5170,7 @@ export default function DataMapPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       const zin = e.key === "+" || e.key === "=";
       const zout = e.key === "-" || e.key === "_";
-      if ((!zin && !zout) || e.ctrlKey || e.metaKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if ((!zin && !zout) || !mapTakesKey(e, window.location.hash)) return;
       if (spaceActiveRef.current) {
         e.preventDefault();
         try { spaceHandleRef.current?.nudgeZoom(zout ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY); } catch {}
@@ -18939,6 +18933,16 @@ export default function DataMapPage() {
     );
   };
 
+  // what the panel's search box looks through: every layer in the panel's order, a region family as its one row
+  const findableRows = (): FindRow[] => {
+    const heading = (g: string) => PANEL_GROUPS.find((x) => x.id === g)?.label ?? "More";
+    const known = new Set<string>(PANEL_GROUPS.map((g) => g.id));
+    const ordered = [...PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), ...layers.filter((l) => !known.has(groupOf(l)))];
+    return collapseFamilies(ordered, regionFams).map((l) => (isFamilyEntry(l)
+      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: l.family.regions.map((x) => x.name), render: () => renderFamilyRow(l.family, "onnow") }
+      : { id: l.id, name: l.name, group: heading(groupOf(l)), render: () => renderLayerRow(l) }));
+  };
+
   return (
     <div
       ref={mapPageRef}
@@ -19244,21 +19248,10 @@ export default function DataMapPage() {
           <TimeScrubber map={mapRef.current} onClose={() => setTimescrubOpen(false)} />
         </Suspense>
       )}
-      {/* Nuclear-tests time machine bar — appears with the layer; the "Lucy"
-          scrub. Range input drives a GPU filter, so dragging is smooth. */}
       {(enabled.nucleartests || enabled.quakehistory) && (
-        <div className="vt-nuke-timebar" role="group" aria-label="Nuclear test year scrubber">
-          <button className="vt-preset-pill" aria-label={histPlay ? "Pause" : "Play"}
-                  onClick={() => setHistPlay((v) => !v)}>
-            {histPlay ? "❚❚" : "▶"}
-          </button>
-          <input
-            type="range" min={HIST_MIN_YEAR} max={HIST_MAX_YEAR} step={1} value={histYear}
-            aria-label="Test year"
-            onChange={(e) => { setHistPlay(false); setHistYear(Number(e.target.value)); }}
-          />
-          <span className="vt-nuke-year">{histYear}</span>
-        </div>
+        <YearBar quakes={!!enabled.quakehistory} tests={!!enabled.nucleartests} year={histYear} maxYear={HIST_MAX_YEAR}
+                 playing={histPlay} onPlay={() => setHistPlay((v) => !v)}
+                 onYear={(y) => { setHistPlay(false); setHistYear(y); }} />
       )}
 
       {/* FAA chart freshness card (Law V: every layer says how old it is):
@@ -19494,6 +19487,7 @@ export default function DataMapPage() {
                 </button>
               </span>
             </div>
+            {layers.length > 0 && <LayerFinder entries={findableRows} />}
             {showRawInfo && (
               <div className="vt-layer-info-tip" role="note">
                 <b>RAW DATA</b> layers show sources as-is with attribution — no

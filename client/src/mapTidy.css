@@ -1,0 +1,41 @@
+/* THE MAP'S CONTROLS, TIDIED (2026-12-28 audit). Loaded after index.css, phoneLayout.css and mapClear.css.
+   Places, sizes and small text only; colours are tokens (DESIGN.md requirement 5). */
+
+/* ── fullscreen (lib/mapFullscreen.ts): the site's bars are away, so their button has nothing to open ── */
+body.vt-map-fullscreen .vt-map-search-menu { display: none; }
+
+/* ── top middle: the chart card under the search field, wherever the two would meet (the field ends at 372 px, the card
+   is 380 px wide in the middle); lib/panelArbiter.ts keeps it apart from what else stands there ── */
+@media (max-width: 1147px) {
+  .vt-aero-card, .vt-aero-card-below-axis { top: 66px; }
+}
+/* a phone: the search field has the top edge, unless the Time Machine is open (its own line is there then) */
+@media (max-width: 639px) {
+  .vt-sim-clock-chip:not(.vt-sim-clock-chip-stacked) { top: 66px; }
+}
+
+/* ── bottom middle: at 768 px and up the arbiter keeps the satellite buttons above the year bar; below that boxes are
+   not moved, so the room is made here ── */
+@media (min-width: 640px) and (max-width: 767px) {
+  .vt-map-page:has(.vt-nuke-timebar) .vt-sat-tools { bottom: 72px; }
+}
+
+/* ── the layers panel's search box (components/LayerFinder) ── */
+.vt-layer-find {
+  display: flex; align-items: center; gap: 8px; height: 36px; margin: 4px 10px 8px; padding: 0 2px 0 10px;
+  border: 1px solid var(--border); border-radius: 9px; color: var(--text-tertiary);
+}
+.vt-layer-find:focus-within { border-color: var(--accent); }
+.vt-layer-find > svg { flex: none; }
+.vt-layer-find input {
+  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none;
+  color: var(--text-primary); font-family: var(--font-body); font-size: 13.5px;
+}
+.vt-layer-find input::placeholder { color: var(--text-tertiary); }
+.vt-layer-find-count { padding: 2px 12px 6px; font-size: 12px; color: var(--text-secondary); }
+/* while something is typed the panel is its results and nothing else */
+.vt-layer-panel:has(> .vt-layer-found) > :is(.vt-layer-group, .vt-layer-onnow, .vt-layer-countline) { display: none; }
+@media (max-width: 767px), (pointer: coarse) {
+  .vt-layer-find { height: 44px; }
+  .vt-layer-find input { font-size: 16px; } /* smaller, and an iPhone zooms the page in on a tap */
+}
