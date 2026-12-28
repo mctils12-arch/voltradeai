@@ -127933,3 +127933,14 @@ TESTS: about 300 new. Expectations altered because they pinned the fault: 4 in t
 NOT CHECKED: `npm run visual`; live answers from Yahoo and Finnhub for the new fields (report dates, forward P/E); one live FINRA block row, to name its category.
 ROLLBACK: revert. The api_keys table gains a nullable column, which the old code ignores.
 STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 09:00 ET) [PRODUCT] — Every page has its own title, description and picture when its link is shared; a site map; a real 404; four small leftovers (server/pageHead.ts, shared/pages.ts new; server/static.ts, robots.ts, newsletter.ts; analyze.py page read, etf_analyzer.py, alphadesk/__main__.py, client bot/lookup.ts, panels.tsx, planner.tsx) (v1.0.1853)
+TERRITORY: page delivery and pages. No bot logic, setting or order. Built on #2245, which goes first.
+FOUND: every address sent the front page's title and description, no address had a preview picture, and an address that is no page answered 200 with the app in it, so a search engine would list it. robots.txt named no site map because there was none.
+CHANGED: the server puts each page's own title, description, canonical address and preview picture into the HTML. Names live once in shared/pages.ts; the browser title reads the same table. Account pages say noindex and stay out of the site map. An unknown address is a 404 and still loads the app, which says so. The picture is a real screen of the satellite layer, with the imagery credit on it.
+LIMIT, said plainly: the Trade, data and map pages live behind the # of /app, which no server or search engine sees. They all share the /app entry. Giving them addresses of their own is a separate, larger change.
+LEFTOVERS: a four-leg condor's win chance runs between its break-evens (page only; the scan's value is unchanged and tested); a fund we hold no index for says "Not stated", where it said it tracks its category's benchmark; the planner's price is called the last trade and carries its day in New York; the bot page's look-up box says what it needs when the text is no symbol, where it did nothing.
+TESTS: pageHead.test.ts walks App.tsx's routes, so a new page without a head fails. staticMissingFile.test.ts altered on purpose: an address that is no page is 404, each page carries its own title.
+NOT CHECKED: `npm run visual`; how each app draws the preview (they cache it); the built server was run here and answered each address as above.
+ROLLBACK: revert.
+STARVED: no.
