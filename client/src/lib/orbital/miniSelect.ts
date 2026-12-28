@@ -18,11 +18,18 @@ export const MINI_MAX_CAM_KM = 2500;
 /** Max simultaneous minis (one small uniform-anchored draw each). */
 export const MINI_CAP = 12;
 
+/** a form already drawn counts as this share of its squared distance (half as far) */
+const KEEP_SHARE = 0.25;
+
 export interface MiniSat {
   index: number;
   mercX: number;
   mercY: number;
   altMeters: number;
+  /** per second, from the same pass: the form glides with its dot between passes */
+  velX: number;
+  velY: number;
+  velAlt: number;
   form: FormKind;
 }
 
@@ -68,6 +75,9 @@ export function selectMiniSats(
    *  FOCUSED object) is dropped — the big model owns that spot. */
   minSepMerc = 0,
   excludePos: { x: number; y: number } | null = null,
+  /** the ones drawn now: they keep their place until another is clearly nearer,
+   *  or a dozen forms swap with their neighbors every second */
+  keep: ReadonlySet<number> | null = null,
 ): MiniSat[] {
   if (!buffer || !forms) return [];
   const n = Math.min(Math.floor(buffer.length / SAT_STRIDE), forms.length);
@@ -81,7 +91,11 @@ export function selectMiniSats(
     const x = buffer[base], y = buffer[base + 1];
     if (!inView(x, y, view)) continue;
     const dx = wrapDx(x - view.cx), dy = y - view.cy;
-    candidates.push({ index: i, mercX: x, mercY: y, altMeters: buffer[base + 2], form, d2: dx * dx + dy * dy });
+    candidates.push({
+      index: i, mercX: x, mercY: y, altMeters: buffer[base + 2],
+      velX: buffer[base + 4] || 0, velY: buffer[base + 5] || 0, velAlt: buffer[base + 6] || 0,
+      form, d2: (dx * dx + dy * dy) * (keep?.has(i) ? KEEP_SHARE : 1),
+    });
   }
   candidates.sort((a, b) => a.d2 - b.d2);
   if (minSepMerc <= 0) return candidates.slice(0, cap).map(({ d2: _d2, ...m }) => m);

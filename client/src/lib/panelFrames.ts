@@ -23,6 +23,7 @@ import {
 
 export const EDGE_PX = 6;
 export const EDGE_PX_TOUCH = 14;
+const OWN_BAR_PX = 4; // wider than its two borders: the panel itself has a scroll bar
 export const LAYERS_W_VAR = "--vt-layers-w";
 export const LAYERS_MIN_W = 260;
 export const LAYERS_MAX_W = 560;
@@ -55,40 +56,50 @@ export function applyLayersWidth(root: HTMLElement): void {
 export function attachPanelFrames(root: HTMLElement): () => void {
   let drag: {
     el: HTMLElement; f: PanelFrame; edge: string; id: number; x: number; y: number;
-    r: PanelRect; cw: number; ch: number; scale: number; maxH: number; moved: boolean;
+    r: PanelRect; cw: number; ch: number; scale: number; maxH: number; mh: string; moved: boolean;
   } | null = null;
-  let shown = "";
-  const cursor = (e: string) => {
-    if (e === shown) return;
+  let shown = "", held: HTMLElement | null = null;
+  const cursor = (e: string, el: HTMLElement | null = null) => {
+    if (e === shown && el === held) return;
     shown = e;
     if (e) root.setAttribute("data-vt-edge", e); else root.removeAttribute("data-vt-edge");
+    // A scroll bar that takes the press sends no pointermove, so while an edge is
+    // under the mouse the panel's bars stand aside (mapClear.css, PANEL EDGES).
+    if (el !== held) held?.removeAttribute("data-vt-held");
+    held = el;
+    if (el) el.setAttribute("data-vt-held", el.offsetWidth - el.clientWidth > OWN_BAR_PX ? "bar" : "");
   };
   const off = () => window.innerWidth < PANEL_DRAG_MIN_W;
-  const hit = (e: PointerEvent): { el: HTMLElement; f: PanelFrame; edge: string } | null => {
+  const hit = (e: PointerEvent): { el: HTMLElement; f: PanelFrame; edge: string; at: DOMRect } | null => {
     const el = (e.target as Element | null)?.closest?.<HTMLElement>(ANY);
     const f = el && root.contains(el) ? frameOf(el) : undefined;
     if (!el || !f || getPanelPrefs(f.id).locked) return null;
     const mouse = e.pointerType === "mouse";
     // a finger on a control near the edge means the control
     if (!mouse && (e.target as Element).closest("button, a, input, select, textarea, [role='switch']")) return null;
-    const edge = edgeAt(e.clientX, e.clientY, el.getBoundingClientRect(), mouse ? EDGE_PX : EDGE_PX_TOUCH, f.edges);
-    return edge ? { el, f, edge } : null;
+    const at = el.getBoundingClientRect();
+    const edge = edgeAt(e.clientX, e.clientY, at, mouse ? EDGE_PX : EDGE_PX_TOUCH, f.edges);
+    return edge ? { el, f, edge, at } : null;
   };
+  // Looked up before the panel arbiter hears of the press: it gives a panel it had shortened its full height back,
+  // and the edge under the pointer would no longer be there.
+  let pressed: ReturnType<typeof hit> = null;
+  const onPress = (e: PointerEvent) => { pressed = e.button === 0 && !off() ? hit(e) : null; };
 
   const onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || off()) return;
-    const h = hit(e);
+    const h = pressed;
+    pressed = null;
     if (!h) return;
     const page = (h.el.offsetParent as HTMLElement | null) ?? root;
-    const b = page.getBoundingClientRect(), r = h.el.getBoundingClientRect();
+    const b = page.getBoundingClientRect(), r = h.at;
     // how tall its content is: the edge stops there
     const mh = h.el.style.maxHeight;
     h.el.style.maxHeight = "none";
     const maxH = h.f.id === "layers-panel" ? Infinity : h.el.getBoundingClientRect().height;
-    h.el.style.maxHeight = mh;
+    const scale = h.el.offsetWidth ? h.el.getBoundingClientRect().width / h.el.offsetWidth : 1;
+    h.el.style.maxHeight = `${r.height / scale}px`; // as tall as it stood while it is held
     drag = {
-      ...h, id: e.pointerId, x: e.clientX, y: e.clientY, cw: b.width, ch: b.height, maxH, moved: false,
-      scale: h.el.offsetWidth ? r.width / h.el.offsetWidth : 1,
+      ...h, id: e.pointerId, x: e.clientX, y: e.clientY, cw: b.width, ch: b.height, maxH, mh, moved: false, scale,
       r: { left: r.left - b.left, top: r.top - b.top, width: r.width, height: r.height },
     };
     setPanelDragging(true);
@@ -98,7 +109,10 @@ export function attachPanelFrames(root: HTMLElement): () => void {
   };
 
   const onMove = (e: PointerEvent) => {
-    if (!drag) { if (e.pointerType === "mouse" && !e.buttons && !off()) cursor(hit(e)?.edge ?? ""); return; }
+    if (!drag) {
+      if (e.pointerType === "mouse" && !e.buttons && !off()) { const h = hit(e); cursor(h?.edge ?? "", h?.el); }
+      return;
+    }
     if (e.pointerId !== drag.id) return;
     e.stopPropagation();
     const { el, f, edge, r, cw, ch, maxH, scale } = drag;
@@ -117,8 +131,9 @@ export function attachPanelFrames(root: HTMLElement): () => void {
 
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const { el, f, edge, moved, cw, ch } = drag;
+    const { el, f, edge, moved, cw, ch, mh } = drag;
     drag = null;
+    if (!moved || !/[ns]/.test(edge)) el.style.maxHeight = mh;
     setPanelDragging(false);
     cursor("");
     e.stopPropagation();
@@ -138,12 +153,14 @@ export function attachPanelFrames(root: HTMLElement): () => void {
   applyLayersWidth(root);
   const onResize = () => applyLayersWidth(root);
   const cap = { capture: true } as const;
+  window.addEventListener("pointerdown", onPress, cap);
   root.addEventListener("pointerdown", onDown, cap);
   root.addEventListener("pointermove", onMove, cap);
   root.addEventListener("pointerup", onUp, cap);
   root.addEventListener("pointercancel", onUp, cap);
   window.addEventListener("resize", onResize);
   return () => {
+    window.removeEventListener("pointerdown", onPress, cap);
     root.removeEventListener("pointerdown", onDown, cap);
     root.removeEventListener("pointermove", onMove, cap);
     root.removeEventListener("pointerup", onUp, cap);
