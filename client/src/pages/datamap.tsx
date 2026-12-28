@@ -237,7 +237,7 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
 import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
-import { FleetMotion, type FleetAt } from "@/lib/air/fleetMotion";
+import { FleetMotion, type FleetAt, type LiveAirAnswer, type LiveAirRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
@@ -5293,7 +5293,7 @@ export default function DataMapPage() {
   const airPayloadMetaRef = useRef<{ global: boolean; time: unknown; at: unknown; recvWallMs: number } | null>(null);
   // seconds of display glide the feed renderers are applying right now, so a
   // newly selected plane starts where its icon is drawn (set by the layer)
-  const airDrawnAtRef = useRef<(row: any, nowMs: number) => { lon: number; lat: number }>((row) => row);
+  const airDrawnAtRef = useRef<(row: LiveAirRow, nowMs: number) => { lon: number; lat: number }>((row) => row);
   // A live fix the watched-plane lookup found OUTSIDE the viewport feed
   // (worldwide snapshot / tracked registry — 2026-09-30 N843S): the curtain
   // seed below uses it when the clicked row is not in airPayloadRef yet.
@@ -12453,17 +12453,17 @@ export default function DataMapPage() {
     (window as any).__vtAir = airLayer; // harness seam (prod-inert, like __vtMap)
     let airRows: any[] = []; // index-aligned to the instance buffer (picking)
     // every plane but the tapped one is flown on between reports and through a short gap (lib/air/fleetMotion)
-    const fleet = new FleetMotion<any>();
+    const fleet = new FleetMotion<LiveAirRow>();
     // the ground, in heights as planes send them (lib/air/pressure sets those right only when they are drawn)
     const fieldAsSent = (lon: number, lat: number) => { const g = groundElevationPeek(lon, lat); return g == null ? null : g + 1 - mslOf(1, lon, lat); };
-    const flyFleet = (d: any) => {
+    const flyFleet = <D extends LiveAirAnswer>(d: D): D => {
       const nowMs = performance.now();
       // the worldwide answer is only ever small icons from far out, where a minute's flight is a few pixels
       if (!d || d.global === true || !Array.isArray(d.aircraft)) { fleet.clear(); return d; }
       const meta = { time: d.time, recvWallMs: Date.now() };
       return { ...d, aircraft: fleet.take(d.aircraft, nowMs, { ageMs: (a) => feedRowAgeMs(meta, a, Date.now()), fieldAt: fieldAsSent, carry: true }) };
     };
-    const placed = (rows: any[]) => { const nowMs = performance.now(); return fleet.size ? rows.map((a) => fleet.placed(a, nowMs)) : rows; };
+    const placed = (rows: LiveAirRow[]) => { const nowMs = performance.now(); return fleet.size ? rows.map((a) => fleet.placed(a, nowMs)) : rows; };
     // what the instance buffer was built with, so a step moves heights by the difference only (no ground look-ups)
     let builtZ = new Float32Array(0), builtAlt = new Float64Array(0);
     const at0: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 }, at1: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 };
