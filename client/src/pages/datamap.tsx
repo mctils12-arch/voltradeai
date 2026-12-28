@@ -172,11 +172,16 @@ import {
   buildTrackSamples, trimToCurrentFlight, sampleAt as trackSampleAt, headingAt as trackHeadingAt,
   CURTAIN_BELOW_TERRAIN_M, decimateForCap, distMeters, remapIndices, TRACK_ALT_DOMAIN_M, type TrackSample,
 } from "@/lib/air/trackModel";
-import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfilePanel";
+import FlightProfilePanel, { replaySpeed, type FlightClock } from "@/components/FlightProfilePanel";
 import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
-import PastFlightBar, { pastFlightName } from "@/components/PastFlightBar";
+import PastFlightBar, { pastFlightName, pastFlightWhen } from "@/components/PastFlightBar";
+import {
+  flightLength, flightMissing, flightRoute, flightRows, heardAt, ownPastPoints, readPastTrack, standOnGround, trackBounds, tripView,
+  type FlightRow, type PastFlightsAnswer, type PastTrackAnswer,
+} from "@/lib/air/pastFlight";
+import { PAST_SKY_MAX, PastSky, type PastSkyState } from "@/lib/air/pastSky";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
 import { NO_SIGNAL_WHY, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
@@ -659,7 +664,7 @@ function ensureSatcat(): Promise<void> {
 // (lib/clientVersion.ts).
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
 import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
-import { useCardFull, bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel } from "@/lib/detailCard";
+import { useCardFull, bodyShown, visibleTrips, showAllLabel } from "@/lib/detailCard";
 import { isDeliberatePan, edgeArrow, drawnPoint, greatCircleKm, avoidRects, nearestFreeSpot, type Rect as ArrowRect } from "@/lib/selectionCamera";
 
 /**
@@ -1127,18 +1132,20 @@ const HIST_MAX_YEAR = 2026;
 // 2026-07-12/13/15 entries) — mirrors server/dossier.ts's own
 // HAZARD_RADIUS_KM_DEFAULT (50) and HAZARD_RADIUS_KM_MAX (200); presets
 // only, no free-form input, since the server clamps to [1, 200] anyway.
-// Trip-quality chip prefixes (server classifier: aircraftTrips.ts QC-1).
-// [repair 2026-08-11] the chip rendered a bare "⚠" for everything the
-// classifier did not call "complete", so a 26-minute cruise-altitude
-// coverage pass looked like a broken 26-minute FLIGHT (human: "so many logs
-// but they dont follow the rules a flight"). The classifier was right all
-// along — this says what it decided, in words. "complete" gets no prefix.
-const TRIP_QUALITY_LABEL: Record<string, string> = {
-  taxi_only: "TAXI ONLY · ",
-  partial_start: "PARTIAL (joined mid-air) · ",
-  partial_both: "PASS-THROUGH (no takeoff/landing seen) · ",
-  signal_lost_airborne: "SIGNAL LOST AIRBORNE · ",
-};
+/** a past flight on the map: the row picked, and what the card says of its record */
+interface PastShown {
+  hex: string; row: FlightRow;
+  state: "loading" | "shown" | "failed";
+  note: string | null;
+  credit: { text: string; url: string } | null;
+  sky: PastSkyState | null;
+}
+/** the map as it was before the first past flight was picked */
+interface ViewBefore { center: { lng: number; lat: number }; zoom: number; pitch: number; bearing: number; follow: boolean; centred: boolean }
+const LIVE_PLANE_LAYERS = ["aircraft-sym", "aircraft-sym-lo", "aircraft-veclines", "aircraft-3d"];
+const PAST_PITCH = 30;
+// what stands along the edges of the map while a past flight shows: its bar on top, the scale (a phone: and the Legend) below
+const PAST_CLEAR = { left: 0, top: 62, right: 0, bottom: 34 }, PAST_CLEAR_PHONE = { left: 0, top: 130, right: 0, bottom: 84 };
 
 const HAZARD_RADIUS_PRESETS_KM = [10, 25, 50, 100, 200];
 const HAZARD_RADIUS_KM_DEFAULT = 50;
@@ -1725,7 +1732,7 @@ function RestrictionHistoryPanel() {
  *  layer row) manages that server registry: add a tail, see last-signal
  *  freshness honestly, open a plane via the parent's watched-plane path. */
 function TrackedPlanesPanel({ onOpen }: {
-  onOpen: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => void;
+  onOpen: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; flights?: boolean }) => void;
 }) {
   const [reg, setReg] = useState("");
   const [rows, setRows] = useState<Array<TrackedSignalRow & { reg: string; last_pos?: { la: number; lo: number; al: number | null } | null }>>([]);
@@ -1808,6 +1815,11 @@ function TrackedPlanesPanel({ onOpen }: {
             onClick={() => { if (p.hex) onOpen({ hex: String(p.hex).toLowerCase(), reg: p.reg }); }}>
             {trackedChipText(p, Date.now())}
           </button>
+          {p.hex && (
+            <button className="vt-satfinder-chip" data-vt-watched-flights aria-label={`past flights of ${p.reg}`}
+                    title="Its flights of the last 30 days, also when it isn't flying"
+                    onClick={() => onOpen({ hex: String(p.hex).toLowerCase(), reg: p.reg, flights: true })}>Past flights</button>
+          )}
           <button aria-label={`stop tracking ${p.reg}`} className="vt-satfinder-chip"
                   style={{ padding: "0 6px" }} onClick={() => void remove(p.reg)}>✕</button>
         </span>
@@ -1891,7 +1903,7 @@ interface LegendPanelProps {
    *  anywhere and reports the answer through setNote (2026-11-12). */
   wlTick: number;
   onFindPlane: (q: string, setNote: (note: string | null) => void) => string | null;
-  onOpenWatched: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => void;
+  onOpenWatched: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; flights?: boolean }) => void;
   /** "Take me there" on an airline (2026-12-10): stable parent callback */
   onFleetFly: (t: FlyTarget) => void;
   /** the parent's layer state setter (stable): the "Covering the map"
@@ -2110,6 +2122,9 @@ const LegendPanel = memo(function LegendPanel({
                                   onClick={() => onOpenWatched(p)}>
                                   {signal ? `${SIGNAL_MARK[signal]} ${label}` : label}
                                 </button>
+                                <button className="vt-satfinder-chip" data-vt-watched-flights aria-label={`past flights of ${label}`}
+                                        title="Its flights of the last 30 days, also when it isn't flying"
+                                        onClick={() => onOpenWatched({ ...p, flights: true })}>Past flights</button>
                                 <button aria-label={`remove ${label} from watchlist`}
                                         className="vt-satfinder-chip" style={{ padding: "0 6px" }}
                                         onClick={() => unwatchPlane(p.hex)}>✕</button>
@@ -5339,9 +5354,16 @@ export default function DataMapPage() {
   // plane-tracking T3 (2026-08-08): watchlist re-render tick + per-card trips
   const [wlTick, setWlTick] = useState(0);
   useEffect(() => subscribeWatchlist(() => setWlTick((t) => t + 1)), []);
-  const [cardTrips, setCardTrips] = useState<{ hex: string; trips: any[]; coverageNote: string; error?: boolean } | null>(null);
+  const [cardTrips, setCardTrips] = useState<{ hex: string; rows: FlightRow[]; ground: number; error?: boolean; more?: boolean } | null>(null);
   const [tripReplay, setTripReplay] = useState<number | null>(null); // start_t of the replayed trip
-  const tripName = pastFlightName(cardTrips?.trips.find((t) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
+  const [freshTick, setFreshTick] = useState(0);
+  /** the past flight on the map: its row as picked, and what its record says of itself */
+  const [past, setPast] = useState<PastShown | null>(null);
+  const tripName = pastFlightName(past?.row ?? null, detail?.facts?.find((f) => f.label === "Reg")?.value);
+  // a past flight has its own number on the card and the tag, never the one the plane flies under now
+  const cardTitle = tripReplay != null && detail?.kind === "aircraft" ? `✈ ${tripName}` : detail?.title ?? "";
+  const cardTitleRef = useRef(cardTitle);
+  cardTitleRef.current = cardTitle;
   const tripReplayRef = useRef<number | null>(null);
   tripReplayRef.current = tripReplay;
   /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
@@ -5356,16 +5378,18 @@ export default function DataMapPage() {
     setTripReplay(null);
     if (!/^[0-9a-f]{6}$/i.test(hex)) return;
     let gone = false;
-    (async () => {
-      try {
-        const r = await fetch(`/api/data/aircraft/trips/${hex.toLowerCase()}`);
-        if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
-        if (!gone) setCardTrips({ hex: hex.toLowerCase(), trips: d.trips || [], coverageNote: d.coverage?.note || "" });
-      } catch {
-        if (!gone) setCardTrips({ hex: hex.toLowerCase(), trips: [], coverageNote: "", error: true });
-      }
-    })();
+    // two records of the same 30 days: the daily one holds flights gate to gate and answers at once, ours fills
+    // the days it lacks and can take a minute. The list stands as soon as either has rows
+    const id = hex.toLowerCase(), read = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+    let own: any[] | null = null, ownFailed = false, rec: PastFlightsAnswer | null = null;
+    const show = () => {
+      if (gone) return;
+      const rows = flightRows(own ?? [], rec), waiting = !own && !ownFailed;
+      if (!rows.length && waiting) return;
+      setCardTrips({ hex: id, rows, ground: (own ?? []).filter((t) => t.is_flight === false).length, error: ownFailed && !rows.length, more: waiting });
+    };
+    read(`/api/data/aircraft/trips/${id}`).then((d) => { own = d.trips || []; }, () => { ownFailed = true; }).then(show);
+    read(`/api/data/aircraft/past-flights?hex=${id}&days=30`).then((d) => { if (d?.recorded === true) { rec = d; show(); } }, () => { /* no daily record on the site yet: ours stands alone */ });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.kind === "aircraft" ? detail?.trailId : null, tripsRetry]);
@@ -5398,6 +5422,7 @@ export default function DataMapPage() {
   const centreHoldRef = useRef<CentreHold | null>(null);
   const viewPadRef = useRef<Pad>(NO_PAD);
   const padSlideRef = useRef(false); // the view is sliding to its new middle
+  const seenWholeRef = useRef<{ v: { center: [number, number]; zoom: number }; see: () => void } | null>(null); // the past flight as it was framed
   const flightInRef = useRef<(() => void) | null>(null); // the click's flight, waiting for its card
   useEffect(() => {
     const map = mapRef.current;
@@ -5842,6 +5867,17 @@ export default function DataMapPage() {
     return () => { map.off("zoomend", over); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inspecting]);
+  /** where a past flight's plane is at a moment. In a hole of its record it stays where it was last heard: the
+   *  samples between are only there to break the line */
+  const replaySampleAt = (samples: TrackSample[], t: number): (TrackSample & { ground: boolean; silent: boolean }) | null => {
+    const s = trackSampleAt(samples, t);
+    if (!s) return null;
+    const at = activeTrailRangeRef.current && archivedTrackRef.current?.kind === "aircraft" ? heardAt(archivedTrackRef.current.raw, Math.min(t, samples[samples.length - 1].t)) : null;
+    pastSilentRef.current = !!at?.silent;
+    return at?.silent ? { ...s, lon: at.lo, lat: at.la, altM: at.al ?? (at.ground ? groundElevationSync(at.lo, at.la) ?? 0 : NaN), gap: false, vsFpm: 0, ground: at.ground, silent: true }
+      : { ...s, ground: !!at?.ground, silent: false };
+  };
+  const pastSilentRef = useRef(false);
   const planeTargetRef = useRef<() => PlaneTarget | null>(() => null);
   planeTargetRef.current = () => {
     // per-frame follow target — the SAME position the marker/tag
@@ -5876,7 +5912,7 @@ export default function DataMapPage() {
       const end = st.samples[st.samples.length - 1];
       return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat) };
     }
-    const s = st ? trackSampleAt(st.samples, clock.t) : null;
+    const s = st ? replaySampleAt(st.samples, clock.t) : null;
     return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat), replay: true, lengthM: flightModelRef.current?.lengthM } : null;
   };
   /** the ground point the camera looks at with the selected plane in the middle of the view (lib/planeCamera) */
@@ -5976,6 +6012,9 @@ export default function DataMapPage() {
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }
+      // a past flight seen whole stays whole when the time bar or the card changes size, until the view is moved
+      const whole = seenWholeRef.current, c = map.getCenter();
+      if (whole && !heldTarget() && Math.abs(map.getZoom() - whole.v.zoom) < 0.02 && Math.abs(c.lat - whole.v.center[1]) < 0.02 && Math.abs(c.lng - whole.v.center[0]) < 0.02) { whole.see(); return; }
       if (spaceActive) { map.setPadding(pad); return; }
       // a held object slides to the new middle; a free view keeps its picture as near as it can
       const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
@@ -5997,7 +6036,7 @@ export default function DataMapPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay]);
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
-  const resumeFollow = () => {
+  const resumeFollow = (as?: ViewBefore | null) => {
     const map = mapRef.current;
     const d = detailRef.current;
     const pos = selectedLonLat();
@@ -6006,12 +6045,13 @@ export default function DataMapPage() {
     const key = `resume:${d.kind}:${String(d.trailId ?? satFollowRef.current?.noradId ?? "")}:${Date.now()}`;
     pendingFollowRef.current = key;
     try {
-      const at = planeGroundPoint() ?? { lng: pos.lon, lat: pos.lat };
-      map.flyTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 1400 });
+      const at = planeGroundPoint(as?.pitch) ?? { lng: pos.lon, lat: pos.lat };
+      map.flyTo({ center: [at.lng, at.lat], zoom: as?.zoom ?? Math.max(map.getZoom(), 7.5), duration: 1400, ...(as ? { pitch: as.pitch, bearing: as.bearing } : {}) });
       map.once("moveend", () => {
         if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
         pendingFollowRef.current = null;
-        if (detailRef.current?.kind === "aircraft") setCentred({ plane: true });
+        if (detailRef.current?.kind !== "aircraft") return;
+        if (as?.follow) { flightFollowRef.current = true; setFlightFollow(true); } else setCentred({ plane: true });
       });
     } catch (e) {
       console.warn("[selection] could not fly back to the selection", e);
@@ -6116,7 +6156,7 @@ export default function DataMapPage() {
       if (nowMs - lastText > 250) {
         lastText = nowMs;
         const c = map.getCenter();
-        const name = (detailRef.current?.title || "").replace(/^✈\s*/, "");
+        const name = cardTitleRef.current.replace(/^✈\s*/, "");
         const txt = `${name} · ${fmtKm(greatCircleKm(c.lng, c.lat, pos!.lon, pos!.lat))}`;
         const label = el.lastElementChild as HTMLElement | null;
         if (label && label.textContent !== txt) label.textContent = txt;
@@ -6370,6 +6410,7 @@ export default function DataMapPage() {
   const selectedIntentKeyRef = useRef("");
   const selectedIntentAtRef = useRef(0);
   const runwayStatus = useRunwayStatus({
+    mapRef, mapReady,
     hex: detail?.kind === "aircraft" ? String(detail.trailId || "") : null,
     suppressed: tripReplay != null,
     getLive: () => {
@@ -6599,7 +6640,7 @@ export default function DataMapPage() {
         // requested window — never re-trim it; otherwise prefer the newest
         // block WITH airborne fixes so a parked plane still shows its last
         // flight (the taxi-sliver bug that read as "curtain disappeared").
-        const flight = activeTrailRangeRef.current ? raw : breakSilences(currentFlight(raw));
+        const flight = activeTrailRangeRef.current ? standOnGround(raw, groundElevationSync) : breakSilences(currentFlight(raw));
         const { samples, altMin, altMax } = buildTrackSamples(flight);
         const n = samples.length;
         // TIME-ZONE CROSSINGS (human 2026-08-11): where the local clock
@@ -6908,6 +6949,7 @@ export default function DataMapPage() {
     // and its last fix must not anchor this plane's tail (lib/air/selectedTrack)
     const st = ownTrack(trackSamplesRef.current, airCrumbsRef.current.id);
     if (!map || !layer) return;
+    if (activeTrailRangeRef.current) { layer.setTail(null); syncPlaneNote(null); updateFlightMarker(); return; } // a past flight has no live end
     try {
       const fid = airCrumbsRef.current.id;
       const lv = airFollowLiveRef.current;
@@ -7066,13 +7108,16 @@ export default function DataMapPage() {
           syncHiddenAircraftIcon(map, null);
         }
       } else {
-        syncHiddenAircraftIcon(map, null); // replay: the live icon stays visible
-        const s = trackSampleAt(st!.samples, clock.t);
+        // a past flight: the live planes are away (showLivePlanes), the plane is where its record has it
+        const all = st!.samples, s = replaySampleAt(all, clock.t);
         if (!s) return;
         lon = s.lon; lat = s.lat; alt = s.altM;
-        headingDeg = trackHeadingAt(st!.samples, clock.t);
-        gsKt = s.gsKt; // derived from recorded fixes (replay)
+        // standing still it points the way it moves next, or last did
+        headingDeg = trackHeadingAt(all, clock.t) ?? trackHeadingAt(all, clock.t, 60) ?? trackHeadingAt(all, clock.t - 60, 60) ?? lastPastHeadingRef.current;
+        lastPastHeadingRef.current = headingDeg;
+        gsKt = s.silent ? null : s.gsKt; // derived from recorded fixes (replay)
         vsFpm = s.gap ? null : s.vsFpm;
+        pastSkyRef.current?.at(clock.t, clock.playing ? replaySpeed(all[all.length - 1].t - all[0].t) : 0);
         const mm = lonLatToMercator(lon, lat);
         const terrOn = !!map.getTerrain();
         layer.setMarker({
@@ -7083,9 +7128,11 @@ export default function DataMapPage() {
           headingDeg: headingDeg ?? 0,
           // nose pitches along the replayed climb/descent (rates derived
           // from the recorded fixes; null either way -> level)
-          climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
+          climb: s.ground ? 0 : climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
           shape: flightShapeRef.current,
           model: flightModelRef.current,
+          onGround: s.ground,
+          estimated: s.silent, // the record is silent here: the plane waits, pale, where it was last heard
         });
       }
       flightMarkerPosRef.current = { lng: lon, lat, altDisp: Number.isNaN(alt) ? 0 : displayAltReal(map, alt, lon, lat) };
@@ -7111,7 +7158,7 @@ export default function DataMapPage() {
           ? tailEnd.altDisp
           : (Number.isNaN(alt) ? gZ : displayAltReal(map, alt, lon, lat));
         const altEl = tag.querySelector<HTMLElement>(".alt");
-        const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
+        const altTxt = !clock.live && pastSilentRef.current ? "not recorded here" : Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
         if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
         // placed by the layer while it draws, never here: this runs before the frame, and the camera may still move
         layer.setTag({ mercX: mm.x, mercY: mm.y, altM: tagAlt }, placeFlightTag);
@@ -7126,7 +7173,7 @@ export default function DataMapPage() {
           const html = unit ? `${num} <small>${unit}</small>` : num;
           if (el && el.__vtHtml !== html) { el.innerHTML = html; el.__vtHtml = html; }
         };
-        if (Number.isNaN(alt)) {
+        if (Number.isNaN(alt) || (!clock.live && pastSilentRef.current)) {
           set("alt", "—", null);
           set("agl", "—", null);
         } else {
@@ -7170,7 +7217,7 @@ export default function DataMapPage() {
    *  and paint it. Snaps to the real fix on every poll. */
   const paintFollowedTrail = () => {
     const fid = airCrumbsRef.current.id;
-    if (!fid) return;
+    if (!fid || activeTrailRangeRef.current) return; // a past flight owns the map: the live fixes wait in their buffer
     const at = archivedTrackRef.current;
     const base = at && at.kind === "aircraft" && at.id === fid ? at.raw : [];
     const track = mergeTrackWithCrumbs(base, airCrumbsRef.current.crumbs);
@@ -7186,8 +7233,9 @@ export default function DataMapPage() {
     try {
       if (!flightTrackRef.current || flightTrackRef.current.getVertexCount() === 0) return;
       groundElevCacheRef.current.cfg = "__DATUM_STALE__"; // datum changed — force fresh queries
-      if (airCrumbsRef.current.id) { paintFollowedTrail(); return; }
       const at = archivedTrackRef.current;
+      pastSkyRef.current?.redraw();
+      if (airCrumbsRef.current.id && !activeTrailRangeRef.current) { paintFollowedTrail(); return; }
       if (at && at.kind === "aircraft") paintTrack("aircraft", at.raw);
     } catch {}
   };
@@ -7237,7 +7285,8 @@ export default function DataMapPage() {
       const own = (d.points || []) as TrackPoint[];
       // where it came from: the day as the whole receiver network recorded it, where our archive has nothing
       const whole = kind === "aircraft" && !range;
-      const raw = whole && dayTraceRef.current?.id === id ? fillFixes(own, dayTraceRef.current.pts) as TrackPoint[] : own;
+      const raw = whole && dayTraceRef.current?.id === id ? fillFixes(own, dayTraceRef.current.pts) as TrackPoint[]
+        : kind === "aircraft" && range ? ownPastPoints(own) as TrackPoint[] : own;
       if (whole) askDayTrace(id, own);
       const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
@@ -7279,6 +7328,123 @@ export default function DataMapPage() {
     } catch { return { note: "trail unavailable" }; }
   };
 
+  // ── A PAST FLIGHT ON THE MAP (Mike, 2026-12-28: "it should just show me the past flight not what it currently
+  // doing"). Picking a row gives the whole map to that flight: its recorded track framed end to end, the plane where
+  // it was at the time bar's moment, and the recorded planes around it (lib/air/pastSky). The live planes, the live
+  // plane's own trail and its tag are away until Back to live.
+  const pastSkyRef = useRef<PastSky | null>(null);
+  const lastPastHeadingRef = useRef<number | null>(null);
+  const viewBeforeRef = useRef<ViewBefore | null>(null);
+  const showLivePlanes = (on: boolean) => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const l of LIVE_PLANE_LAYERS) {
+      try { if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", on ? "visible" : "none"); } catch (e) { bmark("live-planes-toggle-failed", { l, err: String(e).slice(0, 80) }); }
+    }
+  };
+  const endPastSky = () => {
+    seenWholeRef.current = null;
+    if (!pastSkyRef.current) return;
+    customLayerRegistryRef.current.delete(pastSkyRef.current.layer.id); // the layer keeper must not bring it back
+    pastSkyRef.current.stop();
+    pastSkyRef.current = null;
+  };
+  const openPastFlight = (hex: string, row: FlightRow) => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!viewBeforeRef.current) {
+      const c = map.getCenter();
+      viewBeforeRef.current = { center: { lng: c.lng, lat: c.lat }, zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(), follow: flightFollowRef.current, centred: !!centredRef.current?.plane };
+    }
+    // the camera lets go: this flight is seen whole first, and Follow rides it when pressed
+    pendingFollowRef.current = null;
+    seenWholeRef.current = null;
+    if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    if (centredRef.current) setCentred(null);
+    const range = { from: row.start_t, to: row.end_t };
+    activeTrailRangeRef.current = range;
+    tripReplayRef.current = row.start_t;
+    setTripReplay(row.start_t);
+    // each flight starts with its own time bar, paused at its start, never at the last one's place in time
+    flightClockRef.current = { t: row.start_t, live: false, playing: false };
+    lastPastHeadingRef.current = null;
+    showLivePlanes(false);
+    endPastSky();
+    // what is on the map now belongs to another moment: it goes at once, not when this flight's record has landed
+    const layer = flightTrackRef.current;
+    layer?.setTrack(null); layer?.setTail(null); layer?.setMarker(null);
+    hideFlightTag();
+    trackSamplesRef.current = null; archivedTrackRef.current = null; flightMarkerPosRef.current = null; elevRetryRef.current = 0;
+    setFlightProfile(null);
+    syncPlaneNote(null);
+    resetFlightReadouts(flightGridRef.current);
+    setPast({ hex, row, state: "loading", note: null, credit: null, sky: null });
+    const mine = () => activeTrailRangeRef.current === range;
+    const say = (p: Partial<PastShown>) => { if (mine()) setPast((q) => (q && q.row === row ? { ...q, ...p } : q)); };
+    const drawn = (raw: TrackPoint[]) => {
+      const m = mapRef.current;
+      if (!mine() || !m) return;
+      if (raw.length < 2) { say({ state: "failed" }); return; }
+      const t0 = raw[0].t as number, t1 = raw[raw.length - 1].t as number, b = trackBounds(raw);
+      flightClockRef.current = { t: t0, live: false, playing: false };
+      const see = b ? () => { // leaves with the time bar, for the part of the map it and the card leave free
+        const box = m.getContainer();
+        const v = tripView(b, { w: box.clientWidth, h: box.clientHeight }, viewPadRef.current, { pitch: PAST_PITCH, clear: box.clientWidth < 768 ? PAST_CLEAR_PHONE : PAST_CLEAR });
+        m.easeTo({ ...v, pitch: PAST_PITCH, bearing: 0, duration: seenWholeRef.current ? 400 : 1400, padding: viewPadRef.current });
+        seenWholeRef.current = { v, see: see! };
+      } : null;
+      flightInRef.current = see;
+      archivedTrackRef.current = { kind: "aircraft", id: hex, raw };
+      paintTrack("aircraft", raw);
+      updateFlightMarker();
+      if (enabled.aircraft) {
+        const tier = currentDeviceTier();
+        pastSkyRef.current = new PastSky({
+          map: m, hex, from: t0, to: t1, max: PAST_SKY_MAX[tier === "full" || tier === "minimal" ? tier : "reduced"],
+          displayAlt: (altM, lon, lat, onGround) => displayAltReal(m, altM, lon, lat, onGround, false),
+          onState: (sky) => { say({ sky }); updateFlightMarker(); },
+        });
+        customLayerRegistryRef.current.set(pastSkyRef.current.layer.id, pastSkyRef.current.layer);
+        updateFlightMarker();
+      }
+      say({ state: "shown" });
+    };
+    void (async () => {
+      // the daily record has the flight gate to gate; a day it does not have yet: our own archive's positions
+      let rec: ReturnType<typeof readPastTrack> = null;
+      try {
+        const r = await fetch(`/api/data/aircraft/past-track?hex=${hex.toLowerCase()}&from=${Math.floor(range.from)}&to=${Math.ceil(range.to)}`);
+        if (r.ok) rec = readPastTrack(await r.json() as PastTrackAnswer);
+      } catch (e) { bmark("past-track-failed", { err: String(e).slice(0, 80) }); }
+      if (!mine()) return;
+      if (rec) { say({ note: rec.note, credit: rec.credit }); drawn(rec.points as TrackPoint[]); return; }
+      try {
+        const r = await fetch(`/api/data/track/aircraft/${encodeURIComponent(hex)}?from=${Math.floor(range.from)}&to=${Math.ceil(range.to)}`);
+        const d = await r.json();
+        say({ note: "Only our own record of this flight: a position every few minutes." });
+        drawn(ownPastPoints((d.points || []) as TrackPoint[]) as TrackPoint[]);
+      } catch { say({ state: "failed" }); }
+    })();
+  };
+  // the live planes come back with the live plane, whichever way the past flight ends: Back to live, another plane,
+  // or the card closed (then the map goes back to where it was too)
+  const pastOn = tripReplay != null;
+  void freshTick; // asked again every 10 s
+  const pastFlying = pastOn && !!airFollowLiveRef.current && String(airFollowLiveRef.current.id).toLowerCase() === selectedHexLc() && signalRef.current.state !== "lost";
+  useEffect(() => {
+    if (!pastOn) return;
+    return () => {
+      activeTrailRangeRef.current = null;
+      endPastSky();
+      showLivePlanes(true);
+      setPast(null);
+      const was = viewBeforeRef.current, map = mapRef.current;
+      viewBeforeRef.current = null;
+      if (was && map && !detailRef.current && !spaceActiveRef.current) map.easeTo({ center: was.center, zoom: was.zoom, pitch: was.pitch, bearing: was.bearing, duration: 900 });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pastOn]);
+
   backToLiveRef.current = () => {
     const d = detailRef.current;
     if (tripReplayRef.current == null || d?.kind !== "aircraft" || !d.trailId) return false;
@@ -7293,11 +7459,14 @@ export default function DataMapPage() {
     if (airCrumbsRef.current.id === id) paintFollowedTrail(); else paintTrack("aircraft", own.raw);
     updateFlightMarker();
     void showTrail("aircraft", id);
-    // Follow stays as the user left it: on, the camera rides the live plane from the next frame; off, it flies there
-    if (!flightFollowRef.current) {
-      if (centredRef.current) setCentred(null);
-      resumeFollow();
-    }
+    // the view as it was before: riding the plane if it rode, at the same zoom and angle; else the same spot
+    const was = viewBeforeRef.current, map = mapRef.current;
+    viewBeforeRef.current = null;
+    if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    if (centredRef.current) setCentred(null);
+    if (was && map && !(airFollowLiveRef.current?.id === id && (was.follow || was.centred))) {
+      map.easeTo({ center: was.center, zoom: was.zoom, pitch: was.pitch, bearing: was.bearing, duration: 1200 });
+    } else resumeFollow(was);
     return true;
   };
 
@@ -7425,8 +7594,17 @@ export default function DataMapPage() {
   const openLiveAircraftRowRef = useRef(openLiveAircraftRow);
   openLiveAircraftRowRef.current = openLiveAircraftRow;
   const watchedAbortRef = useRef<AbortController | null>(null);
-  const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"] }) => {
+  const wantFlightsRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cardTrips || wantFlightsRef.current !== cardTrips.hex) return;
+    wantFlightsRef.current = null;
+    if (cardFull) setCardPage(true); // a phone's sheet shows the log only when it is the whole page
+    const id = window.requestAnimationFrame(() => detailCardRef.current?.querySelector("[data-vt-flight-log]")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    return () => window.cancelAnimationFrame(id);
+  }, [cardTrips, cardFull]);
+  const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"]; flights?: boolean }) => {
     const hex = String(p.hex || "").toLowerCase();
+    wantFlightsRef.current = p.flights ? hex : null; // "Past flights" beside it: the card opens at its flight log
     const rows: WatchedRow[] = airPayloadRef.current || [];
     const local = rows.find((a) => String(a.icao24 || "").toLowerCase() === hex) ?? null;
     const fast = decideWatchedOpen({ hex, local, snapshot: null, tracked: null, nowMs: Date.now() });
@@ -7643,8 +7821,8 @@ export default function DataMapPage() {
       // skip the fetch while backgrounded (matches the fleet-poll hidden
       // gate — no point hammering a tiny endpoint no one is looking at)
       if (document.hidden) return;
-      const { note, lastT } = await showTrail(detailTrailKind, detailTrailId,
-        activeTrailRangeRef.current ?? undefined);
+      if (activeTrailRangeRef.current) return; // a past flight does not change
+      const { note, lastT } = await showTrail(detailTrailKind, detailTrailId);
       setDetail((prev) => prev && prev.trailId === detailTrailId
         ? { ...prev, trailNote: note || prev.trailNote, // never older than a live fix the fast lane already stamped
           trailLastT: Math.max(lastT ?? 0, prev.trailLastT ?? 0) || undefined }
@@ -7667,7 +7845,6 @@ export default function DataMapPage() {
 
   // 10s ticker so the freshness age in the open card counts up between
   // refreshes instead of freezing at its fetch-time value.
-  const [freshTick, setFreshTick] = useState(0);
   useEffect(() => {
     if (!detailTrailId) return;
     const iv = setInterval(() => setFreshTick((n) => n + 1), 10_000);
@@ -12311,6 +12488,7 @@ export default function DataMapPage() {
         airPayloadMetaRef.current = { global: worldwide, time: d.time, at: d.at, recvWallMs: Date.now() };
         airRebuildRef.current = () => { try { rebuild(airPayloadRef.current); } catch {} };
         rebuild(rowsIn);
+        if (activeTrailRangeRef.current) showLivePlanes(false); // layers this answer has just made stay away too
         airLayer.setTickTime(); // glide anchor: these positions are true NOW
         // TRUE-ALTITUDE DATUM (round 16): altScale pinned 1 — the hook's
         // displayAltReal already clamps above the EXAGGERATED mesh, so a
@@ -12544,7 +12722,7 @@ export default function DataMapPage() {
     const unregisterAir = registerOwnPicker(map, "aircraft3d", {
       name: "Aircraft",
       near: (point, reach, max) => {
-        if (map.getZoom() < AIR_3D_MIN_ZOOM) return [];
+        if (map.getZoom() < AIR_3D_MIN_ZOOM || activeTrailRangeRef.current) return [];
         const out: OwnHit[] = [], seen = new Set<number>();
         for (let px = 4; px <= reach && out.length < max; px = Math.min(px + 4, reach)) {
           for (let i = pickAir({ point }, px, seen); i >= 0 && out.length < max; i = pickAir({ point }, px, seen)) {
@@ -12559,6 +12737,7 @@ export default function DataMapPage() {
       },
     });
     const onAir3dClick = (e: any) => {
+      if (activeTrailRangeRef.current) return; // the live planes are away while a past flight shows
       const own = ownPick(e?.originalEvent, "aircraft3d");
       if (own === null) return; // this tap picked something else
       // the selected plane is the track layer's marker, not an instance of
@@ -12639,6 +12818,7 @@ export default function DataMapPage() {
         if (hiddenIconHexRef.current) updateFlightTail(nowMs);
         return;
       }
+      if (activeTrailRangeRef.current) return; // a past flight moves on the time bar's clock
       if (heldPlaneRef.current.tick()) return; // the camera moves it (onFollowFrame)
       // (a throw here is caught, counted and named by frameCore itself)
       const z = map.getZoom();
@@ -19195,7 +19375,7 @@ export default function DataMapPage() {
 
       {/* the one search field (GridVision C3, first slice, 2026-12-10) */}
       {mapReady && !spaceActive && (
-        <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
+        <MapSearch noteOver={tripReplay != null} getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
                    airFilter={airFilter} setAirFilter={setAirFilter}
                    onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb}
                    onOpenShip={openShipCb}
@@ -19305,14 +19485,14 @@ export default function DataMapPage() {
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
       {tripReplay != null && detail?.kind === "aircraft" && !spaceActive && (
-        <PastFlightBar where="map" name={tripName} startSec={tripReplay} onBack={() => { backToLiveRef.current(); }} />
+        <PastFlightBar where="map" name={tripName} startSec={tripReplay} flying={pastFlying} onBack={() => { backToLiveRef.current(); }} />
       )}
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
           positioned every glide tick (the hover-tip ref pattern; hidden when
           behind the camera / far side of the globe). */}
       <div ref={flightTagRef} className="vt-flight-tag" style={{ display: "none" }}>
-        <span>{detail?.kind === "aircraft" ? detail.title : ""}</span>
+        <span>{detail?.kind === "aircraft" ? cardTitle : ""}</span>
         <span className="alt">—</span>
       </div>
       {/* 360° nav cluster RE-LANDED (human 2026-07-20: "I want the
@@ -19376,10 +19556,10 @@ export default function DataMapPage() {
           onPhoneExpand={() => setDetailMin(true)}
           tzMarks={flightProfile.tzMarks}
           key={tripReplay ?? "live"}
-          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined}
+          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined} backLabel={pastFlying ? undefined : "BACK TO THE MAP"}
           historical={tripReplay != null}
           sourceNote={tripReplay != null
-            ? `archived trip${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`
+            ? `${past?.credit?.text ?? "our own archive"}${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`
             : `ADS-B track (our archive + live)${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`}
         />
       )}
@@ -20438,11 +20618,11 @@ export default function DataMapPage() {
           {!cardFull && <span className="vt-card-grip" aria-hidden>⠿</span>}
           <button className="vt-site-card-restore" onClick={() => setDetailMin(false)}
                   aria-label="Restore details" data-vt-bar-open>
-            <span className="vt-bar-title">{detail.title}</span>
+            <span className="vt-bar-title">{cardTitle}</span>
             {cardFull && (detail.kind === "aircraft" ? (
               // the same DOM-ref readouts the full card's grid carries — the
               // flight clock writes them here while the card is folded
-              <NoSignalBarText store={plannedRoute.store} active={filedIdent != null} seed={detail.noSignal?.seed}>
+              <NoSignalBarText store={plannedRoute.store} active={filedIdent != null && tripReplay == null} seed={detail.noSignal?.seed}>
                 <span className="vt-bar-stats" ref={flightGridRef}>
                   <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
                 </span>
@@ -20476,7 +20656,7 @@ export default function DataMapPage() {
           labelled by the frame loop; a tap flies back and resumes FOLLOW */}
       {detail && (detail.kind === "aircraft" || detail.kind === "satellite") && (
         <button ref={selArrowRef} className="vt-sel-arrow" data-vt-sel-arrow style={{ display: "none" }}
-                onClick={resumeFollow} aria-label="Back to the selection">
+                onClick={() => resumeFollow()} aria-label="Back to the selection">
           <span className="vt-sel-arrow-head" aria-hidden>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 12l16-8-6 8 6 8z" transform="rotate(180 12 12)" /></svg>
           </span>
@@ -20504,11 +20684,12 @@ export default function DataMapPage() {
                   <img src={iconDataURL(detail.symbol.icon, detail.symbol.color, 24)} width={24} height={24} alt="" aria-hidden
                        data-vt-card-symbol={detail.symbol.icon} style={{ flex: "none" }} />
                 )}
-                <span title={detail.symbol ? detail.title.replace(/^[✈⚓]\s*/u, "") : detail.title}
+                <span title={detail.symbol ? cardTitle.replace(/^[✈⚓]\s*/u, "") : cardTitle}
                       style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {detail.title}
+                  {detail.symbol ? cardTitle.replace(/^[✈⚓]\s*/u, "") : cardTitle}
                 </span>
-                {detail.kind === "aircraft" && !planOnlyCard && (() => {
+                {detail.kind === "aircraft" && tripReplay != null && <span className="vt-flight-badge vt-flight-badge-lost"><span className="dot" />RECORDED</span>}
+                {detail.kind === "aircraft" && !planOnlyCard && tripReplay == null && (() => {
                   // DATA-STATE BADGE (human 2026-07-22: "have the adsb on the
                   // card that blinks show the state of the data"): the dot
                   // was always a green pulse regardless of freshness. Now it
@@ -20533,7 +20714,7 @@ export default function DataMapPage() {
                 })()}
               </div>
               <div className="vt-site-card-cat">
-                {detail.freshSeedSec != null ? (() => {
+                {detail.freshSeedSec != null && tripReplay == null ? (() => {
                   // ARCHIVE aircraft card: freshness DERIVED per render (the
                   // 10 s freshTick + every live fix) — never frozen at click
                   void freshTick;
@@ -20644,7 +20825,9 @@ export default function DataMapPage() {
           {/* a past flight is on the map: the card says so where it never scrolls away, with the way back. On a phone
               the card covers the map, so going back also folds it: what comes back is the plane, live */}
           {tripReplay != null && detail.kind === "aircraft" && (
-            <PastFlightBar where="card" name={tripName} startSec={tripReplay}
+            <PastFlightBar where="card" name={tripName} startSec={tripReplay} flying={pastFlying}
+                           state={past?.state} note={past?.note} sky={past?.sky} credit={past?.credit ?? past?.sky?.credit}
+                           about={past && `${flightRoute(past.row)} · ${flightLength(past.row.duration_s)}`}
                            onBack={() => { if (backToLiveRef.current() && cardFull) setDetailMin(true); }} />
           )}
           {/* THE CARD'S ONE SCROLL REGION (same brief: "Fixed header (identity + Watch + Follow), one scroll
@@ -20670,7 +20853,7 @@ export default function DataMapPage() {
               formatters (kt and fpm stay domain-fixed). */}
           {detail.kind === "aircraft" && (
             // no live signal but a plan on file: the plan stands here until the first live fix (NoSignalPlan.tsx)
-            <NoSignalPlan store={plannedRoute.store} active={filedIdent != null} seed={detail.noSignal?.seed}>
+            <NoSignalPlan store={plannedRoute.store} active={filedIdent != null && tripReplay == null} seed={detail.noSignal?.seed}>
             <div className="vt-flight-grid" ref={flightGridRef}>
               <div><div className="lbl">ALT MSL</div><div className="val" data-flight-stat="alt">—</div></div>
               <div><div className="lbl">ALT AGL</div><div className="val" data-flight-stat="agl">—</div></div>
@@ -20692,7 +20875,7 @@ export default function DataMapPage() {
           {detail.kind === "aircraft" && detail.trailId && (() => {
             const hex = String(detail.trailId);
             return (
-              <div className={`vt-card-trips${cardTrips && cardTrips.hex === hex.toLowerCase() && !cardTrips.error && cardTrips.trips.length > 0 ? " vt-card-trips-list" : ""}`}
+              <div className={`vt-card-trips${cardTrips && cardTrips.hex === hex.toLowerCase() && !cardTrips.error && cardTrips.rows.length > 0 ? " vt-card-trips-list" : ""}`}
                    data-testid="plane-watch-trips">
                 {(() => {
                   // "Replay this flight" (2026-12-08): the flight the card's trail read returned,
@@ -20701,7 +20884,7 @@ export default function DataMapPage() {
                   // It heads the flight-log block (2026-12-16): the row it shared with Watch is its own now,
                   // and Follow's old row is gone, so the card is no taller.
                   const tf = detail.trailFlight && detail.trailFlight.id === hex.toLowerCase() ? detail.trailFlight : null;
-                  if (!tf) return null;
+                  if (!tf || tripReplay != null) return null; // a past flight has its own time bar
                   const ask = flightReplayAsk(hex, tf, Date.now() / 1000);
                   return (
                     <div className="vt-card-trips-actions">
@@ -20720,68 +20903,48 @@ export default function DataMapPage() {
                   );
                 })()}
                 {!cardTrips && /^[0-9a-f]{6}$/i.test(hex) && (
-                  <span className="vt-card-trips-note" data-testid="trips-loading">loading trip history — the first read scans 30 days of our archive and can take a minute</span>
+                  <span className="vt-card-trips-note" data-testid="trips-loading">Loading its past flights. The first read can take a minute.</span>
                 )}
                 {cardTrips && cardTrips.hex === hex.toLowerCase() && (
                   cardTrips.error ? (
                     <span className="vt-card-trips-note" data-testid="trips-unavailable">
-                      trip history unavailable right now (the 30-day archive scan failed or timed out)
+                      Its past flights could not be read just now.
                       <button className="vt-card-trips-retry" onClick={() => setTripsRetry((n) => n + 1)}>retry</button>
                     </span>
-                  ) : cardTrips.trips.length === 0 ? (
-                    <span className="vt-card-trips-note">no archived flights in the last 30 days (raw-fix retention window)</span>
+                  ) : cardTrips.rows.length === 0 ? (
+                    <span className="vt-card-trips-note">No flights recorded in the last 30 days.</span>
                   ) : (
                     // FLIGHT LOG (owner 2026-12-15: "a section of tracked logs, with a way to expand and scroll
                     // through all of them ... larger than that"): full-width rows — when, from → to, how long —
                     // newest first; "Show all" expands the list in place. A row replays that flight on the map.
                     // QC-2 (2026-08-11) stands: FLIGHTS only — ground logs collapse into one honest count line.
                     (() => {
-                      const fl = flightsOf(cardTrips.trips as any[]);
-                      const ground = cardTrips.trips.length - fl.length;
+                      const fl = cardTrips.rows, ground = cardTrips.ground;
                       const more = showAllLabel(fl.length, tripsShowAll);
                       return (
                         <section className={`vt-trips-list vt-flight-log${tripsShowAll ? " vt-flight-log-all" : ""}`}
                                  aria-label="Flight log" data-vt-flight-log>
                           <h3 className="vt-card-section-h">
-                            Flight log <span className="vt-card-section-sub">our own archive · last 30 days · {fl.length} flight{fl.length === 1 ? "" : "s"}</span>
+                            Flight log <span className="vt-card-section-sub">last 30 days · {fl.length} flight{fl.length === 1 ? "" : "s"}{cardTrips.more ? ", more on the way" : ""}</span>
                           </h3>
-                          {visibleTrips(fl, tripsShowAll).map((t: any) => {
-                            const d0 = new Date(t.start_t * 1000);
-                            const on = tripReplay === t.start_t;
-                            const route = tripRoute(t);
+                          {visibleTrips(fl, tripsShowAll).map((t) => {
+                            const on = tripReplay === t.start_t, missing = flightMissing(t), route = flightRoute(t);
                             return (
-                              <button key={t.start_t} data-vt-trip-row
+                              <button key={`${t.source}${t.start_t}`} data-vt-trip-row
                                       className={`vt-trip-row${on ? " on" : ""}`} aria-pressed={on}
-                                      title={`${t.quality ? `[${String(t.quality).replace(/_/g, " ")}] ${t.quality_basis || ""} · ` : ""}${t.fixes} archived fixes · ${(t.callsigns || []).join("/") || "no callsign"} · durations are lower bounds (thinned sampling)`}
+                                      title={`${t.callsigns.join(" / ") || "Flight number not recorded"}: ${on ? "press to leave this flight" : "see this flight on the map"}`}
                                       onClick={() => {
                                         if (on) { if (backToLiveRef.current() && cardFull) setDetailMin(true); return; }
-                                        setTripReplay(t.start_t);
-                                        // each flight starts with its own time bar, not the last one's place in time
-                                        flightClockRef.current = { t: 0, live: true, playing: false };
-                                        if (Array.isArray(t.bbox) && t.bbox.length === 4) {
-                                          // 2026-08-11 directive: a past log zooms to WHERE the
-                                          // flight happened, then the curtain draws there. maxZoom
-                                          // keeps short hops from slamming to street level; follow
-                                          // works during replay exactly like live (same clock rig).
-                                          try {
-                                            mapRef.current?.fitBounds(
-                                              [[t.bbox[0], t.bbox[1]], [t.bbox[2], t.bbox[3]]],
-                                              { padding: 90, duration: 1200, maxZoom: 11 },
-                                            );
-                                          } catch { /* bad bbox — replay still loads */ }
-                                          // on a phone the full card covers the map: fold it so the
-                                          // drawn flight is on screen (the bar reopens the card)
-                                          if (cardFull) setDetailMin(true);
-                                        }
-                                        void showTrail("aircraft", hex, { from: t.start_t, to: t.end_t });
+                                        // on a phone the full card covers the map: fold it so the flight is on screen
+                                        if (cardFull) setDetailMin(true);
+                                        openPastFlight(hex, t);
                                       }}>
-                                <span className="vt-trip-when">
-                                  {d0.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
+                                <span className="vt-trip-main">
+                                  <b className="vt-trip-route">{route}</b>
+                                  <span className="vt-trip-when">{pastFlightWhen(t.start_t)}</span>
+                                  {missing && <span className="vt-trip-missing">{missing}</span>}
                                 </span>
-                                <span className="vt-trip-route">
-                                  {TRIP_QUALITY_LABEL[String(t.quality)] || ""}{route ?? (t.max_alt_m != null ? `max ${fmtMeters(t.max_alt_m)}` : "airports not identified")}
-                                </span>
-                                <span className="vt-trip-dur">{fmtTripDuration(t.duration_s)}</span>
+                                <span className="vt-trip-dur">{flightLength(t.duration_s)}</span>
                               </button>
                             );
                           })}
@@ -20804,10 +20967,10 @@ export default function DataMapPage() {
           {detail.kind === "tidegauge" && tideGauge.row}
           {/* planned-route toggle + provenance (FILED/PREDICTED, route,
               deviation, plan age) — components/PlannedRoute.tsx */}
-          {detail.kind === "aircraft" && plannedRoute.row}
+          {detail.kind === "aircraft" && tripReplay == null && plannedRoute.row}
           {/* how the filed plan changed (versions, changes, off-route) — components/PlanChanges.tsx;
               rendered only when there is a change to show */}
-          {detail.kind === "aircraft" && planChanges.row}
+          {detail.kind === "aircraft" && tripReplay == null && planChanges.row}
           {/* an FAA airport: ground stops and delay programs, restrictions, runways and rates from the FAA's
               traffic-management feed — components/AirportTraffic.tsx */}
           {detail.kind === "faaairport" && airportTraffic.row}
@@ -20815,19 +20978,19 @@ export default function DataMapPage() {
           {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportWeather.row}
           {/* instrument procedures: filed DP/STAR, suggested approaches, CIFP
               path + georeferenced plate — components/FlightProcedures.tsx */}
-          {detail.kind === "aircraft" && flightProcedures.row}
+          {detail.kind === "aircraft" && tripReplay == null && flightProcedures.row}
           {/* what the aircraft itself broadcasts: autopilot, selected
               altitude/heading, QNH, air data (components/IntentStatus.tsx) */}
-          {detail.kind === "aircraft" && Date.now() - selectedIntentAtRef.current <= 30_000
+          {detail.kind === "aircraft" && tripReplay == null && Date.now() - selectedIntentAtRef.current <= 30_000
             && <IntentStatusRow intent={selectedIntent} />}
           {/* runway state, inferred (components/RunwayStatus.tsx) */}
-          {detail.kind === "aircraft" && runwayStatus.row}
+          {detail.kind === "aircraft" && tripReplay == null && runwayStatus.row}
           {/* published ATC frequencies for the fix (components/AtcFrequencies.tsx) */}
-          {detail.kind === "aircraft" && runwayStatus.atcRow}
+          {detail.kind === "aircraft" && tripReplay == null && runwayStatus.atcRow}
           {/* live-trail freshness — honesty machinery stays on the COMPACT
               card (PREMIUM EXPERIENCE STANDARD: every number visibly carries
               freshness), never buried behind the expander */}
-          {detail.trailLastT != null && (
+          {detail.trailLastT != null && tripReplay == null && (
             <p className="vt-card-fresh">
               <span className="vt-trail-freshness" data-testid="trail-freshness" data-tick={freshTick}>
                 last position {formatAge(detail.trailLastT)}

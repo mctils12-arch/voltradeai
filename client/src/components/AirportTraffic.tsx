@@ -23,6 +23,7 @@ import {
 } from "@/lib/air/airportTraffic";
 
 import { useCardFull } from "@/lib/detailCard";
+import { AirportArrivals } from "@/components/AirportArrivals";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 
 export function useAirportTraffic(opts: { code: string | null | undefined }): { row: JSX.Element | null } {
@@ -51,8 +52,11 @@ export function useAirportTraffic(opts: { code: string | null | undefined }): { 
     return () => { stopped = true; window.clearInterval(iv); ac?.abort(); };
   }, [code]);
 
-  if (!code || !got || got.code !== code) return { row: null };
-  return { row: <AirportTrafficRow key={code} code={code} v={got.view} fetchedAt={got.at} failed={got.failed} /> };
+  if (!code) return { row: null };
+  // landings and taxi times, at the airports whose landings are timed (AirportArrivals.tsx draws nothing elsewhere)
+  const arrivals = <AirportArrivals key={`arr-${code}`} code={code} />;
+  if (!got || got.code !== code) return { row: arrivals };
+  return { row: <><AirportTrafficRow key={code} code={code} v={got.view} fetchedAt={got.at} failed={got.failed} />{arrivals}</> };
 }
 
 function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: AirportTrafficView | null; fetchedAt: number; failed: string | null }) {

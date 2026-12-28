@@ -81,6 +81,7 @@ export const ADSB_FI: AircraftProviderSpec = {
       "server/coverageGapFill.ts (zoomed-in gap-fill; second source of the selected-aircraft lane)",
       "server/sweepFailover.ts (world-sweep failover, first provider)",
       "server/trackedBackup.ts (tracked planes' second source)",
+      "server/cltGround.ts (Charlotte Douglas ground watch: one 10 nm area every 15 s, 6 AM to midnight there)",
     ],
     gatedByEnv: [],
   },
