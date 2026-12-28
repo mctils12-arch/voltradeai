@@ -82,9 +82,9 @@ export function startScreens(d: ScreensDeps) {
     const leg = legs.get(p.reg), next = filed.get(p.reg), last = p.flights[0], spot = last ? portLabel(last.to_airport) : "", name = modelName(p.type), k = `data-reg="${esc(p.reg)}"`;
     if (p.state === "air") return row(picture(p.type), p.reg, leg ? legWords(leg) : name || "In the air", "In flight", "go", leg?.landsMs ? `Lands ${clock(leg.landsMs)}` : p.altFt != null ? `${p.altFt.toLocaleString("en-US")} ft` : "", k);
     if (next) return row(picture(p.type), p.reg, `${next.from} to ${next.to}`, "Filed", "", `Leaves ${next.leavesMs < dayStart(now, 1) ? "" : `${dayWord(next.leavesMs, now)}, `}${clock(next.leavesMs)}`, k);
-    const seen = p.seenMs ? ago(now - p.seenMs) : "Not seen yet";
-    if (p.state === "ground") return row(picture(p.type), p.reg, spot ? `At ${spot}` : name || "On the ground", "On the ground", "", `Seen ${seen}`, k);
-    return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : name || "No flights recorded yet", spot ? "Landed" : "No signal", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
+    const seen = p.seenMs ? ago(now - p.seenMs) : "";
+    if (p.state === "ground") return row(picture(p.type), p.reg, spot ? `At ${spot}` : name || "On the ground", "On the ground", "", seen && `Seen ${seen}`, k);
+    return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : name || "No flights seen yet", spot ? "Landed" : p.seenMs ? "Last seen" : name ? "No flights seen yet" : "", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
   };
   const mineRow = (p: MyPlane, now: number): string => { const leg = legs.get(p.reg); return row(picture(p.type), p.reg, leg ? legWords(leg) : modelName(p.type), leg?.landsMs ? clock(leg.landsMs) : p.altFt != null ? feet(p.altFt * M_PER_FT) : "In flight", "num", leg?.landsMs ? `lands in ${duration((leg.landsMs - now) / 1000)}` : "", `data-reg="${esc(p.reg)}"`); };
   const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;

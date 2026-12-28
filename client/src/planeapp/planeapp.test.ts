@@ -191,6 +191,7 @@ test("every field of the site's list is on the map: the large ones by name first
   assert.equal(small.length + big.length, all.filter((a) => a.ty !== "H").length); assert.ok(small.every((f) => f.properties.n && f.properties.c));
   const layers = detailLayers() as { id: string; minzoom?: number }[], at = (id: string) => layers.findIndex((l) => l.id === id);
   assert.ok(layers[at("airports-dot")].minzoom! <= 2); assert.ok(at("airports-name") > at("home-state") && at("home-state") > at("places-city"), "airports claim their room before states and towns"); assert.equal(at("cover"), layers.length - 1);
+  assert.ok(at("strips-name") < at("places-city") && layers[at("strips-name")].minzoom! >= 10, "a private strip never takes a town's room");
 });
 test("all 50 states and the 13 provinces and territories have a name", () => {
   assert.equal(STATE_LABELS.length, 63); assert.equal(new Set(STATE_LABELS.map((s) => s.short)).size, 63);

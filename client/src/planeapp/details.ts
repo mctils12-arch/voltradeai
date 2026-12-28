@@ -17,7 +17,8 @@ const HALO = "rgba(3,7,13,0.95)";
 type Expr = unknown[];
 const shown: Expr = ["<=", ["to-number", ["get", "r"], 9], ["zoom"]];
 /** water waits three zooms longer than on the site's map: around Charlotte its coves and creeks took the room of the towns */
-const wet: Expr = ["<=", ["to-number", ["get", "r"], 9], ["-", ["zoom"], 3]];
+const SMALL_WATER = ["Cove", "Creek", "Branch", "Slough", "Pond", "Hole", "Fork", "Run", "Gut"];
+const wet: Expr = ["all", ["<=", ["to-number", ["get", "r"], 9], ["-", ["zoom"], 3]], ["any", [">=", ["zoom"], 12], ["!", ["any", ...SMALL_WATER.map((w) => ["in", ` ${w}`, ["to-string", ["get", "name"]]])]]]];
 /** towns wait one zoom longer than on the site's map: here the airports come first */
 const town: Expr = ["<=", ["+", 1, ["to-number", ["get", "r"], 9]], ["zoom"]];
 const kind = (...k: string[]): Expr => ["match", ["get", "kind"], k, true, false];
@@ -72,6 +73,8 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
     { id: "places-dot", type: "circle", ...place, filter: ["all", town, kind("city")], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1, 10, 2], "circle-color": "rgba(226,232,240,0.7)", "circle-stroke-color": "rgba(8,12,20,0.9)", "circle-stroke-width": 0.6 } },
     // the map gives the first claim to a spot to the topmost layer: airports first, then states, towns and roads
     ...roads.filter((d) => d.type === "symbol"),
+    // private strips come last: a town's name is worth more than theirs
+    { id: "strips-name", type: "symbol", source: FIELDS, minzoom: 10.5, filter: ["!", PUBLIC_USE], layout: { ...portText, "text-field": ["concat", ["get", "n"], "\n", ["get", "c"]], "text-size": 11 }, paint: text(blue) },
     { id: "places-water", type: "symbol", ...place, layout: { ...name, "text-offset": [0, 0] }, filter: waterLabelFilter(wet, water), paint: text("rgba(125,211,252,0.95)") },
     { id: "places-city", type: "symbol", ...place, layout: name, filter: ["all", town, kind("city", "island"), standing], paint: text("rgba(202,213,228,0.92)") },
     { id: "places-state", type: "symbol", ...place, minzoom: 2.8, filter: ["all", kind("state"), ["!", HOME], shown], maxzoom: 8, layout: { ...stateText, "text-field": ["get", "name"] }, paint: statePaint },
@@ -80,7 +83,7 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
     // every airport has a dot; the names come in as the map comes closer, the large ones first
     { id: "fields-dot", type: "circle", source: FIELDS, minzoom: NEAR_FROM, paint: dot([0.9, 1.1, 3], 0.6) },
     { id: "airports-dot", type: "circle", source: AIRPORTS, minzoom: 2, paint: dot([0.9, 1.7, 4], 0.75) },
-    { id: "fields-name", type: "symbol", source: FIELDS, minzoom: 8, filter: ["any", PUBLIC_USE, [">=", ["zoom"], 9]], layout: { ...portText, "text-field": ["step", ["zoom"], ["get", "n"], 10.5, ["concat", ["get", "n"], "\n", ["get", "c"]]], "text-size": 11, "symbol-sort-key": ["case", PUBLIC_USE, 0, 1] }, paint: text(blue) },
+    { id: "fields-name", type: "symbol", source: FIELDS, minzoom: 8, filter: PUBLIC_USE, layout: { ...portText, "text-field": ["step", ["zoom"], ["get", "n"], 10.5, ["concat", ["get", "n"], "\n", ["get", "c"]]], "text-size": 11 }, paint: text(blue) },
     { id: "airports-name", type: "symbol", source: AIRPORTS, minzoom: 2.3, filter: near,
       layout: { ...portText, "text-field": ["step", ["zoom"], ["get", "name"], 9.5, ["concat", ["get", "name"], "\n", ["get", "code"]]], "text-size": ["interpolate", ["linear"], ["zoom"], 3, 10, 9, 12.5], "symbol-sort-key": ["-", 2, ["get", "size"]] }, paint: text(blue) },
     { id: "places-admin", type: "symbol", ...place, layout: { ...name, "text-field": ["step", ["zoom"], ["get", "name"], 3.2, ["case", HOME, "", ["get", "name"]]] }, filter: ["all", shown, kind("country")], paint: text("rgba(248,250,252,1)") },
