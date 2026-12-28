@@ -128124,3 +128124,12 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 [REPAIR] — Place names make way for a locked satellite (client/src/lib/orbital/nameShade.ts new)
+ASK: in pictures of the space station over Argentina, "Chubut Province" and "Santa Cruz Province" read in pieces through it, so it looked see-through.
+CAUSE: the craft is solid and covers the names; they showed in the real gaps between its solar wings.
+CHANGED: while a satellite is locked and drawn, an unseen marker of its size takes part in the map's own spacing of names, a few times a second. Nothing on board, nothing when let go.
+FALSIFIED BY: a name read through a locked satellite, a name missing well clear of it, or names flickering around it.
+TESTS: 3 new. Not seen in a browser yet.
+ROLLBACK: revert.
+STARVED: no.
