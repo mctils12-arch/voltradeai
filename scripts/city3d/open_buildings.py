@@ -48,7 +48,14 @@ HEIGHTS = {
     "207561e0-862a-4afb-9e96-615ffffec8ba": 145,
     "df7ce21f-41f6-4c43-8338-0361af031f86": 92,
     "362eb072-7da0-4b30-a066-b34b7036398f": 83,
+    "44d6fcce-172b-4d76-a1c9-013d90c0a0fa": 20,  # the foot of 8 Canada Square, whose tower is an outline of its own
 }
+# Towers drawn in the source as wide as their whole block: where the tower itself stands (lng, lat), and how high the rest is, off the same photos.
+WINGS = {
+    "12b707fc-a45c-4558-98fc-88e1146fd0ad": ([(-0.018194, 51.503688), (-0.017661, 51.503631), (-0.017466, 51.504339), (-0.018, 51.504396)], 113),  # 25 Canada Square
+    "25c810fb-17d0-4331-9c9a-6cc5f5bb8042": ([(-0.021221, 51.503022), (-0.020201, 51.502915), (-0.020085, 51.503341), (-0.021106, 51.503448)], 42),  # 25 Bank Street
+}
+GUESS_MAX = 30  # what stands taller is nearly always listed: a guess taken from the towers next door makes a tower that is not there
 # west, south, east, north; pal: wall colours by height class
 PLACES = {
     "new-york": {
@@ -137,7 +144,7 @@ def guess_heights(xy, area, known):
         n = (~np.isnan(v)).sum(1)
         with np.errstate(all="ignore"):
             near = np.array([np.nanmedian(q) if k >= 3 else plain for q, k in zip(v, n)])
-        out[want] = near
+        out[want] = np.minimum(near, GUESS_MAX)
     return out
 
 
@@ -350,6 +357,10 @@ def shapes(buildings, parts):
                 top = PODIUM_M  # a tower is drawn and its foot is not: a typical podium, never the tower's height
             if top > .5:
                 draw.append((b, flat[i], 0 if draw else b.get("min_height") or 0, top))
+        if b["id"] in WINGS:
+            at, low = WINGS[b["id"]]
+            tower = shapely.transform(Polygon(at), to_m)
+            draw = [(b, flat[i].intersection(tower), 0, h[i]), (b, flat[i].difference(tower), 0, low)]
         out.append((b, flat[i], draw))
     return out, how, k
 
