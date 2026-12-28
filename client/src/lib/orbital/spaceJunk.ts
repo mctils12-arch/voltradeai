@@ -152,24 +152,6 @@ export function glidePositions(buf: Float32Array, dtSec: number): Float32Array {
 }
 
 /**
- * Two moving populations can be on at once, and a tap must pick the one drawn
- * nearest to it. Both pickers are asked at a growing radius; the first to answer
- * wins, and a satellite wins a tie.
- */
-export function nearestPick<J, S>(
-  junkAt: (px: number) => J | null,
-  satAt: (px: number) => S | null,
-  tolerancePx: number,
-): J | null {
-  if (!junkAt(tolerancePx)) return null; // the common case costs one pass
-  for (let px = 3; ; px = Math.min(px + 3, tolerancePx)) {
-    if (satAt(px)) return null;
-    const j = junkAt(px);
-    if (j || px >= tolerancePx) return j;
-  }
-}
-
-/**
  * Where to turn the map so a tapped piece sits mid-screen: the ground below it,
  * at the zoom the reader has. Null leaves the view alone: when the piece flies
  * near or above the camera (it would end up behind it), or when a tilted view

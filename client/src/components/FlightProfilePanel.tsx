@@ -60,6 +60,8 @@ export interface FlightProfilePanelProps {
    *  "if it passed a time zone display it on the slider") — amber vertical
    *  marks with the offset-change label. */
   tzMarks?: { t: number; label: string }[];
+  /** set while a past flight is shown: LIVE leaves it (it used to jump to that old flight's last position) */
+  onBackToLive?: () => void;
 }
 
 const CW = 1000;
@@ -111,6 +113,7 @@ export default function FlightProfilePanel({
   sourceNote,
   historical,
   tzMarks,
+  onBackToLive,
 }: FlightProfilePanelProps) {
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
@@ -474,9 +477,10 @@ export default function FlightProfilePanel({
         <div className="vt-flight-profile-title">
           ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src" ref={zuluElRef}>({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
           <span className="vt-flight-profile-src"> · {sourceNote || "ADS-B track (our archive + live)"}</span>
-          {!live && (
-            <button className="vt-flight-live-btn" onClick={backToLive} title="Snap back to the latest position">
-              ● LIVE
+          {(onBackToLive || !live) && (
+            <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
+                    title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
+              {onBackToLive ? "BACK TO LIVE" : "● LIVE"}
             </button>
           )}
         </div>
