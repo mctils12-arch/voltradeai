@@ -296,7 +296,7 @@ let names = new Map<string, StationName>();
 let namesAt = 0;
 let polling = false;
 let lastError: string | null = null;
-let rowsOf: { at: number; s: number[] } | null = null;
+let rowsOf: { of: number; at: number; s: number[] } | null = null;
 
 export function _resetAirportWxForTests(): void {
   state = null; rings.clear(); names = new Map(); namesAt = 0; polling = false; lastError = null; rowsOf = null;
@@ -520,7 +520,8 @@ export function registerAirportWxRoutes(app: { get(path: string, h: (req: { para
   });
   app.get("/api/data/altimeter", (_req, res) => {
     if (!state) return res.json({ kind: "raw", warming_up: true, s: [] });
-    if (rowsOf?.at !== state.at) rowsOf = { at: state.at, s: altimeterRows(state.obs.values()) };
+    const now = Date.now();
+    if (!rowsOf || rowsOf.of !== state.at || now - rowsOf.at > 600_000) rowsOf = { of: state.at, at: now, s: altimeterRows(state.obs.values(), now) }; // again by the clock: a poll that fails must not keep old reports
     res.set("Cache-Control", "public, max-age=300");
     return res.json({ kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", time: state.at, error: lastError, fields: "lat x 100, lon x 100, hPa x 10", s: rowsOf.s });
   });

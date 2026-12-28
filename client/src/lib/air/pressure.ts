@@ -10,6 +10,8 @@
 export const HEIGHT_SET_RIGHT_M = 3000;
 export const HEIGHT_AS_SENT_M = 5486; // 18,000 ft
 const REACH_KM = 300;
+/** the weight of the standard pressure, next to none: far from every airport the lift fades to 0 */
+const ALONE = 1e-7;
 const KM = 111.2, BIN = 3; // degrees; a bin is wider than REACH_KM up to about 25 degrees of latitude, wider reads past that
 
 /** What to add to a height sent, for a pressure at the sea of `hPa`. */
@@ -30,10 +32,13 @@ export class PressureField {
   }
   private key(y: number, x: number): number { const w = 360 / BIN; return y * w + (((x % w) + w) % w); }
   /** Meters to add near the ground here: the airports around, the near ones first; none within reach, 0. */
-  liftAt(lon: number, lat: number): number {
+  liftAt(lon: number, lat: number): number { const r = this.around(lon, lat); return r.sum / (r.weight + ALONE); }
+  /** Is there an airport's pressure to go by here? */
+  knows(lon: number, lat: number): boolean { return this.around(lon, lat).weight > ALONE; }
+  private around(lon: number, lat: number): { sum: number; weight: number } {
     const cos = Math.max(0.1, Math.cos((lat * Math.PI) / 180)), y0 = Math.floor((lat + 90) / BIN), x0 = Math.floor((lon + 180) / BIN);
     const wide = Math.min(20, Math.ceil(REACH_KM / (BIN * KM * cos)));
-    let sum = 0, weight = 1e-7; // the standard pressure, with next to no weight: far from every airport the lift fades to 0
+    let sum = 0, weight = 0;
     for (let y = y0 - 1; y <= y0 + 1; y++) for (let x = x0 - wide; x <= x0 + wide; x++) {
       const b = this.bins.get(this.key(y, x));
       if (b) for (let i = 0; i < b.length; i += 3) {
@@ -44,7 +49,7 @@ export class PressureField {
         sum += w * b[i + 2]; weight += w;
       }
     }
-    return sum / weight;
+    return { sum, weight };
   }
   /** A height as sent -> the height above the sea. */
   msl(altM: number, lon: number, lat: number): number {
@@ -56,8 +61,15 @@ export class PressureField {
 
 let field: PressureField | null = null, readAt = 0, reading = false;
 export const PRESSURE_EVERY_MS = 10 * 60_000;
+/** pressures read this long ago are let go: every height is as sent again */
+export const PRESSURE_TOO_OLD_MS = 3 * 3600_000;
 /** A height as sent -> above the sea, with the pressures at hand; as sent while there are none. */
 export const mslOf = (altM: number, lon: number, lat: number): number => (field ? field.msl(altM, lon, lat) : altM);
+
+/** What a height on the card is: above the sea, or as the plane sent it (a pressure altitude): above 18,000 ft, on a
+ *  past flight, and where no airport's pressure is at hand. Either height will do: 18,000 ft is the same in both. */
+export const heightLabel = (altM: number, lon: number, lat: number, past = false): "ALT MSL" | "PRESS ALT" =>
+  !past && altM < HEIGHT_AS_SENT_M && !!field?.knows(lon, lat) ? "ALT MSL" : "PRESS ALT";
 
 /** Read the pressures when they are due. True: they are new, so what stands on the map is to be placed again. */
 export async function refreshPressure(f: typeof fetch = fetch, now = Date.now()): Promise<boolean> {
@@ -66,10 +78,14 @@ export async function refreshPressure(f: typeof fetch = fetch, now = Date.now())
   try {
     const r = await f("/api/data/altimeter");
     const d = r.ok ? (await r.json()) as { s?: unknown } : null;
-    if (!Array.isArray(d?.s) || d.s.length < 3) return false; // the last ones stay; asked again at the next call
+    if (!Array.isArray(d?.s) || d.s.length < 3) return dropOld(now); // the last ones stay a while; asked again at the next call
     field = new PressureField(d.s as number[]); readAt = now;
     return true;
-  } finally { reading = false; }
+  } catch (e) { if (dropOld(now)) return true; throw e; } finally { reading = false; }
+}
+function dropOld(now: number): boolean {
+  if (!field || now - readAt < PRESSURE_TOO_OLD_MS) return false;
+  field = null; return true;
 }
 /** tests only */
 export const _setPressure = (s: readonly number[] | null): void => { field = s ? new PressureField(s) : null; readAt = 0; };

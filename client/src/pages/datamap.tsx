@@ -275,7 +275,7 @@ import { PLAN_LAYER_ID } from "@/lib/air/planRouteController";
 import { getWatchlist, watchPlane, unwatchPlane, isWatched, subscribeWatchlist } from "@/lib/air/watchlist";
 import { planeActionRow, cardRoomAbove, panelBesideCard } from "@/lib/planeCardActions";
 import { startSelectedFastLane } from "@/lib/air/selectedFastLane";
-import { mslOf, refreshPressure } from "@/lib/air/pressure";
+import { heightLabel, mslOf, refreshPressure } from "@/lib/air/pressure";
 import { intentStatusParts, type IntentViewWire } from "@/lib/air/intentStatus";
 import { IntentStatusRow } from "@/components/IntentStatus";
 import { cumulativeAlongM, currentDeviceTier, GROUND_TOL_M, lerpPoints, refineForGround, subdivisionCount, trackBudget } from "@/lib/air/terrainFollow";
@@ -7196,6 +7196,8 @@ export default function DataMapPage() {
           const f = m == null || Number.isNaN(m) ? null : splitUnit(fmtMeters(m));
           set(k, f ? f.num : "—", f ? f.unit : null);
         }
+        const lbl = grid.querySelector('[data-flight-label="alt"]'), kind = read.ground ? "ALT MSL" : heightLabel(alt, lon, lat, !!activeTrailRangeRef.current);
+        if (lbl && lbl.textContent !== kind) lbl.textContent = kind;
         set("gs", gsKt == null ? "—" : String(Math.round(gsKt)), gsKt == null ? null : "kt");
         set("vs", read.vsFpm == null ? "—" : `${read.vsFpm > 0 ? "+" : ""}${Math.round(read.vsFpm)}`,
           read.vsFpm == null ? null : "fpm");
@@ -20880,7 +20882,7 @@ export default function DataMapPage() {
             // no live signal but a plan on file: the plan stands here until the first live fix (NoSignalPlan.tsx)
             <NoSignalPlan store={plannedRoute.store} active={filedIdent != null && tripReplay == null} seed={detail.noSignal?.seed}>
             <div className="vt-flight-grid" ref={flightGridRef}>
-              <div><div className="lbl">ALT MSL</div><div className="val" data-flight-stat="alt">—</div></div>
+              <div><div className="lbl" data-flight-label="alt">ALT MSL</div><div className="val" data-flight-stat="alt">—</div></div>
               <div><div className="lbl">ALT AGL</div><div className="val" data-flight-stat="agl">—</div></div>
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>

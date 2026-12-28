@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { HEIGHT_AS_SENT_M, PressureField, _setPressure, liftForPressure, mslOf, refreshPressure } from "./pressure.ts";
+import { HEIGHT_AS_SENT_M, PRESSURE_TOO_OLD_MS, PressureField, _setPressure, heightLabel, liftForPressure, mslOf, refreshPressure } from "./pressure.ts";
 
 const FT = 0.3048;
 // as reported on 2026-12-28, 19:50Z: New York, Chicago, Charlotte, Denver, Seattle, Miami, London
@@ -55,6 +55,8 @@ test("read: used once it is here, the last one stays when a read fails, and it i
   await assert.rejects(refreshPressure((async () => { throw new Error("offline"); }) as unknown as typeof fetch, 9_100_000));
   assert.ok(mslOf(500, -73.76, 40.64) < 360, "the last pressures stay");
   assert.equal(await refreshPressure(ok, 9_200_000), true, "and a failed read does not block the next");
+  assert.equal(await refreshPressure(bad, 9_200_000 + PRESSURE_TOO_OLD_MS), true, "three hours without a read: let go, and placed again");
+  assert.equal(mslOf(500, -73.76, 40.64), 500, "as sent, like before");
   _setPressure(null);
 });
 
@@ -64,4 +66,14 @@ test("the page uses one height for the plane, its track, its card and the planes
   assert.match(page, /onGround \? altM : mslOf\(altM, lon, lat\)/);
   assert.match(page, /fix = aboveSea\(sent\)/); assert.match(page, /pushCrumb\(before, sent\)/);
   assert.equal((page.match(/aboveSea\(/g) ?? []).length, 3, "the live fix, the first fix of a pick, a watched plane");
+});
+
+test("the card says which height it shows", () => {
+  _setPressure(flat(NOW));
+  assert.equal(heightLabel(500, -73.76, 40.64), "ALT MSL");
+  assert.equal(heightLabel(10668, -73.76, 40.64), "PRESS ALT", "flight levels are pressure altitudes");
+  assert.equal(heightLabel(500, -73.76, 40.64, true), "PRESS ALT", "a past flight keeps its heights as sent");
+  assert.equal(heightLabel(500, -40, 40), "PRESS ALT", "no airport within reach");
+  assert.equal(heightLabel(NaN, -73.76, 40.64), "PRESS ALT");
+  _setPressure(null); assert.equal(heightLabel(500, -73.76, 40.64), "PRESS ALT");
 });
