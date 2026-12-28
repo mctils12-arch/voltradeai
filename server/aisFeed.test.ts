@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION } from "./aisFeed";
+import { readFileSync } from "node:fs";
+import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, aisSog, aisCog } from "./aisFeed";
 
 // Shapes below are copied from a LIVE probe of the two endpoints on
 // 2026-08-12 (849 locations / 794 vessel records), not invented.
@@ -83,4 +84,21 @@ test("freshAisFixes: stale positions are dropped — a stale fix shown as live i
 
 test("attribution string is exactly what the CC 4.0 BY terms require", () => {
   assert.equal(DIGITRAFFIC_AIS_ATTRIBUTION, "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY");
+});
+
+test("aisSog and aisCog turn the AIS not-available codes into null and keep real values", () => {
+  assert.equal(aisSog(102.3), null);
+  assert.equal(aisSog(undefined), null);
+  assert.equal(aisSog(-1), null);
+  assert.equal(aisSog(0), 0);
+  assert.equal(aisSog(41.2), 41.2);
+  assert.equal(aisCog(360), null);
+  assert.equal(aisCog(null), null);
+  assert.equal(aisCog(0), 0);
+  assert.equal(aisCog(359.9), 359.9);
+});
+
+test("the aisstream feed goes through the same rule as the Finnish one", () => {
+  const routes = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
+  assert.match(routes, /sog: aisSog\(pos\.Sog\), cog: aisCog\(pos\.Cog\)/);
 });

@@ -310,3 +310,15 @@ test('propagate: incomplete elements or bad epoch -> null (never fabricated)', (
   const badEpoch: GpRecord = { ...ISS, epoch: null };
   assert.equal(propagate(badEpoch, ISS_EPOCH_MS), null);
 });
+
+test('the kept one-time setup changes no result: a used record equals a fresh copy, at any time, in any order', () => {
+  const near = { noradId: 1, name: 'N', epoch: '2026-07-07T12:00:00', inclination: 51.6, raan: 120, ecc: 0.0007, argp: 60, meanAnomaly: 300, meanMotion: 15.5, bstar: 1e-4 };
+  const deep = { ...near, noradId: 2, inclination: 63.4, ecc: 0.72, meanMotion: 2.006, bstar: 0 }; // 12 h resonance
+  const t0 = Date.parse('2026-07-08T00:00:00Z');
+  for (const gp of [near, deep]) {
+    for (const dt of [0, 9e8, -5e8, 500, 0]) {
+      assert.deepEqual(propagate(gp, t0 + dt), propagate({ ...gp }, t0 + dt));
+    }
+  }
+  assert.equal(propagate({ ...near, epoch: 'not a date' }, t0), null);
+});

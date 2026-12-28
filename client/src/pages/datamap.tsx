@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2 } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -126,9 +126,16 @@ import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiColli
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
+import {
+  applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+} from "@/lib/terrainLook";
+import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
+import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
-import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
-import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
+import { DeviceMark } from "@/components/DeviceMark";
+import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
   OCEAN_BASEMAP_SOURCE_ID, OCEAN_BASEMAP_LAYER_ID,
@@ -208,6 +215,8 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -247,6 +256,7 @@ import { SIGNAL_MARK, TRACKED_SIGNAL_REFRESH_MS, decidePlaneFind, fetchPlaneFind
 import type { SatcatWorkerOutbound } from "@/lib/orbital/satcatWorker";
 import type { GpWorkerOutbound } from "@/lib/orbital/gpWorker";
 import { resolveOperator } from "@/lib/orbital/entityJoin";
+import { useSpaceJunk } from "@/hooks/useSpaceJunk"; // tracked debris + dead rocket stages (lib/orbital/spaceJunk*.ts)
 import type { SatWorkerOutbound } from "@/lib/orbital/satWorker";
 import { pickNearestSatellite, pickNearestSatelliteScreen, pickNearestSatelliteScreenMercator, pixelToleranceToMercUnits } from "@/lib/orbital/pick";
 import { GRID_MASTER_IDS, allGridsOn, setAllGrids } from "@/lib/gridMaster";
@@ -359,8 +369,8 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
-import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/lib/mapInteractions";
-import type { MapMouseEvent } from "maplibre-gl";
+import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
+import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
@@ -388,14 +398,23 @@ import { addRailLayer, removeRailLayer, railDetail, railStatusNote, railLegendRo
 import { TrainTrack } from "lucide-react";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
+import { vesselDrawsHeadingLine } from "@/lib/vesselLine";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, applyCableColorMode, stampCableService, type CableStatusUpdate, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
+// historic infrastructure events (map work order Part 5): reported sabotage, cuts and ruptures, following the Time Machine
+import { addInfraLayer, applyInfraAxis, disposeInfraLayer, infraEventCard, infraEventsVisible, infraStatusNote, INFRA_LAYER_ID, INFRA_ICON_OFFICIAL, INFRA_ICON_AREA, INFRA_ASSET_COLOR, INFRA_ASSET_LABEL, INFRA_LEGEND_OFFICIAL, INFRA_LEGEND_AREA, type InfraDoc } from "@/lib/infraEvents";
 import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
 import { addHurricaneLayers, removeHurricaneLayers, pickStormHit, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
+import { attachPanelFrames } from "@/lib/panelFrames";
+import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPadding, type Pad } from "@/lib/cardSheet";
+import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
+import { farEarth, farNow } from "@/lib/farEarth";
+import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
+import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
@@ -458,7 +477,9 @@ const ORBITAL_LOD_FALLBACK = { camMinKm: 100, fadeBandKm: 150 };
 // CSS-shrinks the map into space the sprites are already gone — no pop at
 // any point on the way out. Registry `lod` blocks (layers.json v2) override
 // per layer when present; a null camera altitude fails OPEN (lib/lod.ts).
-const MARKER_LOD_FALLBACK = { camMaxKm: 80_000, fadeBandKm: 40_000 };
+// 2026-12-27: 30,000 to 60,000 km (was 40,000 to 80,000). On a phone the Earth is already small at 60,000 km, and
+// the owner's 7,300 planes at a quarter strength still lay over it like a lid.
+const MARKER_LOD_FALLBACK = { camMaxKm: 60_000, fadeBandKm: 30_000 };
 const MARKER_LOD_NOTE = "hidden at this camera altitude (LOD) — zoom in";
 /** Continent-zoom (< 4.5) aircraft icon thinning: the fraction of planes the
  *  low-zoom symbol layer keeps (rank-filtered). Shared by the layer setup and
@@ -663,8 +684,12 @@ interface DetailKV { label: string; value: string }
 /** Card action button — always visible without scrolling (design 1a/1f/1g). */
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
+/** a card that opens this long after the map click is still that click's card (its handler may fetch first) */
+const CLICK_CARD_MS = 4000;
+/** cards whose object has a camera of its own (or no place on the map) */
+const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
   title: string;
   subtitle: string;
   body: string;
@@ -1132,6 +1157,7 @@ const LAYER_GROUP: Record<string, string> = {
   chemicals: "facilities",
   lng_shipyards: "facilities",
   steel_raw_materials: "facilities",
+  infra_events: "facilities",
   coal_mine_features: "environmental",
   superfund: "hazards", nucleartests: "hazards", quakehistory: "hazards", waterviolators: "hazards",
   radiation: "hazards", nukeaccidents: "hazards", floodzones: "hazards", pfas: "hazards", cancerrates: "hazards",
@@ -1241,6 +1267,7 @@ const LAYER_GROUP: Record<string, string> = {
   powergrid_sa_pe: "grid_sa", powergrid_sa_sr: "grid_sa", powergrid_sa_uy: "grid_sa",
   powergrid_sa_ve: "grid_sa",
   orbital_sats: "live",
+  space_junk: "live",
 };
 
 // Military-installations operator-nation palette (human directive: colour by
@@ -2697,6 +2724,19 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
+          {enabled.infra_events && (
+            <div className="vt-legend-sec">
+              <div className="vt-legend-sec-head">Infrastructure Events</div>
+              <div className="vt-legend-items">
+                <LegendIcon icon={INFRA_ICON_OFFICIAL} color="#e2e8f0" label={INFRA_LEGEND_OFFICIAL} />
+                <LegendIcon icon={INFRA_ICON_AREA} color="#e2e8f0" label={INFRA_LEGEND_AREA} />
+                {(Object.keys(INFRA_ASSET_COLOR) as Array<keyof typeof INFRA_ASSET_COLOR>).map((k) => (
+                  <span key={k} className="vt-legend-chip"><i style={{ background: INFRA_ASSET_COLOR[k] }} /> {INFRA_ASSET_LABEL[k]} hit</span>
+                ))}
+                <span className="vt-legend-note">Reported by named sources, each cited on the card; not detected by us. Who did it is shown only as reported or alleged. Follows the Time Machine: only events up to its date show.</span>
+              </div>
+            </div>
+          )}
           {enabled.nukeaccidents && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Nuclear Accidents</div>
@@ -2766,6 +2806,16 @@ const LegendPanel = memo(function LegendPanel({
                 <span className="vt-legend-chip"><i style={{ background: "#d973ff" }} /> GEO</span>
                 <span className="vt-legend-chip">shape = type: ▣ payload · ▮ rocket body · ◆ debris · ● not yet identified</span>
                 <span className="vt-legend-note">the FULL catalog live — near-earth SGP4 + deep-space SDP4 (GPS/GLONASS/Galileo/GEO comms included) · zoom below ~{fmtKm(MINI_MAX_CAM_KM)} camera altitude: the nearest CATALOGUED satellites render as 3D class forms (unidentified stay dots) · click one to identify + FOLLOW it — it zooms in, shows its full SGP4 orbit track, and keeps flying while you pan anywhere; drag frees the camera, the card's ✕ ends the focus · click empty ground for Starlink coverage there · fades out by city zoom (LOD) — zoom out to bring the sky back</span>
+              </div>
+            </div>
+          )}
+          {enabled["space_junk"] && (
+            <div className="vt-legend-sec">
+              <div className="vt-legend-sec-head">Space junk</div>
+              <div className="vt-legend-items">
+                <span className="vt-legend-chip"><span style={{ color: "var(--accent-red)" }}>◆</span> debris</span>
+                <span className="vt-legend-chip"><span style={{ color: "var(--text-primary)" }}>▮</span> dead rocket stage</span>
+                <span className="vt-legend-note">real tracked pieces, each on its last public orbit (CelesTrak). Tap one for its details and its path. Not shown: pieces too small to track (ESA estimates about 1.5 million from 1 to 10 cm), pieces with no public orbit, and dead satellites. Fades out near the ground.</span>
               </div>
             </div>
           )}
@@ -2929,26 +2979,8 @@ export default function DataMapPage() {
   // capture goes on the cluster so the drag survives leaving it. Direct
   // style mutation so a drag never re-renders the whole page component.
   const satToolsRef = useRef<HTMLDivElement | null>(null);
-  const satToolsDrag = useRef<{ dx: number; dy: number } | null>(null);
-  const onToolsDown = useCallback((e: React.PointerEvent) => {
-    if ((e.target as Element).closest("button")) return; // buttons stay buttons
-    const el = satToolsRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    satToolsDrag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    el.setPointerCapture?.(e.pointerId);
-    e.preventDefault();
-  }, []);
-  const onToolsMove = useCallback((e: React.PointerEvent) => {
-    const el = satToolsRef.current;
-    const d = satToolsDrag.current;
-    if (!el || !d) return;
-    el.style.left = `${Math.max(4, Math.min(window.innerWidth - 70, e.clientX - d.dx))}px`;
-    el.style.top = `${Math.max(48, Math.min(window.innerHeight - 46, e.clientY - d.dy))}px`;
-    el.style.bottom = "auto";
-    el.style.transform = "none"; // resting spot centers via translateX
-  }, []);
-  const onToolsUp = useCallback(() => { satToolsDrag.current = null; }, []);
+  const satToolsDrag = useMemo(() => panelDragProps("sat-tools", () => satToolsRef.current, () => false), []);
+  useEffect(() => { applyPanelPos(satToolsRef.current, "sat-tools"); }, [satFollowing]);
   // INSPECT IS THE MAP (human, third repetition 2026-07-18: "i want that to
   // be part of the system not a separate thing so you can inspect as it
   // moves around the earth and see it on the map"). The O7 separate
@@ -3097,10 +3129,13 @@ export default function DataMapPage() {
     bmark("space-enter", { zoom: (() => { try { return Number(map.getZoom().toFixed(2)); } catch { return null; } })() });
     try {
       // lazy: the map bundle grows by nothing until a user actually leaves Earth
-      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame");
+      const { mountSpaceFrame } = await import("@/lib/celestial/spaceFrame").catch(async (e) => {
+        await reloadIfOutdated("space"); // the site was updated under this page: its space view is gone from the server
+        throw e;
+      });
       // the seam reads Earth's disc from the GLOBE — flip mercator first
       try {
-        if (((map as any).getProjection?.() || {}).type !== "globe" && typeof (map as any).setProjection === "function") {
+        if ((((map as any).getProjection?.() || {}).type ?? "mercator") === "mercator" && typeof (map as any).setProjection === "function") {
           (map as any).setProjection({ type: "globe" });
         }
       } catch {}
@@ -3228,8 +3263,7 @@ export default function DataMapPage() {
       // the space frame owns the camera — an active flight follow (or a
       // click-frame ease about to arm one) must hand it over, exactly like
       // the sat locks; otherwise the follow recenter fights the frame
-      pendingFollowRef.current = null;
-      if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+      releaseToFreeLookRef.current();
       setSpaceActive(true);
       // continuity: the triggering gesture's momentum carries into the frame
       // — the accumulated wheel/pinch delta or one button/key step (B1: no
@@ -3351,7 +3385,8 @@ export default function DataMapPage() {
   const mapPageRef = useCallback((el: HTMLDivElement | null) => {
     chromeRef(el);
     panelsOff.current?.();
-    panelsOff.current = el ? watchPanels(el) : null;
+    const off = el ? [watchPanels(el), attachPanelFrames(el)] : null;
+    panelsOff.current = off && (() => off.forEach((f) => f()));
   }, [chromeRef]);
   const legendDrag = useMemo(
     () => panelDragProps("legend-float", () => legendFloatRef.current, () => false,
@@ -3542,6 +3577,18 @@ export default function DataMapPage() {
   // no sheet handle — and the flight log starts at its newest rows again for
   // every new card. The flown-track toggle is per card too (default: shown).
   const cardFull = useCardFull();
+  // A PHONE'S CARD OPENS OVER THE LOWER PART OF THE MAP (owner 2026-12-27, lib/cardSheet.ts), so the object it is
+  // about stays in view; its bar pulls it up to the full page or down to the selection bar.
+  const [cardPage, setCardPage] = useState(false);
+  const [sheetPct, setSheetPct] = useState(savedSheetPct);
+  const sheetDragged = useRef(false);
+  const sheetBar = useMemo(() => sheetDragProps(() => detailCardRef.current, (r) => {
+    sheetDragged.current = true; // the click this drag ends with is no tap on the handle
+    window.setTimeout(() => { sheetDragged.current = false; }, 0);
+    if (r.at === "bar") setDetailMin(true);
+    else if (r.at === "page") setCardPage(true);
+    else { setCardPage(false); setSheetPct(r.pct); saveSheetPct(r.pct); }
+  }), []);
   const [tripsShowAll, setTripsShowAll] = useState(false);
   const [flownHidden, setFlownHidden] = useState(false);
   // the map search sits under the full-screen card: focusing it ("/",
@@ -3559,6 +3606,7 @@ export default function DataMapPage() {
   if (detailsOpenKey !== detailOpenKey) {
     setDetailsOpenKey(detailOpenKey);
     setDetailsOpen(!(detail?.stats && detail.stats.length > 0));
+    setCardPage(false);
     setTripsShowAll(false);
     setFlownHidden(false);
   }
@@ -3956,16 +4004,16 @@ export default function DataMapPage() {
     if (!map || !mapReady || globeSupport !== "ok") return;
     try {
       // normalize: getProjection() is undefined until a projection was set
-      const cur = (map.getProjection?.() || {}).type || "mercator";
-      const want = globeOn ? "globe" : "mercator";
       // zero-cost-when-off: with the flat preference the bootstrap style
-      // carries no projection and cur===want — no projection API work at all.
-      if (cur !== want) map.setProjection({ type: want });
+      // carries no projection and it already matches — no projection API work.
+      // With 3D terrain on, the globe flattens earlier: MapLibre draws the sky
+      // and the distance haze on the flat side only (lib/terrainLook).
+      applyProjection(map, projectionFor(globeOn, !!enabled.terrain));
     } catch {
       setGlobeSupport("unavailable");
       setGlobeOn(false);
     }
-  }, [globeOn, mapReady, globeSupport]);
+  }, [globeOn, mapReady, globeSupport, enabled.terrain]);
 
   // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
   // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
@@ -4607,6 +4655,10 @@ export default function DataMapPage() {
         // Perceived speed: raise the tile-fetch concurrency ceiling (default 16)
         // so imagery/DEM/GIBS fill faster on pan and zoom. Global to maplibre.
         try { (maplibregl as any).setMaxParallelImageRequests?.(32); } catch {}
+        // MANY LAYERS (lib/manyLayers.ts): one background worker prepared the
+        // tiles of every layer; must be set before the map is created.
+        maplibregl.setWorkerCount?.(mapWorkerCount(navigator.hardwareConcurrency,
+          (navigator as { deviceMemory?: number }).deviceMemory, maplibregl.getWorkerCount?.() ?? 1));
         // pmtiles:// protocol (single static file on our origin, range
         // requests — powers the OSM grid layer; registration is idempotent)
         try {
@@ -4715,6 +4767,20 @@ export default function DataMapPage() {
         // Every source added from here on shows only its on-screen credit
         // (datacore/attributions.json); the rest live on /credits.
         installCreditFilter(map as unknown as Parameters<typeof installCreditFilter>[0]);
+        // MANY LAYERS (lib/manyLayers.ts): working out which tiles are in view
+        // costs every source a tree walk per frame; spend a fixed time on it,
+        // the base imagery always first. Nothing is dropped, only spread out.
+        // And a layer being added is checked without copying the whole style.
+        installFastValidation(map);
+        // Labels: a landed tile rewrites its own layer's labels, not every layer's.
+        installLabelUpdateFilter(map);
+        installPlacementPace(map);
+        installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
+        (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
+          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+        // Once everything has loaded: a frame costs what is in view, not what is
+        // switched on (lib/loadedMap.ts).
+        installLoadedMap(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -4777,7 +4843,15 @@ export default function DataMapPage() {
             // fast path only; the wall-clock timer below is the guarantee
             window.setTimeout(() => { if (!cancelled) { bootComplete(BOOT_STORE); bmark("healthy-idle"); } }, 8000);
           });
-          window.setTimeout(() => { if (!cancelled) setMapSettled(true); }, 4000);
+          window.setTimeout(() => {
+            if (cancelled) return;
+            // MANY LAYERS (lib/manyLayers.ts): until its first idle MapLibre
+            // places every label again on every frame, and a map that is moved
+            // while its saved layers load may never idle. End that here, just
+            // before the heavy layers mount.
+            endFirstPaintPlacement(map);
+            setMapSettled(true);
+          }, 4000);
         };
         map.once("load", ready);
         map.once("idle", ready);
@@ -5013,6 +5087,12 @@ export default function DataMapPage() {
   // zoom impulse — no dead notch at the boundary. The ☉ chip (shown while
   // atZoomFloor) is the touch/a11y path and triggers the same continuous
   // outward fly, never a scene swap.
+  // A page left open while the site is updated (lib/freshVersion.ts): it takes the new version on the way back,
+  // unless something is open on the map; and a zoom out that needed the new version goes on into space after it.
+  useEffect(() => attachFreshVersion(() => spaceActiveRef.current || !!document.querySelector(".vt-site-card, .vt-analyst-panel, .vt-timescrub-panel, input:focus, textarea:focus")), []);
+  useEffect(() => {
+    if (mapReady && takeResume() === "space") void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
+  }, [mapReady, enterSpace]);
   // CONTINUOUS ZOOM SEAM (celestial v2 B1 §1: ONE camera, NO entry button —
   // the ☉ chip is deleted): at the zoom floor every further zoom-OUT input
   // is inert to MapLibre, so each input path reads its own raw gesture and
@@ -5073,11 +5153,14 @@ export default function DataMapPage() {
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
     };
-    // pinch-in past the floor (passive observers — MapLibre keeps its own
-    // gesture handling; we only watch for the clamped-at-the-floor case)
+    // PINCH, both ways through the seam in one gesture (2026-12-27). The fingers are on the glass when the view
+    // changes hands, and neither MapLibre nor the frame follows fingers it did not see land, so from the crossing
+    // on this observer drives the zoom of whichever side has the camera until the fingers lift.
     const touches = new Map<number, { x: number; y: number }>();
     let pinchPrev = 0;
     let pinchAcc = 1;
+    let landedIn: "map" | "space" = "map"; // who had the camera when the second finger landed
+    let crossed = false;
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -5085,28 +5168,40 @@ export default function DataMapPage() {
         const [a, b] = Array.from(touches.values());
         pinchPrev = Math.hypot(a.x - b.x, a.y - b.y);
         pinchAcc = 1;
+        landedIn = spaceActiveRef.current ? "space" : "map";
+        crossed = false;
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (spaceActiveRef.current || e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+      if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size !== 2) return;
       const [a, b] = Array.from(touches.values());
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinchPrev > 0 && d > 0) {
-        if (atFloor()) {
-          pinchAcc *= pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
-          if (pinchAcc >= 1.25) {
-            const carry = wheelDeltaForFactor(pinchAcc);
-            pinchAcc = 1;
-            touches.clear();
-            void enterSpace({ nudgeDeltaY: carry });
-          }
-        } else {
-          pinchAcc = 1;
-        }
-      }
+      if (!(pinchPrev > 0 && d > 0)) { pinchPrev = d; return; }
+      const out = pinchPrev / d; // >1 ⇒ fingers closing ⇒ zooming out
       pinchPrev = d;
+      if (spaceActiveRef.current) {
+        if (landedIn === "space" && !crossed) return; // the frame's own gesture
+        crossed = true;
+        pinchAcc *= out;
+        // until the frame has loaded the motion adds up, and is handed over with the first move after that
+        if (spaceHandleRef.current) { spaceHandleRef.current.nudgeZoom(wheelDeltaForFactor(pinchAcc)); pinchAcc = 1; }
+        return;
+      }
+      if (landedIn === "space") crossed = true;
+      if (!atFloor() || (crossed && out < 1)) {
+        pinchAcc = 1;
+        if (crossed) map.setZoom(map.getZoom() - Math.log2(out));
+        return;
+      }
+      pinchAcc *= out;
+      if (pinchAcc >= 1.25) {
+        const carry = wheelDeltaForFactor(pinchAcc);
+        pinchAcc = 1;
+        crossed = true;
+        void enterSpace({ nudgeDeltaY: carry });
+      }
     };
     const onPointerEnd = (e: PointerEvent) => {
       touches.delete(e.pointerId);
@@ -5238,6 +5333,23 @@ export default function DataMapPage() {
   // per-frame rig getter.
   const [flightFollow, setFlightFollow] = useState(false);
   const flightFollowRef = useRef(false);
+  // CENTERED, NOT LOCKED (owner 2026-12-27; lib/centreHold.ts): what a click opened is held in the center of the
+  // view, a plane by riding along with it, until the first drag. FOLLOW above is the lock, and only its button
+  // turns it on.
+  const centredRef = useRef<{ plane: true } | { plane: false; lng: number; lat: number } | null>(null);
+  const [centredKind, setCentredKind] = useState<"plane" | "spot" | null>(null);
+  const setCentred = (c: typeof centredRef.current) => {
+    centredRef.current = c;
+    setCentredKind(c ? (c.plane ? "plane" : "spot") : null);
+  };
+  const releaseToFreeLookRef = useRef<() => void>(() => {});
+  const centreHoldRef = useRef<CentreHold | null>(null);
+  const viewPadRef = useRef<Pad>(NO_PAD);
+  const flightInRef = useRef<(() => void) | null>(null); // the click's flight, waiting for its card
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && mapReady) zoomAboutCenter(map, !!centredKind || flightFollow);
+  }, [centredKind, flightFollow, mapReady]);
   // THE SIDE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL (owner brief, built 2026-12-16: "one scroll region for details,
   // the altitude/time scrubber docked at the bottom"; Standing UI law: a card never covers other UI). While the
   // docked panel is on screen the card's max-height is the room left above it (lib/planeCardActions.ts
@@ -5416,28 +5528,43 @@ export default function DataMapPage() {
   // Runtime: rolling rAF frame-time median with hysteresis steps the ratio
   // down under sustained overload and back up after sustained calm.
   // HONESTY: adaptation never drops a layer or a number — only canvas
-  // pixel density trades for smoothness, and every step surfaces in the
-  // notice chip. Harness/probes pin determinism with vt-gov-off=1.
-  const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
+  // pixel density trades for smoothness, last of all levers (owner
+  // 2026-12-27), and it shows as one small mark that explains itself when
+  // pressed (components/DeviceMark). Harness/probes pin determinism with
+  // vt-gov-off=1.
+  const [deviceNotes, setDeviceNotes] = useState<readonly DeviceNote[]>([]);
+  const noteDevice = (key: DeviceNote, on: boolean) =>
+    setDeviceNotes((prev) => (prev.includes(key) === on ? prev : on ? [...prev, key] : prev.filter((k) => k !== key)));
   // TERRAIN BAKE QUALITY (SCALE 2026-12-14, lib/terrainBakeQuality.ts):
   // what is draped on the 3D terrain is baked at MapLibre's 1024 px per
   // terrain tile on a capable machine, 512 px on a software renderer or
   // under a sustained overload — with every layer on, re-bakes are the
   // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
   // fresh Terrain) and on the governor's readings; never from a map event
-  // (Law I). The notice line says so whenever it is lean.
+  // (Law I). The device mark says so whenever it is lean.
+  // DETAIL under the same budget (2026-12-27, lib/terrainLook.ts): a finer
+  // mesh and a sharper photo while the 3D terrain is on and the machine keeps
+  // up, MapLibre's own mesh and Esri's plain tiles otherwise.
+  const syncTerrainDetail = (map: MapLibreMap | null, tier: DeviceTier | undefined) => {
+    if (!map) return;
+    try {
+      const terrain = (map as unknown as { terrain?: (MeshTerrainLike & { tileManager?: CoordTileManagerLike }) | null }).terrain;
+      const budget = { tier, overloaded: isOverloaded(), pixelRatio: map.getPixelRatio(), sharedMemoryGpu: INTEGRATED_GPU };
+      applyPhotoTileSize(map, "imagery", terrain ? photoTileSize(budget) : 256);
+      if (!terrain) return;
+      applyMeshSize(terrain, terrainMeshSize(budget));
+      installTerrainCoordCache(terrain.tileManager);
+    } catch (e) { void e; /* map torn down between reading and use */ }
+  };
   const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
     const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
     const q = terrainBakeQuality(tier, isOverloaded());
-    if (!map || applyTerrainBakeQuality(map as unknown as BakeMapLike, q) !== "applied") return;
+    syncTerrainDetail(map as unknown as MapLibreMap | null, tier);
+    const did = map ? applyTerrainBakeQuality(map as unknown as BakeMapLike, q) : "unsupported";
+    if (did === "unsupported") noteDevice("lean", false); // no 3D ground: nothing on it to be softer
+    if (!map || did !== "applied") return;
     try { map.triggerRepaint(); } catch (e) { void e; /* map torn down between reading and repaint */ }
-    const lean = bakeNotice(TERRAIN_BAKE.lean) as string;
-    setDeviceNotice((prev) => {
-      if (bakeNotice(q)) return !prev ? lean : prev.includes(lean) ? prev : `${prev} · ${lean}`;
-      if (!prev) return prev;
-      const rest = prev.split(" · ").filter((part) => part !== lean).join(" · ");
-      return rest || null;
-    });
+    noteDevice("lean", q < TERRAIN_BAKE.full);
   };
   // one-time recovery notice: the GL-loss handler reloads in "safe mode"
   // (terrain exaggeration reset to default) after a context crash — tell
@@ -5446,15 +5573,10 @@ export default function DataMapPage() {
     try {
       if (window.sessionStorage.getItem("vt-gl-safe-mode") === "1") {
         window.sessionStorage.removeItem("vt-gl-safe-mode");
-        setDeviceNotice("Recovered from a 3D graphics crash — terrain exaggeration was reset to keep the map stable. You can raise it again in Map settings (the gear in the layers panel).");
+        noteDevice("recovered", true);
       }
     } catch {}
   }, []);
-  useEffect(() => {
-    if (!deviceNotice) return;
-    const t = window.setTimeout(() => setDeviceNotice(null), 12_000);
-    return () => window.clearTimeout(t);
-  }, [deviceNotice]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -5487,16 +5609,15 @@ export default function DataMapPage() {
     const startRatio = Math.min(dpr, tier.pixelRatioCap);
     if (startRatio < dpr - 1e-6) {
       try { (map as any).setPixelRatio?.(startRatio); } catch {}
-      setDeviceNotice(
-        `Render resolution set to ${startRatio}× for this device (${tier.reasons.join("; ")}) — all layers and data stay on`,
-      );
-    } else if (tier.tier === "minimal") {
+      // a phone's 3x screen drawn at 2x is every capable phone, and nothing to
+      // announce; a weak machine's lower start is
+      noteDevice("capped", tier.tier === "reduced");
+    }
+    if (tier.tier === "minimal") {
       // nothing to cap (already 1×) but the user deserves to know WHY the
       // 3D map feels slow on this machine — GPU acceleration is off, which
       // is usually browser settings or corporate policy, not our code
-      setDeviceNotice(
-        "This browser is rendering 3D without GPU acceleration (software renderer) — heavy layers will feel slow here; enabling hardware acceleration in the browser/OS restores full speed",
-      );
+      noteDevice("software", true);
     }
     let gov = govInit(startRatio, performance.now());
     // rAF deltas ARE the felt jank (maplibre renders inside rAF)
@@ -5527,16 +5648,13 @@ export default function DataMapPage() {
         setOverloaded(over);
         (window as any).__vtOverloaded = over; // probe hook
         syncTerrainBake(map); // lean bake while overloaded, full again once calm
-        if (over && d.apply == null && gov.ratio <= 1 + 1e-6) {
-          setDeviceNotice(
-            "This device is at its limit — animation updates halved to keep the map responsive (all layers and data stay on)",
-          );
-        }
+        noteDevice("eased", over);
       }
       if (d.apply != null) {
         try { (map as any).setPixelRatio?.(d.apply); } catch {}
         (window as any).__vtGovRatio = d.apply; // probe hook
-        setDeviceNotice(d.note ?? null);
+        samples.length = 0; // the next reading judges this ratio, not the last one
+        noteDevice("soft", gov.ratio < gov.ceil - 1e-6);
       }
     }, 2_000);
     return () => { cancelAnimationFrame(raf); window.clearInterval(iv); };
@@ -5615,10 +5733,142 @@ export default function DataMapPage() {
   // FREE LOOK: hand the camera back; the selection, its highlight and its track stay
   const releaseToFreeLook = () => {
     pendingFollowRef.current = null;
+    if (centredRef.current) setCentred(null);
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
     const f = satFollowRef.current;
     if (f && f.lockMode) { f.lockMode = null; setSatLockMode(null); }
   };
+  releaseToFreeLookRef.current = releaseToFreeLook;
+  const planeTargetRef = useRef<() => HoldTarget | null>(() => null);
+  planeTargetRef.current = () => {
+    // per-frame follow target — the SAME position the marker/tag
+    // shows: glided live fix, or the replay sample under the playhead.
+    // elevM = display altitude (MSL × active vertical scale): the rig
+    // centers the camera on the PLANE in 3D, so it sits mid-window at
+    // any pitch/exaggeration (live report 2026-07-21 — the ground-
+    // shadow center pushed the rendered plane to the screen edge).
+    // never the previous plane's track (lib/air/selectedTrack, 2026-12-08)
+    const st = ownTrack(trackSamplesRef.current, detailRef.current?.trailId);
+    if (!st || st.samples.length === 0) return null;
+    const clock = flightClockRef.current;
+    const m0 = mapRef.current;
+    // same display datum as the rendered plane (displayAltReal is
+    // already in display meters — true altitude clamped above the
+    // exaggerated mesh; altScale everywhere is 1)
+    const elevOf = (altM: number | null | undefined, lon: number, lat: number) =>
+      altM == null || Number.isNaN(altM) || !m0
+        ? undefined
+        : Math.max(0, displayAltReal(m0, altM, lon, lat));
+    if (clock.live) {
+      const lv = airFollowLiveRef.current;
+      if (lv && lv.id === airCrumbsRef.current.id) {
+        // the plane's DRAWN position (planeMotion), advanced to this
+        // frame — the camera follows what is on screen, eased like it
+        const o = stepPlaneMotion(lv.motion, performance.now());
+        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) };
+      }
+      const end = st.samples[st.samples.length - 1];
+      return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat) };
+    }
+    const s = trackSampleAt(st.samples, clock.t);
+    return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat) } : null;
+  };
+  // where the held object is now: the plane under the rig, or the clicked spot
+  const heldTarget = (): HoldTarget | null => {
+    if (flightFollowRef.current || centredRef.current?.plane) return planeTargetRef.current();
+    return centredRef.current && !centredRef.current.plane ? centredRef.current : null;
+  };
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const hold = attachCentreHold(map as unknown as HoldMap, {
+      target: heldTarget,
+      riding: () => flightFollowRef.current || !!centredRef.current?.plane,
+      locked: () => flightFollowRef.current,
+      release: () => releaseToFreeLookRef.current(),
+    });
+    centreHoldRef.current = hold;
+    return () => { centreHoldRef.current = null; hold.detach(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+  // CENTER WHAT A CLICK OPENED. A click on the map is remembered; the first card it opens (at once, or when its
+  // handler's fetch lands) sends the camera to the clicked point feature, or to the clicked spot of a line or an
+  // area. Planes have their own flight-in; satellites and the sky's bodies their own cameras.
+  const clickedRef = useRef<{ t: number; seq: number; lng: number; lat: number; oe?: { __vtFeatPoint?: [number, number] } } | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const el = map.getCanvasContainer() as HTMLElement;
+    // read before the layers' own handlers run: a card they open moves it on
+    let seq = 0;
+    const before = () => { clickedRef.current = null; seq = detailSeqRef.current; };
+    const onClick = (e: MapMouseEvent) => {
+      clickedRef.current = { t: performance.now(), seq, lng: e.lngLat.lng, lat: e.lngLat.lat, oe: e.originalEvent as { __vtFeatPoint?: [number, number] } };
+    };
+    el.addEventListener("click", before, { capture: true });
+    map.on("click", onClick);
+    return () => { el.removeEventListener("click", before, { capture: true }); map.off("click", onClick); };
+  }, [mapReady]);
+  useEffect(() => {
+    if (!detail) { if (centredRef.current && !centredRef.current.plane) setCentred(null); return; }
+    const c = clickedRef.current;
+    const map = mapRef.current;
+    if (!c || !map || detailSeqRef.current === c.seq || performance.now() - c.t > CLICK_CARD_MS) return;
+    clickedRef.current = null;
+    if (spaceActiveRef.current || OWN_CAMERA_KINDS.has(detail.kind)) return;
+    const pt = c.oe?.__vtFeatPoint;
+    const at = pt ? { lng: pt[0], lat: pt[1] } : { lng: c.lng, lat: c.lat };
+    const z = map.getZoom(), zoom = pt ? Math.max(z, POINT_ZOOM) : z;
+    flightInRef.current = () => {
+      setCentred({ plane: false, ...at });
+      map.easeTo({ center: [at.lng, at.lat], zoom, duration: zoom - z > 1.5 ? 1400 : 700, padding: viewPadRef.current });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail]);
+  // THE MIDDLE OF THE VIEW is the middle of what the card leaves free (lib/cardSheet.ts viewPadding). Read when the
+  // card opens, folds or comes to rest at another size, never while the map moves; a flight waiting for the card
+  // leaves here, with it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const box = map.getContainer() as HTMLElement;
+    const card = detail && !spaceActive ? detailCardRef.current : null;
+    // the altitude dock (under a phone's card it is not on screen)
+    const dock = profileShown && !(cardFull && !detailMin) ? box.closest(".vt-map-page")?.querySelector<HTMLElement>("[data-vt-flight-profile]") ?? null : null;
+    let gone = false, landing = false, ours = false;
+    const fit = () => {
+      if (gone) return;
+      const go = flightInRef.current;
+      // a flight under way (a plane's flight-in, a search pick) is not cut short: this waits for it, and what it flew
+      // to slides to the new middle
+      if (!go && !ours && map.isEasing()) {
+        if (!landing) map.once("moveend", () => { landing = true; fit(); landing = false; });
+        return;
+      }
+      flightInRef.current = null;
+      const w = box.clientWidth, h = box.clientHeight;
+      // a card the arbiter has moved for now (an open search sheet) goes back: it does not move the view
+      if (!go && card?.getAttribute("data-vt-displaced")?.includes('"left"')) return;
+      const pad = viewPadding(card && { left: card.offsetLeft, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight },
+        w, h, cardFull ? 64 : 0, dock ? h - dock.offsetTop : 0);
+      if (samePad(pad, viewPadRef.current) && !go) return;
+      viewPadRef.current = pad;
+      if (go) { go(); return; }
+      if (spaceActive || flightFollowRef.current) { map.setPadding(pad); return; }
+      // a held object slides to the new middle; a free view keeps its picture as near as it can
+      const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
+      // (named, not left to the camera: a plane can still be a way off its clicked spot when its card changes size)
+      const held = centredRef.current?.plane ? planeTargetRef.current() : centredRef.current;
+      ours = true;
+      map.once("moveend", () => { ours = false; });
+      map.easeTo({ padding: pad, duration: 260, center: held && "lng" in held ? [held.lng, held.lat] : landing ? map.getCenter() : map.unproject(mid) });
+    };
+    fit();
+    const ro = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    if (dock) ro?.observe(dock);
+    return () => { gone = true; ro?.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown]);
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
   const resumeFollow = () => {
     const map = mapRef.current;
@@ -5632,7 +5882,7 @@ export default function DataMapPage() {
       map.once("moveend", () => {
         if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
         pendingFollowRef.current = null;
-        if (detailRef.current?.kind === "aircraft") { flightFollowRef.current = true; setFlightFollow(true); }
+        if (detailRef.current?.kind === "aircraft") setCentred({ plane: true });
         const f = satFollowRef.current;
         if (detailRef.current?.kind === "satellite" && f) { f.lockMode = "sat"; setSatLockMode("sat"); }
       });
@@ -5642,9 +5892,9 @@ export default function DataMapPage() {
   };
   // the plane view's mouse scheme is on (the same condition MapNavCluster's dragScheme gets below)
   const planeViewRef = useRef(false);
-  planeViewRef.current = detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
+  planeViewRef.current = flightFollow && detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
   // harness probe (visual_check --page detailcard): is the camera following the selection?
-  if (typeof window !== "undefined") (window as any).__vtSelFollow = selectionFollowing;
+  if (typeof window !== "undefined") { (window as any).__vtSelFollow = selectionFollowing; (window as any).__vtCentred = () => centredRef.current; }
   // A DELIBERATE pan ends FOLLOW: a one-finger / left-button drag longer than a third of the map's short side.
   // Rotate, tilt, zoom, pinch and small pans keep it (the rig composes them around the craft). Pointer Events
   // set the state only; nothing visual is computed here (Law I).
@@ -5695,7 +5945,7 @@ export default function DataMapPage() {
   // early return makes it free when nothing is selected.
   const selArrowRef = useRef<HTMLButtonElement | null>(null);
   // the map chrome the arrow must never cover
-  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel, .vt-device-notice";
   useEffect(() => {
     if (!mapReady) return;
     const map = mapRef.current;
@@ -5706,7 +5956,8 @@ export default function DataMapPage() {
     const off = frameCore().register((_dt, nowMs) => {
       const el = selArrowRef.current;
       if (!el) return;
-      const pos = detailRef.current && !spaceActiveRef.current ? selectedLonLat() : null;
+      // nothing to point to while the camera holds it in the center
+      const pos = detailRef.current && !spaceActiveRef.current && !centredRef.current && !selectionFollowing() ? selectedLonLat() : null;
       let arrow: ReturnType<typeof edgeArrow> = null;
       if (pos) {
         try {
@@ -5718,7 +5969,7 @@ export default function DataMapPage() {
           // bottom bars and Legend. The left inset is the one the button rail needed (12 + 44 + 28 px); the rail
           // left the page 2026-12-16 and the arrow keeps its place.
           const phone = w < 768;
-          arrow = edgeArrow({ x: p.x, y: p.y }, w, h, behind, { left: 84, top: 76, right: phone ? 28 : 180, bottom: phone ? 160 : 130 });
+          arrow = edgeArrow({ x: p.x, y: p.y }, w, h, behind, { left: 84, top: 76, right: phone ? 28 : 180, bottom: Math.max(phone ? 160 : 130, viewPadRef.current.bottom + 28) });
         } catch { arrow = null; }
       }
       if (!arrow) { if (el.style.display !== "none") el.style.display = "none"; return; }
@@ -6094,6 +6345,7 @@ export default function DataMapPage() {
     flightClockRef.current = { t: 0, live: true, playing: false };
     pendingFollowRef.current = null; // an in-flight click-frame must not re-arm follow
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    if (centredRef.current?.plane) setCentred(null);
     if (flightTagRef.current) flightTagRef.current.style.display = "none";
     // NOTE: archivedTrackRef is deliberately NOT cleared here. paintTrack's
     // first-paint setup branch calls clearTrail before adding the source —
@@ -7325,6 +7577,15 @@ export default function DataMapPage() {
     };
   }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
 
+  // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
+  // own guard cannot fire on the globe projection).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const dispose = installTerrainCamera(map as unknown as CameraMapLike);
+    return () => dispose?.();
+  }, [mapReady]);
+
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
   // the mesh. Sources: Mapterhorn terrarium DEM (land; geospatial Tier-1(a),
@@ -7339,8 +7600,9 @@ export default function DataMapPage() {
   //    the same set — SRTM-class there; Mapterhorn resumes when drain is off)
   //  · the stylized blue-dark hillshade paints ONLY on the dark bases (night/
   //    minimal) where it is the sole relief cue — over photo imagery it made
-  //    real mountains look like a tinted map, so imagery presets now show
-  //    the photo draped on the true displacement + a sky/fog horizon
+  //    real mountains look like a tinted map. Photo bases get a neutral relief
+  //    light from the photos' own sun side, a daylight sky and distance haze
+  //    (2026-12-27, lib/terrainLook.ts)
   // exaggeration = terrainExagRef.current (user slider, default 1.3): the
   // aircraft layer + 3D trails match their altitudes to this SAME live value
   // (setAltScale coupling), kept in lock-step. Degrade-safe:
@@ -7350,8 +7612,9 @@ export default function DataMapPage() {
     if (!map || !mapReady) return;
     // Auto-tilt on a genuine off→on transition from a top-down camera: 3D
     // relief is invisible at zero pitch, so ease to a Google-Earth angle once.
-    // 58° stays safely above peaks (steeper landings clip the camera INTO
-    // terrain — a smeared wall). Never on exaggeration change, and never when
+    // The landing is steep enough for the distance haze to show; what used to
+    // hold it at 58° (the camera ending up inside a mountain) is prevented by
+    // lib/terrainCamera. Never on exaggeration change, and never when
     // the user is already tilted. SYMMETRIC RESTORE with OWNERSHIP: once WE
     // tilt, autoTiltedRef stays true through the whole tilt/restore cycle —
     // re-enabling terrain mid-restore re-tilts (pitch is ours even at ≥15°),
@@ -7373,7 +7636,7 @@ export default function DataMapPage() {
     if (enabled.terrain && !terrainWasOnRef.current) {
       try {
         if (map.getPitch() < 15 || autoTiltedRef.current) {
-          map.easeTo({ pitch: 58, duration: 1400 });
+          map.easeTo({ pitch: TERRAIN_LANDING_PITCH, duration: 1400 });
           autoTiltedRef.current = true;
         }
       } catch {}
@@ -7404,7 +7667,7 @@ export default function DataMapPage() {
       if (e && e.originalEvent) { autoTiltedRef.current = false; lastUserPitchAtRef.current = performance.now(); }
     };
     try { map.on("pitchstart", onUserPitch); } catch {}
-    const imageryVisible = mapPreset === "natural" || mapPreset === "terrain";
+    const imageryVisible = isPhotoBase(mapPreset);
     const meshSource = enabled.seafloor ? "ocean-terrain-dem" : enabled.terrain ? "terrain-dem" : null;
     try {
       // only attach the DEM pyramid when it will BE the mesh — with the
@@ -7552,6 +7815,17 @@ export default function DataMapPage() {
     // bases only; inserted beneath the lowest data layer so shading never
     // covers markers or velocity vectors
     try { if (map.getLayer("terrain-hillshade")) map.removeLayer("terrain-hillshade"); } catch {}
+    const reliefOnPhoto = enabled.terrain && imageryVisible && !demEscalated;
+    try { applyPhotoTone(map, ["imagery", "imagery-pin"], reliefOnPhoto ? "relief" : "map"); } catch (err) { console.debug("[VT] photo tone not set:", err); }
+    if (reliefOnPhoto && (window as any).__vtDeviceTier?.tier !== "minimal") {
+      try {
+        // straight above the photo, under every data layer: the light belongs
+        // to the ground, not to a coloured area drawn on it
+        const ids = (map.getStyle().layers || []).map((l: { id: string }) => l.id);
+        const top = Math.max(...["imagery", "imagery-pin", "dailytc"].map((id) => ids.indexOf(id)));
+        map.addLayer({ id: "terrain-hillshade", type: "hillshade", source: meshSource ?? "terrain-dem", paint: PHOTO_RELIEF_PAINT } as any, ids[top + 1]);
+      } catch (err) { console.debug("[VT] relief light not added:", err); }
+    }
     if (enabled.terrain && !imageryVisible && !demEscalated) {
       try {
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
@@ -7581,7 +7855,8 @@ export default function DataMapPage() {
       const glc: any = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
       const dbg = glc?.getExtension?.("WEBGL_debug_renderer_info");
       const renderer = glc ? String(glc.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : glc.RENDERER) ?? "") : "";
-      (map as any).setSky?.(skyForRenderer(renderer) as any);
+      const base = skyForRenderer(renderer);
+      (map as any).setSky?.((enabled.terrain ? terrainSky(base, imageryVisible) : base) as any);
     } catch {}
     // demSource "failed" means the pre-flight escalation snapped the toggle
     // off WITH an explanation — writing "off" here would erase the one
@@ -8683,17 +8958,21 @@ export default function DataMapPage() {
       const f = satFollowRef.current;
       if (!f) return;
       const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
+      // where it is NOW, as smoothFollowFrame has it: the pass is as old as it took to
+      // compute, and putting the model back there for a frame is a twitch every second
+      const g = t ? orbitalGpRef.current?.[f.index] : null, p = g ? propagate(g, simNow()) : null;
+      const at = p ? lonLatToMercator(p.lonDeg, p.latDeg) : null;
       // O5-2b + O6 ring fix: the 3D form AND the focus ring both ride the
       // anchor (rendered at true altitude — no more ground-point parallax);
       // null sentinel tick = both hidden, never a guessed placement.
       satModelLayerRef.current?.setAnchor(
-        t ? { mercX: t.mercX, mercY: t.mercY, altMeters: t.altKm * 1000 } : null);
+        t ? { mercX: at?.x ?? t.mercX, mercY: at?.y ?? t.mercY, altMeters: (p?.altKm ?? t.altKm) * 1000 } : null);
       // O6 tools: the GROUND-SPOT marker — the exact point the object is
       // passing over right now (its nadir; a real geodetic fact).
       try {
         const nsrc: any = map.getSource("sat-nadir");
         if (showNadirRef.current && t) {
-          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [t.lonDeg, t.latDeg] }, properties: {} }] };
+          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p?.lonDeg ?? t.lonDeg, p?.latDeg ?? t.latDeg] }, properties: {} }] };
           if (nsrc) nsrc.setData(fc);
           else {
             map.addSource("sat-nadir", { type: "geojson", data: fc as any });
@@ -8928,6 +9207,7 @@ export default function DataMapPage() {
     // in the close-zoom band without a click — catalogued classes only.
     let miniForms: (FormKind | null)[] | null = null;
     let miniCount = 0;
+    let minisDrawn: ReadonlySet<number> = new Set();
     const updateMinis = () => {
       const modelLayer = satModelLayerRef.current;
       const layer = satLayerRef.current;
@@ -8955,9 +9235,11 @@ export default function DataMapPage() {
           undefined, satFollowRef.current?.index ?? -1,
           pixelToleranceToMercUnits(34, map.getZoom() ?? 0),
           followT ? { x: followT.mercX, y: followT.mercY } : null,
+          minisDrawn,
         );
         miniCount = minis.length;
-        modelLayer.setMinis(minis);
+        minisDrawn = new Set(minis.map((m) => m.index));
+        modelLayer.setMinis(minis, () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
     };
     const publishOrbitalStatus = () => {
@@ -9222,21 +9504,19 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const applied = new Map<string, number>();
-    const applyMarkerLod = () => {
+    const far = farEarth(map, new Set(Object.values(MARKER_LOD_TARGETS).flatMap((t) => t.styleLayers)));
+    let isFar = false, spaceAsked = false;
+    const applyMarkerLod = (e?: { type?: string }) => {
       const camKm = cameraAltitudeKmFromMap(map); // null → fails OPEN (visible)
       for (const [id, cfg] of Object.entries(MARKER_LOD_TARGETS)) {
         const op = lodOpacity(markerLodEnvRef.current[id] ?? MARKER_LOD_FALLBACK, camKm);
         const prevOp = markerLodOpRef.current[id] ?? 1;
         markerLodOpRef.current[id] = op;
         for (const lid of cfg.styleLayers) {
-          let present = false;
-          try { present = !!map.getLayer(lid); } catch {}
-          if (!present) { applied.delete(lid); continue; }
+          if (!map.getLayer(lid)) continue;
           const val = Math.round(op * cfg.baseOpacity * 1000) / 1000;
-          if (applied.get(lid) === val) continue;
-          applied.set(lid, val);
-          try { map.setPaintProperty(lid, "icon-opacity", val); } catch {}
+          // read from the layer, not remembered: one that was taken away and put back at rest came back at full strength
+          if (map.getPaintProperty(lid, "icon-opacity") !== val) map.setPaintProperty(lid, "icon-opacity", val);
         }
         // panel honesty on the 0-crossing, preserving whatever the tick
         // last reported (count, status) — only the note changes here
@@ -9250,13 +9530,18 @@ export default function DataMapPage() {
           });
         }
       }
+      isFar = farNow(isFar, lodOpacity(MARKER_LOD_FALLBACK, camKm));
+      far.set(isFar);
+      if (e?.type === "idle") far.refresh();
+      // the next step out is the space view: have it here before it is asked for
+      if (isFar && !spaceAsked) { spaceAsked = true; void import("@/lib/celestial/spaceFrame").catch(() => { spaceAsked = false; }); }
     };
     map.on("move", applyMarkerLod);
     map.on("resize", applyMarkerLod);
     map.on("idle", applyMarkerLod); // catches layers created after a data tick
     applyMarkerLod();
     return () => {
-      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); } catch {}
+      try { map.off("move", applyMarkerLod); map.off("resize", applyMarkerLod); map.off("idle", applyMarkerLod); far.release(); } catch {}
     };
   }, [mapReady]);
 
@@ -9299,6 +9584,16 @@ export default function DataMapPage() {
     setSatArcInfo({ shown: list.length, total: members.length });
   }, [satGroup, satGroupOrbits, mapReady, gpVersion, satFollowing]);
 
+  // ── space junk (RAW): the switch, the read, the tap and the card are all in
+  // hooks/useSpaceJunk. Its own instances of the satellites' drawing parts. ──
+  const junkOwnsTapRef = useSpaceJunk({
+    mapRef, mapReady, enabled: !!enabled["space_junk"], setStatus,
+    lod: (layers.find((l) => l.id === "space_junk") as any)?.lod,
+    openCard: setDetail, cardKind: detail?.kind ?? null, registryRef: customLayerRegistryRef,
+    satLayerRef, satGpRef: orbitalGpRef, satFollowRef,
+    satcat: { row: (id) => satcatByNorad?.get(id) ?? null, state: () => satcatState, ensure: ensureSatcat },
+  });
+
   // ── satellite click-to-identify (ORBITAL O3; research/orbital_program.md's
   // "O3 picking" recipe). SatLayer is a raw custom WebGL layer with no
   // MapLibre queryRenderedFeatures hit-testing (see satLayer.ts's PICKING
@@ -9322,6 +9617,7 @@ export default function DataMapPage() {
     const onClick = (e: any) => {
       // aircraft click claim (2026-07-21): a picked 3D plane owns the click
       if (e?.originalEvent?.__vtAirClaim) return;
+      if (e?.point && junkOwnsTapRef.current(e.point)) return; // a piece of space junk is drawn nearer to this tap
       const layer = satLayerRef.current;
       const gp = orbitalGpRef.current;
       if (!layer || !gp || !gp.length) return;
@@ -11178,7 +11474,7 @@ export default function DataMapPage() {
         try {
           if (e?.originalEvent) {
             if (id === "aircraft") e.originalEvent.__vtAirClaim = true;
-            else e.originalEvent.__vtFeatClaim = true;
+            else { e.originalEvent.__vtFeatClaim = true; stampClickedPoint(e.originalEvent, f); }
           }
         } catch {}
         opts.onClick(f.properties, e.lngLat);
@@ -11911,18 +12207,22 @@ export default function DataMapPage() {
             const zNow = map.getZoom();
             const key = String(p.icao24 || "");
             pendingFollowRef.current = key;
-            map.easeTo({
-              center: [lngLat.lng, lngLat.lat],
-              zoom: Math.max(zNow, 9.2),
-              pitch: Math.max(map.getPitch(), 55),
-              duration: zNow < 8.6 ? 1600 : 800,
-            });
-            map.once("moveend", () => {
+            // it leaves once the card is up, for the part of the map the card leaves free
+            flightInRef.current = () => {
               if (pendingFollowRef.current !== key) return; // disarmed (drag/close/new click)
-              pendingFollowRef.current = null;
-              flightFollowRef.current = true;
-              setFlightFollow(true);
-            });
+              map.easeTo({
+                center: [lngLat.lng, lngLat.lat],
+                zoom: Math.max(zNow, 9.2),
+                pitch: Math.max(map.getPitch(), 55),
+                duration: zNow < 8.6 ? 1600 : 800,
+                padding: viewPadRef.current,
+              });
+              map.once("moveend", () => {
+                if (pendingFollowRef.current !== key) return;
+                pendingFollowRef.current = null;
+                setCentred({ plane: true }); // centered and riding along; the first drag lets go
+              });
+            };
           }
         } catch {}
         // FLIGHT CARD (handoff §2): the live 2×2 grid (ALT MSL / ALT AGL /
@@ -12188,7 +12488,7 @@ export default function DataMapPage() {
         };
       }),
       toVectors: (d) => (d.vessels || [])
-        .filter((v: any) => v.cog != null && (v.sog || 0) > 0.5)
+        .filter(vesselDrawsHeadingLine)
         .map((v: any) => ({
           type: "Feature",
           geometry: { type: "LineString", coordinates: [[v.lon, v.lat], velocityEndpoint(v.lat, v.lon, v.cog, (v.sog || 0) * 0.5144, 0.25)] },
@@ -14805,6 +15105,48 @@ export default function DataMapPage() {
     return () => { stopLoad(); detach(); };
   }, [enabled.military_installations, mapReady, mapSettled, setStatus]);
 
+  // ── historic infrastructure events (RAW, map work order Part 5; lib/infraEvents.ts).
+  // A curated record of reported sabotage, cuts and ruptures, each claim citing its
+  // page. Filled burst = a published position, outlined = the place the reports
+  // name. Follows the global time axis: the subscription re-filters the mounted
+  // layer when the Time Machine moves (an axis change, never a camera event). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.infra_events) {
+      disposeInfraLayer(map);
+      setStatus("infra_events", "off");
+      return;
+    }
+    if (!mapSettled) { setStatus("infra_events", "loading", undefined, "queued — mounts after the map settles"); return; }
+    setStatus("infra_events", "loading");
+    let detach = () => {};
+    let unsubAxis = () => {};
+    const stopLoad = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(versioned("/infra/infra_events.json"), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const doc: InfraDoc = await r.json();
+        if (signal.aborted || !Array.isArray(doc?.events)) throw new Error("no events");
+        addInfraLayer(map, doc, getTimeAxis());
+        const status = () => setStatus("infra_events", "active", infraEventsVisible(doc, getTimeAxis()), withDatasetAge(infraStatusNote(doc, getTimeAxis()), "infra_events"));
+        unsubAxis = subscribeTimeAxis(() => { applyInfraAxis(map, getTimeAxis()); status(); });
+        detach = attachLayerInteractions(map, INFRA_LAYER_ID, (e: { features?: unknown[] }) => {
+          const feats = (e.features || []) as Array<{ properties: { eid: string; label: string } }>;
+          const f = feats[0]; if (!f) return;
+          const others = Array.from(new Set(feats.slice(1).map((x) => x.properties.eid).filter((id) => id !== f.properties.eid)))
+            .map((id) => doc.events.find((ev) => ev.id === id)?.name).filter((s): s is string => !!s);
+          const card = infraEventCard(f.properties.eid, doc, f.properties.label, others);
+          if (card) setDetail({ kind: "infraevent", ...card });
+        });
+        status();
+      },
+      (failures) => setStatus("infra_events", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { stopLoad(); detach(); unsubAxis(); };
+  }, [enabled.infra_events, mapReady, mapSettled, setStatus]);
+
   // ── nuclear accidents & radiological incidents (RAW/FACTUAL; Wikidata CC0,
   // 46 curated events through a quality gate. Hazard-triangle-trefoil symbols
   // tinted by official INES level where catalogued (never inferred; unrated =
@@ -17114,6 +17456,7 @@ export default function DataMapPage() {
   // ── panel helpers ──
   const layerIcon = (id: string) =>
     id === "imagery" ? <Satellite size={15} /> :
+    id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
     id === "seafloor" ? <Anchor size={15} /> :
     id === "seafloor_confidence" ? <Gauge size={15} /> :
@@ -17204,7 +17547,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
@@ -18384,7 +18727,8 @@ export default function DataMapPage() {
       data-vt-panel-open={panelOpen ? "true" : "false"}
       data-vt-analyst-open={analystOpen ? "true" : "false"}
       data-vt-timescrub-open={timescrubOpen ? "true" : "false"}
-      data-vt-region-picker-open={regionPickerFor ? "true" : "false"}>
+      data-vt-region-picker-open={regionPickerFor ? "true" : "false"}
+      style={{ "--vt-sheet-pct": `${sheetPct}%` } as React.CSSProperties}>
       <CameraViewers sources={cameraSources} />
       {filingsOpen && (
         <FilingsView onBack={() => { window.location.hash = "#/data"; setFilingsOpen(false); }} />
@@ -18744,14 +19088,9 @@ export default function DataMapPage() {
           </div>
         </div>
       )}
-      {/* DEVICE GOVERNOR notice — every fidelity adaptation is announced,
-          never silent (deviceTier honesty contract, 2026-07-21) */}
-      {deviceNotice && (
-        <div className="vt-device-notice" role="status" aria-live="polite">
-          <span>{deviceNotice}</span>
-          <button aria-label="Dismiss" onClick={() => setDeviceNotice(null)}>✕</button>
-        </div>
-      )}
+      {/* every fidelity adaptation stays visible (deviceTier honesty contract,
+          2026-07-21), as one small mark: nothing pops up over the map */}
+      <DeviceMark notes={deviceNotes} />
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
           positioned every glide tick (the hover-tip ref pattern; hidden when
@@ -18777,7 +19116,7 @@ export default function DataMapPage() {
         // the new controls and mouse"): buttons always; the mouse stays
         // NATIVE (left-drag pans) except in the flight view, where the
         // prototype orbit scheme takes the canvas (right-drag still pans)
-        dragScheme={detail?.kind === "aircraft" && !!flightProfile && !spaceActive}
+        dragScheme={flightFollow && detail?.kind === "aircraft" && !!flightProfile && !spaceActive}
         onZoomOutAtFloor={() => {
           void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
           return true;
@@ -18799,44 +19138,13 @@ export default function DataMapPage() {
           // unchanged: a guided approach cancels; the sat GROUND lock
           // hands the camera back; the SAT lock + focus survive (O6-1).
           camApproachRef.current = null;
+          if (centredRef.current) setCentred(null); // a centered object is let go by any pan
           const f = satFollowRef.current;
           if (f && f.lockMode === "ground") { f.lockMode = null; setSatLockMode(null); }
         }}
-        followTarget={() => {
-          // per-frame follow target — the SAME position the marker/tag
-          // shows: glided live fix, or the replay sample under the playhead.
-          // elevM = display altitude (MSL × active vertical scale): the rig
-          // centers the camera on the PLANE in 3D, so it sits mid-window at
-          // any pitch/exaggeration (live report 2026-07-21 — the ground-
-          // shadow center pushed the rendered plane to the screen edge).
-          if (!flightFollowRef.current) return null;
-          // never the previous plane's track (lib/air/selectedTrack, 2026-12-08)
-          const st = ownTrack(trackSamplesRef.current, detailRef.current?.trailId);
-          if (!st || st.samples.length === 0) return null;
-          const clock = flightClockRef.current;
-          const m0 = mapRef.current;
-          // same display datum as the rendered plane (displayAltReal is
-          // already in display meters — true altitude clamped above the
-          // exaggerated mesh; altScale everywhere is 1)
-          const elevOf = (altM: number | null | undefined, lon: number, lat: number) =>
-            altM == null || Number.isNaN(altM) || !m0
-              ? undefined
-              : Math.max(0, displayAltReal(m0, altM, lon, lat));
-          if (clock.live) {
-            const lv = airFollowLiveRef.current;
-            if (lv && lv.id === airCrumbsRef.current.id) {
-              // the plane's DRAWN position (planeMotion), advanced to this
-              // frame — the camera follows what is on screen, eased like it
-              const o = stepPlaneMotion(lv.motion, performance.now());
-              return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) };
-            }
-            const end = st.samples[st.samples.length - 1];
-            return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat) };
-          }
-          const s = trackSampleAt(st.samples, clock.t);
-          return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat) } : null;
-        }}
-        followActive={flightFollow}
+        followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
+        followActive={flightFollow || centredKind === "plane"}
+        yieldRig={() => !!centreHoldRef.current?.busy()}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight
           card; the 2D twin of the 3D curtain, sharing its clock with the
@@ -18937,7 +19245,7 @@ export default function DataMapPage() {
         )}
         {!panelOpen ? (
           <button className="vt-map-fab" aria-label="Open layers panel"
-                  onClick={() => { setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
+                  onClick={() => { letPagePaintFirst(mapRef.current); setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
             <LayersIcon size={19} />
           </button>
         ) : (
@@ -18984,6 +19292,9 @@ export default function DataMapPage() {
             {/* [REPAIR 2026-10-14] the registry load failed and is retrying.
                 Before this, the panel quietly showed no layer groups. Shown
                 only after a real failure, so a normal load never flashes it. */}
+            {layers.length === 0 && registryRetry === 0 && (
+              <div className="vt-layer-desc vt-registry-loading" role="status">Loading the layer list…</div>
+            )}
             {layers.length === 0 && registryRetry > 0 && (
               <div className="vt-skew-note vt-registry-note" role="status" data-vt-registry-retry>
                 <span>
@@ -19666,7 +19977,7 @@ export default function DataMapPage() {
         <div ref={legendFloatRef} className="vt-legend-float" data-vt-legend-float>
           <div className="vt-legend-float-bar" {...legendDrag}
                title="Drag to move — double-click to reset">
-            <span className="vt-legend-float-dots">⠿</span>
+            <PanelGrip id="legend-float" name="the legend" getEl={() => legendFloatRef.current} />
           </div>
           <LegendPanel
             aeroLegendTitle={aeroBadgeInfo?.title ?? null} aeroLegendEdition={aeroBadgeInfo?.edition ?? null}
@@ -19698,7 +20009,7 @@ export default function DataMapPage() {
           <div className="vt-site-card-head" {...spaceCardDrag}
                style={{ cursor: spaceCardLocked ? "default" : "grab", touchAction: "none" }}
                title={spaceCardLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}>
-            <span className="vt-card-grip" aria-hidden>⠿</span>
+            <PanelGrip id="space-card" name="the card" getEl={() => spaceCardRef.current} />
             <div style={{ flex: "1 1 auto", minWidth: 132 }}>
               <div className="vt-site-card-title" title={spaceCard.name}
                    style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -19849,10 +20160,8 @@ export default function DataMapPage() {
         // the camera on the object, zoom in/out AROUND it, toggle the exact
         // ground spot it's passing over.
         <div ref={satToolsRef} className={`vt-sat-tools${satToolsMin ? " vt-sat-tools-min" : ""}`}
-             title="Drag anywhere to move"
-             onPointerDown={onToolsDown} onPointerMove={onToolsMove}
-             onPointerUp={onToolsUp} onPointerCancel={onToolsUp}>
-          <span className="vt-sat-tools-grip" aria-hidden>⠿</span>
+             title="Drag anywhere to move" {...satToolsDrag}>
+          <PanelGrip id="sat-tools" name="the satellite tools" getEl={() => satToolsRef.current} resize={false} />
           <button className="vt-icon-btn" aria-label={satToolsMin ? "Expand satellite tools" : "Minimize satellite tools"}
                   onClick={() => setSatToolsMin(!satToolsMin)}>
             {satToolsMin ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
@@ -19972,15 +20281,19 @@ export default function DataMapPage() {
       )}
       {detail && !detailMin && (
         <div ref={detailCardRef}
-             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}`}
+             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}`}
              role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
-          {/* (the phone bottom-sheet handle is gone: below 768 px the card is a
-              full-screen page — lib/detailCard.ts) */}
+          {/* below 768 px: the part of the page the card opens as, and its handle (lib/cardSheet.ts); pulled up it is
+              the full page of 2026-12-15 (lib/detailCard.ts) */}
+          {cardFull && !cardPage && (
+            <button className="vt-card-handle" data-vt-card-handle aria-label="Show the whole card" aria-expanded={false}
+                    onClick={() => { if (!sheetDragged.current) setCardPage(true); }} {...sheetBar}><i /></button>
+          )}
           <div className="vt-site-card-head"
                style={cardFull ? undefined : { cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
                title={cardFull ? undefined : cardLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}
-               {...(cardFull ? {} : cardDrag)}>
-            {!cardFull && <span className="vt-card-grip" aria-hidden>⠿</span>}
+               {...(cardFull ? sheetBar : cardDrag)}>
+            {!cardFull && <PanelGrip id="site-card" name="the card" getEl={() => detailCardRef.current} onChanged={() => cardFitRef.current?.()} />}
             <div style={{ flex: "1 1 auto", minWidth: 132 }}>
               <div className="vt-site-card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span title={detail.title}
@@ -20098,6 +20411,7 @@ export default function DataMapPage() {
                     const v = !flightFollowRef.current;
                     flightFollowRef.current = v;
                     setFlightFollow(v);
+                    setCentred(null);
                     // taking the aircraft camera releases a satellite lock
                     if (v) { try { stopSatFocusRef.current?.(); } catch {} }
                   }}>

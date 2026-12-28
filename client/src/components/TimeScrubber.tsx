@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap, Ship } from "lucide-react";
 import type maplibregl from "maplibre-gl";
+import { PanelGrip, usePanelSpot } from "@/components/PanelGrip";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
 // moment the archive replay shows. Closing the panel returns the world to
@@ -161,6 +162,7 @@ export default function TimeScrubber({ map, onClose }: {
   const focusSeqRef = useRef<number | null>(null);
   const axisPubAtRef = useRef(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelDrag = usePanelSpot("time-machine", panelRef);
   const [, setUnitsTick] = useState(0);
   const [caOpen, setCaOpen] = useState(false);
   // REPLAY WINDOW MANIFEST (Part B step 1): what each replayed layer really
@@ -504,7 +506,8 @@ export default function TimeScrubber({ map, onClose }: {
 
   return (
     <div className="vt-timescrub-panel" data-vt-timescrub-panel role="dialog" aria-label="Time scrubber" ref={panelRef}>
-      <div className="vt-timescrub-header">
+      <div className="vt-timescrub-header vt-panel-bar" {...panelDrag}>
+        <PanelGrip id="time-machine" name="the Time Machine" getEl={() => panelRef.current} />
         <span className="vt-timescrub-title"><Clock size={15} /> Time Machine</span>
         <button aria-label="Close time machine" onClick={() => { setPlaying(false); ctrlRef.current?.setPlaying(false); clearMapLayer(); onClose(); }}>
           <X size={16} />
