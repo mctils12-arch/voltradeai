@@ -3,7 +3,6 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-<<<<<<< HEAD
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
@@ -44,7 +43,6 @@ SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to 
 TESTS: 4 new.
 NOT CHECKED YET: in a browser with a live plane.
 ROLLBACK: revert.
-=======
 ## 2026-12-28 (owner-asked, 12:46 ET) [PRODUCT] — A past flight whole, and the real planes around it, out of adsb.lol's daily archive (server/skyDay.ts, pastFlights.ts, pastAirport.ts, skyStore.ts, pastSky.ts, skyHelper.ts, skyReader.ts, skyRoutes.ts and pastSky.test.ts, new; scripts/sky_day_build.ts, new; server/r2Client.ts, server/routes.ts, script/build.ts) (v1.0.1886)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code. The map's side (the past flight view) is a change of its own.
 ASK (the owner, verbatim): "when I click on a past flight it get weird it should just show me the past flight not what it currently doing ... it shouldn't show other planes that are live ... but if we have the past data on the real planes from the past flight we could add those".
@@ -59,7 +57,6 @@ NOT DONE: no day file is on the server and nothing makes them: without one the a
 TESTS: 27 new, on a small day file built with the builder's own functions, through the real routes and the real helper process.
 ROLLBACK: revert; nothing else reads these files.
 STARVED: no.
->>>>>>> origin/claude/past-sky
 
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
