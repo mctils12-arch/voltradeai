@@ -86,7 +86,8 @@ export function refineryLayerDef(): Record<string, unknown> {
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
       // bigger plants draw on top where symbols touch (Gulf Coast clusters)
-      "symbol-sort-key": ["-", 0, ["coalesce", ["get", "cd"], ["get", "sd"], 0]],
+      // (half decades of capacity: MapLibre draws every distinct key separately)
+      "symbol-sort-key": ["-", 0, ["round", ["*", 2, ["log10", ["+", 1, ["coalesce", ["get", "cd"], ["get", "sd"], 0]]]]]],
     },
     paint: { "icon-color": refineryColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
   };
