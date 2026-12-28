@@ -11,6 +11,7 @@
 // the per-series history picker is the ATS/OTC leaderboard tab precedent
 // (vt-filings-filters). Reuses vt-filings-*/vt-gridstress-tile* CSS only —
 // no new styles needed.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Euro } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -98,6 +99,7 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
             <a href="https://data.ecb.europa.eu" target="_blank" rel="noreferrer">Main source: ECB Data Portal <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

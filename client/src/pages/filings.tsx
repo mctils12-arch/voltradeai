@@ -24,6 +24,7 @@
 // starts open) and an open day shows its rows a page at a time, so no loaded
 // day is out of reach and a phone is not handed 500 cards. An archive-day
 // page (an older server) has no days to open and keeps the flat 500-row list.
+import { CopyLink } from "@/components/CopyLink";
 import { Fragment, useCallback, useMemo, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, FileText } from "lucide-react";
 import { dayRowsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown, showMoreLabel } from "@/lib/filingDayGroups";
@@ -150,6 +151,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
             <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4" target="_blank" rel="noreferrer">Source: SEC EDGAR</a>
           </div>
         </div>
+        <CopyLink />
       </div>
       <div className="vt-filings-filters" role="group" aria-label="Filter transactions">
         {([["all", "All"], ["open_market", "Open market"], ["buys", "Buys"], ["sells", "Sells"]] as [Filter, string][]).map(([k, label]) => (

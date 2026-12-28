@@ -12,6 +12,7 @@
 // yet, stated here verbatim rather than left implicit. Reuses the
 // .vt-cropcond-* bar/legend classes (cropConditions.tsx precedent, itself
 // a stacked-severity-class bar) — zero new CSS.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { noReadingLine } from "@/lib/dataPageWords";
@@ -150,6 +151,7 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
             <a href="https://droughtmonitor.unl.edu" target="_blank" rel="noreferrer">Source: U.S. Drought Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

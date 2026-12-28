@@ -11,6 +11,7 @@
 // datacore/signal_ladder.json's wikimedia_pageviews_attention entry: the
 // volume finding passed its test (gate 2), both trading rules built on it
 // failed theirs (gate 3).
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Eye, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -89,6 +90,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
             <a href="https://pageviews.wmcloud.org/" target="_blank" rel="noreferrer">Source: Wikimedia page views <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
         <div className="vt-shortvol-body">

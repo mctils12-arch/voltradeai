@@ -1,5 +1,6 @@
 // Futures positions by trader type (#/data/tff): the CFTC's weekly Traders in
 // Financial Futures report (server/cftcTff.ts). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Scale } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -68,6 +69,7 @@ export default function TffView({ onBack }: { onBack: () => void }) {
             <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">CFTC Public Reporting <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

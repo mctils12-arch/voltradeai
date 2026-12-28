@@ -13,6 +13,7 @@
 // UI says so rather than reading like a full-archive browser. The list
 // ranks dollars only (2026-11-27): lib/dtccNotional.ts prints a capped
 // value as the source wrote it and says what the list leaves out.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Repeat } from "lucide-react";
 import { Explain } from "@/components/house";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -79,6 +80,7 @@ export default function DtccSwapsView({ onBack }: { onBack: () => void }) {
             <a href="https://pddata.dtcc.com/gtr/sbsdr" target="_blank" rel="noreferrer">Source: DTCC SBSDR <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

@@ -1,6 +1,7 @@
 // Rail carloads (#/data/rail-traffic): weekly counts the large railroads report
 // to the Surface Transportation Board (server/railTraffic.ts). Reported numbers
 // only. The change column has no colour: more carloads is not good or bad.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, TrainFront } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { signedPct, weeksBehind } from "@/lib/dataPanelsView";
@@ -53,6 +54,7 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
             <a href="https://www.stb.gov/reports-data/rail-service-data/" target="_blank" rel="noreferrer">Surface Transportation Board EP 724 <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

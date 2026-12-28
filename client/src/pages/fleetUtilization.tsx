@@ -7,6 +7,7 @@
 // utilization-x-earnings NOT attempted — nothing here is a signal, per the
 // server module's own docstring). Reuses the generic .vt-filings-* CSS
 // (atsSummary.tsx precedent) — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
 import { FeedBody, keptAtOf, WARMUP_RETRY_MS, type Feed } from "@/lib/feed";
@@ -131,6 +132,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
             <a href="https://registry.faa.gov/aircraftinquiry/" target="_blank" rel="noreferrer">Owners: FAA Aircraft Registry <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       {!error && !data && warming && (

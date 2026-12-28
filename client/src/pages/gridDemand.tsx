@@ -2,6 +2,7 @@
 // the large grid operators and three regions, from EIA-930. Reported numbers
 // only. Forecast strain follows the server's withhold rule, the same one the
 // grid stress page uses (lib/gridWords.ts).
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
@@ -64,6 +65,7 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

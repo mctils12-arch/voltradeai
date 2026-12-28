@@ -6,6 +6,7 @@
 // The header states the UTC archive days actually loaded (the route pages by
 // whole days under a 500-release cap: in an earnings week 30 days asked for
 // is about a week loaded) and the footer walks to the older days.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, FileText } from "lucide-react";
 import { coverageWords, loadOlderLabel, type FilingHistoryMeta } from "@/lib/filingCoverage";
@@ -77,6 +78,7 @@ function EarningsView({ onBack, retry }: { onBack: () => void; retry: () => void
             <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K" target="_blank" rel="noreferrer">Source: SEC EDGAR</a>
           </div>
         </div>
+        <CopyLink />
       </div>
       <div className="vt-filings-filters">
         <input

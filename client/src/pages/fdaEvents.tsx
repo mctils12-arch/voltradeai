@@ -9,6 +9,7 @@
 // ramps into scheduled FDA catalysts, a theta-side input, not directional)
 // stays gate-locked at gate 2 (not attempted). Reuses the generic
 // .vt-filings-*/.vt-ladder-badge-* CSS — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Pill } from "lucide-react";
 import { fdaToday, splitMeetings } from "@/lib/fdaMeetings";
@@ -96,6 +97,7 @@ export default function FdaEventsView({ onBack }: { onBack: () => void }) {
             <a href="https://www.federalregister.gov/" target="_blank" rel="noreferrer">Federal Register <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

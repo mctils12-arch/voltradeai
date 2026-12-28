@@ -1,6 +1,7 @@
 // Nuclear reactor status (#/data/nrc-reactor-status): the NRC's own daily
 // report, per plant and per unit. The table to the map layer of the same data.
 // Sort and counts are in lib/nrcReactorStatus.ts (tested). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -62,6 +63,7 @@ export default function NrcReactorStatusView({ onBack }: { onBack: () => void })
                target="_blank" rel="noreferrer">NRC Power Reactor Status Reports <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <div className="vt-filings-filters" role="group" aria-label="Filter by status">

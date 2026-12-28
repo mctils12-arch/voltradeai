@@ -1,5 +1,6 @@
 // Fails to deliver (#/data/ftd): the SEC's half-month files of shares sold but
 // not delivered (server/secFtd.ts). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { halfMonthLabel } from "@/lib/filePeriod";
@@ -50,6 +51,7 @@ export default function SecFtdView({ onBack }: { onBack: () => void }) {
             <a href="https://www.sec.gov/data/foiadocsfailsdatahtm" target="_blank" rel="noreferrer">SEC fails-to-deliver data <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed} warming="The server is reading the SEC's newest file. It is large, so this can take a few minutes.">

@@ -2,6 +2,7 @@
 // ships are joined (server/entityGraph.ts). The list always shows the direct
 // connections of the opened entity; the steps control only widens the count
 // under its name. Searching is in lib/graphSearch.ts (tested).
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Search, Share2, Building2, User, Factory, Ship, Landmark } from "lucide-react";
 import { useFeed } from "@/lib/feed";
@@ -146,6 +147,7 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
               : summaryFeed.error ? "The totals didn't load. You can still search." : ""}
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <div className="vt-graph-body">

@@ -1,6 +1,7 @@
 // US Treasury auctions (#/data/treasury-auctions): results of the last 30 days
 // from TreasuryDirect (server/treasuryAuctions.ts). Reported numbers, plus the
 // buyers' shares worked out from them.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Tag } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -74,6 +75,7 @@ export default function TreasuryAuctionsView({ onBack }: { onBack: () => void })
             <a href="https://www.treasurydirect.gov/auctions/auction-query/" target="_blank" rel="noreferrer">TreasuryDirect <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

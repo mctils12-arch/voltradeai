@@ -2,6 +2,7 @@
 // inside an active National Weather Service warning area
 // (server/plantsUnderAlerts.ts). Figures and ages come from
 // lib/dataPanelsView.ts (tested). Not a forecast.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -103,6 +104,7 @@ export default function PlantsUnderAlertsView({ onBack }: { onBack: () => void }
             <a href="https://www.weather.gov/documentation/services-web-api" target="_blank" rel="noreferrer">National Weather Service <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed} warming="The server is reading the weather warnings after a restart.">

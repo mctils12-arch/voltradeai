@@ -6,6 +6,7 @@
 // no new CSS). SOBER PRIOR from the module's own header: this is the most
 // arbitraged alt-data category on the street — the point of showing it is
 // the archive itself, not a claimed edge. GATE 1 (DATA) only, no signal.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Smartphone } from "lucide-react";
 import { SAVED_ROWS_LINE } from "@/lib/dataPageWords";
@@ -61,6 +62,7 @@ export default function AppStoreRankingsView({ onBack }: { onBack: () => void })
             <a href="https://rss.marketingtools.apple.com" target="_blank" rel="noreferrer">Source: Apple <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

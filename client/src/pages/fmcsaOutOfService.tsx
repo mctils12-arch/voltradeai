@@ -10,6 +10,7 @@
 // legal_name, dates, reason, status only — no carrier address field in the
 // upstream Socrata dataset), so it launches as a page-wide dashboard from
 // the streams panel top, same as dtcc-swaps/un-comtrade, not a map layer.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Truck } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -78,6 +79,7 @@ export default function FmcsaOosView({ onBack }: { onBack: () => void }) {
             <a href="https://ai.fmcsa.dot.gov/SMS/" target="_blank" rel="noreferrer">Source: FMCSA <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

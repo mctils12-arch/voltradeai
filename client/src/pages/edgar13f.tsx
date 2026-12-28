@@ -22,6 +22,7 @@
 // rules). A deadline day is one server page (1,712 filings on 2026-11-16), so
 // nothing is cut at a row cap. A server that answers by archive day (an older
 // build) is labelled as that and keeps the flat capped list.
+import { CopyLink } from "@/components/CopyLink";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Landmark } from "lucide-react";
 import { MAY_MISS_FILINGS, coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
@@ -153,6 +154,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       {!loaded && <FeedBody feed={feed}>{null}</FeedBody>}

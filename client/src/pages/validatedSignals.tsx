@@ -4,6 +4,7 @@
 // and lib/signalLadderWords.ts (tested). The page says first that none of them
 // is a trading rule. Every card carries the age of its reading, its test record
 // and its terms of use.
+import { CopyLink } from "@/components/CopyLink";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw, Sparkles, ShieldCheck, Copy, Check } from "lucide-react";
 import { relativeAge, licensePosture, curlFor } from "@/lib/signalProducts";
@@ -134,6 +135,7 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
               : "Patterns that held up when we tested them on past data."}
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh catalog" onClick={feed.retry}
                 style={{ marginLeft: "auto" }} disabled={feed.loading}>
           <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />

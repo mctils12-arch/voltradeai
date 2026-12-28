@@ -1,6 +1,7 @@
 // Volatility by time frame (#/data/vix-term-structure): Cboe's volatility
 // indexes at the close, and two ratios of them (server/cboeVix.ts). Reported
 // numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Waves } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { dayWords } from "@/lib/dayWords";
@@ -62,6 +63,7 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
             <a href="https://www.cboe.com/tradable_products/vix/" target="_blank" rel="noreferrer">Cboe Global Markets <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

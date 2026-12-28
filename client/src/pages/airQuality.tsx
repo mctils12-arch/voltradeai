@@ -14,6 +14,7 @@
 // The two AQI columns run in OPPOSITE directions and are never combined or
 // ramped by us; see client/src/lib/aqIndex.ts for the evidence and the
 // provider-color decode that keeps that honest.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Wind } from "lucide-react";
 import { indexColorCss, indexTextColor, unitSymbol, readingAge, type AqIndexColor } from "@/lib/aqIndex";
 import { siteInfo } from "@/lib/cameoEvents";
@@ -126,6 +127,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

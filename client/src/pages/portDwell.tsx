@@ -1,6 +1,7 @@
 // Port calls and stays (#/data/port-dwell): ships in port, visits and how long
 // they stay, worked out from ship radio positions (server/portDwell.ts). Sort
 // and filter are in lib/portDwellView.ts (tested). Not a forecast.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Anchor } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -68,6 +69,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <div className="vt-filings-filters" role="group" aria-label="Filter by activity">

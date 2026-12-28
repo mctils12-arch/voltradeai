@@ -1,6 +1,7 @@
 // Electric grid generation by fuel (#/data/grid-generation): hourly net
 // generation from EIA-930. Reported numbers only. Fuel names and the share
 // rule are in lib/gridWords.ts.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
@@ -69,6 +70,7 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

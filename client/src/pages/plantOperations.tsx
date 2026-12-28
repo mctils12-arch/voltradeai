@@ -2,6 +2,7 @@
 // monitoring data, added up per plant (server/epaCamd.ts aggregateByFacility).
 // The daily gross load the EPA serves is megawatt-hours (epaCamd.unit.test.ts
 // checks that against the fuel burned), so the sum over a quarter is MWh too.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Gauge } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { quarterPartLine, type QuarterCoverage } from "@/lib/figureWords";
@@ -54,6 +55,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
                target="_blank" rel="noreferrer">EPA Clean Air Markets Division <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed} warming="The server is reading the EPA's newest quarter. This can take a few minutes.">

@@ -19,7 +19,7 @@ test("every page route of the app has a head, and nothing else does", () => {
   const app = fs.readFileSync(new URL("../client/src/App.tsx", import.meta.url), "utf8");
   const routes = [...app.matchAll(/<Route path="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(routes.length > 12);
-  for (const r of routes) assert.equal(head(r.replace(":slug", "first").replace("/:rest*", "/x")).status, 200, r);
+  for (const r of routes) assert.equal(head(r.replace(":slug", "first").replace("/:rest*", "/x").replace("/data/:id", "/data/drought").replace("/trade/:id", "/trade/news").replace(":sym", "AAPL")).status, 200, r);
   for (const p of Object.keys(PAGES)) assert.ok(p === "/terms" || routes.includes(p), `${p} is not a page of the app`);
   for (const p of ["/nope", "/about/x", "/newsletter/none", "/newsletter/first/x", "/constructor", "/apps"]) assert.equal(head(p).status, 404, p);
   assert.equal(head("/about/").status, 200);
@@ -69,4 +69,16 @@ test("served: the page, its status and the site map", async () => {
     assert.match(wrong.text, /id="root"/); // the app still loads and says so
     assert.match((await get("/sitemap.xml")).text, /<urlset/);
   } finally { await new Promise((r) => srv.close(r)); }
+});
+
+test("a short address says its own page's words; a symbol's page points at the page", () => {
+  const h = head("/data/treasury-auctions");
+  assert.deepEqual([h.status, h.title, h.canonical], [200, "US Treasury auctions | VolTradeAI", "/data/treasury-auctions"]);
+  assert.match(withHead(INDEX, h, ORIGIN), /og:description" content="How much demand each sale/);
+  const t = head("/trade/options/aapl");
+  assert.deepEqual([t.status, t.title, t.canonical], [200, "AAPL · Options | VolTradeAI", "/trade/options"]);
+  for (const p of ["/data", "/data/nope", "/data/drought/x", "/trade", "/trade/options/not%20one", "/trade/options/%E0", "/trade/options/A/B", "/map/x", "/data/constructor"]) assert.equal(head(p).status, 404, p);
+  const xml = sitemapXml(ORIGIN, issues);
+  for (const p of ["/map", "/data/drought", "/trade/taxes"]) assert.ok(xml.includes(`<loc>${ORIGIN}${p}</loc>`), p);
+  assert.doesNotMatch(xml, /trade\/(options|watchlist)/);
 });

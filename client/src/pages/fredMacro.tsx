@@ -16,6 +16,7 @@
 // picker is the eu-macro/ATS-OTC leaderboard tab precedent. Reuses
 // vt-filings-*/vt-gridstress-tile*/vt-quality-section* CSS only — no new
 // styles needed.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Percent } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -135,6 +136,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
             <a href="https://fred.stlouisfed.org" target="_blank" rel="noreferrer">Source: FRED, St. Louis Fed <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

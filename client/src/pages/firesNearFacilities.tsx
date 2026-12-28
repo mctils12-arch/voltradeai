@@ -11,6 +11,7 @@
 // its own registry entry), so it launches from the panel-top "Streams
 // inventory" list like drought/crop-conditions. Reuses the generic
 // .vt-filings-* table CSS (midas.tsx precedent) — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Flame } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
@@ -67,6 +68,7 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
             <a href="https://firms.modaps.eosdis.nasa.gov" target="_blank" rel="noreferrer">Source: NASA FIRMS <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

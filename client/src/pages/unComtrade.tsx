@@ -1,5 +1,6 @@
 // US goods trade with its largest partners (#/data/un-comtrade): monthly totals
 // from the UN Comtrade database (server/unComtrade.ts). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, ArrowLeftRight } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 
@@ -56,6 +57,7 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
             <a href="https://comtrade.un.org/en/trade-statistics" target="_blank" rel="noreferrer">UN Comtrade Database <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

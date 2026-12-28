@@ -128024,3 +128024,13 @@ TESTS: pageHead.test.ts walks App.tsx's routes, so a new page without a head fai
 NOT CHECKED: `npm run visual`; how each app draws the preview (they cache it); the built server was run here and answered each address as above.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 10:00 ET) [PRODUCT] — Every Data page and Trade section has an address of its own to send (v1.0.1860)
+TERRITORY: T-CLIENT + the page head (server/pageHead.ts), shared/shortLinks.ts. No bot, strategy or measurement code, no map layer.
+WHY: the app's pages live behind "/app#…". A server never sees what follows the "#", so 54 data pages and 12 Trade sections shared one title and one preview, and search engines could not list any of them.
+CHANGED: /map, /data/<page>, /trade/<section> and /trade/<section>/<SYMBOL> answer with the page's own title and description, are in the site map (sections that need a symbol are not), and open the same page of the app with no extra step for Back. Each data page's heading, and a stock's page, has a button that copies that address. A symbol's page names its section as canonical, so search engines keep one entry. The browser tab now shows the page's own heading; the old hand-kept list of tab names is gone.
+TESTS: shortLinks.test.ts reads the map's own list of pages, so a new data page without an address, or a heading that differs from its title, fails.
+NOT CHANGED: every old "/app#…" link works as before; the address bar still shows it.
+NOT CHECKED: `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.

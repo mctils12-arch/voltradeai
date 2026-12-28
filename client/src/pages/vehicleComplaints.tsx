@@ -1,6 +1,7 @@
 // Vehicle complaints (#/data/vehicle-complaints): complaints drivers filed with
 // NHTSA for a chosen list of models (server/nhtsaComplaints.ts). Reported
 // numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Car } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -63,6 +64,7 @@ export default function VehicleComplaintsView({ onBack }: { onBack: () => void }
             <a href="https://www.nhtsa.gov/nhtsa-datasets-and-apis" target="_blank" rel="noreferrer">NHTSA data <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

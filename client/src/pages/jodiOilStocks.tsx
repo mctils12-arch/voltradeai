@@ -1,6 +1,7 @@
 // World oil stocks (#/data/jodi-oil-stocks): month-end stocks each country
 // reports to JODI (server/jodiOil.ts). Reported numbers only. Every row carries
 // its own month, because some countries stop reporting for years.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { OIL_STOCKS_CURRENT_MONTHS, splitByMonthAge } from "@/lib/pageFigures";
@@ -87,6 +88,7 @@ export default function JodiOilStocksView({ onBack }: { onBack: () => void }) {
             <a href="https://www.jodidata.org/oil/" target="_blank" rel="noreferrer">JODI Oil World Database <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

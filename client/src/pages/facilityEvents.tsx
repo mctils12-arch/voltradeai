@@ -18,6 +18,7 @@
 // layers would assert a precision the feed does not have. It launches from the
 // panel-top list like air-quality/drought instead. Reuses the generic
 // .vt-filings-* table CSS — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useSyncExternalStore } from "react";
 import { ArrowLeft, ExternalLink, Megaphone } from "lucide-react";
 import {
@@ -75,6 +76,7 @@ export default function FacilityEventsView({ onBack }: { onBack: () => void }) {
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

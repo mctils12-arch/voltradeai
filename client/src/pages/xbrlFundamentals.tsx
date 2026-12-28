@@ -2,6 +2,7 @@
 // reported to the SEC, read every night (server/xbrlFrames.ts). The figures and
 // the line on the last read come from lib/fundamentalsView.ts (tested).
 // Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -70,6 +71,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
             <a href="https://www.sec.gov/search-filings/edgar-application-programming-interfaces" target="_blank" rel="noreferrer">SEC EDGAR <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       {/* before the first night's read the page has its own words for an empty record */}

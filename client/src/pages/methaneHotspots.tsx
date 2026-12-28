@@ -1,6 +1,7 @@
 // Methane hotspots (#/data/methane-hotspots): satellite methane plumes grouped
 // by the nearest known mine or oil and gas site (server/gemMethaneProximity.ts).
 // A count and a rate per site, not a claim that the site is the source.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Cloud, ExternalLink } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -66,6 +67,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
             <a href="https://globalenergymonitor.org/" target="_blank" rel="noreferrer">Global Energy Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

@@ -2,6 +2,7 @@
 // the last few days from USAspending.gov (server/usaSpending.ts). The server
 // sends the 500 largest of what it holds and the 500 largest by listed companies; the counts are worded in
 // lib/contractsView.ts (tested). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Handshake, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -90,6 +91,7 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
             <a href="https://www.usaspending.gov/" target="_blank" rel="noreferrer">USAspending.gov <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

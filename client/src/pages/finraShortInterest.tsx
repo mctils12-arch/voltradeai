@@ -12,6 +12,7 @@
 // feeds (short interest x FTD x threshold persistence) is a separately
 // gated [RESEARCH] item. Reuses the generic .vt-filings-*/.vt-shortvol-*
 // CSS (atsSummary.tsx/jodiOilStocks.tsx precedent) — no new styles needed.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -73,6 +74,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
             <a href="https://www.finra.org/finra-data/browse-catalog/equity-short-interest" target="_blank" rel="noreferrer">Source: FINRA short interest <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

@@ -1,5 +1,6 @@
 // Market structure by stock (#/data/midas): SEC MIDAS ranks and ratios as the
 // SEC publishes them (server/secMidas.ts). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Radar } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { quarterFileLabel } from "@/lib/filePeriod";
@@ -53,6 +54,7 @@ export default function MidasView({ onBack }: { onBack: () => void }) {
             <a href="https://www.sec.gov/data-research/sec-markets-data/market-structure-data-security-exchange" target="_blank" rel="noreferrer">SEC market structure data (MIDAS) <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed} warming="The server is reading the SEC's quarterly files. They are large, so this can take a few minutes.">

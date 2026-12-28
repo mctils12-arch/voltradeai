@@ -20,7 +20,8 @@ import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
 import CameraWallPage from "@/pages/cameraWall";
-import { Component, ReactNode, useState, useEffect } from "react";
+import { openShortLink } from "../../shared/shortLinks";
+import { Component, ReactNode, useState, useEffect, useLayoutEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   constructor(props: any) {
@@ -139,6 +140,14 @@ function LoginRoute() {
   }} />;
 }
 
+/** A short address (shared/shortLinks.ts) becomes the app's own before anything is drawn, and leaves no step for Back. */
+function ShortLinkRoute() {
+  const [path, navigate] = useLocation();
+  const to = openShortLink(path)?.to;
+  useLayoutEffect(() => { if (to) navigate(to, { replace: true }); }, [to, navigate]);
+  return to ? null : <NotFoundPage />;
+}
+
 function AppShell() {
   return (
     <Switch>
@@ -157,6 +166,10 @@ function AppShell() {
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/cameras" component={CameraWallPage} />
+      <Route path="/map" component={ShortLinkRoute} />
+      <Route path="/data/:id" component={ShortLinkRoute} />
+      <Route path="/trade/:id" component={ShortLinkRoute} />
+      <Route path="/trade/:id/:sym" component={ShortLinkRoute} />
       <Route path="/app" component={AppDashboard} />
       <Route path="/app/:rest*" component={AppDashboard} />
       {/* Anything else says so; it used to show the front page with no word */}

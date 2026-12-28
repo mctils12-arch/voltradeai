@@ -11,6 +11,7 @@
 // module docstring in cropConditions.ts). Reuses the .vt-filings-*
 // shell (ATS/grid-stress precedent) — only the bar-chart classes below
 // are new.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Sprout } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
 import { goodExcellentSeries, type CropTrendWeek } from "@/lib/historySeries";
@@ -132,6 +133,7 @@ export default function CropConditionsView({ onBack }: { onBack: () => void }) {
             <a href="https://quickstats.nass.usda.gov" target="_blank" rel="noreferrer">Source: USDA NASS QuickStats <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

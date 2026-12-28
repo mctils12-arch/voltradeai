@@ -1,6 +1,7 @@
 // Service status (#/data/pipeline-health): the server's own health checks over
 // a day and a week, its scheduled jobs (lib/jobsView.ts) and the SEC filing
 // readers (lib/edgarPollView.ts), all from one answer.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, Activity, RefreshCw } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -105,6 +106,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
             How well our server, its data feeds and its scheduled jobs have been running.
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={feed.retry}
                 style={{ marginLeft: "auto" }} disabled={feed.loading}>
           <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />

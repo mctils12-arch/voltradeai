@@ -7,6 +7,7 @@
 // RAW display only (kind:"raw" per datacore/README.md), no signal
 // claim — GATE 2 (velocity deltas vs forward returns) is unstarted per
 // the module's own header and datacore/signal_ladder.json.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, GitBranch } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
@@ -83,6 +84,7 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
             <a href="https://docs.github.com/en/rest/search" target="_blank" rel="noreferrer">Source: GitHub REST Search API <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

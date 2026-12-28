@@ -2,6 +2,7 @@
 // idea, failures included. The record is kept by hand in
 // datacore/signal_ladder.json and served by server/signalLadder.ts; what a
 // visitor reads is worded in lib/signalLadderWords.ts (tested), one entry each.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, RefreshCw, TrendingUp } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -69,6 +70,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
             What we tested, how it came out, and what failed.
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={feed.retry}
                 style={{ marginLeft: "auto" }} disabled={feed.loading}>
           <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />

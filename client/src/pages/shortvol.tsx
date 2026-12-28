@@ -1,6 +1,7 @@
 // Short-sale volume (#/data/short-volume): FINRA's daily files. The newest day
 // and the market-wide record load on their own, each with its own failure line,
 // and one ticker's history on request. Volume marked short, not short interest.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, TrendingUp, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -85,6 +86,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
             <a href="https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data/daily-short-sale-volume-files" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <div className="vt-shortvol-body">

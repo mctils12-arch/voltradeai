@@ -2,24 +2,13 @@
 // not be told apart (site review 2026-12-27). Name first, then the site.
 import { useEffect } from "react";
 import { PAGES, SITE_NAME } from "../../../shared/pages";
+import { DATA_PAGES, openShortLink } from "../../../shared/shortLinks";
 import { getActiveTicker, subscribeActiveTicker } from "./activeTicker";
 
 const TABS: Record<string, string> = {
   analyze: "Trade", scanner: "Screener", watchlist: "Watchlist", research: "Research", news: "News",
   planner: "Trade plan", taxes: "Tax estimator", bot: "Bot", dossier: "Dossier", forecast: "Forecast", brain: "Brain",
 };
-
-// Ids whose plain words are not just the id with spaces.
-const DATA: Record<string, string> = {
-  streams: "Data sources", graph: "Everything graph", "validated-signals": "Signals", quality: "Data quality",
-  "pipeline-health": "Service status", attention: "Wikipedia attention", ftd: "Fails to deliver",
-  "short-volume": "Short sale volume", "occ-volume": "Options volume", cot: "Futures positions", tff: "Financial futures positions",
-  filings: "Insider trades", filings13f: "Fund holdings", midas: "Market microstructure", "vix-term-structure": "VIX term structure",
-  "fred-macro": "US economic data", "eu-macro": "Europe economic data", "un-comtrade": "World trade",
-  "treasury-dts": "Daily Treasury cash", contracts: "Government contracts", imports: "Port imports",
-  "nrc-reactor-status": "Nuclear reactor status", "fmcsa-oos": "Truck companies out of service",
-};
-const CAPS = /\b(eu|un|us|fda|nrc|sec|dtcc|fmcsa|jodi|gnss|vix|xbrl|ats|api|occ)\b/gi;
 
 /** The page's name from its address, or null to leave the title alone
  *  (the front page, newsletter issues and popped-out panels name themselves). */
@@ -28,9 +17,7 @@ export function pageName(path: string, hash: string, ticker?: string | null): st
     const [tab = "", id = ""] = hash.replace(/^#\/?/, "").split(/[/?]/);
     if (tab === "bot" && id === "pane") return null;
     if (tab === "data") {
-      if (!id) return "Live map";
-      const words = DATA[id] ?? id.replace(/-/g, " ").replace(CAPS, (m) => m.toUpperCase());
-      return words.charAt(0).toUpperCase() + words.slice(1);
+      return id && Object.hasOwn(DATA_PAGES, id) ? DATA_PAGES[id].name : "Live map";
     }
     const name = TABS[tab || "analyze"];
     if (!name) return null;
@@ -39,7 +26,7 @@ export function pageName(path: string, hash: string, ticker?: string | null): st
   const flat = path.replace(/\/$/, "");
   // the front page keeps its own title; an issue of the newsletter names itself
   if (!flat || flat.startsWith("/newsletter/")) return null;
-  return PAGES[flat]?.name ?? "Page not found";
+  return PAGES[flat]?.name ?? openShortLink(flat)?.name ?? "Page not found";
 }
 
 export function pageTitle(path: string, hash: string, ticker?: string | null): string | null {

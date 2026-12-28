@@ -3,6 +3,7 @@
 // (server/streamsInventory.ts); its working text is turned into plain words in
 // lib/streamWords.ts (tested).
 // Below it, the FAA's live connections (lib/swimFeeds.ts).
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Database, RefreshCw, Search } from "lucide-react";
 import { parseSwimFeeds, feedAge, feedCounts, feedsSentence, FEED_STATE_WORDS, type FeedsView, type FeedState } from "@/lib/swimFeeds";
@@ -112,6 +113,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
               : "Every data source we record, and how fresh it is."}
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh inventory" onClick={() => { inventory.retry(); void loadFeeds(); }}
                 style={{ marginLeft: "auto" }} disabled={inventory.loading}>
           <RefreshCw size={15} className={inventory.loading ? "vt-spin" : undefined} />

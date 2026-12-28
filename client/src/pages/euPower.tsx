@@ -9,6 +9,7 @@
 // resampled, never zero-filled for absent zones (see `issues`). No ladder
 // gate applies (no predictive claim). Reuses vt-filings-*/vt-gridstress-tile*
 // CSS only — no new styles needed.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, ExternalLink, Plug } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -110,6 +111,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
             <a href="https://transparency.entsoe.eu" target="_blank" rel="noreferrer">Source: ENTSO-E Transparency Platform <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       {off && <div className="vt-filings-state">This feed isn't switched on yet.</div>}

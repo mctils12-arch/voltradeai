@@ -18,6 +18,7 @@
 // research/open_questions.md's FDIC BANK DATA entry and
 // datacore/signal_ladder.json's fdic_bank_failures entry.
 // Reuses the generic .vt-filings-*/.vt-shortvol-* CSS — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -83,6 +84,7 @@ export default function BankFailuresView({ onBack }: { onBack: () => void }) {
             <a href="https://banks.data.fdic.gov/docs/" target="_blank" rel="noreferrer">Source: FDIC Bank Data API <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

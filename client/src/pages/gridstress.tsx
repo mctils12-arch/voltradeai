@@ -2,6 +2,7 @@
 // against the same month (server/gridStress.ts). A description and not a signal:
 // the index failed both of its tests, and the page says so first. Forecast
 // strain is withheld by the server's rule; its words are in lib/gridWords.ts.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, Zap, AlertTriangle, RefreshCw } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { STRAIN_WITHHELD_WORDS, noWeatherLine, refreshFailedLine } from "@/lib/gridWords";
@@ -123,6 +124,7 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
             {reading ? `Reading for ${dayWords(reading.date)}. We hold ${data?.history_depth_days ?? 0} days in all.` : "How busy the Texas grid is for the time of year."}
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh reading" onClick={feed.retry}
                 style={{ marginLeft: "auto" }} disabled={feed.loading}>
           <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />

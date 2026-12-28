@@ -8,8 +8,8 @@ test("each kind of page names itself", () => {
   assert.equal(pageName("/app", "#/analyze/options/AAPL", "AAPL"), "AAPL · Trade");
   assert.equal(pageName("/app", ""), "Trade");
   assert.equal(pageName("/app", "#/data"), "Live map");
-  assert.equal(pageName("/app", "#/data/eu-power"), "EU power");
-  assert.equal(pageName("/app", "#/data/crop-conditions"), "Crop conditions");
+  assert.equal(pageName("/app", "#/data/eu-power"), "Power in Europe");
+  assert.equal(pageName("/app", "#/data/crop-conditions"), "Crop conditions (USDA)");
 });
 
 test("the front page and popped-out panels keep their own title", () => {

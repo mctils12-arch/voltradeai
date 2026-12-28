@@ -2,6 +2,7 @@
 // of the chosen companies are being read about far more than usual, and what
 // past data says follows (server/wikiAttentionSignal.ts). A pattern in volume,
 // not in price, and not a trading signal.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, TrendingUp } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { relativeAge } from "@/lib/signalProducts";
@@ -52,6 +53,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
               : "Companies that suddenly many more people read about on Wikipedia."}
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

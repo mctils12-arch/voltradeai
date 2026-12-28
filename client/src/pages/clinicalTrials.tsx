@@ -8,6 +8,7 @@
 // at gate 2 (needs >= 52 weeks of accumulation) and nothing here applies it.
 // A ticker shown is a current-day name+SIC-lock identity match, never a call.
 // Reuses the generic .vt-filings-*/.vt-ladder-badge-* CSS — no new styles.
+import { CopyLink } from "@/components/CopyLink";
 import { SAVED_ROWS_LINE } from "@/lib/dataPageWords";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, FlaskConical } from "lucide-react";
@@ -114,6 +115,7 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
             <a href="https://clinicaltrials.gov/" target="_blank" rel="noreferrer">Source: ClinicalTrials.gov <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

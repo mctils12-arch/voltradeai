@@ -4,6 +4,7 @@
 // time under it. It draws nothing of its own from the network: TradePage owns
 // the look-up and hands over the same bodies the panels show, so there is
 // still one implementation of each. The panel view stays one press away.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { LayoutGrid, Search } from "lucide-react";
 import { Direction, Figure, Meter, Notice } from "@/components/house";
@@ -103,7 +104,7 @@ export default function TradeSheet(p: TradeSheetProps) {
           </header>
         ) : (
           <>
-            <div className="vt-t-bar">{search}{p.dossierHref ? <a className="vt-t-btn" href={p.dossierHref}>{sym} dossier</a> : null}</div>
+            <div className="vt-t-bar">{search}{p.dossierHref ? <a className="vt-t-btn" href={p.dossierHref}>{sym} dossier</a> : null}<CopyLink className="vt-t-btn" /></div>
             {problem}
             <header className="vt-t-hero" data-testid="trade-hero">
               <div>

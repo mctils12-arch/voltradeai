@@ -8,6 +8,7 @@
 // claim; the settlement-stress composite hypothesis these feed is a
 // separately gated [RESEARCH] item. Reuses the generic .vt-filings-*/
 // .vt-shortvol-* CSS (methaneHotspots.tsx precedent) — no new styles needed.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Landmark } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -99,6 +100,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             <a href="https://otctransparency.finra.org" target="_blank" rel="noreferrer">Source: FINRA OTC Transparency <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

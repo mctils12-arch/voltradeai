@@ -1,6 +1,7 @@
 // Treasury daily statement (#/data/treasury-dts): what went in and out of the
 // government's cash account that day (server/treasuryDts.ts). Reported numbers
 // only, in the statement's own order.
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Banknote } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -92,6 +93,7 @@ export default function TreasuryDtsView({ onBack }: { onBack: () => void }) {
             <a href="https://fiscaldata.treasury.gov/datasets/daily-treasury-statement/deposits-and-withdrawals-of-operating-cash" target="_blank" rel="noreferrer">Treasury Fiscal Data <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

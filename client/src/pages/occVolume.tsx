@@ -1,6 +1,7 @@
 // Options volume (#/data/occ-volume): OCC's daily cleared contracts for the
 // busiest names, by who traded. What each column counts is in lib/occBasis.ts
 // (tested against server/occVolume.ts). Reported numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, TrendingDown } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { OCC_BASIS, customerCallShare } from "@/lib/occBasis";
@@ -47,6 +48,7 @@ export default function OccVolumeView({ onBack }: { onBack: () => void }) {
             <a href="https://www.theocc.com/market-data/market-data-reports/volume-and-open-interest/volume-query" target="_blank" rel="noreferrer">OCC volume query <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

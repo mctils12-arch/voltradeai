@@ -2,6 +2,7 @@
 // Reported numbers only. The national total, the month to month change, 0
 // against a missing figure, and the check of the sum are in lib/portImports.ts
 // (tested).
+import { CopyLink } from "@/components/CopyLink";
 import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { ArrowLeft, ExternalLink, Ship } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -114,6 +115,7 @@ export default function PortImportsView({ onBack }: { onBack: () => void }) {
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed}>

@@ -2,6 +2,7 @@
 // much position data was checked against pictures, one archive compared with its
 // source's own record, and what we hold. Five separate reads, so one that fails
 // says so in its own section and leaves the others up.
+import { CopyLink } from "@/components/CopyLink";
 import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
@@ -135,6 +136,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
             How fresh our data is, how much of it we have checked, and how much we hold.
           </div>
         </div>
+        <CopyLink />
         <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { feed.retry(); loadParts(); }}
                 style={{ marginLeft: "auto" }} disabled={feed.loading}>
           <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />

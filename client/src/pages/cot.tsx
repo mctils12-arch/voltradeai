@@ -8,6 +8,7 @@
 // /api/data/cot/history (market-wide trend, market search, or one
 // market's multi-week series). Weekly positions as the
 // CFTC reports them; the page claims nothing from them.
+import { CopyLink } from "@/components/CopyLink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Scale, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -121,6 +122,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
             <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">Source: CFTC Public Reporting <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
         <div className="vt-shortvol-body">

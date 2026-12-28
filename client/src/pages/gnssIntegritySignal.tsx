@@ -2,6 +2,7 @@
 // there report lost GPS accuracy against aircraft near New York and Paris
 // (server/gnssIntegritySignal.ts). A pattern that held up in tests, not a
 // trading signal, and the page gives its limits as plainly as its result.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, Radio } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { gnssResultLine, gnssSinceAugustLine } from "@/lib/pageFigures";
@@ -65,6 +66,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
             Aircraft that lost GPS accuracy near Gdańsk and Gotland, from the signals they send.
           </div>
         </div>
+        <CopyLink />
       </div>
 
       <FeedBody feed={feed} warming="The server is reading its aircraft record. This can take a few minutes.">
