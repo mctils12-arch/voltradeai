@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isDeliberatePan, edgeArrow, greatCircleKm, FREE_LOOK_DRAG_FRACTION, ARROW_INSET_PX } from "./selectionCamera";
+import { isDeliberatePan, edgeArrow, drawnPoint, greatCircleKm, FREE_LOOK_DRAG_FRACTION, ARROW_INSET_PX } from "./selectionCamera";
 
 const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf-8");
 
@@ -121,4 +121,16 @@ test("an arrow whose edge is full moves to the nearest free spot on the map inst
 test("datamap: the arrow hides only when the edge AND the rest of the map are full", () => {
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(src, /const spot = avoidRects\(\{ x: arrow\.x, y: arrow\.y \}, el\.offsetWidth, el\.offsetHeight, obstacles, arrowBounds\)\s*\?\? nearestFreeSpot\(\{ x: arrow\.x, y: arrow\.y \}, el\.offsetWidth, el\.offsetHeight, obstacles, arrowBounds\);/);
+});
+
+test("the arrow asks where the plane is DRAWN, not where its shadow is", () => {
+  const W = 1000, H = 800;
+  // the plane mid-view, its shadow far below the screen: no arrow
+  assert.equal(edgeArrow(drawnPoint({ x: 500, y: 2000 }, true, () => ({ x: 500, y: 400 }), W, H), W, H), null);
+  // the plane above the top edge with its shadow still in view: an arrow, up
+  const up = edgeArrow(drawnPoint({ x: 500, y: 400 }, true, () => null, W, H), W, H)!;
+  assert.ok(up && up.y < H / 2);
+  // both outside, or nothing with height: the ground point, as before
+  assert.deepEqual(drawnPoint({ x: 5000, y: 400 }, true, () => null, W, H), { x: 5000, y: 400 });
+  assert.deepEqual(drawnPoint({ x: 1, y: 2 }, false, () => { throw new Error("not asked"); }, W, H), { x: 1, y: 2 });
 });
