@@ -210,11 +210,11 @@ uniform vec4 u_vtRefFlat;   // its clip position on the flat map, from doubles
 uniform vec4 u_vtRefGlobe;  // and on the globe
 float vtSinhS(float x) { return abs(x) < 0.1 ? x * (1.0 + x * x / 6.0) : sinh(x); } // the built-in one loses small numbers
 float vtSinS(float x) { return abs(x) < 0.1 ? x * (1.0 - x * x / 6.0) : sin(x); }
-float vtMercPerM(float mercY) { return cosh(3.14159265 * (1.0 - 2.0 * mercY)) * ${(1 / MAPLIBRE_WORLD_CIRCUMFERENCE_M).toExponential(10)}; }
+float vtMercPerM(float mercY) { return cosh(${Math.PI} * (1.0 - 2.0 * mercY)) * ${(1 / MAPLIBRE_WORLD_CIRCUMFERENCE_M).toExponential(10)}; }
 /** unit sphere: from the near point to the point d away from it */
 vec3 vtSphereStep(vec2 d) {
-  float l0 = 6.28318531 * u_vtRef.x + 3.14159265, dl = 6.28318531 * d.x;
-  float p0 = 3.14159265 * (1.0 - 2.0 * u_vtRef.y), dp = -6.28318531 * d.y;
+  float l0 = 6.28318531 * u_vtRef.x + ${Math.PI}, dl = 6.28318531 * d.x;
+  float p0 = ${Math.PI} * (1.0 - 2.0 * u_vtRef.y), dp = -6.28318531 * d.y;
   float c0 = 1.0 / cosh(p0), c1 = 1.0 / cosh(p0 + dp);
   float dSinLat = vtSinhS(dp) * c0 * c1, dCosLat = -2.0 * sinh(p0 + 0.5 * dp) * vtSinhS(0.5 * dp) * c0 * c1;
   float h = 2.0 * vtSinS(0.5 * dl), dSinLon = cos(l0 + 0.5 * dl) * h, dCosLon = -sin(l0 + 0.5 * dl) * h;
