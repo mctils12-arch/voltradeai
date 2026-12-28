@@ -154,6 +154,8 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: "[data-vt-nav-fab]", hide: true, phone: true, only: "phone" },
   { selector: ".vt-nav-viewfab", hide: true, phone: true, only: "phone" },
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },
+  // a phone's selection bar keeps the bottom edge; the line below finds its clear spot around it
+  { selector: ".vt-card-bar", phone: true, only: "phone" },
   // the scale / zoom / date line: it stood under the timeline and was hidden for as long as a flight was open
   // (production, 2026-12-27). It moves to the nearest clear spot now and only hides when there is none.
   { selector: ".vt-map-statusbar", move: true, fit: true, hide: true, phone: true },
@@ -162,7 +164,7 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true, narrowTo: 220, float: true },
   { selector: "[data-vt-nav-fab]", move: true, hide: true, only: "wide" },
   { selector: ".vt-nav-viewfab", move: true, hide: true, only: "wide" },
-  { selector: ".vt-site-card-min", move: true, phone: true },
+  { selector: ".vt-site-card-min:not(.vt-card-bar)", move: true, phone: true },
   { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
