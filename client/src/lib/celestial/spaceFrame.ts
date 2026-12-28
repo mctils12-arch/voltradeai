@@ -3480,8 +3480,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // is larger per .lbl.sun). It is ALSO the honesty marker: with
       // labels toggled off, sub-pixel bodies keep their dot — nothing is
       // ever invisible.
-      if (d.discPx < LABEL_DOT_MAX_DISC_PX && (labelsOn || isMarker)) {
-        const ring = isSunBody ? 7 : 4.5;
+      // Earth keeps it until the live map is back on it: seen from its
+      // night side the small disc in between is black on black.
+      const dotMax = d.id === anchorDef.id ? MAP_FADE_HI_PX - 4 : LABEL_DOT_MAX_DISC_PX;
+      if (d.discPx < dotMax && (labelsOn || isMarker)) {
+        const ring = isSunBody ? 7 : Math.max(4.5, r + 1.5);
         ctx.beginPath();
         ctx.arc(d.p.x, d.p.y, ring, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(59,130,246,0.12)";

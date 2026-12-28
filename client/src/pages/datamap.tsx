@@ -465,7 +465,9 @@ const ORBITAL_LOD_FALLBACK = { camMinKm: 100, fadeBandKm: 150 };
 // CSS-shrinks the map into space the sprites are already gone — no pop at
 // any point on the way out. Registry `lod` blocks (layers.json v2) override
 // per layer when present; a null camera altitude fails OPEN (lib/lod.ts).
-const MARKER_LOD_FALLBACK = { camMaxKm: 80_000, fadeBandKm: 40_000 };
+// 2026-12-27: 30,000 to 60,000 km (was 40,000 to 80,000). On a phone the Earth is already small at 60,000 km, and
+// the owner's 7,300 planes at a quarter strength still lay over it like a lid.
+const MARKER_LOD_FALLBACK = { camMaxKm: 60_000, fadeBandKm: 30_000 };
 const MARKER_LOD_NOTE = "hidden at this camera altitude (LOD) — zoom in";
 /** Continent-zoom (< 4.5) aircraft icon thinning: the fraction of planes the
  *  low-zoom symbol layer keeps (rank-filtered). Shared by the layer setup and

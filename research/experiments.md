@@ -127605,8 +127605,8 @@ FOUND:
 - The planes' far fade was remembered, not read, so an icon layer that was put back at rest stood at full strength over a far Earth. No other layer faded at all.
 - On Windows a scroll bar takes the press on a box's right edge and lower right corner, and sends no pointermove: found on the live site after #2203. The harness hides scroll bars, so it never saw it.
 CHANGED:
-- The space view keeps every touch. One pinch goes from the map into space, further out, back in and on over the map.
-- Past the height where planes fade, all icons, numbers and lines on the ground fade (opacity 0, which MapLibre skips when drawing); borders, day and night, the pictures on the ground, satellites and the picked thing's trail stay.
+- The space view keeps every touch, and the small Earth keeps its ring there until the live map is back on it (its night side was black on black). One pinch goes from the map into space, further out, back in and on over the map.
+- Planes, ships and trains fade between 30,000 and 60,000 km (was 40,000 to 80,000). Past that height all icons, numbers and lines on the ground fade (opacity 0, which MapLibre skips when drawing); borders, day and night, the pictures on the ground, satellites and the picked thing's trail stay.
 - A page that comes back after a minute away takes a new version, unless a card or a tool is open; the zoom out into space takes it at once and goes on into space.
 - Phones: no blur behind boxes (each blurred box blurs the live map again for every frame), and the layers list has a solid ground.
 CHECKED: new battery `--page spacepinch` fails 6 times on v1.0.1824 and passes here. Numbers in the PR.
