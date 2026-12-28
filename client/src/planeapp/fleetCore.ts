@@ -16,6 +16,9 @@ import { record, type Fetcher } from "./api";
 export const AREA_POLL_MS = 15_000;
 /** floats per plane: x, y, heading, style, icon, rank, vx, vy, fix time, ease x, ease y */
 export const PLANE_STRIDE = 11;
+/** a plane is drawn dark once nobody has heard it for this long. The site's two minutes left half the
+ *  country dark for a while after each restart of its server; what is older than that already stands still */
+const DIM_SEC = 300;
 /** how long a plane is carried along its broadcast track without a new fix */
 export const FLEET_GLIDE_SEC = PLANE_HOLD_AFTER_SEC;
 /** a new fix is eased in over this long, so no plane jumps */
@@ -73,7 +76,7 @@ export function packFleet(rows: AdaptedAircraft[], now: number, receivedAt: numb
     if (!a.on_ground) up++;
     inst[o] = m.x; inst[o + 1] = m.y; inst[o + 2] = a.heading ?? 0;
     // the website's colour rule: ground, under 3,000 m, the rest; dim when the fix is old
-    inst[o + 3] = (a.on_ground ? 0 : a.altitude_m != null && a.altitude_m < 3000 ? 1 : 2) + (a.stale ? 3 : 0);
+    inst[o + 3] = (a.on_ground ? 0 : a.altitude_m != null && a.altitude_m < 3000 ? 1 : 2) + (a.stale && (a.seen_pos ?? Infinity) > DIM_SEC ? 3 : 0);
     inst[o + 4] = Math.max(0, FLEET_ICONS.indexOf(AIRCRAFT_ICON[classifyAircraft(a.type, a.category)]));
     inst[o + 5] = rankOf(hex || a.callsign);
     inst[o + 6] = v.vx; inst[o + 7] = v.vy; inst[o + 8] = receivedAt - (a.seen_pos ?? 0);
