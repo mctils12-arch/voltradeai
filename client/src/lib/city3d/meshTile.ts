@@ -5,6 +5,7 @@
 // from the tile's middle; x east, y north). Outer rings run counter-clockwise, holes clockwise.
 import earcut from "earcut";
 import { KITS, kitAt, kitFor, kitOf, Made, type City } from "./kits.ts";
+import { COL_M, PLAN_W, ROW_M } from "./photo.ts";
 import { rnd } from "./treeTile.ts";
 
 export const STYLE_ROOF = 128;   // vertex belongs to a roof
@@ -22,9 +23,11 @@ export interface MeshTile {
   n: number; grid: Int16Array; half: number;
   /** wall color and glass share; wall type (kits.ts), 0, 0, style bits; `high`: the top of this part, 0.1 m */
   wall: Uint8Array; glass: Uint8Array; high: Int16Array; index: Uint32Array; radius: number; top: number;
-  /** walls: the middle of the block this wall belongs to, and half the wall face's width, metres: where to look when a photo never saw this side */
-  mate?: Float32Array;
+  /** for real photos on the walls (photo.ts). mate: the middle of the block a wall belongs to, half the block's width along it, and how wide one piece of the wall is, metres.
+   *  plan: this corner's place in the picture of plans, rect: the wall's corner, columns and rows there (none: no plan), planRows: how high that picture is */
+  mate?: Float32Array; plan?: Float32Array; rect?: Uint16Array; planRows?: number;
 }
+const SHELVES = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96];
 const PARAPET = 0.9, SHED = kitAt("shed");
 /** the same numbers every time for one building part */
 function dice(a: number, b: number): () => number { const part = Math.imul(a + 1, 7919) + b; let k = 0; return () => rnd(part, k++); }
@@ -42,7 +45,7 @@ export function buildMesh(buf: ArrayBuffer, city: City = ""): MeshTile {
   const len = new Uint16Array(buf.slice(at, at + rings * 2)); at += rings * 2;
   const X = i16(pts), Y = i16(pts);
   const B = (p: number, k: number) => u8[k * parts + p];
-  const V = pts * 9 + parts * 150, position = new Float32Array(V * 3), ground = new Float32Array(V), normal = new Int8Array(V * 4), uv = new Float32Array(V * 2), wall = new Uint8Array(V * 4), glass = new Uint8Array(V * 4), high = new Int16Array(V), mate = new Float32Array(V * 3);
+  const V = pts * 9 + parts * 150, position = new Float32Array(V * 3), ground = new Float32Array(V), normal = new Int8Array(V * 4), uv = new Float32Array(V * 2), wall = new Uint8Array(V * 4), glass = new Uint8Array(V * 4), high = new Int16Array(V), mate = new Float32Array(V * 4), plan = new Float32Array(V * 2), rect = new Uint16Array(V * 4), shelves = new Map<number, [number, number]>(); let planRows = 0;
   const piles = Array.from({ length: 12 }, () => [] as number[]), spans = Array.from({ length: 4 }, () => [Infinity, Infinity, -Infinity, -Infinity, 0]); let index = piles[0], detail = piles[2], o = 0, ring = 0, pt = 0, radius = 0, top = 0;
   const half = 0.5 / 2 ** 15 / unitsPerM;
   let kit = 0, strength = 0, panes = 0, roofTop = 0, tone: readonly number[] | null = null;
@@ -130,7 +133,13 @@ export function buildMesh(buf: ArrayBuffer, city: City = ""): MeshTile {
         // window rows are counted from the ground (lo is 3 m or so below it) so floors line up around a building
         const v0 = (lo + 3) / f - 3 / f, v1 = hi / f, u0 = bays ? 0 : -1, u1 = bays || -1;
         const i0 = put(p, ax, ay, lo, nx, ny, 0, u0, v0, style); put(p, bx, by, lo, nx, ny, 0, u1, v0, style); put(p, bx, by, hi, nx, ny, 0, u1, v1, style); put(p, ax, ay, hi, nx, ny, 0, u0, v1, style);
-        if (r === 0) { let s0 = Infinity, s1 = -Infinity, n0 = Infinity, n1 = -Infinity; for (let j = 0; j < m; j++) { const x = X[q + j] / 32, y = Y[q + j] / 32, s = -ny * x + nx * y, t = nx * x + ny * y; s0 = Math.min(s0, s); s1 = Math.max(s1, s); n0 = Math.min(n0, t); n1 = Math.max(n1, t); } const s = (s0 + s1) / 2, t = (n0 + n1) / 2; for (let j = 0; j < 4; j++) { mate[(i0 + j) * 3] = -ny * s + nx * t; mate[(i0 + j) * 3 + 1] = nx * s + ny * t; mate[(i0 + j) * 3 + 2] = (s1 - s0) / 2; } }
+        if (r === 0) { let s0 = Infinity, s1 = -Infinity, n0 = Infinity, n1 = -Infinity; for (let j = 0; j < m; j++) { const x = X[q + j] / 32, y = Y[q + j] / 32, s = -ny * x + nx * y, t = nx * x + ny * y; s0 = Math.min(s0, s); s1 = Math.max(s1, s); n0 = Math.min(n0, t); n1 = Math.max(n1, t); } const s = (s0 + s1) / 2, t = (n0 + n1) / 2;
+          if (L > 1.6 && hi - lo > 2) {
+            const cols = Math.min(PLAN_W, Math.max(1, Math.round(L / COL_M))), rows = Math.ceil((hi - lo) / ROW_M), tall = SHELVES.find((h) => h >= rows) ?? rows; let shelf = shelves.get(tall);
+            if (!shelf || shelf[0] + cols > PLAN_W) { shelves.set(tall, (shelf = [0, planRows])); planRows += tall; }
+            for (let j = 0; j < 4; j++) { const k = i0 + j; mate.set([-ny * s + nx * t, nx * s + ny * t, (s1 - s0) / 2, L / cols], k * 4); rect.set([shelf[0], shelf[1], cols, rows], k * 4); plan.set([shelf[0] + (j === 1 || j === 2 ? cols : 0), shelf[1] + (j < 2 ? (hi - lo) / ROW_M : 0)], k * 2); }
+            shelf[0] += cols;
+          } }
         index.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
         if (deck < hi) { const k = put(p, bx, by, deck, -nx, -ny, 0, -1, 0, style | STYLE_THING); put(p, ax, ay, deck, -nx, -ny, 0, -1, 0, style | STYLE_THING); put(p, ax, ay, hi, -nx, -ny, 0, -1, 0, style | STYLE_THING); put(p, bx, by, hi, -nx, -ny, 0, -1, 0, style | STYLE_THING); detail.push(k, k + 1, k + 2, k, k + 2, k + 3); }
       }
@@ -143,7 +152,7 @@ export function buildMesh(buf: ArrayBuffer, city: City = ""): MeshTile {
     const from = k, end = [0, 1, 2].map((i) => { order.set(piles[q * 3 + i], k); return (k += piles[q * 3 + i].length); });
     if (k > from) chunks.push({ from, tall: end[0], plain: end[1], all: end[2], x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, r: Math.hypot(b[2] - b[0], b[3] - b[1]) / 2, top: b[4] });
   });
-  return { unitsPerM, chunks, parts, n, grid, half, position: position.slice(0, o * 3), ground: ground.slice(0, o), normal: normal.slice(0, o * 4), uv: uv.slice(0, o * 2), wall: wall.slice(0, o * 4), glass: glass.slice(0, o * 4), high: high.slice(0, o), mate: mate.slice(0, o * 3), index: order, radius, top };
+  return { unitsPerM, chunks, parts, n, grid, half, position: position.slice(0, o * 3), ground: ground.slice(0, o), normal: normal.slice(0, o * 4), uv: uv.slice(0, o * 2), wall: wall.slice(0, o * 4), glass: glass.slice(0, o * 4), high: high.slice(0, o), mate: mate.slice(0, o * 4), plan: plan.slice(0, o * 2), rect: rect.slice(0, o * 4), planRows, index: order, radius, top };
 }
 
 /** gzip -> bytes in the browser's own decompressor */
