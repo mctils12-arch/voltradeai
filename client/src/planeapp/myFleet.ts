@@ -56,7 +56,7 @@ export function myFleet(trackedAnswer: unknown, fleetAnswer: unknown, typeOf: (h
     const hex = (String(m.hex ?? p.hex ?? "").toLowerCase() || null), has = num(live.lat) != null; // the site keeps a position for ten minutes
     const altM = num(live.alt_m), seen = num(live.seen_t);
     return {
-      hex, reg, type: hex ? typeOf(hex) : "", state: !has ? "quiet" : live.on_ground === true ? "ground" : "air",
+      hex, reg, type: (hex ? typeOf(hex) : "") || String(m.type ?? ""), state: !has ? "quiet" : live.on_ground === true ? "ground" : "air",
       lat: num(live.lat) ?? num(pos.la), lon: num(live.lon) ?? num(pos.lo), altFt: altM == null ? null : Math.round(altM / M_PER_FT / 25) * 25,
       trackDeg: num(live.track_deg), gsMs: num(live.gs_ms), callsign: String(live.callsign ?? "").trim(),
       seenMs: Math.max(seen == null ? 0 : seen * 1000, num(p.last_seen) ?? 0) || null,
