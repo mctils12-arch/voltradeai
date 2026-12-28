@@ -20,7 +20,8 @@ import { SatLayer, glideDtSecWarp, tickAnchorFromEpoch, tickAnchorFromSimEpoch }
 import { ArcLayer } from './arcLayer.js';
 import { SAT_STRIDE } from './satBuffer.js';
 import { sampleOrbitArc } from './orbitArc.js';
-import { pickNearestSatelliteScreen, pickNearestSatelliteScreenMercator } from './pick.js';
+import { pickNearestSatelliteScreen, pickNearestSatelliteScreenMercator, type PickResult } from './pick.js';
+import type { OwnHit } from '../tapPick.js';
 import { colorByKind, fetchJunk, glidePositions, junkShapes, type JunkRecord } from './spaceJunk.js';
 import type { JunkWorkerOutbound } from './spaceJunkWorker.js';
 import type { SatWorkerOutbound } from './satWorker.js';
@@ -53,8 +54,8 @@ const ARC_RGBA: [number, number, number, number] = [1.0, 0.82, 0.4, 0.85];
  *  its last frame: what is under the finger, not what flies over that ground. */
 export function pickInLayer(
   layer: SatLayer | null, recs: readonly GpRecord[] | null, map: MapLibreMap,
-  x: number, y: number, tolerancePx: number,
-): { index: number; altMeters: number } | null {
+  x: number, y: number, tolerancePx: number, skip?: ReadonlySet<number>,
+): PickResult | null {
   const pass = layer?.getPositions();
   if (!layer || !pass || !recs?.length || layer.getGlobalOpacity() <= 0) return null;
   const at = layer.getTickTime();
@@ -63,9 +64,23 @@ export function pickInLayer(
   const w = c.clientWidth || 1, h = c.clientHeight || 1;
   const globe = layer.getGlobeProjection();
   const cam = layer.getGlobeCamera();
-  if (globe) return pickNearestSatelliteScreen(pos, layer.getStride(), recs as GpRecord[], globe, x, y, w, h, tolerancePx, cam);
+  if (globe) return pickNearestSatelliteScreen(pos, layer.getStride(), recs as GpRecord[], globe, x, y, w, h, tolerancePx, cam, skip);
   const merc = layer.getMercatorProjection();
-  return merc ? pickNearestSatelliteScreenMercator(pos, layer.getStride(), recs as GpRecord[], merc, x, y, w, h, tolerancePx, cam) : null;
+  return merc ? pickNearestSatelliteScreenMercator(pos, layer.getStride(), recs as GpRecord[], merc, x, y, w, h, tolerancePx, cam, skip) : null;
+}
+
+/** The nearest few under a tap, for the one place that decides what a tap picks (lib/tapPick.ts). */
+export function nearInLayer(
+  layer: SatLayer | null, recs: readonly GpRecord[] | null, map: MapLibreMap, p: { x: number; y: number }, r: number, max: number, name: (g: GpRecord) => string,
+): OwnHit[] {
+  const out: OwnHit[] = [], seen = new Set<number>(), pos = layer?.getPositions(), stride = layer?.getStride() ?? 0;
+  while (out.length < max) {
+    const h = pickInLayer(layer, recs, map, p.x, p.y, r, seen);
+    if (!h) break;
+    seen.add(h.index);
+    out.push({ index: h.index, dist: h.distPx ?? 0, label: name(h.gp), height: pos?.[h.index * stride + 2] });
+  }
+  return out;
 }
 
 /** Read and parse the list in a one-shot worker; `signal` stops it. */
@@ -147,8 +162,12 @@ export class SpaceJunkLayer {
   }
 
   /** The piece drawn at a screen point, or null. */
-  pick(x: number, y: number, tolerancePx: number): { index: number; altMeters: number } | null {
-    return pickInLayer(this.points, this.recs, this.map, x, y, tolerancePx);
+  near(p: { x: number; y: number }, r: number, max: number): OwnHit[] {
+    return nearInLayer(this.points, this.recs, this.map, p, r, max, (g) => `${g.name ?? "Unnamed"} (${g.noradId})`);
+  }
+
+  altMetersOf(index: number): number {
+    return this.points.getPositions()?.[index * this.points.getStride() + 2] ?? 0;
   }
 
   /** Mark one piece and draw its orbit; -1 clears. */
