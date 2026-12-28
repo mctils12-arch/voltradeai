@@ -1,8 +1,9 @@
 {
  "stream": "sky",
  "storage": "one file per UTC day: <archive>/sky/YYYY-MM-DD.sky (or sky/YYYY-MM-DD.sky in the archive bucket); binary, read by byte range",
- "written_by": "scripts/sky_day_build.ts, away from the server; nothing on the server writes it and nothing makes it on a timer yet (2026-12-28)",
+ "written_by": "server/skyNightJob.ts, nightly in a process of its own, only with SKY_NIGHT=1 (off as of 2026-12-28); scripts/sky_day_build.ts by hand",
  "source": "adsb.lol daily archive (github.com/adsblol/globe_history_YYYY, readsb trace_full files of one UTC day)",
+ "second_source": "where the day fades in that archive, its second copy (tag staging-0) for the thin hours only; the file's header names them",
  "license": "ODbL 1.0 (credit and share-alike; commercial use allowed)",
  "attribution": "adsb.lol contributors",
  "schema_version": 1,

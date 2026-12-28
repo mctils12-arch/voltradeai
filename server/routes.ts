@@ -56,6 +56,7 @@ import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
 import { registerPastSkyRoutes } from "./skyRoutes";
+import { bootSkyNight } from "./skyNight";
 import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
@@ -1796,6 +1797,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
   // disables.
   bootGtrendsArchive();
+  bootSkyNight(); // off unless SKY_NIGHT=1: yesterday's recorded sky, nightly (server/skyNight.ts)
   // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.

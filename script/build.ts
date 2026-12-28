@@ -65,7 +65,10 @@ async function buildAll() {
   });
 
   // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
-  await esbuild({ entryPoints: ["server/skyReader.ts"], platform: "node", bundle: true, format: "cjs", outfile: "dist/sky-reader.cjs", define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+  // and so is the night step that makes a day file (server/skyNight.ts), with its reading thread
+  for (const [from, to] of [["skyReader", "sky-reader"], ["skyNightJob", "sky-night"], ["skyBuildWorker", "sky-worker"]]) {
+    await esbuild({ entryPoints: [`server/${from}.ts`], platform: "node", bundle: true, format: "cjs", outfile: `dist/${to}.cjs`, define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+  }
 
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo

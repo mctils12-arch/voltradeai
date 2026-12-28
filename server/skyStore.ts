@@ -117,10 +117,12 @@ export class SkyStore {
     return decodeFlights(zlib.gunzipSync(await this.bytes(d, body + at.readUInt32LE(0), len), { maxOutputLength: 4 * 1024 * 1024 }), d.h.t0, hex);
   }
 
-  /** where one aircraft's full trace lies in the source archive */
-  async trace(d: OpenDay, hex: string): Promise<{ off: number; size: number } | null> {
-    const key = hexKey(hex), b = hexBucket(key), { off, fan } = d.h.hexIndex;
-    const recs = await this.slice(d, `x${b}`, off + fan[b] * SKY_HEX_REC, (fan[b + 1] - fan[b]) * SKY_HEX_REC);
+  /** where one aircraft's full trace lies in the source archive, or in the day's second copy */
+  async trace(d: OpenDay, hex: string, copy: 1 | 2 = 1): Promise<{ off: number; size: number } | null> {
+    const at = copy === 1 ? d.h.hexIndex : d.h.extra?.hexIndex;
+    if (!at) return null;
+    const key = hexKey(hex), b = hexBucket(key), { off, fan } = at;
+    const recs = await this.slice(d, `x${copy}.${b}`, off + fan[b] * SKY_HEX_REC, (fan[b + 1] - fan[b]) * SKY_HEX_REC);
     let lo = 0, hi = recs.length / SKY_HEX_REC - 1;
     while (lo <= hi) {
       const m = (lo + hi) >> 1, k = recs.readUInt32LE(m * SKY_HEX_REC);
