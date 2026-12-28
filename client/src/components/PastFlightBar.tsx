@@ -27,7 +27,10 @@ export default function PastFlightBar({ name, startSec, onBack, where }: {
   return (
     <div className={`vt-past-flight vt-past-flight-${where}`} data-vt-past-flight={where}
          role={where === "map" ? "status" : undefined}>
-      <span className="vt-past-flight-line"><b>Past flight</b>{" · "}{name}{" · "}{pastFlightWhen(startSec)}</span>
+      {/* breaks between the flight and its time, never inside either */}
+      <span className="vt-past-flight-line">
+        <span><b>Past flight</b>{" · "}{name}</span> <span className="vt-past-flight-when">{pastFlightWhen(startSec)}</span>
+      </span>
       <button className="vt-past-flight-back" data-vt-back-to-live onClick={onBack}
               title="Back to where the plane is now (Esc)">
         Back to live

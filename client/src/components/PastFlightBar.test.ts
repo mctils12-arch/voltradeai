@@ -16,7 +16,7 @@ test("the line carries that flight's own number and time, not the plane's number
   assert.equal(pastFlightName(undefined, null), "number not recorded");
   for (const where of ["map", "card"] as const) {
     const html = renderToStaticMarkup(createElement(PastFlightBar, { where, name: "AAL3196", startSec: START, onBack: () => {} }));
-    assert.match(html, /<b>Past flight<\/b> · AAL3196 · /);
+    assert.match(html, /<b>Past flight<\/b> · AAL3196<\/span> <span class="vt-past-flight-when">Dec 2/);
     assert.match(html, /data-vt-back-to-live="true"[^>]*>Back to live<\/button>/);
     // one of the two is announced, not both
     assert.equal(/role="status"/.test(html), where === "map");
