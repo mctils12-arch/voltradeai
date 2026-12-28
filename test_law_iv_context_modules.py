@@ -107,6 +107,10 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "procedureLayer.ts",
                 "satLayer.ts",
                 "spaceFrame.ts",
+                # 2026-12-27: tracked debris + dead rocket stages. Owns no GL
+                # code: it holds two SatLayers and an ArcLayer, and dispose()
+                # frees them with its worker, timer, frame hook and listeners
+                "spaceJunkLayer.ts",
                 # 2026-12-27: the stars behind a locked satellite
                 # (lib/orbital/starLayer.ts), drawn in the map's own context;
                 # declares maxFeatures / vramBudget, dispose() frees its

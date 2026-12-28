@@ -65,6 +65,13 @@ test("a satellite picked in the search from near the ground gets a position befo
   assert.ok(/focusSatByIndexRef\.current = \(index\) => \{/.test(page) && /whenLive\(go\)/.test(page), "the search goes through it");
 });
 
+test("space junk: the lock's taps are its own, and once it lets go a piece opens and replaces the satellite", () => {
+  const hook = code(readFileSync(join(here, "../hooks/useSpaceJunk.ts"), "utf8"));
+  assert.ok(/satCameraHeld: \(\) => craftCamRef\.current\?\.active \?\? false/.test(page), "held = the lock, or the glide back out of it");
+  assert.ok(/hitRef\.current = \(p\) => args\.current\.satCameraHeld\(\) \? null : nearestPick\(/.test(hook), "a folded satellite card alone does not stop the tap");
+  assert.ok(/openCard: \(card\) => \{ stopSatFocusRef\.current\?\.\(\); setDetail\(card\); \}/.test(page));
+});
+
 test("the lock and the new page share the middle of the view", () => {
   const lock = between(page, "const lockSat = useCallback(", "}, []);");
   assert.ok(/centredRef\.current\) setCentred\(null\)/.test(lock), "what an earlier click centered lets go");
