@@ -6,8 +6,9 @@ import { ArrowLeft, ExternalLink, Anchor } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import {
-  type PortDwellFilter, type PortDwellPortRow,
+  LONG_STAY_MIN_VISITS, type PortDwellFilter, type PortDwellPortRow,
   sortPortsByActivity, filterPorts, totalAnomalies, inPortText, portCountNote,
+  longStayText, longStaysLine, longestShownLine, noLongStaysLine, noPortsLine, workedOutLine,
 } from "../lib/portDwellView";
 
 interface DwellPayload {
@@ -57,7 +58,8 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
         <div>
           <div className="vt-filings-title">Port calls and how long ships stay</div>
           <div className="vt-filings-sub">
-            Worked out from the position signals ships send.{" "}
+            From the position signals that ships send.{" "}
+            {data?.generated_at ? `${workedOutLine(data.generated_at)} ` : ""}
             {data?.window_hours ? `Covers the last ${data.window_hours} hours. ` : ""}
             {countNote ? `${countNote} ` : ""}
             <a href="https://www.navcen.uscg.gov/ais-information" target="_blank" rel="noreferrer">
@@ -84,7 +86,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
         <div className="vt-filings-state">No ship has been seen in these ports yet. The list is worked out again every 10 minutes.</div>
       )}
       {ports.length > 0 && visible.length === 0 && (
-        <div className="vt-filings-state">{filter === "active" && countNote ? countNote : "No ports match this filter right now."}</div>
+        <div className="vt-filings-state">{noPortsLine(filter, ports, countNote)}</div>
       )}
 
       {visible.length > 0 && (
@@ -115,7 +117,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
                     <td data-l="Long stays" className="num">
                       {p.anomaly_count > 0
                         ? <span className="vt-filings-kindtag" style={{ color: "var(--vt-danger, #e05252)" }}>{p.anomaly_count}</span>
-                        : "—"}
+                        : longStayText(p)}
                     </td>
                   </tr>
                 ))}
@@ -126,8 +128,8 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-older">
             <div className="vt-filings-sub" ref={shipsRef}>
               {active
-                ? `Long stays at ${active.name}: ships there at least three times as long as is typical for this port.`
-                : "Choose a port above to see the ships on a long stay there, if any."}
+                ? `${longStaysLine(active)} ${longestShownLine(active.anomaly_examples.length, active.anomaly_count)}`.trim()
+                : "Choose a port above to see the long stays there, if any."}
             </div>
           </div>
 
@@ -137,7 +139,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
                 <thead><tr><th>Ship</th><th className="num">Stay</th><th className="num">Typical for the port</th></tr></thead>
                 <tbody>
                   {active.anomaly_examples.length === 0
-                    ? <tr><td colSpan={3} className="vt-filings-state">No ship is on a long stay at this port right now.</td></tr>
+                    ? <tr><td colSpan={3} className="vt-filings-state">{noLongStaysLine(active)}</td></tr>
                     : active.anomaly_examples.map((a, i) => (
                       <tr key={`${a.mmsi}-${i}`}>
                         <td data-l="Ship">{a.name || a.mmsi}</td>
@@ -153,8 +155,8 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-older">
             <div className="vt-filings-sub vt-streams-foot">
               Typical stay is the median. Our receivers hear ships near the coast only, and a gap in reception can split one
-              visit into two, so real stays can be longer. Long stays are marked only at ports with enough finished visits to
-              judge by. This describes what we saw. It is not a forecast, and we have not tested whether long stays predict anything.
+              visit into two, so real stays can be longer. Long stays are marked only at ports with {LONG_STAY_MIN_VISITS} or more
+              finished visits. A dash means there are too few to tell. This describes what we saw. It is not a forecast, and we have not tested whether long stays predict anything.
             </div>
           </div>
         </>

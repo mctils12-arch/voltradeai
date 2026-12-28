@@ -4,7 +4,7 @@
 // strain is withheld by the server's rule; its words are in lib/gridWords.ts.
 import { ArrowLeft, Zap, AlertTriangle, RefreshCw } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { STRAIN_WITHHELD_WORDS } from "@/lib/gridWords";
+import { STRAIN_WITHHELD_WORDS, noWeatherLine, refreshFailedLine } from "@/lib/gridWords";
 
 interface GridStressReading {
   date: string;
@@ -83,21 +83,24 @@ export function compositeWords(r: Pick<GridStressReading, "composite_percentile"
   return have ? `Not worked out. It needs two figures, and this day has ${have === "none" ? "none" : `only ${have}`}.` : "Not worked out for this day.";
 }
 
-function Tile({ label, value, percentile, sampleDays, sub }: {
-  label: string; value: string; percentile: number | null; sampleDays: number; sub?: string;
+/** `missing` says why there is no figure, in place of the comparison. */
+function Tile({ label, value, percentile, sampleDays, sub, missing }: {
+  label: string; value: string; percentile: number | null; sampleDays: number; sub?: string; missing?: string;
 }) {
   return (
     <div className="vt-gridstress-tile">
       <div className="vt-gridstress-tile-label">{label}</div>
       <div className="vt-gridstress-tile-value">{value}</div>
-      <div className="vt-gridstress-bar" role="img" aria-label={`${label}: ${fmtPercentile(percentile)}`}>
+      <div className="vt-gridstress-bar" role="img" aria-label={`${label}: ${missing ? "no figure" : fmtPercentile(percentile)}`}>
         <div className="vt-gridstress-bar-fill"
              style={{ width: `${percentile ?? 0}%`, background: barColor(percentile) }} />
       </div>
       <div className="vt-gridstress-tile-sub">
-        {fmtPercentile(percentile)}
-        {sub ? ` · ${sub}` : ""}
-        {" · "}compared with {sampleDays} day{sampleDays === 1 ? "" : "s"}
+        {missing ?? <>
+          {fmtPercentile(percentile)}
+          {sub ? ` · ${sub}` : ""}
+          {" · "}compared with {sampleDays} day{sampleDays === 1 ? "" : "s"}
+        </>}
       </div>
     </div>
   );
@@ -135,6 +138,7 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
         </div>
 
         <FeedBody feed={feed}>
+        {refreshFailedLine(feed) && <div className="vt-filings-sub" role="alert">{refreshFailedLine(feed)}</div>}
         {data && data.enabled === false && (
           <div className="vt-filings-state">This feed isn't switched on yet.</div>
         )}
@@ -153,9 +157,10 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
                 : <Tile label="Forecast strain" value={fmtPct(reading.forecast_strain_pct)}
                         percentile={reading.strain_percentile} sampleDays={reading.strain_sample_days}
                         sub="demand against the day-ahead forecast" />}
-              <Tile label="Weather" value={reading.weather_degree_days == null ? "—" : `${Math.round(reading.weather_degree_days)} degree days`}
+              <Tile label="Weather" value={reading.weather_degree_days == null ? "No figure" : `${Math.round(reading.weather_degree_days)} degree days`}
                     percentile={reading.weather_percentile} sampleDays={reading.weather_sample_days}
-                    sub="heating and cooling need where people live" />
+                    sub="heating and cooling need where people live"
+                    missing={reading.weather_degree_days == null ? noWeatherLine(reading.date) : undefined} />
             </div>
             <div className="vt-gridstress-composite">
               <span className="vt-gridstress-composite-label">Combined</span>

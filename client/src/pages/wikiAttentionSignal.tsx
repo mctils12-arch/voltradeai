@@ -5,6 +5,7 @@
 import { ArrowLeft, TrendingUp } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { relativeAge } from "@/lib/signalProducts";
+import { MIN_DAYS_DEFAULT, attentionHeadline, attentionStatus, scoreText } from "@/lib/wikiAttentionWords";
 
 interface TickerRow {
   ticker: string; article: string; cap_tier: "small_mid" | "mega";
@@ -34,7 +35,8 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
   const data = feed.data;
 
   const tickers = data?.tickers ?? [];
-  const newest = tickers.reduce<string | null>((d, t) => (t.latest_date && (!d || t.latest_date > d) ? t.latest_date : d), null);
+  const minDays = data?.min_baseline_days ?? MIN_DAYS_DEFAULT;
+  const anyViews = tickers.some((t) => t.latest_date);
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Wikipedia attention spike-to-volume signal">
@@ -45,7 +47,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
           <div className="vt-filings-title">Wikipedia attention and trading volume</div>
           <div className="vt-filings-sub">
             {data
-              ? `${data.spike_count ?? 0} of ${tickers.length} companies are being read about far more than usual${newest ? `, as of ${newest}` : ""}.`
+              ? attentionHeadline(tickers, minDays)
               : "Companies that suddenly many more people read about on Wikipedia."}
           </div>
         </div>
@@ -61,7 +63,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
                 the score says how far a company's page views are above its own normal; {data.z_threshold ?? 2} or more is unusual
               </span>
             </div>
-            <div className="vt-filings-tablewrap">
+            {anyViews && <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
                 <thead>
                   <tr>
@@ -71,7 +73,9 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
                   </tr>
                 </thead>
                 <tbody>
-                  {tickers.map((t) => (
+                  {tickers.map((t) => {
+                    const status = attentionStatus(t, minDays);
+                    return (
                     <tr key={t.ticker}>
                       <td data-l="Ticker"><span className="vt-filings-ticker">{t.ticker}</span></td>
                       <td data-l="Company size">{t.cap_tier === "mega" ? "very large" : "small or mid-size"}</td>
@@ -83,18 +87,19 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
                           <span className="vt-filings-sub" style={{ marginLeft: 4 }}>({t.baseline_days} days)</span>
                         )}
                       </td>
-                      <td data-l="Score" className="num">{t.z_score == null ? "—" : t.z_score.toFixed(2)}</td>
+                      <td data-l="Score" className="num">{scoreText(t, minDays)}</td>
                       <td data-l="Status">
-                        <span className={`vt-ladder-badge vt-ladder-badge-${t.spike ? "pass" : t.z_score == null ? "pending" : "raw"}`}>
-                          {t.spike ? "unusual" : t.z_score == null ? "too few days" : "normal"}
+                        <span className={`vt-ladder-badge vt-ladder-badge-${status === "unusual" ? "pass" : status === "normal" ? "raw" : "pending"}`}>
+                          {status}
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
-            </div>
-            {tickers.length === 0 && <div className="vt-filings-state">No page views are on file yet.</div>}
+            </div>}
+            {!anyViews && <div className="vt-filings-state">No page views are on file yet.</div>}
           </section>
 
           <section className="vt-quality-section">
@@ -148,7 +153,7 @@ export default function WikiAttentionSignalView({ onBack }: { onBack: () => void
             <div className="vt-filings-sub">
               Volumes are compared with each stock's own normal, so 1.2x means a fifth more than usual. A result counts only when
               the odds of chance are below {data.validated_effect?.bonferroni_alpha ?? 0.005}, a strict bar because we tested several groups at once. The
-              score compares the newest day with up to {data.trailing_window_days ?? 90} earlier days and needs at least {data.min_baseline_days ?? 20}.
+              score compares the newest day with up to {data.trailing_window_days ?? 90} earlier days and needs at least {minDays}.
             </div>
             <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
               This is about how much a stock trades, not about its price. We found no effect on how far prices swing.

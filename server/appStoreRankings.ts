@@ -361,7 +361,7 @@ export function readAppStoreAggregateHistory(days: number, baseDir?: string): Ap
 
 // ── Cache + poll ────────────────────────────────────────────────────────────
 
-let cache: { at: number; records: AppStoreRecord[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; records: AppStoreRecord[] } | null = null;
 let polling = false;
 
 export function latestAppStoreRankings(): { at: number; records: AppStoreRecord[] } | null {
@@ -400,7 +400,7 @@ export async function refreshAppStoreCache(fetchImpl: FetchFn = fetch as any, no
       const dates = listArchivedAppStoreDates(baseDir, 1);
       if (dates.length) {
         const restored = readArchivedAppStoreDay(dates[0], baseDir);
-        if (restored.length) cache = { at: Date.now(), records: restored };
+        if (restored.length) cache = { at: Date.now(), records: restored, fromSaved: true };
       }
     }
   } catch (e: any) {

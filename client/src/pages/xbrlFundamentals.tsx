@@ -6,9 +6,9 @@ import { useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import {
-  amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, factRows, fmtPct, periodLabel, periodWithEnd,
-  revisionPct, runLine,
-  type CompanyPayload, type FundamentalsPayload,
+  amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, countText, factRows, fmtPct, lookupProblem,
+  LOOKUP_WORDS, missingCountsLine, periodLabel, periodWithEnd, revisionPct, runLine,
+  type CompanyPayload, type FundamentalsPayload, type LookupProblem,
 } from "../lib/fundamentalsView";
 
 const FIELD_STYLE = { background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 5, color: "var(--text-primary)", padding: "5px 8px" } as const;
@@ -19,12 +19,13 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
   const data = feed.data;
   const [query, setQuery] = useState("");
   const [company, setCompany] = useState<CompanyPayload | null>(null);
-  const [lookup, setLookup] = useState<"idle" | "loading" | "none" | "error">("idle");
+  const [lookup, setLookup] = useState<"idle" | "loading" | LookupProblem>("idle");
   const [allRevisions, setAllRevisions] = useState(false);
 
 
   const concepts = data?.concepts ?? [];
   const rows = useMemo(() => (data ? conceptRows(data) : []), [data]);
+  const missing = missingCountsLine(rows, !!data?.last_run);
   const { changed: revisions, sameNumber } = useMemo(() => changedNumbers(data?.revisions ?? []), [data]);
   const shownRevisions = allRevisions ? revisions : revisions.slice(0, REVISIONS_SHOWN);
   const facts = useMemo(() => (company ? factRows(company, concepts) : []), [company, concepts]);
@@ -37,8 +38,11 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
     setCompany(null);
     try {
       const r = await fetch(`/api/data/xbrl-fundamentals/company?q=${encodeURIComponent(q)}`);
-      if (r.status === 404) { setLookup("none"); return; }
-      if (!r.ok) throw new Error(String(r.status));
+      if (!r.ok) {
+        const body: unknown = await r.json().catch(() => null); // an outage page is not JSON
+        setLookup(lookupProblem(r.status, body));
+        return;
+      }
       setCompany(await r.json());
       setLookup("idle");
     } catch {
@@ -78,10 +82,10 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
             </button>
           </form>
           {data.warming_up && <div className="vt-filings-state">Nothing is recorded yet, so there is nothing to look up.</div>}
-          {lookup === "none" && <div className="vt-filings-state">No company matches that ticker or CIK.</div>}
-          {lookup === "error" && (
+          {lookup === "none" && <div className="vt-filings-state">{LOOKUP_WORDS.none}</div>}
+          {(lookup === "tickers" || lookup === "error") && (
             <div className="vt-filings-state" role="alert">
-              The search didn't load. It may be a short outage.{" "}
+              {LOOKUP_WORDS[lookup]}{" "}
               <button type="button" className="vt-feed-retry" onClick={() => void search(query)}>Try again</button>
             </div>
           )}
@@ -163,6 +167,7 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
             Many companies' quarters don't end with the calendar quarter. The SEC puts each one in the calendar quarter it is
             nearest to, so figures can appear under a quarter that has not ended yet.
           </div>
+          {missing && <div className="vt-filings-sub">{missing}</div>}
           <div className="vt-filings-tablewrap vt-tablewrap-flow">
             <table className="vt-filings-table">
               <thead><tr><th>Item</th><th>Newest quarter</th><th className="num">Companies</th><th className="num">New last read</th><th className="num">Changed last read</th></tr></thead>
@@ -171,9 +176,9 @@ export default function XbrlFundamentalsView({ onBack }: { onBack: () => void })
                   <tr key={c.tag}>
                     <td data-l="Item">{c.label}</td>
                     <td data-l="Newest quarter">{c.newestPeriod ? periodLabel(c.newestPeriod) : "—"}</td>
-                    <td data-l="Companies" className="num">{c.companies.toLocaleString("en-US")}</td>
-                    <td data-l="New last read" className="num">{c.added.toLocaleString("en-US")}</td>
-                    <td data-l="Changed last read" className="num">{c.revised.toLocaleString("en-US")}</td>
+                    <td data-l="Companies" className="num">{countText(c.companies)}</td>
+                    <td data-l="New last read" className="num">{countText(c.added)}</td>
+                    <td data-l="Changed last read" className="num">{countText(c.revised)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -67,7 +67,7 @@ test("the moving map is the Trade world's shared backdrop, mounted once by the s
 
 test("every Trade tab renders the one cockpit page; the old pages are no longer routed", () => {
   assert.match(home, /import TradePage from "@\/trade\/TradePage"/);
-  assert.match(home, /\{isTradeTab && \(\s*<TradePage tab=\{activeTab as [^}]+\} section=\{analyzeSection\} authenticated=\{authenticated\} isOwner=\{!!isOwner\} \/>/);
+  assert.match(home, /\{isTradeTab && \(\s*<TradePage tab=\{activeTab as [^}]+\} section=\{analyzeSection\} menuPress=\{menuPress\} authenticated=\{authenticated\} isOwner=\{!!isOwner\} \/>/);
   for (const page of ["AnalyzePage", "ScannerPage", "ResearchPage", "NewsPage", "WatchlistPage", "PlannerPage", "TaxesPage"]) {
     assert.doesNotMatch(home, new RegExp(`<${page}\\b`), `${page} is not rendered by the shell any more`);
   }

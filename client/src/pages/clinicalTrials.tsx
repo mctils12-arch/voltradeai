@@ -8,6 +8,7 @@
 // at gate 2 (needs >= 52 weeks of accumulation) and nothing here applies it.
 // A ticker shown is a current-day name+SIC-lock identity match, never a call.
 // Reuses the generic .vt-filings-*/.vt-ladder-badge-* CSS — no new styles.
+import { SAVED_ROWS_LINE } from "@/lib/dataPageWords";
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, FlaskConical } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -36,6 +37,8 @@ interface TrialsResponse {
   source?: string;
   attribution?: string;
   time?: number;
+  /** the source did not answer after a restart: these are saved rows, and the time is not a reading */
+  from_saved?: boolean;
   tracked?: number;
   count?: number;
   note?: string;
@@ -105,7 +108,7 @@ export default function ClinicalTrialsView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Clinical trial date changes</div>
           <div className="vt-filings-sub">
             Company drug trials whose expected finish date or status changed in the last 14 days.
-            {loaded ? ` ${(data?.tracked ?? 0).toLocaleString()} trials tracked. ${ageLabel(data?.time, now)}` : ""}{" "}
+            {loaded ? ` ${(data?.tracked ?? 0).toLocaleString()} trials tracked. ${data?.from_saved ? SAVED_ROWS_LINE : ageLabel(data?.time, now)}` : ""}{" "}
             <a href="https://clinicaltrials.gov/" target="_blank" rel="noreferrer">Source: ClinicalTrials.gov <ExternalLink size={11} /></a>
           </div>
         </div>

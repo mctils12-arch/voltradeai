@@ -28,3 +28,10 @@ export function sectorChangePct(
   const pc = typeof rawPc === "number" && Number.isFinite(rawPc) && rawPc > 0 ? rawPc : c;
   return Math.round(((c - pc) / pc) * 100 * 100) / 100;
 }
+
+/** Names the sectors the chart leaves out, so seven of eleven never looks complete. */
+export function noPriceLine(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `No price yet for ${list}.`;
+}

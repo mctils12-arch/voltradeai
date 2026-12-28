@@ -18,6 +18,7 @@ import { ArrowLeft, ExternalLink, Wind } from "lucide-react";
 import { indexColorCss, indexTextColor, unitSymbol, readingAge, type AqIndexColor } from "@/lib/aqIndex";
 import { siteInfo } from "@/lib/cameoEvents";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { airReadingLines } from "@/lib/dataPageWords";
 
 interface AqIndexRec {
   code?: string;
@@ -105,7 +106,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
   const data = feed.data;
 
   const sites = data?.sites ?? [];
-  const issues = Object.keys(data?.issues ?? {});
+  const said = airReadingLines(data?.issues, sites.length, data?.awaiting_enable === true, siteName);
   const now = Date.now();
   const budget = data?.budget;
   const inactive = data ? data.enabled === false || data.awaiting_key === true : false;
@@ -151,11 +152,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
               <> We ask for new readings when this page is open, {budget.refresh_minutes} minutes apart at the soonest{budget.rotating_subset ? ", a few sites at a time" : ""}.</>
             )}
           </div>
-          {issues.length > 0 && (
-            <div className="vt-filings-sub">
-              No new reading at the last check for: {issues.map(siteName).join(", ")}.
-            </div>
-          )}
+          {said.missing && <div className="vt-filings-sub">{said.missing}</div>}
 
           {sites.length > 0 ? (
             <div className="vt-filings-tablewrap">
@@ -200,9 +197,9 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div className="vt-filings-state">No site has a reading right now.</div>
-          )}
+          ) : said.empty ? (
+            <div className="vt-filings-state">{said.empty}</div>
+          ) : null}
         </div>
       )}
       </FeedBody>

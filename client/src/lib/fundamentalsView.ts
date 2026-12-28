@@ -116,12 +116,26 @@ export function ageLabel(iso: string | null | undefined, nowMs: number): string 
   return `${Math.floor(h / 24)} d ago`;
 }
 
+export type LookupProblem = "none" | "tickers" | "error";
+/** Why a company search showed nothing. "No match" is a fact about the company,
+ *  so it is said only when the server really looked. */
+export function lookupProblem(status: number, body: unknown): LookupProblem {
+  if (status === 404) return "none";
+  const reason = (body as { reason?: unknown } | null)?.reason;
+  return status === 503 && reason === "ticker_list" ? "tickers" : "error";
+}
+export const LOOKUP_WORDS: Record<LookupProblem, string> = {
+  none: "No company matches that ticker or CIK.",
+  tickers: "We can't look up tickers right now, because the SEC's list of tickers didn't load. The company's SEC number (CIK) still works.",
+  error: "The search didn't load. It may be a short outage.",
+};
+
 /** One sentence on the last read, with its age. Says so when it was not a full read. */
 export function runLine(p: FundamentalsPayload, nowMs: number): string {
   const r = p.last_run;
   if (!r) return "No read has run yet. The first one runs tonight between 02:00 and 05:00 ET.";
   const when = `Last read ${r.day} (${ageLabel(r.finished ?? r.started, nowMs)})`;
-  if (r.status === "skipped_low_disk") return `${when} did not run: the storage volume was under its free-space floor.`;
+  if (r.status === "skipped_low_disk") return `The read on ${r.day} (${ageLabel(r.finished ?? r.started, nowMs)}) did not run, because our server was short of storage space.`;
   if (r.status === "refused") return `${when} was stopped: SEC refused the request. ${r.frames.read} of ${r.frames.roster} tables were read.`;
   const tables = `${r.frames.read} of ${r.frames.roster} tables read`
     + (r.frames.not_published ? `, ${r.frames.not_published} not published by SEC yet` : "")
@@ -142,11 +156,12 @@ export function changeLine(p: FundamentalsPayload): string {
   return `That night: ${parts.join(", ")}.`;
 }
 
-export interface ConceptRow { tag: string; label: string; newestPeriod: string | null; companies: number; added: number; revised: number }
+/** A null count means that the last read did not get the item, which is not a count of 0. */
+export interface ConceptRow { tag: string; label: string; newestPeriod: string | null; companies: number | null; added: number | null; revised: number | null }
 
 /** One line per concept: companies in its newest published quarter, and what
  *  last night added or changed across all its periods (the starting copy is
- *  not counted as added). */
+ *  not counted as added). An item that the last read did not get has no counts. */
 export function conceptRows(p: FundamentalsPayload): ConceptRow[] {
   const cov = p.coverage ?? [];
   return (p.concepts ?? []).map((c) => {
@@ -156,12 +171,26 @@ export function conceptRows(p: FundamentalsPayload): ConceptRow[] {
     // the quarter in progress holds a handful of early reporters; show the newest quarter that is at least half as full as the fullest
     const fullest = quarters.reduce((m, f) => Math.max(m, f.held), 0);
     const shown = quarters.find((f) => f.held >= fullest / 2) ?? null;
+    const got = mine.filter((f) => f.state !== "failed");
+    // no filled quarter is a real 0 only when every quarter was asked for and answered
+    const askedQuarters = mine.filter((f) => /Q[1-4]I?$/.test(f.period));
+    const none = askedQuarters.length > 0 && askedQuarters.every((f) => f.state !== "failed") ? 0 : null;
     return {
-      tag: c.tag, label: c.label, newestPeriod: shown ? shown.period : null, companies: shown ? shown.held : 0,
-      added: mine.reduce((n, f) => n + (f.backfill ? 0 : f.first), 0),
-      revised: mine.reduce((n, f) => n + f.revised, 0),
+      tag: c.tag, label: c.label, newestPeriod: shown ? shown.period : null, companies: shown ? shown.held : none,
+      added: got.length ? got.reduce((n, f) => n + (f.backfill ? 0 : f.first), 0) : null,
+      revised: got.length ? got.reduce((n, f) => n + f.revised, 0) : null,
     };
   });
+}
+
+export const countText = (n: number | null): string => (n === null ? "—" : n.toLocaleString("en-US"));
+
+/** What the dashes in the table mean; "" when every item has its counts. */
+export function missingCountsLine(rows: readonly ConceptRow[], anyRead: boolean): string {
+  if (!rows.some((r) => r.companies === null || r.added === null)) return "";
+  return anyRead
+    ? "A dash means that the last read didn't get that figure. It does not mean zero."
+    : "A dash means that nothing is recorded yet. It does not mean zero.";
 }
 
 export interface FactRow { key: string; label: string; period: string; end: string; amount: string; filing: string }

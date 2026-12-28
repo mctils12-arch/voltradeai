@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Brain, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { ageText } from "@/lib/forecast";
 import {
   type BrainReport, type BrainComponent, type ShortTerm, type LongTerm, type SelectionArm, type StatusFilter,
@@ -76,9 +77,10 @@ export default function BrainPage() {
         </KpiStrip>
       ) : null}
 
+      {q.isError && rep ? <div className="vt-fc-state" data-tone="orange" role="status">The last update didn't load. This is the one before it.</div> : null}
       {q.isLoading ? <Skeleton /> : q.isError && !rep ? (
         <div className="vt-fc-state" data-tone="red" role="alert">
-          <b>Brain service unavailable.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 160)} — the page retries every 5 minutes.
+          <b>Brain service unavailable.</b> {extractErrorMessage(q.error, "The request failed.")} The page tries again every 5 minutes.
         </div>
       ) : rep ? (
         <div className="vt-ck-grid" data-basis="wide">

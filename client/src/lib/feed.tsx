@@ -26,6 +26,9 @@ export interface Feed<T> {
   /** Set when this is the last saved answer, sent while the server reads the
    *  data again after a restart (server/keptAnswers.ts): when it was saved. */
   keptAt?: string | null;
+  /** The page has stopped asking by itself (after WARMUP_MAX_RETRIES), so it
+   *  no longer promises to update and offers the button instead. */
+  stalled?: boolean;
   retry: () => void;
 }
 
@@ -48,37 +51,53 @@ export function savedAgo(iso: string, nowMs: number = Date.now()): string {
 export const WARMUP_RETRY_MS = 30_000;
 export const WARMUP_MAX_RETRIES = 20;
 
+/** An answer that a newer one will replace: the first read after a restart is
+ *  still running, or this is the last saved answer. */
+export const isInterim = (d: unknown): boolean =>
+  (d as { warming_up?: unknown } | null)?.warming_up === true || keptAtOf(d) !== null;
+
 export function useFeed<T extends object>(url: string | null): Feed<T> {
   const [state, setState] = useState<{ url: string | null; data: T | null; error: boolean; loading: boolean }>(
     { url, data: null, error: false, loading: url != null },
   );
   const [tick, setTick] = useState(0);
   const warmTries = useRef(0);
+  /** the answer on the page is a warm-up or a saved one, so a newer one is on its way */
+  const held = useRef(false);
+  const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
     if (!url) { setState({ url, data: null, error: false, loading: false }); return; }
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const askAgain = () => {
+      if (!held.current) return;
+      if (warmTries.current >= WARMUP_MAX_RETRIES) { setStalled(true); return; }
+      warmTries.current += 1;
+      timer = setTimeout(() => setTick((t) => t + 1), WARMUP_RETRY_MS);
+    };
     // A new address starts clean; a retry of the same one keeps what it had.
     setState((s) => (s.url === url ? { ...s, loading: true } : { url, data: null, error: false, loading: true }));
     fetchJson<T>(url)
       .then((data) => {
         if (stop) return;
         setState({ url, data, error: false, loading: false });
-        if (((data as { warming_up?: boolean } | null)?.warming_up || keptAtOf(data)) && warmTries.current < WARMUP_MAX_RETRIES) {
-          warmTries.current += 1;
-          timer = setTimeout(() => setTick((t) => t + 1), WARMUP_RETRY_MS);
-        }
+        held.current = isInterim(data);
+        askAgain();
       })
-      .catch(() => { if (!stop) setState((s) => ({ ...s, error: true, loading: false })); });
+      .catch(() => {
+        if (stop) return;
+        setState((s) => ({ ...s, error: true, loading: false }));
+        askAgain(); // one failed check must not end the checking
+      });
     return () => { stop = true; if (timer) clearTimeout(timer); };
   }, [url, tick]);
 
-  const retry = useCallback(() => { warmTries.current = 0; setTick((t) => t + 1); }, []);
+  const retry = useCallback(() => { warmTries.current = 0; setStalled(false); setTick((t) => t + 1); }, []);
   return {
     data: state.data, error: state.error, loading: state.loading,
     warming: (state.data as { warming_up?: boolean } | null)?.warming_up === true,
-    keptAt: keptAtOf(state.data), retry,
+    keptAt: keptAtOf(state.data), stalled, retry,
   };
 }
 
@@ -92,11 +111,22 @@ export function feedPhase(f: Pick<Feed<object>, "data" | "error" | "loading" | "
 }
 
 /** Said above a saved answer, so old figures are never taken for new ones. */
-export function KeptLine({ at }: { at: string }) {
+export function KeptLine({ at, feed }: { at: string; feed?: Pick<Feed<object>, "stalled" | "loading" | "retry"> }) {
   return (
     <div className="vt-feed-kept" role="status">
-      <strong>Saved {savedAgo(at)}.</strong> The site restarted and is reading the newest data now. This page updates by itself.
+      <strong>Saved {savedAgo(at)}.</strong>{" "}
+      {feed?.stalled
+        ? <>The site restarted, and the newest data has not arrived yet. <RetryButton feed={feed} /></>
+        : "The site restarted and is reading the newest data now. This page updates by itself."}
     </div>
+  );
+}
+
+function RetryButton({ feed }: { feed: Pick<Feed<object>, "loading" | "retry"> }) {
+  return (
+    <button type="button" className="vt-feed-retry" onClick={feed.retry} disabled={feed.loading}>
+      {feed.loading ? "Trying…" : "Try again"}
+    </button>
   );
 }
 
@@ -104,14 +134,19 @@ export function KeptLine({ at }: { at: string }) {
  *  data. `warming` says what is being read when that takes minutes. */
 export function FeedBody({ feed, warming, children }: { feed: Feed<any>; warming?: string; children: ReactNode }) {
   const phase = feedPhase(feed);
-  if (phase === "ready") return <>{feed.keptAt && <KeptLine at={feed.keptAt} />}{children}</>;
+  if (phase === "ready") return <>{feed.keptAt && <KeptLine at={feed.keptAt} feed={feed} />}{children}</>;
   if (phase === "error") {
     return (
       <div className="vt-filings-state" role="alert">
         This data didn't load. It may be a short outage.{" "}
-        <button type="button" className="vt-feed-retry" onClick={feed.retry} disabled={feed.loading}>
-          {feed.loading ? "Trying…" : "Try again"}
-        </button>
+        <RetryButton feed={feed} />
+      </div>
+    );
+  }
+  if (phase === "warming" && feed.stalled) {
+    return (
+      <div className="vt-filings-state" role="status">
+        This data isn't available right now. The server restarted, and its first read has not finished. <RetryButton feed={feed} />
       </div>
     );
   }

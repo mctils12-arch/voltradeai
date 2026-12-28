@@ -181,7 +181,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
               <div className="vt-quality-section-head">
                 <span>What wasn't working</span>
                 <span className="vt-quality-section-sub">
-                  {worstChecks.length === 0 ? "nothing in the last 24 hours" : "failed checks in the last 24 hours"}
+                  {data.window_24h.sample_count === 0 ? "no check ran in the last 24 hours" : worstChecks.length === 0 ? "nothing in the last 24 hours" : "failed checks in the last 24 hours"}
                 </span>
               </div>
               {worstChecks.length > 0 && (

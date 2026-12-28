@@ -6,6 +6,7 @@ import { setActiveTicker } from "@/lib/activeTicker";
 import { extractErrorMessage } from "@/lib/errorText";
 import { signedBps, topAndDrags } from "@/lib/panelFigures";
 import { stripPictographs } from "@/lib/tradeWords";
+import { etfSourceLine } from "@/lib/etfWords";
 import { Button, Explain, Facts, Figure, Group, Meter, Notice, Range, Row, Segmented, type Tone } from "@/components/house";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import "@/house.etf.css";
@@ -166,7 +167,8 @@ function InvestmentCalculator({
 
   const replicatedTotal = rows.reduce((s, r) => s + r.actualCost, 0);
   const uninvested = amount - replicatedTotal;
-  const coverageWeight = holdings.reduce((s, h) => s + (h.weight || 0), 0);
+  // only what the calculator can buy: a holding with no price is in no row
+  const coverageWeight = rows.reduce((s, r) => s + (r.weight || 0), 0);
 
   return (
     <Group title="Replication calculator" meta={`Shares of each holding to buy instead of ${etfTicker}`}>
@@ -207,8 +209,13 @@ function InvestmentCalculator({
       <div className="vt-h-cols">
         <div className="vt-h-etf-rows">
           <h4 className="vt-h-etf-sub">Buy {etfTicker}, one fund</h4>
-          <Row label="Shares" value={allowFractional ? etfShares.toFixed(4) : etfShares} />
-          <Row label="Invested" value={`${fmtMoney(etfActualCost)} of $${amount.toLocaleString()}`} />
+          {etfPrice ? (
+            <>
+              <Row label="Shares" value={allowFractional ? etfShares.toFixed(4) : etfShares} />
+              <Row label="Invested" value={`${fmtMoney(etfActualCost)} of $${amount.toLocaleString()}`} />
+            </>
+          ) : <DetailRow label="Shares" value={NA} />}
+          {!etfPrice && <p className="vt-h-note">The fund's own price didn't load, so its shares can't be worked out.</p>}
           {!allowFractional && etfPrice ? <Row label="Left over" value={`$${(amount - etfActualCost).toFixed(2)}`} /> : null}
         </div>
         <div className="vt-h-etf-rows">
@@ -249,7 +256,7 @@ function InvestmentCalculator({
       </div>
 
       <Notice tone="warn">
-        This replicates only the holdings the data source listed. The remaining{" "}
+        This counts only the holdings that the data source listed with a price. The remaining{" "}
         {(((1 - coverageWeight)) * 100).toFixed(1)}% of the fund isn't represented.
         An exact copy needs the issuer's full holdings list.
       </Notice>
@@ -654,7 +661,12 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
 
           {/* Shown only for a really partial list (under 90% coverage). With
               NASDAQ holdings working the full fund is usual, so this is rare. */}
-          {data.holdings_truncated && (data.holdings_coverage || 0) < 0.9 && (
+          {sortedHoldings.length === 0 && (
+            <Notice tone="warn" title="The holdings didn't load">
+              We have no holdings list for this fund right now, so its returns table and the calculator are left out. Try again later.
+            </Notice>
+          )}
+          {sortedHoldings.length > 0 && data.holdings_truncated && (data.holdings_coverage || 0) < 0.9 && (
             <Notice tone="warn" title="Partial coverage">
               Showing {data.holdings_returned} positions ({((data.holdings_coverage || 0) * 100).toFixed(1)}% of fund weight).
               The full holdings list wasn't available for this fund. For complete data, check{" "}
@@ -662,26 +674,26 @@ export default function ETFBuilderView({ ticker }: ETFBuilderViewProps = {}) {
             </Notice>
           )}
 
-          <PerformanceTable
+          {sortedHoldings.length > 0 && <PerformanceTable
             holdings={sortedHoldings}
             etfPerf={data.etf_performance}
             ticker={data.info.ticker}
-          />
+          />}
 
-          <InvestmentCalculator
+          {sortedHoldings.length > 0 && <InvestmentCalculator
             holdings={sortedHoldings}
             etfPrice={data.info.current_price}
             etfTicker={data.info.ticker}
-          />
+          />}
 
           {data.sector_weights && Object.keys(data.sector_weights).length > 0 && (
             <SectorBreakdown sectors={data.sector_weights} />
           )}
 
-          <HoldingsExplorer holdings={sortedHoldings} />
+          {sortedHoldings.length > 0 && <HoldingsExplorer holdings={sortedHoldings} />}
 
           <Group title="Sources" meta={data.as_of ? `Generated ${new Date(data.as_of).toLocaleString()}` : undefined}>
-            <p className="vt-h-note">{tidy(data.data_source_notes) || "Market data from multiple sources, cached for performance."}</p>
+            <p className="vt-h-note">{etfSourceLine(data.holdings_source)}</p>
           </Group>
 
           <p className="vt-h-legal">

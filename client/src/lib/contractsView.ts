@@ -16,6 +16,16 @@ export function contractsLine(total: number, sent: number, matched: number): str
   return `${which} ${n(matched)}${of} match${matched === 1 ? "es" : ""} a listed company.`;
 }
 
+/** Why the list is empty. With the listed-companies box ticked, the awards that
+ *  do match a search can be the ones it hides, so the line says how many. */
+export function noAwardsLine(total: number, listedOnly: boolean, searching: boolean, matchingAll: number): string {
+  if (total === 0) return "No contract actions are on file for the last few days.";
+  if (!listedOnly) return "None of these awards match your search.";
+  const what = searching ? "None of the listed companies' awards match your search." : "None of these awards went to a listed company.";
+  if (matchingAll === 0) return "None of these awards match your search, from listed companies or any other.";
+  return `${what} Uncheck "Listed companies only" to see ${matchingAll === 1 ? "the one other award" : `the ${n(matchingAll)} other awards`}${searching ? ` that ${matchingAll === 1 ? "does" : "do"}` : ""}.`;
+}
+
 /** "Showing the 100 largest of 412" | "Showing all 37" */
 export function shownLine(shown: number, matching: number): string {
   return shown < matching ? `Showing the ${n(shown)} largest of ${n(matching)}` : `Showing all ${n(matching)}`;

@@ -6,13 +6,13 @@
 // still one implementation of each. The panel view stays one press away.
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { LayoutGrid, Search } from "lucide-react";
-import { Direction, Figure, Meter } from "@/components/house";
+import { Direction, Figure, Meter, Notice } from "@/components/house";
 import { actionWords, plainWords, signalWords, whatToDo } from "@/lib/tradeWords";
 import { verdictTone } from "@/lib/verdictTone";
 import type { useAnalyze } from "@/pages/analyze";
 import { PanelBoundary } from "@/cockpit/PanelBoundary";
 import { VolYear } from "./VolYear";
-import { sectionsFor, type SectionId } from "./tradeSections";
+import { needsSymbolLine, sectionsFor, type SectionId } from "./tradeSections";
 import "../house.trade.css";
 
 type Analysis = NonNullable<ReturnType<typeof useAnalyze>["data"]>;
@@ -50,6 +50,7 @@ export default function TradeSheet(p: TradeSheetProps) {
   const top = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const items = sectionsFor(sym);
+  const needs = needsSymbolLine(p.section, sym);
   const active = items.some((s) => s.id === p.section) ? p.section : items[0].id;
   const wide = active === "screener" || active === "watchlist" || active === "news" || active === "etf" || active === "taxes";
   // a new symbol opens at its price; a new section opens at its first line, not halfway down
@@ -141,6 +142,7 @@ export default function TradeSheet(p: TradeSheetProps) {
       <div ref={body} className="vt-t-in vt-t-body" data-wide={wide || !p.rail ? "true" : undefined}>
         <div className="vt-t-main" role="tabpanel" aria-label={items.find((s) => s.id === active)!.label} data-section={active}>
           {active === "options" && series.length ? <VolYear series={series} implied={data?.atm_iv ?? null} /> : null}
+          {needs && <Notice>{needs}</Notice>}
           <PanelBoundary resetKey={`${sym ?? ""}|${active}`}>{p.body(active)}</PanelBoundary>
         </div>
         {!wide && p.rail ? <aside>{p.rail}</aside> : null}

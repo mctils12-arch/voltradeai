@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { LIVE_SCANNER } from "@/lib/liveRefresh";
+import { scannerGapLine, type ScannerGap } from "@/lib/scannerWords";
 import { Search, RefreshCw, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
 import SectorHeatmap from "@/components/SectorHeatmap";
 import { Button, Figure, Group, Meter, Notice, Segmented } from "@/components/house";
@@ -16,7 +17,8 @@ interface StockData {
   high: number;
   low: number;
   volume: number;
-  change_pct: number;
+  /** null when the feed sent no close for the day before */
+  change_pct: number | null;
   vwap: number;
 }
 
@@ -26,6 +28,8 @@ type MarketTicker = StockData;
 interface MarketSnapshotResponse {
   results: StockData[];
   date: string;
+  /** what the server could not read, so a short list never passes for the whole market */
+  missing?: ScannerGap[];
   feed?: string; // which Alpaca feed served this (sip | delayed_sip | iex)
 }
 
@@ -44,12 +48,13 @@ function fmtVol(n: number) {
 }
 
 function fmtPct(n: number | undefined | null) {
-  if (n == null) return "N/A";
+  if (n == null) return "n/a";
   return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 }
 
 /** Strength of a cell's fill; the side (up or down) picks the colour. Same steps as before, muted. */
-function heatStrength(change: number): string {
+function heatStrength(change: number | null): string {
+  if (change === null) return "6%";
   const a = Math.abs(change);
   if (change >= 0) return a >= 5 ? "38%" : a >= 3 ? "29%" : a >= 1.5 ? "21%" : a >= 0.5 ? "13%" : "6%";
   return a <= 0.5 ? "6%" : a <= 1.5 ? "13%" : a <= 3 ? "21%" : a <= 5 ? "29%" : "38%";
@@ -86,6 +91,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   const [filter, setFilter] = useState<FilterMode>("all");
   const [sortKey, setSortKey] = useState<SortKey>("volume");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [reload, setReload] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
 
   const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useQuery<MarketSnapshotResponse>({
@@ -115,13 +121,14 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   };
 
   const tickers = data?.results ?? [];
+  const gap = tickers.length > 0 ? scannerGapLine(data?.missing) : null;
   const lastUpdate = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString() : null;
 
   // Apply filter
   const filtered = tickers.filter(t => {
     if (search && !t.ticker.toLowerCase().includes(search.toLowerCase())) return false;
-    if (filter === "gainers") return t.change_pct > 1;
-    if (filter === "losers") return t.change_pct < -1;
+    if (filter === "gainers") return t.change_pct !== null && t.change_pct > 1;
+    if (filter === "losers") return t.change_pct !== null && t.change_pct < -1;
     if (filter === "high_volume") {
       const median = 2_000_000;
       return t.volume > median;
@@ -140,6 +147,8 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
         ? (va as string).localeCompare(vb as string)
         : (vb as string).localeCompare(va as string);
     }
+    // a figure nobody sent goes last either way
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
     return sortDir === "asc"
       ? (va as number) - (vb as number)
       : (vb as number) - (va as number);
@@ -171,7 +180,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
     <div className="vt-h-screen" data-compact={compact ? "true" : undefined}>
       <div className="vt-h-status">
         <p className="vt-h-note">{status.charAt(0).toUpperCase() + status.slice(1)}</p>
-        <Button kind="bare" onClick={() => refetch()} disabled={isFetching}>
+        <Button kind="bare" onClick={() => { setReload(n => n + 1); void refetch(); }} disabled={isFetching}>
           <RefreshCw size={14} strokeWidth={1.75} className={isFetching ? "animate-spin" : undefined} aria-hidden="true" />
           {isFetching ? "Refreshing" : "Refresh"}
         </Button>
@@ -179,7 +188,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
 
       {/* Sector heatmap: the one block a compact panel drops */}
       {!compact && (
-        <SectorHeatmap />
+        <SectorHeatmap reload={reload} />
       )}
 
       <Group>
@@ -200,6 +209,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
         </div>
 
         {state}
+        {gap && <Notice tone="warn">{gap}</Notice>}
 
         {!state && viewMode === "heatmap" && (
           <>
@@ -214,7 +224,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                   role="button"
                   tabIndex={0}
                   className="vt-h-heat"
-                  data-side={stock.change_pct >= 0 ? "up" : "down"}
+                  data-side={stock.change_pct === null ? undefined : stock.change_pct >= 0 ? "up" : "down"}
                   style={{ "--heat": heatStrength(stock.change_pct) } as CSSProperties}
                   onClick={() => onSelectTicker(stock.ticker)}
                   onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectTicker(stock.ticker); } }}
@@ -245,7 +255,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
               </thead>
               <tbody>
                 {sorted.slice(0, 500).map((row) => {
-                  const tone = row.change_pct > 0 ? "up" : row.change_pct < 0 ? "down" : undefined;
+                  const tone = (row.change_pct ?? 0) > 0 ? "up" : (row.change_pct ?? 0) < 0 ? "down" : undefined;
                   return (
                     <tr key={row.ticker} data-press="" onClick={() => onSelectTicker(row.ticker)}>
                       <td className="sym">{row.ticker}</td>
@@ -253,7 +263,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                       <td><Figure tone={tone}>{fmtPct(row.change_pct)}</Figure></td>
                       <td>{fmtVol(row.volume)}</td>
                       <td>${Number(row.vwap ?? 0).toFixed(2)}</td>
-                      <td><Meter pct={Math.min(Math.abs(row.change_pct) / 5, 1) * 100} tone={tone} /></td>
+                      <td><Meter pct={Math.min(Math.abs(row.change_pct ?? 0) / 5, 1) * 100} tone={tone} /></td>
                     </tr>
                   );
                 })}

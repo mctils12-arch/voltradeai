@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fmtDateTime } from "./timeDisplay";
-import { sortPortsByActivity, filterPorts, inPortText, portCountNote, totalAnomalies } from "./portDwellView";
+import {
+  LONG_STAY_MIN_VISITS, filterPorts, inPortText, longStayText, longStaysLine, longestShownLine, noLongStaysLine, noPortsLine, portCountNote,
+  sortPortsByActivity, totalAnomalies, workedOutLine,
+} from "./portDwellView";
+import { computePortDwell } from "../../../server/portDwell";
 
 const base = (over: Partial<{ name: string; in_port_now: number; visits_completed: number; anomaly_count: number }> = {}) => ({
   name: "Port", in_port_now: 0, visits_completed: 0, anomaly_count: 0, ...over,
@@ -72,4 +76,41 @@ test("the note says why there is no count, with the newest position, and is empt
   assert.match(portCountNote([silent, { in_port_now: 0, in_port_known: true }]), /1 of the 2 ports/);
   assert.equal(portCountNote([{ in_port_now: 0, in_port_known: true }]), "");
   assert.equal(portCountNote([]), "");
+});
+
+test("long stays: the page says they are finished visits, and that ships in port are not counted", () => {
+  const line = longStaysLine({ name: "Savannah", visits_completed: 40, anomaly_count: 2 });
+  assert.match(line, /^Long stays at Savannah: finished visits/);
+  assert.match(line, /still in port are not counted/);
+});
+
+test("a port with too few finished visits is 'can't tell', not 'none'", () => {
+  const port = (visits_completed: number, anomaly_count = 0) => ({ name: "P", visits_completed, anomaly_count });
+  assert.equal(noLongStaysLine(port(4)), "Only 4 visits have finished here, and we need 10 to tell which stays are long.");
+  assert.equal(noLongStaysLine(port(1)), "Only 1 visit has finished here, and we need 10 to tell which stays are long.");
+  assert.equal(noLongStaysLine(port(0)), "No visit has finished here, and we need 10 to tell which stays are long.");
+  assert.equal(noLongStaysLine(port(10)), "None of the finished visits to this port was a long stay.");
+  assert.deepEqual([longStayText(port(9)), longStayText(port(10)), longStayText(port(30, 5))], ["—", "0", "5"]);
+  // the same minimum as the server's rule
+  assert.ok(computePortDwell([], 1, "/nonexistent").caveat.includes(`below ${LONG_STAY_MIN_VISITS} completed`));
+});
+
+test("an empty filter says why no port is left", () => {
+  const port = (visits_completed: number) => ({ name: "P", visits_completed, anomaly_count: 0 });
+  assert.equal(noPortsLine("anomaly", [port(2), port(12)], ""), "No finished visit to these ports was a long stay.");
+  assert.match(noPortsLine("anomaly", [port(2)], ""), /^No port has the 10 finished visits yet/);
+  assert.equal(noPortsLine("active", [port(12)], ""), "No ship is in any of these ports right now.");
+  assert.equal(noPortsLine("active", [port(12)], "No position reaches us."), "No position reaches us.");
+});
+
+test("a short list of long stays says how many there are in all", () => {
+  assert.equal(longestShownLine(3, 8), "These are the 3 longest of 8.");
+  assert.equal(longestShownLine(3, 3), "");
+  assert.equal(longestShownLine(0, 0), "");
+});
+
+test("the page says when the figures were worked out", () => {
+  const iso = "2026-12-28T10:15:00.000Z";
+  assert.equal(workedOutLine(iso), `Worked out ${fmtDateTime(Date.parse(iso))}.`);
+  assert.equal(workedOutLine(undefined), "");
 });

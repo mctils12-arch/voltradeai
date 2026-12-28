@@ -10,14 +10,14 @@ test("503 + Retry-After + warming_up with a start time still ahead: the line nam
   assert.deepEqual(a, { kind: "warming", retryS: 60, dueAt: "2026-12-09T15:07:00.000Z" });
   assert.equal(
     fleetWarmingLine(a as { retryS: number; dueAt: string | null }, ASKED, clock),
-    "Building the fleet series from the aircraft archive after a server restart (the build starts at 15:07) — asked at 15:02; asking again in 60 s.",
+    "The site restarted and is adding up these flights again, starting at 15:07. We last checked at 15:02 and will check again in 60 seconds.",
   );
 });
 
 test("503 warming without a start time, or with one already past: no start time is claimed", () => {
   const none = classifyFleetAnswer(503, "30", { warming_up: true, first_pass_due_at: null });
   assert.deepEqual(none, { kind: "warming", retryS: 30, dueAt: null });
-  const line = "Building the fleet series from the aircraft archive after a server restart — asked at 15:02; asking again in 30 s.";
+  const line = "The site restarted and is adding up these flights again. We last checked at 15:02 and will check again in 30 seconds.";
   assert.equal(fleetWarmingLine(none as { retryS: number; dueAt: string | null }, ASKED, clock), line);
   const past = classifyFleetAnswer(503, "30", { warming_up: true, first_pass_due_at: "2026-12-09T14:55:00Z" });
   assert.equal(fleetWarmingLine(past as { retryS: number; dueAt: string | null }, ASKED, clock), line);
@@ -40,5 +40,5 @@ test("a normal answer is ok", () => {
 });
 
 test("the row's note says building and when the row asks again", () => {
-  assert.match(FLEET_ROW_WARMING_NOTE, /^building from the aircraft archive after a restart — asking again in 5 min$/);
+  assert.match(FLEET_ROW_WARMING_NOTE, /^adding up flights after a restart, checking again in 5 minutes$/);
 });

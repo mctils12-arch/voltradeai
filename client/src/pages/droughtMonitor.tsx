@@ -14,6 +14,7 @@
 // a stacked-severity-class bar) — zero new CSS.
 import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { noReadingLine } from "@/lib/dataPageWords";
 import { signedWhole } from "@/lib/pageFigures";
 
 interface DroughtRec {
@@ -133,6 +134,7 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
   const rows = data?.drought ?? [];
   const latest = latestByAoi(rows);
   const aois = AOI_ORDER.filter((a) => latest.has(a));
+  const missing = noReadingLine(AOI_ORDER.filter((a) => !latest.has(a)).map((a) => AOI_LABEL[a] ?? a));
 
   return (
     <div className="vt-filings-page" role="region" aria-label="U.S. Drought Monitor weekly severity">
@@ -165,6 +167,8 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
             This shows the reported conditions. It is not a forecast.
             {data?.attribution ? ` Source: ${data.attribution}.` : ""}
           </div>
+
+          {missing && <div className="vt-filings-sub">{missing}</div>}
 
           <div className="vt-cropcond-body">
             {aois.map((a) => (

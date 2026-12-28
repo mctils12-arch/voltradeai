@@ -61,7 +61,7 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
         <div>
           <div className="vt-filings-title">GPS interference over the Baltic Sea</div>
           <div className="vt-filings-sub">
-            Aircraft that lost GPS accuracy near Gdańsk, Bornholm and Gotland, from the signals they send.
+            Aircraft that lost GPS accuracy near Gdańsk and Gotland, from the signals they send.
           </div>
         </div>
       </div>
@@ -152,8 +152,8 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
               would count as a failed test.
             </div>
             <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
-              A monitoring station of DTU Space on Bornholm confirms that GPS interference is real and frequent in this area in
-              2026. It does not confirm it for each day shown here.
+              A monitoring station of DTU Space on Bornholm, an island just west of this area, confirms that GPS interference
+              was real and frequent there in 2026. It does not confirm it for each day shown here.
             </div>
             <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
               The record is young, and the rates move as more days come in. {gnssSinceAugustLine(bands)}

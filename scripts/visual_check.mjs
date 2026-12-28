@@ -5376,10 +5376,10 @@ async function main() {
         const byFiled = name === "filingspaged" || name === "filings13fpaged";
         const is13f = name === "filings13fpaged";
         const want = is13f
-          ? { before: /2026-11-16 → 2026-11-18 · 3 of the 45 days asked for/, after: /2026-10-05 → 2026-11-18 · all 45 days/, next: /history\?filed_from=2026-10-05&filed_to=2026-11-13$/ }
+          ? { before: /2026-11-16 → 2026-11-18 · 3 of 45 days loaded/, after: /2026-10-05 → 2026-11-18 · all 45 days/, next: /history\?filed_from=2026-10-05&filed_to=2026-11-13$/ }
           : byFiled
-          ? { before: /2026-11-16 → 2026-11-18 · 3 of the 30 days asked for/, after: /2026-10-20 → 2026-11-18 · all 30 days/, next: /history\?filed_from=2026-10-20&filed_to=2026-11-13$/ }
-          : { before: /2026-11-14 → 2026-11-15 · 2 of the 30 days asked for/, after: /2026-10-17 → 2026-11-15 · all 30 days/, next: /history\?from=2026-10-17&to=2026-11-13$/ };
+          ? { before: /2026-11-16 → 2026-11-18 · 3 of 30 days loaded/, after: /2026-10-20 → 2026-11-18 · all 30 days/, next: /history\?filed_from=2026-10-20&filed_to=2026-11-13$/ }
+          : { before: /2026-11-14 → 2026-11-15 · 2 of 30 days loaded/, after: /2026-10-17 → 2026-11-15 · all 30 days/, next: /history\?from=2026-10-17&to=2026-11-13$/ };
         const cov = page.locator("[data-vt-coverage]");
         const before = (await cov.count()) ? await cov.first().innerText() : "";
         if (!want.before.test(before)) fail(`header does not state the loaded days ("${before}")`);
@@ -5393,13 +5393,13 @@ async function main() {
           if (!/\(days filed\)/.test(await page.locator(".vt-filings-sub").first().innerText())) fail("header does not say its days are filed days");
           const sum = page.locator("[data-vt-filed-summary]");
           const sumText = (await sum.count()) ? await sum.first().innerText() : "";
-          if (sumText !== "1 of 3 filed days complete against EDGAR's index · 1 partial · 1 not yet checked") fail(`filed-day summary reads "${sumText}"`);
+          if (sumText !== "1 of 3 days has every filing the SEC lists · 1 is missing some · 1 may be missing some") fail(`filed-day summary reads "${sumText}"`);
           const lines = await dayLines();
           // a Form 4 day holds transaction rows beside its filings; a 13F row IS a filing, so its line counts once
           const expect = [
-            ["2026-11-18", "sample", "Filed 2026-11-18 · 1 filing · sample · not yet checked against EDGAR's index · 1 row"],
-            ["2026-11-17", "complete", "Filed 2026-11-17 · 1 filing · complete · all 1 on EDGAR's index · 1 row"],
-            ["2026-11-16", "partial", "Filed 2026-11-16 · 1 filing · partial · 1 of the 624 on EDGAR's index · 1 row"],
+            ["2026-11-18", "sample", "Filed 2026-11-18 · 1 filing · may be missing some filings · 1 row"],
+            ["2026-11-17", "complete", "Filed 2026-11-17 · 1 filing · the one filing the SEC lists · 1 row"],
+            ["2026-11-16", "partial", "Filed 2026-11-16 · 1 filing · 1 of the 624 filings the SEC lists · 1 row"],
           ].map(([d, st, t]) => [d, st, is13f ? t.replace(/ · 1 row$/, "") : t]);
           // only the newest day starts open; the other two open from their own line
           const openNow = await page.locator(".vt-filings-dayrow").evaluateAll((els) => els.map((el) => el.getAttribute("data-open")).join(""));
@@ -5441,7 +5441,7 @@ async function main() {
             const all = "2026-11-18:sample 2026-11-17:complete 2026-11-16:partial 2026-11-13:complete 2026-11-06:partial 2026-10-20:sample";
             if (got !== all) fail(`after loading older days the filed-day lines are "${got}"`);
             const sumAfter = await page.locator("[data-vt-filed-summary]").first().innerText().catch(() => "");
-            if (sumAfter !== "2 of 6 filed days complete against EDGAR's index · 2 partial · 2 not yet checked") fail(`after loading older days the summary reads "${sumAfter}"`);
+            if (sumAfter !== "2 of 6 days have every filing the SEC lists · 2 are missing some · 2 may be missing some") fail(`after loading older days the summary reads "${sumAfter}"`);
           }
           if (!apiLog.some((u) => want.next.test(u))) fail(`the older page was not fetched through the server's next query (${apiLog.filter((u) => u.includes("history")).join(" , ")})`);
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-older.png`) });
@@ -5810,7 +5810,7 @@ async function main() {
         });
         if (!w) fail("no building line on the 503 + Retry-After answer");
         else {
-          if (!/^Building the fleet series from the aircraft archive after a server restart — asked at \d{1,2}:\d{2}( ?[AP]M)?; asking again in 5 s\.$/.test(w.text)) fail(`the building line reads "${w.text}"`);
+          if (!/^The site restarted and is adding up these flights again\. We last checked at \d{1,2}:\d{2}( ?[AP]M)? and will check again in 5 seconds\.$/.test(w.text)) fail(`the building line reads "${w.text}"`);
           if (w.left < 0 || w.right > w.vw + 0.5) fail(`the building line runs outside the window (${Math.round(w.left)}..${Math.round(w.right)} of ${w.vw})`);
           if (w.over > 1) fail(`the page scrolls sideways by ${w.over}px while building`);
           if (w.table) fail("a table is drawn while the server is building");
@@ -5835,7 +5835,7 @@ async function main() {
           if (!cov) fail("no coverage note above the table (fl1)");
           else {
             if (cov.kind !== "break") fail(`coverage note kind ${cov.kind}, expected break`);
-            if (!/week of 2026-08-11 \(2\.8×\)/.test(cov.text) || !/do not compare/.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
+            if (!/^We see more flights since 2026-08-11, so hours before and after don't compare\./.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
             if (cov.left < 0 || cov.right > cov.vw + 0.5) fail(`coverage note runs outside the window (${Math.round(cov.left)}..${Math.round(cov.right)} of ${cov.vw})`);
             if (cov.over > 1) fail(`the page scrolls sideways by ${cov.over}px with the coverage column`);
             if (!cov.head.includes("Hours since 2026-08-11")) fail(`no "Hours since 2026-08-11" column (${cov.head.join(" | ")})`);

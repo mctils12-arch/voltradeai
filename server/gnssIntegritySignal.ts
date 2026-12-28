@@ -148,7 +148,7 @@ export function gate2Verdict(verdicts: BandVerdict[]): "PASS" | "FAIL" | "INCONC
 // Baltic candidate = documented Russian GPS jamming corridor; control =
 // NY + Paris, ordinary GPS reception, no known jamming activity.
 export const CANDIDATE_BBOX: Bbox = { lamin: 53, lamax: 60, lomin: 17, lomax: 24 };
-export const CANDIDATE_LABEL = "Baltic corridor (Gdańsk–Bornholm–Gotland)";
+export const CANDIDATE_LABEL = "Baltic corridor (Gdańsk to Gotland)"; // the box starts at 17 E, so Bornholm (15 E) is outside it
 export const CONTROL_BBOX: Bbox = { lamin: 35, lamax: 55, lomin: -80, lomax: 10 };
 export const CONTROL_LABEL = "NY + Paris control region";
 

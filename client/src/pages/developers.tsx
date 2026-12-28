@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Button, Group, Notice, Row } from "@/components/house";
+import { comingLine, endpointLine, hasFullNotes } from "@/lib/endpointWords";
+import { Button, Explain, Group, Notice, Row } from "@/components/house";
 import { stripPictographs } from "@/lib/tradeWords";
 import "../house.account.css";
 
@@ -162,7 +163,7 @@ export default function DevelopersPage() {
           We are not a basemap competitor: the atlas layers rest on the same
           open geospatial foundation as any Earth viewer, and we name every
           source. What a static atlas can&apos;t offer is what this API is
-          for: live movement, entity fusion, market-validated signals, and
+          for: live movement, entity fusion, tested signals, and
           programmatic access to all of it. Live vs. coming is stated per
           endpoint below; no claim is made to proprietary imagery.
         </p>
@@ -197,7 +198,8 @@ export default function DevelopersPage() {
                 return (
                   <article className="vt-h-acct-endpoint" key={e.path}>
                     <h3><span>GET</span><code>{e.path}</code></h3>
-                    <p>{stripPictographs(e.desc)}</p>
+                    <p>{endpointLine(e.path, e.desc)}</p>
+                    {hasFullNotes(e.path, e.desc) && <Explain label="Full technical notes"><p>{stripPictographs(e.desc)}</p></Explain>}
                     {e.params !== "-" && <p className="vt-h-note">Parameters: <code>{e.params}</code></p>}
                     <div className="vt-h-acct-code">
                       <pre className="vt-dev-code">{curl}</pre>
@@ -252,7 +254,7 @@ export default function DevelopersPage() {
             </div>
             <Group title="Coming, not live yet">
               <ul className="vt-h-list">
-                {meta.coming_gated.map((g) => <li key={g}>{stripPictographs(g)}</li>)}
+                {meta.coming_gated.map((g) => <li key={g}>{comingLine(g)}</li>)}
               </ul>
             </Group>
             <Group title="License marks travel with every response">

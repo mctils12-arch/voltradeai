@@ -40,6 +40,13 @@ export function ageLabel(asOfMs: number | null | undefined, nowMs: number): stri
   return d < 60000 ? "under a minute ago" : `${span(d)} ago`;
 }
 
+/** One turn of the page's two-minute timer: the clock moves on every turn, so
+ *  ages stay right when the update that goes with it fails. */
+export const refreshTurn = (retry: () => void, setNow: (ms: number) => void, clock: () => number = Date.now) => (): void => {
+  setNow(clock());
+  retry();
+};
+
 /** Signed, one decimal; a missing prior week is a dash, not 0%. */
 export function signedPct(p: number | null | undefined): string {
   if (typeof p !== "number" || !Number.isFinite(p)) return "—";

@@ -38,6 +38,7 @@ import { useFlip } from "@/cockpit/useFlip";
 import { FloatWin } from "@/cockpit/FloatWin";
 import { PanelBoundary } from "@/cockpit/PanelBoundary";
 import { Panel, LookupBox, NotRecorded, ICONS } from "@/bot/panels";
+import { extractErrorMessage } from "@/lib/errorText";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
 import { getActiveTicker, normalizeTicker, setActiveTicker, subscribeActiveTicker } from "@/lib/activeTicker";
 import { resetTradeBackdrop, setTradeBackdrop } from "@/lib/tradeBackdrop";
@@ -104,7 +105,7 @@ function routeParts(hash: string): [TradeTab, AnalyzeSectionId] {
   return [root as TradeTab, (sub ?? "options") as AnalyzeSectionId];
 }
 
-export default function TradePage({ tab, section, authenticated, isOwner }: { tab: TradeTab; section: AnalyzeSectionId; authenticated: boolean; isOwner: boolean }) {
+export default function TradePage({ tab, section, menuPress = 0, authenticated, isOwner }: { tab: TradeTab; section: AnalyzeSectionId; /** counts menu choices: choosing the open one again still opens it */ menuPress?: number; authenticated: boolean; isOwner: boolean }) {
   const sym = useSyncExternalStore(subscribeActiveTicker, getActiveTicker, getActiveTicker);
   const q = useAnalyze(sym);
   const data = q.data && !q.data.error ? q.data : undefined;
@@ -178,7 +179,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
   const setView = useCallback((v: "page" | "panels") => { setViewState(v); writeView(v); }, []);
   const [sheet, setSheet] = useState<SectionId>(() => sectionForRoute(tab, section));
   const heading = useRef<SectionId | null>(null); // a press inside the page that also changes the address
-  useEffect(() => { setSheet(heading.current ?? sectionForRoute(tab, section)); heading.current = null; }, [tab, section]);
+  useEffect(() => { setSheet(heading.current ?? sectionForRoute(tab, section)); heading.current = null; }, [tab, section, menuPress]);
   const openSection = useCallback((id: SectionId) => {
     setSheet(id);
     const to = routeForSection(id, sym);
@@ -199,7 +200,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
 
   const needsSym = (what: string) => <div className="vt-bot-empty">{what} will show here once a symbol is open. Type one in the look-up box, or press /.</div>;
   const loading = <div className="vt-bot-empty" role="status">Loading {sym}…</div>;
-  const failed = q.isError || q.data?.error ? <Notice tone="bad" title={`${sym} did not load`}>{q.data?.error ?? (q.error instanceof Error ? q.error.message : "Try the look-up again.")}</Notice> : null;
+  const failed = q.isError || q.data?.error ? <Notice tone="bad" title={`${sym} did not load`}>{q.data?.error ?? extractErrorMessage(q.error, "Try the look-up again.")}</Notice> : null;
 
   const stockBody: Record<"research" | "fundamentals" | "events", ReactNode> = {
     research: (isRequested(heavy, "research", sym) ? <ResearchBody ticker={sym} /> : onRequest("research", `Load research for ${sym}`, `A verdict on ${sym} from six weighted parts: fundamentals, valuation, supply and demand, market context, SEC filings and options. It takes several seconds.`)),

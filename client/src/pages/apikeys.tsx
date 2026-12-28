@@ -45,6 +45,7 @@ function fmtDate(ms: number | null): string {
 
 export default function ApiKeysPage() {
   const [me, setMe] = useState<AuthMe | null>(null);
+  const [meFailed, setMeFailed] = useState(false);
   const [data, setData] = useState<KeysResponse | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [label, setLabel] = useState("");
@@ -63,12 +64,14 @@ export default function ApiKeysPage() {
       .catch(() => setLoadErr("Couldn't load your keys. Try refreshing the page."));
   };
 
-  useEffect(() => {
+  const readAccount = () => {
+    setMeFailed(false);
     apiRequest("GET", "/api/auth/me")
       .then((r) => r.json())
       .then((d) => { setMe(d); if (d.authenticated) loadKeys(); })
-      .catch(() => setMe({ authenticated: false }));
-  }, []);
+      .catch(() => setMeFailed(true)); // not "signed out": we could not ask
+  };
+  useEffect(readAccount, []);
 
   const createKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +123,9 @@ export default function ApiKeysPage() {
   if (!me) {
     return (
       <div className="vt-dev-page vt-h-acct">
-        <Notice>Loading your account…</Notice>
+        {meFailed
+          ? <Notice tone="bad" title="Your account didn't load" action={<Button onClick={readAccount}>Try again</Button>}>It may be a short outage.</Notice>
+          : <Notice>Loading your account…</Notice>}
       </div>
     );
   }

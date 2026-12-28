@@ -62,7 +62,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
           <div className="vt-filings-sub">
             Methane plumes seen by satellite, grouped by the nearest known mine or oil and gas site.{" "}
             {stats && !feed.warming ? `${stats.length} site${stats.length === 1 ? "" : "s"}. ` : ""}
-            <a href="https://globalenergymonitor.org/projects/global-oil-gas-plant-tracker/" target="_blank" rel="noreferrer">Global Energy Monitor <ExternalLink size={11} /></a>
+            <a href="https://globalenergymonitor.org/" target="_blank" rel="noreferrer">Global Energy Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>

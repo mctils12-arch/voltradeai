@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FeedBody, fetchJson, feedPhase, keptAtOf, savedAgo } from "./feed";
+import { FeedBody, fetchJson, feedPhase, isInterim, keptAtOf, savedAgo } from "./feed";
 
 (globalThis as { React?: typeof React }).React = React; // tsx compiles JSX to React.createElement
 
@@ -59,4 +59,24 @@ test("the page shows a saved answer as data, with its line above", () => {
   const html = (f: object) => renderToStaticMarkup(createElement(FeedBody, { feed: f as any, children: "FIGURES" }));
   assert.match(html({ ...feed, keptAt: data.kept_at }), /Saved \d+ \w+ ago\..*FIGURES/);
   assert.equal(html({ ...feed, keptAt: null }), "FIGURES");
+});
+
+test("a page that has stopped asking says so and offers the button", () => {
+  const at = "2026-12-27T20:00:00.000Z";
+  const base = { error: false, loading: false, retry: () => {} };
+  const html = (f: object) => renderToStaticMarkup(createElement(FeedBody, { feed: f as any, children: "FIGURES" }));
+  const warm = { ...base, data: { warming_up: true }, warming: true };
+  assert.match(html({ ...warm, stalled: false }), /updates by itself/);
+  assert.doesNotMatch(html({ ...warm, stalled: true }), /updates by itself/);
+  assert.match(html({ ...warm, stalled: true }), /isn&#x27;t available right now.*Try again/);
+  const kept = { ...base, data: { rows: [1], kept_at: at }, warming: false, keptAt: at };
+  assert.match(html({ ...kept, stalled: false }), /updates by itself.*FIGURES/);
+  assert.match(html({ ...kept, stalled: true }), /has not arrived yet.*Try again.*FIGURES/);
+  assert.doesNotMatch(html({ ...kept, stalled: true }), /updates by itself/);
+});
+
+test("only a warm-up or a saved answer is asked again on its own", () => {
+  assert.equal(isInterim({ warming_up: true }), true);
+  assert.equal(isInterim({ rows: [], kept_at: "2026-12-27T20:00:00.000Z" }), true);
+  for (const d of [null, {}, { rows: [] }, { warming_up: false }]) assert.equal(isInterim(d), false);
 });

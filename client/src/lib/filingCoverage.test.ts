@@ -26,14 +26,14 @@ test("REGRESSION: the live Form 4 page is six of thirty days, and the words say 
   assert.equal(c.windowDays, 30);
   assert.equal(c.coveredDays, 6);
   assert.equal(c.truncated, true);
-  assert.equal(coverageWords(c), "2026-11-10 → 2026-11-15 · 6 of the 30 days asked for — older days not loaded");
+  assert.equal(coverageWords(c), "2026-11-10 → 2026-11-15 · 6 of 30 days loaded");
   assert.equal(loadOlderLabel(c, false), "Load older days (24 days before 2026-11-10 not loaded)");
   assert.equal(loadOlderLabel(c, true), "Loading older days…");
 });
 
 test("REGRESSION: the live 13F page is two of forty-five days", () => {
   const c = readCoverage(F13_LIVE)!;
-  assert.equal(coverageWords(c), "2026-11-14 → 2026-11-15 · 2 of the 45 days asked for — older days not loaded");
+  assert.equal(coverageWords(c), "2026-11-14 → 2026-11-15 · 2 of 45 days loaded");
 });
 
 test("a complete page says 'all N days' and offers nothing older", () => {
@@ -56,7 +56,7 @@ test("a payload that states no coverage yields none: the page claims no window i
 test("truncated with no way to continue still reads as truncated, and renders no button", () => {
   const c = readCoverage({ ...FORM4_LIVE, next: null })!;
   assert.equal(c.truncated, true);
-  assert.match(coverageWords(c), /6 of the 30 days asked for/);
+  assert.match(coverageWords(c), /6 of 30 days loaded$/);
   assert.equal(loadOlderLabel(c, false), null);
   // a `next` that is not a query string is not followed
   assert.equal(readCoverage({ ...FORM4_LIVE, next: "https://example.com/x" })!.next, null);
@@ -128,12 +128,12 @@ test("REGRESSION 2026-11-16: the earnings-language history payload reads as 7 of
   };
   const c = readCoverage(live);
   assert.ok(c);
-  assert.equal(coverageWords(c), "2026-11-10 → 2026-11-16 · 7 of the 30 days asked for — older days not loaded");
+  assert.equal(coverageWords(c), "2026-11-10 → 2026-11-16 · 7 of 30 days loaded");
   assert.equal(loadOlderLabel(c, false), "Load older days (23 days before 2026-11-10 not loaded)");
   // the older page the server's `next` returns continues the run: the walk goes on, no gap is claimed
   const older = { window: { from: "2026-10-18", to: "2026-11-09" }, covered: { from: "2026-10-30", to: "2026-11-09" }, truncated: true, next: "?from=2026-10-18&to=2026-10-29" };
   const after = extendCoverage(c!, older);
-  assert.equal(coverageWords(after), "2026-10-30 → 2026-11-16 · 18 of the 30 days asked for — older days not loaded");
+  assert.equal(coverageWords(after), "2026-10-30 → 2026-11-16 · 18 of 30 days loaded");
   assert.equal(after.next, "?from=2026-10-18&to=2026-10-29");
 });
 
@@ -160,7 +160,7 @@ const FILED_OLDER = { window_by: "filed_day", window: { from: "2026-10-20", to: 
 test("a filed-day page is read as one, and an archive-day page still is not", () => {
   const c = readCoverage(FILED_LIVE)!;
   assert.equal(c.by, "filed_day");
-  assert.equal(coverageWords(c), "2026-11-16 → 2026-11-18 · 3 of the 30 days asked for — older days not loaded");
+  assert.equal(coverageWords(c), "2026-11-16 → 2026-11-18 · 3 of 30 days loaded");
   assert.equal(readCoverage(FORM4_LIVE)!.by, "archive_day");
   assert.equal(readCoverage({ ...FORM4_LIVE, window_by: "archive_day" })!.by, "archive_day");
 });
@@ -172,7 +172,7 @@ test("REGRESSION (live 2026-11-18): the walk crosses a weekend — Monday's page
   assert.equal(e.by, "filed_day");
   assert.equal(e.truncated, true);
   assert.equal(e.next, "?filed_from=2026-10-20&filed_to=2026-11-09");
-  assert.equal(coverageWords(e), "2026-11-10 → 2026-11-18 · 9 of the 30 days asked for — older days not loaded");
+  assert.equal(coverageWords(e), "2026-11-10 → 2026-11-18 · 9 of 30 days loaded");
   // the same two pages read as archive days must still stop: 11-13 is not the day before 11-16
   const asArchive = extendCoverage({ ...c, by: "archive_day" }, { ...FILED_OLDER, window_by: undefined });
   assert.deepEqual(asArchive.covered, c.covered);
@@ -209,17 +209,22 @@ test("each filed day says how it compares with EDGAR's index: complete, partial,
   const days = readFiledDays(FILED_LIVE);
   assert.deepEqual(days.map((d) => d.day), ["2026-11-18", "2026-11-17", "2026-11-16"]);
   assert.deepEqual(days.map(filedDayState), ["sample", "complete", "complete"]);
-  assert.equal(filedDayWords(days[0]), "sample · not yet checked against EDGAR's index");
-  assert.equal(filedDayWords(days[1]), "complete · all 1,047 on EDGAR's index");
+  assert.equal(filedDayWords(days[0]), "may be missing some filings");
+  assert.equal(filedDayWords(days[1]), "all 1,047 filings the SEC lists");
   // 2026-11-06 as the refill left it on 2026-11-18: 512 held of 515 listed (3 fetches failed)
   const partial = readFiledDays({ filed_days: [{ day: "2026-11-06", filings: 512, edgar_index: 515, complete: false }] })[0];
   assert.equal(filedDayState(partial), "partial");
-  assert.equal(filedDayWords(partial), "partial · 512 of the 515 on EDGAR's index");
-  assert.equal(filedDaysSummary(days), "2 of 3 filed days complete against EDGAR's index · 1 not yet checked");
-  assert.equal(filedDaysSummary([...days, partial]), "2 of 4 filed days complete against EDGAR's index · 1 partial · 1 not yet checked");
-  assert.equal(filedDaysSummary(days.slice(1)), "all 2 filed days are complete against EDGAR's index");
-  assert.equal(filedDaysSummary(days.slice(1, 2)), "the 1 filed day is complete against EDGAR's index");
+  assert.equal(filedDayWords(partial), "512 of the 515 filings the SEC lists");
+  assert.equal(filedDaysSummary(days), "2 of 3 days have every filing the SEC lists · 1 may be missing some");
+  assert.equal(filedDaysSummary([...days, partial]), "2 of 4 days have every filing the SEC lists · 1 is missing some · 1 may be missing some");
+  assert.equal(filedDaysSummary(days.slice(1)), "All 2 days have every filing the SEC lists");
+  assert.equal(filedDaysSummary(days.slice(1, 2)), "This day has every filing the SEC lists");
+  assert.equal(filedDaysSummary([partial]), "This day is missing some filings");
+  assert.equal(filedDaysSummary(days.slice(0, 1)), "This day may be missing some filings");
   assert.equal(filedDaysSummary([]), "");
+  // as many held as listed but not the same ones: never a count that reads as whole
+  assert.equal(filedDayWords({ day: "2026-11-06", filings: 515, edgarIndex: 515, complete: false }), "may be missing some filings");
+  assert.equal(filedDayWords({ day: "2026-11-06", filings: 1, edgarIndex: 1, complete: true }), "the one filing the SEC lists");
 });
 
 test("a day is never called complete without EDGAR's count, and malformed entries are dropped", () => {

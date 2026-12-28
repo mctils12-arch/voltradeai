@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, TrendingUp, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
+import { historyCount, noHistoryLine } from "@/lib/shortVolumeWords";
 
 interface TopRatioRow { symbol: string; short_ratio: number; total_vol: number; market: string; }
 interface Summary {
@@ -41,7 +42,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
   const trend = trendFeed.data?.trend ?? [];
   const [query, setQuery] = useState("");
   const [symbol, setSymbol] = useState<string | null>(null);
-  const historyFeed = useFeed<{ series?: SymbolPoint[] }>(
+  const historyFeed = useFeed<{ series?: SymbolPoint[]; days_on_file?: number }>(
     symbol ? `/api/data/short-volume/history?symbol=${encodeURIComponent(symbol)}&days=90` : null,
   );
   const series = historyFeed.data?.series ?? [];
@@ -113,7 +114,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
             </button>
             {symbol && historyFeed.data && (
               <span className="vt-filings-count">
-                {series.length} day{series.length === 1 ? "" : "s"} for {symbol}
+                {historyCount(series.length, symbol)}
               </span>
             )}
           </form>
@@ -122,7 +123,7 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
             <div className="vt-shortvol-symwrap" ref={historyRef} data-vt-shortvol-history={symbol}>
               <FeedBody feed={historyFeed}>
               {series.length === 0 ? (
-                <div className="vt-filings-state">FINRA lists no short-sale volume for {symbol} in the last 90 days. Check the ticker.</div>
+                <div className="vt-filings-state">{noHistoryLine(symbol, historyFeed.data?.days_on_file)}</div>
               ) : (
                 <>
                   <Sparkline points={series.map((p) => p.short_ratio)} width={320} height={48} />

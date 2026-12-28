@@ -540,6 +540,12 @@ export async function buildGraph(opts: BuildGraphOpts = {}): Promise<EverythingG
   };
 }
 
+/** ?hops= as the reader wrote it, 0 to 3; anything that is not a number is 1. "0" used to come out as 1. */
+export function parseHops(raw: unknown): number {
+  const n = Number.parseInt(String(raw ?? "1"), 10);
+  return Number.isFinite(n) ? Math.max(0, Math.min(3, n)) : 1;
+}
+
 /** BFS neighborhood of one entity, both edge directions, up to `hops` away.
  *  `entity` may be a full node id (company:STLD) or a bare ticker/MMSI/CIK —
  *  resolved case-insensitively against company tickers first, then any node

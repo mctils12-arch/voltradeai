@@ -15,6 +15,7 @@ import { ArrowLeft, ExternalLink, Sprout } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
 import { goodExcellentSeries, type CropTrendWeek } from "@/lib/historySeries";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { cropMissingLine, cropsToShow } from "@/lib/dataPageWords";
 
 interface ConditionRow {
   commodity: string;      // CORN | SOYBEANS
@@ -116,7 +117,7 @@ export default function CropConditionsView({ onBack }: { onBack: () => void }) {
   const hist = useTrend<CropTrendWeek>("/api/data/crop-conditions/history?weeks=52");
   const showHistory = !!data && data.enabled !== false;
 
-  const commodities = Array.from(new Set((data?.rows ?? []).map((r) => r.commodity))).sort();
+  const commodities = Array.from(new Set((data?.rows ?? []).map((r) => r.commodity)));
 
   return (
     <div className="vt-filings-page" role="region" aria-label="USDA crop condition ratings">
@@ -143,12 +144,17 @@ export default function CropConditionsView({ onBack }: { onBack: () => void }) {
         <div className="vt-shortvol-body">
           {commodities.length > 0 && (
             <div className="vt-cropcond-body">
-              {commodities.map((c) => (
-                <CommodityBar key={c} commodity={c} rows={(data!.rows ?? []).filter((r) => r.commodity === c)} />
+              {cropsToShow(commodities).map(({ crop, hasRating }) => hasRating ? (
+                <CommodityBar key={crop} commodity={crop} rows={(data!.rows ?? []).filter((r) => r.commodity === crop)} />
+              ) : (
+                <div key={crop} className="vt-cropcond-commodity">
+                  <div className="vt-cropcond-commodity-head"><span className="vt-cropcond-commodity-name">{cropName(crop)}</span></div>
+                  <div className="vt-cropcond-note">{cropMissingLine(cropName(crop))}</div>
+                </div>
               ))}
             </div>
           )}
-            <HistorySection heading="Share rated good or excellent, week by week (up to 52 weeks we have saved)" state={hist.state} reason="This feed isn't switched on yet.">
+            <HistorySection heading="Share rated good or excellent, week by week (up to 52 weeks we have saved)" state={hist.state} retry={hist.retry} reason="This feed isn't switched on yet.">
               {(["corn", "soybeans"] as const).map((c) => (
                 <HistoryChart key={c} unit="week"
                   title={c === "corn" ? "Corn" : "Soybeans"}

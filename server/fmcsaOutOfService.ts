@@ -218,7 +218,7 @@ export function backfillOosOrdersFromArchive(baseDir?: string, nowMs?: number, d
 
 // ── Cache + poll ────────────────────────────────────────────────────────────
 
-let cache: { at: number; obs: OosOrderObs[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; obs: OosOrderObs[] } | null = null;
 let polling = false;
 
 export function latestOosOrders() {
@@ -229,7 +229,7 @@ export async function refreshOosOrders(fetchImpl: FetchFn = fetch as any, nowMs?
   try {
     const obs = await fetchOosOrders(fetchImpl, nowMs);
     const next = resolveCacheItems(cache !== null, obs ?? [], () => backfillOosOrdersFromArchive(undefined, nowMs));
-    if (next) cache = { at: Date.now(), obs: next };
+    if (next) cache = { at: Date.now(), obs: next, fromSaved: !obs?.length };
     if (obs !== null) {
       archiveOosOrders(obs, undefined, nowMs);
       gzipOldOosDays(undefined, nowMs);

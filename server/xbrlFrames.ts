@@ -380,7 +380,15 @@ export async function xbrlCompanyView(cik: number, baseDir?: string, now: Date =
   return { kind: "raw", source: SOURCE, attribution: ATTRIBUTION, note: NOTE, cik, name: entity?.name ?? null, loc: entity?.loc ?? null, ticker, facts };
 }
 
-/** `?q=` on the company route: a CIK (digits) or a ticker. */
+/** The SEC's ticker list could not be read, so a ticker cannot be looked up.
+ *  Not the same as "no company has that ticker". */
+export class TickerListUnavailableError extends Error {
+  constructor() { super("the SEC ticker list could not be read"); this.name = "TickerListUnavailableError"; }
+}
+
+/** `?q=` on the company route: a CIK (digits) or a ticker. Throws
+ *  TickerListUnavailableError when a ticker is asked for and the list is empty
+ *  (getCikTickerMap answers a failed read with an empty map). A CIK needs no list. */
 export async function resolveCompanyQuery(q: string, tickers: () => Promise<Map<string, string>> = () => getCikTickerMap()): Promise<{ cik: number; ticker: string | null } | null> {
   const s = q.trim().toUpperCase();
   if (!s || s.length > 12) return null;
@@ -390,6 +398,7 @@ export async function resolveCompanyQuery(q: string, tickers: () => Promise<Map<
     return cik > 0 ? { cik, ticker: map.get(String(cik)) ?? null } : null;
   }
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)) return null;
+  if (map.size === 0) throw new TickerListUnavailableError();
   for (const [cik, t] of map) if (t.toUpperCase() === s) return { cik: Number(cik), ticker: t };
   return null;
 }
@@ -466,6 +475,7 @@ export function registerXbrlFramesRoutes(app: Express, env: NodeJS.ProcessEnv = 
       if (!hit) return res.status(404).json({ error: "no company for that ticker or CIK" });
       res.json(await xbrlCompanyView(hit.cik, undefined, new Date(), hit.ticker));
     } catch (e: unknown) {
+      if (e instanceof TickerListUnavailableError) return res.status(503).json({ error: e.message, reason: "ticker_list" });
       console.error("[datacore] xbrlframes company:", e instanceof Error ? e.message : e);
       res.status(500).json({ error: "could not read the fundamentals record" });
     }

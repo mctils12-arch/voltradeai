@@ -21,6 +21,7 @@
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Building2 } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
 
 interface BankFailure {
   cert: number | null;
@@ -40,7 +41,10 @@ interface FailuresResponse {
   kind: string;
   source?: string;
   attribution?: string;
-  time?: string;
+  /** when our server last read the FDIC's list (epoch ms) */
+  time?: number;
+  /** the source did not answer after a restart: these are saved rows, and the time is not a reading */
+  from_saved?: boolean;
   count?: number;
   note?: string;
   warming_up?: boolean;
@@ -74,6 +78,7 @@ export default function BankFailuresView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">US bank failures</div>
           <div className="vt-filings-sub">
             {feed.warming || !data ? "The most recent US banks" : `The ${failures.length} most recent US banks`} to fail or need FDIC help, newest first.{" "}
+            {data?.from_saved ? SAVED_ROWS_LINE : readAtLine("List last read", data?.time)}{" "}
             <a href="https://banks.data.fdic.gov/docs/" target="_blank" rel="noreferrer">Source: FDIC Bank Data API <ExternalLink size={11} /></a>
           </div>
         </div>

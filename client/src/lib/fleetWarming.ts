@@ -37,9 +37,9 @@ export const clockOf = (ms: number): string => new Date(ms).toLocaleTimeString([
  *  only when it is still ahead of the moment the page asked. */
 export function fleetWarmingLine(w: { retryS: number; dueAt: string | null }, askedAtMs: number, clock = clockOf): string {
   const due = w.dueAt ? Date.parse(w.dueAt) : NaN;
-  const start = Number.isFinite(due) && due > askedAtMs ? ` (the build starts at ${clock(due)})` : "";
-  return `Building the fleet series from the aircraft archive after a server restart${start} — asked at ${clock(askedAtMs)}; asking again in ${w.retryS} s.`;
+  const start = Number.isFinite(due) && due > askedAtMs ? `, starting at ${clock(due)}` : "";
+  return `The site restarted and is adding up these flights again${start}. We last checked at ${clock(askedAtMs)} and will check again in ${w.retryS} seconds.`;
 }
 
 /** The map row's status note while the series is being built. */
-export const FLEET_ROW_WARMING_NOTE = "building from the aircraft archive after a restart — asking again in 5 min";
+export const FLEET_ROW_WARMING_NOTE = "adding up flights after a restart, checking again in 5 minutes";

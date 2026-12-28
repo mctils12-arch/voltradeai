@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FileSearch, RefreshCw, Search } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { LIVE_ANALYSIS, ON_FOCUS } from "@/lib/liveRefresh";
 import {
   type Dossier, type RangeH, type LayerMeta, type Plan, type Trend, type EventItem,
@@ -237,9 +238,11 @@ export default function TickerDossierPage() {
       {!sym ? (
         <div className="vt-ds-state"><b>Look up any stock.</b> The dossier reads it like a weather forecast — the market, then the sector, then the stock, its options and its news — and leads with what is genuinely forecastable: how far the price is likely to move. Direction is shown only where a signal has a measured record.</div>
       ) : q.isLoading ? <Skeleton /> : q.isError && !d ? (
-        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 180)}</div>
+        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> {extractErrorMessage(q.error, "Try again in a moment.")}</div>
       ) : d && d.errors?.symbol ? (
         <div className="vt-ds-state"><b>{d.symbol || input}</b> is not a symbol the dossier can read: {d.errors.symbol}</div>
+      ) : d && !st && d.errors?.dossier ? (
+        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> The server's own run failed, so this says nothing about {d.symbol}. Try again in a moment.</div>
       ) : d && st?.status !== "live" ? (
         <div className="vt-ds-state"><b>No price history for {d.symbol}.</b> {st?.reason ?? d.errors?.stock ?? d.errors?.dossier ?? "The symbol may be delisted, an OTC name, or not on Alpaca's feed."}</div>
       ) : d && st ? (
@@ -277,7 +280,7 @@ export default function TickerDossierPage() {
             </Panel>
 
             <Panel id="vt-ds-botread" title="The bot's own read" meta={lk.isLoading ? "scoring…" : botScore !== null ? `deep score ${botScore.toFixed(1)}` : "no score"}>
-              <p className="vt-ds-note">{lk.isLoading ? "the bot is scoring this name through its scan path…" : botScore !== null ? <>deep score <b className="vt-ds-m">{botScore.toFixed(1)}</b>{lk.data?.regime ? ` vs MIN_SCORE ${lk.data.regime.min_score}` : ""} · {lk.data?.decision?.verdict ?? "undecided"}</> : "no bot score (the look-up could not score this name)"}</p>
+              <p className="vt-ds-note">{lk.isLoading ? "the bot is scoring this name through its scan path…" : botScore !== null ? <>deep score <b className="vt-ds-m">{botScore.toFixed(1)}</b>{lk.data?.regime ? ` vs MIN_SCORE ${lk.data.regime.min_score}` : ""} · {lk.data?.decision?.verdict ?? "undecided"}</> : lk.isError ? "the look-up request failed, so there is no score to show" : "no bot score (the look-up could not score this name)"}</p>
               <p className="vt-ds-note"><b>past candidates in this score band</b> {decileLine(dec, d.bot_track?.base)}</p>
               {dec && dec.d20.n ? <p className="vt-ds-note">{decileLine(dec, d.bot_track?.base, "d20")}</p> : null}
               {d.bot_guards ? (

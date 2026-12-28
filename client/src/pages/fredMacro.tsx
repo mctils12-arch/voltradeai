@@ -192,7 +192,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th className="num">{active.label} ({active.unit})</th>
+                    <th className="num">{active.label}</th>
                   </tr>
                 </thead>
                 <tbody>

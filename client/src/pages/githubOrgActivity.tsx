@@ -96,7 +96,7 @@ export default function GithubOrgActivityView({ onBack }: { onBack: () => void }
             work. This shows the reported counts. It is not a forecast.
           </div>
           {rows.length === 0 && <div className="vt-filings-state">No finished week has been saved yet.</div>}
-          <HistorySection heading="All 15 companies, week by week (up to 26 weeks we have saved)" state={hist.state} reason={hist.reason}>
+          <HistorySection heading="All 15 companies, week by week (up to 26 weeks we have saved)" state={hist.state} retry={hist.retry} reason={hist.reason}>
             <HistoryChart unit="week" title="Merged pull requests"
               points={githubSeries(hist.trend ?? [], "total_merged_prs")}
               format={(v) => v.toLocaleString("en-US")} footnote={coverage} />

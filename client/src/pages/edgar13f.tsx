@@ -24,9 +24,10 @@
 // build) is labelled as that and keeps the flat capped list.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Landmark } from "lucide-react";
-import { coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
+import { MAY_MISS_FILINGS, coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
 import { dayFilingsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown, showMoreLabel } from "@/lib/filingDayGroups";
 import { FeedBody } from "@/lib/feed";
+import { heldAmountText } from "@/lib/dataPageWords";
 import { noHoldingsReason } from "@/lib/pageFigures";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { scrollToDetails } from "@/lib/scrollToDetails";
@@ -185,7 +186,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                               <span>
                                 <span className="vt-filings-dayrow-day">Filed {g.day || "on an unstated day"}</span>
                                 <span data-vt-day-rows> · {dayFilingsWords(st ? st.filings : null, g.rows.length)}</span>
-                                <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : "sample · not yet checked against EDGAR's index"}</span>
+                                <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : MAY_MISS_FILINGS}</span>
                               </span>
                             </button>
                           </th>
@@ -279,7 +280,7 @@ function Institutional13FView({ onBack, retry }: { onBack: () => void; retry: ()
                       <td data-l="Issuer">{h.issuer || "—"}{h.putCall ? ` (${h.putCall})` : ""}</td>
                       <td data-l="Class">{h.titleOfClass || "—"}</td>
                       <td data-l="Value" className="num">{fmtUSD(h.value)}</td>
-                      <td data-l="Shares" className="num">{h.shares != null ? h.shares.toLocaleString() : "—"}{h.sharesType ? ` ${h.sharesType}` : ""}</td>
+                      <td data-l="Shares" className="num">{heldAmountText(h.shares, h.sharesType)}</td>
                       <td data-l="Who decides">{DISCRETION_WORDS[h.discretion ?? ""] ?? h.discretion ?? "—"}</td>
                     </tr>
                   ))}

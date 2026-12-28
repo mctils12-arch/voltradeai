@@ -4,7 +4,7 @@
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
-import { fuelPart, hourLabel, newestHoursLine } from "@/lib/gridWords";
+import { fuelPart, hourLabel, newestHoursLine, unreadLine } from "@/lib/gridWords";
 
 interface FuelMixEntry { fueltype: string; latest_mwh: number | null }
 interface RespondentGenerationStat {
@@ -25,6 +25,8 @@ interface GridGenerationResponse {
   respondents?: RespondentGenerationStat[];
   warming_up?: boolean;
   error?: string;
+  /** the server's last read; first_failed lists the operator codes it could not get */
+  poll?: { first_failed?: string[] } | null;
 }
 
 const RESPONDENT_LABELS: Record<string, string> = {
@@ -49,6 +51,7 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
   const data = feed.data;
 
   const respondents = data?.respondents ?? [];
+  const unread = unreadLine(data?.poll?.first_failed, respondents.map((r) => r.respondent), (c) => RESPONDENT_LABELS[c] ?? c);
   // largest generation first, unknowns last
   const ranked = [...respondents].sort((a, b) => (b.total_mwh ?? -1) - (a.total_mwh ?? -1));
 
@@ -77,6 +80,7 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             {data.count != null ? `${num(data.count)} rows: the lower 48 as a whole, the large grid operators and some regions. The regions overlap the total, so don't add them up.` : ""}
           </div>
+          {unread && <div className="vt-filings-sub" role="note">{unread}</div>}
           <div className="vt-filings-sub">
             This shows the reported numbers. It is not a forecast. Generation is net, so storage shows a negative number
             while it charges. Shares are of the row's total for that hour.

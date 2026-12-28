@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Handshake, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { PAGE_ROWS, contractsLine, shownLine } from "@/lib/contractsView";
+import { PAGE_ROWS, contractsLine, noAwardsLine, shownLine } from "@/lib/contractsView";
 
 interface ContractTxn {
   aid: string;
@@ -47,10 +47,10 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
   const [matchedOnly, setMatchedOnly] = useState(true);
 
 
-  const matching = useMemo(() => {
+  // every award that fits the search, and then those of listed companies only
+  const found = useMemo(() => {
     const q = query.trim().toUpperCase();
     return (data?.contracts || [])
-      .filter((c) => !matchedOnly || !!c.tkr)
       .filter((c) => {
         if (!q) return true;
         return (c.tkr || "").toUpperCase().includes(q)
@@ -60,7 +60,8 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
       })
       .slice()
       .sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt));
-  }, [data, query, matchedOnly]);
+  }, [data, query]);
+  const matching = useMemo(() => (matchedOnly ? found.filter((c) => !!c.tkr) : found), [found, matchedOnly]);
   const rows = matching.slice(0, PAGE_ROWS);
 
   const matchedCount = useMemo(
@@ -117,7 +118,7 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
 
           {rows.length === 0 && (
             <div className="vt-filings-state">
-              {matchedOnly && !query ? "None of these awards went to a listed company." : "None of these awards match your search."}
+              {noAwardsLine(data.contracts?.length ?? 0, matchedOnly, !!query.trim(), found.length)}
             </div>
           )}
 

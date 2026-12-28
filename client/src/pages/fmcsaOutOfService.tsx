@@ -13,6 +13,7 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Truck } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
 
 interface OosRow {
   dot_number: string;
@@ -28,6 +29,8 @@ interface OosPayload {
   source?: string;
   attribution?: string;
   time?: number;
+  /** the source did not answer after a restart: these are saved rows, and the time is not a reading */
+  from_saved?: boolean;
   count?: number;
   note?: string;
   orders?: OosRow[];
@@ -70,6 +73,7 @@ export default function FmcsaOosView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-title">Truck and bus companies ordered off the road (FMCSA)</div>
           <div className="vt-filings-sub">
             Out-of-service orders issued in the last 45 days. Such an order bars a company from operating.{" "}
+            {data?.from_saved ? SAVED_ROWS_LINE : readAtLine("List last read", data?.time)}{" "}
             <a href="https://ai.fmcsa.dot.gov/SMS/" target="_blank" rel="noreferrer">Source: FMCSA <ExternalLink size={11} /></a>
           </div>
         </div>

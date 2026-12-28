@@ -65,7 +65,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
   const isLoggedIn = !!authenticated;
 
   // Load watchlist from API (Bug 7: use parent auth, Bug 9: use useQuery)
-  const { data: watchlistData, isLoading: watchlistLoading } = useQuery<{ tickers: string[] }>({
+  const { data: watchlistData, isLoading: watchlistLoading, isError: watchlistFailed, refetch: readWatchlist } = useQuery<{ tickers: string[] }>({
     queryKey: ["/api/watchlist"],
     queryFn: async () => {
       const r = await apiRequest("GET", "/api/watchlist");
@@ -174,7 +174,14 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
         <Button onClick={addTicker} disabled={!input.trim()}>Add</Button>
       </div>
 
-      {tickers.length === 0 ? (
+      {/* a list we could not read is never shown as an empty one */}
+      {tickers.length === 0 && isLoggedIn && watchlistLoading ? (
+        <div role="status"><Notice>Loading your watchlist…</Notice></div>
+      ) : tickers.length === 0 && isLoggedIn && watchlistFailed ? (
+        <Notice tone="bad" title="Your watchlist didn't load" action={<Button onClick={() => void readWatchlist()}>Try again</Button>}>
+          Your saved tickers are not lost. It may be a short outage.
+        </Notice>
+      ) : tickers.length === 0 ? (
         <>
           <Notice title="Your watchlist is empty">Add tickers to follow their prices and open their analysis.</Notice>
           <p className="vt-h-note" style={{ marginBottom: 8 }}>Quick add</p>

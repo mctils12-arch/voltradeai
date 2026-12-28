@@ -14,10 +14,11 @@
 // ranks dollars only (2026-11-27): lib/dtccNotional.ts prints a capped
 // value as the source wrote it and says what the list leaves out.
 import { ArrowLeft, ExternalLink, Repeat } from "lucide-react";
+import { Explain } from "@/components/house";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { underlierLabel } from "@/lib/pageFigures";
 import { dtccSourceDaysLine, dtccEdgeLine, type DtccSourceDaysSummary } from "@/lib/dtccSourceDays";
-import { dtccNotionalText, dtccRankingLine, dtccCapMarksLine, type DtccNotionalMix, type DtccCapMarksSummary } from "@/lib/dtccNotional";
+import { dtccEmptyLine, dtccNotionalText, dtccRankingLine, dtccCapMarksLine, type DtccNotionalMix, type DtccCapMarksSummary } from "@/lib/dtccNotional";
 
 interface DtccRow {
   dissemination_id: string;
@@ -81,7 +82,7 @@ export default function DtccSwapsView({ onBack }: { onBack: () => void }) {
 
       <FeedBody feed={feed}>
       {data && rows.length === 0 && (
-        <div className="vt-filings-state">The newest file has no reports on US stocks.</div>
+        <div className="vt-filings-state">{dtccEmptyLine(data.us_underlier_rows_today)}</div>
       )}
 
       {data && rows.length > 0 && (
@@ -95,10 +96,14 @@ export default function DtccSwapsView({ onBack }: { onBack: () => void }) {
             Each line is one report, not one new deal. A swap that is changed, corrected or ended is reported again. This shows
             the reported amounts. It is not a forecast.
           </div>
-          {sourceDays && <div className="vt-filings-sub" data-testid="dtcc-source-days">{sourceDays}</div>}
-          {edgeDays && <div className="vt-filings-sub" data-testid="dtcc-edge-days">{edgeDays}</div>}
           {ranking && <div className="vt-filings-sub" data-testid="dtcc-ranking">{ranking}</div>}
-          {capMarks && <div className="vt-filings-sub" data-testid="dtcc-cap-marks">{capMarks}</div>}
+          {sourceDays && <div className="vt-filings-sub" data-testid="dtcc-source-days">{sourceDays}</div>}
+          {(edgeDays || capMarks) && (
+            <Explain label="More about older saved files">
+              {edgeDays && <p data-testid="dtcc-edge-days">{edgeDays}</p>}
+              {capMarks && <p data-testid="dtcc-cap-marks">{capMarks}</p>}
+            </Explain>
+          )}
 
           <div className="vt-filings-tablewrap">
             <table className="vt-filings-table">

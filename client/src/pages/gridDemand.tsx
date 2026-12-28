@@ -5,7 +5,7 @@
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { fmtDateTime } from "@/lib/timeDisplay";
-import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, usableForecast } from "@/lib/gridWords";
+import { STRAIN_WITHHELD_WORDS, hourLabel, strainPct, strainWithheld, unreadLine, usableForecast } from "@/lib/gridWords";
 
 interface RespondentStat {
   respondent: string;
@@ -27,6 +27,8 @@ interface GridDemandResponse {
   respondents?: RespondentStat[];
   warming_up?: boolean;
   error?: string;
+  /** the server's last read; first_failed lists the operator codes it could not get */
+  poll?: { first_failed?: string[] } | null;
 }
 
 const RESPONDENT_LABELS: Record<string, string> = {
@@ -44,6 +46,7 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
 
   const respondents = data?.respondents ?? [];
   const withheld = strainWithheld(data?.strain_withheld);
+  const unread = unreadLine(data?.poll?.first_failed, respondents.map((r) => r.respondent), (c) => RESPONDENT_LABELS[c] ?? c);
   // largest demand first, unknowns last
   const ranked = [...respondents].sort((a, b) => (b.latest_mwh ?? -1) - (a.latest_mwh ?? -1));
 
@@ -72,6 +75,7 @@ export default function GridDemandView({ onBack }: { onBack: () => void }) {
           <div className="vt-filings-sub">
             {data.count != null ? `${num(data.count)} rows: the lower 48 as a whole, the large grid operators and some regions. The regions overlap the total, so don't add them up.` : ""}
           </div>
+          {unread && <div className="vt-filings-sub" role="note">{unread}</div>}
           <div className="vt-filings-sub">
             This shows the reported numbers. It is not our own forecast. The day-ahead forecast column is the EIA's own,
             for the same hour as the demand. A dash means it isn't out yet or only repeats the demand figure. For the

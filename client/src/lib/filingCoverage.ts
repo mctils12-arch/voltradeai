@@ -135,7 +135,7 @@ const dayWord = (n: number): string => (n === 1 ? "day" : "days");
 
 /** The header's words for what is loaded, e.g.
  *   "2026-10-17 → 2026-11-15 · all 30 days"
- *   "2026-11-10 → 2026-11-15 · 6 of the 30 days asked for — older days not loaded"
+ *   "2026-11-10 → 2026-11-15 · 6 of 30 days loaded"
  *  Empty string when the payload stated no coverage. */
 export function coverageWords(c: FilingCoverage | null): string {
   if (!c) return "";
@@ -143,7 +143,7 @@ export function coverageWords(c: FilingCoverage | null): string {
   if (!c.truncated && c.coveredDays >= c.windowDays) {
     return `${range} · ${c.windowDays === 1 ? "1 day" : `all ${c.windowDays} days`}`;
   }
-  return `${range} · ${c.coveredDays} of the ${c.windowDays} ${dayWord(c.windowDays)} asked for — older days not loaded`;
+  return `${range} · ${c.coveredDays} of ${c.windowDays} ${dayWord(c.windowDays)} loaded`;
 }
 
 /** The "load older" control's label, or null when there is nothing older to load. */
@@ -205,27 +205,33 @@ export const filedDayState = (d: FiledDayStatus): FiledDayState =>
 const fmt = (v: number): string => v.toLocaleString("en-US");
 
 /** One filed day's completeness in words, e.g.
- *   "complete · all 1,047 on EDGAR's index"
- *   "partial · 512 of the 515 on EDGAR's index"
- *   "sample · not yet checked against EDGAR's index" */
+ *   "all 1,047 filings the SEC lists"
+ *   "512 of the 515 filings the SEC lists"
+ *   "may be missing some filings"   (a day not yet compared with the SEC's list) */
+export const MAY_MISS_FILINGS = "may be missing some filings";
 export function filedDayWords(d: FiledDayStatus): string {
-  if (d.complete === true && d.edgarIndex !== null) return `complete · all ${fmt(d.edgarIndex)} on EDGAR's index`;
-  if (d.complete === false && d.edgarIndex !== null) return `partial · ${fmt(d.filings)} of the ${fmt(d.edgarIndex)} on EDGAR's index`;
-  return "sample · not yet checked against EDGAR's index";
+  if (d.edgarIndex === null || d.complete === null) return MAY_MISS_FILINGS;
+  const listed = `${fmt(d.edgarIndex)} filings the SEC lists`;
+  if (d.complete) return d.edgarIndex === 1 ? "the one filing the SEC lists" : `all ${listed}`;
+  // as many held as listed, and still not the same ones: a count would read as whole
+  return d.filings < d.edgarIndex ? `${fmt(d.filings)} of the ${listed}` : MAY_MISS_FILINGS;
 }
 
 /** The header's one-line count over the loaded filed days, e.g.
- *   "2 of 3 filed days complete against EDGAR's index · 1 not yet checked"
+ *   "2 of 3 days have every filing the SEC lists · 1 may be missing some"
  *  Empty string when no filed day is loaded. */
 export function filedDaysSummary(days: readonly FiledDayStatus[]): string {
   if (!days.length) return "";
   const complete = days.filter((d) => d.complete === true).length;
   const partial = days.filter((d) => d.complete === false).length;
   const sample = days.length - complete - partial;
+  if (days.length === 1) {
+    return complete ? "This day has every filing the SEC lists" : partial ? "This day is missing some filings" : "This day may be missing some filings";
+  }
   const head = complete === days.length
-    ? `${days.length === 1 ? "the 1 filed day is" : `all ${days.length} filed days are`} complete against EDGAR's index`
-    : `${complete} of ${days.length} filed ${dayWord(days.length)} complete against EDGAR's index`;
-  const rest = [partial ? `${partial} partial` : "", sample ? `${sample} not yet checked` : ""].filter(Boolean);
+    ? `All ${days.length} days have every filing the SEC lists`
+    : `${complete} of ${days.length} days ${complete === 1 ? "has" : "have"} every filing the SEC lists`;
+  const rest = [partial ? `${partial} ${partial === 1 ? "is" : "are"} missing some` : "", sample ? `${sample} may be missing some` : ""].filter(Boolean);
   return [head, ...rest].join(" · ");
 }
 

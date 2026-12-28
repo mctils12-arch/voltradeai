@@ -1,6 +1,6 @@
 import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
 import { apiRequest } from "@/lib/queryClient";
-import { sectorChangePct } from "@/lib/sectorHeatmapGuards";
+import { noPriceLine, sectorChangePct } from "@/lib/sectorHeatmapGuards";
 import { Button, Group, Notice } from "@/components/house";
 import "@/house.market.css";
 
@@ -34,7 +34,8 @@ function heatStrength(change: number): string {
 
 const frame = (body: ReactNode) => <Group title="Sector heatmap" meta="S&P 500 sectors">{body}</Group>;
 
-export default function SectorHeatmap() {
+/** `reload` changes when the page around it is refreshed, and the sectors are read again with it. */
+export default function SectorHeatmap({ reload = 0 }: { reload?: number }) {
   const [sectors, setSectors] = useState<SectorData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export default function SectorHeatmap() {
 
   useEffect(() => {
     fetchSectors();
-  }, []);
+  }, [reload]);
 
   const retry = <Button onClick={fetchSectors}>Try again</Button>;
 
@@ -89,6 +90,7 @@ export default function SectorHeatmap() {
   // rest in a second; a cell's width follows its weight (house.market.css
   // turns both rows into one grid of equal cells when the panel is narrow).
   const totalWeight = sectors.reduce((s, d) => s + d.marketCap, 0);
+  const missing = noPriceLine(SECTOR_ETFS.filter((s) => !sectors.some((x) => x.etf === s.etf)).map((s) => s.name));
   const isLarge = (d: SectorData) => (d.marketCap / totalWeight) * 100 > 10;
   const rows = [
     { size: "large", cells: sectors.filter(isLarge) },
@@ -115,6 +117,7 @@ export default function SectorHeatmap() {
           </div>
         ))}
       </div>
+      {missing && <p className="vt-h-note">{missing}</p>}
     </div>
   );
 }

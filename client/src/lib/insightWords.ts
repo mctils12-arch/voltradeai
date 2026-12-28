@@ -40,6 +40,12 @@ export function insightWords(text: string | null | undefined): string {
   return tidyText(s.replace(/\s{2,}/g, " "));
 }
 
+/** Why a section has no figures. The engine says whether the source failed or
+ *  simply has none; an outage must never read as a fact about the stock. */
+export function missingLine(reason: string | null | undefined, none: string): string {
+  return /failed|unavailable/i.test(reason ?? "") ? "This could not be loaded right now. Try again in a few minutes." : none;
+}
+
 /** The filing summary. Without a language model the engine scans for keywords and tells the developer so. */
 export function filingWords(text: string | null | undefined): string {
   return tidyText(text).replace(

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis, shortDate, type ForecastCall, type CalBin,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, type DailyCall, type DailyAccuracy,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, staleForecastLine, withoutFileNames, type DailyCall, type DailyAccuracy,
 } from "./forecast";
 
 const call = (over: Partial<ForecastCall> = {}): ForecastCall => ({
@@ -166,4 +166,21 @@ test("liveText / notes: the live band says what it is and how old it is", () => 
   assert.match(dailyRangeNote({ range_sources: { har: 3 }, vix: null, vix_used: false, iv_day: null, base_date: "2026-11-03" }), /SPY has no VIX for its base close \(HAR only\)/);
   assert.match(dailyLiveNote({ live: { session: "2026-11-04", made_at: "2026-11-04T16:05:00Z", et_minutes: 665 }, latest: null }, t), /display only, never scored.*5m ago/);
   assert.match(timingNote({ pre_open: dacc({ n: 3, in_range: 2, in_range_rate: 0.6667, brier: 0.24 }), intraday: dacc() }), /^Pre-open calls: 3 resolved, 67% inside, Brier 0\.24 · intraday calls .*: none resolved\.$/);
+});
+
+test("a failed refresh over figures on screen is said, with their age; a working page says nothing", () => {
+  const now = Date.parse("2026-11-04T16:10:00Z"), at = "2026-11-04T16:05:00Z";
+  assert.equal(staleForecastLine(false, null, at, now), null);
+  assert.equal(staleForecastLine(true, null, undefined, now), null, "nothing on screen: the page shows its error state instead");
+  assert.equal(staleForecastLine(true, null, at, now), "The last refresh didn't work. These figures are 5m old. The page tries again every 5 minutes.");
+  // a signed-out page stops asking, so it must not promise another try
+  const out = staleForecastLine(true, "unauthorized", at, now)!;
+  assert.match(out, /signed out.*5m old\. Sign in again/);
+  assert.doesNotMatch(out + staleForecastLine(true, "forbidden", at, now), /tries again/);
+});
+
+test("file names kept with the code never reach the reader, and nothing else is lost", () => {
+  assert.equal(withoutFileNames("walk-forward holdout (research/forecast_direction_study_2026-11-04.md). Range: the 68% band (VIX for SPY)."),
+    "walk-forward holdout. Range: the 68% band (VIX for SPY).");
+  assert.equal(withoutFileNames("(the repo's VIX and chain-IV feeds are end-of-day)"), "(our VIX and chain-IV feeds are end-of-day)");
 });

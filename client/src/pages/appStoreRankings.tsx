@@ -8,6 +8,7 @@
 // the archive itself, not a claimed edge. GATE 1 (DATA) only, no signal.
 import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Smartphone } from "lucide-react";
+import { SAVED_ROWS_LINE } from "@/lib/dataPageWords";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
 import { rankedShareSeries, ratingCountSeries, type AppStoreTrendDay } from "@/lib/historySeries";
 import { FeedBody, useFeed } from "@/lib/feed";
@@ -19,6 +20,8 @@ interface Payload {
   source?: string;
   attribution?: string;
   time?: number;
+  /** the source did not answer after a restart: these are saved rows, and the time is not a reading */
+  from_saved?: boolean;
   count: number;
   note?: string;
   records: AppStoreRecord[];
@@ -54,7 +57,7 @@ export default function AppStoreRankingsView({ onBack }: { onBack: () => void })
           <div className="vt-filings-title">App Store rankings for well-known consumer apps</div>
           <div className="vt-filings-sub">
             Daily US chart position and star rating for the apps of 16 listed companies.
-            {data?.time ? ` Updated ${new Date(data.time).toLocaleString()}.` : ""}{" "}
+            {data?.from_saved ? ` ${SAVED_ROWS_LINE}` : data?.time ? ` Updated ${new Date(data.time).toLocaleString()}.` : ""}{" "}
             <a href="https://rss.marketingtools.apple.com" target="_blank" rel="noreferrer">Source: Apple <ExternalLink size={11} /></a>
           </div>
         </div>
@@ -65,7 +68,7 @@ export default function AppStoreRankingsView({ onBack }: { onBack: () => void })
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">This shows the reported positions and ratings. It is not a forecast.</div>
           {rows.length === 0 && <div className="vt-filings-state">Today's charts haven't arrived yet.</div>}
-          <HistorySection heading="All tracked apps, day by day (up to 30 days we have saved)" state={hist.state} reason={hist.reason}>
+          <HistorySection heading="All tracked apps, day by day (up to 30 days we have saved)" state={hist.state} retry={hist.retry} reason={hist.reason}>
             <HistoryChart unit="day" title="Chart slots with a watchlist app ranked"
               points={rankedShareSeries(hist.trend ?? [])}
               format={(v) => `${v.toFixed(0)}%`}

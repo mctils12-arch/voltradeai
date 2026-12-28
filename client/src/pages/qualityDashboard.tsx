@@ -97,6 +97,11 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
   const loadParts = () => { void loadChecks(); void loadArchive(); void loadFresh(); };
   useEffect(() => { loadParts(); }, []);
+  // a part that failed again keeps its last figures; the page names it
+  const oldParts = [
+    freshError && fresh ? "the freshness table" : "", firesCheckError && firesCheck ? "the fires check" : "",
+    archiveError.stats && stats ? "the list of files" : "", archiveError.offload && offload ? "the off-site copy" : "",
+  ].filter(Boolean);
   const rows = useMemo(() => archiveRows(stats, offload, Date.now()), [stats, offload]);
   const shownRows = allArchives ? rows : rows.slice(0, ARCHIVES_SHOWN);
 
@@ -139,6 +144,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
       <div className="vt-streams-body om-sb">
         <FeedBody feed={feed}>
         {feed.error && <div className="vt-filings-sub">The last update didn't load. This is the one before it.</div>}
+        {oldParts.length > 0 && <div className="vt-filings-sub" role="status">Not updated at the last try, so these are from the read before: {oldParts.join(", ")}.</div>}
         {data && (
           <>
             <section className="vt-quality-section">

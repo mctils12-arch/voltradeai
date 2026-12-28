@@ -4,7 +4,7 @@ import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClie
 import { ON_FOCUS } from "@/lib/liveRefresh";
 import { extractErrorMessage } from "@/lib/errorText";
 import { pctOrNa, squeezeTone } from "@/lib/panelFigures";
-import { insightWords } from "@/lib/insightWords";
+import { insightWords, missingLine } from "@/lib/insightWords";
 import { actionWords } from "@/lib/tradeWords";
 import { Direction, Explain, Facts, Figure, Group, Notice, Row, type Tone } from "@/components/house";
 import "../house.insights.css";
@@ -36,6 +36,7 @@ interface InstitutionalSection {
 
 interface FloatSection {
   available: boolean;
+  reason?: string;
   // null = the source did not give the figure (shown as "n/a", never as 0)
   shares_outstanding?: number | null;
   float_shares?: number | null;
@@ -53,6 +54,7 @@ interface FloatSection {
 
 interface FlowSection {
   available: boolean;
+  reason?: string;
   obv_signal?: "accumulation" | "distribution" | "neutral";
   mfi?: number;
   volume_ratio?: number;
@@ -69,6 +71,7 @@ interface SRLevel {
 
 interface SRSection {
   available: boolean;
+  reason?: string;
   spot?: number;
   levels?: SRLevel[];
   nearest_support?: SRLevel | null;
@@ -80,6 +83,7 @@ interface SRSection {
 
 interface OptionsSection {
   available: boolean;
+  reason?: string;
   expiration?: string;
   spot?: number;
   gamma_pin?: number;
@@ -231,7 +235,7 @@ function InstitutionalCard({ data }: { data: InstitutionalSection }) {
 }
 
 function FloatCard({ data }: { data: FloatSection }) {
-  if (!data?.available) return <Group title="Shares and short interest"><Notice>No float figures for this stock.</Notice></Group>;
+  if (!data?.available) return <Group title="Shares and short interest"><Notice>{missingLine(data?.reason, "No float figures for this stock.")}</Notice></Group>;
   const squeezeColor = signalColor(squeezeTone(data.squeeze_setup));
   const trendTone: Tone | undefined = data.short_trend?.startsWith("rising") ? "bad"
     : data.short_trend?.startsWith("covering") ? "good" : undefined;
@@ -263,7 +267,7 @@ function FloatCard({ data }: { data: FloatSection }) {
 }
 
 function FlowCard({ data }: { data: FlowSection }) {
-  if (!data?.available) return <Group title="Buying and selling pressure"><Notice>Not enough price history.</Notice></Group>;
+  if (!data?.available) return <Group title="Buying and selling pressure"><Notice>{missingLine(data?.reason, "Not enough price history.")}</Notice></Group>;
   const mfi = data.mfi ?? null;
   return (
     <Group title="Buying and selling pressure" meta="from daily prices and volume">
@@ -285,7 +289,7 @@ const KINDS: Record<SRLevel["kind"], string> = { support: "Support", resistance:
 const levelName = (label: string) => (label === "POC (60d)" ? "Most traded" : label);
 
 function SRCard({ data, spot }: { data: SRSection; spot?: number }) {
-  if (!data?.available) return <Group title="Support and resistance"><Notice>Not enough price history.</Notice></Group>;
+  if (!data?.available) return <Group title="Support and resistance"><Notice>{missingLine(data?.reason, "Not enough price history.")}</Notice></Group>;
   const refSpot = data.spot ?? spot;
   const near = (label: string, l?: SRLevel | null) => (l ? [{ label, value: `$${l.price.toFixed(2)}`, sub: `${levelName(l.label)}, ${fmtPct(l.distance_pct)}` }] : []);
   const levels = data.levels ?? [];
@@ -322,7 +326,7 @@ function SRCard({ data, spot }: { data: SRSection; spot?: number }) {
 }
 
 function OptionsCard({ data }: { data: OptionsSection }) {
-  if (!data?.available) return <Group title="Options positioning"><Notice>No options data for this stock.</Notice></Group>;
+  if (!data?.available) return <Group title="Options positioning"><Notice>{missingLine(data?.reason, "No options data for this stock.")}</Notice></Group>;
   const strike = (price?: number, dist?: number) => (price
     ? <>${price.toFixed(2)}{dist != null && <Figure tone="quiet"> {fmtPct(dist)}</Figure>}</> : "n/a");
   return (

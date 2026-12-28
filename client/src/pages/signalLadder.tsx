@@ -78,6 +78,7 @@ export default function SignalLadderView({ onBack }: { onBack: () => void }) {
         <FeedBody feed={feed}>
         {data && (
           <>
+            {feed.error && <div className="vt-filings-sub">The last update didn't load. This is the one before it.</div>}
             <div className="vt-filings-sub" style={{ padding: "0 0 4px" }}>
               {ladderSummaryLine(data.roots)} {updated ? `Last updated ${updated}. ` : ""}We update this list by hand after each
               test, and a failed test stays on it. A pattern that held up in the past can still stop working. Nothing here is a

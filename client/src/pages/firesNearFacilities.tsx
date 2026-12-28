@@ -13,6 +13,7 @@
 // .vt-filings-* table CSS (midas.tsx precedent) — no new styles.
 import { ArrowLeft, ExternalLink, Flame } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { SAVED_ROWS_LINE, readAtLine } from "@/lib/dataPageWords";
 import { firesEmptyNote, type FirePoll } from "@/lib/fireSource";
 
 interface FacilityFireHit {
@@ -34,6 +35,8 @@ interface FiresNearFacilitiesPayload {
   poll?: FirePoll | null;
   kind?: string;
   as_of?: number;
+  /** the source did not answer after a restart: these are saved rows, and the time is not a reading */
+  from_saved?: boolean;
   radius_km?: number;
   fires_checked?: number;
   facilities_with_fires?: number;
@@ -82,6 +85,7 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
             satellite passes. Do not use this page for safety decisions. It shows what was seen and is not a forecast.
           </div>
           <div className="vt-filings-sub">
+            {data.from_saved ? SAVED_ROWS_LINE : readAtLine("Detections as of", data.as_of)}{" "}
             {data.fires_checked != null ? `We checked ${data.fires_checked.toLocaleString()} fire detections.` : ""}
             {data.facilities_with_fires != null ? ` ${data.facilities_with_fires} of our sites ${data.facilities_with_fires === 1 ? "has" : "have"} one within ${data.radius_km} km.` : ""}
           </div>
@@ -111,7 +115,7 @@ export default function FiresNearFacilitiesView({ onBack }: { onBack: () => void
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">None of our sites has a fire detection within {data.radius_km} km right now.</div>
+            <div className="vt-filings-state">None of these detections is within {data.radius_km} km of one of our sites.</div>
           )}
         </div>
       )}

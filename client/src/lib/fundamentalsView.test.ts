@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ageLabel, amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, factRows, fmtAmount, fmtPct, periodLabel, periodOrder, periodWithEnd,
-  revisionPct, runLine, type FundamentalsPayload,
+  ageLabel, amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, countText, factRows, fmtAmount, fmtPct, periodLabel, periodOrder, periodWithEnd,
+  LOOKUP_WORDS, lookupProblem, missingCountsLine, revisionPct, runLine, type FundamentalsPayload,
 } from "./fundamentalsView";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
@@ -56,7 +56,7 @@ test("the run line states what was read, how old it is, and when a read was not 
   assert.equal(runLine({ last_run: null }, NOW), "No read has run yet. The first one runs tonight between 02:00 and 05:00 ET.");
   assert.equal(runLine({ last_run: run() }, NOW), "Last read 2026-11-21 (4 h ago): 89 of 96 tables read, 7 not published by SEC yet. 7,606 companies on record.");
   assert.match(runLine({ last_run: run({ frames: { roster: 96, read: 86, not_published: 7, failed: 3 } }) }, NOW), /3 failed and will be read again tonight/);
-  assert.match(runLine({ last_run: run({ status: "skipped_low_disk" }) }, NOW), /did not run: the storage volume/);
+  assert.match(runLine({ last_run: run({ status: "skipped_low_disk" }) }, NOW), /^The read on 2026-11-21 \(4 h ago\) did not run, because our server was short of storage space\.$/);
   assert.match(runLine({ last_run: run({ status: "refused", frames: { roster: 96, read: 4, not_published: 0, failed: 1 } }) }, NOW), /SEC refused the request\. 4 of 96/);
 });
 
@@ -124,4 +124,29 @@ test("an entry whose number stayed the same is not listed as a changed number, a
   const out = changedNumbers([r(5, 5), r(5, 4), r(7, 7), r(0, 3)]);
   assert.deepEqual(out.changed.map((x) => [x.prev_val, x.val]), [[4, 5], [3, 0]]);
   assert.equal(out.sameNumber, 2);
+});
+
+test("an item that the last read did not get shows a dash and one sentence, never 0", () => {
+  const f = (tag: string, period: string, state: string, held = 0) => ({ tag, period, state, held, first: 0, revised: 0, dropped: 0, backfill: false });
+  const skipped = conceptRows({ concepts: CONCEPTS, last_run: run({ status: "skipped_low_disk" }), coverage: [] });
+  assert.deepEqual(skipped.map((r) => [r.companies, r.added, r.revised].map(countText)), [["—", "—", "—"], ["—", "—", "—"]]);
+  assert.equal(missingCountsLine(skipped, true), "A dash means that the last read didn't get that figure. It does not mean zero.");
+  assert.match(missingCountsLine(skipped, false), /nothing is recorded yet/);
+
+  const part = conceptRows({ concepts: CONCEPTS, coverage: [f("NetIncomeLoss", "CY2026Q3", "read", 4618), f("Assets", "CY2026Q3I", "failed")] });
+  assert.deepEqual([part[0].companies, part[0].added], [4618, 0], "a night with nothing new is a real 0");
+  assert.deepEqual([part[1].companies, part[1].added, part[1].revised], [null, null, null]);
+  assert.equal(missingCountsLine(part.slice(0, 1), true), "");
+
+  // the year was read, but its quarters failed: the count of companies is not known
+  const year = conceptRows({ concepts: CONCEPTS.slice(0, 1), coverage: [f("NetIncomeLoss", "CY2025", "read", 6000), f("NetIncomeLoss", "CY2026Q3", "failed")] });
+  assert.deepEqual([year[0].companies, year[0].added], [null, 0]);
+});
+
+test("a ticker list that did not load is not 'no company matches'", () => {
+  assert.equal(lookupProblem(404, { error: "no company for that ticker or CIK" }), "none");
+  assert.equal(lookupProblem(503, { reason: "ticker_list" }), "tickers");
+  assert.equal(lookupProblem(503, null), "error", "a proxy's own 503 says nothing about tickers");
+  assert.equal(lookupProblem(500, {}), "error");
+  assert.match(LOOKUP_WORDS.tickers, /list of tickers didn't load.*\(CIK\) still works/);
 });

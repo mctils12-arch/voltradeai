@@ -331,7 +331,7 @@ export async function runClinicalTrialsOnce(
   return { tracked: cur.length, events: written };
 }
 
-let cache: { at: number; tracked: number; events: TrialEvent[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; tracked: number; events: TrialEvent[] } | null = null;
 let polling = false;
 
 export function latestClinicalTrials(): { at: number; tracked: number; events: TrialEvent[] } | null {
@@ -365,7 +365,7 @@ export async function refreshClinicalTrials(fetchImpl: FetchFn = fetch as unknow
     if (!cache) {
       const events = recentTrialEvents(baseDir, nowMs);
       const st = loadTrialState(baseDir);
-      if (st) cache = { at: Date.now(), tracked: Object.keys(st).length, events };
+      if (st) cache = { at: Date.now(), tracked: Object.keys(st).length, events, fromSaved: true };
     }
   }
 }

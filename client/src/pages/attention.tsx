@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Eye, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { completeDayTotal, throughCompleteDay } from "@/lib/dataPageWords";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 
 interface TickerRow { ticker: string; article: string; views: number; }
@@ -43,9 +44,11 @@ function Sparkline({ points, width = 240, height = 40 }: { points: Array<number 
 
 export default function AttentionView({ onBack }: { onBack: () => void }) {
   const live = useFeed<Today>("/api/data/attention");
-  const hist = useFeed<{ trend?: TrendPoint[] }>("/api/data/attention/history?days=60");
+  const hist = useFeed<{ today?: Today | null; trend?: TrendPoint[] }>("/api/data/attention/history?days=60");
   const today = live.warming ? null : live.data;
-  const trend = useMemo(() => hist.data?.trend ?? [], [hist.data]);
+  // the newest day in the archive is still filling up; the server names the last whole one
+  const completeDay = today?.date ?? hist.data?.today?.date ?? null;
+  const trend = useMemo(() => throughCompleteDay(hist.data?.trend ?? [], completeDay), [hist.data, completeDay]);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
   const lookup = useFeed<{ article?: string | null; series?: TickerPoint[] }>(
@@ -92,8 +95,8 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day</div>
-              <div className="vt-shortvol-statval">{fmt(trend[trend.length - 1]?.total_views ?? null)}</div>
+              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day{completeDay ? ` (${completeDay})` : ""}</div>
+              <div className="vt-shortvol-statval">{fmt(completeDayTotal(trend, completeDay))}</div>
             </div>
             <div className="vt-shortvol-trendblock">
               <div className="vt-shortvol-statlabel">Daily total{trend.length ? `, last ${trend.length} days` : ""}</div>

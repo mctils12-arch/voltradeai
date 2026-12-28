@@ -147,7 +147,7 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
                 <thead>
                   <tr>
                     <th>Date</th>
-                    <th className="num">{seriesLabel(active)} ({active.unit})</th>
+                    <th className="num">{seriesLabel(active)}</th>
                   </tr>
                 </thead>
                 <tbody>

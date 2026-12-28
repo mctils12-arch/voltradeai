@@ -18,11 +18,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, FlaskConical, LogIn, RefreshCw, Target } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { authErrorKind, notifySessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import {
   type ForecastReport, type ForecastCall, type CalBin, type Accuracy, type DailyCall, type DailyAccuracy, type DailyReport, type Horizon,
   GROUP_LABEL, VOL_LABEL, RANGE_SOURCE_LABEL, pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis,
   dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, shortDate, fixed,
+  FORECAST_FAILED, staleForecastLine, withoutFileNames,
 } from "@/lib/forecast";
 import { Bar, KpiStrip, KpiTile, Panel } from "./cockpit";
 
@@ -66,6 +68,8 @@ export default function ForecastPage() {
   const setHorizon = (h: Horizon) => { setHorizonState(h); storeHorizon(h); };
   const now = Date.now();
   const rep = q.data;
+  const refreshAuthErr = q.isError ? authErrorKind(q.error) : null;
+  const stale = staleForecastLine(q.isError, refreshAuthErr, rep?.generated_at, now);
   const daily = horizon === "daily";
   const dl = rep?.daily?.latest ?? null;
   const wl = rep?.latest ?? null;
@@ -124,9 +128,21 @@ export default function ForecastPage() {
         </div>
       ) : q.isError && !rep ? (
         <div className="vt-fc-state" data-tone="red" role="alert">
-          <b>Forecast service unavailable.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 160)} — the page retries every 5 minutes.
+          <b>The forecast didn't load.</b> {extractErrorMessage(q.error, FORECAST_FAILED)} The page tries again every 5 minutes.
         </div>
-      ) : rep ? (daily ? <DailyView rep={rep} now={now} /> : <WeeklyView rep={rep} now={now} />) : null}
+      ) : rep ? (<>
+        {stale ? (
+          <div className="vt-fc-state" data-tone="orange" data-vt-fc-stale role="status">
+            {stale}
+            {refreshAuthErr === "unauthorized" ? (
+              <div><button type="button" className="vt-fc-btn" style={{ marginTop: 10 }} onClick={() => notifySessionExpired("/api/forecast")}>
+                <LogIn size={13} aria-hidden="true" /> Sign in
+              </button></div>
+            ) : null}
+          </div>
+        ) : null}
+        {daily ? <DailyView rep={rep} now={now} /> : <WeeklyView rep={rep} now={now} />}
+      </>) : null}
     </div>
   );
 }
@@ -204,8 +220,8 @@ function WeeklyView({ rep, now }: { rep: ForecastReport; now: number }) {
       </div>
 
       <footer className="vt-ck-foot">
-        <p>{rep.method}</p>
-        {rep.caveats.map((c) => <p key={c}>{c}</p>)}
+        <p>{withoutFileNames(rep.method)}</p>
+        {rep.caveats.map((c) => <p key={c}>{withoutFileNames(c)}</p>)}
       </footer>
     </>
   );
@@ -225,7 +241,7 @@ function DailyView({ rep, now }: { rep: ForecastReport; now: number }) {
   }, [latest]);
   const kpis = useMemo(() => dailyKpis(d), [d]);
   if (!d) {
-    return <div className="vt-fc-state" data-vt-fc-daily="absent"><b>No daily forecast on this server yet.</b> The daily horizon arrives with the next deploy; the weekly view is unchanged.</div>;
+    return <div className="vt-fc-state" data-vt-fc-daily="absent"><b>There is no daily forecast yet.</b> The weekly view still works.</div>;
   }
   return (
     <>
@@ -288,8 +304,8 @@ function DailyView({ rep, now }: { rep: ForecastReport; now: number }) {
         </div>
       )}
       <footer className="vt-ck-foot">
-        <p>{d.method}</p>
-        {d.caveats.map((c) => <p key={c}>{c}</p>)}
+        <p>{withoutFileNames(d.method)}</p>
+        {d.caveats.map((c) => <p key={c}>{withoutFileNames(c)}</p>)}
       </footer>
     </>
   );
@@ -353,7 +369,6 @@ function StudyCard({ d }: { d: DailyReport }) {
       <div className="vt-fc-meta vt-fc-m">
         direction: {x.passed} of {x.tests} pre-registered features beat the base rate · SPY base rate {pct(x.spy_base_rate, 1)} up, Brier {x.spy_brier_base_rate.toFixed(4)} vs coin flip 0.25 ({signedPct(x.spy_skill_vs_coinflip)}) — the drift, not a signal
       </div>
-      <div className="vt-fc-meta">{r.doc} · {x.doc}</div>
     </div>
   );
 }

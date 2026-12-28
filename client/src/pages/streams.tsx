@@ -8,7 +8,7 @@ import { ArrowLeft, Database, RefreshCw, Search } from "lucide-react";
 import { parseSwimFeeds, feedAge, feedCounts, feedsSentence, FEED_STATE_WORDS, type FeedsView, type FeedState } from "@/lib/swimFeeds";
 import { FRESH_LABEL, type FreshStatus } from "@/lib/freshnessView";
 import { FeedBody, fetchJson, useFeed } from "@/lib/feed";
-import { STATE_GLOSSARY, fileAge, plainCadence, plainField, plainTerms, stateWords } from "@/lib/streamWords";
+import { STATE_GLOSSARY, fileAge, plainCadence, plainField, plainTerms, stateWords, streamName } from "@/lib/streamWords";
 
 interface StreamRow {
   stream: string;
@@ -92,6 +92,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
       .filter((s) => filter === "all" || s.health === filter)
       .filter((s) => !needle
         || s.stream.includes(needle)
+        || streamName(s.stream).toLowerCase().includes(needle)
         || s.source.toLowerCase().includes(needle)
         || s.attribution.toLowerCase().includes(needle));
   }, [streams, filter, q]);
@@ -145,7 +146,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
             <div key={s.stream} className="vt-streams-card" data-health={s.health}>
               <button type="button" className="vt-streams-cardhead" aria-expanded={!!open[s.stream]}
                       onClick={() => setOpen((o) => ({ ...o, [s.stream]: !o[s.stream] }))}>
-                <span className="vt-streams-name">{s.stream}</span>
+                <span className="vt-streams-name" title={s.stream}>{streamName(s.stream)}</span>
                 <span className="vt-streams-chip" style={{ color: HEALTH_COLOR[s.health], borderColor: HEALTH_COLOR[s.health] }}
                       title={stateWords(s.status, s.health, s.age_hours)} data-status={s.status ?? undefined}>
                   {chipLabel(s)}
@@ -203,7 +204,7 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
                       <span data-vt-feed-counts>{feedCounts(f)}</span>
                     </div>
                     {f.use ? <div className="vt-streams-attr">Used for: {f.use}.</div> : null}
-                    {f.lastError && f.state === "disconnected" ? <div className="vt-streams-attr" style={{ color: "var(--accent-orange)" }}>Last error: {f.lastError.slice(0, 160)}</div> : null}
+                    {f.lastError && f.state === "disconnected" ? <div className="vt-streams-attr" style={{ color: "var(--accent-orange)" }}>The connection dropped. The server keeps trying to connect again.</div> : null}
                   </div>
                 ))}
               </div>

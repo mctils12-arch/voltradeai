@@ -11,6 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Scale, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { marketMatchesLine } from "@/lib/dataPageWords";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 
 interface MarketRow {
@@ -142,7 +143,7 @@ export default function CotView({ onBack }: { onBack: () => void }) {
             </button>
             {matches && (
               <span className="vt-filings-count">
-                {matches.length} match{matches.length === 1 ? "" : "es"}
+                {marketMatchesLine(matches.length)}
               </span>
             )}
           </form>

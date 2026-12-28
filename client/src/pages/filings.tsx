@@ -13,8 +13,8 @@
 // the archive day of the night it ran, so the newest archive day is mostly
 // months-old filings. Each filed day is a group with its own line: how many
 // filings the archive holds for it and whether that is every Form 4 on
-// EDGAR's daily index ("complete"), some of them ("partial"), or the poll's
-// unchecked sample. A server that answers by archive day (an older build) is
+// EDGAR's daily index, some of them, or whatever the poll caught, which may be
+// missing some. A server that answers by archive day (an older build) is
 // labelled as that and gets no day groups.
 //
 // DAYS OPEN AND CLOSE (2026-11-18, lib/filingDayGroups.ts). A filed day holds
@@ -27,7 +27,7 @@
 import { Fragment, useCallback, useMemo, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, FileText } from "lucide-react";
 import { dayRowsWords, defaultOpenDay, groupByFiledDay, isDayOpen, rowsShown, showMoreLabel } from "@/lib/filingDayGroups";
-import { coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
+import { MAY_MISS_FILINGS, coverageWords, filedDayFirstQuery, filedDayState, filedDayWords, filedDaysSummary, loadOlderLabel } from "@/lib/filingCoverage";
 import { FeedBody } from "@/lib/feed";
 import { filingFeed, useWarmRetry, withFilingRetry } from "@/lib/filingFeed";
 import { useFilingHistory } from "@/lib/useFilingHistory";
@@ -195,7 +195,7 @@ function FilingsView({ onBack, retry }: { onBack: () => void; retry: () => void 
                             <span>
                               <span className="vt-filings-dayrow-day">Filed {g.day || "on an unstated day"}</span>
                               {st && <span> · {st.filings.toLocaleString()} {st.filings === 1 ? "filing" : "filings"}</span>}
-                              <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : "sample · not yet checked against EDGAR's index"}</span>
+                              <span className="vt-filings-dayrow-state"> · {st ? filedDayWords(st) : MAY_MISS_FILINGS}</span>
                               <span className="vt-filings-dayrow-rows" data-vt-day-rows> · {dayRowsWords(g.rows.length, filter !== "all")}</span>
                             </span>
                           </button>

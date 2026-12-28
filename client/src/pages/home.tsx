@@ -10,6 +10,7 @@ import type { AnalyzeSection } from "./analyze";
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
 import DataMapPage from "./datamap";
+import { useToast } from "@/hooks/use-toast";
 import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
 import BotDashboard from "./bot";
 import ForecastPage from "./forecast";
@@ -162,12 +163,12 @@ const NAV_MENUS: NavMenu[] = [
       {
         heading: "Tools",
         items: [
-          { key: "scanner",   label: "Scanner",   icon: <ScanLine size={14} />,  description: "Momentum & unusual activity", accent: "#4d9fff", action: { kind: "tab", tab: "scanner" } },
+          { key: "scanner",   label: "Scanner",   icon: <ScanLine size={14} />,  description: "Most traded stocks & biggest movers", accent: "#4d9fff", action: { kind: "tab", tab: "scanner" } },
           { key: "watchlist", label: "Watchlist", icon: <Bookmark size={14} />,  description: "Your tracked tickers",        accent: "#4ade80", action: { kind: "tab", tab: "watchlist" } },
           { key: "research",  label: "Research",  icon: <Scale size={14} />,     description: "Deep-dive fundamentals",      accent: "#c084fc", action: { kind: "tab", tab: "research" } },
           { key: "news",      label: "News",      icon: <Newspaper size={14} />, description: "Market & ticker headlines",   accent: "#fbb24c", action: { kind: "tab", tab: "news" } },
           { key: "planner",   label: "Planner",   icon: <Crosshair size={14} />, description: "Position & risk planning",    accent: "#4d9fff", action: { kind: "tab", tab: "planner" } },
-          { key: "taxes",     label: "Taxes",     icon: <Calculator size={14} />, description: "Realized P&L & lots",        accent: "#4ade80", action: { kind: "tab", tab: "taxes" } },
+          { key: "taxes",     label: "Taxes",     icon: <Calculator size={14} />, description: "Estimate the tax on your trades",        accent: "#4ade80", action: { kind: "tab", tab: "taxes" } },
         ],
       },
     ],
@@ -193,7 +194,7 @@ const NAV_MENUS: NavMenu[] = [
         items: [
           { key: "developers", label: "Developers & API", icon: <Code2 size={14} />,    description: "Endpoints, keys, docs",         accent: "#fbb24c", action: { kind: "route", route: "/developers" } },
           { key: "api-keys",   label: "My API Keys",      icon: <Code2 size={14} />,    description: "Generate & manage preview keys", accent: "#4ade80", action: { kind: "route", route: "/apikeys" } },
-          { key: "signals",    label: "Signals",          icon: <Sparkles size={14} />, description: "Validated signal products",     accent: "#4d9fff", action: { kind: "hash", hash: "#/data/validated-signals" } },
+          { key: "signals",    label: "Signals",          icon: <Sparkles size={14} />, description: "What we tested, and what held up",     accent: "#4d9fff", action: { kind: "hash", hash: "#/data/validated-signals" } },
         ],
       },
     ],
@@ -241,6 +242,8 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // /app#/bot/pane/<id>: one bot panel popped out into its own browser window
   // (client/src/bot/popout.ts) — rendered alone, without the shell
   const [paneId] = useState(() => paneIdFromHash(window.location.hash));
+  const { toast } = useToast();
+  const [menuPress, setMenuPress] = useState(0); // counts menu choices, so a repeat of the same one still reaches the page
   const [analyzeSection, setAnalyzeSection] = useState<AnalyzeSection>(getInitialAnalyzeSection);
   const [, navigate] = useLocation(); // wouter route nav (Developers/API page)
   // The Trade world's active symbol (lib/activeTicker): read here, above the
@@ -278,6 +281,9 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       return;
     }
     if (action.section) setAnalyzeSection(action.section);
+    // Options, Fundamentals and Earnings share one address, so choosing Options
+    // while another of them is open changes nothing the Trade page can see.
+    setMenuPress((n) => n + 1);
     handleTabClick(action.tab);
   };
   // DARK-ONLY 2026-05-03: light theme removed because several components
@@ -382,7 +388,13 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   };
 
   const handleLogout = async () => {
-    await apiRequest("POST", "/api/auth/logout");
+    try {
+      await apiRequest("POST", "/api/auth/logout");
+    } catch (err) {
+      console.warn("[home] sign-out failed:", err);
+      toast({ title: "You are still signed in", description: "The sign-out didn't go through. Try again in a moment.", variant: "destructive" });
+      return;
+    }
     queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     setActiveTab("analyze");
   };
@@ -544,10 +556,10 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               nav, so it costs the page no height; empty, it renders nothing */}
           <div id="vt-page-nav-slot" style={{ display: "contents" }} />
           <a
-            href="/#bot"
+            href="/about"
             className="theme-toggle-btn"
-            aria-label="About the Bot"
-            title="About the Bot — performance, strategy, mechanics"
+            aria-label="About VolTradeAI"
+            title="About VolTradeAI"
             style={{ color: "#4d9fff", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
           >
             <Info size={15} />
@@ -589,10 +601,10 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px", marginLeft: "auto" }}>
           <a
-            href="/#bot"
+            href="/about"
             className="theme-toggle-btn"
-            aria-label="About the Bot"
-            title="About the Bot"
+            aria-label="About VolTradeAI"
+            title="About VolTradeAI"
             style={{ color: "#4d9fff", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
           >
             <Info size={15} />
@@ -617,7 +629,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       {/* ── Page content ── */}
       <main className="page-container tab-page" {...shellInert}>
         {isTradeTab && (
-          <TradePage tab={activeTab as "analyze" | "research" | "scanner" | "news" | "watchlist" | "planner" | "taxes"} section={analyzeSection} authenticated={authenticated} isOwner={!!isOwner} />
+          <TradePage tab={activeTab as "analyze" | "research" | "scanner" | "news" | "watchlist" | "planner" | "taxes"} section={analyzeSection} menuPress={menuPress} authenticated={authenticated} isOwner={!!isOwner} />
         )}
         {activeTab === "data" && (
           <DataMapPage />
@@ -738,7 +750,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                   </section>
                   {/* a phone on its side has no top bar (phoneLayout.css): its two buttons are here */}
                   <div className="mobile-more-account">
-                    <a className="mobile-more-item" href="/#bot"><Info size={20} /><span>About the Bot</span></a>
+                    <a className="mobile-more-item" href="/about"><Info size={20} /><span>About VolTradeAI</span></a>
                     <button className="mobile-more-item"
                             onClick={() => { setMobileMoreOpen(false); if (authenticated) void handleLogout(); else setShowLogin(true); }}>
                       {authenticated ? <LogOut size={20} /> : <LogIn size={20} />}

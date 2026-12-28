@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { mwLabel, fuelLine, endsLabel, ageLabel } from "@/lib/dataPanelsView";
+import { mwLabel, fuelLine, endsLabel, ageLabel, refreshTurn } from "@/lib/dataPanelsView";
 
 interface PlantHit { name: string; fuel: string; capacity_mw: number; operator?: string | null; }
 interface AlertHit {
@@ -82,7 +82,7 @@ export default function PlantsUnderAlertsView({ onBack }: { onBack: () => void }
 
   // Warnings change by the minute, so the page asks again every two minutes.
   useEffect(() => {
-    const t = window.setInterval(retry, 120000);
+    const t = window.setInterval(refreshTurn(retry, setNow), 120000);
     return () => window.clearInterval(t);
   }, [retry]);
   useEffect(() => { setNow(Date.now()); }, [data]);

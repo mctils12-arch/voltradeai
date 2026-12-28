@@ -41,3 +41,12 @@ export function sectionsFor(sym: string | null): readonly SectionDef[] {
   const free = SECTIONS.filter((s) => !s.needsSymbol);
   return [...free.filter((s) => s.id === "screener" || s.id === "watchlist"), ...free.filter((s) => s.id !== "screener" && s.id !== "watchlist")];
 }
+
+/** Said when a section was chosen that means nothing without a symbol, so the
+ *  screener opening in its place has a reason. The page opens on Options, and
+ *  its heading already asks for a symbol there. */
+export function needsSymbolLine(chosen: SectionId, sym: string | null): string | null {
+  const s = SECTIONS.find((x) => x.id === chosen);
+  if (sym || !s?.needsSymbol || chosen === "options") return null;
+  return `${s.label} needs a symbol. Look one up above, or pick one from the screener.`;
+}
