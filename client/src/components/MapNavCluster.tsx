@@ -105,6 +105,9 @@ interface MapNavClusterProps {
    *  flight has the camera: the rig stands still, since its jumpTo would end
    *  the gesture, and glides back to its target after (lib/centreHold.ts). */
   yieldRig?: () => boolean;
+  /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
+   *  step (lib/air/planeTag) */
+  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -148,6 +151,7 @@ export default function MapNavCluster({
   followActive = false,
   craftCamera,
   yieldRig,
+  onFollowFrame,
   onRecenter,
   onSuspendedZoom,
   onSuspendedReset,
@@ -176,6 +180,8 @@ export default function MapNavCluster({
   const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
+  const aimedRef = useRef(onFollowFrame);
+  aimedRef.current = onFollowFrame;
   const followWasRef = useRef(false); // follow engaged last frame — restore ground clamp on release
   // the lock on the followed craft and the last map zoom this rig wrote (a
   // zoom written by anyone else since is taken over as the user's)
@@ -416,6 +422,7 @@ export default function MapNavCluster({
           zoom: fc ? fc.zoom : rig.cur.zoom,
           ...(fc ? { elevation: 0 } : {}), // the padding is the page's (cardSheet viewPadding): the plane sits mid of what the panels leave
         } as any);
+        if (ft) aimedRef.current?.(ft);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):
         // maplibre's _applyUpdatedTransform elevates a camera that would
         // land inside the mesh by CORRECTING pitch/zoom — but this rig

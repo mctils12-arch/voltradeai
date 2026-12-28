@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 12:42 ET) [REPAIR] — THE TAG OVER A FOLLOWED PLANE HOLDS STILL (client/src/lib/air/planeTag.ts + .test.ts new; flightTrackLayer.ts, MapNavCluster.tsx, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, the selected plane. No server file, data source or layer. Draft: the owner sees it before it goes live.
+ASK: "It get laggy on the plane and the card that is displayed above as well shakes", following a jet on the tilted map near Richmond.
+FOUND: the camera, the plane's position and the map's drawing each ran on their own animation callback. The tag was placed with the view of the last drawn frame and the plane's next position, so it stood off by one frame's travel; frames are not equally long, so that gap changed all the time, and the browser rounds a box placed by left/top to whole pixels.
+CHANGED: a plane the camera holds is moved in the step that moves the camera, and the tag is placed from inside the track layer's own draw, with that frame's view, by a transform. A tag that stands still rests on whole pixels; one that moves is not rounded. A frame's matrix is kept in doubles, as MapLibre hands it over.
+MEASURED: by calculation, on MapLibre's own transform with uneven frames (17 to 83 ms), a jet at 434 kt, tilt 60, zoom 13: the old tag changed its pixel in 1,189 of 1,800 frames and swung 1.3 px, 13 px at zoom 16.5; the new one changes in none. Zoomed out past zoom 11 the old one held still too unless the map was being moved.
+ALSO LOOKED AT: satellites and ships have no such tag; the planned route's labels are placed inside their own draw already.
+TESTS: 5 new. The map's speed itself is another piece of work (#2254 and after).
+NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.

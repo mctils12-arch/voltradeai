@@ -225,7 +225,8 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installMapOpening } from "@/lib/mapOpening";
@@ -456,6 +457,8 @@ const GIBS_NO2_SPEC = { layer: "TROPOMI_L2_Nitrogen_Dioxide_Tropospheric_Column"
 const GIBS_SO2_SPEC = { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
 const GIBS_FLOODS_SPEC = { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" } as const;
 
+/** where the camera follows the selected plane: `drawn` is the live motion it was worked out from */
+type PlaneTarget = HoldTarget & { replay?: boolean; drawn?: MotionOut; id?: string };
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
@@ -5786,7 +5789,7 @@ export default function DataMapPage() {
   // another pick, or none, ends it; the ship layer draws the open card's ship large
   const pickedId = detail?.kind === "aircraft" || detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
   useEffect(() => { setInspect(inspectRef.current?.id === pickedId ? inspectRef.current : null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pickedId]);
-  const planeTargetRef = useRef<() => (HoldTarget & { replay?: boolean }) | null>(() => null);
+  const planeTargetRef = useRef<() => PlaneTarget | null>(() => null);
   planeTargetRef.current = () => {
     // per-frame follow target — the SAME position the marker/tag
     // shows: glided live fix, or the replay sample under the playhead.
@@ -5814,7 +5817,7 @@ export default function DataMapPage() {
         // a fix without an altitude keeps the height the plane is drawn at
         // (the tail's), never the ground: the camera would drop to it
         const held = liveTailEndRef.current?.altDisp;
-        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined) };
+        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined), drawn: o, id: lv.id };
       }
       if (!st || st.samples.length === 0) return null; // no fix and no track: nothing to follow
       const end = st.samples[st.samples.length - 1];
@@ -6120,6 +6123,38 @@ export default function DataMapPage() {
   // its fix time (epoch s) — the card prefers it over derivation while fresh
   const lastLiveVsRef = useRef<{ t: number; fpm: number } | null>(null);
   const flightTagRef = useRef<HTMLDivElement | null>(null);
+  const steadyTagRef = useRef(new SteadyTag());
+  /** the tag's own size, read again only when its words change: it is placed inside the map's frame */
+  const tagSizeRef = useRef<{ words: string; w: number; h: number } | null>(null);
+  const hideFlightTag = () => {
+    try { flightTrackRef.current?.setTag(null); } catch { /* the layer went with its map */ }
+    steadyTagRef.current.reset();
+    if (flightTagRef.current) flightTagRef.current.style.display = "none";
+  };
+  /** called by the track layer from inside each frame it draws, with the plane's place in that frame */
+  const placeFlightTag = (p: { x: number; y: number } | null, planePx: number) => {
+    const tag = flightTagRef.current;
+    if (!tag) return;
+    if (!p) { // behind the camera, or off the far side
+      steadyTagRef.current.reset();
+      if (tag.style.display !== "none") tag.style.display = "none";
+      return;
+    }
+    if (tag.style.display !== "flex") tag.style.display = "flex";
+    const words = tag.textContent ?? "";
+    let s = tagSizeRef.current;
+    if (!s || s.words !== words || !s.w) s = tagSizeRef.current = { words, w: tag.offsetWidth, h: tag.offsetHeight };
+    // clear of the plane's own model
+    const at = steadyTagRef.current.place(p.x - s.w / 2, p.y - Math.max(14, planePx * 0.38) - s.h * 1.3, window.devicePixelRatio);
+    const move = `translate3d(${at.x.toFixed(3)}px, ${at.y.toFixed(3)}px, 0)`;
+    if (tag.style.transform !== move) tag.style.transform = move;
+  };
+  /** the camera moves a held plane: one step puts both where they belong (lib/air/planeTag) */
+  const heldPlaneRef = useRef(new HeldPlane<PlaneTarget>());
+  const onFollowFrame = (at: PlaneTarget) => {
+    if (at.replay) updateFlightMarker();
+    else if (at.drawn) { heldPlaneRef.current.set(at); updateFlightTail(); }
+  };
   const flightGridRef = useRef<HTMLDivElement | null>(null);
 
   // ── PLANNED ROUTE (FLIGHT PROGRAM 2026-09-28): the GRAY curtain from the
@@ -6438,7 +6473,7 @@ export default function DataMapPage() {
     pendingFollowRef.current = null; // an in-flight click-frame must not re-arm follow
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
     if (centredRef.current?.plane) setCentred(null);
-    if (flightTagRef.current) flightTagRef.current.style.display = "none";
+    hideFlightTag();
     // NOTE: archivedTrackRef is deliberately NOT cleared here. paintTrack's
     // first-paint setup branch calls clearTrail before adding the source —
     // clearing the cache there wiped the archived points showTrail had just
@@ -6829,14 +6864,16 @@ export default function DataMapPage() {
       // the plane IS this layer's marker at that same point, at every zoom.
       // The old per-renderer glide clocks (and the frozen-2D special case
       // that kept two of them in step) are gone with the second renderer.
-      const out = stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
+      // (a plane the camera holds stands where the camera was aimed, until the camera moves again)
+      const aim = heldPlaneRef.current.get(), aimed = aim?.id === fid ? aim : null;
+      const out = aimed?.drawn ?? stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
       const lo = out.lon, la = out.lat;
       const estimated = out.phase !== "live";
       syncPlaneNote(planeMotionNote(out));
       const li = st ? st.samples.length - 1 : -1;
       // ALTITUDE HOLD (2026-07-31): a live fix without altitude reuses the
       // track's last display altitude; NaN (an honest gap) with no track
-      const toAlt = out.altM == null ? (st && li >= 0 ? st.altDisp[li] : NaN) : displayAltReal(map, out.altM, lo, la);
+      const toAlt = aimed && out.altM != null && Number.isFinite(aimed.elevM) ? aimed.elevM! : out.altM == null ? (st && li >= 0 ? st.altDisp[li] : NaN) : displayAltReal(map, out.altM, lo, la);
       liveTailEndRef.current = { lon: lo, lat: la, altDisp: toAlt, headingDeg: out.headingDeg, estimated };
       if (!st || li < 0) {
         // no recorded track yet: the plane is still drawn, at the same point
@@ -6911,7 +6948,7 @@ export default function DataMapPage() {
     if (!det || det.trailKind !== "aircraft" || (!hasTrack && !liveOk)) {
       try { layer.setMarker(null); } catch {}
       syncHiddenAircraftIcon(map, null);
-      if (tag) tag.style.display = "none";
+      hideFlightTag();
       flightMarkerPosRef.current = null;
       return;
     }
@@ -7007,7 +7044,6 @@ export default function DataMapPage() {
       // floating tag above the craft (screen-projected DOM chip, §4) —
       // display meters straight through (layer altScale is pinned 1)
       if (tag) {
-        const canvas = map.getCanvas();
         const mm = lonLatToMercator(lon, lat);
         // live: the tail's own end altitude (held when the fix has none), so
         // the tag sits on the plane the line ends at
@@ -7015,17 +7051,11 @@ export default function DataMapPage() {
         const tagAlt = tailEnd && Number.isFinite(tailEnd.altDisp)
           ? tailEnd.altDisp
           : (Number.isNaN(alt) ? gZ : displayAltReal(map, alt, lon, lat));
-        const p = layer.projectToScreen(mm.x, mm.y, tagAlt, canvas.clientWidth || 1, canvas.clientHeight || 1);
-        if (p) {
-          tag.style.display = "flex";
-          tag.style.left = `${p.x}px`;
-          tag.style.top = `${p.y - Math.max(14, layer.getMarkerPx() * 0.38)}px`; // clear of the plane's model
-          const altEl = tag.querySelector<HTMLElement>(".alt");
-          const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
-          if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
-        } else {
-          tag.style.display = "none"; // behind the camera / far side
-        }
+        const altEl = tag.querySelector<HTMLElement>(".alt");
+        const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
+        if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
+        // placed by the layer while it draws, never here: this runs before the frame, and the camera may still move
+        layer.setTag({ mercX: mm.x, mercY: mm.y, altM: tagAlt }, placeFlightTag);
       }
       // card 2×2 readouts (ALT MSL · ALT AGL · GND SPD · VERT SPD)
       const grid = flightGridRef.current;
@@ -12525,6 +12555,7 @@ export default function DataMapPage() {
         if (hiddenIconHexRef.current) updateFlightTail(nowMs);
         return;
       }
+      if (heldPlaneRef.current.tick()) return; // the camera moves it (onFollowFrame)
       // (a throw here is caught, counted and named by frameCore itself)
       const z = map.getZoom();
       const stepVisible = shouldGlidePerFrame(lv.motion.lat, z);
@@ -19270,6 +19301,7 @@ export default function DataMapPage() {
         craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
+        onFollowFrame={onFollowFrame}
         yieldRig={() => padSlideRef.current || !!centreHoldRef.current?.busy()}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight

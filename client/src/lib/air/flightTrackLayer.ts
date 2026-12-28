@@ -641,7 +641,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
   // last frame's projection (for CPU screen-projection of the floating tag
   // — the pickNearestAircraftScreen precedent, extended to mercator via the
   // prelude's own formula: matrix × [mercX, mercY, elevationMeters, 1])
-  private lastMainMatrix: Float32Array | null = null;
+  private lastMainMatrix: Float64Array | null = null;
   /** this frame's projection as drawn (band-blended), for the tag */
   private readonly frame = new FrameProjection();
   private lastTransition = 0;
@@ -830,9 +830,11 @@ export class FlightTrackLayer implements CustomLayerInterface {
     if (this.failStreak >= FlightTrackLayer.MAX_FAIL_STREAK) return;
     const hasGeom = !this.trackHidden && this.verts != null && this.verts.length > 0;
     const hasTail = !this.trackHidden && this.tailVerts != null && this.tailVerts.length > 0;
-    if (!hasGeom && !hasTail && !this.marker) return; // nothing set → zero cost
+    if (!hasGeom && !hasTail && !this.marker && !this.tag) return; // nothing set → zero cost
     try {
+      this.captureFrame(args);
       this.renderInner(gl as WebGL2RenderingContext, args, hasGeom, hasTail);
+      this.placeTag(); // after the plane: with this frame's view, and at the size its model was drawn
       this.failStreak = 0; // a clean frame ends any failure streak
     } catch (e) {
       this.failStreak++;
@@ -842,6 +844,32 @@ export class FlightTrackLayer implements CustomLayerInterface {
         `FlightTrackLayer: render failure ${this.failStreak}/${FlightTrackLayer.MAX_FAIL_STREAK} ` +
         '(GL objects dropped for a clean retry; map continues):', e);
     }
+  }
+
+  // ── the callsign tag over the plane (lib/air/planeTag.ts has the why) ──
+  private tag: { mercX: number; mercY: number; altM: number } | null = null;
+  private tagSink: ((p: { x: number; y: number } | null, markerPx: number) => void) | null = null;
+  /** The tag stands over this point. `place` is called from inside every frame the layer draws, with where the
+   *  point is in THAT frame (null = behind the camera or off screen); null takes the tag away. */
+  setTag(at: { mercX: number; mercY: number; altM: number } | null, place: typeof this.tagSink = null): void {
+    this.tag = at;
+    this.tagSink = at ? place : null;
+    if (at) this.repaint();
+  }
+  private placeTag(): void {
+    const t = this.tag, el = this.map?.getCanvas();
+    if (!t || !this.tagSink || !el) return;
+    this.tagSink(this.projectToScreen(t.mercX, t.mercY, t.altM, el.clientWidth || 1, el.clientHeight || 1), this.getMarkerPx());
+  }
+
+  /** this frame's projection, kept for the CPU (the tag, picks). In doubles, as MapLibre hands it over. */
+  private captureFrame(args: CustomRenderMethodInput): void {
+    const pd0 = args.defaultProjectionData;
+    if (!this.lastMainMatrix) this.lastMainMatrix = new Float64Array(16);
+    this.lastMainMatrix.set(pd0.mainMatrix as ArrayLike<number>);
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    this.lastTransition = customLayerTransition(this.map, pd0);
+    this.frame.capture(pd0, this.lastTransition);
   }
 
   private renderInner(
@@ -858,14 +886,6 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.mGlyphShape = -1;
     }
     if (this.program == null || this.mProgram == null) return;
-
-    // cache this frame's projection for the tag's CPU screen-projection
-    const pd0 = args.defaultProjectionData;
-    if (!this.lastMainMatrix) this.lastMainMatrix = new Float32Array(16);
-    this.lastMainMatrix.set(pd0.mainMatrix as ArrayLike<number>);
-    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
-    this.lastTransition = customLayerTransition(this.map, pd0);
-    this.frame.capture(pd0, this.lastTransition);
 
     // THE CRITICAL FIX (c), amended 2026-07-20 (probe-bisected): WITHOUT
     // terrain the depth buffer is the normal cleared-far one — depth-test
