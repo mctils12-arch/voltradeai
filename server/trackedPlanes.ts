@@ -31,7 +31,7 @@
 // ADSB.LOL'S DAILY QUOTA (2026-11-17, adsbGovernor.ts). adsb.lol counts
 // requests per day (500 without a key); this poller alone sent 2,880. Every
 // request here carries the API key when one is configured (ADSBLOL_API_KEY,
-// to api.adsb.lol only — not to the globe.adsb.lol trace backfill) and
+// to api.adsb.lol only) and
 // reports the response's quota headers to the governor. The tracked planes
 // are what a small quota is spent on:
 //   - limit under QUOTA_FULL_MIN_DAILY ("watched_only"): the other lanes stop
@@ -67,7 +67,7 @@ import { mapPointAircraft } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { TRACKED_QUOTA_SHARE, TRACKED_QUOTA_SHARE_FULL, adsbLolGovernor, adsbLolKeyHeader, parseRetryAfter, type HeaderSource, type QuotaMode, type UpstreamGovernor } from "./adsbGovernor";
 // trackedBackup.ts imports this module too: both use the other only inside functions
-import { dayTraceSource, type DayTraceSource } from "./dayTraceSource";
+import { DAY_TRACE_HOST, KEEP_BACKFILL, dayTraceSource, type DayTraceSource } from "./dayTraceSource";
 import { TRACKED_BACKUP_PROVIDER, TRACKED_BACKUP_START_DELAY_MS, createTrackedBackup, type TrackedBackupStatus } from "./trackedBackup";
 
 /** the provider key of this file's own (adsb.lol) requests */
@@ -81,16 +81,17 @@ export const TRACKED_PRIMARY_PROVIDER = "adsblol";
 // merges that global-fidelity trace into our archive, so a tracked plane's
 // day is complete from its first broadcast ANYWHERE — not just while inside
 // our polls. Read-side t-dedupe (fullTrackAsync) makes overlap harmless.
-// 2026-12-28: the file moved with the provider's map, from globe.adsb.lol to
-// adsb.lol, and every failure had been swallowed; how it is asked, what a refusal
-// does and what is logged is dayTraceSource.ts.
+// 2026-12-28: asked of the provider's documented API, on the same daily quota as
+// the polls above (its live map's files are not for programs); how it is asked,
+// what is left for the others and what a refusal does is dayTraceSource.ts.
 export const TRACE_BACKFILL_MS = 15 * 60_000;
 /** a plane nothing was heard from since its last answered trace is asked again only this often */
 export const TRACE_QUIET_MS = 6 * 3_600_000;
+/** ... and one that is flying no more often than this: the answer is always the whole day */
+export const TRACE_FLYING_MS = 3_600_000;
 
 export function traceUrl(hex: string): string {
-  const h = hex.toLowerCase();
-  return `https://adsb.lol/data/traces/${h.slice(-2)}/trace_full_${h}.json`;
+  return `https://${DAY_TRACE_HOST}/1/trace/full/${hex.toLowerCase()}`;
 }
 
 /** Parse a tar1090 trace payload into timestamped fixes. Trace point layout
@@ -134,11 +135,12 @@ export async function fetchDayTrace(
 }
 
 /** Pure: is this plane's day worth asking for now? Yes when it was never answered
- *  or was heard since, and otherwise every TRACE_QUIET_MS: our polls can miss a
+ *  or was heard since (at most once an hour), and otherwise every TRACE_QUIET_MS: our polls can miss a
  *  flight the provider's network heard. `askedAt` = the last answered request. */
 export function traceDue(tp: TrackedPlane, askedAt: number | undefined, nowMs: number): boolean {
   if (!tp.hex) return false; // no hex learned yet: nothing to trace
   if (askedAt == null) return true;
+  if (nowMs - askedAt < TRACE_FLYING_MS) return false;
   return Math.max(tp.last_seen ?? 0, tp.last_heard ?? 0) > askedAt || nowMs - askedAt >= TRACE_QUIET_MS;
 }
 
@@ -827,8 +829,9 @@ export function startTrackedPoller(deps: {
       const askAt = Date.now();
       if (!tp.hex || !traceDue(tp, traceAskedAt.get(tp.hex), askAt)) continue;
       try {
-        const got = await dayTraceSource.get(traceUrl(tp.hex), deps.fetchImpl);
-        if (got.state === "paused" || got.state === "refused") return; // the provider said no: nobody is asked
+        const got = await dayTraceSource.get(traceUrl(tp.hex), deps.fetchImpl, KEEP_BACKFILL);
+        // the provider said no, or what is left of the day's quota is the polls': nobody is asked
+        if (got.state === "paused" || got.state === "refused" || got.state === "held") return;
         if (got.state === "failed") continue; // asked again next cycle
         traceAskedAt.set(tp.hex, askAt);
         const fixes = parseTrace(got.body);

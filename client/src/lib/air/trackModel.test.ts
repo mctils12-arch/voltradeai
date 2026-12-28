@@ -335,3 +335,12 @@ test('one altitude is one colour: level cruise is one shade and a longer track n
   assert.match(page, /const \[dMin, dMax\] = TRACK_ALT_DOMAIN_M;/);
   assert.match(page, /colorAltM: gAltTrue/);
 });
+
+test('a landing: the last height in the air and the ground fix after it are no descent', () => {
+  // AAL1969 into Charlotte (748 ft up), 2026-12-28: ground fixes carry height 0
+  const at = (t: number, al: number | null) => ({ t, la: 35.2 + t * 1e-4, lo: -80.94, al });
+  const { samples } = buildTrackSamples([at(0, 420), at(10, 380), at(20, 340), at(30, 300), at(40, 0), at(50, 0), at(60, 0)]);
+  const near0 = (t: number) => samples.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+  assert.ok(Math.abs(near0(30).vsFpm + 787) < 5, `the last fix in the air keeps its own rate: ${near0(30).vsFpm}`);
+  for (const t of [40, 50, 60]) assert.equal(near0(t).vsFpm, 0);
+});

@@ -36,6 +36,7 @@ import type {
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
+import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
 import { isOverloaded, type TierReading } from '../deviceTier.js';
@@ -70,9 +71,24 @@ export const AIR_3D_MIN_ZOOM = 8.05;
  *  silhouette's nose follows; appended for the same reason. */
 export const AIR_INST_STRIDE = 9;
 
-/** Steepest flight-path angle the nose will show: tan(30°). Real climbs and
- *  descents are a few degrees; anything past this is a bad rate/speed pair. */
-export const AIR_MAX_CLIMB = Math.tan(Math.PI / 6);
+/** Steepest path the nose shows going up and coming down: 15 and 7 degrees, about what an airliner does. */
+export const AIR_MAX_CLIMB = Math.tan((15 * Math.PI) / 180);
+export const AIR_MAX_DESCENT = Math.tan((7 * Math.PI) / 180);
+/** Past this a rate and a speed cannot belong together (an old rate beside a new speed): the plane is drawn level. */
+export const AIR_IMPOSSIBLE_CLIMB = Math.tan((22 * Math.PI) / 180);
+
+/** Is this plane on the ground? Its own word first. Without that word (a recorded flight keeps only heights): height 0,
+ *  which is what a fix on the ground is stored as; a height below the ground it is over; or both low and slow. */
+export function onSurface(p: { flag?: boolean | null; altM: number | null | undefined; groundM?: number | null; gsMs?: number | null }): boolean {
+  if (p.flag) return true;
+  if (p.altM == null || !Number.isFinite(p.altM)) return false;
+  const gs = p.gsMs != null && Number.isFinite(p.gsMs) ? p.gsMs : null;
+  if (gs != null && gs > 100) return false; // no wheel turns that fast
+  if (p.altM === 0) return true;
+  if (p.groundM == null || !Number.isFinite(p.groundM) || gs == null) return false;
+  const h = p.altM - p.groundM;
+  return h < -30 || (h < 15 && gs < 18);
+}
 
 /** Distance ahead along the track (m) projected to find the nose's screen
  *  direction. Projection keeps straight lines straight, so any step gives
@@ -91,7 +107,8 @@ export function climbRatio(
   if (onGround || verticalRateMs == null || groundSpeedMs == null) return 0;
   if (!Number.isFinite(verticalRateMs) || !Number.isFinite(groundSpeedMs) || groundSpeedMs < 1) return 0;
   const r = verticalRateMs / groundSpeedMs;
-  return r > AIR_MAX_CLIMB ? AIR_MAX_CLIMB : r < -AIR_MAX_CLIMB ? -AIR_MAX_CLIMB : r;
+  if (Math.abs(r) > AIR_IMPOSSIBLE_CLIMB) return 0;
+  return Math.min(AIR_MAX_CLIMB, Math.max(-AIR_MAX_DESCENT, r));
 }
 
 /** altitude band codes (match the 2D layer's ALT_COLOR semantics). */
@@ -248,7 +265,7 @@ export const AIR_MESHES: Float32Array[] = AIR_SILHOUETTES.map((sil, shape) => bu
  *  exaggerated (the terrain-exaggeration precedent), clamped. The DATA
  *  (a_climb, the card's vertical rate) is never altered. */
 export const AIR_PITCH_EXAGGERATION = 2.5;
-export const AIR_MAX_PITCH_DISPLAY_DEG = 30;
+export const AIR_MAX_PITCH_DISPLAY_DEG = 15;
 
 /** Pure CPU mirror of the shader's attitude frame (east, north, up): heading
  *  is the broadcast TRACK, climb the climbRatio() tangent. No camera input
@@ -657,10 +674,11 @@ void main() {
 }`;
 
 const AIR_FRAG_SRC = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec4 v_color;
 out vec4 o;
-void main() { o = v_color; }`;
+${VT_HAZE_GLSL}
+void main() { o = vtHaze(v_color); }`;
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -733,6 +751,7 @@ export class AirLayer implements CustomLayerInterface {
   private readonly near = new NearFrame();
   private uNear: NearUniforms | null = null;
   private lastTransition = 0;
+  private uHaze: HazeUniforms | null = null;
   // GLIDE anchor: clock reading (this.now domain, ms) at which the current
   // instance buffer's positions were received — set by the parent via
   // setTickTime() beside setInstances. null = glide not wired: u_dtSec
@@ -899,7 +918,7 @@ export class AirLayer implements CustomLayerInterface {
       const el = this.map.getCanvas(), px = metresPerPx(zoom, this.map.getCenter().lat);
       if (Math.abs(x) > viewMargin(m.lengthM, px, el.clientWidth) || Math.abs(y) > viewMargin(m.lengthM, px, el.clientHeight)) continue;
       const ground = inst[b + 4] === AIR_BAND.GROUND;
-      cands.push({ model: m.model, lengthM: m.lengthM, index: i, d2: x * x + y * y, ground, far: Math.max(craftFloorPx(zoom, m.lengthM, ground), m.lengthM / px) * ratio <= FAR_MAX_PX });
+      cands.push({ model: m.model, lengthM: m.lengthM, index: i, d2: x * x + y * y, ground, far: Math.max(craftFloorPx(zoom, m.lengthM, ground ? "ground" : "air", px), m.lengthM / px) * ratio <= FAR_MAX_PX });
     }
     cands.sort((p, q) => p.d2 - q.d2);
     const loaded = cands.filter((c) => requestCraft(c.model, wake));
@@ -912,7 +931,7 @@ export class AirLayer implements CustomLayerInterface {
     for (const { index: i, hi, far } of plan) {
       const b = i * AIR_INST_STRIDE, m = this.models[i] as AirModel, ground = inst[b + 4] === AIR_BAND.GROUND;
       skip[i] = 1;
-      items.push({ model: m.model, mercX: inst[b], mercY: inst[b + 1], altM: inst[b + 2], headingDeg: inst[b + 3], climb: inst[b + 8], velX: inst[b + 6], velY: inst[b + 7], ground, scaleX: 1, scaleY: 1, floorPx: craftFloorPx(zoom, m.lengthM, ground) * ratio, band: inst[b + 4], paint: m.painted?.paint, hi, far, close: close.has(i) });
+      items.push({ model: m.model, mercX: inst[b], mercY: inst[b + 1], altM: inst[b + 2], headingDeg: inst[b + 3], climb: inst[b + 8], velX: inst[b + 6], velY: inst[b + 7], ground, scaleX: 1, scaleY: 1, floorPx: craftFloorPx(zoom, m.lengthM, ground ? "ground" : "air", mpp) * ratio, band: inst[b + 4], paint: m.painted?.paint, hi, far, close: close.has(i) });
     }
     this.craft.setItems(items, ref.x, ref.y);
     this.craftDrawn = items.length;
@@ -1015,6 +1034,7 @@ export class AirLayer implements CustomLayerInterface {
       bindNear(gl, this.uNear, this.near.aim(exact, trans, Math.fround(((m.x % 1) + 1) % 1), Math.fround(m.y), 0));
     }
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
+    bindHaze(gl, this.uHaze, hazeOf(this.map, trans, args.farZ));
 
     if (this.uAltScale) gl.uniform1f(this.uAltScale, this.altScale);
     // GLIDE: capped seconds since the poll anchor (0 when the parent hasn't
@@ -1210,6 +1230,7 @@ export class AirLayer implements CustomLayerInterface {
     this.uProjTrans = gl.getUniformLocation(p, 'u_projection_transition');
     this.uProjFallback = gl.getUniformLocation(p, 'u_projection_fallback_matrix');
     this.uNear = nearUniforms(gl, p);
+    this.uHaze = hazeUniforms(gl, p);
   }
 }
 

@@ -17,6 +17,7 @@
 // away, so craft are drawn into a thin slice at the very front of the depth
 // range, with depth taken from the model itself.
 
+import { VT_HAZE_GLSL, bindHaze, hazeOf } from "../haze.js";
 import { versioned } from "../fileVersions.js";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { FrameProjection, MAPLIBRE_WORLD_CIRCUMFERENCE_M, NearFrame, VT_NEAR_GLSL, bindNear, inDoubles, projectFrameClip } from "../glElev.js";
@@ -165,7 +166,9 @@ void main() {
   vec2 n = a.xy / a.w, half2 = u_viewportPx * 0.5 / a.w;
   float ppm = max(length((ce.xy - ce.w * n) * half2), max(length((cn.xy - cn.w * n) * half2), length((cu.xy - cu.w * n) * half2)));
   float ext = u_extent * max(i_c.x, i_c.y);
-  float unit = max(1.0, i_c.z / max(ext * ppm, 1e-9)); // displayed metres per real metre
+  // the least size is for the middle of the view: one far off toward the horizon is smaller, as everything there is
+  float floorPx = i_c.z * clamp(u_wRef / a.w, 0.35, 1.0);
+  float unit = max(1.0, floorPx / max(ext * ppm, 1e-9)); // displayed metres per real metre
   vec3 gw = vec3(ce.w, cn.w, cu.w);
   float extW = ext * unit * length(gw);
   if (a.w < extW * 0.3) { hide(); return; } // the camera is inside it
@@ -180,9 +183,10 @@ void main() {
   }
   float h = radians(i_a.w);
   // a few degrees of climb is invisible on a small craft: exaggerate it
-  // there, show it true once the craft is large
+  // there, show it true once the craft is large. A descent is always true: a
+  // plane coming in to land does not hang on its nose
   bool sits = i_b.w > 1.0; // parked on its tail wheel: the true angle, turned about the main wheels
-  float g = clamp(atan(i_b.x) * (sits ? 1.0 : mix(2.5, 1.0, smoothstep(60.0, 180.0, px))), -0.5236, 0.5236);
+  float g = clamp(atan(i_b.x) * (sits || i_b.x < 0.0 ? 1.0 : mix(2.5, 1.0, smoothstep(60.0, 180.0, px))), -0.5236, sits ? 0.5236 : 0.2618);
   float lift = sits ? (1.0 - i_b.w) * sin(g) : 0.0;
   vec3 fwd = vec3(sin(h) * cos(g), cos(h) * cos(g), sin(g));
   vec3 rgt = vec3(cos(h), -sin(h), 0.0);
@@ -230,6 +234,7 @@ precision highp float;
 precision highp sampler2DArrayShadow;
 ${VT_CRAFT_GLSL}
 ${VT_PAINT_GLSL}
+${VT_HAZE_GLSL}
 in vec3 v_nrm; in vec4 v_col; in vec3 v_loc; in vec3 v_pos; in vec3 v_on; in float v_tint; in vec3 v_band;
 flat in ivec4 v_kind; flat in uvec4 v_paint; flat in vec3 v_eye, v_rgt, v_fwd, v_upv; flat in float v_water;
 uniform vec3 u_sun;
@@ -276,7 +281,7 @@ void main() {
   vec3 skin = v_col.rgb;
   if (v_kind.x == 0 && v_kind.z != 4) skin = vtPaint(skin, v_paint, uint(v_kind.w), v_kind.z, v_loc, px);
   o = vtCraft(mix(skin, v_band, v_tint), v_kind.x, v_kind.z, N, Nm, V, u_sun, v_col.a, u_day, sunlit(v_loc, Nm), v_loc, px, min(v_water, 1.0), mat3(v_rgt, v_fwd, v_upv));
-  o.a *= u_alpha;
+  o = vec4(vtHaze(o).rgb, o.a * u_alpha); // far off it lies in the same haze as the ground around it, and stays solid
 }`;
 
 /** depth of one craft seen from the sun, in the craft's own metres */
@@ -342,35 +347,42 @@ export function craftLight(sun: readonly [number, number, number]): [number, num
   return [v[0] / n, v[1] / n, v[2] / n];
 }
 
+/** Pure: how much of its least size a craft keeps at this ground scale: all of
+ *  it from far out, none where buildings stand on the map (about zoom 13 to
+ *  15.5). There a craft is as long as it is, so a jet is never bigger than the
+ *  terminal it parks at (Mike, 2026-12-28: "why so large on the ground"). */
+export function fromAfar(mPerPx: number): number {
+  return smooth(Math.log2(1.4), Math.log2(8), Math.log2(Math.max(1e-6, mPerPx)));
+}
+
 /** Pure: smallest on-screen size (CSS px) at a zoom. Bigger craft are drawn a
- *  little bigger; parked ones smaller so a full apron stays readable. */
-export function craftFloorPx(zoom: number, lengthM: number, onGround = false): number {
+ *  little bigger; parked ones smaller so a full apron stays readable. Close
+ *  up nothing on the ground or the water is held up to it; in the sky a small
+ *  plane keeps enough of it to be seen. */
+export function craftFloorPx(zoom: number, lengthM: number, where: "air" | "ground" | "water" = "air", mPerPx = Infinity): number {
   const z = Math.min(1, Math.max(0, (zoom - 8) / 6));
   const base = 30 + 38 * z;
   const size = 0.78 + 0.34 * Math.min(1.6, Math.max(0, lengthM / 40));
-  return base * size * (onGround ? 0.62 : 1);
+  const far = fromAfar(mPerPx);
+  return base * size * (where === "air" ? 0.3 + 0.7 * far : where === "ground" ? 0.62 * far : far);
 }
-
-/** INSPECT, as for a satellite: at `zoom` the selected craft is `px` long, and
- *  it grows and shrinks with the map from there. */
-export interface InspectSize { zoom: number; px: number }
 
 /** Pure: how long (CSS px) the SELECTED craft is drawn at least. A satellite
  *  you tap fills a good part of the view and grows as you zoom in; so does the
- *  plane or ship you tap (Mike, Dec 28: "when you click on plane it should show
- *  like the sats"). In the air there is room for it; on the ground or the water
- *  it stays small enough not to bury the apron or the harbour around it. */
-export function selectedPx(zoom: number, shortSidePx: number, surface: boolean, inspect: InspectSize | null = null): number {
-  const grow = 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57);
-  const base = Math.max(72, Math.min(surface ? 120 : 210, grow, shortSidePx * (surface ? 0.3 : 0.42)));
-  return inspect ? Math.max(base, Math.min(1600, inspect.px * Math.pow(2, zoom - inspect.zoom))) : base;
+ *  plane you tap up in the sky (Mike, Dec 28: "when you click on plane it
+ *  should show like the sats"). `heightM` is its height over the ground (0 =
+ *  on it, or afloat): low down, what is around it shows how big it is, so it
+ *  comes down to its real length as you come in. */
+export function selectedPx(zoom: number, shortSidePx: number, heightM: number, mPerPx: number): number {
+  const sky = Math.max(72, Math.min(210, 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57), shortSidePx * 0.42));
+  const up = smooth(150, 1200, heightM);
+  // a two-seater picked from a few blocks up is still a plane, not a speck under its tag
+  return Math.max(14, sky * up + 72 * fromAfar(mPerPx) * (1 - up));
 }
 
-/** Pure: where Inspect takes the camera, and how long the craft is there. */
-export function inspectView(what: "air" | "surface", zoomNow: number, shortSidePx: number): InspectSize {
-  const [near, far] = what === "air" ? [10.8, 14] : [15, 18];
-  return { zoom: Math.min(far, Math.max(near, zoomNow + 1)), px: Math.min(900, shortSidePx * 0.72) };
-}
+/** Inspect moves the camera until the craft is this much of the shorter side
+ *  of the view. It never enlarges the craft. */
+export const INSPECT_FILL = 0.72;
 
 /** the shorter side of what the cards leave free of the map, CSS px */
 export function freeShortSide(map: MapLibreMap | null): number {
@@ -444,7 +456,7 @@ function flatClip(M: ArrayLike<number>, x: number, y: number): [number, number, 
   return [0, 1, 2, 3].map((r) => M[r] * x + M[4 + r] * y + M[12 + r]) as [number, number, number, number];
 }
 
-const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ"] as const;
+const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_mn", "u_mx", "u_groundM", "u_extent", "u_dt", "u_altScale", "u_cssPx", "u_wRef", "u_viewportPx", "u_bandColors", "u_sun", "u_day", "u_alpha", "u_decal", "u_cast", "u_slot", "u_shadowM", "u_shadowBias", "u_shadow", "u_quad", "u_softM", "u_fus", "u_finY", "u_finZ", "u_haze", "u_hazeFog", "u_hazeSky"] as const;
 const A_MESH = ["a_pos", "a_meta", "a_nrm", "a_col"] as const;
 const A_INST = ["i_a", "i_b", "i_c", "i_body", "i_belly", "i_tail", "i_accent", "i_engine", "i_form"] as const;
 
@@ -525,6 +537,7 @@ export class CraftField {
     const M = (frame.t > 0 ? pd.fallbackMatrix : pd.mainMatrix) as ArrayLike<number>;
     const rc = flatClip(M, this.refX, this.refY);
     bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(inDoubles(map, pd), frame.t, this.refX, this.refY, this.refAltM * (opts.altScale ?? 1)));
+    bindHaze(gl, { haze: u.u_haze ?? null, fog: u.u_hazeFog ?? null, sky: u.u_hazeSky ?? null }, hazeOf(map, frame.t, args.farZ));
     gl.uniform1f(u.u_dt!, opts.dtSec ?? 0);
     gl.uniform1f(u.u_altScale!, opts.altScale ?? 1);
     gl.uniform1f(u.u_cssPx!, cssPixelRatio(map, w));
