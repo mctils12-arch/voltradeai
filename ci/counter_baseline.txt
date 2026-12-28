@@ -21,7 +21,7 @@ tests_run_in_ci          1234      non-decreasing
 tests_gating_merge       1234      non-decreasing
 silent_py_handlers       243      non-increasing
 bare_except              3        non-increasing
-empty_ts_catch           469      non-increasing
+empty_ts_catch           467      non-increasing
 ts_any                   1171     non-increasing
 layers_full_schema       33        non-decreasing
 layers_with_lod          35        non-decreasing
