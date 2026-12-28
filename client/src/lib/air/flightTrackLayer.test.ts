@@ -178,7 +178,7 @@ test('tail builder emits the same layout from one from→to pair', () => {
 
 test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, wall rim exemption', () => {
   const vs = FT_VERT_SRC('/*prelude*/', '#define GLOBE');
-  assert.ok(vs.includes('vtProject3D(a_pos.xy, a_pos.z)'), 'true-altitude projection');
+  assert.ok(vs.includes('vec4 self = vtNear3D(d, a_pos.z);') && vs.includes('vec2 d = (a_pos.xy - u_way.xy) + u_way.zw;'), 'true-altitude projection');
   assert.ok(vs.includes('0.998001'), 'far-side cull constant (OCCLUSION_RADIUS²)');
   assert.ok(vs.includes('v_cull'), 'cull flagged to the fragment stage, vertices never snapped');
   assert.ok(FT_FRAG_SRC.includes('discard'), 'fragment discard');
@@ -186,7 +186,7 @@ test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, w
   const mvs = FT_MARKER_VERT_SRC('/*prelude*/', '');
   assert.ok(mvs.includes('mix(u_groundZ, u_altZ, a_altFrac)'), 'marker drop line spans ground→altitude');
   // 2026-10-13: the replay glyph follows the projected 3D path like airLayer
-  assert.ok(mvs.includes('vtProject3D(u_anchor + stepXY, baseZ + stepZ)'),
+  assert.ok(mvs.includes('vtNear3D(u_anchor + stepXY, baseZ + stepZ)'),
     'marker nose = projected path direction (heading + climb)');
   assert.ok(mvs.includes('u_climbZ * a_altFrac'), 'climb lifts the ahead point at the glyph end only');
   assert.ok(mvs.indexOf('fwd = vec2(sin(u_rot), cos(u_rot))') > mvs.indexOf('fwd = normalize(dScr)'),
@@ -238,7 +238,7 @@ test('render sets THE CRITICAL FIX GL state: depth-test OFF (2026-09-30), depth-
     createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
     getProgramParameter: () => true, useProgram: () => {},
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform4fv: () => {},
+    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, uniform4fv: () => {},
     createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {},
     enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, disableVertexAttribArray: () => {},
     vertexAttrib2f: () => {}, vertexAttrib1f: () => {},

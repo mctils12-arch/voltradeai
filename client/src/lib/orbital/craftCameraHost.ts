@@ -26,7 +26,7 @@ export interface HostOptions {
 const LAYOUT_EVERY_MS = 400;
 
 type Fly = (...a: unknown[]) => unknown;
-type Flyable = { easeTo?: Fly; flyTo?: Fly };
+type Flyable = { easeTo?: Fly; flyTo?: Fly; jumpTo?: Fly };
 
 export class CraftCameraHost {
   readonly cam = new CraftCamera();
@@ -44,7 +44,7 @@ export class CraftCameraHost {
   get active(): boolean { return this.undo.length > 0; }
 
   /** Lock on, or change the view of a lock that is on. `newTarget`: this is another craft than the one locked. */
-  go(kind: "craft" | "ground" | "inspect" | "orbit" | "board", craft: Craft, newTarget = false): void {
+  go(kind: "craft" | "inspect" | "orbit" | "board", craft: Craft, newTarget = false): void {
     const now = this.o.now();
     this.forgetTap(); // that tap picked a view or another craft
     if (newTarget && this.cam.mode === "board") this.drop(); // its lens and centre are not the ordinary view's
@@ -54,8 +54,8 @@ export class CraftCameraHost {
       if (this.active && isGlobeCenterElevationActive()) pose.elevM = this.map.transform.elevation;
       const view = readView(this.map);
       this.hold(now);
-      this.cam.engage(pose, craft, kind === "ground" ? "ground" : "craft", view, now);
-      if (kind !== "craft" && kind !== "ground") this.cam.go(kind, craft, now);
+      this.cam.engage(pose, craft, "craft", view, now);
+      if (kind !== "craft") this.cam.go(kind, craft, now);
     } else this.cam.go(kind, craft, now);
     this.lastCraft = craft;
     this.o.onMode(this.cam.mode);
@@ -129,17 +129,21 @@ export class CraftCameraHost {
 
   /** While locked there is one writer. Something else flying the map to a PLACE (a search hit, "show on map") is
    *  the user going elsewhere: the lock lets go first, then that flight runs. A bare tilt or turn (the terrain
-   *  toggle eases one) would only fight the lock, so it is dropped. */
+   *  toggle eases one) would only fight the lock, so it is dropped.
+   *  A jump counts too. The lock's centre hangs at the craft's height, also while a closed card is still easing back;
+   *  a jump that kept it (the station: 420 km) put the camera 420 km over a street-level zoom, and the map went to load
+   *  every tile from there to the horizon: 1.6 million of them. The page never answered again (live, 2026-12-28).
+   *  A jump that names no place is the map's own housekeeping and passes. */
   private watchFlights(): () => void {
     const m = this.map as unknown as Flyable & Record<string, unknown>;
-    const names = ["easeTo", "flyTo"] as const;
+    const names = ["easeTo", "flyTo", "jumpTo"] as const;
     const own = names.map((n) => Object.prototype.hasOwnProperty.call(m, n));
     const old = names.map((n) => m[n]);
     names.forEach((n, i) => {
       const fly = old[i];
       if (!fly) return;
       m[n] = (...a: unknown[]) => {
-        if ((a[0] as { center?: unknown } | undefined)?.center == null) return this.map;
+        if ((a[0] as { center?: unknown } | undefined)?.center == null) return n === "jumpTo" ? fly.apply(this.map, a) : this.map;
         this.drop();
         return fly.apply(this.map, a);
       };

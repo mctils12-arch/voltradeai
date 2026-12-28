@@ -17,8 +17,11 @@
 //
 // D (camera to craft) is what the user zooms; s follows from the height and
 // the tilt. The map's zoom is then the one whose camera distance is D + s.
-// Everything is sphere geometry, exact on the globe; on the flat map the two
-// differ by metres at the distances where MapLibre is flat (z12 and closer).
+// This is sphere geometry, exact on the globe. On the flat map the ground under
+// a plane 18 km away along the view lies elsewhere by 30 m, which is nothing
+// from afar and half the screen from 70 m (Mike, 2026-12-28: "the plane too it
+// moved around on when you zoomed way in"). So the flat map has its own, exact
+// too, and while MapLibre blends the two the centre is blended the same way.
 //
 // A side effect that is the point: zooming in can never fly the camera past
 // the plane. D shrinks toward the craft, the ground stays s behind it.
@@ -26,6 +29,7 @@
 // Pure: no map, no DOM, no clock.
 
 import { WEB_MERCATOR_CIRCUMFERENCE_M as EARTH_CIRCUM_M } from "./lod";
+import { GLOBE_RADIUS_M } from "./orbital/occlusion";
 
 /** the sphere MapLibre's zoom is defined on (circumference / 2 pi) */
 export const CRAFT_EARTH_R_M = EARTH_CIRCUM_M / (2 * Math.PI);
@@ -90,24 +94,79 @@ export interface CraftView {
   craftZoom: number;
   /** camera distance in CSS px (map.transform.cameraToCenterDistance) */
   camPx: number;
+  /** how much of a globe the map is at a map zoom (globenessOf); absent = all globe */
+  globeAt?: (mapZoom: number) => number;
+}
+
+/** From the map's projection: 1 = globe, 0 = flat, between them while
+ *  MapLibre turns one into the other as you zoom. "globe" is its own name for
+ *  a blend from zoom 11 to 12. */
+export function globenessOf(type: unknown): (mapZoom: number) => number {
+  if (type === "vertical-perspective") return () => 1;
+  const blend = (from: number, to: number) => (z: number): number => Math.min(1, Math.max(0, (to - z) / (to - from)));
+  if (type === "globe") return blend(11, 12);
+  if (Array.isArray(type) && type[0] === "interpolate" && type[4] === "vertical-perspective" && type[6] === "mercator" && type[5] > type[3]) return blend(type[3], type[5]);
+  return () => 0;
 }
 
 /** The map camera (centre on the ground, map zoom) that puts the craft at the
  *  middle of the view, `craftZoom` close. Pass no elevation with it (0). */
 export function planeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
-  const { slantM, arcRad } = axisToGround(v.altM, v.pitch);
-  if (arcRad === 0 && slantM === 0) return { lng: v.lng, lat: v.lat, zoom: v.craftZoom };
+  if (!(v.altM > 0)) return { lng: v.lng, lat: v.lat, zoom: v.craftZoom };
+  const g = globeCamera(v);
+  let t = v.globeAt ? v.globeAt(g.zoom) : 1;
+  if (t >= 1) return g;
+  const f = flatCamera(v), at = (k: number) => f.zoom + (g.zoom - f.zoom) * k;
+  for (let i = 0; i < 3; i++) t = v.globeAt!(at(t)); // the blend goes by the zoom that comes out
+  return { lng: f.lng + wrap180(g.lng - f.lng) * t, lat: f.lat + (g.lat - f.lat) * t, zoom: at(t) };
+}
+
+/** On the flat map: everything in one plane of mercator units, height included. */
+function flatCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
+  const y = (1 - Math.asinh(Math.tan(v.lat * D2R)) / Math.PI) / 2;
+  const perM = 1 / (2 * Math.PI * GLOBE_RADIUS_M * Math.cos(v.lat * D2R));
+  const p = Math.min(89, Math.max(0, v.pitch)) * D2R, h = v.altM * perM, along = h * Math.tan(p);
+  const cy = y - along * Math.cos(v.bearing * D2R);
+  const D = camMetersAtZoom(v.craftZoom, v.lat, v.camPx) * perM;
+  return {
+    lng: v.lng + along * Math.sin(v.bearing * D2R) * 360,
+    lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) / D2R,
+    zoom: Math.log2(v.camPx / (TILE_PX * (D + h / Math.cos(p)))),
+  };
+}
+
+function globeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
+  // MapLibre lifts by altitude / 6371008.8 m but zooms on a sphere of 6378137 m: heights in the second one's metres
+  const { slantM, arcRad } = axisToGround(v.altM * (CRAFT_EARTH_R_M / GLOBE_RADIUS_M), v.pitch);
   // the map's bearing is the azimuth AT THE CENTRE; meridians converge, so
   // the azimuth leaving the craft is corrected until the centre sees it
   // straight ahead (each round leaves about a fortieth of the error)
   let az = v.bearing;
   let c = destination(v.lng, v.lat, az, arcRad);
-  for (let i = 0; i < 4 && arcRad > 1e-9; i++) {
+  for (let i = 0; i < 6 && arcRad > 1e-9; i++) {
     az += wrap180(v.bearing + 180 - azimuth(c.lng, c.lat, v.lng, v.lat));
     c = destination(v.lng, v.lat, az, arcRad);
   }
   const D = camMetersAtZoom(v.craftZoom, v.lat, v.camPx);
   return { lng: c.lng, lat: c.lat, zoom: zoomAtCamMeters(D + slantM, c.lat, v.camPx) };
+}
+
+// ── how close ───────────────────────────────────────────────────────────────
+
+/** at the closest the plane is this many times as long as the shorter side of
+ *  the view: it fills the screen, and the camera is still outside it (Mike,
+ *  2026-12-28: "It should stop you at some point on the Zoom on lock, but you
+ *  should be able to go way far in") */
+export const CLOSEST_FILL = 1.2;
+/** a plane whose type is not known stops where one of this length would */
+export const CLOSEST_LENGTH_M = 35;
+
+/** The craft zoom where zooming in on a held plane stops: at the plane, or,
+ *  for one near the ground, where the map itself ends (`mapMax`). */
+export function closestPlaneZoom(v: { lat: number; altM: number; pitch: number; camPx: number; lengthM?: number | null; shortSidePx: number; mapMax: number }): number {
+  const stop = zoomAtCamMeters(((v.lengthM || CLOSEST_LENGTH_M) * v.camPx) / (CLOSEST_FILL * Math.max(1, v.shortSidePx)), v.lat, v.camPx);
+  const above = camMetersAtZoom(v.mapMax, v.lat, v.camPx) - axisToGround(v.altM, v.pitch).slantM;
+  return above > 0 ? Math.min(stop, zoomAtCamMeters(above, v.lat, v.camPx)) : stop;
 }
 
 /** The map's centre with the craft in the middle of the view: the ground point
