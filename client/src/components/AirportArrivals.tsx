@@ -8,7 +8,9 @@
 // inside the card. One abortable request at a time while the airport is selected; nothing runs
 // otherwise. No map layer. Colours are theme tokens; one hue, because every bar is the same
 // measure, and each bar carries its number in words.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DIAGRAM_INK, warnDiagram } from "@/components/LandingRunway";
+import { editionWords, loadDiagram, releaseDiagram, runwayInCrop, type Diagram, type DiagramPlace } from "@/lib/air/airportDiagram";
 import { ARRIVALS_REFRESH_MS, ARRIVAL_AIRPORTS, byDirection, fieldFit, niceMax, parseBoard, type ArrivalRow, type ArrivalsBoard } from "@/lib/air/airportArrivals";
 import { agoWords } from "@/lib/air/landing";
 import { useCardFull } from "@/lib/detailCard";
@@ -70,11 +72,54 @@ export function AirportArrivals({ code }: { code: string }) {
 export function ArrivalsBody({ b, now, sel, onSel }: { b: ArrivalsBoard; now: number; sel: string | null; onSel: (r: string | null) => void }) {
   return (
     <div className="vt-arrivals-body">
-      <Field b={b} sel={sel} />
+      <FieldPicture b={b} sel={sel} />
       <TaxiPlot b={b} sel={sel} onSel={onSel} />
       <Landings b={b} now={now} />
       <p className="vt-arrivals-note">{b.honesty}{b.private_hidden ? ` ${b.private_hidden} private and company landings are counted, not listed.` : ""}</p>
     </div>
+  );
+}
+
+/** The FAA airport diagram with the runways in use lit; the drawn field while it loads, and when it can't be placed. */
+function FieldPicture({ b, sel }: { b: ArrivalsBoard; sel: string | null }) {
+  const [d, setD] = useState<Diagram | null>(null);
+  const [about, setAbout] = useState(false);
+  const host = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    let got: Diagram | null = null;
+    loadDiagram(b.airport, DIAGRAM_INK, ac.signal).then((x) => { if (ac.signal.aborted) { releaseDiagram(x); return; } got = x; setD(x); }, warnDiagram);
+    return () => { ac.abort(); releaseDiagram(got); setD(null); };
+  }, [b.airport]);
+  useEffect(() => { if (d) host.current?.replaceChildren(d.canvas); }, [d]);
+  if (!d) return <Field b={b} sel={sel} />;
+  const { crop } = d.place;
+  return (
+    <figure className="vt-arr-plate">
+      <div className="vt-arr-plate-box" style={{ aspectRatio: `${crop.x1 - crop.x0} / ${crop.y1 - crop.y0}` }}>
+        <div ref={host} className="vt-arr-plate-ink" role="img" aria-label={`${editionWords(d.place)}, ${b.name}`} />
+        <DiagramRunways b={b} place={d.place} sel={sel} />
+      </div>
+      <figcaption>
+        <span>{editionWords(d.place)}. Not for navigation.</span>
+        <button type="button" className="vt-arr-i" aria-expanded={about} aria-label="About this chart" onClick={() => setAbout((v) => !v)}>i</button>
+        {about ? <p>The FAA's own chart in this site's colours. Lit: runways landed on in the last hour. A new edition comes every 28 days. <a href={d.place.url} target="_blank" rel="noopener noreferrer">Open the FAA chart</a></p> : null}
+      </figcaption>
+    </figure>
+  );
+}
+/** the lit runways over the chart, in the chart's own points */
+export function DiagramRunways({ b, place, sel }: { b: ArrivalsBoard; place: DiagramPlace; sel: string | null }) {
+  const busy = new Set(b.landing_now.map((x) => x.runway));
+  const w = place.crop.x1 - place.crop.x0, h = place.crop.y1 - place.crop.y0;
+  return (
+    <svg className="vt-arr-plate-lit" viewBox={`0 0 ${w} ${h}`} aria-hidden>
+      {b.strips.map((s) => {
+        const at = runwayInCrop(place, s.ends);
+        const hot = s.ends.some((e) => busy.has(e)), picked = sel != null && s.ends.includes(sel);
+        return at && (hot || picked) ? <line key={s.key} className={picked ? "picked" : undefined} x1={at[0][0]} y1={at[0][1]} x2={at[1][0]} y2={at[1][1]} strokeWidth={Math.max(w, h) * 0.014} /> : null;
+      })}
+    </svg>
   );
 }
 

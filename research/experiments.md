@@ -128120,6 +128120,7 @@ SOURCE: adsb.fi, one 10 nm request every 15 s, 6 AM to midnight ET, in the share
 PRIOR: 80% that after 7 days 01L's middle touchdown-to-gate time is at least 3 min longer than 36's.
 FALSIFIED BY: that difference under 3 min, or fewer than 20 timed taxis on 01L and 36 after 7 days in use.
 CHECK AFTER RELEASE: /api/health aircraft_providers.lanes.adsbfi shows no refusals for clt-ground and no growth for the others; if it grows, 30 s, then off.
-NOT CHECKED: the pages in a real browser (pictures were drawn from the components' own markup and rules).
+ADDED THE SAME DAY (Mike, 13:27 ET: "use a plate"): the FAA airport diagram the site already serves, placed by its own map corners (server/airportDiagram.ts), recoloured for the dark card, and laid on the map under the lit landing runway while a plane lands and taxies in (LandingRunway.tsx, lib/air/landingRunwayLayer.ts). It is used only when every published runway end fits it to 2%; otherwise the card keeps the drawn field. FOUND: the shared corner fit (plateGeoref.ts) lost up to 0.6 point on an airport-sized chart to rounding; it is now fitted about the corners' middle.
+NOT CHECKED: the pages in a real browser (pictures were drawn from the components' own markup and rules), and the diagram code against the FAA's own CLT file, which this session can't fetch.
 ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
 STARVED: no.

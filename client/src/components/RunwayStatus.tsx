@@ -15,6 +15,7 @@ import { HEX_RE } from "@/lib/air/flightPlan";
 import { pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 import { landingLines, parseLanding, type Landing } from "@/lib/air/landing";
 import { fmtClockDay } from "@/lib/timeDisplay";
+import { useLandingRunway } from "@/components/LandingRunway";
 import { AtcFrequencyRows, type AtcContextData } from "@/components/AtcFrequencies";
 
 /** Re-check cadence while a card is open: runway states change in seconds. */
@@ -79,6 +80,9 @@ export function useRunwayStatus(opts: {
   hex: string | null | undefined;
   suppressed?: boolean;
   getLive: () => RunwayLiveFix | null;
+  /** the map the landing runway is lit on (components/LandingRunway.tsx) */
+  mapRef?: { current: unknown };
+  mapReady?: boolean;
 }): { row: JSX.Element | null; atcRow: JSX.Element | null } {
   const hex = opts.hex && HEX_RE.test(opts.hex) && !opts.suppressed ? opts.hex.toLowerCase() : null;
   const [data, setData] = useState<RunwayStatusData | null>(null);
@@ -108,9 +112,11 @@ export function useRunwayStatus(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hex]);
 
+  const landing = hex ? parseLanding(data?.landing) : null;
+  useLandingRunway({ mapRef: opts.mapRef, mapReady: opts.mapReady, landing });
+
   const line = runwayLine(data);
   const atcRow = hex && data?.atc ? <AtcFrequencyRows atc={data.atc} airport={data.airport?.icao} /> : null;
-  const landing = hex ? parseLanding(data?.landing) : null;
   if (landing) {
     // runway, touchdown and when it should be in: this replaces the one-line runway state
     return { atcRow, row: <LandingRows landing={landing} now={Date.now()} /> };

@@ -704,10 +704,14 @@ export function embeddedGeoModel(g: EmbeddedGeo): GeoModel | null {
     X.push(bx0 + g.lpts[i * 2] * (bx1 - bx0));
     Y.push(by0 + g.lpts[i * 2 + 1] * (by1 - by0));
   }
-  const cx = lsq3(Q, X), cy = lsq3(Q, Y);
+  // fitted about the corners' own middle: over an airport-sized chart the raw degrees (-80.95 ± 0.02)
+  // lose half a point of the page to rounding in the normal equations
+  const mu = Q.reduce((t, q) => t + q[0], 0) / n, mv = Q.reduce((t, q) => t + q[1], 0) / n;
+  const Q0 = Q.map(([a, b]): [number, number] => [a - mu, b - mv]);
+  const cx = lsq3(Q0, X), cy = lsq3(Q0, Y);
   if (!cx || !cy) return null;
   const toPage = (p: LL): [number, number] => {
-    const [u, v] = proj(p);
+    const [u0, v0] = proj(p), u = u0 - mu, v = v0 - mv;
     return [cx[0] * u + cx[1] * v + cx[2], cy[0] * u + cy[1] * v + cy[2]];
   };
   let res = 0;

@@ -9,6 +9,8 @@ export interface LandingEstimate { to: "gate" | "ramp" | "side"; words: string; 
 export interface Landing {
   airport: string; state: "on_final" | "taxiing" | "parked" | "landed";
   runway: string; strip: string | null; down_at: number;
+  /** [lon, lat] of this runway's two ends, the landing end first */
+  line: [[number, number], [number, number]] | null;
   on_side: boolean; parked_at: number | null; place: string | null; taxi_min: number | null;
   estimate: LandingEstimate | null; honesty: string;
 }
@@ -25,6 +27,7 @@ export function parseLanding(raw: unknown): Landing | null {
     ? { to: (e.to === "gate" || e.to === "ramp" ? e.to : "side") as LandingEstimate["to"], words: str(e.words) as string, at: e.at, early: e.early, late: e.late, basis: str(e.basis) ?? "" } : null;
   return {
     airport: str(o.airport) ?? "", state: o.state as Landing["state"], runway: str(o.runway) as string, strip: str(o.strip), down_at: o.down_at,
+    line: Array.isArray(o.line) && o.line.length === 2 && o.line.every((p) => Array.isArray(p) && p.length === 2 && p.every(fin)) ? (o.line as Landing["line"]) : null,
     on_side: o.on_side === true,
     parked_at: fin(o.parked_at) ? o.parked_at : null, place: str(o.place), taxi_min: fin(o.taxi_min) ? o.taxi_min : null,
     estimate, honesty: str(o.honesty) ?? "",

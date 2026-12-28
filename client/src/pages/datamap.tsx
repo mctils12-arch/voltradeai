@@ -6276,6 +6276,7 @@ export default function DataMapPage() {
   const selectedIntentKeyRef = useRef("");
   const selectedIntentAtRef = useRef(0);
   const runwayStatus = useRunwayStatus({
+    mapRef, mapReady,
     hex: detail?.kind === "aircraft" ? String(detail.trailId || "") : null,
     suppressed: tripReplay != null,
     getLive: () => {

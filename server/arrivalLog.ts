@@ -50,6 +50,8 @@ export interface LandingView {
   airport: string; airport_name: string;
   state: "on_final" | "taxiing" | "parked" | "landed";
   runway: string; strip: string | null;
+  /** [lon, lat] of the runway's two ends, the landing end first */
+  line: [[number, number], [number, number]] | null;
   /** touchdown: seen, or (on final) expected */
   down_at: number; down_expected: boolean;
   /** seen between the inner runways, where the terminals are */
@@ -64,16 +66,20 @@ export const LANDING_HONESTY = "Runway and times are read from the plane's own p
 export function landingView(tr: ArrivalTracker, hex: string, now: number): LandingView | null {
   const spec = tr.spec, rows = tr.history();
   const base = { airport: spec.icao, airport_name: spec.name, honesty: LANDING_HONESTY };
+  const line = (id: string): LandingView["line"] => {
+    const at = (x: string | undefined) => tr.runways().find((r) => r.id === x), a = at(id), b = at(stripOf(spec, id)?.ends.find((e) => e !== id));
+    return a && b ? [[a.lon, a.lat], [b.lon, b.lat]] : null;
+  };
   const est = (runway: string, downAt: number, callsign: string | null) =>
     estimateTaxi(spec, rows, { runway, downAt, area: likelyArea(rows, { hex, callsign }), airline: airlineOf(callsign) != null });
   const fin = tr.onFinal(hex, now);
   if (fin) {
-    return { ...base, state: "on_final", runway: fin.runway, strip: stripOf(spec, fin.runway)?.name ?? null, down_at: fin.lands_at, down_expected: true, on_side: false,
+    return { ...base, state: "on_final", runway: fin.runway, strip: stripOf(spec, fin.runway)?.name ?? null, line: line(fin.runway), down_at: fin.lands_at, down_expected: true, on_side: false,
       parked_at: null, place: null, taxi_min: null, estimate: est(fin.runway, fin.lands_at, tr.callsign(hex)) };
   }
   const l = tr.latest(hex, now);
   if (!l) return null;
-  const out = { ...base, runway: l.runway, strip: stripOf(spec, l.runway)?.name ?? null, down_at: l.down_at, down_expected: false, on_side: l.side_seen,
+  const out = { ...base, runway: l.runway, strip: stripOf(spec, l.runway)?.name ?? null, line: line(l.runway), down_at: l.down_at, down_expected: false, on_side: l.side_seen,
     parked_at: l.parked_at, place: l.place, taxi_min: l.taxi_s == null ? null : Math.round(l.taxi_s / 60) };
   if (l.parked_at != null) return { ...out, state: "parked", estimate: null };
   const e = est(l.runway, l.down_at, l.callsign);

@@ -170,6 +170,7 @@ test("card view: on final, taxiing, parked; and the board hides private planes f
   for (const f of all.slice(5, 9)) tr.push(f);
   v = landingView(tr, base.hex, all[8].t);
   assert.equal(v?.state, "taxiing"); assert.equal(v?.strip, "far runway, by I-485"); assert.equal(v?.estimate?.to, "side");
+  assert.ok(v?.line && Math.abs(v.line[0][1] - end("01L").lat) < 1e-6 && Math.abs(v.line[1][1] - end("19R").lat) < 1e-6, "the landing end comes first");
   for (const f of all.slice(9)) tr.push(f);
   for (const f of fly("36", [35.2103, -80.9319], { taxiMin: 3, start: T0 + 3600_000, who: { hex: "aae267", reg: "N800FN", callsign: "N800FN", type: "C68A" } })) tr.push(f);
   const now = T0 + 2 * 3600_000;

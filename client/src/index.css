@@ -5193,6 +5193,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-arr-axis { display: flex; justify-content: space-between; margin: 0 70px 0 42px; font-size: 10px; color: var(--text-tertiary); }
 .vt-arr-list { display: flex; flex-direction: column; gap: 4px; }
 .vt-arr-item { display: grid; grid-template-columns: 78px 32px 1fr; gap: 8px; } .vt-arr-item .who { color: var(--text-primary); } .vt-arr-item .when { text-align: right; overflow-wrap: anywhere; }
+.vt-arr-plate { margin: 0; }
+.vt-arr-plate-box { position: relative; width: 100%; overflow: hidden; background: var(--bg-secondary); border: 1px solid rgba(77, 159, 255, 0.16); border-radius: 10px; }
+.vt-arr-plate-ink, .vt-arr-plate-ink canvas, .vt-arr-plate-lit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vt-arr-plate-lit line { stroke: var(--accent); stroke-opacity: 0.85; } .vt-arr-plate-lit line.picked { stroke-opacity: 1; }
+.vt-arr-plate figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; font-size: 10.5px; color: var(--text-tertiary); }
+.vt-arr-plate figcaption span { flex: 1 1 0; min-width: 0; } .vt-arr-plate figcaption p { flex: 1 0 100%; margin: 0; } .vt-arr-plate figcaption a { color: var(--accent); }
+.vt-arr-i { flex: 0 0 auto; width: 44px; min-height: 44px; margin-right: -10px; border: 0; background: transparent; color: var(--accent); font: 700 13px var(--font-mono); cursor: pointer; }
 /* the landing at a timed airport (RunwayStatus.tsx, lib/air/landing.ts) */
 .vt-landing { margin: 6px 0 2px; padding: 0 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
 .vt-landing p { margin: 0; overflow-wrap: anywhere; }
