@@ -127792,6 +127792,9 @@ TERRITORY: landing page only, a new section between the map sections and the sto
 ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
 CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (owner's thread, 21:25 ET) [REPAIR] — Google 3D sharp instead of far-away and blurry; a refused piece is asked for again (client/src/lib/google3d.ts, Google3dView.tsx, google3d.test.ts) (v1.0.1850)
 TERRITORY: the owner-only Google 3D view.
 ASK: the owner's phone picture of uptown Charlotte, 19:48 ET: towers with no windows, a missing piece at the lower left.
