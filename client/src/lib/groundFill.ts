@@ -32,7 +32,7 @@ export interface TileIDLike {
   canonical: { x: number; y: number; z: number };
   scaledTo(z: number): TileIDLike;
 }
-interface TileLike { tileID: TileIDLike; state?: string; hasData(): boolean; isRenderable(symbolLayer?: boolean): boolean }
+interface TileLike { tileID: TileIDLike; state?: string; hasData(): boolean; isRenderable(symbolLayer?: boolean): boolean; fadeOpacity?: number; resetFadeLogic?(): void }
 type Retained = Record<string, TileIDLike>;
 export interface PhotoManagerLike {
   _inViewTiles: { getTileById(key: string): TileLike | undefined; getAllTiles(): TileLike[] };
@@ -115,6 +115,11 @@ export function fillCoarseFirst(tm: PhotoManagerLike | null | undefined): Ground
     const anchors = anchorsFor(ideal, this._source.minzoom);
     for (const id of anchors) this._addTile(id); // asked for first: the queue is first come, first served
     const retain = stock.call(this, ideal, zoom);
+
+    // 5. A tile that had faded out for sharper ones on the flat map, and is wanted again, is shown again. MapLibre
+    //    does this itself, but not over 3D terrain: there it stayed away though loaded, a flat square of the pinned
+    //    copy (seen southeast of Charlotte, 2026-12-28, after going from close up and flat to far off and 3D).
+    for (const id of ideal) { const t = this._inViewTiles.getTileById(id.key); if (t?.fadeOpacity === 0) t.resetFadeLogic?.(); }
 
     const wanted = new Set(ideal.map((id) => id.key));
     const standIn = new Set<string>();
