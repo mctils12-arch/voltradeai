@@ -1,17 +1,27 @@
-// One tile of trees: a height grid from the laser scan, not a list of leaves. File (gzip): "VTT1", u16 n, u16 cells a
-// side, f64 mercator units per metre, n*n i16 ground (0.1 m), cells*cells u8 canopy height above the ground (0.2 m,
-// 0 = none), south row first. The page grows the soft leaves (Gaussian splats) from it, so a kilometre of forest is
-// about 100 KB. Where a leaf sits inside its 2 m cell and its shade of green are made up; where and how tall the trees
-// are is measured.
+// One tile of trees: a height grid from the laser scan, not a list of leaves. File (gzip): "VTT1" or "VTT2", u16 n, u16
+// cells a side, f64 mercator units per metre, n*n i16 ground (0.1 m), then the canopy's height above the ground, south row
+// first: VTT1 a byte a cell (0.2 m, 0 = none), VTT2 packed tighter (scripts/city3d/tree_tile.py says how). The page grows
+// the soft leaves (Gaussian splats) from it, so a kilometre of forest is about 100 KB. Where a leaf sits inside its 2 m
+// cell and its shade of green are made up; where and how tall the trees are is measured.
 
 export interface TreeTile { n: number; cells: number; unitsPerM: number; ground: Int16Array; height: Uint8Array }
 
 export function parseTrees(buf: ArrayBuffer): TreeTile {
-  const v = new DataView(buf);
-  if (buf.byteLength < 16 || v.getUint32(0, false) !== 0x56545431) throw new Error("not a tree tile");
-  const n = v.getUint16(4, true), cells = v.getUint16(6, true), at = 16 + n * n * 2;
-  if (n < 2 || cells < 1 || buf.byteLength !== at + cells * cells) throw new Error("tree tile cut short");
-  return { n, cells, unitsPerM: v.getFloat64(8, true), ground: new Int16Array(buf.slice(16, at)), height: new Uint8Array(buf, at) };
+  const v = new DataView(buf), kind = buf.byteLength < 16 ? 0 : v.getUint32(0, false);
+  if (kind !== 0x56545431 && kind !== 0x56545432) throw new Error("not a tree tile");
+  const n = v.getUint16(4, true), cells = v.getUint16(6, true), at = 16 + n * n * 2, cut = () => new Error("tree tile cut short");
+  if (n < 2 || cells < 1 || buf.byteLength < at) throw cut();
+  const tile = { n, cells, unitsPerM: v.getFloat64(8, true), ground: new Int16Array(buf.slice(16, at)) };
+  if (kind === 0x56545431) { if (buf.byteLength !== at + cells * cells) throw cut(); return { ...tile, height: new Uint8Array(buf, at) }; }
+  const count = cells * cells, map = 1 + ((count + 7) >> 3), bytes = new Uint8Array(buf, at), step = bytes[0], height = new Uint8Array(count), up = new Uint8Array(count); let p = map;
+  if (bytes.length < map || !step) throw cut();
+  for (let j = 0, i = 0; j < cells; j++) for (let k = 0; k < cells; k++, i++) {
+    if (!((bytes[1 + (i >> 3)] >> (7 - (i & 7))) & 1)) continue;
+    const west = k ? up[i - 1] : 0, south = j ? up[i - cells] : 0, d = bytes[p++];
+    up[i] = (west && south ? (west + south) >> 1 : west || south || 6) + (d & 1 ? -((d + 1) >> 1) : d >> 1); height[i] = up[i] * step * 5;
+  }
+  if (p !== bytes.length) throw cut();
+  return { ...tile, height };
 }
 
 /** the same leaf every time: a small integer hash, 0..1 */

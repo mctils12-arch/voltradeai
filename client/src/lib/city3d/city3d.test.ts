@@ -110,6 +110,14 @@ test("trees: one leaf a measured cell (two under a tall crown), on the ground ti
   assert.deepEqual(growTrees(t, 2), growTrees(t, 2));
 });
 
+test("tree tiles packed tight read back the same: a step of height, the cells west and south as the guess", () => {
+  const head = (kind: string, rest: number[]) => { const b = Buffer.alloc(16 + 8 + rest.length); b.write(kind, 0, "latin1"); b.writeUInt16LE(2, 4); b.writeUInt16LE(3, 6); b.writeDoubleLE(1e-8, 8); b.set(rest, 24); return ab(b); };
+  // 3 x 3 cells, 2 m a step: 6 7 . | 4 . 5 | . . 1   south row first; guesses 6, 6, 6, 6, 6
+  const t = parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7])); // +0 +1 -2 -1 -4
+  assert.deepEqual([...t.height].map((h) => h / 10), [6, 7, 0, 4, 0, 5, 0, 0, 1]);
+  assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2])), /cut short/); assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7, 9])), /cut short/);
+});
+
 const f = (n: string): TileFile => [n, 1, 1];
 const grid: GridIndex = { base: "/", tiles: {} };
 const home = originAt(-80.8431, 35.2271), TX = Math.floor(home.x * 2 ** 15), TY = Math.floor(home.y * 2 ** 15);

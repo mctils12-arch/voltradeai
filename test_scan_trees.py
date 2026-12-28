@@ -51,13 +51,28 @@ def test_a_strip_one_cell_wide_along_a_wall_is_the_wall():
     assert not T.canopy(ground, high, pulses, many, built).any()
 
 
+def read(data):
+    """a "t" file read cell by cell, as the page does"""
+    raw = gzip.decompress(data)
+    kind, n, cells, units = struct.unpack("<4sHHd", raw[:16])
+    at = 16 + n * n * 2
+    step, at = raw[at], at + 1
+    there = np.unpackbits(np.frombuffer(raw[at:at + (cells * cells + 7) // 8], "u1"))[:cells * cells].reshape(cells, cells)
+    rest, h = iter(raw[at + (cells * cells + 7) // 8:]), np.zeros((cells, cells), int)
+    for j, k in np.argwhere(there):
+        west, south, d = h[j, k - 1] if k else 0, h[j - 1, k] if j else 0, next(rest)
+        h[j, k] = ((west + south) // 2 if west and south else west or south or 6) + (-(d + 1) // 2 if d & 1 else d // 2)
+    assert next(rest, None) is None
+    return kind, n, units, np.frombuffer(raw[16:at - 1], "<i2").reshape(n, n), h * step
+
+
 def test_the_file_reads_back_as_the_page_reads_it():
     height = np.zeros((T.CELLS, T.CELLS), "f4")
-    height[3, 5:30] = 12.4
+    height[3, 5:30], height[4, 7:20], height[0, 0], height[499, 499] = 12.4, 5.2, 31, 3
     data, n = T.pack_trees(height, np.full((T.NG, T.NG), 7.25), 3e-8)
-    raw = gzip.decompress(data)
-    assert n == 25 and struct.unpack("<4sHHd", raw[:16]) == (b"VTT1", T.NG, T.CELLS, 3e-8)
-    assert len(raw) == 16 + T.NG ** 2 * 2 + T.CELLS ** 2 and raw[16 + T.NG ** 2 * 2 + 3 * T.CELLS + 5] == 60  # 0.2 m a step, south row first
+    kind, ng, units, ground, h = read(data)
+    assert n == 40 and (kind, ng, units) == (b"VTT2", T.NG, 3e-8) and (ground == 72).all()
+    assert (h[3, 5:30] == 12).all() and (h[4, 7:20] == 6).all() and h[0, 0] == 32 and h[499, 499] == 4 and (h > 0).sum() == 40
     assert T.pack_trees(np.zeros_like(height), np.zeros((T.NG, T.NG)), 3e-8) == (None, 0)
 
 

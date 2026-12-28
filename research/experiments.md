@@ -128181,3 +128181,14 @@ MISSING PIECE FOUND (14:45 ET): one Jersey City tile, 9645/12319, could not be b
 FALSIFIED BY: a sign still cut up in Midtown, or over 10% more time a frame than the numbers in the entry above.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Midtown sharper, New York's own trees, color farther out (v1.0.1888)
+HYPOTHESIS: three things keep our Midtown behind Google's 3D most: photos half as wide as their makers put online, a Central Park as flat as its picture, and blocks past 2 km faded to one pale gray. All three can be better with no more graphics memory and no paid source.
+SHIPPED: (1) wall photos kept 3,840 dots a side in place of 2,048, packed by the visitor's own browser in helpers of its own (BC7 mode 6, a byte a dot): seven photos take 137 MB where 158 were. Handed to the graphics card one a frame. A card that cannot read them gets the old size. The server keeps one full copy of each and makes smaller ones from it, so Commons is still asked once. (2) scripts/city3d/scan_trees.py: 6.4 million 1.9 m cells with a tree in 256 New York tiles, 4.5 MB, from the USGS laser scan flown 2013 to 2014 (public domain); buildings, raised tracks and bridges left out by Overture's outlines. (3) the haze over far buildings starts at 1.5 km, not 0.7, and takes 40% of their color, not 66%.
+CHECKED: a BC7 reader written from the specification reads the packer's blocks back within 2 of 255 on two-color walls, 6 on a ramp; trees seen from above follow Central Park's lawns and lakes, Bryant Park and the street rows; a software picture from lower Manhattan keeps brick red and stone out to about 4 km.
+NOT CHECKED: a real graphics card, the time a frame takes, how long packing takes in a browser. Until then this stays a draft.
+ALSO: tree tiles are packed tighter (VTT2, scripts/city3d/tree_tile.py), so all tiles stay under their 60 MB: Charlotte's 284 read back cell for cell as before, 2.3 MB smaller.
+KNOWN: trees are as they stood in 2014. A tree under a bridge is left out with it. London has no such scan in that bucket.
+FALSIFIED BY: Midtown full screen over 10% slower a frame than 37.5 ms on the same laptop, over 510 MB held, or photos that look no sharper side by side.
+ROLLBACK: revert; the old tiles' names are unchanged.
+STARVED: no.

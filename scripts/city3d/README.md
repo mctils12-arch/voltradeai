@@ -39,7 +39,7 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 
 - Trees, New York only so far: `python3 scan_trees.py new-york --cache FOLDER` (about 3 minutes, after the buildings) reads the
   USGS laser scan flown 2013 to 2014 and keeps what stands 2.5 to 40 m up outside every outline and off every bridge, where many
-  pulses came back more than once. 1.9 m cells, 6.4 million of them with a tree, 5.8 MB. London has no such scan in that bucket.
+  pulses came back more than once. 1.9 m cells, 6.4 million of them with a tree, heights to 2 m, 4.5 MB. All tiles together may take 60 MB on the site and take 59: the next city's go to the tiles bucket, like the Netherlands'. London has no such scan in that bucket.
 
 ### Famous buildings and the look of the walls
 

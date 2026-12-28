@@ -12,12 +12,10 @@ USGS 3D Elevation Program's public bucket (public domain); --cache holds the out
 """
 import argparse
 import concurrent.futures as cf
-import gzip
 import hashlib
 import io
 import json
 import os
-import struct
 import time
 import urllib.request
 
@@ -28,6 +26,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 from shapely.geometry import shape
 
+import tree_tile
 from open_buildings import NG, PLACES, RELEASE, RR, ZN, ground_grid, mx, my, polys, read_rows
 
 SCANS = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/"
@@ -153,11 +152,10 @@ def built_mask(outlines, tree, tx, ty, edge_m):
 
 def pack_trees(height, ground, units_per_m):
     """a "t" file, or None when there is next to nothing in it; ground: metres, NG x NG, south row first"""
-    q = (np.clip(np.round(height), 0, 51) * 5).astype("u1")
-    n = int((q > 0).sum())
-    if n <= 20:
-        return None, 0
-    return gzip.compress(struct.pack("<4sHHd", b"VTT1", NG, CELLS, units_per_m) + np.round(np.asarray(ground) * 10).astype("<i2").tobytes() + q.tobytes(), 9, mtime=0), n
+    # in steps of 2 m: a third off the file, and the page scatters its leaves by as much
+    m = np.where(height > 0, np.clip(np.round(height / 2), 1, 25), 0)
+    n = int((m > 0).sum())
+    return (tree_tile.pack(m, ground, units_per_m, 2), n) if n > 20 else (None, 0)
 
 
 def main():
