@@ -15,7 +15,7 @@ export function parseTrees(buf: ArrayBuffer): TreeTile {
 }
 
 /** the same leaf every time: a small integer hash, 0..1 */
-function rnd(i: number, k: number): number {
+export function rnd(i: number, k: number): number {
   let h = Math.imul(i + 1, 374761393) + Math.imul(k + 1, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;

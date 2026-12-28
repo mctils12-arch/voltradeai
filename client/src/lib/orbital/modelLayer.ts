@@ -245,10 +245,11 @@ export class SatModelLayer implements CustomLayerInterface {
    *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
    *  when a pass landed, over dots that never stopped. */
   setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
+    const drew = this.minis.length > 0;
     this.minis = minis ?? [];
     if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    this.map?.triggerRepaint();
+    if (drew || this.minis.length) this.map?.triggerRepaint(); // none before, none now: the same picture
   }
 
   getMiniCount(): number {
