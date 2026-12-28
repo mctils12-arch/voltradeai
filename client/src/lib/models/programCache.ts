@@ -75,7 +75,7 @@ export function sharedProgram(gl: WebGL2RenderingContext, key: string, source: (
 
 export interface ShaderKind { variantName: string; vertexShaderPrelude: string; define: string }
 interface GlobeInside { style?: { projection?: { _verticalPerspectiveProjection?: { shaderVariantName?: unknown; shaderDefine?: unknown; shaderPreludeCode?: { vertexSource?: unknown } } } } }
-const globeKind = new WeakMap<WebGLRenderingContext | WebGL2RenderingContext, ShaderKind>();
+const globeKind = new WeakMap<AnyGl, ShaderKind>();
 
 /**
  * Which of MapLibre's two shader kinds the 3D craft are built with: always the
@@ -89,15 +89,63 @@ const globeKind = new WeakMap<WebGLRenderingContext | WebGL2RenderingContext, Sh
  * seconds a layer in the middle of a fast zoom (owner's PC, 2026-12-28).
  * A flat-only map, or a MapLibre that hides its globe, keeps the kind it asks for.
  */
-export function craftShaderKind(gl: WebGLRenderingContext | WebGL2RenderingContext, map: unknown, sd: ShaderKind): ShaderKind {
+export function craftShaderKind(gl: AnyGl, map: unknown, sd: ShaderKind): ShaderKind {
   if (/^#define GLOBE\b/m.test(sd.define)) { if (!globeKind.has(gl)) globeKind.set(gl, sd); return sd; }
+  return globeShaderKind(gl, map) ?? sd;
+}
+/** the globe's kind before any frame has been drawn; null on a flat-only map */
+function globeShaderKind(gl: AnyGl, map: unknown): ShaderKind | null {
   let k = globeKind.get(gl);
   if (!k) {
     const v = (map as GlobeInside | null)?.style?.projection?._verticalPerspectiveProjection, src = v?.shaderPreludeCode?.vertexSource;
-    if (typeof v?.shaderVariantName !== "string" || typeof v.shaderDefine !== "string" || typeof src !== "string") return sd;
+    if (typeof v?.shaderVariantName !== "string" || typeof v.shaderDefine !== "string" || typeof src !== "string") return null;
     // the same two lines MapLibre itself puts in front (webgl/draw/draw_custom.ts)
     k = { variantName: v.shaderVariantName, define: v.shaderDefine, vertexShaderPrelude: `const float PI = 3.141592653589793;\nuniform mat4 u_projection_matrix;\n${src}` };
     globeKind.set(gl, k);
   }
   return k;
+}
+
+// ── begun when the layer is added, taken when it first draws ──
+// Satellites, space junk and the polar caps draw only on the wide map, so each
+// built its program in the middle of the first zoom out and the map stood still
+// for it: 0.2 s for space junk, 0.17 for the caps, 0.04 to 0.09 for the
+// satellites (owner's PC, 2026-12-28).
+type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
+const begun = new WeakMap<AnyGl, Map<string, WebGLProgram[]>>();
+const isLost = (gl: AnyGl) => !!gl.isContextLost?.();
+
+/** Hand the program to the browser now; nobody waits for it. Without the extension that does this beside the page: nothing. */
+export function beginProgram(gl: AnyGl, vert: string, frag: string): void {
+  const key = `${vert}\n${frag}`, untaken = begun.get(gl)?.get(key)?.length ?? 0;
+  // a layer switched off before it drew leaves its own for the next one
+  if (untaken >= 2 || typeof gl.getExtension !== "function" || isLost(gl) || !gl.getExtension("KHR_parallel_shader_compile")) return;
+  const program = gl.createProgram();
+  if (!program) return;
+  for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
+    const s = gl.createShader(type);
+    if (!s) { gl.deleteProgram(program); return; }
+    gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(program, s); gl.deleteShader(s); // goes with the program
+  }
+  gl.linkProgram(program);
+  let mine = begun.get(gl);
+  if (!mine) {
+    begun.set(gl, (mine = new Map()));
+    (gl.canvas as Partial<HTMLCanvasElement> | undefined)?.addEventListener?.("webglcontextlost", () => begun.delete(gl), { once: true });
+  }
+  const list = mine.get(key);
+  if (list) list.push(program); else mine.set(key, [program]);
+}
+/** The same, for a layer whose vertex part is made for MapLibre's globe. */
+export function beginGlobeProgram(gl: AnyGl, map: unknown, vert: (prelude: string, define: string) => string, frag: string): void {
+  const k = globeShaderKind(gl, map);
+  if (k) beginProgram(gl, vert(k.vertexShaderPrelude, k.define), frag);
+}
+/** The program begun for these very texts, now the caller's own to use and delete; null where none was begun or it did not link (building it afresh says why). */
+export function takeProgram(gl: AnyGl, vert: string, frag: string): WebGLProgram | null {
+  const program = begun.get(gl)?.get(`${vert}\n${frag}`)?.pop();
+  if (!program || isLost(gl)) return null;
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+  gl.deleteProgram(program);
+  return null;
 }

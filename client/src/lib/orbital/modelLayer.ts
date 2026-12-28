@@ -22,7 +22,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
-import { craftShaderKind } from "../models/programCache.js";
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
@@ -210,6 +210,8 @@ export class SatModelLayer implements CustomLayerInterface {
     // caller holding a `gl`. MapLibre only hands one to onAdd/onRemove/render,
     // so a no-arg teardown is impossible without this.
     this.glRef = gl;
+    // only the wide map shows it: begun now, it is there when the first zoom out needs it
+    beginGlobeProgram(gl, map, MODEL_VERT_SRC, MODEL_FRAG_SRC);
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -583,20 +585,24 @@ export class SatModelLayer implements CustomLayerInterface {
       }
       return sh;
     };
-    const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
-    const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('SatModelLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('SatModelLayer: program link failed: ' + log);
+    let p = takeProgram(gl, MODEL_VERT_SRC(prelude, define), MODEL_FRAG_SRC);
+    if (!p) {
+      const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
+      const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('SatModelLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('SatModelLayer: program link failed: ' + log);
+      }
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
     this.program = p;
     this.cachedVariant = variant;
     this.aPos = gl.getAttribLocation(p, 'a_pos');

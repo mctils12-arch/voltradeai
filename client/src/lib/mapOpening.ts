@@ -88,10 +88,26 @@ interface MapLike {
   painter?: PainterLike;
   terrain?: { tileManager?: { freeRtt?(): void } } | null;
   _placementDirty?: boolean;
+  isMoving?(): boolean;
 }
 /** one program being built, or built and not taken yet; `stubs` are the
  *  unfinished ones that a layer was given for it */
 interface Build { program: WebGLProgram; ready: boolean; ground: boolean; stubs: ProgramLike[] }
+/** a program built ahead for the other side of the change, to be put where the painter looks */
+interface Ahead { which: string; more: unknown[]; projection: unknown; terrain: boolean; build: Build }
+/** call back when the page has time to spare, `ms` from now at the earliest; returns the way to call it off */
+type Spare = (work: () => void, ms: number) => Restore;
+const inSpareTime: Spare = (work, ms) => {
+  if (typeof window === "undefined") return none;
+  let idle = 0;
+  const idleWait = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
+  const timer = window.setTimeout(() => { if (idleWait) idle = window.requestIdleCallback(work, { timeout: 500 }); else work(); }, ms);
+  return () => { window.clearTimeout(timer); if (idle) window.cancelIdleCallback(idle); };
+};
+/** layers that waited are given their finished programs a few a frame: taking one costs a few ms */
+const TAKEN_A_FRAME = 4;
+/** how often the finished ones are looked for, and how long after the last one that still goes on */
+const LOOK_MS = 120, LOOKS = 100;
 
 /**
  * MapLibre's constructor of a program compiles, links and asks at once whether
@@ -106,9 +122,14 @@ interface Build { program: WebGLProgram; ready: boolean; ground: boolean; stubs:
  * again when terrain is switched, and when the globe turns into the flat map
  * between zoom 11 and 12: there layers would blink, so those are built at once
  * as before. For the second, the other half is built ahead, one program a
- * frame, so that nothing is left to build in the middle of a zoom.
+ * frame or in spare moments, and then also taken in a spare moment: taking one
+ * asks the browser for its parts, 5 to 20 ms each while the chip is busy. The
+ * first fast zoom out of a visit stood still for 1.5 seconds at the change, 0.6
+ * of them for this (43 layers, owner's PC, 2026-12-28). That goes for every
+ * kind MapLibre builds, the photo, the ground and the sky included, and again
+ * after terrain is switched, which makes every program a new one.
  */
-export function buildShadersInBackground(map: unknown): Restore {
+export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } = {}): Restore {
   const m = map as MapLike | null, painter = m?.painter, gl = painter?.context?.gl;
   const stockUse = painter?.useProgram, stockRender = painter?.render;
   if (!m || !painter || !gl || typeof stockUse !== "function" || typeof stockRender !== "function") return none;
@@ -119,6 +140,7 @@ export function buildShadersInBackground(map: unknown): Restore {
   let waiting = 0;
   /** kinds of layer that have been drawn, and those whose other half is to come */
   const drawn = new Set<string>(), ahead: [string, unknown[]][] = [];
+  let coming: Ahead[] = [];
   /** the build is taken or done with: whoever was given an unfinished one asks again */
   const settle = (b: Build) => {
     if (!b.stubs.length) return;
@@ -130,7 +152,7 @@ export function buildShadersInBackground(map: unknown): Restore {
   // `asked` in place of the real context, which records what it wants built; no
   // other code sees it.
   let name = "", rest: unknown[] = [], aheadOnly = false;
-  let kind = "", source: string[] = [], built: Build | null = null, unfinished = false;
+  let kind = "", source: string[] = [], built: Build | null = null, unfinished = false, mayWait = false;
   const asked = Object.create(gl, Object.fromEntries(Object.entries({
     isContextLost: () => gl.isContextLost(),
     createProgram: () => {
@@ -148,7 +170,7 @@ export function buildShadersInBackground(map: unknown): Restore {
     linkProgram: () => {
       const key = source.join("\n");
       built = builds.get(key) ?? { program: start(gl, source), ready: false, ground: ON_GROUND.test(name), stubs: [] };
-      unfinished = aheadOnly || (!built.ready && !drawn.has(kind));
+      unfinished = aheadOnly || (mayWait && !built.ready && !drawn.has(kind));
       if (unfinished) builds.set(key, built);
       else { builds.delete(key); settle(built); }
       context.gl = gl; // the uniforms made next keep the real one
@@ -160,9 +182,8 @@ export function buildShadersInBackground(map: unknown): Restore {
   const context = { gl: asked };
 
   const useProgram = function (this: PainterLike, which: string, ...more: unknown[]): ProgramLike {
-    if (!MAY_WAIT.has(which)) return stockUse.call(this, which, ...more);
     const given = this.context;
-    name = which; rest = more; built = null;
+    name = which; rest = more; built = null; mayWait = MAY_WAIT.has(which);
     context.gl = asked;
     this.context = context;
     try {
@@ -174,31 +195,68 @@ export function buildShadersInBackground(map: unknown): Restore {
           program.failedToCreate = true;
           if (!b.stubs.length) waiting++;
           b.stubs.push(program);
-        } else if (!drawn.has(kind)) { drawn.add(kind); ahead.push([which, more]); }
+        } else { drawn.add(kind); ahead.push([which, more]); lookLater(); }
       }
       return program;
     } finally { this.context = given; }
   };
 
+  /** Run MapLibre's own builder as if the map were drawn with `projection`. What it
+   *  makes lands in the cache it is given; what the painter already has is not made. */
+  const beside = (which: string, more: unknown[], projection: unknown): Record<string, ProgramLike> => {
+    const made = Object.create(painter.cache ?? null) as Record<string, ProgramLike>;
+    name = which; rest = more; built = null;
+    context.gl = asked;
+    const other = Object.create(painter, {
+      cache: { value: made }, context: { value: context }, style: { value: { map: painter.style?.map, projection } },
+    }) as PainterLike;
+    stockUse.call(other, which, ...more);
+    return made;
+  };
+  const terrainOn = () => !!(painter.style?.map as { terrain?: unknown } | undefined)?.terrain;
   /** Begin the program that this kind of layer needs on the other side of the
    *  change from globe to flat map. Nobody waits for it. */
   const buildOther = ([which, more]: [string, unknown[]]) => {
-    const style = painter.style, now = style?.projection;
-    const other = now?.[now.useGlobeRendering ? "_mercatorProjection" : "_verticalPerspectiveProjection"];
-    if (!style || !other) return;
-    name = which; rest = more; aheadOnly = true;
-    context.gl = asked;
-    const beside = Object.create(painter, {
-      cache: { value: {} }, context: { value: context }, style: { value: { map: style.map, projection: other } },
-    }) as PainterLike;
-    try { stockUse.call(beside, which, ...more); } finally { aheadOnly = false; }
+    const now = painter.style?.projection;
+    const projection = now?.[now.useGlobeRendering ? "_mercatorProjection" : "_verticalPerspectiveProjection"];
+    if (!projection) return;
+    aheadOnly = true;
+    try { beside(which, more, projection); } finally { aheadOnly = false; }
+    if (built) coming.push({ which, more, projection, terrain: terrainOn(), build: built });
+  };
+  /** Take one that is ready and put it where the painter looks for it. */
+  const take = (a: Ahead) => {
+    mayWait = false;
+    try {
+      const made = beside(a.which, a.more, a.projection), b = built as Build | null;
+      for (const key of Object.keys(made)) { if (b) made[key].program = b.program; (painter.cache ??= {})[key] ??= made[key]; }
+    } catch { /* it doesn't link: whoever needs it is told, as before */ }
+  };
+  const isReady = (b: Build) => (b.ready ||= !gl.isContextLost() && !!gl.getProgramParameter(b.program, ready));
+
+  const spare = opts.spare ?? inSpareTime;
+  let callOff: Restore | null = null, looks = 0;
+  const lookLater = () => { looks = 0; callOff ??= spare(look, LOOK_MS); };
+  /** one program at a time, and none while the map moves or a layer waits */
+  const look = () => {
+    callOff = null;
+    if (gl.isContextLost()) return;
+    let found = false;
+    if (!waiting && !m.isMoving?.()) {
+      const here = terrainOn(), i = coming.findIndex((a) => a.terrain === here && isReady(a.build));
+      if (i >= 0) { found = true; take(coming.splice(i, 1)[0]); }
+      else if (ahead.length) { found = true; buildOther(ahead.shift()!); }
+    }
+    looks = found ? 0 : looks + 1;
+    if ((ahead.length || coming.length) && looks < LOOKS) callOff = spare(look, found ? 0 : LOOK_MS);
   };
 
   const render = function (this: PainterLike, ...args: unknown[]): unknown {
-    let redraw = false;
+    let redraw = false, taken = 0;
     if (waiting) for (const b of builds.values()) {
-      if (b.ready || !(gl.isContextLost() || gl.getProgramParameter(b.program, ready))) continue;
+      if (!b.stubs.length || (!b.ready && !gl.isContextLost() && (taken >= TAKEN_A_FRAME || !gl.getProgramParameter(b.program, ready)))) continue;
       b.ready = true;
+      taken++;
       redraw ||= b.ground && b.stubs.length > 0;
       settle(b);
     }
@@ -214,9 +272,12 @@ export function buildShadersInBackground(map: unknown): Restore {
   return () => {
     if (painter.useProgram === useProgram) painter.useProgram = stockUse;
     if (painter.render === render) painter.render = stockRender;
+    callOff?.();
+    callOff = null;
     for (const b of builds.values()) settle(b);
     builds.clear();
     ahead.length = 0;
+    coming = [];
   };
 }
 

@@ -40,6 +40,7 @@
 // the imagery does.
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
+import { beginProgram, takeProgram } from "./models/programCache";
 import { customLayerTransition } from "./glElev";
 import { polarUv, POLAR_IMAGE_HALF_M, type Pole } from "../../../shared/polarStereo";
 
@@ -345,6 +346,8 @@ export class PoleCapLayer implements CustomLayerInterface {
     this.map = map;
     this.glRef = gl;
     this.dirty = true;
+    // only the wide map shows it: begun now, it is there when the first zoom out needs it
+    beginProgram(gl, VERT, FRAG);
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -483,17 +486,21 @@ export class PoleCapLayer implements CustomLayerInterface {
       }
       return sh;
     };
-    const vs = mk(gl.VERTEX_SHADER, VERT);
-    const fs = mk(gl.FRAGMENT_SHADER, FRAG);
-    const p = gl.createProgram();
-    if (!p) throw new Error("PoleCapLayer: createProgram failed");
-    gl.attachShader(p, vs); gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    gl.deleteShader(vs); gl.deleteShader(fs);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error("PoleCapLayer: link failed: " + log);
+    let p = takeProgram(gl, VERT, FRAG);
+    if (!p) {
+      const vs = mk(gl.VERTEX_SHADER, VERT);
+      const fs = mk(gl.FRAGMENT_SHADER, FRAG);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error("PoleCapLayer: createProgram failed");
+      gl.attachShader(fresh, vs); gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error("PoleCapLayer: link failed: " + log);
+      }
+      p = fresh;
     }
     this.program = p;
     this.aPos = gl.getAttribLocation(p, "a_pos");

@@ -128486,3 +128486,17 @@ ROLLBACK: revert.
 **Not measured yet:** these four in his browser.
 
 **Rollback:** revert.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts)
+
+**Measured, the owner's PC, 43 layers, 1280 x 551 at 1.5, own build of 1.0.1910.** The FIRST fast zoom out of a visit has one frame of 1.46 s where the flat map turns into the globe, then 0.50 and 0.21 s. In the first: MapLibre's own programs 0.61 s, the 3D planes 0.55, the polar caps 0.17, the hills 0.10. In the second: space junk 0.20, lightning 0.13. A second zoom out in the same visit has none of it. Live is the same. And with all 294 layers on, each look under a moving mouse takes 0.25 to 0.31 s.
+
+**Found.** The other half of MapLibre's programs was built ahead since 2026-12-27, but only for layers that may wait (not the photo, the ground, the hills, the sky), only the first time a kind of layer was drawn (terrain comes on after that and makes every program a new one), and only when a frame was drawn. Taking a finished one still asks the browser for its parts, 5 to 20 ms each while the chip is busy. Satellites, space junk and the caps draw only on the wide map and built theirs right there. The look under the mouse asked about every layer twice; MapLibre works out every property of every feature near the spot for each, and most layers near it can't open anything or aren't drawn at that zoom.
+
+**Built.** 1: every kind MapLibre builds has its other half built ahead, again after terrain is switched, and in spare moments, one at a time, also taken and put where the painter looks, so the change asks for nothing. None of it while the map moves. 2: layers that waited get their programs four a frame. 3: satellites, orbits, their models and the caps hand theirs to the browser when they are added and take it at their first draw. 4: a look asks the layers that are drawn at this zoom and open something; the second question goes only to the layers the first one found. 5: where a look took over 16 ms, the next waits until the mouse rests.
+
+**The same picture and the same picks.** The programs are MapLibre's own, from the same text (compared part by part in mapOpening.test.ts). 720 looks over made-up maps give the same picks as asking about everything. One difference: a layer that is no longer drawn at this zoom can't be picked any more.
+
+**Not measured yet:** his browser. The 3D planes' share is with their own task.
+
+**Rollback:** revert.

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { CustomRenderMethodInput } from "maplibre-gl";
 import { CraftField } from "./craftField.js";
-import { craftShaderKind, sharedProgram } from "./programCache.js";
+import { beginGlobeProgram, beginProgram, craftShaderKind, sharedProgram, takeProgram } from "./programCache.js";
 
 function fakeGl(parallel: boolean) {
   const s = { built: 0, asked: 0, done: false, links: true, lost: null as null | (() => void), gone: false };
@@ -103,4 +103,59 @@ test("a 3D layer builds its program once for globe and flat: a fast zoom across 
     const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
     assert.match(src, /craftShaderKind\(gl, this\.map, args\.shaderData\)/, f);
   }
+});
+
+/** what each program was made of, and what was asked of it */
+function noteGl(parallel = true) {
+  const s = { made: [] as { src: string[]; linked: boolean; gone: boolean }[], links: true, lost: null as null | (() => void) };
+  const gl = {
+    canvas: { addEventListener: (_n: string, f: () => void) => { s.lost = f; } }, VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, LINK_STATUS: 3, COMPILE_STATUS: 4,
+    isContextLost: () => false, getExtension: () => (parallel ? { COMPLETION_STATUS_KHR: 9 } : null),
+    createProgram: () => { const p = { src: [] as string[], linked: false, gone: false }; s.made.push(p); return p; },
+    createShader: (type: number) => ({ type, text: "" }), shaderSource: (sh: { text: string }, t: string) => { sh.text = t; }, compileShader() {}, deleteShader() {},
+    attachShader: (p: { src: string[] }, sh: { type: number; text: string }) => { p.src[sh.type - 1] = sh.text; }, linkProgram: (p: { linked: boolean }) => { p.linked = true; },
+    deleteProgram: (p: { gone: boolean }) => { p.gone = true; }, getProgramParameter: () => s.links, getShaderParameter: () => true,
+    getProgramInfoLog: () => "why", getShaderInfoLog: () => "", getUniformLocation: () => ({}), getAttribLocation: () => 0, createBuffer: () => ({}), deleteBuffer() {},
+  };
+  return { gl: gl as unknown as WebGL2RenderingContext, s };
+}
+
+test("a program begun early is handed to one taker, and only for the very same texts", () => {
+  const { gl, s } = noteGl();
+  beginProgram(gl, "v", "f");
+  assert.deepEqual(s.made, [{ src: ["v", "f"], linked: true, gone: false }]);
+  assert.equal(takeProgram(gl, "v2", "f"), null);
+  assert.equal(takeProgram(gl, "v", "f"), s.made[0]);
+  assert.equal(takeProgram(gl, "v", "f"), null, "the taker owns it and may delete it");
+  // satellites and space junk: one each; switched on and off without drawing: no pile
+  for (let i = 0; i < 6; i++) beginProgram(gl, "v", "f");
+  assert.equal(s.made.length, 3);
+  assert.notEqual(takeProgram(gl, "v", "f"), takeProgram(gl, "v", "f"));
+  beginProgram(gl, "v", "f"); s.links = false;
+  assert.equal(takeProgram(gl, "v", "f"), null, "one that did not link is built afresh, which says why");
+  assert.equal(s.made[3].gone, true);
+  s.links = true; beginProgram(gl, "v", "f"); s.lost!();
+  assert.equal(takeProgram(gl, "v", "f"), null, "a restored map starts over");
+  const old = noteGl(false);
+  beginProgram(old.gl, "v", "f"); beginProgram({} as WebGL2RenderingContext, "v", "f");
+  assert.equal(old.s.made.length, 0, "without the extension it would be waited for: left to the first draw");
+});
+
+test("satellites, orbits and the caps begin theirs when they are added, and draw with that very program", async () => {
+  const globe = { variantName: "globe", define: "#define GLOBE", vertexShaderPrelude: "const float PI = 3.141592653589793;\nuniform mat4 u_projection_matrix;\nPRE" };
+  const map = { style: { projection: { _verticalPerspectiveProjection: { shaderVariantName: "globe", shaderDefine: "#define GLOBE", shaderPreludeCode: { vertexSource: "PRE" } } } }, on() {}, off() {}, triggerRepaint() {}, getCanvas: () => ({}) };
+  const [{ SatLayer }, { ArcLayer }, { SatModelLayer }, { PoleCapLayer }] = await Promise.all([import("../orbital/satLayer.js"), import("../orbital/arcLayer.js"), import("../orbital/modelLayer.js"), import("../poleCapLayer.js")]);
+  for (const layer of [new SatLayer(), new ArcLayer(), new SatModelLayer(), new PoleCapLayer()]) {
+    const { gl, s } = noteGl();
+    layer.onAdd(map as never, gl);
+    assert.equal(s.made.length, 1, layer.id);
+    assert.ok(s.made[0].linked);
+    const l = layer as unknown as { program: unknown; compile(gl: unknown, ...kind: string[]): void };
+    l.compile(gl, globe.vertexShaderPrelude, globe.define, globe.variantName); // as the globe's own frame gives them
+    assert.equal(l.program, s.made[0], layer.id);
+    assert.equal(s.made.length, 1);
+  }
+  const { gl, s } = noteGl();
+  beginGlobeProgram(gl, { style: {} }, (a, b) => a + b, "f");
+  assert.equal(s.made.length, 0, "a flat-only map: the first draw builds it, as before");
 });
