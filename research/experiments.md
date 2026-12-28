@@ -127605,7 +127605,7 @@ ROLLBACK: revert.
 NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
 STARVED: yes — the item under NEXT.
 
-## 2026-12-27 (map wish list, owner-asked; ~19:45 ET) [PRODUCT] — New York and London look like buildings, not blocks: real wall colors, rendered walls, sun and shadow, and the first famous towers (client/src/lib/city3d, scripts/city3d) (v1.0.1826)
+## 2026-12-27 (map wish list, owner-asked; ~19:45 ET) [PRODUCT] — New York and London look like buildings, not blocks: real wall colors, rendered walls, sun and shadow, and the first famous towers (client/src/lib/city3d, scripts/city3d) (v1.0.1840)
 WHY: Mike on the first version: "I want way better renders the shapes look good but they should look like them if you took a Pic in real life", then "there no color and there are so many pic of the building we could built it to be reastic vs using googles". So: our own buildings, no Google.
 BUILT: 23 wall types rendered with a path tracer (own work, 0.75 MB for all), laid on at true size and tinted with each building's color. Sun shadows and dim narrow streets from two small pictures redrawn only when the view moves on. Glass mirrors the towers really standing across from it. Roofs from the map's aerial picture. Streets between buildings read as asphalt. Empire State, Chrysler and Citigroup Center are modelled one by one; about 30 other towers have their known color set.
 COLOR: Overture lists a color for about 13,200 New York shapes. Used as listed they were far too vivid against openly licensed aerial photos, so they are toned down, and guessed bricks are browner than the first try.
