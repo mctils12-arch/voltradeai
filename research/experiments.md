@@ -127799,3 +127799,16 @@ CORRECTED: the guard makes the holes; the error target alone does not explain th
 NOT CHECKED: this branch's build itself on real tiles, 10 with no request refused, and a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 06:40 ET) [REPAIR] — Taxes page: right for gains without other income, for wash sales and for the tax year, on the 2026 tables (alphadesk/alphadesk/tax_engine.py; client/src/pages/taxes.tsx, lib/taxTrades.ts, lib/stateTax.ts, lib/errorText.ts; test_tax_engine_2026.py) (v1.0.1851)
+TERRITORY: alphadesk tax engine and its page. No bot file: the bot's own tax filter (tax_filter.py, server/taxAware.ts) does not use this engine.
+WHY NOW: the page is used for year-end sales, and it was off by thousands. Split from the larger page round so it can go first.
+FOUND by running the engine, single filer: 1 no other income: a $60,000 long-term gain owed $1,582.50, right is $0 (what is left of the standard deduction was thrown away). 2 a loss of $5,000 with a rebuy sold for +$6,000 taxed $6,000, right is $1,000: the loss has to move into the new shares. 3 a closed position, and the rest of one purchase, counted as wash sales. 4 two trades with no symbol counted as one stock. 5 a sale on Dec 30 and one on Jan 5 were netted in one year. 6 the wash-sale list was read against another list's positions, so with an open trade above it the wrong loss could be dropped. 7 self-employment tax ignored wages. 8 the live page still used the 2025 tables.
+CHANGED: the seven above; the 2026 tables come from the waiting #2218, unchanged. The page takes shares still held (symbol, account, buy date), refuses amounts below zero, says when a figure is older than the inputs, and Enter works. State rates are the 2026 ones from #2218.
+CHECKED against Rev. Proc. 2025-32 (brackets, 0% and 15% limits, standard deduction: every number), Pub. 550's rule, 26 CFR 1.1091-1 (30 days each side, earliest purchase first, one purchase for one loss; its example 1 is a test), Rev. Rul. 2008-5 (a rebuy in an IRA loses the loss) and SSA (wage base $184,500).
+LIMITS, said on the page: trades carry no share count, so one rebuy is taken to replace the whole lot; the state part is one flat rate. Not covered: options on the same stock, carried-over losses from earlier years, qualified dividends.
+TESTS: 20 in test_tax_engine_2026.py (15 worked examples new), taxTrades +2; the engine's own selftest 79 pass, its example trades moved from 2025 to 2026 because only the tax year counts now.
+MERGE NOTE: #2218 and #2240 change taxes.tsx too (new look). At their turn keep their layout and this file's logic.
+NOT CHECKED: `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.
