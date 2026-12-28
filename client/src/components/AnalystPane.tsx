@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Send, X, MessageSquareText } from "lucide-react";
+import { ChevronDown, Send, X, MessageSquareText } from "lucide-react";
 import { PanelGrip, usePanelSpot } from "@/components/PanelGrip";
+import { signInLinkProps } from "@/lib/askSignIn";
+import { keepChat, onForgetChat, readChat } from "@/lib/analystChat";
 
 /**
  * AnalystPane — ANALYST CONSOLE W6 (CLIENT half): the chat pane for
@@ -49,9 +51,11 @@ type Resp =
 interface ChatItem { id: number; question: string; resp: Resp | null }
 
 // Session history survives close/open (the pane unmounts when closed so it
-// costs nothing; module state inside this lazy chunk keeps the transcript).
-let sessionHistory: ChatItem[] = [];
-let seq = 0;
+// costs nothing; module state inside this lazy chunk keeps the transcript),
+// and a reload or the sign-in page (lib/analystChat).
+let sessionHistory: ChatItem[] = readChat<Resp>({ kind: "network", error: "the page was left before the answer came" });
+let seq = sessionHistory.reduce((n, it) => Math.max(n, it.id), 0);
+onForgetChat(() => { sessionHistory = []; });
 
 const QUESTION_MAX = 2000;
 
@@ -95,7 +99,8 @@ export default function AnalystPane({ onClose, onMapCommand }: {
   const paneDrag = usePanelSpot("analyst", paneRef);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const commit = (next: ChatItem[]) => { sessionHistory = next; setItems(next); };
+  const commit = (next: ChatItem[]) => { sessionHistory = next; keepChat(next); setItems(next); };
+  useEffect(() => onForgetChat(() => setItems([])), []);
 
   // keep the newest exchange in view as answers land
   useEffect(() => {
@@ -118,7 +123,7 @@ export default function AnalystPane({ onClose, onMapCommand }: {
         body: JSON.stringify({ question: q }),
       });
       const body: any = await r.json().catch(() => null);
-      if (r.status === 401) settle({ kind: "auth" });
+      if (r.status === 401) { settle({ kind: "auth" }); setInput(q); /* one press asks it again after signing in */ }
       else if (r.status === 429) settle({ kind: "busy", retryAfterSec: body?.retry_after_sec });
       else if (r.status === 400) settle({ kind: "bad", error: body?.error });
       else if (r.status === 502) settle({ kind: "transport", error: body?.error, budget: body?.budget });
@@ -143,8 +148,6 @@ export default function AnalystPane({ onClose, onMapCommand }: {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   };
 
-  const loginHref = `/login?next=${encodeURIComponent("/app#/data")}`;
-
   const renderResp = (it: ChatItem) => {
     const r = it.resp;
     if (!r) {
@@ -154,7 +157,7 @@ export default function AnalystPane({ onClose, onMapCommand }: {
           <div className="vt-analyst-skel" />
           <div className="vt-analyst-skel" style={{ width: "82%" }} />
           <div className="vt-analyst-skel" style={{ width: "64%" }} />
-          <span className="vt-analyst-skel-note">querying platform data tools…</span>
+          <span className="vt-analyst-skel-note">looking it up in the platform's data…</span>
         </div>
       );
     }
@@ -162,32 +165,32 @@ export default function AnalystPane({ onClose, onMapCommand }: {
       case "auth":
         return (
           <div className="vt-analyst-state" data-state="auth">
-            <b>Sign in required.</b> The analyst spends a real daily token
-            budget, so questions need an account.
-            <a className="vt-analyst-login" href={loginHref}>Sign in →</a>
+            <b>Sign in to ask.</b> Each answer costs money, so questions need an
+            account. The map and this chat stay as they are.
+            <a className="vt-analyst-login" {...signInLinkProps}>Sign in</a>
           </div>
         );
       case "awaiting_key":
         return (
           <div className="vt-analyst-state" data-state="awaiting_key">
-            <b>Awaiting API key.</b> The analyst activates when the API key is
-            added — no key, no fake answers.
+            <b>The analyst is not switched on yet.</b> The site has no access to
+            the AI service behind it, and it does not make answers up.
             {r.reason && <span className="vt-analyst-state-sub">{r.reason}</span>}
           </div>
         );
       case "budget":
         return (
           <div className="vt-analyst-state" data-state="budget">
-            <b>Daily token budget spent</b>
-            {r.budget && <> — {r.budget.spent_today.toLocaleString()} of {r.budget.daily_limit.toLocaleString()} tokens used</>}.
-            An honest stop, not a silent degrade.
+            <b>Today's questions are used up</b>
+            {r.budget && <> ({r.budget.spent_today.toLocaleString()} of {r.budget.daily_limit.toLocaleString()} AI tokens)</>}.
+            It answers again tomorrow.
             {r.resets && <span className="vt-analyst-state-sub">Resets {r.resets.replace("T", " ").replace(":00Z", " UTC")}</span>}
           </div>
         );
       case "busy":
         return (
           <div className="vt-analyst-state" data-state="busy">
-            <b>Analyst at capacity</b> (2 concurrent questions max) — try again
+            <b>The analyst is busy</b> (two questions at a time). Try again
             in {r.retryAfterSec ?? 10}s.
           </div>
         );
@@ -200,7 +203,7 @@ export default function AnalystPane({ onClose, onMapCommand }: {
       case "transport":
         return (
           <div className="vt-analyst-state" data-state="transport">
-            <b>Upstream failure</b> — {r.error || "the model transport failed"}.
+            <b>The AI service did not answer</b> — {r.error || "the connection to it failed"}.
             No answer is invented in its place.
             {r.budget && (
               <span className="vt-analyst-state-sub">
@@ -223,7 +226,7 @@ export default function AnalystPane({ onClose, onMapCommand }: {
           <div className="vt-analyst-answer">
             <p className="vt-analyst-answer-text">{env.answer}</p>
             {execNotes.map((n, i) => (
-              <div key={i} className="vt-analyst-exec" role="status">→ {n}</div>
+              <div key={i} className="vt-analyst-exec" role="status">{n}</div>
             ))}
             {Array.isArray(env.sources) && env.sources.length > 0 && (
               <div className="vt-analyst-chips" aria-label="Data sources used">
@@ -242,8 +245,8 @@ export default function AnalystPane({ onClose, onMapCommand }: {
               <div className="vt-analyst-trace">
                 <button className="vt-analyst-trace-btn" aria-expanded={open}
                         onClick={() => setTraceOpen((s) => ({ ...s, [it.id]: !s[it.id] }))}>
-                  <span className={`vt-layer-group-chev${open ? "" : " closed"}`}>▾</span>
-                  how I got this — {env.tool_trace.length} tool call{env.tool_trace.length === 1 ? "" : "s"}
+                  <span className={`vt-layer-group-chev${open ? "" : " closed"}`}><ChevronDown size={14} aria-hidden /></span>
+                  how I got this — {env.tool_trace.length} lookup{env.tool_trace.length === 1 ? "" : "s"}
                 </button>
                 {open && env.tool_trace.map((t, i) => (
                   <div key={i} className="vt-analyst-trace-row">

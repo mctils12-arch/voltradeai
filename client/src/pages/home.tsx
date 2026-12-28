@@ -9,6 +9,8 @@ import type { AnalyzeSection } from "./analyze";
 // and the ETF builder are its panels; the old page components stay as the
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
+import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
+import { forgetChat } from "@/lib/analystChat";
 import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
 import DataMapPage from "./datamap";
 import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
@@ -307,6 +309,12 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setShowLogin(true);
   }), []);
 
+  // a panel of the map asks for the sign-in view (lib/askSignIn): it is drawn over the map, which stays as it is
+  useEffect(() => onAskSignIn(() => {
+    if (authRef.current) setSessionNotice(SESSION_EXPIRED_NOTICE);
+    setShowLogin(true);
+  }), []);
+
   // Sync hash with active tab (Bug 1)
   // 2026-05-23: when on the analyze tab, also encode the active section so
   // links like /app#/analyze/etf-builder restore the dropdown selection.
@@ -380,10 +388,12 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setShowLogin(false);
     setActiveTab(tabAfterSignIn(pendingTab, activeTab, "bot"));
     setPendingTab(null);
+    announceSignedIn();
   };
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
+    forgetChat();
     queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     setActiveTab("analyze");
   };

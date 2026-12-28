@@ -120,6 +120,8 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
 import { mapTakesKey } from "@/lib/mapKeys";
+import { onSignedIn, signInLinkProps } from "@/lib/askSignIn";
+import { trackedProblem, type TrackedProblem } from "@/lib/air/trackedChange";
 // the analyst and the Time Machine are opened from the search sheet; a panel that closes parks the focus it took away on the search field
 import { attachFocusPark } from "@/lib/search/searchFocusPark";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
@@ -1729,7 +1731,7 @@ function TrackedPlanesPanel({ onOpen }: {
   const [reg, setReg] = useState("");
   const [rows, setRows] = useState<Array<TrackedSignalRow & { reg: string; last_pos?: { la: number; lo: number; al: number | null } | null }>>([]);
   const [cap, setCap] = useState(20);
-  const [err, setErr] = useState<string | null>(null);
+  const [problem, setProblem] = useState<TrackedProblem | null>(null);
   const [ownerOnly, setOwnerOnly] = useState(false);
   const load = async () => {
     try {
@@ -1741,38 +1743,42 @@ function TrackedPlanesPanel({ onOpen }: {
       publishTrackedSignals(d.planes || []);
       setCap(d.cap ?? 20);
       setOwnerOnly(d.owner_only === true);
-      setErr(null);
-    } catch { setErr("tracked list unavailable"); }
+      setProblem((p) => (p === readFailed.current ? null : p)); // what a change was refused for stays until the next one
+    } catch { setProblem((p) => p ?? (readFailed.current = trackedProblem("read", null, null))); }
   };
   useEffect(() => {
     void load();
+  const readFailed = useRef<TrackedProblem | null>(null);
     // hidden-tab gate (2026-09-30 page-aware audit: the ONLY /data request
     // still firing in a background tab) — skip while hidden, refresh on return
     const t = window.setInterval(() => { if (!document.hidden) void load(); }, 30_000);
     // tab return, wake from sleep, network back (lib/tabResume.ts)
     const offResume = onTabResume(() => { if (!document.hidden) void load(); });
-    return () => { window.clearInterval(t); offResume(); };
+    const offSignedIn = onSignedIn(() => { setProblem(null); void load(); });
+    return () => { window.clearInterval(t); offResume(); offSignedIn(); };
   }, []);
   const add = async () => {
     const q = reg.trim();
     if (!q) return;
     try {
       const r = await fetch(`/api/data/aircraft/tracked/${encodeURIComponent(q)}`, { method: "POST" });
-      const d = await r.json();
-      if (!r.ok) { setErr(d?.error || "add failed"); return; }
+      const d = await r.json().catch(() => null); // a refusal may come without a readable body
+      if (!r.ok || !d) { setProblem(trackedProblem("add", q.toUpperCase(), r.status, d?.error)); return; }
       setReg("");
-      setErr(null);
+      setProblem(null);
       setRows(d.planes || []);
-    } catch { setErr("add failed — network"); }
+    } catch { setProblem(trackedProblem("add", q.toUpperCase(), null)); }
   };
   const remove = async (tail: string) => {
     try {
       const r = await fetch(`/api/data/aircraft/tracked/${encodeURIComponent(tail)}`, { method: "DELETE" });
-      const d = await r.json();
-      if (r.ok) setRows(d.planes || []);
-    } catch { /* next 30s refresh corrects */ }
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d) { setProblem(trackedProblem("remove", tail, r.status, d?.error)); return; }
+      setProblem(null);
+      setRows(d.planes || []);
+    } catch { setProblem(trackedProblem("remove", tail, null)); }
   };
-  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. Sign in to see and change them.</span>;
+  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. <a {...signInLinkProps}>Sign in</a> to see and change them.</span>;
   return (
     <div className="vt-field-controls" role="group" aria-label="Nonstop tracked planes" data-testid="tracked-planes">
       <span className="vt-legend-note">
@@ -1790,7 +1796,7 @@ function TrackedPlanesPanel({ onOpen }: {
         />
         <button className="vt-satfinder-chip" onClick={() => void add()}>+ Track</button>
       </div>
-      {err && <span className="vt-legend-note">{err}</span>}
+      {problem && <span className="vt-legend-note" role="alert">{problem.text}{problem.signIn && <> <a {...signInLinkProps}>Sign in</a></>}</span>}
       {rows.length > 0 && (
         <span className="vt-legend-note">● position under 2 min old · ◐ transponder heard, no position yet · ○ no signal now</span>
       )}
@@ -1808,7 +1814,7 @@ function TrackedPlanesPanel({ onOpen }: {
             {trackedChipText(p, Date.now())}
           </button>
           <button aria-label={`stop tracking ${p.reg}`} className="vt-satfinder-chip"
-                  style={{ padding: "0 6px" }} onClick={() => void remove(p.reg)}>✕</button>
+                  style={{ padding: "0 6px" }} onClick={() => void remove(p.reg)}><X size={13} aria-hidden /></button>
         </span>
       ))}
     </div>
