@@ -127516,3 +127516,8 @@ LIMITS: `npm run visual` cannot run here (no browser). The two sections were lai
 NEXT: photograph the plane, the ship and the junk globe when they are on the map, re-read every fact on that visit, check the plane against the FAA privacy list, then show Mike.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (owner-asked, 21:32 ET) [PRODUCT] — Landing page: the space junk picture is in (client/src/pages/landingObjects.ts, client/public/landing/space-junk.webp new)
+The live map's own space junk layer over satellite imagery, taken in the owner's Chrome at 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to. The section shows once this branch ships. Planes and ships still wait for the map's 3D models.
+ROLLBACK: set SPACE_JUNK.picture back to null.
+STARVED: no.

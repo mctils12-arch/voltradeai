@@ -69,7 +69,12 @@ export const CLOSE_UPS: CloseUp[] = [
   },
 ];
 
-export const SPACE_JUNK: { picture: Picture | null } = { picture: null };
+export const SPACE_JUNK: { picture: Picture | null } = {
+  picture: {
+    src: "/landing/space-junk.webp", width: 1000, height: 1000,
+    alt: "The Earth inside a shell of thousands of red and white marks, each a tracked piece of debris or a dead rocket stage",
+  },
+};
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const img = (p: Picture, cls: string) =>
