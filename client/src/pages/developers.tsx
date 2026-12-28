@@ -26,6 +26,7 @@ import "../house.account.css";
 // renders straight off the live meta document, so everything it trusts about
 // that document's shape is enforced in ONE validated gate instead of scattered
 // optional-chaining.
+import { ERROR_SAMPLE, WRAPPER_SAMPLE, curlLine, isNotReady, previewUrl, sampleText } from "@/lib/apiSamples";
 import { parseApiMetaDoc, tierLimit, type ApiMetaDoc, type MetaEndpoint } from "@/lib/apiMetaGuard";
 
 type RunState =
@@ -75,14 +76,12 @@ function graphPreviewUrl(preview: string, q: GraphQuery): string {
 }
 
 function curlFor(e: MetaEndpoint, query?: GraphQuery): string {
-  let examplePath = e.path;
-  if (e.path.includes(":kind")) examplePath = examplePath.replace(":kind", "aircraft").replace(":id", "a1b2c3") + "?hours=24";
+  let examplePath = hasEntityParam(e) ? e.path : e.example ?? e.path;
   if (hasEntityParam(e)) {
     const q = query ?? { entity: DEFAULT_ENTITY, hops: DEFAULT_HOPS };
     examplePath += `?entity=${encodeURIComponent(q.entity.trim() || DEFAULT_ENTITY)}&hops=${encodeURIComponent(q.hops || DEFAULT_HOPS)}`;
   }
-  if (e.path === "/api/v1/meta") return `curl https://voltradeai.com${examplePath}`;
-  return `curl -H "x-api-key: YOUR_KEY" \\\n  https://voltradeai.com${examplePath}`;
+  return curlLine(`https://voltradeai.com${examplePath}`, e.path !== "/api/v1/meta");
 }
 
 export default function DevelopersPage() {
@@ -112,12 +111,12 @@ export default function DevelopersPage() {
     if (!e.preview) return;
     const url = hasEntityParam(e)
       ? graphPreviewUrl(e.preview, graphQueries[e.path] ?? { entity: DEFAULT_ENTITY, hops: DEFAULT_HOPS })
-      : e.preview;
+      : previewUrl(e);
     setRuns((r) => ({ ...r, [e.path]: { status: "loading" } }));
     try {
       const res = await fetch(url);
-      if (!res.ok) throw new Error(String(res.status)); // an error body is not a sample
       const data = await res.json();
+      if (!res.ok && !isNotReady(data)) throw new Error(String(res.status)); // an error body is not a sample
       setRuns((r) => ({ ...r, [e.path]: { status: "done", data } }));
     } catch {
       setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "The request failed. The preview may still be warming up, or that entity isn't in the graph yet." } }));
@@ -178,7 +177,7 @@ export default function DevelopersPage() {
             <div className="vt-h-acct-text">
               <p>
                 Send your key in the x-api-key header. This reference is open to
-                everyone, and the data calls need a key.
+                everyone, and the data calls need a key.{meta.notes ? ` ${meta.notes.browsers}` : null}
               </p>
               <p>
                 Two machine-readable specs are generated from this same live
@@ -186,9 +185,19 @@ export default function DevelopersPage() {
                 <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.0</a>{" "}
                 (Postman/Insomnia import, client codegen, Swagger UI) and the{" "}
                 <a href="/api/v1/agent-tools" target="_blank" rel="noreferrer">agent tool spec</a>{" "}
-                (Anthropic tool use / OpenAI functions / MCP).
+                in Anthropic&apos;s format (also{" "}
+                <a href="/api/v1/agent-tools?format=openai" target="_blank" rel="noreferrer">for OpenAI</a> and{" "}
+                <a href="/api/v1/agent-tools?format=mcp" target="_blank" rel="noreferrer">for MCP</a>).
               </p>
             </div>
+            <Group title="What an answer looks like">
+              <p className="vt-h-body">
+                Every keyed address answers in the same wrapper, and what you asked for is inside data.
+                The live examples below show that inside part, from the open copies this site uses.
+                Those can carry a few extra fields, such as kind and source.
+              </p>
+              <pre className="vt-dev-code" style={{ margin: "10px 0" }}>{sampleText(WRAPPER_SAMPLE)}</pre>
+            </Group>
             <div className="vt-h-acct-endpoints">
               {meta.endpoints.map((e) => {
                 const run = runs[e.path] || { status: "idle" as const };
@@ -237,9 +246,11 @@ export default function DevelopersPage() {
                           <Button disabled={run.status === "loading"} onClick={() => runEndpoint(e)}>
                             {run.status === "loading" ? "Running…" : run.status === "idle" ? "Run live example" : "Run again"}
                           </Button>
-                          {run.status === "done" && <span>{freshnessLabel(run.data?.generated_at ?? run.data?.built_at ?? run.data?.time)}</span>}
+                          {run.status === "done" && !isNotReady(run.data) && <span>The part inside data, {freshnessLabel(run.data?.generated_at ?? run.data?.built_at ?? run.data?.time)}</span>}
                         </div>
-                        {run.status === "done" && <pre className="vt-dev-code vt-h-acct-sample">{JSON.stringify(run.data, null, 2).slice(0, 900)}</pre>}
+                        {run.status === "done" && (isNotReady(run.data)
+                          ? <Notice>Not ready yet. The server is still collecting this one. Try again in a minute.</Notice>
+                          : <pre className="vt-dev-code vt-h-acct-sample">{sampleText(run.data)}</pre>)}
                         {run.status === "error" && <Notice tone="bad">{run.err}</Notice>}
                       </div>
                     ) : (
@@ -252,6 +263,21 @@ export default function DevelopersPage() {
                 );
               })}
             </div>
+            {meta.status_codes && (
+              <Group title="When a call fails">
+                <p className="vt-h-body">The answer carries one of these codes and a short reason:</p>
+                <pre className="vt-dev-code" style={{ margin: "10px 0" }}>{sampleText(ERROR_SAMPLE)}</pre>
+                <div className="vt-h-scroll">
+                  <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses" style={{ minWidth: 0 }}>
+                    <thead><tr><th>Code</th><th>What it means</th></tr></thead>
+                    <tbody>
+                      {meta.status_codes.map((s) => <tr key={s.code}><td><code>{s.code}</code></td><td>{s.meaning}</td></tr>)}
+                    </tbody>
+                  </table>
+                </div>
+                {meta.notes && <p className="vt-h-note">{meta.notes.limits}</p>}
+              </Group>
+            )}
             <Group title="Coming, not live yet">
               <ul className="vt-h-list">
                 {meta.coming_gated.map((g) => <li key={g}>{comingLine(g)}</li>)}
@@ -296,8 +322,8 @@ export default function DevelopersPage() {
                 {lim ? (
                   <>
                     <Row label="Requests a minute" value={lim.perMinute.toLocaleString()} />
-                    <Row label="Requests a day" value={lim.perDay.toLocaleString()} />
-                    <p className="vt-h-body">{tier === "enterprise" ? "Bulk archive access and custom analytics." : tier === "pro" ? "All stats endpoints and email support." : "Position tracks and archive stats. Attribution required."}</p>
+                    <Row label="Requests in a rolling 24 hours" value={lim.perDay.toLocaleString()} />
+                    <p className="vt-h-body">{tier === "enterprise" ? "Bulk archive access and custom analytics." : tier === "pro" ? "Every address on this page, higher limits and email support." : "Every address on this page. Attribution required."}</p>
                   </>
                 ) : (
                   // meta absent OR this tier missing from the live document:

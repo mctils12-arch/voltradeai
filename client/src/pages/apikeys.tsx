@@ -55,6 +55,7 @@ export default function ApiKeysPage() {
   const [justCreated, setJustCreated] = useState<{ key: string; label: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [revokingId, setRevokingId] = useState<number | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
   const [openUsageId, setOpenUsageId] = useState<number | null>(null);
   const [usage, setUsage] = useState<Record<number, UsageHistory | "loading" | "error">>({});
 
@@ -92,6 +93,7 @@ export default function ApiKeysPage() {
   };
 
   const revoke = async (id: number) => {
+    setConfirmId(null);
     setRevokingId(id);
     try {
       await apiRequest("DELETE", `/api/account/api-keys/${id}`);
@@ -151,7 +153,7 @@ export default function ApiKeysPage() {
         <h1>My API keys</h1>
         <p>
           Preview keys for the /api/v1 data product. They are free, work right away, and are capped at{" "}
-          {data ? `${data.limits.perMinute.toLocaleString()} requests a minute and ${data.limits.perDay.toLocaleString()} a day` : "the preview limits"}.
+          {data ? `${data.limits.perMinute.toLocaleString()} requests a minute and ${data.limits.perDay.toLocaleString()} in a rolling 24 hours` : "the preview limits"}.
           The full endpoint reference and examples are on the <Link href="/developers">developers page</Link>.
         </p>
       </header>
@@ -217,13 +219,32 @@ export default function ApiKeysPage() {
                             {openUsageId === k.id ? "Hide usage" : "Usage"}
                           </Button>
                           {!k.revokedAt && (
-                            <Button disabled={revokingId === k.id} onClick={() => revoke(k.id)}>
+                            <Button disabled={revokingId === k.id || confirmId === k.id} onClick={() => setConfirmId(k.id)}>
                               {revokingId === k.id ? "Revoking…" : "Revoke"}
                             </Button>
                           )}
                         </span>
                       </td>
                     </tr>
+                    {confirmId === k.id && !k.revokedAt && (
+                      <tr className="vt-h-acct-usage">
+                        <td colSpan={7}>
+                          <div>
+                            <Notice
+                              tone="warn" title={`Revoke ${k.label}?`}
+                              action={
+                                <span className="vt-h-acct-actions">
+                                  <Button onClick={() => revoke(k.id)}>Yes, revoke it</Button>
+                                  <Button kind="bare" onClick={() => setConfirmId(null)}>Keep it</Button>
+                                </span>
+                              }
+                            >
+                              Anything that uses this key stops working right away, and a revoked key can&apos;t be brought back.
+                            </Notice>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                     {openUsageId === k.id && (
                       <tr className="vt-h-acct-usage">
                         <td colSpan={7}>
@@ -236,6 +257,12 @@ export default function ApiKeysPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {data && data.keys.length > 0 && (
+          <p className="vt-h-note">
+            Requests today counts one UTC day, from midnight UTC, and includes refused requests.
+            {data.keys.some((k) => k.keyPreview.startsWith("ID ")) ? " An older key shows an ID instead of its last four characters. The ID is not part of the key." : null}
+          </p>
         )}
       </section>
 

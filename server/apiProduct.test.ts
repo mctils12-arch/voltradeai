@@ -10,6 +10,8 @@ import {
   LICENSE_MARKS, TIER_LIMITS, RESPONSE_DATA_SCHEMAS, type OpenApiOperation, type OpenApiParam,
 } from "./apiProduct";
 import { SIGNAL_PRODUCTS } from "./signalProducts";
+import { TRACK_MAX_HOURS, trackAnswer } from "./apiTrack";
+import { agentToolsAs, openAiDescription, rateLimitHeaders, toolFormat, STATUS_CODES } from "./apiProduct";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -29,7 +31,7 @@ test("rate limiter: per-minute window enforces tier limits and recovers", () => 
   }
   const denied = rl.allow("k", "dev", t0 + 59_000);
   assert.equal(denied.ok, false);
-  assert.equal(denied.retryAfterSec, 60);
+  assert.equal(denied.retryAfterSec, 1, "the oldest request leaves the minute one second later");
   assert.ok(rl.allow("k", "dev", t0 + 61_000 + TIER_LIMITS.dev.perMinute * 10).ok, "window slides");
 });
 
@@ -920,7 +922,7 @@ test("honesty: every v1 response and its public preview mirror carry generated_a
   }
   for (const previewSnippet of ['res.json({ ...shadowCache.data, generated_at:',
                                  'res.json({ ...dwellCache.data, generated_at:',
-                                 'res.json({ ...archiveStats(), generated_at:']) {
+                                 'res.json({ ...publicArchiveStats(archiveStats()), generated_at:']) {
     assert.ok(routes.includes(previewSnippet), `public preview route missing generated_at: ${previewSnippet}`);
   }
 });
@@ -998,7 +1000,7 @@ test("openapi spec: valid 3.0 shape, apiKey security scheme, and params derived 
   assert.equal(hoursParam.in, "query");
   assert.equal(hoursParam.required, false, "hours is optional (default 24) per the agent tool's own schema");
   assert.equal(hoursParam.schema.type, "integer");
-  assert.equal(hoursParam.schema.maximum, 168);
+  assert.equal(hoursParam.schema.maximum, TRACK_MAX_HOURS, "the archive read holds two UTC days at most");
   assert.ok(trackOp.security.length && trackOp.responses["200"] && trackOp.responses["401"], "every op needs security + documented error responses");
 
   // graph?entity&hops — both optional query params, no path params.
@@ -1056,7 +1058,10 @@ test("openapi spec: the generic-object fallback path still exists in source for 
 
 test("openapi spec: get_track schema matches recentTrackCached()'s own declared return type (datacoreArchive.ts), not a guess", () => {
   const data = RESPONSE_DATA_SCHEMAS.voltrade_get_track as { properties: Record<string, any>; required: string[] };
-  assert.deepEqual(data.required, ["id", "kind", "points"]);
+  assert.deepEqual(data.required, ["id", "kind", "hours", "window", "count", "max_points", "truncated", "points"]);
+  const answer = trackAnswer({ id: "a1b2c3", kind: "aircraft", read: [], hours: 24, nowMs: 1_796_010_000_000 });
+  for (const k of data.required) assert.ok(k in answer, `trackAnswer() must send ${k}`);
+  for (const k of ["t", "la", "lo", "al"]) assert.ok(data.properties.points.items.properties[k].description, `${k} says what it is and its unit`);
   const pointItem = data.properties.points.items;
   assert.deepEqual(pointItem.required, ["t", "la", "lo"]);
   assert.ok("al" in pointItem.properties, "al is present (optional) on the source type");
@@ -1067,7 +1072,8 @@ test("openapi spec: get_track schema matches recentTrackCached()'s own declared 
 
 test("openapi spec: archive_stats schema matches archiveStats()'s own object construction (datacoreArchive.ts), including the additionalProperties dict shape for `kinds`", () => {
   const data = RESPONSE_DATA_SCHEMAS.voltrade_archive_stats as any;
-  assert.deepEqual(data.required, ["base", "kinds", "totalBytes"]);
+  assert.deepEqual(data.required, ["kinds", "totalBytes"], "the folder path is left out of the answer (v1Answers.ts publicArchiveStats)");
+  assert.equal(data.properties.base, undefined);
   assert.equal(data.properties.kinds.type, "object");
   assert.deepEqual(data.properties.kinds.additionalProperties.required, ["files", "bytes"]);
 });
@@ -1213,4 +1219,98 @@ test("replay/window (World Replay step 1): keyed manifest documented as archive 
   const layerSchema = schema.properties.layers.items as Obj;
   for (const k of Object.keys(m.layers[0])) assert.ok(k in layerSchema.properties, `layer field ${k} missing from the schema`);
   for (const k of layerSchema.required) assert.ok(k in m.layers[0], `schema requires ${k}, the manifest lacks it`);
+});
+
+test("rate limiter: the wait is the real one, for the window that is full", () => {
+  const rl = makeRateLimiter();
+  const t0 = 1_000_000_000_000;
+  const { perMinute, perDay } = TIER_LIMITS.dev;
+  assert.deepEqual(rl.allow("k", "dev", t0), { ok: true, remainingMinute: perMinute - 1, remainingDay: perDay - 1 });
+  for (let i = 1; i < perMinute; i++) rl.allow("k", "dev", t0 + 30_000);
+  const full = rl.allow("k", "dev", t0 + 40_000);
+  assert.deepEqual([full.ok, full.limitedBy, full.retryAfterSec, full.remainingMinute], [false, "minute", 20, 0]);
+  assert.equal(rl.allow("k", "dev", t0 + 60_000).ok, true, "and after that wait one request fits");
+
+  const day = makeRateLimiter();
+  for (let i = 0; i < perDay; i++) assert.ok(day.allow("d", "dev", t0 + i * 1_100).ok);
+  const lastAt = t0 + perDay * 1_100;
+  const denied = day.allow("d", "dev", lastAt);
+  assert.equal(denied.limitedBy, "day");
+  assert.equal(denied.retryAfterSec, Math.ceil((t0 + 86_400_000 - lastAt) / 1000), "rolling 24 hours: when the first request of the day leaves");
+});
+
+test("rate limit headers name both windows, and the wait only when refused", () => {
+  assert.deepEqual(rateLimitHeaders({ ok: true, remainingMinute: 59, remainingDay: 9_999 }, "dev"), {
+    "X-RateLimit-Limit": "60", "X-RateLimit-Remaining": "59", "X-RateLimit-Limit-Day": "10000", "X-RateLimit-Remaining-Day": "9999",
+  });
+  assert.equal(rateLimitHeaders({ ok: false, remainingMinute: 0, remainingDay: 5, limitedBy: "minute", retryAfterSec: 12 }, "dev")["Retry-After"], "12");
+});
+
+test("an address with required values carries an example that has them, and the reference says so for tracks and replay", () => {
+  const meta = apiMeta();
+  const of = (p: string) => meta.endpoints.find((e) => e.path === p) as { example?: string; params: string } | undefined;
+  assert.equal(of("/api/v1/tracks/:kind/:id")?.example, "/api/v1/tracks/aircraft/a1b2c3?hours=24");
+  assert.match(of("/api/v1/replay/window")?.example ?? "", /^\/api\/v1\/replay\/window\?layers=[^&]+&bbox=[^&]+$/);
+  for (const e of meta.endpoints) {
+    if (/required|:/.test(`${e.path} ${/\(required\)/.exec(e.params)?.[0] ?? ""}`)) assert.ok("example" in e, `${e.path} needs an example`);
+  }
+  assert.match(of("/api/v1/tracks/:kind/:id")!.params, new RegExp(`hours<=${TRACK_MAX_HOURS}\\b`));
+});
+
+test("cot-history offers code and q, and says weeks counts for a code's series", () => {
+  const params = openApiSpec().paths["/api/v1/data/cot-history"].get.parameters.map((p) => p.name);
+  assert.deepEqual(params, ["weeks", "code", "q"]);
+  const tool = agentToolSpec().tools.find((t) => t.name === "voltrade_cot_history")!;
+  assert.doesNotMatch(JSON.stringify(tool.input_schema), /Ignored when code is set/);
+});
+
+test("short-volume history is described by the 90 days it can hold, nowhere as several years", () => {
+  const text = JSON.stringify([apiMeta().endpoints, agentToolSpec().tools].flat().filter((x) => JSON.stringify(x).includes("short-volume-history")));
+  assert.match(text, /90 newest trading days/);
+  assert.doesNotMatch(text, /multi-year/);
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  assert.doesNotMatch(routes, /multi-year ratio series/);
+});
+
+test("the agent tools come in Anthropic's shape, and in OpenAI's and MCP's on request", () => {
+  assert.equal(toolFormat(undefined), "anthropic");
+  assert.equal(toolFormat("OpenAI"), "openai");
+  assert.equal(toolFormat("xml"), null);
+  const own = agentToolSpec();
+  assert.match(own.format, /^Anthropic/);
+  assert.ok(own.tools[0].input_schema && own.tools[0].endpoint, "the default shape is unchanged");
+  const openai = agentToolsAs("openai"), mcp = agentToolsAs("mcp");
+  assert.equal(openai.tools.length, own.tools.length);
+  assert.equal(mcp.tools.length, own.tools.length);
+  assert.deepEqual(mcp.tools[0], { name: own.tools[0].name, description: own.tools[0].description, inputSchema: own.tools[0].input_schema });
+  const first = openai.tools[0] as { type: string; function: { name: string; parameters: unknown } };
+  assert.deepEqual([first.type, first.function.name, first.function.parameters], ["function", own.tools[0].name, own.tools[0].input_schema]);
+  assert.equal(openai.endpoints[own.tools[0].name], own.tools[0].endpoint);
+  for (const t of openai.tools as { function: { description: string } }[]) assert.ok(t.function.description.length <= 1024);
+  const long = `${"One sentence. ".repeat(100)}`;
+  assert.match(openAiDescription(long), /sentence\. Shortened; read the full notes at \/developers before relying on it\.$/);
+  assert.equal(openAiDescription("Short."), "Short.");
+});
+
+test("every address documents the same status codes with the error shape", () => {
+  assert.deepEqual(STATUS_CODES.map((s) => s.code), [400, 401, 403, 404, 405, 429, 503]);
+  for (const s of STATUS_CODES) assert.doesNotMatch(s.meaning, /[—–]/);
+  const doc = openApiSpec();
+  for (const item of Object.values(doc.paths)) for (const s of STATUS_CODES) assert.ok(item.get.responses[String(s.code)].content);
+  assert.deepEqual(doc.components.schemas.Error.required, ["error"]);
+  assert.deepEqual(apiMeta().status_codes, STATUS_CODES);
+});
+
+test("nullable and optional fields are declared as the routes send them", () => {
+  const p = (name: string) => RESPONSE_DATA_SCHEMAS[name].properties as Record<string, { type?: string; nullable?: boolean }>;
+  assert.deepEqual(p("voltrade_short_interest").settlement_date, { type: "string", nullable: true });
+  for (const t of ["voltrade_appstore_rankings", "voltrade_bank_failures", "voltrade_clinical_trials", "voltrade_fmcsa_oos"]) {
+    assert.equal(p(t).from_saved.type, "boolean", t);
+    assert.ok(!(RESPONSE_DATA_SCHEMAS[t].required as string[]).includes("from_saved"));
+  }
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  for (const r of ["appstore-rankings", "bank-failures", "clinical-trials", "fmcsa-oos"]) {
+    const handler = routes.split(`app.get("/api/v1/data/${r}", `)[1].split("\n  });")[0];
+    assert.match(handler, /from_saved: hit\.fromSaved \|\| undefined/, r);
+  }
 });

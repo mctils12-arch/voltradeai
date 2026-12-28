@@ -5,6 +5,7 @@ import { servingStatsMiddleware } from "./servingStats";
 import { registerBillingRoutes } from "./billing";
 import { registerNewsletterRoutes } from "./newsletter";
 import { serveStatic } from "./static";
+import { apiBadPath, apiNotFound } from "./apiNotFound";
 import { createServer } from "http";
 // ── W6 security-hardening middleware (2026-07-18) ──────────────────────────
 // All mounted BELOW, BEFORE routes register. None edit auth.ts/billing.ts.
@@ -148,6 +149,11 @@ app.use(servingStatsMiddleware());
 
   await registerRoutes(httpServer, app);
   markBootStage("routes_registered");
+
+  // Every route is registered: an /api address nobody answered is a JSON 404,
+  // never the website's page (server/apiNotFound.ts). Before both page fallbacks below.
+  app.use("/api", apiNotFound);
+  app.use("/api", apiBadPath);
 
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

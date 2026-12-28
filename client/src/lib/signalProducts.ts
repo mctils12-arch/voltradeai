@@ -3,6 +3,8 @@
 // freshness stamp every card shows (PREMIUM EXPERIENCE STANDARD (c): every
 // number carries its age) and the license-posture label, both unit-tested.
 
+import { curlLine } from "./apiSamples";
+
 export type Resell = "ok" | "share-alike" | "conditional" | "unknown";
 
 /** Relative age of an ISO stamp, or "no reading yet" for null. Never throws on bad input. */
@@ -31,7 +33,7 @@ export function licensePosture(resell: Resell | string): Posture {
   }
 }
 
-/** The one-line GET a customer pastes; `base` defaults to the current origin in the page. */
+/** The GET a customer pastes, as the developers page writes it; `base` defaults to the current origin in the page. */
 export function curlFor(base: string, v1Path: string): string {
-  return `curl -H "x-api-key: $KEY" ${base.replace(/\/$/, "")}${v1Path}`;
+  return curlLine(`${base.replace(/\/$/, "")}${v1Path}`);
 }
