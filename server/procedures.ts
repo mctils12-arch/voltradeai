@@ -50,6 +50,8 @@ import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
 import { airportWxWind } from "./airportWx";
+import { landingFor } from "./arrivalLog";
+import { isOwnerSession } from "./ownerAccess";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
@@ -369,6 +371,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     res.json({
       airport: ap ? { icao: ap.icao, name: ap.name } : null,
       current, departure,
+      // the landing itself: runway, touchdown, and when it should be in (server/arrivalLog.ts; KCLT only)
+      landing: hex ? landingFor(hex, fix, isOwnerSession(req)) : null,
       atc: { ...atc, cycle: atcData.cycle, honesty: ATC_HONESTY },
       honesty: RUNWAY_HONESTY, cycle: cycleOut(L.cifp.cycle), notForNavigation: NOT_FOR_NAVIGATION,
     });

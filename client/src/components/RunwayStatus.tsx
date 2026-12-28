@@ -13,6 +13,8 @@
 import { useEffect, useState } from "react";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import { pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
+import { landingLines, parseLanding, type Landing } from "@/lib/air/landing";
+import { fmtClockDay } from "@/lib/timeDisplay";
 import { AtcFrequencyRows, type AtcContextData } from "@/components/AtcFrequencies";
 
 /** Re-check cadence while a card is open: runway states change in seconds. */
@@ -32,6 +34,8 @@ export interface RunwayStatusData {
   airport: { icao: string; name: string } | null;
   current: { state: string; runway: string; label: string } | null;
   departure: { airport: string; runway: string; label: string } | null;
+  /** the landing itself, at the airports whose landings are timed (server/arrivalLog.ts) */
+  landing?: unknown;
   /** published ATC frequencies for the same fix (components/AtcFrequencies.tsx) */
   atc?: AtcContextData;
   honesty: string;
@@ -54,6 +58,19 @@ export function runwayLine(d: RunwayStatusData | null): string | null {
   if (d.current) return d.airport ? `${d.current.label} · ${d.airport.icao}` : d.current.label;
   if (d.departure) return d.departure.label;
   return null;
+}
+
+/** the landing's lines on the plane card */
+export function LandingRows({ landing, now }: { landing: Landing; now: number }) {
+  const said = landingLines(landing, now, (ms) => fmtClockDay(ms, now));
+  const live = landing.state === "on_final" || landing.state === "taxiing";
+  return (
+    <div className="vt-landing" data-vt-landing={landing.state} title={landing.honesty}>
+      <p className={live ? "vt-landing-live" : undefined}>{said.landed}</p>
+      {said.arrival ? <p><b>{said.arrival}</b>{said.estimated ? <span className="vt-runway-tag">estimate</span> : null}</p> : null}
+      {said.detail ? <p className="vt-landing-note">{said.detail}</p> : null}
+    </div>
+  );
 }
 
 let errCount = 0;
@@ -93,6 +110,11 @@ export function useRunwayStatus(opts: {
 
   const line = runwayLine(data);
   const atcRow = hex && data?.atc ? <AtcFrequencyRows atc={data.atc} airport={data.airport?.icao} /> : null;
+  const landing = hex ? parseLanding(data?.landing) : null;
+  if (landing) {
+    // runway, touchdown and when it should be in: this replaces the one-line runway state
+    return { atcRow, row: <LandingRows landing={landing} now={Date.now()} /> };
+  }
   if (!hex || !line) return { row: null, atcRow };
   const active = !!data?.current;
   return {

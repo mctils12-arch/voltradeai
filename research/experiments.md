@@ -128110,3 +128110,16 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 12:33 ET) [PRODUCT] — Landings at Charlotte Douglas: runway, touchdown, and how long the taxi in takes (server/airportArrivals.ts, arrivalLog.ts, cltGround.ts, datacore/airports/KCLT.json, client AirportArrivals.tsx, lib/air/landing.ts new) (v1.0.1885)
+ASK (Mike): the far runway by I-485 taxis longer; show the arrival time at the terminal, "just times and then have that plot", and which runway each plane landed on.
+METHOD: the runway is read from the plane's own track against the FAA's runway ends. A log keeps one line per landing: runway, touchdown, stop, gate or ramp. A taxi time counts only when neither end fell in a hole of more than 60 s in the signal, so a restart is never counted as taxi time.
+MEASURED on 28 recorded days (Nov 30 to Dec 27, adsb.lol's public day archive, ODbL), 20,054 landings: the runway called 2 to 6 nm out was the runway rolled on in 3,221 of 3,221. Middle minutes from touchdown to the terminal side: 01L 6.6, 01R 1.9, 36 1.4; 19R 3.9, 18 3.1, 19L 0.9 (the two middle runway numbers rest on 28 and 30 landings). That archive loses planes on the ramps, so it has no gate times.
+SHOWN: the plane card's landing lines and the airport card's field, plot and latest landings. Until a runway has 20 timed taxis of this log's own, the time is to the terminal side and is marked an estimate. Visitors see airline flights only.
+SOURCE: adsb.fi, one 10 nm request every 15 s, 6 AM to midnight ET, in the shared queue; it skips a round when another path has just read the same area. Off switch CLT_GROUND_ENABLED=0. Listed among the legacy adsb.fi paths, so it goes when they go.
+PRIOR: 80% that after 7 days 01L's middle touchdown-to-gate time is at least 3 min longer than 36's.
+FALSIFIED BY: that difference under 3 min, or fewer than 20 timed taxis on 01L and 36 after 7 days in use.
+CHECK AFTER RELEASE: /api/health aircraft_providers.lanes.adsbfi shows no refusals for clt-ground and no growth for the others; if it grows, 30 s, then off.
+NOT CHECKED: the pages in a real browser (pictures were drawn from the components' own markup and rules).
+ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
+STARVED: no.
