@@ -31,7 +31,8 @@ function light(o) {
     stripe: o.stripe ?? [{ s0: o.top[0][0] + 0.3, s1: o.L * 0.86, z0: -0.1, z1: 0.17, w: 0.1, taper: true }],
     wing: { secs: lift(o.wing, 0.13), tip: o.tip ? lift(o.tip, 0.09) : undefined, tipSlot: 0, bareLE: false, flaps: o.flaps ?? [{ x0: 0.62, x1: half * 0.5, c: 0.72 }, { x0: half * 0.52, x1: half * 0.93, c: 0.76 }] },
     htail: { slot: o.tailSlot ?? SLOT.BODY, bareLE: false, secs: lift(o.htail) },
-    fin: o.fin && { hinge: o.hinge ?? 0.6, secs: o.fin.map(([z, s, c, t]) => ({ z, s, c, t: t ?? Math.min(0.1, 0.13 / c) })) }, dorsal: o.dorsal, bullet: o.bullet, fairing: o.fairing,
+    fins: o.finX && o.fin && [{ x: o.finX, hinge: o.hinge ?? 0.7, rudder: o.rudder, secs: o.fin.map(([z, s, c, t]) => ({ z, s, c, t: t ?? Math.min(0.1, 0.13 / c) })) }],
+    fin: !o.finX && o.fin && { hinge: o.hinge ?? 0.6, secs: o.fin.map(([z, s, c, t]) => ({ z, s, c, t: t ?? Math.min(0.1, 0.13 / c) })) }, dorsal: o.dorsal, bullet: o.bullet, fairing: o.fairing,
     engines: o.engines ?? [{ prop: true, s: o.prop.s ?? o.top[0][0] - 0.04, z: o.prop.z ?? 0, D: o.prop.D, blades: o.prop.n ?? 2, spin: { r: o.prop.r ?? 0.16, len: o.prop.len ?? o.top[0][0] - 0.04 }, bladeC: o.prop.n > 2 ? undefined : GREYC }],
     extra: o.extra ?? [], gear: o.gear,
   };
@@ -166,8 +167,11 @@ const J3 = light({ id: "j3", name: "Piper J-3 Cub", ...CUB, L: 6.83, col: { body
 // ── traced in drawing pixels ──────────────────────────────────────────────
 /** the same builder fed straight from a drawing: x0,y0 is the spinner (or nose) tip on it, k its scale in
  *  pixels a metre. top, bot, panes, le, te and dorsal are pixel points off the side view; the rest is in metres. */
-function traced({ x0, y0, k, le, te, ...o }) {
-  const P = ([x, y]) => [x == null ? null : +((x - x0) / k).toFixed(3), y == null ? null : +((y0 - y) / k).toFixed(3)], M = (a) => a.map(P);
+function traced({ x0, y0, k, le, te, tilt = 0, ...o }) {
+  // `tilt`: a side view drawn standing on its tail wheel, degrees nose up, turned level about (x0, y0)
+  const c = Math.cos(tilt * Math.PI / 180), q = Math.sin(tilt * Math.PI / 180);
+  // [null, y, near]: a pane edge that wraps round the front; `near` is the x it is read at when the drawing is tilted
+  const P = ([x, y, near]) => { const X = ((x ?? near ?? x0) - x0) / k, Y = y == null ? 0 : (y0 - y) / k; return [x == null ? null : +(c * X - q * Y).toFixed(3), y == null ? null : +(c * Y + q * X).toFixed(3)]; }, M = (a) => a.map(P);
   const at = (L, z) => { let i = 0; while (i < L.length - 2 && z > L[i + 1][1]) i++; const [a, b] = [L[i], L[i + 1]]; return a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]); };
   let fin = o.fin;
   if (le) { const A = M(le), B = M(te), z0 = Math.max(A[0][1], B[0][1]), z1 = Math.min(A.at(-1)[1], B.at(-1)[1]), zs = [...new Set([z0, ...A.map((q) => q[1]), ...B.map((q) => q[1]), z1])].filter((z) => z >= z0 && z <= z1).sort((a, b) => a - b).filter((z, i, a) => !i || z - a[i - 1] > 0.03); fin = zs.map((z) => [z, at(A, z), at(B, z) - at(A, z)]); }
@@ -405,4 +409,129 @@ const PA46 = traced({
 const P46T = splice(PA46, "p46t", "Piper Meridian / M600", 9.02, [[1.2, 0.36]], { ref: "the Malibu airframe with the turboprop's longer nose, four-blade propeller and exhausts; " + PA46.ref,
   engines: [{ prop: true, s: 0.42, z: 0, D: 2.08, blades: 4, spin: { r: 0.2, len: 0.42 } }], extra: [({ b, Y, hi }) => b.with({ c: hex("#8f857a"), mat: MAT.METAL }, () => b.mirror(() => b.cyl([0.4, Y(1.1), -0.05], [0.66, Y(1.4), -0.04], 0.09, hi ? 14 : 5)))] });
 
-export const LIGHT = [C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+const AGY = hex("#f2bd12"), GUNM = hex("#7d848c");
+/** spray booms behind a crop duster's wing, hung from its trailing edge: station, height at the root, inner and outer end, dihedral slope */
+const booms = (s, z, x0, x1, d) => ({ b, Y, hi }) => { if (hi) b.mirror(() => b.with({ c: GUNM, mat: MAT.METAL }, () => {
+  const zx = (x) => z + (x - x0) * d; b.cyl([x0 - 0.12, Y(s), zx(x0)], [x1, Y(s), zx(x1)], 0.035, hi === 2 ? 10 : 5);
+  for (let i = 0; i < 6; i++) { const x = x0 + 0.35 + (x1 - x0 - 0.6) * i / 5; b.cyl([x, Y(s), zx(x)], [x, Y(s - 0.42), zx(x) + 0.4], 0.022, hi === 2 ? 8 : 4); }
+})); };
+const AT8T = traced({
+  id: "at8t", name: "Air Tractor AT-802", round: true, L: 10.97, span: 18.06, x0: 44, y0: 228, k: 136, tilt: 6, ref: "Air Tractor's own AT-802A dimensional drawing, all three views traced and turned level from the 6 degrees it stands at (length 36 ft, span 59 ft 3 in, height 11 ft 1.5 in)",
+  col: { body: AGY, belly: AGY, tail: AGY, wing: AGY, engine: AGY, stripe: hex("#1c2f6b") },
+  top: [[112, 196], [165, 187], [300, 181], [440, 174], [560, 170], [690, 170], [700, 167], [730, 149], [760, 131], [790, 113], [810, 113], [840, 120], [870, 130], [895, 144], [920, 160], [945, 182], [970, 205], [1000, 246], [1100, 268], [1260, 306], [1325, 323], [1440, 345]],
+  bot: [[112, 292], [155, 312], [290, 350], [430, 385], [560, 408], [645, 425], [800, 431], [1000, 438], [1300, 447], [1440, 440]],
+  wid: [[0.49, 0.28], [0.89, 0.375], [2.76, 0.74], [4.52, 0.74], [5.66, 0.65], [6.9, 0.53], [8.8, 0.27], [9.95, 0.15]],
+  panes: [[[null, 160, 700], [742, 190], [806, 132], [null, 120, 780]], [[742, 213], [845, 234], [880, 160], [820, 146]]],
+  wing: [[0, 3.39, 2.12, -0.6], [0.74, 3.39, 2.12, -0.6], [8.75, 3.39, 2.12, -0.09]], tip: [[8.95, 3.46, 1.98, -0.075], [9.03, 3.65, 1.6, -0.07]],
+  htail: [[0.05, 9.32, 1.13, 0.075], [2.9, 9.32, 1.13, 0.075], [3.0, 9.4, 0.95, 0.075, 0.07]],
+  le: [[1290, 432], [1275, 312], [1395, 112], [1440, 95]], te: [[1536, 435], [1536, 122], [1500, 105]],
+  prop: { s: 0.45, z: 0, D: 2.92, n: 5, r: 0.24, len: 0.45 }, hinge: 0.55,
+  extra: [booms(5.75, -0.98, 0.74, 7.3, 0.0637), fixed([10.46, -0.35], [3.03, 1.52, -0.75, 0.6], -2.28, 0.44, false, { r: 0.23, z: -1.503 })], gear: { z: -2.28, nose: [3.03, 0.01, 1], main: [[3.03, 0.6, 0.01, 1]] },
+});
+/** a closed round-cornered tube each side: [station, height, half width, half height] */
+const tube = (x, rings, e = 0.8, single) => ({ b, Y, hi, col }) => { const n = hi === 2 ? 22 : hi ? 12 : 6, go = () => b.with({ c: col.body, slot: SLOT.BODY }, () => b.grid(rings.map(([s, z, w, h]) => Array.from({ length: n }, (_, i) => { const t = (i / n) * 2 * Math.PI, q = (v) => Math.sign(v) * Math.abs(v) ** e; return [x + w * q(Math.sin(t)), Y(s), z + h * q(Math.cos(t))]; })), { wrapV: true, capEnd: true })); if (single) go(); else b.mirror(go); };
+/** the pointed spinner of a propeller that pushes, facing aft */
+const tailSpin = (s, z, r, len) => ({ b, Y, hi }) => b.with({ c: hex("#c9ced4"), mat: MAT.METAL }, () => b.lathe([0, Y(s), z], [0, -1, 0], [[-0.02, r], [len * 0.3, r * 0.87], [len * 0.65, r * 0.54], [len, 0.01]], hi === 2 ? 28 : hi ? 14 : 6));
+const C337 = traced({
+  id: "c337", name: "Cessna 337 Skymaster", L: 9.09, span: 11.58, x0: 33, y0: 375, k: 183.8, ref: "Cessna's own T337C Principal Dimensions drawing on Wikimedia Commons, all three views traced (length 29 ft 10 in, span 38 ft, booms 10 ft 3/8 in apart)",
+  top: [[120, 338], [160, 324], [220, 312], [315, 300], [370, 291], [420, 258], [475, 232], [520, 222], [585, 212], [700, 206], [850, 204], [980, 207], [1040, 220], [1083, 236], [1088, 252]],
+  bot: [[120, 400], [135, 430], [155, 455], [190, 470], [240, 479], [310, 484], [450, 487], [560, 488], [720, 487], [800, 486], [860, 475], [957, 422], [1035, 362], [1083, 342], [1088, 308]],
+  wid: [[0.473, 0.36], [0.52, 0.47], [0.6, 0.52], [1.45, 0.58], [2.3, 0.59], [2.9, 0.55], [4.5, 0.54], [5.03, 0.46], [5.42, 0.35], [5.71, 0.23], [5.74, 0.15]], n: 0.62,
+  panes: [[[null, 291], [424, 312], [478, 242], [null, 239]], [[440, 333], [461, 334], [467, 298], [432, 317]], [[482, 334], [632, 335], [632, 266], [492, 264]], [[668, 333], [752, 332], [760, 273], [668, 271]], [[771, 331], [846, 331], [832, 275], [779, 275]]],
+  wing: [[0, 2.9, 1.84, 0.83], [0.5, 2.9, 1.84, 0.84], [1.69, 2.9, 1.84, 0.9], [5.4, 3.02, 1.29, 1.06]], tip: [[5.68, 3.1, 1.15, 1.07], [5.79, 3.3, 0.82, 1.07]],
+  htail: [[0.02, 7.53, 1.12, 0.75], [1.5, 7.53, 1.12, 0.75]], finX: 1.55, hinge: 0.62,
+  le: [[1540, 339], [1515, 333], [1388, 251], [1415, 217], [1575, 45], [1588, 39]], te: [[1550, 339], [1622, 315], [1598, 283], [1705, 38]],
+  engines: [{ prop: true, s: 0.46, z: 0, D: 1.93, blades: 2, spin: { r: 0.15, len: 0.45 }, bladeC: GREYC }, { prop: true, s: 5.79, z: 0.53, D: 1.93, blades: 2, phase: 1.1, spin: { r: 0.12, len: 0.02 }, bladeC: GREYC }],
+  extra: [tube(1.55, [[3.15, 0.9, 0.02, 0.02], [3.35, 0.88, 0.09, 0.13], [3.8, 0.8, 0.12, 0.17], [4.5, 0.76, 0.12, 0.18], [5.4, 0.77, 0.095, 0.145], [7.4, 0.77, 0.06, 0.095], [8.0, 0.77, 0.03, 0.05]]), tailSpin(5.79, 0.53, 0.15, 0.44),
+    brace([0.52, 3.37, -0.48], [1.48, 3.37, 0.72], 0.14), folds(fixed([1.355, -0.5], [3.8, 1.25, -0.42, 0.36], -1.12, 0.2, false))],
+  gear: { z: -1.12, nose: [1.355, 0.01, 1], main: [[3.8, 0.45, 0.01, 1]] },
+});
+/** a single jet carried on the back: a tube with a dark mouth in front and a hot end behind */
+const backJet = (rings) => (c) => { tube(0, rings, 0.95, true)(c); const { b, Y, hi } = c, n = hi === 2 ? 26 : 10, ring = ([s, z, w, h], k, d) => Array.from({ length: n }, (_, i) => { const t = (i / n) * 2 * Math.PI; return [w * k * Math.sin(t), Y(s + d), z + h * k * Math.cos(t)]; });
+  const A = rings[0], Z = rings.at(-1); b.with({ c: hex("#17191c"), mat: MAT.MATTE }, () => { b.poly([...ring(A, 0.84, -0.012)].reverse()); b.poly(ring(Z, 0.84, 0.012)); }); };
+const VT = [-0.63, 0, 0.78];
+const SF50 = traced({
+  id: "sf50", name: "Cirrus Vision Jet SF50", L: 9.42, span: 11.79, x0: 33, y0: 250, k: 86.8, nose: "jet", ref: "Cirrus's SF50 three-view as printed by Aviation Week, side and plan traced (length 30.7 ft, span 38.7 ft, height 10.9 ft)",
+  top: [[33, 249], [36, 239], [50, 228], [75, 217], [110, 206], [150, 196], [190, 177], [225, 158], [265, 145], [320, 138], [370, 141], [420, 149], [465, 160], [510, 172], [540, 179], [600, 187], [700, 196], [800, 208], [848, 209]],
+  bot: [[33, 251], [38, 262], [60, 274], [100, 283], [160, 290], [240, 295], [330, 297], [420, 297], [470, 292], [540, 279], [600, 266], [655, 256], [720, 246], [790, 232], [835, 224], [848, 218]],
+  wid: [[0, 0.02], [0.06, 0.13], [0.2, 0.24], [0.4, 0.32], [0.86, 0.47], [1.44, 0.64], [2.1, 0.755], [2.7, 0.82], [3.5, 0.83], [4.3, 0.8], [5.2, 0.67], [6, 0.53], [7.2, 0.35], [7.76, 0.26], [8.45, 0.14], [9.1, 0.09], [9.39, 0.04]], n: 0.9,
+  panes: [[[null, 195], [238, 206], [256, 168], [null, 164]], [[277, 205], [308, 205], [318, 168], [284, 168]], [[341, 201], [373, 201], [377, 167], [344, 167]], [[397, 201], [424, 201], [425, 174], [399, 174]]],
+  doors: [{ s: 2.9, w: 0.72, z0: -0.27, z1: 1.05 }], engines: [],
+  wing: [[0, 3.32, 1.95, -0.42], [0.8, 3.4, 1.82, -0.4], [5.5, 3.9, 1.18, 0.1]], tip: [[5.72, 3.98, 1.06, 0.15], [5.89, 4.3, 0.72, 0.2]],
+  extra: [backJet([[4.9, 1.23, 0.3, 0.2], [5.05, 1.22, 0.35, 0.25], [5.6, 1.14, 0.37, 0.29], [6.5, 0.98, 0.31, 0.25], [7.22, 0.87, 0.2, 0.16]]),
+    ({ b, Y, hi, col }) => b.mirror(() => b.with({ c: col.tail, slot: SLOT.TAIL }, () => b.wing([[0.05, 7.3, 1.75, 0.2], [0.42, 8.2, 0.9, -0.02]].map(([x, s, c, z]) => ({ p: [x, Y(s), z], chord: c, t: 0.07, n: [0.5, 0, 0.86] })), { pts: hi === 2 ? 9 : hi ? 5 : 2, camber: 0 }))),
+    folds(fixed([1.13, -0.3], [4.47, 1.73, -0.35, 1.6], -1.19, 0.19, false))],
+  gear: { z: -1.19, nose: [1.13, 0.01, 1], main: [[4.47, 1.6, 0.01, 1]] }, htail: [[0, 7.8, 1.3, 0.4], [1, 8, 1, 1]],
+});
+SF50.htail = { slot: SLOT.TAIL, bareLE: false, secs: [{ x: 0.05, s: 7.74, c: 1.36, z: 0.44, t: 0.09, n: VT }, { x: 0.26, s: 7.8, c: 1.3, z: 0.62, t: 0.09, n: VT }, { x: 1.95, s: 8.62, c: 0.8, z: 2.02, t: 0.09, n: VT }, { x: 2.05, s: 8.76, c: 0.62, z: 2.1, t: 0.07, n: VT }] };
+const GLASS_ = hex("#10161f"), SILVER = hex("#848b93");
+/** a blown one-piece canopy: glass over the whole crown from s0 to s1, down to a sill that runs from z0 to z1 */
+const bubble = (s0, s1, z0, z1) => ({ b, Y, hi, skin, thAt }) => { if (!hi) return; const n = hi === 2 ? 26 : 9, m = hi === 2 ? 22 : 10, sill = (u) => z0 + (z1 - z0) * u;
+  const row = (u, o, k = 1) => { const s = s0 + (s1 - s0) * u, T = thAt(s, sill(u)) * k; return Array.from({ length: m + 1 }, (_, j) => skin(s, (j / m * 2 - 1) * T, o)); };
+  b.with({ c: hex("#565c64"), mat: MAT.MATTE }, () => b.grid(Array.from({ length: n + 1 }, (_, i) => row(-0.018 + 1.036 * i / n, 0.012, 1.05))));
+  b.with({ c: GLASS_, mat: MAT.GLASS }, () => b.grid(Array.from({ length: n + 1 }, (_, i) => row(i / n, 0.03)))); };
+/** short exhaust stubs down both sides of an inline engine */
+const stubs = (s0, s1, n, x, z, r = 0.05) => ({ b, Y, hi }) => { if (hi) b.mirror(() => b.with({ c: hex("#4a443f"), mat: MAT.METAL }, () => { for (let i = 0; i < n; i++) { const s = s0 + (s1 - s0) * i / (n - 1); b.cyl([x - 0.12, Y(s), z], [x + 0.06, Y(s + 0.11), z + 0.01], r, hi === 2 ? 10 : 5); } })); };
+const P51 = traced({
+  id: "p51", name: "North American P-51D Mustang", L: 9.84, span: 11.28, x0: 33, y0: 340, k: 160.1, ref: "North American's own P-51D three-view on Wikimedia Commons, all three views traced (length 32 ft 3 in, span 37 ft)",
+  col: { body: SILVER, belly: hex("#a9b0b7"), tail: SILVER, wing: hex("#adb4bb"), engine: SILVER, stripe: hex("#2b2f36") }, stripe: [],
+  top: [[143, 282], [220, 268], [330, 257], [450, 250], [560, 247], [600, 222], [637, 203], [690, 193], [760, 196], [830, 206], [900, 228], [945, 243], [1100, 252], [1200, 251], [1300, 250], [1400, 256], [1500, 274], [1575, 305]],
+  bot: [[143, 398], [160, 430], [250, 446], [375, 460], [450, 463], [560, 463], [650, 461], [800, 452], [900, 445], [1100, 425], [1200, 415], [1340, 397], [1500, 368], [1575, 342]],
+  wid: [[0.69, 0.36], [1.16, 0.43], [2.34, 0.47], [4.0, 0.46], [5.6, 0.39], [6.45, 0.33], [7.5, 0.25], [8.5, 0.13], [9.2, 0.08], [9.64, 0.05]], n: 0.86,
+  panes: [[[null, 238], [622, 282], [636, 214], [null, 214]]],
+  wing: [[0, 2.62, 2.68, -0.58], [0.5, 2.7, 2.58, -0.55], [1.41, 2.86, 2.27, -0.47], [5.2, 3.1, 1.39, -0.12]], tip: [[5.5, 3.2, 1.18, -0.095], [5.64, 3.45, 0.75, -0.085]],
+  htail: [[0.03, 7.95, 1.33, 0.31], [1.75, 8.3, 0.79, 0.31], [1.95, 8.42, 0.6, 0.31], [2.01, 8.58, 0.36, 0.31]],
+  le: [[1350, 300], [1366, 237], [1378, 222], [1425, 100], [1440, 75], [1465, 64]], te: [[1590, 335], [1602, 300], [1555, 75], [1545, 64]], hinge: 0.6,
+  engines: [{ prop: true, s: 0.69, fwd: 0.165, z: 0, D: 3.4, blades: 4, chord: 0.3, spinC: hex("#1d2a52"), spin: { r: 0.36, len: 0.69 } }],
+  extra: [backJet([[3.93, -0.9, 0.33, 0.16], [4.1, -0.91, 0.36, 0.19], [4.6, -0.92, 0.37, 0.2], [5.3, -0.86, 0.34, 0.22], [6.2, -0.7, 0.25, 0.17], [6.9, -0.54, 0.1, 0.06]]), stubs(1.2, 2.0, 6, 0.44, 0.1), bubble(3.84, 5.5, 0.47, 0.62),
+    (c) => { fixed([7.87, -0.35], [2.97, 1.8, -0.44, 1.7], -1.955, 0.355, false, { r: 0.155, z: -0.81 })(c); }],
+  gear: { z: -1.955, nose: [2.74, 0.01, 1], main: [[2.97, 1.7, 0.01, 1]] },
+});
+/** a radial engine showing in the mouth of its cowl: dark face, crankcase and a ring of cylinders */
+const radial = (x, s, z, r) => ({ b, Y, hi }) => { const go = () => { b.with({ c: hex("#15171a"), mat: MAT.MATTE }, () => b.lathe([x, Y(s), z], [0, 1, 0], [[0, r], [0.004, 0]], hi === 2 ? 28 : hi ? 14 : 7)); if (!hi) return;
+  b.with({ c: hex("#565d64"), mat: MAT.METAL }, () => { b.lathe([x, Y(s), z], [0, 1, 0], [[0, r * 0.42], [0.12, r * 0.36], [0.2, r * 0.16], [0.21, 0]], hi === 2 ? 18 : 8); if (hi === 2) for (let i = 0; i < 9; i++) { const a = i / 9 * 2 * Math.PI, d = [Math.cos(a), Math.sin(a)]; b.cyl([x + d[0] * r * 0.34, Y(s) + 0.05, z + d[1] * r * 0.34], [x + d[0] * r * 0.94, Y(s) + 0.05, z + d[1] * r * 0.94], r * 0.12, 7); } }); }; if (x) b.mirror(go); else go(); };
+const DC3 = traced({
+  id: "dc3", name: "Douglas DC-3 / C-47", L: 19.65, span: 28.96, x0: 42, y0: 355, k: 78.9, nose: "jet", ref: "MMK-Draw's DC-3 three-view on Wikimedia Commons (CC BY-SA 4.0), all three views traced; Douglas figures: length 64 ft 5.5 in, span 95 ft",
+  col: { body: SILVER, belly: hex("#7d848c"), tail: SILVER, wing: hex("#7f868e"), engine: SILVER, stripe: hex("#1f3a78") },
+  top: [[42, 354], [46, 338], [60, 322], [85, 310], [112, 304], [126, 298], [136, 286], [147, 273], [170, 259], [217, 241], [277, 233], [410, 232], [800, 232], [1030, 233], [1200, 246], [1340, 262], [1490, 285], [1590, 301]],
+  bot: [[42, 356], [48, 372], [62, 385], [84, 396], [140, 412], [218, 432], [300, 441], [500, 449], [800, 443], [900, 437], [1030, 425], [1200, 400], [1300, 386], [1455, 350], [1590, 313]],
+  wid: [[0, 0.02], [0.09, 0.2], [0.26, 0.42], [0.53, 0.58], [1.2, 0.85], [2, 1.02], [3.3, 1.18], [4.9, 1.25], [10.8, 1.23], [12.4, 1.17], [14, 0.99], [16.1, 0.7], [18, 0.34], [19.62, 0.06]], n: 0.94,
+  panes: [[[null, 293], [161, 297], [171, 275], [null, 274]], [[175, 304], [211, 308], [211, 277], [181, 277]]],
+  windows: [{ s0: 5.41, s1: 11.25, n: 7, z: 0.37, w: 0.46, h: 0.34, e: 0.3 }], stripe: [{ s0: 0.6, s1: 18.4, z0: -0.13, z1: 0.0, w: 0.13, taper: true }],
+  doors: [{ s: 12.15, w: 0.72, z0: -0.38, z1: 1.03, side: -1 }, { s: 2.55, w: 0.62, z0: -0.48, z1: 0.57, side: -1 }],
+  wing: [[0, 4.9, 4.35, -1.04], [3.66, 4.94, 4.31, -1.03], [12.2, 7.36, 1.89, -0.21]], tip: [[13.4, 7.92, 1.28, -0.1], [14.1, 8.32, 0.76, -0.03], [14.48, 8.64, 0.26, 0]],
+  flaps: [{ x0: 1.4, x1: 6.2, c: 0.83 }, { x0: 6.4, x1: 13.3, c: 0.82 }],
+  htail: [[0.05, 15.75, 3.45, 0.67], [0.73, 16.1, 3.25, 0.67], [3.34, 17.57, 1.85, 0.67], [3.75, 17.92, 1.42, 0.67], [4.0, 18.45, 0.7, 0.67]],
+  le: [[1290, 262], [1281, 213], [1380, 70], [1410, 45], [1455, 34]], te: [[1562, 268], [1572, 245], [1550, 55], [1500, 34]], dorsal: [[1032, 236], [1290, 212]], hinge: 0.5,
+  engines: [{ prop: true, x: 2.83, s: 3.27, fwd: 0.17, z: -0.86, D: 3.5, blades: 3, chord: 0.26, spin: { r: 0.13, len: 0.26 }, nac: [[0, 0.56], [0.05, 0.65], [0.18, 0.71], [0.5, 0.73], [0.95, 0.72], [1.0, 0.64], [2.0, 0.63], [2.8, 0.52], [3.4, 0.28], [3.75, 0.04]] }],
+  extra: [radial(2.83, 3.31, -0.86, 0.58), folds((c) => { fixed([16.8, 0.0], [5.8, 2.83, -1.1, 2.83], -3.22, 0.6, false, { r: 0.33, z: -1.17 })(c); const { b, Y, hi } = c; if (hi) b.mirror(() => b.with({ c: hex("#8a9098"), mat: MAT.METAL }, () => { for (const q of [-0.36, 0.36]) { b.cyl([2.83 + q, Y(5.8), -1.1], [2.83 + q, Y(5.8), -2.66], 0.07, hi === 2 ? 12 : 6); b.cyl([2.83 + q, Y(6.9), -1.15], [2.83 + q, Y(5.86), -2.6], 0.045, hi === 2 ? 8 : 4); } b.cyl([2.42, Y(5.8), -2.62], [3.24, Y(5.8), -2.62], 0.06, hi === 2 ? 10 : 5); })); })],
+  gear: { z: -3.22, nose: [5.8, 0.01, 1], main: [[5.8, 2.83, 0.01, 1]] },
+});
+const BE18 = traced({
+  id: "be18", name: "Beechcraft 18 Twin Beech", L: 10.73, span: 15.14, x0: 38, y0: 292, k: 131.4, nose: "jet", ref: "the Beechcraft E18S three-view on Wikimedia Commons, all three views traced (length 422.5 in, span 596 in, tail height 147.2 in)",
+  top: [[38, 291], [45, 275], [70, 257], [110, 240], [180, 222], [230, 213], [252, 206], [288, 189], [325, 169], [360, 150], [410, 135], [440, 133], [720, 132], [830, 133], [1000, 143], [1275, 163], [1391, 178]],
+  bot: [[38, 293], [48, 308], [75, 325], [110, 340], [190, 360], [300, 372], [420, 377], [600, 374], [720, 366], [780, 358], [1000, 312], [1325, 246], [1391, 204]],
+  wid: [[0, 0.02], [0.05, 0.13], [0.17, 0.22], [0.56, 0.385], [1.46, 0.61], [1.9, 0.67], [2.57, 0.7], [5.6, 0.72], [6.1, 0.67], [7.3, 0.51], [8.7, 0.34], [9.8, 0.17], [10.3, 0.04]], n: 0.78,
+  panes: [[[null, 201], [276, 212], [336, 180], [null, 172]], [[304, 232], [345, 234], [345, 194], [337, 194]], [[355, 234], [408, 234], [408, 192], [355, 192]], [[362, 181], [408, 181], [408, 158], [376, 162]]],
+  windows: [{ s0: 3.45, s1: 5.72, n: 4, z: 0.5, w: 0.5, h: 0.35, e: 0.45 }], doors: [{ s: 6.48, w: 0.67, z0: -0.2, z1: 1.02, side: -1 }],
+  wing: [[0, 1.75, 3.35, -0.32], [0.69, 1.84, 3.24, -0.3], [1.4, 2.2, 2.82, -0.27], [2.5, 2.42, 2.5, -0.18], [6.58, 3.33, 1.24, 0.24]], tip: [[7.4, 3.34, 1.13, 0.325], [7.57, 3.45, 0.9, 0.34]],
+  flaps: [{ x0: 0.9, x1: 3.6, c: 0.82 }, { x0: 3.7, x1: 6.5, c: 0.8 }], htail: [[0.03, 8.6, 1.84, 0.81], [1.95, 9.08, 1.36, 0.81], [2.27, 9.16, 0.86, 0.81]], finX: 2.28, hinge: 0.55,
+  le: [[1348, 256], [1325, 250], [1290, 222], [1273, 180], [1280, 140], [1295, 85], [1315, 55], [1345, 41]], te: [[1352, 256], [1370, 254], [1405, 235], [1425, 200], [1430, 160], [1420, 110], [1400, 70], [1370, 45], [1350, 41]],
+  engines: [{ prop: true, x: 1.97, s: 1.29, fwd: 0.12, z: -0.24, D: 2.51, blades: 2, chord: 0.2, spin: { r: 0.1, len: 0.4 }, nac: [[0, 0.45], [0.05, 0.52], [0.18, 0.57], [0.95, 0.57], [1.0, 0.54], [1.7, 0.42], [2.4, 0.2], [2.85, 0.03]] }],
+  extra: [radial(1.97, 1.33, -0.24, 0.46), folds(fixed([9.53, 0.35], [2.5, 1.97, -0.5, 1.97], -1.77, 0.325, false, { r: 0.145, z: -0.37 }))],
+  gear: { z: -1.77, nose: [2.5, 0.01, 1], main: [[2.5, 1.97, 0.01, 1]] },
+});
+const BE23 = traced({
+  id: "be23", name: "Beechcraft Musketeer / Sundowner", L: 7.62, span: 9.98, x0: 33, y0: 325, k: 194, ref: "Beechcraft's own A23A Musketeer three-view on Wikimedia Commons, all three views traced (length 25 ft, span 32 ft 9 in, height 8 ft)",
+  top: [[92, 291], [125, 287], [200, 274], [275, 260], [310, 250], [350, 220], [395, 190], [440, 174], [500, 168], [600, 171], [700, 181], [800, 194], [860, 203], [960, 222], [1100, 244], [1250, 272], [1360, 294], [1435, 305]],
+  bot: [[92, 372], [105, 395], [130, 411], [190, 424], [275, 432], [420, 440], [560, 449], [640, 449], [760, 441], [840, 436], [1000, 411], [1200, 380], [1360, 355], [1410, 345], [1435, 322]],
+  wid: [[0.3, 0.38], [0.4, 0.43], [1.2, 0.5], [1.77, 0.56], [3.4, 0.555], [4.25, 0.45], [5.5, 0.27], [6.7, 0.12], [7.23, 0.05]], n: 0.62,
+  panes: [[[null, 246], [396, 280], [436, 188], [null, 186]], [[427, 281], [585, 281], [585, 208], [454, 213]], [[602, 278], [697, 278], [697, 221], [602, 209]], [[718, 278], [794, 278], [811, 242], [722, 226]]],
+  doors: [{ s: 2.41, w: 0.95, z0: -0.35, z1: 0.63 }],
+  wing: [[0, 2.08, 1.36, -0.46], [0.56, 2.08, 1.36, -0.42], [4.72, 2.08, 1.36, 0.07]], tip: [[4.9, 2.14, 1.27, 0.09], [4.99, 2.3, 1.0, 0.1]],
+  htail: [[0.03, 6.68, 0.77, 0], [1.55, 6.68, 0.77, 0], [1.63, 6.75, 0.65, 0, 0.07]],
+  le: [[1240, 290], [1197, 221], [1240, 208], [1285, 185], [1390, 65], [1428, 48]], te: [[1443, 302], [1515, 60], [1513, 45]], dorsal: [[905, 217], [1210, 220]],
+  prop: { s: 0.29, z: 0, D: 1.88, r: 0.135, len: 0.29 }, hinge: 0.62,
+  extra: [fixed([1.09, -0.45], [2.93, 1.8, -0.3, 1.78], -1.24, 0.19, false)], gear: { z: -1.24, nose: [1.09, 0.01, 1], main: [[2.93, 1.78, 0.01, 1]] },
+});
+export const LIGHT = [AT8T, C337, SF50, P51, DC3, BE18, BE23, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
