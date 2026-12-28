@@ -76,7 +76,7 @@ void main(){
         // and its edge melts into that picture. See-through ground is black in the file: divide by how much is there
         float ea=textureLod(uA,p,5.).a, w=s.a*smoothstep(.45,.98,ea)*uHas.x;
         w*=smoothstep(uStrip.y,uStrip.y+FADE,lon)*(1.-smoothstep(uStrip.z-FADE,uStrip.z,lon));
-        w*=1.-smoothstep(.6*uStrip.w,.97*uStrip.w,vDist);   // farther patches are too coarse for it: be gone before they begin
+        w*=1.-smoothstep(.86*uStrip.w,.98*uStrip.w,vDist);   // farther patches are too coarse for it: be gone before they begin
         g=mix(g,uGain.x*pow(max(s.r/max(s.a,.02),.002),uStrip.x),w);
       }
     }
