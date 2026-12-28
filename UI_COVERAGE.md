@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 323 | 4 | 2 | 25 | 11 |
+| HTTP routes | 325 | 3 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -37,12 +37,11 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
-## Partial (26)
+## Partial (25)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/data/aircraft/estimate/:hex` | `server/aircraftEstimate.ts` | Server-side position ESTIMATE for a plane that stopped reporting. Built for the mobile app (contract section 8). CORRECTED 2026-11-20 (was 'missing'): the web card estimates the selected plane in the browser with the same arithmetic (shared/aircraftEstimate.ts through client/src/lib/air/planeMotion.ts) and marks it an estimate. It does not ask the server, so a watched plane that is not selected gets no estimate. |
-| route | `GET /api/data/aircraft/fleet` | `server/aircraftTrackData.ts` | Past flights for saved tail numbers. Built for the mobile app (docs/aircraft_app_data_contract.md, section 4). CORRECTED 2026-11-20 (was 'missing'): the web flight card lists the same flight objects for one plane through /api/data/aircraft/trips/:hex. What the web lacks is the all-saved-tails view in one answer. Whether the app shows it cannot be checked from this repository. |
 | route | `GET /api/data/query` | `server/routes.ts` | The query engine (console W4). The analyst pane uses it on the server; there is no direct query box. Placement: none proposed until the analyst pane's use shows a need. |
 | route | `GET /api/data/satellites` | `server/routes.ts` | Server-side satellite catalog (relay-gated: CelesTrak blocks Railway). The map reads CelesTrak from the browser instead. Nothing to place until the relay decision. |
 | probe | `archive` | `server/bot.ts /api/diag/archive` | Archive health per stream. Since 2026-11-20 the Data quality panel lists every archive's files, size, first and newest file (/api/data/archive/stats) and the off-site copy (/api/data/archive/offload-status). What this probe reports beyond those two routes has not been compared field by field; do that before placing anything more. |
@@ -128,7 +127,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (367)
+## Surfaced (369)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -140,6 +139,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft/track/:hex` | `server/aircraftTrackData.ts` | a page calls it |
+| route | `GET /api/data/aircraft/fleet` | `server/aircraftTrackData.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/airport-wx` | `server/airportWx.ts` | a page calls it |
 | route | `GET /api/data/airport-wx/:id` | `server/airportWx.ts` | a page calls it |
@@ -238,6 +238,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/research/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/:name` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/city3d/:place/:name` | `server/routes.ts` | a page calls it |
+| route | `GET /city3d-photo/:id.webp` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/tilesets` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |

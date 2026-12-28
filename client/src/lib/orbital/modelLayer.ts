@@ -245,10 +245,11 @@ export class SatModelLayer implements CustomLayerInterface {
    *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
    *  when a pass landed, over dots that never stopped. */
   setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
+    const drew = this.minis.length > 0;
     this.minis = minis ?? [];
     if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    this.map?.triggerRepaint();
+    if (drew || this.minis.length) this.map?.triggerRepaint(); // none before, none now: the same picture
   }
 
   getMiniCount(): number {
@@ -314,6 +315,29 @@ export class SatModelLayer implements CustomLayerInterface {
     this.sizeZoom = z;
   }
 
+  /** the followed craft's size in the canvas's own pixels, before a design's wing span */
+  private focusPixels(): number {
+    const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
+    return Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+  }
+
+  /** Half of what is drawn of the followed craft, page px: what a finger can hit. 0 = nothing followed. It never claims
+   *  the whole view: however close the camera is, there is somewhere to tap off it. */
+  focusRadiusPx(): number {
+    const c = this.map?.getCanvas();
+    if (!this.anchor || !c) return 0;
+    if (!this.design && !this.mesh) return RING_PIXELS;
+    const w = c.clientWidth || 1, h = c.clientHeight || 1, ratio = (c.width || w) / w;
+    return Math.min((this.focusPixels() * (this.design ? DESIGN_SPAN : 1)) / 2 / ratio, 0.35 * Math.min(w, h));
+  }
+
+  /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
+  miniRadiusPx(index: number): number | null {
+    const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
+    if (!m) return null;
+    return m.design ? DESIGN_MINI_PIXELS / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
+  }
+
   getRenderFailed(): boolean {
     return this.failStreak >= SatModelLayer.MAX_FAIL_STREAK;
   }
@@ -365,7 +389,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // the class form while a model downloads
     const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
     const wanted = !!(this.anchor && this.design) || this.minis.some((m) => m.design);
-    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.wake) ? gl2 : null;
+    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.map, this.wake) ? gl2 : null;
     const focusDesign = lit && this.anchor && this.design && this.designs.ready(this.design, this.wake) ? this.design : null;
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
@@ -428,8 +452,7 @@ export class SatModelLayer implements CustomLayerInterface {
     const attitude = flown ?? rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7);
     // zoom-to-inspect (human directive: "get really close and see it"):
     // past the focus zoom the model grows with the camera, up to a cap
-    const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
-    const px = Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+    const px = this.focusPixels();
     if (focused && mesh && anchor && !focusDesign) {
       if (this.uAnchor) gl.uniform3f(this.uAnchor, anchor.mercX, anchor.mercY, anchor.altMeters);
       if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, attitude);

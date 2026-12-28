@@ -28,6 +28,7 @@ import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { cityTilesHandler } from "./cityTiles";
+import { cityPhotoHandler } from "./cityPhotos";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
@@ -42,6 +43,7 @@ import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
+import { dayTraceSource } from "./dayTraceSource";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
 import { holdUnlistedPlan } from "./filedPlanPrivacy";
@@ -503,6 +505,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
   app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
+  // The openly licensed photos on the 3D city's walls (server/cityPhotos.ts): fetched once, then ours to serve.
+  app.get("/city3d-photo/:id.webp", cityPhotoHandler());
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
   // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
@@ -989,6 +993,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // 2026-11-19: the same planes are also asked of adsb.fi by hex, in a loop of
       // its own (server/trackedBackup.ts); poll_s / pacing / cycles above are adsb.lol's
       backup: trackedBackup,
+      // 2026-12-28: how adsb.lol last answered for a whole-day track (the 15-minute backfill)
+      day_trace: dayTraceSource.status(),
       source: trackedSourceText(trackedBackup),
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
@@ -1048,7 +1054,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
   // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
-  registerAircraftDayTraceRoute(app, { fetchImpl: fetch, headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } });
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —
