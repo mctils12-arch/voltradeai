@@ -194,8 +194,8 @@ export interface KeptCatalogs {
 
 /** An answer never waits longer than this for a source: what is held goes out
  *  with its true age and `refreshing`, and the fetch finishes behind it. The
- *  slowest source used to hold back every other one: 10.1 s on the owner's phone
- *  after a restart (2026-12-28), of which 8 s were the water levels of the river cameras. */
+ *  slowest source used to hold back every other one: 8.9 to 11.8 s on the live
+ *  site after a restart or a lapsed catalog (2026-12-28). */
 export const CATALOG_WAIT_MS = 1_500;
 
 /** The rows of a kept catalog that still hold together for this source. */
