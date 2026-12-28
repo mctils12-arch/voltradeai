@@ -133,12 +133,15 @@ export class PastSky {
       const i = byId.get(r.icao24) as number, [vx, vy] = glideAt(p.tracks[i], p.heads[i], this.t, this.rate);
       b.inst[k * AIR_INST_STRIDE + 6] = vx; b.inst[k * AIR_INST_STRIDE + 7] = vy;
     });
-    this.layer.setInstances(b.rows.length ? b.inst : null, b.groups, b.models);
+    // far out every plane is the same plain shape: with the 3D ones among them, the nearest few looked like another kind
+    this.near = this.o.map.getZoom() >= PAST_FINE_ZOOM;
+    this.layer.setInstances(b.rows.length ? b.inst : null, b.groups, this.near ? b.models : undefined);
     // paused: a glide already at its end asks for no frames
     this.layer.setTickTime(this.rate > 0 ? this.now() : this.now() - MAX_AIR_GLIDE_SEC * 1000);
     this.placedAt = this.now(); this.placedT = this.t;
   }
   private dataAt = -Infinity;
+  private near = false;
 
   /** the ground or the height scale changed under the planes */
   redraw(): void { this.placedT = NaN; this.place(); }
@@ -146,6 +149,7 @@ export class PastSky {
   private look(): void {
     if (this.gone || document.hidden) return;
     const { map } = this.o;
+    if (this.near !== map.getZoom() >= PAST_FINE_ZOOM) this.redraw();
     if (map.isMoving() || this.now() < this.failedAt + Math.min(30_000, 1000 * 2 ** this.fails)) return;
     const el = map.getContainer(), c = map.getCenter(), zoom = map.getZoom();
     const boxes = cameraQueryBBox({ lon: c.lng, lat: c.lat, zoom, pitch: map.getPitch(), bearing: map.getBearing() },

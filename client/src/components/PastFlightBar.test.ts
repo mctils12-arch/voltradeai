@@ -84,6 +84,9 @@ test("a plane that isn't flying: the line says so and the button gives back the 
   const html = renderToStaticMarkup(createElement(PastFlightBar, { where: "map", name: "AAL3196", startSec: START, flying: false, onBack: () => {} }));
   assert.match(html, /Not flying now/);
   assert.match(html, />Back to the map<\/button>/);
+  assert.match(page, /backLabel=\{pastFlying \? undefined : "BACK TO THE MAP"\}/, "the time bar's button says the same");
+  // the arrow at the map's edge names the past flight too, not the plane's number now
+  assert.match(page, /const name = cardTitleRef\.current\.replace/);
   // and it is reached from both watched lists
   assert.equal((page.match(/data-vt-watched-flights/g) || []).length, 2);
 });

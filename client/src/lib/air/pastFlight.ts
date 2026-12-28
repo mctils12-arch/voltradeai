@@ -91,7 +91,9 @@ function recordedRow(f: RecordedFlight): FlightRow {
  *  often joined it in mid-air, and cut one flight in two where it lost it. */
 export function flightRows(own: OwnTrip[], recorded: PastFlightsAnswer | null | undefined): FlightRow[] {
   const rec = (recorded?.flights ?? []).filter((f) => f && f.landing_t > f.takeoff_t).map(recordedRow);
-  const same = (o: FlightRow) => rec.some((r) => Math.min(o.end_t, r.end_t) - Math.max(o.start_t, r.start_t) > 0.5 * Math.min(o.end_t - o.start_t, r.end_t - r.start_t));
+  // a plane is in one flight at a time: ten shared minutes, or half of a short one, are the same flight. Ours often ends
+  // long after the landing, so its own length says little
+  const same = (o: FlightRow) => rec.some((r) => Math.min(o.end_t, r.end_t) - Math.max(o.start_t, r.start_t) > Math.min(600, 0.5 * Math.min(o.end_t - o.start_t, r.end_t - r.start_t)));
   return own.filter((t) => t.is_flight !== false).map(ownRow).filter((o) => !same(o)).concat(rec).sort((a, b) => b.start_t - a.start_t);
 }
 

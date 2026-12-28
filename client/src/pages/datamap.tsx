@@ -5343,6 +5343,8 @@ export default function DataMapPage() {
   const tripName = pastFlightName(past?.row ?? null, detail?.facts?.find((f) => f.label === "Reg")?.value);
   // a past flight has its own number on the card and the tag, never the one the plane flies under now
   const cardTitle = tripReplay != null && detail?.kind === "aircraft" ? `✈ ${tripName}` : detail?.title ?? "";
+  const cardTitleRef = useRef(cardTitle);
+  cardTitleRef.current = cardTitle;
   const tripReplayRef = useRef<number | null>(null);
   tripReplayRef.current = tripReplay;
   /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
@@ -6131,7 +6133,7 @@ export default function DataMapPage() {
       if (nowMs - lastText > 250) {
         lastText = nowMs;
         const c = map.getCenter();
-        const name = (detailRef.current?.title || "").replace(/^✈\s*/, "");
+        const name = cardTitleRef.current.replace(/^✈\s*/, "");
         const txt = `${name} · ${fmtKm(greatCircleKm(c.lng, c.lat, pos!.lon, pos!.lat))}`;
         const label = el.lastElementChild as HTMLElement | null;
         if (label && label.textContent !== txt) label.textContent = txt;
@@ -19561,7 +19563,7 @@ export default function DataMapPage() {
           onPhoneExpand={() => setDetailMin(true)}
           tzMarks={flightProfile.tzMarks}
           key={tripReplay ?? "live"}
-          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined}
+          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined} backLabel={pastFlying ? undefined : "BACK TO THE MAP"}
           historical={tripReplay != null}
           sourceNote={tripReplay != null
             ? `${past?.credit?.text ?? "our own archive"}${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`

@@ -34,6 +34,7 @@ test("two records, one list: newest first, one row for a flight both hold, the w
   const rows = flightRows([
     own(T + 1200, 60, { quality: "partial_start" }), own(T + 6000, 40), // the same flight in ours: joined late, cut in two
     own(T + 90_000, 80, { callsigns: ["AAL1 ", "AAL1", null], quality: "signal_lost_airborne" }), // a day the other lacks
+    own(T + 6000, 120, { quality: "partial_start" }), // joined 46 minutes before the landing, ended long after it
     own(T + 50_000, 10, { is_flight: false }),
   ], { recorded: true, flights: [rec(T, 146), rec(T - 80_000, 100, { from_airport: null, start_seen: false })] });
   assert.deepEqual(rows.map((r) => [r.start_t - T, r.source]), [[90_000, "own"], [0, "recorded"], [-80_000, "recorded"]]);
