@@ -2590,6 +2590,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
   .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
+  /* two rows, not three: the folded card at the bottom already carries the name */
+  .vt-sat-tools-name { display: none; }
+  .vt-sat-tool { padding: 0 8px; }
 }
 .vt-sat-tools-min { padding: 2px; }
 
