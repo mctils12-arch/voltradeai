@@ -292,7 +292,7 @@ test('wiring: the tail, the plane, and the follow camera all read the one motion
   assert.match(marker, /lon = tailEnd \? tailEnd\.lon : lv\.motion\.lon/, 'the plane is drawn at the tail\'s own end');
   assert.doesNotMatch(marker, /below3d/, 'at every zoom, not only below the 3D hand-off');
   assert.match(marker, /syncHiddenAircraftIcon\(map, fid\)/);
-  assert.match(page, /followTarget=\{\(\) => \{[\s\S]{0,2500}stepPlaneMotion\(lv\.motion/);
+  assert.match(page, /planeTargetRef\.current = \(\) => \{[\s\S]{0,2500}stepPlaneMotion\(lv\.motion/);
   assert.doesNotMatch(page, /airGlideDtSec|tailGlideDtSec/, 'no second glide clock for the selected plane');
 });
 

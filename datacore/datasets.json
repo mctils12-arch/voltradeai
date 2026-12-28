@@ -68,6 +68,36 @@
    "shrink": {"feature_count": 0.25, "floats": 0.25, "fixed": 0.2}
   },
   {
+   "id": "cable_status_updates",
+   "label": "Submarine cables planned in 2022: what sources say happened since",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "hand-compiled list, one public source per cable; changed by a reviewed edit, then scripts/dataset_manifest.py record-committed",
+   "artifacts": [
+    "client/public/cables/cable_status_updates.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.1
+   },
+   "manifest": {
+    "count": "len:updates",
+    "built_at": "commit",
+    "licence": "facts from public announcements, in our own words; each row links its source",
+    "attribution": null,
+    "sources": [
+     {
+      "id": "announcements",
+      "name": "Operators', suppliers' and regulators' announcements and trade press (linked per row)",
+      "as_of": "value:compiled",
+      "licence": "facts only, linked"
+     }
+    ]
+   }
+  },
+  {
    "id": "cable_faults",
    "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
    "layer": "submarine_cables",
@@ -145,6 +175,23 @@
    }
   },
   {
+   "id": "refineries",
+   "label": "US petroleum refineries (EIA-820 capacity)",
+   "layer": "refineries",
+   "storage": "repo",
+   "builder": "scripts/refineries_build.py",
+   "artifacts": [
+    "client/public/refineries/refineries.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 13140,
+   "budget_s": 1800,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.2
+   }
+  },
+  {
    "id": "cable_ships",
    "label": "Cable ships (Wikidata cable layers with an MMSI)",
    "layer": "cable_ships",
@@ -178,7 +225,8 @@
    "builder": "scripts/pipelines_build.py",
    "artifacts": [
     "client/public/tiles/pipelines.meta.json",
-    "client/public/tiles/pipelines.pmtiles"
+    "client/public/tiles/pipelines.pmtiles",
+    "client/public/tiles/pipelines_gem.json"
    ],
    "rebuild_every_h": 720,
    "max_age_h": 2160,
@@ -293,6 +341,28 @@
    "shrink": {
     "feature_count": 0.05,
     "km": 0.05
+   }
+  },
+  {
+   "id": "rail_network",
+   "label": "Rail network (track lines)",
+   "layer": "rail_network",
+   "storage": "repo",
+   "builder": "scripts/rail_network_build.py",
+   "artifacts": [
+    "client/public/tiles/rail_network.meta.json",
+    "client/public/tiles/rail_network.pmtiles"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 4320,
+   "budget_s": 3600,
+   "rebuild_note": "BTS refreshes NARN a few times a year (last 2026-10-19): quarterly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_country.US": 0.05,
+    "by_country.CA": 0.1,
+    "by_country.MX": 0.2
    }
   },
   {
@@ -822,6 +892,23 @@
       "share_alike": false
      }
     ]
+   }
+  },
+  {
+   "id": "critical_minerals",
+   "label": "US critical-mineral deposits (USGS)",
+   "layer": "critical_minerals",
+   "storage": "repo",
+   "builder": "scripts/critical_minerals_build.py",
+   "artifacts": [
+    "client/public/minerals/critical_minerals.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 17520,
+   "budget_s": 900,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.25
    }
   },
   {

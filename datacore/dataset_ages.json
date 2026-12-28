@@ -36,6 +36,13 @@
     }
    ]
   },
+  "cable_status_updates": {
+   "dataset_id": "cable_status_updates",
+   "version": "20261227T195431Z-8768a98a",
+   "built_at": "2026-12-27T19:54:31Z",
+   "source_date": "2026-12-27",
+   "feature_count": 37
+  },
   "cancerrates": {
    "dataset_id": "cancerrates",
    "version": "20260811T132000Z-928c0b19",
@@ -70,6 +77,20 @@
    "built_at": "2026-12-16T07:31:47Z",
    "source_date": "2026-12-16T06:03:05Z",
    "feature_count": 5041
+  },
+  "critical_minerals": {
+   "dataset_id": "critical_minerals",
+   "version": "20261216T092151Z-56086da6",
+   "built_at": "2026-12-16T09:21:51Z",
+   "source_date": null,
+   "feature_count": 1271,
+   "source_limits": [
+    {
+     "id": "usgs_cm",
+     "as_of": "2026-09-09",
+     "max_age_h": 17520
+    }
+   ]
   },
   "gem_chemicals": {
    "dataset_id": "gem_chemicals",
@@ -178,10 +199,17 @@
   },
   "pipelines": {
    "dataset_id": "pipelines",
-   "version": "20261208-bcda3c5c",
-   "built_at": "2026-12-08",
+   "version": "20261227T201552Z-6e19e565",
+   "built_at": "2026-12-27T20:15:52Z",
    "source_date": "2026-12-08",
-   "feature_count": 145793
+   "feature_count": 145793,
+   "source_limits": [
+    {
+     "id": "gem",
+     "as_of": "2025-11-01",
+     "max_age_h": 19200
+    }
+   ]
   },
   "places": {
    "dataset_id": "places",
@@ -297,6 +325,37 @@
    "built_at": "2026-12-16T08:16:24Z",
    "source_date": "2026-12-16",
    "feature_count": 443184
+  },
+  "refineries": {
+   "dataset_id": "refineries",
+   "version": "20261216T090625Z-5c120f0b",
+   "built_at": "2026-12-16T09:06:25Z",
+   "source_date": "2026-12-16",
+   "feature_count": 129,
+   "source_limits": [
+    {
+     "id": "eia820",
+     "as_of": "2026-01-01",
+     "max_age_h": 13140
+    },
+    {
+     "id": "eia_atlas",
+     "as_of": "2021-01-01",
+     "max_age_h": 87600
+    },
+    {
+     "id": "epa_ghgrp",
+     "as_of": "2023-12-31",
+     "max_age_h": 87600
+    }
+   ]
+  },
+  "rail_network": {
+   "dataset_id": "rail_network",
+   "version": "20261216T095758Z-408e71ad",
+   "built_at": "2026-12-16T09:57:58Z",
+   "source_date": "2026-12-16",
+   "feature_count": 296411
   },
   "seafloor_gebco_mariana": {
    "dataset_id": "seafloor_gebco_mariana",
