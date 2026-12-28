@@ -45,9 +45,11 @@ import { DtppStore, PlateCache, chartsForProcedure, type DtppAirport, type DtppC
 import { georeferencePlate, type GeorefResult } from "./plateGeoref";
 import { getFlightPlanContext } from "./flightPlans";
 import { laddRegistry } from "./laddRegistry";
+import { holdFor, holdUnlistedPlan } from "./filedPlanPrivacy";
 import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
+import { airportWxWind } from "./airportWx";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
@@ -227,15 +229,24 @@ export interface ProceduresContext {
   dtpp: DtppStore;
   plates: PlateCache;
   /** filed SWIM plan for a callsign (null when none / SWIM off) */
-  filedPlan: (callsign: string) => FiledPlanLite | null;
+  filedPlan: (callsign: string, req: object) => FiledPlanLite | null;
   metar: (icao: string) => Promise<Wind | null>;
   now: () => number;
 }
 
 export const METAR_TTL_MS = 10 * 60_000;
-export function metarFetcher(fetchImpl: typeof fetch = fetch, now: () => number = () => Date.now()): (icao: string) => Promise<Wind | null> {
+/** `bulk` (2026-12-16, airport weather layer): the server-wide METAR cache poll
+ *  (server/airportWx.ts) answers first when it holds a report under 90 min old,
+ *  so a runway suggestion makes no per-airport aviationweather.gov call; the
+ *  single-station request stays as the fallback (cold boot, station not in the cache). */
+export function metarFetcher(
+  fetchImpl: typeof fetch = fetch, now: () => number = () => Date.now(),
+  bulk: (icao: string, nowMs: number) => Wind | null = airportWxWind,
+): (icao: string) => Promise<Wind | null> {
   const cache = new Map<string, { at: number; w: Wind | null }>();
   return async (icao) => {
+    const fromBulk = bulk(icao, now());
+    if (fromBulk) return fromBulk;
     const hit = cache.get(icao);
     if (hit && now() - hit.at < METAR_TTL_MS) return hit.w;
     const ac = new AbortController();
@@ -373,7 +384,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     if (!/^[A-Z0-9]{2,8}$/.test(cs)) return res.status(400).json({ error: "callsign required (2-8 letters/digits)" });
     const L = await load(res);
     if (!L) return;
-    const filed = ctx().filedPlan(cs);
+    const filed = ctx().filedPlan(cs, req);
+    res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
     const depId = normAirport(String(filed?.departure || req.query.dep || ""));
     const arrId = normAirport(String(filed?.arrival || req.query.arr || ""));
     const dep = depId ? cifpAirport(L.cifp.idx, depId) : null;
@@ -402,8 +414,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
         dp: withSummary(dep, m.dp),
         star: withSummary(arr, m.star),
         note: filed
-          ? (filed.routeText ? "DP/STAR matched from the FAA-filed route text (SWIM SFDPS)." : "The filed plan carried no route text — no DP/STAR to match.")
-          : "No FAA-filed plan for this callsign (SWIM) — DP/STAR cannot be known; airports come from the predicted route.",
+          ? (filed.routeText ? "DP/STAR matched from the filed route text." : "The filed plan carried no route text — no DP/STAR to match.")
+          : "No filed plan shown for this callsign — DP/STAR cannot be known; airports come from the predicted route.",
       },
       suggestedApproaches: suggestions,
       wind,
@@ -569,10 +581,10 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 
 /** SWIM SFDPS store lookup — the same singleton store flightPlans.ts fills
  *  (getFlightPlanContext never opens a connection; registerFlightPlanRoutes does). */
-function defaultFiledPlan(callsign: string): FiledPlanLite | null {
+function defaultFiledPlan(callsign: string, req: object): FiledPlanLite | null {
   return filedPlanUnlessLadd(callsign,
     (cs) => getFlightPlanContext().swim.lookup(cs, Date.now()),
-    (cs) => laddRegistry().isLadd(null, cs));
+    (cs) => laddRegistry().isLadd(null, cs) || !!holdFor(req, holdUnlistedPlan)?.(cs));
 }
 
 /** Pure: the filed plan for a callsign, or null for an FAA LADD aircraft

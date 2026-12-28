@@ -251,7 +251,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
             <div style={{ textAlign: "right" }}>
               <div style={{ color: verdictColor(data.verdict), fontSize: 24, fontWeight: 800 }}>{data.verdict}</div>
               <div style={{ color: "#8a9bb3", fontSize: 12, fontFamily: "Geist Mono, monospace" }}>
-                conviction {data.conviction?.toFixed(1)}/10 · composite {data.composite_score?.toFixed(0)}/100
+                conviction {data.conviction?.toFixed(0)}/100 · composite {data.composite_score?.toFixed(0)}/100
               </div>
             </div>
           </div>

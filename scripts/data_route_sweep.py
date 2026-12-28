@@ -73,7 +73,7 @@ SKIP: Dict[str, str] = {
 
 # Flagged by SPEND_RE but read-only: reviewed, with the reason.
 REVIEWED_SAFE: Dict[str, str] = {
-    "/api/data/air-quality": "serves the Google Air Quality poller's cache; `budget` is the poller's report, no call on request",
+    "/api/data/air-quality": "at most one shared refresh of 16 free calls every 55 min, inside a persisted 300-a-day cap (free tier 10,000 a month)",
     "/api/data/3dtiles/status": "public, spends nothing: reads the root ledger and the last-attempt file",
     "/api/data/dtcc-swaps": "serves the DTCC poller's cache; `budget` is a report field",
     "/api/data/trains": "per-request fetch from free, keyless rail feeds (Digitraffic, Entur), single-flight and cached",

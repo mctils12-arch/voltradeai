@@ -188,7 +188,7 @@ test("GET /api/data/procedures/flight/:callsign: filed DP/STAR auto-matched; app
     assert.equal(k.planSource, "CLIENT_PLAN");
     assert.equal(k.filed.dp, null);
     assert.equal(k.filed.star, null);
-    assert.match(k.filed.note, /No FAA-filed plan/);
+    assert.match(k.filed.note, /No filed plan shown/);
     assert.equal(k.suggestedApproaches[0].id, "I18L");
     assert.equal((await fetch(`${base}/api/data/procedures/flight/%20`)).status, 400);
   });

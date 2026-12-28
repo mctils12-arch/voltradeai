@@ -9,10 +9,12 @@ AlphaDesk CLI.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 
 from . import analyze, TaxProfile, SampleProvider
+from .engine import NotEnoughData
 from .providers import make_provider
 from .report import render_text
 
@@ -213,9 +215,9 @@ def _selftest() -> int:
     from . import tax_engine as tx
     prof = tx.TaxProfile(filing_status="single", w2_income=100000, state_rate=0.05)
     trades = [
-        tx.Trade("AAA", proceeds=60000, cost_basis=50000, buy_date="2025-01-02", sell_date="2025-04-12"),  # +10k ST
-        tx.Trade("BBB", proceeds=70000, cost_basis=50000, buy_date="2024-01-02", sell_date="2025-06-01"),  # +20k LT
-        tx.Trade("CCC", proceeds=15000, cost_basis=10000, buy_date="2024-01-02", sell_date="2025-06-01", account="roth_ira"),  # sheltered
+        tx.Trade("AAA", proceeds=60000, cost_basis=50000, buy_date="2026-01-02", sell_date="2026-04-12"),  # +10k ST
+        tx.Trade("BBB", proceeds=70000, cost_basis=50000, buy_date="2024-01-02", sell_date="2026-06-01"),  # +20k LT
+        tx.Trade("CCC", proceeds=15000, cost_basis=10000, buy_date="2024-01-02", sell_date="2026-06-01", account="roth_ira"),  # sheltered
     ]
     res = tx.estimate(prof, trades)
     ok("TAX marginal rate (85k single -> 22%)", abs(res.marginal_rate - 0.22) < 1e-9)
@@ -230,11 +232,11 @@ def _selftest() -> int:
     ok("TAX after-tax gain (30k - 6700)", res.after_tax_gain == 23300)
     # NIIT kicks in for a high earner.
     hi = tx.estimate(tx.TaxProfile(filing_status="single", w2_income=300000),
-                     [tx.Trade("D", proceeds=110000, cost_basis=100000, buy_date="2024-01-01", sell_date="2025-06-01")])
+                     [tx.Trade("D", proceeds=110000, cost_basis=100000, buy_date="2024-01-01", sell_date="2026-06-01")])
     ok("TAX NIIT applies above threshold", hi.niit == round(0.038 * 10000, 2))
     # Wash sale: loss with a repurchase within 30 days is flagged + disallowed.
-    wash = [tx.Trade("Z", proceeds=8000, cost_basis=10000, buy_date="2025-01-01", sell_date="2025-03-01"),
-            tx.Trade("Z", proceeds=0, cost_basis=9000, buy_date="2025-03-20", sell_date="")]
+    wash = [tx.Trade("Z", proceeds=8000, cost_basis=10000, buy_date="2026-01-01", sell_date="2026-03-01"),
+            tx.Trade("Z", proceeds=0, cost_basis=9000, buy_date="2026-03-20", sell_date="")]
     wres = tx.estimate(tx.TaxProfile(filing_status="single", w2_income=50000), wash)
     ok("TAX flags wash sale", len(wres.flags) >= 1 and "wash" in wres.flags[0].lower())
     ok("TAX disallows wash-sale loss", wres.short_term_gain == 0 and wres.wash_sale_disallowed == -2000)
@@ -300,11 +302,11 @@ def main(argv=None) -> int:
             print(json.dumps({"error": "ticker required"}))
             return 1
         provider = make_provider(force_sample=bool(payload.get("sample")))
-        try:
-            live_price = float(provider.quote(ticker).price)
-        except Exception:
-            live_price = 0.0
+        live_price = provider.quote(ticker).price
         entry = float(payload.get("entry") or 0) or live_price
+        if not entry:
+            print(json.dumps({"error": f"There is no live price for {ticker} right now. Type an entry price to plan with."}))
+            return 1
         daily_vol = None
         if not payload.get("stop"):
             try:
@@ -323,7 +325,7 @@ def main(argv=None) -> int:
             target_price=(float(payload["target_price"]) if payload.get("target_price") else None),
         )
         out = plan_mod.plan_to_dict(plan)
-        out["live_price"] = round(live_price, 2)
+        out["live_price"] = None if live_price is None else round(live_price, 2)
         print(json.dumps(out))
         return 0
     if argv and argv[0].lower() == "taxes":
@@ -359,7 +361,13 @@ def main(argv=None) -> int:
     if not args.no_llm and not args.sample:
         from .llm_reader import make_filing_reader
         filing_llm = make_filing_reader()
-    report = analyze(args.ticker, provider=provider, tax=_build_tax(args), filing_llm=filing_llm)
+    try:
+        # stdout is the JSON the site parses: a library that prints goes to stderr.
+        with contextlib.redirect_stdout(sys.stderr):
+            report = analyze(args.ticker, provider=provider, tax=_build_tax(args), filing_llm=filing_llm)
+    except NotEnoughData as e:
+        print(json.dumps({"error": str(e), "ticker": args.ticker.upper()}))
+        return 1
     if args.json:
         print(json.dumps(report.to_dict(), indent=2))
     else:

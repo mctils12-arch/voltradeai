@@ -55,6 +55,7 @@
 // not itself name.
 
 import type { Express } from "express";
+import { isOwnerSession } from "./ownerAccess";
 import { adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
 import type { FixBatch } from "./aircraftFixBus";
 import { mapPointAircraft } from "./aircraftTiling";
@@ -148,11 +149,13 @@ export interface FindFiledPlan {
   arrival_actual: boolean;
   cruise_alt_ft: number | null;
   status: string | null;
+  /** where the flight stands by its own filed times (aircraftFindFiled.ts filedPhase) */
+  phase?: "underway" | "upcoming" | "undated" | "landed" | "past";
   /** when the FAA last updated this plan (ms) */
   updated_at: number;
   source: string;
 }
-export type FindFiled = "found" | "none" | "withheld_ladd" | "not_needed" | "unavailable";
+export type FindFiled = "found" | "none" | "withheld_ladd" | "held_private" | "not_needed" | "unavailable";
 
 export interface FindResult {
   kind: "raw";
@@ -204,11 +207,13 @@ export interface FindDeps {
   /** the FAA-filed plan for a callsign (injected: aircraftFindFiled.ts);
    *  "ladd" = an FAA LADD aircraft whose plan must not be shown; absent =
    *  no filed-plan feed */
-  filedPlan?: (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd";
+  /** `all`: the signed-in owner is asking (filedPlanPrivacy.ts) */
+  filedPlan?: (callsign: string, hex: string | null, all?: boolean) => FindFiledPlan | null | "ladd" | "held";
 }
 
 export interface AircraftFinder {
-  find(q: FindQuery): Promise<FindResult>;
+  /** `all`: also plans held back from visitors; such an answer is kept apart from theirs */
+  find(q: FindQuery, all?: boolean): Promise<FindResult>;
   stats(): Record<string, number>;
 }
 
@@ -264,7 +269,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     }
   };
 
-  const lookup = async (q: FindQuery): Promise<FindResult> => {
+  const lookup = async (q: FindQuery, all: boolean): Promise<FindResult> => {
     const t = now();
     // `at` and every age are read off the clock when the answer is BUILT
     // (an upstream lookup can take seconds)
@@ -278,14 +283,15 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     /** a not-live answer carries the FAA-filed plan when one exists */
     const withPlan = (r: FindResult, callsigns: Array<string | null | undefined>): FindResult => {
       if (!deps.filedPlan) return { ...r, filed: "unavailable" };
-      let ladd = false;
+      let ladd = false, held = false;
       for (const cs of Array.from(new Set(callsigns.filter((c): c is string => !!c).map((c) => c.trim().toUpperCase())))) {
-        let p: FindFiledPlan | null | "ladd" = null;
-        try { p = deps.filedPlan(cs, r.hex); } catch (e) { lastError = errText(e); return { ...r, filed: "unavailable" }; }
+        let p: FindFiledPlan | null | "ladd" | "held" = null;
+        try { p = deps.filedPlan(cs, r.hex, all); } catch (e) { lastError = errText(e); return { ...r, filed: "unavailable" }; }
         if (p === "ladd") { ladd = true; continue; }
+        if (p === "held") { held = true; continue; }
         if (p) return { ...r, filed_plan: p, filed: "found" };
       }
-      return { ...r, filed: ladd ? "withheld_ladd" : "none" };
+      return { ...r, filed: ladd ? "withheld_ladd" : held ? "held_private" : "none" };
     };
     const ageS = (ms: number) => Math.max(0, Math.round((now() - ms) / 100) / 10);
 
@@ -389,10 +395,10 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
   };
 
   return {
-    find(q: FindQuery): Promise<FindResult> {
+    find(q: FindQuery, all = false): Promise<FindResult> {
       counts.requests++;
       const t = now();
-      const key = q.ident;
+      const key = all ? `owner|${q.ident}` : q.ident; // "|" is in no query (parseFindQuery)
       const c = cache.get(key);
       if (c && t - c.at <= FIND_CACHE_MS) {
         counts.cache_hits++;
@@ -402,7 +408,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
       }
       const pending = inflight.get(key);
       if (pending) { counts.coalesced++; return pending; }
-      const p = lookup(q).then((res) => {
+      const p = lookup(q, all).then((res) => {
         cache.set(key, { at: now(), res });
         if (cache.size > FIND_CACHE_MAX) {
           const oldest = cache.keys().next().value;
@@ -429,7 +435,7 @@ export function registerAircraftFindRoute(app: Express, deps: FindDeps): Aircraf
       return res.status(400).json({ error: "q must be a tail number, a callsign or a 6-digit ICAO hex (2-10 characters: letters, digits, '-')" });
     }
     try {
-      const out = await finder.find(q);
+      const out = await finder.find(q, isOwnerSession(req));
       res.set("Cache-Control", "no-store");
       res.json(out);
     } catch (e) {

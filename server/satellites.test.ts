@@ -17,6 +17,7 @@ import {
   refreshSatellites, latestGroup, latestPerSatellite, satellitesResponse,
   satIssues, seedFileInWindow, SEED_WINDOW_DAYS, resetSatellitesForTests,
   ATTRIBUTION, POLL_INTERVAL_MS, readArchivedGroup,
+  groupFromCatalog, mirrorLoader, useCatalogMirror, MIRROR_ARCHIVED_GROUPS,
 } from "./satellites";
 
 // Mirrors the live-verified payload shape (2026-07-07, GROUP=stations):
@@ -239,4 +240,53 @@ test("R17: both hosts failing at transport level surfaces per-host REAL causes (
   const issue = satIssues()["stations"];
   assert.ok(issue.includes("celestrak.org: fetch failed | ETIMEDOUT"), `org cause missing: ${issue}`);
   assert.ok(issue.includes("celestrak.com: fetch failed | ENOTFOUND"), `com cause missing: ${issue}`);
+});
+
+// ---- 2026-12-27: production reads the approved mirror, never CelesTrak ----
+
+const at = (over: Record<string, unknown>) => ({ ...ISS, ...over });
+const CATALOG = [
+  ISS,
+  at({ NORAD_CAT_ID: 60001, OBJECT_NAME: "CREW DRAGON 13" }),
+  at({ NORAD_CAT_ID: 60002, OBJECT_NAME: "PROVES-TAYGETA", MEAN_MOTION: 15.5035, RA_OF_ASC_NODE: 198.1 }), // released cubesat, drifted off
+  at({ NORAD_CAT_ID: 48274, OBJECT_NAME: "CSS (TIANHE)", INCLINATION: 41.47, MEAN_MOTION: 15.5947, RA_OF_ASC_NODE: 359.5 }),
+  at({ NORAD_CAT_ID: 60003, OBJECT_NAME: "SHENZHOU-24 (SZ-24)", INCLINATION: 41.47, MEAN_MOTION: 15.5947, RA_OF_ASC_NODE: 0.6 }), // across 360/0
+  at({ NORAD_CAT_ID: 60004, OBJECT_NAME: "STARLINK-1008", INCLINATION: 53.05, MEAN_MOTION: 15.06 }),
+  at({ NORAD_CAT_ID: 60005, OBJECT_NAME: "NAVSTAR 86 (USA 585)", INCLINATION: 55, MEAN_MOTION: 2.0056 }),
+  at({ NORAD_CAT_ID: 60006, OBJECT_NAME: "GOES 19", INCLINATION: 0.1, MEAN_MOTION: 1.0027, ECCENTRICITY: 0.0001 }),
+  at({ NORAD_CAT_ID: 60007, OBJECT_NAME: "TUNDRA THING", INCLINATION: 63, MEAN_MOTION: 1.0027, ECCENTRICITY: 0.26 }),
+];
+
+test("groupFromCatalog: each group cut from the whole catalog by its stated rule", () => {
+  const ids = (g: any) => groupFromCatalog(g, CATALOG as any).map((r) => r.NORAD_CAT_ID);
+  assert.deepEqual(ids("stations"), [25544, 60001, 48274, 60003], "docked craft in, the drifted cubesat out, the 360/0 seam handled");
+  assert.deepEqual(ids("starlink"), [60004]);
+  assert.deepEqual(ids("gps-ops"), [60005]);
+  assert.deepEqual(ids("geo"), [60006], "an eccentric 24 h orbit is not geosynchronous-circular");
+});
+
+test("mirror sweep: one catalog read for all groups, no request to CelesTrak, Starlink served but not archived", async () => {
+  resetSatellitesForTests();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "sats-mirror-"));
+  const urls: string[] = [];
+  const fake = async (url: string) => {
+    urls.push(url);
+    return okJson(url.includes("meta.json") ? { fetched_at: "2026-12-27T13:11:17Z" } : CATALOG);
+  };
+  await refreshSatellites(fake as any, Date.parse("2026-12-27T14:00:00Z"), base, 0, mirrorLoader("tok"), MIRROR_ARCHIVED_GROUPS);
+  assert.equal(urls.length, 2, `meta.json and gp_active.json, once each: ${urls}`);
+  assert.ok(urls.every((u) => !/celestrak/i.test(new URL(u).host)));
+  assert.equal(satellitesResponse("starlink").body.count, 1);
+  assert.equal(satellitesResponse("all").body.catalog_fetched_at, "2026-12-27T13:11:17Z", "the copy's own age is stated");
+  assert.deepEqual(fs.readdirSync(path.join(base, "satellites")).sort(), ["geo", "gps-ops", "stations"]);
+  assert.equal(useCatalogMirror({ RAILWAY_ENVIRONMENT: "production" } as any), true);
+  assert.equal(useCatalogMirror({} as any), false);
+});
+
+test("mirror unreachable: every group says why, nothing is invented", async () => {
+  resetSatellitesForTests();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "sats-mirror-"));
+  await refreshSatellites((async () => ({ ok: false, status: 404, text: async () => "" })) as any, Date.now(), base, 0, mirrorLoader(""), MIRROR_ARCHIVED_GROUPS);
+  for (const g of GROUPS) assert.match(satIssues()[g], /catalog mirror meta\.json: http 404/);
+  assert.ok(satellitesResponse("geo").body.warming_up);
 });

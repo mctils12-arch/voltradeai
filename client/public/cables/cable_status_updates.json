@@ -1,0 +1,343 @@
+{
+ "_doc": "What public sources say has happened since late 2022 to cables that TeleGeography's last open release (late 2022) lists as planned with a date that has now passed. Hand-compiled, one source per row, read at the source; a landing, a finished lay or a planned date is never counted as service. Keyed by the release's own cable id, which is all it takes from it. state: in | partial (only part of the system carries traffic; `note` says which) | planned | cancelled. A cable looked up with no explicit statement found is in `not_found` and stays \"not stated\" on the map.",
+ "compiled": "2026-12-27",
+ "updates": [
+  {
+   "id": "2africa",
+   "state": "partial",
+   "since": "2024-06",
+   "note": "First part live June 2024, core activated Nov 2025; Gulf/India 'Pearls' and Red Sea parts not live",
+   "source": "Submarine Networks: 2Africa",
+   "url": "https://www.submarinenetworks.com/en/systems/asia-europe-africa/2africa"
+  },
+  {
+   "id": "amitie",
+   "state": "in",
+   "since": "2023-07",
+   "source": "Submarine Networks: Amitie Cable System Ready for Service",
+   "url": "https://www.submarinenetworks.com/en/systems/trans-atlantic/amitie/amitie-cable-system-ready-for-service",
+   "source_date": "2023-07-28"
+  },
+  {
+   "id": "apollo-east-and-west",
+   "state": "in",
+   "since": "2025-05",
+   "note": "Heraklion (Crete) to Attica",
+   "source": "Naftemporiki: Grid Telecom strategy transforms Crete into an international data gateway",
+   "url": "https://www.naftemporiki.gr/english/2022734/grid-telecom-strategy-transforms-crete-into-an-international-data-gateway",
+   "source_date": "2025-10-21"
+  },
+  {
+   "id": "apricot",
+   "state": "partial",
+   "note": "Live Japan-Taiwan-Guam; Philippines, Indonesia and Singapore still to come (2027 or later)",
+   "source": "Engineering at Meta: Introducing the Candle subsea cable, updates to Asia Pacific projects",
+   "url": "https://engineering.fb.com/2025/10/05/connectivity/introducing-the-candle-subsea-cable-updates-to-our-asia-pacific-connectivity-projects/",
+   "source_date": "2025-10-05"
+  },
+  {
+   "id": "asia-connect-cable-1-acc-1",
+   "state": "planned",
+   "expected": 2028,
+   "note": "Trunk due to start operating in 2028; Darwin landing station also still to be finished",
+   "source": "Northern Territory Government: Investment Prospectus 2026",
+   "url": "https://australiasnorthernterritory.com.au/_resources/documents/invest/investment-opportunities/investment-prospectus-australias-northern-territory-2026.pdf",
+   "source_date": "2026"
+  },
+  {
+   "id": "asia-direct-cable-adc",
+   "state": "in",
+   "since": "2024-11",
+   "note": "In operation from 8 Nov 2024",
+   "source": "Submarine Networks: ADC",
+   "url": "https://www.submarinenetworks.com/en/systems/intra-asia/adc"
+  },
+  {
+   "id": "au-aleutian",
+   "state": "partial",
+   "since": "2022-12",
+   "note": "Unalaska first; 8 of 13 communities live by May 2025, incl. all 6 of phase one; phase two unfinished",
+   "source": "Tribal Business News: Two Alaska Native communities gain high-speed fiber internet",
+   "url": "https://tribalbusinessnews.com/sections/economic-development/15141-two-alaska-native-communities-gain-high-speed-fiber-internet-through-tribal-partnership",
+   "source_date": "2025-05-15"
+  },
+  {
+   "id": "bifrost",
+   "state": "in",
+   "since": "2025-10",
+   "note": "Declared ready for service 2 Oct 2025; commercial traffic was to follow within weeks",
+   "source": "Keppel: Bifrost Cable System achieves Ready for Service status",
+   "url": "https://www.keppel.com/media/bifrost-cable-system-achieves-ready-for-service-status-primed-for-trans-pacific-connectivity/",
+   "source_date": "2025-10-02"
+  },
+  {
+   "id": "biznet-nusantara-cable-system-1-bncs-1",
+   "state": "in",
+   "since": "2024-06",
+   "note": "Links Java, Sumatra and Bangka",
+   "source": "Submarine Networks: BNCS-1",
+   "url": "https://www.submarinenetworks.com/en/systems/intra-asia/bncs-1"
+  },
+  {
+   "id": "blue",
+   "state": "partial",
+   "since": "2023-09",
+   "note": "Palermo-Genoa live (sold as Sparkle's BlueMed); rest to Israel built, but service not confirmed",
+   "source": "Submarine Networks: BlueMed",
+   "url": "https://submarinenetworks.com/en/systems/intra-europe/bluemed"
+  },
+  {
+   "id": "cap-1",
+   "state": "cancelled",
+   "note": "Listed as withdrawn; owners pulled the US landing licence application in April 2022",
+   "source": "Submarine Networks: Master Investment Index, Meta's Global Subsea Cable Infrastructure",
+   "url": "https://www.submarinenetworks.com/en/nv/insights/master-investment-index-meta%E2%80%99s-global-subsea-cable-infrastructure",
+   "source_date": "2026-09-22"
+  },
+  {
+   "id": "carnival-submarine-network-1-csn-1",
+   "state": "planned",
+   "expected": 2026,
+   "note": "Completion targeted for Q4 2026; laid at sea by Nov 2026, but no start of service reported",
+   "source": "Business Wire: release naming Telconet's CSN-1 and C3ntro's Tikva",
+   "url": "https://www.businesswire.com/news/home/20260514587096/en/",
+   "source_date": "2026-05-14"
+  },
+  {
+   "id": "darwin-jakarta-singapore-cable-djsc",
+   "state": "in",
+   "since": "2023-07",
+   "note": "New link switched on July 2023, completing the Darwin-Singapore route",
+   "source": "Vocus: Darwin's first international data connection goes live",
+   "url": "https://www.vocus.com.au/news/darwins-first-international-data-connection-goes-live",
+   "source_date": "2023-07-22"
+  },
+  {
+   "id": "deep-blue-one",
+   "state": "in",
+   "since": "2024-06",
+   "note": "Links French Guiana, Suriname, Guyana and Trinidad & Tobago; Suriname traffic moved in Aug 2024",
+   "source": "Digicel Group: Deep Blue One activation release",
+   "url": "https://digicelgroup.com/en/news/digicel-deep-blue-live",
+   "source_date": "2024-06-04"
+  },
+  {
+   "id": "eastern-arctic-undersea-fibre-optic-network-eaufon",
+   "state": "partial",
+   "since": "2022",
+   "note": "Hudson coast live 2022, Ivujivik and Salluit 2024; Ungava Bay phase not built, due 2028",
+   "source": "Kativik Regional Government: media release on EAUFON-2 activation",
+   "url": "https://www.krg.ca/en-CA/assets/current-news/Media_Release_EAUFON_2_activation_Final.pdf",
+   "source_date": "2024-02-12"
+  },
+  {
+   "id": "echo",
+   "state": "partial",
+   "note": "Only Guam-California is live; Singapore/Indonesia part was targeted for late 2026, not confirmed",
+   "source": "Submarine Networks: Echo system page",
+   "url": "https://www.submarinenetworks.com/en/systems/trans-pacific/echo"
+  },
+  {
+   "id": "equiano",
+   "state": "in",
+   "since": "2023-03",
+   "note": "Date is SEACOM's service going live on it; Google's own start may be earlier (Sept 2022 launch)",
+   "source": "Submarine Networks: SEACOM activates one fiber pair on Equiano subsea cable",
+   "url": "https://www.submarinenetworks.com/en/systems/euro-africa/equiano/seacom-activates-one-fiber-pair-on-equiano-subsea-cable",
+   "source_date": "2023-03-17"
+  },
+  {
+   "id": "gondwana-2picot-2",
+   "state": "in",
+   "since": "2022-08",
+   "source": "OPT-NC: Mise en service des cables sous-marins Gondwana-2 et Picot-2",
+   "url": "https://office.opt.nc/fr/media/fichier/mise-en-service-des-cables-sous-marins-gondwana-2-et-picot-2",
+   "source_date": "2022-08-25"
+  },
+  {
+   "id": "grace-hopper",
+   "state": "in",
+   "since": "2022-09",
+   "note": "US-UK leg live 27 Sept 2022; no separate start date found for the Spain leg",
+   "source": "Wikipedia: Grace Hopper (submarine communications cable)",
+   "url": "https://en.wikipedia.org/wiki/Grace_Hopper_(submarine_communications_cable)"
+  },
+  {
+   "id": "hawaiki-nui",
+   "state": "planned",
+   "expected": 2027,
+   "note": "Still in development; owner's own page now says 2027/8; no construction progress found",
+   "source": "AIFFP (Australian Govt): Hawaiki Nui Branching Units",
+   "url": "https://www.aiffp.gov.au/investments/investment-list/hawaiki-nui-branching-units"
+  },
+  {
+   "id": "india-asia-xpress-iax",
+   "state": "partial",
+   "since": "2025-05",
+   "note": "Reported operational in Sri Lanka (Matara); status of the other landings not confirmed",
+   "source": "DCD: Sri Lankan portion of India Asia Xpress subsea cable now operational",
+   "url": "https://www.datacenterdynamics.com/en/news/sri-lankan-portion-of-india-asia-xpress-subsea-cable-now-operational/",
+   "source_date": "2025-05-12"
+  },
+  {
+   "id": "ionian",
+   "state": "in",
+   "since": "2023-04",
+   "source": "Submarine Networks: IONIAN",
+   "url": "https://submarinenetworks.com/en/systems/intra-europe/ionian"
+  },
+  {
+   "id": "iris",
+   "state": "in",
+   "since": "2023-03",
+   "note": "Operational from 1 March 2023",
+   "source": "Lightwave: Iceland's Farice puts IRIS submarine cable in service",
+   "url": "https://www.lightwaveonline.com/network-design/high-speed-networks/article/14294269/icelands-farice-puts-iris-submarine-cable-in-service",
+   "source_date": "2023-05-23"
+  },
+  {
+   "id": "juno",
+   "state": "in",
+   "since": "2025-05",
+   "note": "Ready for service between city sites in Japan and California, announced 30 May 2025",
+   "source": "Submarine Networks: JUNO",
+   "url": "https://www.submarinenetworks.com/en/systems/trans-pacific/juno"
+  },
+  {
+   "id": "leif-erikson",
+   "state": "planned",
+   "note": "Not built; in Oct 2026 Bulk still needed funding, customers, route studies and a Canadian partner",
+   "source": "The Next Web: Norway's Bulk reportedly seeks Canadian owner for cable bypassing US",
+   "url": "https://thenextweb.com/news/bulk-leif-erikson-cable-canadian-partner",
+   "source_date": "2026-10-19"
+  },
+  {
+   "id": "medusa-submarine-cable-system",
+   "state": "partial",
+   "since": "2026-06",
+   "note": "Only the Marseille-Bizerte segment (ViaTunisia) is live; the rest is due around mid-2027",
+   "source": "Data Center Dynamics: First phase of Medusa subsea cable goes live between France and Tunisia",
+   "url": "https://www.datacenterdynamics.com/en/news/first-phase-of-medusa-subsea-cable-goes-live-between-france-and-tunisia/",
+   "source_date": "2026-06-05"
+  },
+  {
+   "id": "n0r5ke-viking",
+   "state": "in",
+   "since": "2022-12",
+   "source": "Digi.no: Nor5ke Viking-kabelen er ferdig",
+   "url": "https://www.digi.no/nor5ke-viking/nor5ke-viking-kabelen-er-ferdig-ble-bedt-om-a-grave-opp-igjen-det-var-svaert-overraskende/3011114",
+   "source_date": "2023-01"
+  },
+  {
+   "id": "philippine-domestic-submarine-cable-network-pdscn",
+   "state": "partial",
+   "since": "2024-02",
+   "note": "Express Route (South Luzon-Visayas-Mindanao, about 1,000 km) live; the rest not clearly confirmed",
+   "source": "SunStar: Eastern Communications activates submarine cable PDSCN Express Route",
+   "url": "https://www.sunstar.com.ph/bacolod/eastern-communications-activates-submarine-cable-pdscn-express-route",
+   "source_date": "2024-02-16"
+  },
+  {
+   "id": "polar-express",
+   "state": "planned",
+   "note": "Being laid: Teriberka-Dikson done, Amderma only test-connected (Sep 2025); Tiksi due 2026 or 2027",
+   "source": "ComNews: Tempy stroitelstva optovolokna v Arktike uskorilis",
+   "url": "https://www.comnews.ru/content/244420/2026-03-26/2026-w13/1008/tempy-stroitelstva-optovolokna-arktike-uskorilis",
+   "source_date": "2026-03-26"
+  },
+  {
+   "id": "raman",
+   "state": "planned",
+   "note": "Red Sea section badly delayed by security and insurance problems; no new date given",
+   "source": "Submarine Networks: Blue-Raman",
+   "url": "https://submarinenetworks.com/en/systems/asia-europe-africa/blue-raman",
+   "source_date": "2026-01"
+  },
+  {
+   "id": "saudi-vision",
+   "state": "in",
+   "since": "2024-01",
+   "note": "Date is the operator's announcement; another page gives Dec 2024, tied to the Duba landing",
+   "source": "Submarine Networks: center3's Saudi Vision Cable is now operational",
+   "url": "https://www.submarinenetworks.com/en/systems/intra-asia/svc/center3-s-saudi-vision-cable-is-now-operational",
+   "source_date": "2024-01-29"
+  },
+  {
+   "id": "sea-h2x",
+   "state": "in",
+   "since": "2026-07",
+   "note": "Ready for service May 2026; commercial launch 22 July 2026",
+   "source": "Submarine Networks: China Mobile commercially activates SEA-H2X submarine cable system",
+   "url": "https://submarinenetworks.com/en/systems/intra-asia/sea-h2x/china-mobile-commercially-activates-sea-h2x-submarine-cable-system",
+   "source_date": "2026-07-28"
+  },
+  {
+   "id": "seamewe-6",
+   "state": "planned",
+   "expected": 2027,
+   "note": "Many landings done but system incomplete; start slipped to late 2027 over Middle East instability",
+   "source": "Wikipedia: SEA-ME-WE 6",
+   "url": "https://en.wikipedia.org/wiki/SEA-ME-WE_6"
+  },
+  {
+   "id": "singapore-myanmar-sigmar",
+   "state": "in",
+   "since": "2023-09",
+   "note": "Now called UMO",
+   "source": "Submarine Networks: UMO (formerly SIGMAR)",
+   "url": "https://www.submarinenetworks.com/en/systems/intra-asia/sigmar"
+  },
+  {
+   "id": "southeast-asia-japan-cable-2-sjc2",
+   "state": "in",
+   "since": "2025-07",
+   "source": "NEC: SJC2 optical submarine cable in operation",
+   "url": "https://www.nec.com/en/press/202507/global_20250718_03.html",
+   "source_date": "2025-07-18"
+  },
+  {
+   "id": "topaz",
+   "state": "in",
+   "since": "2023",
+   "note": "Live; start year disputed: DCD says 2023, Submarine Networks says June 2024",
+   "source": "DCD: Mox joins Google's Topaz subsea cables",
+   "url": "https://datacenterdynamics.com/en/news/mox-joins-googles-topaz-subsea-cables",
+   "source_date": "2025-01-19"
+  },
+  {
+   "id": "trans-adriatic-express",
+   "state": "in",
+   "since": "2023-10",
+   "note": "Reported operational in Oct 2023 as part of the Turkey-France route; exact start not given",
+   "source": "EXA Infrastructure: GEANT and Madcom accelerate connectivity on TAE, now operational",
+   "url": "https://exainfra.net/media-centre/press-releases/geant-and-madcom-accelerate-connectivity-on-exa-infrastructure-s-trans-adriatic-express-now-operational/",
+   "source_date": "2023-10-16"
+  }
+ ],
+ "not_found": [
+  "africa-1",
+  "boriken-submarine-cable-system-bscs",
+  "bridge-one",
+  "caribbean-express-cx",
+  "celtic-norse",
+  "confluence-1",
+  "east-coast-cable-system",
+  "firmina",
+  "galapagos-cable-system",
+  "gignet-1",
+  "hokkaido-akita-cable",
+  "india-europe-xpress-iex",
+  "kattittuq-nunavut-fibre-link",
+  "mandji-fiber-optic-cable",
+  "mist",
+  "n0r5ke-viking-2",
+  "natitua-sud",
+  "nzadi-cable-system",
+  "scotland-northern-ireland-4",
+  "sealink",
+  "sednalink-fibre",
+  "tokelau-submarine-cable",
+  "ultramar-ge",
+  "unitel-north-submarine-cable-unsc"
+ ]
+}

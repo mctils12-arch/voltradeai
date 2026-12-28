@@ -1,6 +1,8 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, cp } from "fs/promises";
+import { rm, readFile, cp, writeFile } from "fs/promises";
+import { computeFileVersions } from "./fileVersions";
+import { precompress } from "./precompress";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times. Only names in package.json can matter here
@@ -20,6 +22,13 @@ async function buildAll() {
 
   console.log("building client...");
   await viteBuild();
+
+  // The on-device map store's worker (client/src/sw.ts): one small file at the
+  // site's root, because a worker only covers addresses below its own.
+  await esbuild({ entryPoints: ["client/src/sw.ts"], bundle: true, minify: true, format: "iife", platform: "browser", target: "es2020", outfile: "dist/public/sw.js", logLevel: "info" });
+  await writeFile("dist/file-versions.json", JSON.stringify(computeFileVersions(process.cwd())));
+  const br = await precompress("dist/public");
+  console.log(`compressed ${br.files} text files: ${(br.from / 1e6).toFixed(1)} MB -> ${(br.to / 1e6).toFixed(1)} MB`);
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
