@@ -13,7 +13,7 @@ import {
   distMeters,
   decimateForCap,
   remapIndices,
-  trimToCurrentFlight, trimToCurrentFlightWithAirborne,
+  FLIGHT_SPLIT_GAP_SEC, trimToCurrentFlight, trimToCurrentFlightWithAirborne,
   TRACK_DENSIFY_M,
   TRACK_MAX_SAMPLES,
   RAMP_LO,
@@ -334,4 +334,18 @@ test('one altitude is one colour: level cruise is one shade and a longer track n
   const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
   assert.match(page, /const \[dMin, dMax\] = TRACK_ALT_DOMAIN_M;/);
   assert.match(page, /colorAltM: gAltTrue/);
+});
+
+test("a landed plane heard again at the gate keeps the flight it has just flown on its card", () => {
+  const T0 = 1_797_000_000, fly = Array.from({ length: 60 }, (_, i) => ({ t: T0 + i * 60, la: 35 + i * 0.1, lo: -80, al: Math.min(10_000, i * 500, (59 - i) * 500) }));
+  const end = fly[59], S = FLIGHT_SPLIT_GAP_SEC + 60, gate = [S, S + 20, S + 40].map((s) => ({ t: end.t + s, la: end.la, lo: end.lo, al: 0 })); // a long silence, then 0 ft
+  assert.equal(trimToCurrentFlight([...fly, ...gate]).length, 3, "the silence alone would leave the gate");
+  assert.equal(trimToCurrentFlightWithAirborne([...fly, ...gate]).length, 63);
+  // the way it was seen: taxiing without a height for a while, then sending 0 ft at the gate
+  const taxi = Array.from({ length: 20 }, (_, k) => ({ t: end.t + 60 * (k + 1), la: end.la, lo: end.lo, al: null })), sent = [1, 2].map((k) => ({ ...taxi[19], t: taxi[19].t + k * 20, al: 0 }));
+  assert.equal(trimToCurrentFlight([...fly, ...taxi, ...sent]).length, 3);
+  assert.equal(trimToCurrentFlightWithAirborne([...fly, ...taxi, ...sent]).length, 82);
+  // off again: the new flight stands alone
+  const next = [1, 2, 3, 4].map((k) => ({ t: end.t + S + 40 + k * 30, la: end.la + k * 0.03, lo: end.lo, al: k * 200 }));
+  assert.equal(trimToCurrentFlightWithAirborne([...fly, ...gate, ...next])[0].t, gate[0].t);
 });
