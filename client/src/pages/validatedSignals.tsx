@@ -1,22 +1,15 @@
-// ValidatedSignalsView — the Signals PRODUCT hub (#/data/validated-signals):
-// the nav's "Signals — validated signal products" leaf (PLATFORM INTEGRATION
-// PROGRAM), which sat disabled as "soon" from 2026-07-11 while two gate-2-
-// passed signals were already live on /data and /api/v1. Reads
-// /api/data/signal-products (server/signalProducts.ts): the ladder decides
-// which roots are products (gate >= 2 passed), a hand-maintained wiring
-// table says where each one's live board / preview JSON / keyed endpoint /
-// license mark live, and the existing live summaries are reduced to one
-// headline each. Distinct from signalLadder.tsx (#/data/signals), which is
-// the honesty ledger of EVERY root incl. killed/failed — this page is the
-// storefront, and it says plainly that gate 2 is not gate 3.
-// PREMIUM EXPERIENCE STANDARD (c): every card carries freshness (relative
-// age of its reading), provenance (ladder record + source_ref) and the
-// license posture a paying customer needs before they redistribute.
-// Mobile-first (390px primary). Reuses .vt-filings/.vt-quality/.vt-ladder
-// shells + the new .vt-sigprod-* tokens-only additions in index.css.
+// Signals (#/data/validated-signals): the patterns that held up on past data,
+// from the server's catalog (server/signalProducts.ts), which lists a signal
+// only once its test record says so. The words are in lib/signalProductWords.ts
+// and lib/signalLadderWords.ts (tested). The page says first that none of them
+// is a trading rule. Every card carries the age of its reading, its test record
+// and its terms of use.
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw, Sparkles, ShieldCheck, Copy, Check } from "lucide-react";
 import { relativeAge, licensePosture, curlFor } from "@/lib/signalProducts";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { HOW_TO_READ, productWords, readingWords } from "@/lib/signalProductWords";
+import { STAGES, entryWords, lastUpdated } from "@/lib/signalLadderWords";
 
 interface LiveReading { state: "live" | "warming_up" | "unavailable" | "unwired"; generated_at: string | null; headline: string }
 interface ProductRow {
@@ -30,16 +23,13 @@ interface ProductRow {
 interface InValidationRow { id: string; name: string; status: string; current_gate: number; last_update_date: string; note: string }
 interface Payload {
   generated_at: string;
-  ladder_compiled: string;
   products: ProductRow[];
   unwired: string[];
   in_validation: InValidationRow[];
-  gate_definitions: { gate: number; name: string; test: string }[];
-  honesty: string;
 }
 
 const STATE_LABEL: Record<LiveReading["state"], string> = {
-  live: "live", warming_up: "warming up", unavailable: "unavailable", unwired: "not wired",
+  live: "read", warming_up: "not ready", unavailable: "not available", unwired: "not connected",
 };
 
 function CopyButton({ text }: { text: string }) {
@@ -64,40 +54,40 @@ function CopyButton({ text }: { text: string }) {
 
 function ProductCard({ p, now, origin }: { p: ProductRow; now: number; origin: string }) {
   const posture = licensePosture(p.license.resell);
+  const words = productWords(p);
   const curl = curlFor(origin, p.v1_path);
   return (
     <article className="vt-sigprod-card" data-vt-sigprod={p.root_id}>
       <div className="vt-sigprod-card-top">
         <div style={{ minWidth: 0 }}>
-          <div className="vt-sigprod-name">{p.product}</div>
-          <div className="vt-sigprod-research">{p.name}</div>
+          <div className="vt-sigprod-name">{words.product}</div>
         </div>
-        <span className="vt-ladder-badge vt-ladder-badge-pass">gate {p.current_gate} passed</span>
+        <span className="vt-ladder-badge vt-ladder-badge-pass">pattern found</span>
       </div>
 
       <div className="vt-sigprod-live" title={p.live.generated_at ?? undefined}>
         <span className={`vt-sigprod-dot vt-sigprod-dot-${p.live.state}`} aria-hidden="true" />
-        <span>{p.live.headline}</span>
-        <span className="vt-sigprod-age">{STATE_LABEL[p.live.state]} · {relativeAge(p.live.generated_at, now)}</span>
+        <span>{readingWords(p.live.state, p.live.headline)}</span>
+        <span className="vt-sigprod-age">{STATE_LABEL[p.live.state]}{p.live.generated_at ? ` ${relativeAge(p.live.generated_at, now)}` : ""}</span>
       </div>
 
       <div>
         <div className="vt-sigprod-label">What it measures</div>
-        <div className="vt-sigprod-text">{p.measures}</div>
+        <div className="vt-sigprod-text">{words.measures}</div>
       </div>
       <div>
-        <div className="vt-sigprod-label">What gate 2 validated — and only that</div>
-        <div className="vt-sigprod-text">{p.validated_channel}</div>
+        <div className="vt-sigprod-label">What the test showed, and no more than that</div>
+        <div className="vt-sigprod-text">{words.found}</div>
       </div>
 
       <div className="vt-sigprod-chips">
-        <span className={`vt-sigprod-chip vt-sigprod-chip-${posture.cls}`} title={p.license.note}>{posture.label}</span>
-        <span className="vt-sigprod-chip" title={posture.blurb}>{p.license.attribution || "attribution missing"}</span>
-        <span className="vt-sigprod-chip">not tradeable · gate 3 not passed</span>
+        <span className={`vt-sigprod-chip vt-sigprod-chip-${posture.cls}`} title={posture.blurb}>{posture.label}</span>
+        <span className="vt-sigprod-chip">{p.license.attribution || "credit line missing"}</span>
+        <span className="vt-sigprod-chip">not a trading signal · no trading rule passed</span>
       </div>
 
       <div>
-        <div className="vt-sigprod-label">API · x-api-key</div>
+        <div className="vt-sigprod-label">Get it by API, with your key</div>
         <div className="vt-sigprod-endpoint">
           <code>{curl}</code>
           <CopyButton text={curl} />
@@ -105,49 +95,31 @@ function ProductCard({ p, now, origin }: { p: ProductRow; now: number; origin: s
       </div>
 
       <div className="vt-sigprod-actions">
-        <a className="vt-sigprod-btn" href={p.detail_route}>Open live board →</a>
-        <a className="vt-sigprod-btn vt-sigprod-btn-quiet" href={p.data_route} target="_blank" rel="noreferrer">Preview JSON</a>
-        <a className="vt-sigprod-btn vt-sigprod-btn-quiet" href="#/data/signals">Ladder record</a>
+        <a className="vt-sigprod-btn" href={p.detail_route}>Open the signal →</a>
+        <a className="vt-sigprod-btn vt-sigprod-btn-quiet" href={p.data_route} target="_blank" rel="noreferrer">Sample of the data</a>
+        <a className="vt-sigprod-btn vt-sigprod-btn-quiet" href="#/data/signals">Test record</a>
         <a className="vt-sigprod-btn vt-sigprod-btn-quiet" href="/developers">API docs</a>
       </div>
 
       <div className="vt-ladder-row-foot">
-        <span>{p.cadence}</span>
+        <span>{words.refresh}</span>
         <span>·</span>
-        <span>ladder updated {p.last_update_date}</span>
-        <span>·</span>
-        <span className="vt-ladder-row-src" title={p.source_ref}>source: {p.source_ref}</span>
+        <span>test record updated {p.last_update_date}</span>
       </div>
     </article>
   );
 }
 
 export default function ValidatedSignalsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<Payload | null>(null);
-  const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const feed = useFeed<Payload>("/api/data/signal-products");
+  const data = feed.data;
   const [now, setNow] = useState(() => Date.now());
 
-  const load = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const r = await fetch("/api/data/signal-products");
-      if (!r.ok) throw new Error(String(r.status));
-      const d = (await r.json()) as Payload;
-      if (!Array.isArray(d.products)) throw new Error("shape");
-      setData(d);
-      setNow(Date.now());
-      setError(false);
-    } catch {
-      setError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setNow(Date.now()); }, [data]);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://voltradeai.com";
-  const count = data?.products.length ?? 0;
+  const recordDate = data ? lastUpdated([...(data.products ?? []), ...(data.in_validation ?? [])]) : null;
+  const count = data?.products?.length ?? 0;
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Validated signal products">
@@ -157,47 +129,49 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
         <div>
           <div className="vt-filings-title">Signals</div>
           <div className="vt-filings-sub">
-            {data ? `${count} validated signal product${count === 1 ? "" : "s"} · gate 2 passed · none tradeable yet`
-              : error ? "catalog unavailable — retry below" : "loading…"}
+            {data ? `${count} pattern${count === 1 ? "" : "s"} that held up on past data. None of them is a trading rule.`
+              : "Patterns that held up when we tested them on past data."}
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh catalog" onClick={() => void load()}
-                style={{ marginLeft: "auto" }} disabled={refreshing}>
-          <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
+        <button className="vt-icon-btn" aria-label="Refresh catalog" onClick={feed.retry}
+                style={{ marginLeft: "auto" }} disabled={feed.loading}>
+          <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />
         </button>
       </div>
 
       <div className="vt-streams-body om-sb">
-        {error && !data && (
-          <div className="vt-filings-state">
-            Could not load the signal catalog. <button type="button" className="vt-graph-example" onClick={() => void load()}>Retry</button>
+        <FeedBody feed={feed}>
+        {feed.error && <div className="vt-filings-sub">The last update didn't load. This is the one before it.</div>}
+        {data && !Array.isArray(data.products) && (
+          <div className="vt-filings-state" role="alert">
+            The server's answer was not complete.{" "}
+            <button type="button" className="vt-feed-retry" onClick={feed.retry}>Try again</button>
           </div>
         )}
-
-        {data && (
+        {data && Array.isArray(data.products) && (
           <>
             <div className="vt-sigprod-banner" role="note">
               <ShieldCheck size={16} />
-              <div><b>How to read this page.</b> {data.honesty}</div>
+              <div><b>How to read this page.</b> {HOW_TO_READ}</div>
             </div>
 
             {data.unwired.length > 0 && (
               <div className="vt-gridstress-banner" role="alert">
                 <ShieldCheck size={16} />
                 <div>
-                  <b>{data.unwired.length} validated root{data.unwired.length === 1 ? "" : "s"} not yet wired as a product:</b>{" "}
-                  {data.unwired.join(", ")} — the ladder says gate 2 passed, but no live board or endpoint is registered here yet.
+                  <b>{data.unwired.length} more passed the pattern test but {data.unwired.length === 1 ? "has" : "have"} no page here yet:</b>{" "}
+                  {data.unwired.map((id) => entryWords({ id, name: id.replace(/_/g, " "), status: "gate2_pass" }).name).join(", ")}.
                 </div>
               </div>
             )}
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Products</span>
-                <span className="vt-quality-section-sub">{count} · live reading, license posture, endpoint</span>
+                <span>Signals</span>
+                <span className="vt-quality-section-sub">newest reading, terms of use, and how to get the data</span>
               </div>
               {count === 0 ? (
-                <div className="vt-filings-state">No root has passed gate 2 yet — the ladder dashboard shows what is being tested.</div>
+                <div className="vt-filings-state">No pattern has held up yet. The test record shows what we are testing.</div>
               ) : (
                 <div className="vt-sigprod-grid">
                   {data.products.map((p) => <ProductCard key={p.root_id} p={p} now={now} origin={origin} />)}
@@ -207,24 +181,24 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>In validation</span>
-                <span className="vt-quality-section-sub">{data.in_validation.length} at gate 2 pending · not products</span>
+                <span>Being tested</span>
+                <span className="vt-quality-section-sub">{data.in_validation.length} with no result yet, so not signals</span>
               </div>
               {data.in_validation.length === 0 ? (
-                <div className="vt-filings-state">Nothing is mid-test at gate 2 right now.</div>
+                <div className="vt-filings-state">Nothing is being tested right now.</div>
               ) : (
                 <div className="vt-ladder-list">
                   {data.in_validation.map((r) => (
                     <div key={r.id} className="vt-ladder-row" data-vt-sigprod-pending={r.id}>
                       <div className="vt-ladder-row-top">
-                        <span className="vt-ladder-row-name">{r.name}</span>
-                        <span className="vt-ladder-badge vt-ladder-badge-pending">gate 2 pending</span>
+                        <span className="vt-ladder-row-name">{entryWords(r).name}</span>
+                        <span className="vt-ladder-badge vt-ladder-badge-pending">test pending</span>
                       </div>
-                      <div className="vt-ladder-row-note">{r.note}</div>
+                      <div className="vt-ladder-row-note">{entryWords(r).result}</div>
                       <div className="vt-ladder-row-foot">
                         <span>updated {r.last_update_date}</span>
                         <span>·</span>
-                        <a href="#/data/signals" className="vt-graph-example">full ladder record →</a>
+                        <a href="#/data/signals" className="vt-graph-example">full test record →</a>
                       </div>
                     </div>
                   ))}
@@ -234,25 +208,26 @@ export default function ValidatedSignalsView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>How a signal earns a place here</span>
-                <span className="vt-quality-section-sub">the five-gate validation ladder · a product needs gate 2 · the bot needs gate 3+</span>
+                <span>The stages of a test</span>
+                <span className="vt-quality-section-sub">a signal on this page has passed stage 2</span>
               </div>
               <div className="vt-sigprod-gates">
-                {data.gate_definitions.map((g) => (
+                {STAGES.filter((g) => g.gate > 0).map((g) => (
                   <div key={g.gate} className="vt-sigprod-gate">
                     <span className={`vt-sigprod-gate-num${g.gate <= 2 ? " vt-sigprod-gate-num-on" : ""}`}>{g.gate}</span>
-                    <span><b>{g.name}</b> — {g.test}</span>
+                    <span><b>{g.name}.</b> {g.means}</span>
                   </div>
                 ))}
               </div>
             </section>
 
             <div className="vt-filings-sub" style={{ padding: "4px 0 8px" }}>
-              Catalog generated {relativeAge(data.generated_at, now)} from the ladder snapshot compiled {data.ladder_compiled}; live readings
-              carry their own age above. Full ladder incl. killed and failed roots: <a href="#/data/signals">Signal strength</a>.
+              {recordDate ? `The newest test result on this page is from ${recordDate}. ` : ""}Each reading shows its own age. The{" "}
+              <a href="#/data/signals">full test record</a> also lists everything that failed.
             </div>
           </>
         )}
+        </FeedBody>
       </div>
     </div>
   );

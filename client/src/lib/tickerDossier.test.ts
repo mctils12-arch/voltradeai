@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   fmtPx, historyLine, insiderCluster, parseSymbol, symbolFromHash, bandGeometry, ladderGeometry, positionSize, decileFor, decileLine, coverageLine,
-  ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, pushRecent, dossierKpis, DOSSIER_RECENT_MAX,
+  ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, pushRecent, dossierKpis, regimeWords, DOSSIER_RECENT_MAX,
   type BotTrack, type Plan, type Ledger, type Direction, type Dossier,
 } from "./tickerDossier";
 
@@ -130,7 +130,7 @@ test("dossierKpis: six tiles from the layers the page already shows; dashes wher
     market: { status: "live", source: "", as_of: null, reason: null, composite: "RISK_ON", exposure: 0.94, days_in_regime: 37, stress: { vix: 16.4 } } } as unknown as Parameters<typeof dossierKpis>[0];
   const k = dossierKpis(d, { score: 58.2, minScore: 65, verdict: "BUY · watch", busy: false });
   assert.deepEqual(k.map((t) => t.label), ["Price · 5 sessions", "Next session", "Next 5 sessions", "Options-implied vs model", "Regime", "Bot score vs min"]);
-  assert.deepEqual(k.map((t) => t.value), ["$27.42", "±4.6%", "—", "1.18×", "RISK_ON", "58.2"]);
+  assert.deepEqual(k.map((t) => t.value), ["$27.42", "±4.6%", "—", "1.18×", "Risk on", "58.2"]);
   assert.equal(k[0].sub, "+5.2% 5d"); assert.equal(k[0].subTone, "g");
   assert.match(k[0].line, /last close \$27\.09 \(2026-10-28\) · session in progress/);
   assert.match(k[1].line, /68% \$26\.20–\$28\.70 · 90% ±7\.7% · HAR-RV/);
@@ -140,4 +140,10 @@ test("dossierKpis: six tiles from the layers the page already shows; dashes wher
   const busy = dossierKpis({ symbol: "X", generated_at: "", errors: {} }, { score: null, minScore: null, verdict: null, busy: true });
   assert.deepEqual(busy.map((t) => t.value), ["—", "—", "—", "—", "—", "…"]);
   assert.equal(busy[4].line, "market layer unavailable");
+});
+
+test("the market regime is said in words", () => {
+  assert.equal(regimeWords("RISK_ON"), "Risk on");
+  assert.equal(regimeWords("NEUTRAL"), "Neutral");
+  assert.equal(regimeWords(null), "—");
 });

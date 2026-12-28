@@ -102,6 +102,12 @@ export interface RatingRecord {
 
 export type AppStoreRecord = RankRecord | RatingRecord;
 
+/** Whether an answer holds a chart at all. */
+export const chartHasEntries = (json: unknown): boolean => {
+  const results = (json as { feed?: { results?: unknown } } | null)?.feed?.results;
+  return Array.isArray(results) && results.length > 0;
+};
+
 /** Parses one marketingtools RSS chart response into a rank row PER
  *  watchlist app (present or not) — a stable row per ticker per day is
  *  what makes rank:null legible as "checked, not found" rather than
@@ -176,7 +182,11 @@ export async function fetchAppStoreSnapshot(
     for (const chart of CHARTS) {
       try {
         const url = `https://rss.marketingtools.apple.com/api/v2/${storefront}/apps/${chart}/100/apps.json`;
-        out.push(...parseChart(await getJson(fetchImpl, url), storefront, chart, WATCHLIST, rt));
+        const json = await getJson(fetchImpl, url);
+        // a chart with no entries was not read: writing rank:null for every
+        // app would claim that each was looked for and is outside the top 100
+        if (!chartHasEntries(json)) throw new Error(`${url} -> no entries`);
+        out.push(...parseChart(json, storefront, chart, WATCHLIST, rt));
       } catch (e: any) {
         console.error(`[datacore] appstore chart ${storefront}/${chart}:`, e?.message || e);
       }

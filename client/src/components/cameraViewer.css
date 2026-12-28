@@ -19,6 +19,7 @@
 .vt-cam-grip { color: var(--text-tertiary); font-size: 11px; letter-spacing: -2px; }
 .vt-cam-title { flex: 1; min-width: 0; color: var(--text-primary); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vt-cam-btn {
+  display: inline-flex; align-items: center; justify-content: center;
   min-width: 32px; min-height: 32px; border: 0; border-radius: var(--radius-sm); background: transparent;
   color: var(--text-secondary); font-size: 14px; cursor: pointer;
 }

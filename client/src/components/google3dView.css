@@ -4,6 +4,7 @@
 .vt-g3d-canvas { position: absolute; inset: 0; }
 .vt-g3d-canvas canvas { display: block; touch-action: none; }
 .vt-g3d-close {
+  display: inline-flex; align-items: center; gap: 6px;
   position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
   min-height: 48px; padding: 0 16px; border-radius: 24px; border: 1px solid var(--border);
   background: var(--bg-secondary); color: var(--text-primary); font-size: 14px; font-weight: 600; cursor: pointer;

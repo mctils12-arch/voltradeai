@@ -8,8 +8,9 @@
 // claim; the settlement-stress composite hypothesis these feed is a
 // separately gated [RESEARCH] item. Reuses the generic .vt-filings-*/
 // .vt-shortvol-* CSS (methaneHotspots.tsx precedent) — no new styles needed.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Landmark } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface SymbolRow { symbol: string; name: string; shares: number; trades: number; notional: number; }
 interface AtsSymbolSummary {
@@ -39,13 +40,18 @@ type TabKey = "weekly_ats" | "weekly_otc" | "monthly_otc" | "blocks";
 const num = (n: number) => n.toLocaleString();
 const pct1 = (n: number) => `${n.toFixed(1)}%`;
 
+/** FINRA publishes the stock groups at different speeds; say which are in. */
+const TIER_WORDS: Record<string, string> = { T1: "large companies and big funds", T2: "other exchange-listed stocks", OTCE: "stocks not listed on an exchange", OTC: "stocks not listed on an exchange", NMS: "exchange-listed stocks" };
+const tierWords = (tiers: string[]): string =>
+  tiers.some((t) => TIER_WORDS[t]) ? `Covers ${Array.from(new Set(tiers.map((t) => TIER_WORDS[t]).filter(Boolean))).join(", ")}.` : "FINRA hasn't published any stock group for it yet.";
+
 function SymbolTable({ rows }: { rows: SymbolRow[] }) {
-  if (rows.length === 0) return <div className="vt-filings-state">No symbols in this leaderboard yet.</div>;
+  if (rows.length === 0) return <div className="vt-filings-state">No stocks in this list yet.</div>;
   return (
     <div className="vt-filings-tablewrap">
       <table className="vt-filings-table">
         <thead>
-          <tr><th>Ticker</th><th>Name</th><th className="num">Shares</th><th className="num">Trades</th><th className="num">Notional</th></tr>
+          <tr><th>Ticker</th><th>Name</th><th className="num">Shares</th><th className="num">Trades</th><th className="num">Dollar value</th></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
@@ -54,7 +60,7 @@ function SymbolTable({ rows }: { rows: SymbolRow[] }) {
               <td data-l="Name">{r.name || "—"}</td>
               <td data-l="Shares" className="num">{num(r.shares)}</td>
               <td data-l="Trades" className="num">{num(r.trades)}</td>
-              <td data-l="Notional" className="num">${num(r.notional)}</td>
+              <td data-l="Dollar value" className="num">${num(r.notional)}</td>
             </tr>
           ))}
         </tbody>
@@ -64,30 +70,16 @@ function SymbolTable({ rows }: { rows: SymbolRow[] }) {
 }
 
 export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<AtsResponse | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<AtsResponse>("/api/data/ats-summary");
+  const data = feed.data;
   const [tab, setTab] = useState<TabKey>("weekly_ats");
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/ats-summary");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
   const tabs = useMemo(() => {
     const t: Array<{ key: TabKey; label: string; enabled: boolean }> = [
-      { key: "weekly_ats", label: "Weekly — ATS", enabled: !!data?.weekly?.top_ats_by_symbol?.length },
-      { key: "weekly_otc", label: "Weekly — OTC", enabled: !!data?.weekly?.top_otc_by_symbol?.length },
-      { key: "monthly_otc", label: "Monthly — OTC", enabled: !!data?.monthly?.top_otc_by_symbol?.length },
-      { key: "blocks", label: "Blocks — venues", enabled: !!data?.blocks?.top_venues_by_block_volume?.length },
+      { key: "weekly_ats", label: "Weekly dark pools (ATS)", enabled: !!data?.weekly?.top_ats_by_symbol?.length },
+      { key: "weekly_otc", label: "Weekly off-exchange (OTC)", enabled: !!data?.weekly?.top_otc_by_symbol?.length },
+      { key: "monthly_otc", label: "Monthly off-exchange (OTC)", enabled: !!data?.monthly?.top_otc_by_symbol?.length },
+      { key: "blocks", label: "Large trades by venue", enabled: !!data?.blocks?.top_venues_by_block_volume?.length },
     ];
     return t;
   }, [data]);
@@ -98,26 +90,26 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Landmark size={16} />
         <div>
-          <div className="vt-filings-title">ATS / OTC venue volume — FINRA</div>
+          <div className="vt-filings-title">Off-exchange trading volume (FINRA)</div>
           <div className="vt-filings-sub">
-            per-symbol ATS &amp; OTC leaderboards (weekly, monthly) + per-venue block-trading ranks — RAW, no predictive claim ·{" "}
-            {data?.weekly ? `week of ${data.weekly.week_start}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://api.finra.org" target="_blank" rel="noreferrer">FINRA Query API <ExternalLink size={11} /></a>
+            Which stocks traded most away from the exchanges, and which venues handled the most large trades.
+            {data?.weekly?.week_start ? ` Newest week starts ${data.weekly.week_start}.` : ""}{" "}
+            <a href="https://api.finra.org" target="_blank" rel="noreferrer">Source: FINRA Query API <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a few minutes on a cold start.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
-          {data?.note && <div className="vt-filings-sub">{data.note}</div>}
           <div className="vt-filings-sub">
-            monthly cut has no ATS-vs-OTC venue split (FINRA publishes tier NMS/OTCE, not venue-typed rows there) —
-            only weekly distinguishes ATS from OTC by symbol.
+            An alternative trading system (ATS) is a private venue, often called a dark pool. OTC here means trades a
+            broker filled itself, away from any exchange. FINRA publishes the figures weeks after the trades, so this is
+            not current trading. It shows the reported volumes and is not a forecast.
+          </div>
+          <div className="vt-filings-sub">
+            Only the weekly figures separate dark pools from other off-exchange trades for each stock. FINRA's monthly
+            figures do not.
           </div>
 
           <div className="vt-filings-filters" role="group" aria-label="Leaderboard">
@@ -128,7 +120,7 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
                 className="vt-filings-filter"
                 aria-pressed={tab === t.key}
                 disabled={!t.enabled}
-                style={tab === t.key ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={tab === t.key ? "true" : undefined}
                 onClick={() => setTab(t.key)}
               >
                 {t.label}
@@ -136,67 +128,62 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
             ))}
           </div>
 
-          {!data && <div className="vt-filings-state">Loading…</div>}
-
-          {data && tab === "weekly_ats" && (
+          {tab === "weekly_ats" && (
             data.weekly ? (
               <>
                 <div className="vt-filings-sub">
-                  week of {data.weekly.week_start} · tiers covered: {data.weekly.tiers_covered.join(", ") || "none yet"} ·{" "}
-                  {data.weekly.records.toLocaleString()} raw records
+                  Week starting {data.weekly.week_start}. {tierWords(data.weekly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.weekly.top_ats_by_symbol || []} />
               </>
-            ) : <div className="vt-filings-state">No weekly summary archived yet.</div>
+            ) : <div className="vt-filings-state">No weekly figures have been saved yet.</div>
           )}
 
-          {data && tab === "weekly_otc" && (
+          {tab === "weekly_otc" && (
             data.weekly ? (
               <>
                 <div className="vt-filings-sub">
-                  week of {data.weekly.week_start} · tiers covered: {data.weekly.tiers_covered.join(", ") || "none yet"} ·{" "}
-                  {data.weekly.records.toLocaleString()} raw records
+                  Week starting {data.weekly.week_start}. {tierWords(data.weekly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.weekly.top_otc_by_symbol} />
               </>
-            ) : <div className="vt-filings-state">No weekly summary archived yet.</div>
+            ) : <div className="vt-filings-state">No weekly figures have been saved yet.</div>
           )}
 
-          {data && tab === "monthly_otc" && (
+          {tab === "monthly_otc" && (
             data.monthly ? (
               <>
                 <div className="vt-filings-sub">
-                  month of {data.monthly.month_start} · tiers covered: {data.monthly.tiers_covered.join(", ") || "none yet"} ·{" "}
-                  {data.monthly.records.toLocaleString()} raw records
+                  Month starting {data.monthly.month_start}. {tierWords(data.monthly.tiers_covered)}
                 </div>
                 <SymbolTable rows={data.monthly.top_otc_by_symbol} />
               </>
-            ) : <div className="vt-filings-state">No monthly summary archived yet.</div>
+            ) : <div className="vt-filings-state">No monthly figures have been saved yet.</div>
           )}
 
-          {data && tab === "blocks" && (
+          {tab === "blocks" && (
             data.blocks && data.blocks.top_venues_by_block_volume.length > 0 ? (
               <>
                 <div className="vt-filings-sub">
-                  month of {data.blocks.month_start} · {data.blocks.records.toLocaleString()} venues reporting ·
-                  {" "}FINRA-precomputed ranks (not re-derived here)
+                  Month starting {data.blocks.month_start}. {data.blocks.records.toLocaleString()} venues reported.
+                  The ranks are FINRA's own.
                 </div>
                 <div className="vt-filings-tablewrap">
                   <table className="vt-filings-table">
                     <thead>
                       <tr>
-                        <th>Rank</th><th>Venue (MPID)</th><th className="num">Block shares</th>
-                        <th className="num">Block count</th><th className="num">Avg block size</th><th className="num">ATS share</th>
+                        <th>Rank</th><th>Venue (FINRA code)</th><th className="num">Shares in large trades</th>
+                        <th className="num">Large trades</th><th className="num">Average size</th><th className="num">ATS share</th>
                       </tr>
                     </thead>
                     <tbody>
                       {data.blocks.top_venues_by_block_volume.map((v) => (
                         <tr key={v.mpid}>
                           <td data-l="Rank">#{v.ats_block_share_rank || "—"}</td>
-                          <td data-l="Venue (MPID)"><span className="vt-filings-ticker">{v.mpid}</span>{v.name ? ` — ${v.name}` : ""}</td>
-                          <td data-l="Block shares" className="num">{num(v.block_quantity)}</td>
-                          <td data-l="Block count" className="num">{num(v.block_count)}</td>
-                          <td data-l="Avg block size" className="num">{num(Math.round(v.average_block_size))}</td>
+                          <td data-l="Venue"><span className="vt-filings-ticker">{v.mpid}</span>{v.name ? ` ${v.name}` : ""}</td>
+                          <td data-l="Shares" className="num">{num(v.block_quantity)}</td>
+                          <td data-l="Large trades" className="num">{num(v.block_count)}</td>
+                          <td data-l="Average size" className="num">{num(Math.round(v.average_block_size))}</td>
                           <td data-l="ATS share" className="num">{pct1(v.ats_share_percent)}</td>
                         </tr>
                       ))}
@@ -204,10 +191,11 @@ export default function AtsSummaryView({ onBack }: { onBack: () => void }) {
                   </table>
                 </div>
               </>
-            ) : <div className="vt-filings-state">No block-trading summary archived yet.</div>
+            ) : <div className="vt-filings-state">No large trade figures have been saved yet.</div>
           )}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

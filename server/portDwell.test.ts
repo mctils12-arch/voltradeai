@@ -279,3 +279,32 @@ test("summarizeRollupPresence: aggregates completed/ongoing/unique-vessel counts
   assert.equal(summary.port_lb.unique_vessels, 1);
   assert.equal(summary.port_lb.in_port_now, 0);
 });
+
+test("in port now: silence from a port is not an empty port (async fold agrees with the sync one)", async () => {
+  // 2026-12-27: every port showed 0 ships in port beside 140 visits in the
+  // window, because the ship feed had gone quiet.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-silent-"));
+  writeArchive(base, [
+    ...moored("201", "HEARD LAST NIGHT", LA, 40, 20),
+    ...moored("202", "PASSING", LB, 2, 1, 1, 9), // two fast points: no visit, but the port is heard
+    ...moored("203", "FAR AWAY", { ...LA, lat: 60, lon: 5 }, 4, 0), // a fresh ship elsewhere says nothing about these ports
+  ]);
+  const s = computePortDwell([LA, LB], 168, base, NOW);
+  const [la, lb] = ["port_la", "port_lb"].map((id) => s.ports.find((p) => p.id === id)!);
+  assert.deepEqual([la.visits_completed, la.in_port_now, la.in_port_known], [1, 0, false]);
+  assert.equal(la.last_position_at, new Date(NOW - 20 * 3600_000).toISOString());
+  assert.deepEqual([lb.in_port_now, lb.in_port_known], [0, true], "heard an hour ago and nobody is moored: a real 0");
+  const cold = await computePortDwellAsync([LA, LB], 168, base, NOW);
+  const warm = await computePortDwellAsync([LA, LB], 168, base, NOW); // closed hours now come from cached partials
+  assert.deepEqual(cold, s);
+  assert.deepEqual(warm, s);
+});
+
+test("in port now: a port with no position in the window is unknown and names no time", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-never-"));
+  writeArchive(base, moored("204", "STAYER", LA, 30, 1));
+  const s = computePortDwell([LA, LB], 168, base, NOW);
+  const [la, lb] = ["port_la", "port_lb"].map((id) => s.ports.find((p) => p.id === id)!);
+  assert.deepEqual([la.in_port_now, la.in_port_known], [1, true]);
+  assert.deepEqual([lb.in_port_now, lb.in_port_known, lb.last_position_at], [0, false, null]);
+});

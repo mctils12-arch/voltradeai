@@ -23,12 +23,24 @@ export interface FundamentalsPayload {
 export interface CompanyFact { tag: string; label: string; unit: string; period: string; end: string; val: number; filing: string }
 export interface CompanyPayload { cik: number; name: string | null; loc: string | null; ticker: string | null; facts: CompanyFact[]; error?: string }
 
-/** `CY2026Q3` -> "Q3 2026"; `CY2026Q3I` -> "end of Q3 2026"; `CY2025` -> "year 2025". */
+/** `CY2026Q3` -> "calendar Q3 2026"; `CY2026Q3I` -> "calendar Q3 2026 balance";
+ *  `CY2025` -> "year 2025". The SEC files each company's own quarter under the
+ *  calendar quarter it is nearest to, so this never says that the calendar
+ *  quarter has ended: a quarter that closed on 30 November is in Q4. */
 export function periodLabel(period: string): string {
   const q = /^CY(\d{4})Q([1-4])(I?)$/.exec(period);
-  if (q) return `${q[3] ? "end of " : ""}Q${q[2]} ${q[1]}`;
+  if (q) return `calendar Q${q[2]} ${q[1]}${q[3] ? " balance" : ""}`;
   const y = /^CY(\d{4})$/.exec(period);
   return y ? `year ${y[1]}` : period;
+}
+
+/** The company's own period, by the end date in its filing: "three months to
+ *  2026-11-30", "balance on 2026-11-30", "year to 2026-09-30". */
+export function periodWithEnd(period: string, end: string | null | undefined): string {
+  if (!end) return periodLabel(period);
+  if (/^CY\d{4}Q[1-4]I$/.test(period)) return `balance on ${end}`;
+  if (/^CY\d{4}Q[1-4]$/.test(period)) return `three months to ${end}`;
+  return /^CY\d{4}$/.test(period) ? `year to ${end}` : periodLabel(period);
 }
 
 /** Newest period first; within a quarter the three-month figure before the balance. */
@@ -67,8 +79,31 @@ export function revisionPct(prev: number | null, now: number | null): number | n
 export function fmtPct(p: number | null): string {
   if (p === null) return "—";
   const a = Math.abs(p);
+  if (a > 0 && a < 0.005) { // would read 0.00%: show the first digit that is not a zero
+    const small = a < 1e-6 ? "under 0.000001" : a.toFixed(Math.min(6, Math.ceil(-Math.log10(a))));
+    return a < 1e-6 ? `${small}%` : `${p > 0 ? "+" : "-"}${small}%`;
+  }
   const digits = a >= 10 ? 0 : a >= 1 ? 1 : 2;
   return `${p > 0 ? "+" : p < 0 ? "-" : ""}${a.toFixed(digits)}%`;
+}
+
+/** The two amounts of a change. When both round to the same words they are
+ *  written in full, so that the change can be seen. */
+export function amountPair(prev: number | null, now: number | null, unit: string): [string, string] {
+  const a = fmtAmount(prev, unit), b = fmtAmount(now, unit);
+  if (a !== b || prev === now || prev === null || now === null) return [a, b];
+  const full = (v: number) => {
+    const body = Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return `${v < 0 ? "-" : ""}${unit === "USD" ? `$${body}` : `${body} ${unit}`}`;
+  };
+  return [full(prev), full(now)];
+}
+
+/** The record also holds entries where only the period's end date changed. The
+ *  list is about numbers, so those are left out and counted. */
+export function changedNumbers(revisions: readonly FundamentalsRevision[]): { changed: FundamentalsRevision[]; sameNumber: number } {
+  const changed = revisions.filter((r) => r.val !== r.prev_val);
+  return { changed, sameNumber: revisions.length - changed.length };
 }
 
 /** "3 h ago", "2 d ago": how old the last read is. */

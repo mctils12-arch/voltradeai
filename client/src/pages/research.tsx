@@ -1,11 +1,17 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { getActiveTicker, setActiveTicker } from "@/lib/activeTicker";
 import { useQuery, useIsFetching } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
-import { Search, RefreshCw, Scale, ShieldAlert, FileText, Layers, Target, Megaphone, Newspaper } from "lucide-react";
+import { extractErrorMessage } from "@/lib/errorText";
+import { filingWords, tidyText } from "@/lib/insightWords";
+import { dayWords, stripPictographs } from "@/lib/tradeWords";
+import type { VerdictTone } from "@/lib/verdictTone";
+import { Button, Direction, Facts, Figure, Group, Meter, Notice, type Tone } from "@/components/house";
+import { ExternalLink } from "lucide-react";
+import "../house.insights.css";
 
-// ── Types (mirror alphadesk JSON contract) ──────────────────────────────────
+// Types (mirror alphadesk JSON contract)
 
 interface Factor {
   name: string;
@@ -16,7 +22,7 @@ interface Factor {
 
 interface Pillar {
   name: string;
-  score: number;
+  score: number | null; // null when the engine had no data for this part
   factors: Factor[];
   note?: string;
 }
@@ -97,66 +103,50 @@ interface ResearchReport {
   error?: string;
 }
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+// Helpers
 
-function verdictColor(verdict: string | undefined): string {
-  const v = (verdict ?? "").toLowerCase(); // a report without a verdict reads as neutral, never throws
-  if (v.includes("strong buy")) return "#30d158";
-  if (v.includes("buy")) return "#4ade80";
-  if (v.includes("strong sell")) return "#ff453a";
-  if (v.includes("sell")) return "#ff6b5a";
-  return "#f5a623"; // Hold / neutral
+/** Buy is up, sell is down; a report without a verdict reads as neutral, never throws. */
+function wordTone(words: string | undefined): VerdictTone {
+  const v = (words ?? "").toLowerCase();
+  return /buy|bull/.test(v) ? "up" : /sell|bear/.test(v) ? "down" : "flat";
 }
 
-function scoreColor(score: number): string {
-  if (score >= 66) return "#30d158";
-  if (score >= 45) return "#f5a623";
-  return "#ff6b5a";
-}
+/** "Strong Buy" as "Strong buy". */
+const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s);
 
+const scoreTone = (score: number): Tone | undefined => (score >= 66 ? "good" : score >= 45 ? undefined : "bad");
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+// Sub-components
 
-function ScoreBar({ score }: { score: number }) {
+/** One weighted part of the verdict: its score, then what made it. */
+function PillarPart({ pillar, note }: { pillar: Pillar; note?: string }) {
   return (
-    <div style={{ height: 6, background: "rgba(255,255,255,0.06)", borderRadius: 3, overflow: "hidden", minWidth: 80 }}>
-      <div style={{ height: "100%", width: `${Math.max(0, Math.min(100, score))}%`, background: scoreColor(score), borderRadius: 3 }} />
+    <Group title={pillar.name.replace(" / ", " and ").replace(/ [A-Z]/g, (m) => m.toLowerCase())}
+      meta={pillar.score == null ? "no data" : <><Figure tone={scoreTone(pillar.score)}>{pillar.score.toFixed(0)}</Figure> / 100</>}>
+      {pillar.factors.map((f) => (
+        <div key={f.name} className="vt-h-row">
+          <span className="vt-h-k">{f.name}</span>
+          <span className="vt-h-v">{f.score.toFixed(0)}</span>
+          <Meter pct={f.score} />
+          <p className="vt-h-note">{tidyText(f.detail).replace(/ \(mapped \d+\/100\)$/, "")}</p>
+        </div>
+      ))}
+      {note && <p className="vt-h-body">{note}</p>}
+    </Group>
+  );
+}
+
+function ReadRow({ label, value, sub }: { label: ReactNode; value?: string; sub?: string }) {
+  if (!value) return null;
+  return (
+    <div className="vt-h-read">
+      <span>{label}</span>
+      <div>{value}{sub && <p className="vt-h-note">{sub}</p>}</div>
     </div>
   );
 }
 
-function PillarCard({ pillar }: { pillar: Pillar }) {
-  return (
-    <div style={{ background: "rgba(77,159,255,0.04)", border: "1px solid rgba(77,159,255,0.15)", borderRadius: 8, padding: "14px 16px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-        <span style={{ color: "#eef3fb", fontWeight: 600, fontSize: 14 }}>{pillar.name}</span>
-        <span style={{ color: scoreColor(pillar.score), fontWeight: 700, fontFamily: "Geist Mono, monospace", fontSize: 15 }}>
-          {pillar.score.toFixed(0)}
-          <span style={{ color: "#5a6b82", fontSize: 11 }}>/100</span>
-        </span>
-      </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {pillar.factors.map((f) => (
-          <div key={f.name} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "2px 12px", alignItems: "center" }}>
-            <span style={{ color: "#b3c2d8", fontSize: 12.5 }}>{f.name}</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <ScoreBar score={f.score} />
-              <span style={{ color: scoreColor(f.score), fontFamily: "Geist Mono, monospace", fontSize: 12, width: 26, textAlign: "right" }}>
-                {f.score.toFixed(0)}
-              </span>
-            </div>
-            <span style={{ gridColumn: "1 / -1", color: "#6b7c93", fontSize: 11, fontFamily: "Geist Mono, monospace" }}>{f.detail}</span>
-          </div>
-        ))}
-      </div>
-      {pillar.note && (
-        <p style={{ color: "#8a9bb3", fontSize: 11.5, marginTop: 10, fontStyle: "italic" }}>{pillar.note}</p>
-      )}
-    </div>
-  );
-}
-
-// ── Body ──────────────────────────────────────────────────────────────────────
+// Body
 // 2026-10-29: the report is its own component with its own /api/research
 // query so the cockpit can place it in a panel; the page below is header +
 // input + body. No input here — the host owns the symbol.
@@ -177,183 +167,110 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
     retryDelay: transientRetryDelay,
   });
 
+  if (error) return <Notice tone="bad">{extractErrorMessage(error, "The research report could not be loaded. Try again in a moment.")}</Notice>;
+  // In flight: a panel has no submit button to say so
+  if (ticker && isFetching && !data) return <div role="status"><Notice>Analyzing {ticker}…</Notice></div>;
+  if (!ticker && !isFetching) return <Notice>Enter a symbol to get a research verdict and the reasons for it.</Notice>;
+  // A 200 without a verdict (an empty or partial report) is not a report:
+  // say so instead of rendering fields that are not there (2026-10-29,
+  // the cockpit renders this body for every symbol at once).
+  if (data && !data.verdict && !isFetching) return <Notice>No research report came back for {ticker}.</Notice>;
+  if (!data?.verdict) return null;
+
+  const deal = data.catalyst?.catalyst.kind === "pending_acquisition" ? data.catalyst : null;
+  const news = data.catalyst?.news ?? [];
+  const filing = data.filing_read;
+  const opts = data.options;
+  // The engine repeats some part notes in its reads: each is shown once, the filing summary under Filings
+  const partNotes = data.pillars.map((p) => p.note).filter(Boolean);
+  const unlessNoted = (text: string) => (partNotes.includes(text) ? undefined : tidyText(text));
+
   return (
     <div>
-      {/* Empty state */}
-      {!ticker && !isFetching && (
-        <div style={{ textAlign: "center", padding: "48px 0", color: "#5a6b82" }}>
-          <Scale size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
-          <p style={{ fontSize: 14 }}>Enter a ticker to generate an explainable research verdict.</p>
+      {deal && (
+        <Notice tone="warn" title="Special situation: pending acquisition"
+          action={deal.catalyst.url ? <a className="vt-h-link inline-flex items-center gap-1" href={deal.catalyst.url} target="_blank" rel="noopener noreferrer">Source <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" /></a> : undefined}>
+          <p style={{ margin: "0 0 10px" }}>{tidyText(deal.assessment)}</p>
+          <Facts items={[
+            ...(deal.catalyst.deal_price != null ? [{ label: "Deal price", value: `$${deal.catalyst.deal_price.toFixed(2)}` }] : []),
+            ...(deal.upside_pct != null ? [{ label: "Upside", value: `${(deal.upside_pct * 100).toFixed(0)}%`, tone: (deal.upside_pct < 0 ? "down" : "up") as Tone }] : []),
+            ...(deal.downside_pct != null ? [{ label: "Downside", value: `${(deal.downside_pct * 100).toFixed(0)}%`, tone: "down" as Tone }] : []),
+            ...(deal.implied_close_prob != null ? [{ label: "Odds it closes, from the price", value: `~${(deal.implied_close_prob * 100).toFixed(0)}%` }] : []),
+          ]} />
+        </Notice>
+      )}
+
+      <Group title={data.ticker} meta={<>${data.price?.toFixed(2)}, as of {dayWords(data.as_of)}</>}>
+        <div className="vt-h-verdict"><Direction tone={wordTone(data.verdict)} size={22}>{sentence(data.verdict)}</Direction></div>
+        <p className="vt-h-note" style={{ marginTop: 4 }}>
+          Model conviction {data.conviction?.toFixed(1)}/10, overall score {data.composite_score?.toFixed(0)}/100
+        </p>
+        <p className="vt-h-lead">{tidyText(data.thesis)}</p>
+      </Group>
+
+      {news.length > 0 && (
+        <Group title="Recent news">
+          <ul className="vt-h-list" style={{ marginTop: 0 }}>
+            {news.slice(0, 5).map((n, i) => (
+              <li key={i}>
+                {n.url
+                  ? <a className="vt-h-link" href={n.url} target="_blank" rel="noopener noreferrer">{stripPictographs(n.headline)}</a>
+                  : <span>{stripPictographs(n.headline)}</span>}
+                {n.date && <p className="vt-h-note">{n.date}</p>}
+              </li>
+            ))}
+          </ul>
+        </Group>
+      )}
+
+      <Group title="What the score is made of" meta={`${data.pillars.length} weighted parts, each out of 100`}>
+        <div className="vt-h-parts">
+          {data.pillars.map((p) => (
+            <PillarPart key={p.name} pillar={p} note={p.note && p.note === filing?.summary ? "See Filings and context below." : tidyText(p.note)} />
+          ))}
         </div>
-      )}
+      </Group>
 
-      {/* In flight — a panel has no submit button to spin, so say it here */}
-      {ticker && isFetching && !data && !error && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "24px 0", color: "#8a9bb3", fontSize: 13 }}>
-          <RefreshCw size={14} className="spin" /> Analyzing {ticker}…
-        </div>
-      )}
-
-      {/* Error */}
-      {error && (
-        <div style={{ background: "rgba(255,69,58,0.06)", border: "1px solid rgba(255,69,58,0.3)", borderRadius: 8, padding: 16, color: "#ff6b5a", fontSize: 13 }}>
-          {(error as Error).message}
-        </div>
-      )}
-
-      {/* A 200 without a verdict (an empty or partial report) is not a report:
-          say so instead of rendering fields that are not there (2026-10-29,
-          the cockpit renders this body for every symbol at once). */}
-      {data && !error && !data.verdict && !isFetching && (
-        <div style={{ color: "#8a9bb3", fontSize: 13 }}>No research report came back for {ticker}.</div>
-      )}
-
-      {/* Report */}
-      {data && !error && data.verdict && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {/* Special-situation / catalyst banner */}
-          {data.catalyst && data.catalyst.catalyst.kind === "pending_acquisition" && (
-            <div style={{ background: "rgba(245,166,35,0.08)", border: "1px solid rgba(245,166,35,0.45)", borderRadius: 10, padding: "16px 20px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#f5a623", fontWeight: 700, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 8 }}>
-                <Megaphone size={16} /> Special situation — pending acquisition
-              </div>
-              <p style={{ color: "#eef3fb", fontSize: 13.5, margin: "0 0 10px", lineHeight: 1.55 }}>{data.catalyst.assessment}</p>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 18, fontFamily: "Geist Mono, monospace", fontSize: 12.5 }}>
-                {data.catalyst.catalyst.deal_price != null && (
-                  <span style={{ color: "#b3c2d8" }}>deal <b style={{ color: "#eef3fb" }}>${data.catalyst.catalyst.deal_price.toFixed(2)}</b></span>
-                )}
-                {data.catalyst.upside_pct != null && (
-                  <span style={{ color: "#30d158" }}>upside {(data.catalyst.upside_pct * 100).toFixed(0)}%</span>
-                )}
-                {data.catalyst.downside_pct != null && (
-                  <span style={{ color: "#ff6b5a" }}>downside {(data.catalyst.downside_pct * 100).toFixed(0)}%</span>
-                )}
-                {data.catalyst.implied_close_prob != null && (
-                  <span style={{ color: "#b3c2d8" }}>market-implied close odds <b style={{ color: "#f5a623" }}>~{(data.catalyst.implied_close_prob * 100).toFixed(0)}%</b></span>
-                )}
-              </div>
-              {data.catalyst.catalyst.url && (
-                <a href={data.catalyst.catalyst.url} target="_blank" rel="noopener noreferrer" style={{ color: "#4d9fff", fontSize: 11.5, marginTop: 8, display: "inline-block" }}>source ↗</a>
-              )}
-            </div>
+      {opts && (
+        <Group title="Options strategy">
+          <Facts items={[
+            ...(opts.snapshot.iv_rank != null ? [{ label: "IV rank", value: opts.snapshot.iv_rank.toFixed(0) }] : []),
+            ...(opts.snapshot.expected_move_30d != null ? [{ label: "Expected move, 30 days", value: `~${(opts.snapshot.expected_move_30d * 100).toFixed(1)}%` }] : []),
+            ...(opts.snapshot.hv_30d != null ? [{ label: "Realized volatility, 30 days", value: `${(opts.snapshot.hv_30d * 100).toFixed(0)}%` }] : []),
+          ]} />
+          <p className="vt-h-lead">{opts.strategy.structure}, <Direction tone={wordTone(opts.strategy.direction)}>{opts.strategy.direction}</Direction></p>
+          <p className="vt-h-body">{tidyText(opts.strategy.rationale)}</p>
+          {opts.strategy.legs.length > 0 && (
+            <ul className="vt-h-list">{opts.strategy.legs.map((leg, i) => <li key={i}>{tidyText(leg)}</li>)}</ul>
           )}
-
-          {/* Verdict banner */}
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 20, background: "rgba(77,159,255,0.05)", border: "1px solid rgba(77,159,255,0.2)", borderRadius: 10, padding: "18px 22px" }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                <span style={{ color: "#eef3fb", fontSize: 26, fontWeight: 800, fontFamily: "Geist Mono, monospace" }}>{data.ticker}</span>
-                <span style={{ color: "#b3c2d8", fontSize: 15, fontFamily: "Geist Mono, monospace" }}>${data.price?.toFixed(2)}</span>
-              </div>
-              <span style={{ color: "#6b7c93", fontSize: 11 }}>as of {data.as_of}</span>
-            </div>
-            <div style={{ flex: 1 }} />
-            <div style={{ textAlign: "right" }}>
-              <div style={{ color: verdictColor(data.verdict), fontSize: 24, fontWeight: 800 }}>{data.verdict}</div>
-              <div style={{ color: "#8a9bb3", fontSize: 12, fontFamily: "Geist Mono, monospace" }}>
-                conviction {data.conviction?.toFixed(1)}/10 · composite {data.composite_score?.toFixed(0)}/100
-              </div>
-            </div>
-          </div>
-
-          {/* Thesis */}
-          <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "14px 16px" }}>
-            <p style={{ color: "#dbe4f0", fontSize: 13.5, margin: 0, lineHeight: 1.55 }}>{data.thesis}</p>
-          </div>
-
-          {/* Recent news */}
-          {data.catalyst && data.catalyst.news && data.catalyst.news.length > 0 && (
-            <div>
-              <SectionTitle icon={<Newspaper size={15} />} text="Recent news" />
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {data.catalyst.news.slice(0, 5).map((n, i) => (
-                  <div key={i} style={{ display: "flex", gap: 8, fontSize: 12.5, color: "#b3c2d8" }}>
-                    {n.date && <span style={{ color: "#6b7c93", fontFamily: "Geist Mono, monospace", whiteSpace: "nowrap" }}>{n.date}</span>}
-                    {n.url
-                      ? <a href={n.url} target="_blank" rel="noopener noreferrer" style={{ color: "#cdd8e8", textDecoration: "none" }}>{n.headline}</a>
-                      : <span>{n.headline}</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Pillars */}
-          <div>
-            <SectionTitle icon={<Layers size={15} />} text="Pillars" />
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-              {data.pillars.map((p) => <PillarCard key={p.name} pillar={p} />)}
-            </div>
-          </div>
-
-          {/* Options strategy */}
-          {data.options && (
-            <div>
-              <SectionTitle icon={<Target size={15} />} text="Options strategy" />
-              <div style={{ background: "rgba(77,159,255,0.04)", border: "1px solid rgba(77,159,255,0.15)", borderRadius: 8, padding: "14px 16px" }}>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginBottom: 10, color: "#8a9bb3", fontSize: 11.5, fontFamily: "Geist Mono, monospace" }}>
-                  {data.options.snapshot.iv_rank != null && <span>IV rank {data.options.snapshot.iv_rank.toFixed(0)}</span>}
-                  {data.options.snapshot.expected_move_30d != null && <span>~{(data.options.snapshot.expected_move_30d * 100).toFixed(1)}% 30d expected move</span>}
-                  {data.options.snapshot.hv_30d != null && <span>HV {(data.options.snapshot.hv_30d * 100).toFixed(0)}%</span>}
-                </div>
-                <div style={{ color: "#eef3fb", fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
-                  {data.options.strategy.structure}
-                  <span style={{ color: "#6b7c93", fontWeight: 400, fontSize: 12, marginLeft: 8 }}>({data.options.strategy.direction})</span>
-                </div>
-                <p style={{ color: "#cdd8e8", fontSize: 13, margin: "0 0 8px", lineHeight: 1.5 }}>{data.options.strategy.rationale}</p>
-                {data.options.strategy.legs.length > 0 && (
-                  <ul style={{ margin: "0 0 8px", paddingLeft: 18, color: "#b3c2d8", fontSize: 12.5, lineHeight: 1.6, fontFamily: "Geist Mono, monospace" }}>
-                    {data.options.strategy.legs.map((leg, i) => <li key={i}>{leg}</li>)}
-                  </ul>
-                )}
-                {data.options.strategy.max_risk_note && (
-                  <p style={{ color: "#6b7c93", fontSize: 11, margin: 0 }}>{data.options.strategy.max_risk_note}</p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Filings + reads */}
-          <div>
-            <SectionTitle icon={<FileText size={15} />} text="Filings & context" />
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <ReadRow label="Filings" value={data.filing_read?.summary} sub={`sentiment: ${data.filing_read?.sentiment} · source: ${data.filing_read?.source}`} />
-              {data.filing_read?.catalysts?.length > 0 && (
-                <ReadRow label="Catalysts" value={data.filing_read.catalysts.join("; ")} />
-              )}
-              {data.filing_read?.red_flags?.length > 0 && (
-                <ReadRow label="Red flags" value={data.filing_read.red_flags.join("; ")} accent="#ff6b5a" />
-              )}
-              <ReadRow label="Supply/Demand" value={data.supply_demand_read} />
-              <ReadRow label="Market" value={data.market_note} />
-            </div>
-          </div>
-
-          {/* Risks */}
-          {data.risks?.length > 0 && (
-            <div>
-              <SectionTitle icon={<ShieldAlert size={15} />} text="Risks" />
-              <ul style={{ margin: 0, paddingLeft: 20, color: "#b3c2d8", fontSize: 13, lineHeight: 1.7 }}>
-                {data.risks.map((r, i) => <li key={i}>{r}</li>)}
-              </ul>
-            </div>
-          )}
-
-          {/* Footer meta + disclaimer */}
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: 12 }}>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", color: "#6b7c93", fontSize: 11, fontFamily: "Geist Mono, monospace", marginBottom: 8 }}>
-              <span>data source: {data.provider}</span>
-              <span>completeness: {(data.data_completeness * 100).toFixed(0)}%</span>
-            </div>
-            <p style={{ color: "#5a6b82", fontSize: 11, margin: 0, lineHeight: 1.5 }}>{data.disclaimer}</p>
-          </div>
-        </div>
+          {opts.strategy.max_risk_note && <p className="vt-h-note" style={{ marginTop: 8 }}>{tidyText(opts.strategy.max_risk_note)}</p>}
+        </Group>
       )}
+
+      <Group title="Filings and context">
+        <ReadRow label="Filings" value={filingWords(filing?.summary)}
+          sub={`Sentiment ${filing?.sentiment}, from -1 to 1. Source: ${filing?.source === "heuristic" ? "keyword scan" : filing?.source}.`} />
+        {filing?.catalysts?.length > 0 && <ReadRow label="Catalysts" value={tidyText(filing.catalysts.join("; "))} />}
+        {filing?.red_flags?.length > 0 && <ReadRow label={<Figure tone="bad">Red flags</Figure>} value={tidyText(filing.red_flags.join("; "))} />}
+        <ReadRow label="Supply and demand" value={unlessNoted(data.supply_demand_read)} />
+        <ReadRow label="Market" value={unlessNoted(data.market_note)} />
+      </Group>
+
+      {data.risks?.length > 0 && (
+        <Group title="Risks">
+          <ul className="vt-h-list" style={{ marginTop: 0 }}>{data.risks.map((r, i) => <li key={i}>{tidyText(r)}</li>)}</ul>
+        </Group>
+      )}
+
+      <div className="vt-h-legal">
+        <p style={{ margin: "0 0 6px" }}>Data source: {data.provider}. Completeness: {(data.data_completeness * 100).toFixed(0)}%.</p>
+        <p style={{ margin: 0 }}>{data.disclaimer}</p>
+      </div>
     </div>
   );
 }
 
-// ── Page ──────────────────────────────────────────────────────────────────────
+// Page
 
 export default function ResearchPage({ onSelectTicker }: { onSelectTicker?: (t: string) => void }) {
   // One symbol across the Trade world (lib/activeTicker): open on whatever
@@ -372,67 +289,21 @@ export default function ResearchPage({ onSelectTicker }: { onSelectTicker?: (t: 
 
   return (
     <div style={{ maxWidth: 960, margin: "0 auto", padding: "8px 0 48px" }}>
-      {/* Header */}
-      <div style={{ marginBottom: 18 }}>
-        <h1 style={{ color: "#eef3fb", fontSize: 22, fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
-          <Scale size={20} style={{ color: "#4d9fff" }} /> Research
-        </h1>
-        <p style={{ color: "#8a9bb3", fontSize: 13, margin: "6px 0 0" }}>
-          Explainable buy/sell verdict from six weighted pillars — fundamentals, valuation, supply/demand,
-          market context, SEC filings, and options — plus catalyst detection for special situations.
-        </p>
-      </div>
+      <h1 className="vt-h-verdict" style={{ margin: 0 }}>Research</h1>
+      <p className="vt-h-body">
+        A buy or sell verdict and the reasons for it, from six weighted parts: fundamentals, valuation, supply and demand,
+        market context, SEC filings and options. It also looks for special situations such as a pending acquisition.
+      </p>
 
-      {/* Search */}
-      <form onSubmit={submit} style={{ display: "flex", gap: 8, marginBottom: 22 }}>
-        <div style={{ position: "relative", flex: 1, maxWidth: 320 }}>
-          <Search size={15} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#5a6b82" }} />
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Enter a ticker (e.g. AAPL)"
-            style={{
-              width: "100%", padding: "10px 12px 10px 34px", background: "rgba(255,255,255,0.03)",
-              border: "1px solid rgba(77,159,255,0.2)", borderRadius: 6, color: "#eef3fb", fontSize: 14,
-              fontFamily: "Geist, sans-serif", outline: "none",
-            }}
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={isFetching}
-          style={{
-            padding: "10px 20px", background: "rgba(77,159,255,0.1)", border: "1px solid rgba(77,159,255,0.35)",
-            color: "#4d9fff", borderRadius: 6, fontSize: 13, fontWeight: 600, cursor: isFetching ? "default" : "pointer",
-            display: "flex", alignItems: "center", gap: 6, opacity: isFetching ? 0.6 : 1,
-          }}
-        >
-          {isFetching ? <RefreshCw size={14} className="spin" /> : <Search size={14} />}
-          {isFetching ? "Analyzing…" : "Research"}
-        </button>
+      <form onSubmit={submit} className="vt-h-bar" style={{ alignItems: "flex-end", margin: "16px 0 20px" }}>
+        <label className="vt-h-field" style={{ flex: "1 1 160px", maxWidth: 320 }}>
+          Symbol
+          <input className="vt-h-input" value={input} onChange={(e) => setInput(e.target.value)} placeholder="AAPL" />
+        </label>
+        <Button kind="primary" type="submit" disabled={isFetching}>{isFetching ? "Analyzing…" : "Research"}</Button>
       </form>
 
       <ResearchBody ticker={ticker || null} />
-    </div>
-  );
-}
-
-function SectionTitle({ icon, text }: { icon: React.ReactNode; text: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 7, color: "#8a9bb3", fontSize: 12, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: 10 }}>
-      {icon}
-      {text}
-    </div>
-  );
-}
-
-function ReadRow({ label, value, sub, accent }: { label: string; value?: string; sub?: string; accent?: string }) {
-  if (!value) return null;
-  return (
-    <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: 6, padding: "10px 14px" }}>
-      <div style={{ color: "#8a9bb3", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 3 }}>{label}</div>
-      <div style={{ color: accent || "#cdd8e8", fontSize: 13, lineHeight: 1.5 }}>{value}</div>
-      {sub && <div style={{ color: "#6b7c93", fontSize: 11, marginTop: 3, fontFamily: "Geist Mono, monospace" }}>{sub}</div>}
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { Route, Switch, useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { onSessionExpired } from "@/lib/authExpiry";
 import { Toaster } from "@/components/ui/toaster";
+import { toast } from "@/hooks/use-toast";
+import { usePageTitle } from "@/lib/pageTitle";
 import Home from "@/pages/home";
 import LoginPage from "@/pages/login";
 import LandingPage from "@/pages/landing";
@@ -100,13 +102,8 @@ function AppDashboard() {
     if (params.get("checkout") === "success" || params.get("welcome") === "pro") {
       // Refresh auth so tier=pro is reflected immediately
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      // Show a brief welcome (non-blocking)
-      setTimeout(() => {
-        try {
-          // toast() is the shadcn toast — wrapped in try in case it's not available yet
-          // Falling through silently is fine; the page itself reflects Pro state.
-        } catch {}
-      }, 100);
+      // The visitor just paid: say it worked, on the page they came back to.
+      toast({ title: "Thanks, your payment went through", description: "Your new plan can take a minute to show here." });
       // Strip the query params so the URL is clean on refresh
       window.history.replaceState({}, "", window.location.pathname + window.location.hash);
     }
@@ -175,6 +172,7 @@ function AppShell() {
 }
 
 function App() {
+  usePageTitle();
   // Clear the chunk-error retry flag once the app loads successfully.
   // This lets future stale-chunk failures (after another deploy) trigger a
   // fresh reload instead of being suppressed.
