@@ -111,7 +111,7 @@ export class PastSky {
     window.clearInterval(this.timer);
     this.ac?.abort();
     this.unregister();
-    try { if (this.o.map.getLayer(this.layer.id)) this.o.map.removeLayer(this.layer.id); } catch (e) { console.debug("[past sky] its layer is already gone with the map", e); }
+    try { if (this.o.map.getLayer(this.layer.id)) this.o.map.removeLayer(this.layer.id); } catch (e) { console.debug("[past sky] the layer went with its map", (e as Error)?.message); }
     this.layer.dispose();
   }
 
