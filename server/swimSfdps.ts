@@ -16,13 +16,26 @@
 //
 // VOLUME: nationwide Flight FIXM runs hundreds of messages/sec at peak, most
 // of them track/handoff updates. Each flight element is sniffed by string ops
-// first; only messages that can change a PLAN (FH plan, AH amendment, HX
-// cancel, or anything carrying route/altitude elements) get the full
+// first; only messages that can change a PLAN (FH plan, AH amendment, DH
+// departure, or anything carrying route/altitude elements) get the full
 // XML-lite parse. Everything else takes a regex light path (identity +
 // aerodromes + status) that refreshes TTL and, for a flight first seen
 // mid-air, records its FILED departure/arrival. The plan store is compact
 // (Float32-packed route) and bounded: 20k entries, 6h since last message,
 // removed on cancel/complete.
+//
+// MESSAGE MEANINGS, from the FAA's SFDPS Data Consumer Reference Manual v2.1.4
+// section 2.1 and the FIXM US extension's NasFlightStatusType (read 2026-12-27):
+//   HX  converted route: the fixes of the route ERAM just converted, sent again
+//       with EVERY FH and AH. NOT a cancellation. Until 2026-12-27 it was read
+//       as one, so a plan was thrown away moments after it was stored and came
+//       back from later messages without its times, tail number or requested
+//       altitude (seen live: DAL338 lost its ETA between two reads).
+//   DH  departure: the actual departure time and the ETA it gives.
+//   DROPPED  "data updates terminated before the flight landed"; whether it is
+//       still airborne is not known. The usual end of a flight leaving US
+//       radar over an ocean, so its plan is KEPT until droppedPlanOver().
+//   CANCELLED / COMPLETED  never flew / landed: removed.
 //
 // HONESTY: a FILED plan is exactly what the message carried. When only route
 // TEXT is present (no expanded point positions), the consumer draws the great
@@ -170,10 +183,10 @@ export interface SwimFlightMessage {
    *  "corridor" (1–2 filed fixes placed with the filed airports as context); absent when nothing was placed */
   routeKind?: SwimRouteKind;
   /** SFDPS message source code as carried (e.g. FH flight plan, AH amendment,
-   *  HZ track, HX cancellation — SFDPS 'source' attribute) */
+   *  HZ track, HX converted route — SFDPS 'source' attribute) */
   messageType: string | null;
   isAmendment: boolean;
-  /** cancelled / dropped (HX message or fdpsFlightStatus CANCELLED/DROPPED) */
+  /** cancelled (fdpsFlightStatus CANCELLED). DROPPED is not: see droppedPlanOver */
   isCancellation: boolean;
   /** fdpsFlightStatus COMPLETED — the flight is over; its plan leaves the store */
   isCompleted: boolean;
@@ -462,14 +475,17 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     }
   }
 
-  recordRouteShape(flight, agreed, expanded, routePoints.length, routeText);
+  // a departure message carries times, not a route: not a route that failed to place
+  if (routeText || expanded || (attr(flight, "source") ?? attr(message, "source"))?.trim().toUpperCase() !== "DH") {
+    recordRouteShape(flight, agreed, expanded, routePoints.length, routeText);
+  }
   if (routeText && routeKind !== "expanded") recordParserShadow(routeText, departure, arrival, routePoints.length > 0);
 
   const source = attr(flight, "source") ?? attr(message, "source");
   const messageType = source ? source.trim().toUpperCase() : null;
   const statusNode = findFirst(flight, "flightStatus");
   const flightStatus = attr(statusNode, "fdpsFlightStatus") ?? attr(statusNode, "flightStatus") ?? textOf(statusNode);
-  const isCancellation = messageType === "HX" || /CANCEL|DROPPED/i.test(flightStatus || "");
+  const isCancellation = /CANCEL/i.test(flightStatus || "");
   const isCompleted = /COMPLETED/i.test(flightStatus || "");
   const isAmendment = messageType === "AH" || !!findFirst(flight, "amendment");
 
@@ -623,9 +639,12 @@ const openTagOf = (chunk: string) => chunk.slice(0, Math.max(0, chunk.indexOf(">
 const sourceOf = (chunk: string, messageTag: string | null) =>
   (rx1(RX.source, openTagOf(chunk)) ?? rx1(RX.source, messageTag))?.toUpperCase() ?? null;
 
-/** Plan-bearing flight messages get the full parse; the rest the light path. */
+/** Plan-bearing flight messages get the full parse; the rest the light path.
+ *  HX repeats the FH/AH it follows as ERAM's converted fixes: the plan keeps
+ *  the route of the FH/AH, so HX only refreshes it (light path). */
 export function needsFullParse(chunk: string, source: string | null): boolean {
-  if (source === "FH" || source === "AH" || source === "HX") return true;
+  if (source === "HX") return false;
+  if (source === "FH" || source === "AH" || source === "DH") return true;
   return RX.planBearing.test(chunk);
 }
 
@@ -646,7 +665,7 @@ export function lightFlight(chunk: string, messageTag: string | null): SwimFligh
     cruiseAltFt: null, routeText: null, routePoints: [],
     messageType: source,
     isAmendment: false,
-    isCancellation: source === "HX" || /CANCEL|DROPPED/i.test(status || ""),
+    isCancellation: /CANCEL/i.test(status || ""),
     isCompleted: /COMPLETED/i.test(status || ""),
     timestamp: isoMs(rx1(RX.timestamp, open) ?? rx1(RX.timestamp, messageTag)),
     departureTime: null, position: null, flightStatus: status,
@@ -764,6 +783,18 @@ const keep = (next: string | null | undefined, prev: string | null | undefined):
   if (next == null) return prev ?? null;
   return next === prev ? prev : detachString(next);
 };
+
+/** a DROPPED flight this long past its ETA is over */
+export const SWIM_DROPPED_AFTER_ETA_MS = 90 * 60_000;
+/** a DROPPED flight with no ETA is given up this long after its last message */
+export const SWIM_DROPPED_NO_ETA_MS = 2 * 3600_000;
+
+/** Is a plan whose updates stopped before landing over by its own times? (A
+ *  DROPPED plan stays on file until then; any other status is never "over" here.) */
+export function droppedPlanOver(p: Pick<StoredSwimPlan, "flightStatus" | "arrivalTime" | "updatedAt">, now: number): boolean {
+  if (!/DROPPED/i.test(p.flightStatus || "")) return false;
+  return p.arrivalTime != null ? now - p.arrivalTime > SWIM_DROPPED_AFTER_ETA_MS : now - p.updatedAt > SWIM_DROPPED_NO_ETA_MS;
+}
 
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
@@ -941,7 +972,7 @@ export class SwimPlanStore {
     const out: StoredSwimPlan[] = [];
     for (const k of keys) {
       const p = this.byKey.get(k);
-      if (p && now - p.updatedAt <= ttl && (p.departure || p.arrival)) out.push(p);
+      if (p && now - p.updatedAt <= ttl && (p.departure || p.arrival) && !droppedPlanOver(p, now)) out.push(p);
     }
     return out;
   }
@@ -956,7 +987,7 @@ export class SwimPlanStore {
       const p = this.byKey.get(k);
       if (!p) { set.delete(k); continue; }
       if (now - p.updatedAt > (this.opts.ttlMs ?? SWIM_PLAN_TTL_MS)) { this.remove(k); continue; }
-      if (!includeBare && !p.departure && !p.arrival) continue;
+      if (!includeBare && ((!p.departure && !p.arrival) || droppedPlanOver(p, now))) continue;
       if (!best || p.updatedAt > best.updatedAt) best = p;
     }
     return best;
