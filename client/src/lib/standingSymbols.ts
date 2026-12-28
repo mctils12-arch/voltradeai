@@ -261,9 +261,10 @@ export class StandingSymbols {
     for (const [p, v] of Object.entries(layout)) this.map.setLayoutProperty(id, p, v);
   }
 
-  dispose(): void {
+  /** `mapLives` false: the map was removed before this. */
+  dispose(mapLives = true): void {
     this.off();
     this.map.off("styleimagemissing", this.missing);
-    this.lower(Infinity);
+    if (mapLives) this.lower(Infinity);
   }
 }

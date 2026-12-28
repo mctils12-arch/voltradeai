@@ -7587,7 +7587,7 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const standing = new StandingSymbols({ map: map as unknown as StandMap, cityNames: ["places-city"] });
-    return () => { try { standing.dispose(); } catch { /* the map is gone, and its layers with it */ } };
+    return () => standing.dispose(mapRef.current === map);   // a removed map has no layers left to lay flat
   }, [mapReady]);
 
   // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
