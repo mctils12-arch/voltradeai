@@ -152,6 +152,24 @@
    }
   },
   {
+   "id": "cell_sites",
+   "label": "Cell sites in FCC cellular licences (HIFLD, last edition)",
+   "layer": "cell_sites",
+   "storage": "repo",
+   "builder": "scripts/cell_sites_build.py",
+   "artifacts": [
+    "client/public/cellsites/cell_sites.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 26280,
+   "budget_s": 600,
+   "rebuild_note": "HIFLD published its last edition on 2025-08-25 and the service still carries it; checked each quarter in case a newer one appears. Licence sites change slowly, so the file is called stale only after three years.",
+   "shrink": {
+    "feature_count": 0.05,
+    "on_buildings": 0.1
+   }
+  },
+  {
    "id": "data_centers",
    "label": "Data centers (OpenStreetMap telecom= / building= data_center, nearest mapped substation)",
    "layer": "data_centers",

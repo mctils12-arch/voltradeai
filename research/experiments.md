@@ -127666,6 +127666,20 @@ NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
 
+## 2026-12-27 (owner-asked map wish list, 17:10 ET) [PRODUCT] — Cell sites from phone companies' FCC licences as a map layer (scripts/cell_sites_build.py + test, client/src/lib/cellSites.ts + test, client/public/cellsites/cell_sites.json, datamap.tsx wiring, registry files) (v1.0.1807)
+TERRITORY: T-CLIENT + T-DATACORE, one new layer. The communication towers layer is unchanged.
+ASK (Mike, 2026-12-08): cell towers, with rooftop ones on the actual buildings. The FCC tower registrations we draw leave out structures too short to need registering, which is most cell sites.
+SOURCE: FCC cellular licence locations as HIFLD compiled them. HIFLD Open has closed; the public feature service still carries the last edition (data edited 2025-08-25). US government work, public domain, fine on a paid site.
+RESULT: 24,148 licence entries at 22,155 places. 9,078 places have no FCC tower registration, so they are new to the map. 431 are on a building.
+WHAT IT DOES NOT DO: show most city rooftops. A licence in this band names the sites that set the edge of its area; Charlotte has one within 5 km of its centre. No public US list has the rest. The panel, legend and every card say so.
+CHOICES: a carrier is named only where the holder's name says so (215 filed names; a partnership whose owner is not in its name stays "another or local company"); two licences at one position are one site; the street address field is never read, because many are a landowner's home.
+COST: 1.75 MB (459 KB compressed) fetched only when the layer is switched on; 22,155 symbols, no overlap below zoom 9.
+REGISTRY PIN: layersRegistry PINNED_GAP 264 -> 265, a new layer without an lod block, as for data_centers.
+LIMITS: positions not checked against imagery; `npm run visual` not run (no browser in this container).
+SPEED, IN A REAL BROWSER (Chrome on a laptop, Dec 27, one drawn frame timed with the layer off, thinned and whole, in turn): tilted at zoom 5.6 the layer cost about 7 ms a frame, because all 22,155 symbols were placed to draw 843. Each site now carries the lowest zoom it can be seen at (first in its 8-pixel square, sites on buildings first): about 2 ms, 809 drawn. Whole US at zoom 3.9: about 1 ms either way, 561 drawn against 762. From zoom 9 every site is there.
+ROLLBACK: revert.
+STARVED: no (next: the ship traffic page and the AT&T Long Lines towers, both waiting on a source's permission).
+
 ## 2026-12-27 (owner-asked map wish list, 16:40 ET) [PRODUCT] — A first visit to the map now has state borders and time zone lines on, beside country borders (client/src/lib/mapViewMemory.ts + test, one source credit in datamap.tsx, datacore/attributions.json, scripts/visual_check.mjs) (v1.0.1806)
 TERRITORY: T-CLIENT, the first-visit layer list only. The shape of the border lines belongs to another task open today and is not touched.
 ASK (Mike, Dec 2026): the default view should have state and country borders and time zone lines always on, rather than power plants. The Dec 5 change took the power plants and ten others off; the state borders and time zone lines were never added.

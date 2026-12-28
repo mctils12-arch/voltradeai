@@ -1339,6 +1339,11 @@
    "row": "dataset:plate_readers",
    "note": "client reads /tiles/plate_readers.pmtiles + plate_readers.meta.json (scripts/plate_readers_build.py; OpenStreetMap ALPR nodes via Overpass)"
   },
+  "cell_sites": {
+   "source": "row",
+   "row": "dataset:cell_sites",
+   "note": "client fetches /cellsites/cell_sites.json (scripts/cell_sites_build.py; FCC cellular licence locations compiled by HIFLD)"
+  },
   "data_centers": {
    "source": "row",
    "row": "dataset:data_centers",

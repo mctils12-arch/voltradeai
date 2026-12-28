@@ -350,6 +350,54 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cell_sites": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cell_sites",
+   "version": "20261227T211511Z-3b4784ef",
+   "status": "published",
+   "built_at": "2026-12-27T21:15:11Z",
+   "builder": {
+    "script": "scripts/cell_sites_build.py",
+    "git_sha": "7e34d2387ba877c3d771cfa8e63ac10aea51fa9a",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "FCC cellular licence locations, HIFLD Cellular Towers (last edition)",
+     "as_of": "2025-08-25",
+     "licence": "US government work (public domain)",
+     "id": "hifld",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 24148
+    }
+   ],
+   "source_date": "2025-08-25",
+   "licence": "US government work (public domain)",
+   "attribution": "FCC cellular licences, compiled by HIFLD (public domain)",
+   "feature_count": 22155,
+   "coverage": {
+    "filings": 24148,
+    "on_buildings": 431,
+    "unregistered": 9078
+   },
+   "artifacts": [
+    {
+     "path": "client/public/cellsites/cell_sites.json",
+     "bytes": 1750844,
+     "sha256": "abc56ebf4c45821b7371e34e4cd2b65b48d3aa5b55adc60c871200818c938fc0"
+    }
+   ],
+   "bytes": 1750844,
+   "content_hash": "sha256:3b4784ef73f28ac912adf0fd8e6e87e995796aecae5f13af0760ab8685dacc1c",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "class_airspace": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "class_airspace",

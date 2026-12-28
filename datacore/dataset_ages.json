@@ -57,6 +57,13 @@
    "source_date": "2026-08-11T13:20:00Z",
    "feature_count": 3143
   },
+  "cell_sites": {
+   "dataset_id": "cell_sites",
+   "version": "20261227T211511Z-3b4784ef",
+   "built_at": "2026-12-27T21:15:11Z",
+   "source_date": "2025-08-25",
+   "feature_count": 22155
+  },
   "class_airspace": {
    "dataset_id": "class_airspace",
    "version": "20261227T005553Z-4922dbe0",
