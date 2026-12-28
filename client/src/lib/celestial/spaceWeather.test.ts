@@ -124,6 +124,10 @@ test("each switch turns off its own drawing, tells the panel, and all four off d
   layer.set(asSpaceWeather({ cmes: [cme()], flares: [], regions: [spot({ carrLon: 210 })], at: { cmes: T } }, null));
   const all = paint();
   assert.equal(all.fronts, 1); assert.ok(all.magnetosphere && all.radiationPath && all.windArms > 0 && calls > 0);
+  // Earth's own name sits on a cloud headed for Earth: the eruption's name moves to a free line, it is not dropped
+  assert.equal(all.labels.length, 1);
+  layer.drawUnder(env); layer.drawLabels(env, [{ x: 0, y: 409, w: 1400, h: 32 }]); assert.equal(layer.state().labels.length, 1);
+  layer.drawUnder(env); layer.drawLabels(env, [{ x: 0, y: 0, w: 1400, h: 850 }]); assert.equal(layer.state().labels.length, 0, "no room, no name");
   let told = 0; const off = subscribeSpaceWeatherLayers(() => { told++; });
   setSpaceWeatherLayer("wind", false); assert.equal(paint().windArms, 0); assert.equal(layer.state().fronts, 1);
   setSpaceWeatherLayer("storms", false); assert.equal(paint().fronts, 0); assert.equal(layer.state().magnetosphere, false);

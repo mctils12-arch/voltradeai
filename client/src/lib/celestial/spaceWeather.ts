@@ -640,13 +640,18 @@ export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
         const left = (Date.parse(f.cme.start) - env.timeMs);
         const a = `Eruption, ${kms(f.cme.speedKms)}`, b = `left ${hours(left)} ago · ${f.earthAtBy ? "may touch Earth" : f.offEarthDeg > 90 ? "far side, away from Earth" : "misses Earth"}`;
         const w = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
-        const x = Math.min(env.w - w - 8, p.x + 10), y = p.y;
-        // an eruption is behind or before the Sun's disc: its name would sit on the Sun's face
-        const sr = env.sun.discPx / 2;
-        if (!env.sun.behind && sr > 40 && Math.hypot(Math.max(x, Math.min(env.sun.x, x + w)) - env.sun.x, y - env.sun.y) < sr + 6) continue;
-        if (p.x < 4 || p.x > env.w - 4 || y < 60 || y > env.h - 110 || x < 60) continue;
+        if (p.x < 4 || p.x > env.w - 4) continue;
+        const x = Math.min(env.w - w - 8, p.x + 10), sr = env.sun.discPx / 2;
+        // the cloud headed for Earth sits where Earth and Venus have their names: a name moves up or down its cloud to a free line
+        const free = (y: number): boolean => {
+          if (y < 60 || y > env.h - 110 || x < 60) return false;
+          // an eruption is behind or before the Sun's disc: its name would sit on the Sun's face
+          if (!env.sun.behind && sr > 40 && Math.hypot(Math.max(x, Math.min(env.sun.x, x + w)) - env.sun.x, y - env.sun.y) < sr + 6) return false;
+          return !rects.some((r) => x - 4 < r.x + r.w && x + w + 4 > r.x && y - 16 < r.y + r.h && y + 16 > r.y);
+        };
+        const y = [0, 34, -34, 68, -68].map((d) => p.y + d).find(free);
+        if (y === undefined) continue;
         const box = { x: x - 4, y: y - 16, w: w + 8, h: 32 };
-        if (rects.some((r) => box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
         rects.push(box);
         ctx.strokeStyle = "rgba(2,4,9,0.85)"; ctx.lineWidth = 3; ctx.lineJoin = "round"; // readable on its own cloud
         ctx.strokeText(a, x, y - 7); ctx.strokeText(b, x, y + 7);

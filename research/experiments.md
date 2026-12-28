@@ -7662,7 +7662,24 @@ history never rebased onto the squashed merge, PR #1148 diffed as BOTH
 commits against `main` — reproposing already-merged content. Verified,
 not assumed: fetched both branches locally and ran `git merge-tree
 $(git merge-base origin/main origin/claude/eloquent-dijkstra-x5mye2)
-origin/main origin/claude/eloquent-dijkstra-x5mye2` — real `<<<<<<<`
+origin/main origin/claude/eloquent-dijkstra-x5mye2` — real `## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1871)
+TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
+WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
+CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
+FIX: feed, merge and search run in a worker; planes are one instanced draw (client/src/planeapp/fleetLayer.ts) with the site's icons, colours, sizes and 35% far-out thinning, moved by the shader and eased onto each new fix; layout is measured once; the track is rebuilt at most every 20 s with the live fixes drawn as its tail; frames are drawn when something would move an eighth of a point. Pixel ratio steps down only if frames stay over 21 ms.
+SAME AS THE SITE: imagery, colour lift, sky, borders, velocity lines, 3D shapes, track, curtain, filed route (its own modules, imported). Tap: zoom 9.2, tilt 55, follow.
+SECOND PASS, same day (owner: "It should show where it came from not just from where I clicked"; "I should be able to pull the card down and then still have the plane in view and the move around"; "With all the map detail"):
+(1) Departure: our archive holds a fix every few minutes and often nothing before somebody looked, so a track began mid-flight. New read-only GET /api/data/aircraft/daytrace/:hex (server/aircraftDayTrace.ts) returns one opened plane's whole current day from globe.adsb.lol, the source trackedPlanes.ts already reads for tracked tails; one request per plane per 3 min, 20 a minute in all, 24 held. The app fills it with our archive where it has nothing within 90 s, and a silence at cruise on both sides, crossed at close to the plane's own speed, no longer cuts the flight. What still isn't recorded is the filed route from the departure airport, dashed, and the card says so. No line when the recording shows a departure from somewhere else.
+(2) Card: a hard pull down used to read as "close" and drop the plane. It now settles as an 82 px strip (route, altitude, speed) with the plane selected; it can be pulled from its body too; a cancelled touch no longer throws it to the top. A button by the card stays with the plane or lets go; moving the map lets go. Found while checking that by hand: following called jumpTo between the finger landing and the drag starting, and jumpTo resets the gesture handlers, so the map could not be dragged off a followed plane. The camera now holds while a finger is down.
+(3) Details: place names, state lines, roads and airport names from the site's own sources (client/src/planeapp/details.ts), one button hides them. airports.json is written at build time from datacore/aircraft/airports_min.json. The site's 3D terrain is not in it.
+BACK (2026-12-28): the page had no back step of its own, so the phone's back button left it with a card open. client/src/planeapp/back.ts makes search and the card one history step each, in a browser and in another app's web view. The page is now built before the text files are compressed, so its script is sent compressed like the site's. A filed route that the server holds back from visitors is said to be held back, not missing.
+SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the owner's own. server/trackedAccess.ts sends it, and takes changes to it, only from the signed-in owner; everyone else gets an empty list that says why, on the plane page, on the map's panel, from /fleet with no tails named and in /find's tracked mark. The poller, its log and the archive read the registry on the server and are unchanged. Tests: server/trackedAccess.test.ts, 2.
+CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
+TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
+LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
+
 conflicts in `package.json`/`package-lock.json` (version regression
 1.0.967→1.0.961) and in both `research/*.md` files (competing appends).
 This fully explains why the PR could never cleanly auto-merge. The zero-
@@ -127980,6 +127997,7 @@ COST: none. Google bills the root request only.
 ROLLBACK: revert.
 STARVED: no.
 
+<<<<<<< HEAD
 ## 2026-12-27 (owner-asked map wish list, 15:50 ET) [PRODUCT] — The Sun's weather among the planets: eruptions, flares, radiation, solar wind and Earth's magnetic shield in the space view (server/solarEvents.ts + test, client/src/lib/celestial/spaceWeather.ts + test, spaceFrame.ts, datamap.tsx, one route) (v1.0.1805)
 TERRITORY: T-CLIENT space view, plus one keyless reader and route. Other tasks open today own the layers, the Moon and terrain, satellites and the plane card; none of their files' subjects are touched.
 ASK (Mike's wish list since July): space weather drawn in the solar system view. Until now it was only aurora and numbers on the Earth map.
