@@ -150,9 +150,12 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(nav, /\.\.\.\(fc \? \{ elevation: 0 \} : \{\}\)/, "the padding is the page's");
   assert.match(page, /if \(flightFollowRef\.current \|\| centredRef\.current\?\.plane\) return planeGroundPoint\(\);/, "a held plane is measured from the ground behind it: from its shadow it always looks off centre, and was let go");
+  assert.match(page, /insetsFrom\(\{ left: b\.left \+ free\.left/, "the Legend never lies over what a card is about");
+  assert.match(page, /padSlideRef\.current = map\.isEasing\(\);/, "a slide that is cut short does not leave the rig waiting");
   assert.match(page, /yieldRig=\{\(\) => padSlideRef\.current \|\| /);
   assert.doesNotMatch(nav, /elevation: followElev/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
+  assert.match(nav, /const syncFromMap = \(\) => \{\s*lockRef\.current = null;/, "Follow off and on again glides from the view there is");
   const marker = page.slice(page.indexOf("const updateFlightMarker = "), page.indexOf("const paintFollowedTrail = "));
   assert.ok(marker.length > 500);
   assert.doesNotMatch(marker, /jumpTo\(/, "the 300 ms fallback recenter was a second writer");

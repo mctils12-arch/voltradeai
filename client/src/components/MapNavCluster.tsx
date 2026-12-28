@@ -301,7 +301,10 @@ export default function MapNavCluster({
       return { lng: want.lng + f.lock.dLng, lat: clampLat(want.lat + f.lock.dLat), zoom };
     };
 
+    /** the rig's numbers are the map's again. A lock measures from the craft, so it cannot outlive this: one kept
+     *  from the last follow made the next begin with a jump, half a zoom level out */
     const syncFromMap = () => {
+      lockRef.current = null;
       const c = map.getCenter();
       const v = { bearing: map.getBearing(), pitch: map.getPitch(), zoom: map.getZoom(), lng: c.lng, lat: c.lat };
       rig.cur = { ...v };
@@ -316,8 +319,7 @@ export default function MapNavCluster({
       dtRef.current = dt;
       if (suspendedRef.current) { activeRef.current = false; lockRef.current = null; return; }
       if (craft()) { // held buttons and keys turn the satellite camera; its own frame draws it
-        lockRef.current = null; // a plane follow left behind starts again from the view it is given
-        syncFromMap();
+        syncFromMap(); // a plane follow left behind starts again from the view it is given
         heldRef.current.tick(dt);
         keysRef.current.forEach((k) => keyFns[k]?.(dt));
         if (heldRef.current.size() > 0 || keysRef.current.size > 0) rafRef.current = requestAnimationFrame(frame);
@@ -325,8 +327,7 @@ export default function MapNavCluster({
         return;
       }
       if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
-        lockRef.current = null; // on from the view the hand or the flight leaves
-        syncFromMap();
+        syncFromMap(); // on from the view the hand or the flight leaves
         if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
         else activeRef.current = false;
         return;
@@ -392,7 +393,6 @@ export default function MapNavCluster({
         // follow just ended — hand the ground-clamped camera back, and take
         // the rig's own numbers from it (they were the craft's)
         followWasRef.current = false;
-        lockRef.current = null;
         groundCamera(map);
         syncFromMap();
       }

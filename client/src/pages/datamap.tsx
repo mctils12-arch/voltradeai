@@ -204,7 +204,7 @@ import { satelliteIdentityLines, nameStemForOperator, buildNoradIndex } from "@/
 // follow; this file owns the camera easing and the stop conditions.
 import { followTarget } from "@/lib/orbital/follow";
 import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
-import type { CameraMap } from "@/lib/orbital/craftCameraMap";
+import { insetsFrom, type CameraMap } from "@/lib/orbital/craftCameraMap";
 import type { CraftFrame } from "@/lib/orbital/craftCamera";
 import { courseBetween, type Craft } from "@/lib/orbital/craftPose";
 import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
@@ -412,7 +412,7 @@ import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type Ho
 import { groundBehind } from "@/lib/planeCamera";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
-import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
+import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
@@ -5700,6 +5700,7 @@ export default function DataMapPage() {
     const card = detail && !spaceActive ? detailCardRef.current : null;
     // the altitude dock (under a phone's card it is not on screen)
     const dock = profileShown && !(cardFull && !detailMin) ? box.closest(".vt-map-page")?.querySelector<HTMLElement>("[data-vt-flight-profile]") ?? null : null;
+    const legend = legendFloatRef.current;
     let gone = false, landing = false;
     const fit = () => {
       if (gone) return;
@@ -5715,8 +5716,13 @@ export default function DataMapPage() {
       const w = box.clientWidth, h = box.clientHeight;
       // a card the arbiter has moved for now (an open search sheet) goes back: it does not move the view
       if (!go && card?.getAttribute("data-vt-displaced")?.includes('"left"')) return;
-      const pad = viewPadding(card && { left: card.offsetLeft, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight },
+      const free = viewPadding(card && { left: card.offsetLeft, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight },
         w, h, cardFull ? 64 : 0, dock ? h - dock.offsetTop : 0);
+      // the Legend stands beside an open card, on a short window right over the plane: the middle moves off it, the
+      // shortest way, as for a locked satellite
+      const b = box.getBoundingClientRect(), l = card && legend?.getBoundingClientRect();
+      const off = l ? insetsFrom({ left: b.left + free.left, top: b.top + free.top, right: b.right - free.right, bottom: b.bottom - free.bottom }, [], [l]) : NO_PAD;
+      const pad: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }
@@ -5726,14 +5732,18 @@ export default function DataMapPage() {
       // (named, not left to the camera: a plane can still be a way off its clicked spot when its card changes size)
       // a locked plane slides too: the rig lets the camera go for the length of it (yieldRig)
       const held = heldTarget();
-      padSlideRef.current = true;
-      map.once("moveend", () => { padSlideRef.current = false; });
       map.easeTo({ padding: pad, duration: 260, center: held ? [held.lng, held.lat] : landing ? map.getCenter() : map.unproject(mid) });
+      // read after it starts: a slide it cuts short, or one that needs no time (reduced motion), has ended by now
+      padSlideRef.current = map.isEasing();
+      if (padSlideRef.current) map.once("moveend", () => { padSlideRef.current = false; });
     };
     fit();
     const ro = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
     if (dock) ro?.observe(dock);
-    return () => { gone = true; ro?.disconnect(); };
+    // the arbiter puts the Legend in its place a frame after the card is up
+    const mo = legend && card ? new MutationObserver(() => { if (!isPanelDragging()) fit(); }) : null;
+    if (legend) mo?.observe(legend, { attributes: true, attributeFilter: ["style", "data-vt-crowded"] });
+    return () => { gone = true; ro?.disconnect(); mo?.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown]);
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
