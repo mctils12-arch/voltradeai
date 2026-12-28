@@ -36,6 +36,31 @@ each on every mouse move: 94 questions with 47 such layers. With terrain on each
 chip back at least twice, and the first of them waits for the chip to finish drawing. FIX: one question
 for all layers per mouse move, one read per spot. Same layers entered and left at the same moves.
 
-## Not yet checked
-Neither has been tried on the live map in a real browser. The rest of a track rebuild (samples, time zones,
-geometry) is about 20 ms on the same server and stays.
+## Checked on the live map (Dec 28, 10:20 to 10:50 AM ET, owner's laptop, Chrome)
+The same page with the fix switched on and off, back to back; every pair was run twice.
+
+Following an airliner: tilt 66, zoom 9.9, terrain, curtain and filed route on, tracks of 813 to 1,038 points:
+
+| window, live version | frames a second | stops over 0.2 s | longest stops |
+|---|---|---|---|
+| 2560x1305, v1.0.1867, without | 5.0 and 7.6 | 8 and 9 in 20 s | 1,529 and 827 ms |
+| the same, with | 10.9 and 13.2 | 1 and 0 | 289 and 137 ms |
+| 1081x2047 (phone size), v1.0.1870, without | 8.3 and 8.1 | 6 and 6 in 15 s | 433 and 471 ms |
+| the same, with | 10.3 and 9.8 | 0 and 0 | 101 and 115 ms |
+
+300 heights asked both ways at one moment: none differ. A private jet with NO filed route shows no stops either way,
+so the route's questions every 2 s are the larger part.
+
+Mouse moves over uptown, tilt 64, zoom 10.2, 24 layers on (48 questions a move), 2560x1249:
+
+| | median | 9 in 10 under | longest |
+|---|---|---|---|
+| without | 617 and 570 ms | 825 and 873 ms | 1,504 ms |
+| with | 28 and 25 ms | 45 and 35 ms | 86 ms |
+
+The hand cursor was the same at all 32 spots.
+
+## Left
+About 20 ms of page work a frame outside the map's own drawing while a plane is followed (phone size): the
+follow camera's `jumpTo` 6, height questions 4, the route curtain's frame work 3, one read of `clientWidth` that forces a
+page layout 4. The rest of a track rebuild (samples, time zones, geometry) is about 20 ms and stays.
