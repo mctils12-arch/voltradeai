@@ -118,8 +118,11 @@ export class VesselLayer implements CustomLayerInterface {
   }
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
+  /** how long it is on screen, CSS px (0 = its symbol) */
+  getSelectedPx(): number { return this.shown ? this.shownPx : 0; }
 
   private paintSelected: (() => void) | null = null;
+  private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
@@ -131,6 +134,7 @@ export class VesselLayer implements CustomLayerInterface {
     const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(s.model), wake);
     this.one.setItems([{ ...s, hi: true, close, floorPx: floor * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) }], s.mercX, s.mercY);
     if (!this.one.size) return false;
+    this.shownPx = px;
     this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
       this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }), this.one.boxOf(gl, this.map, this.frame, { dateMs: Date.now() }));
     return true;

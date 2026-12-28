@@ -3,6 +3,29 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
+TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
+ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
+FOUND 1: a graphics chip counts in 32 bits, and a place on the whole earth in 32 bits is good to 1 or 2 m. The step changes as the plane moves, so it jumped: the plain shape, drop line, dot and the end of the track at every close zoom, the 3D models only while the map is still part globe (a jet up high without 3D terrain). MapLibre hands custom layers the globe's matrix in 32 bits too (the flat one comes in doubles).
+FOUND 2: the follow camera is worked out on the globe. Where the map is flat its aim was 30 m off for a jet at 35,000 ft: 80 px at the old closest zoom, off the top of the view from closer. The globe's own aim was 0.1% short of the height (MapLibre lifts by 6371008.8 m and zooms on 6378137 m).
+FOUND 3: MapLibre's near plane stands 150 m off for a jet up high, which cut track and plain shape from up close; the smoothing box and the close-up mesh went by the ground's zoom, not the plane's distance.
+CHANGED: vtNear3D (glElev): the CPU projects one point at the plane in doubles, every vertex is a short way from it. planeCamera is exact on both maps and blends as MapLibre does. A held plane has its own end of the zoom: where it is 1.2 times as long as the view's shorter side; near the ground the old end stays, so no blank tiles.
+MEASURED: the layer's real code and shaders, run frame by frame on a software graphics chip (Mesa), jet at 35,000 ft, 230 m/s, closest zoom of today (17.5): largest step between two frames 3 px (A321 model, globe) and 8 px (plain shape, 3D terrain) before, 0.0 to 0.2 after; 68 to 125 px above the middle before, under 6 after. By the shader's own output at zoom 20: 16 to 45 px before, 0.000 after.
+TESTS: 7 new; planeCamera.test's own model of MapLibre's lift corrected to 6371008.8.
+NOT CHECKED YET: in a browser. SATELLITES seen close have the same fault in satMesh.ts and modelLayer.ts; they can use the same helper.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 12:42 ET) [REPAIR] — THE TAG OVER A FOLLOWED PLANE HOLDS STILL (client/src/lib/air/planeTag.ts + .test.ts new; flightTrackLayer.ts, MapNavCluster.tsx, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, the selected plane. No server file, data source or layer. Draft: the owner sees it before it goes live.
+ASK: "It get laggy on the plane and the card that is displayed above as well shakes", following a jet on the tilted map near Richmond.
+FOUND: the camera, the plane's position and the map's drawing each ran on their own animation callback. The tag was placed with the view of the last drawn frame and the plane's next position, so it stood off by one frame's travel; frames are not equally long, so that gap changed all the time, and the browser rounds a box placed by left/top to whole pixels.
+CHANGED: a plane the camera holds is moved in the step that moves the camera, and the tag is placed from inside the track layer's own draw, with that frame's view, by a transform. A tag that stands still rests on whole pixels; one that moves is not rounded. A frame's matrix is kept in doubles, as MapLibre hands it over.
+MEASURED: by calculation, on MapLibre's own transform with uneven frames (17 to 83 ms), a jet at 434 kt, tilt 60, zoom 13: the old tag changed its pixel in 1,189 of 1,800 frames and swung 1.3 px, 13 px at zoom 16.5; the new one changes in none. Zoomed out past zoom 11 the old one held still too unless the map was being moved.
+ALSO LOOKED AT: satellites and ships have no such tag; the planned route's labels are placed inside their own draw already.
+TESTS: 5 new. The map's speed itself is another piece of work (#2254 and after).
+NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (found in the live check of v1.0.1872; goes out inside the 3D models follow-up) [REPAIR] — RESET VIEW IN ONE PRESS WHILE A PLANE IS CENTERED (client/src/components/MapNavCluster.tsx)
 TERRITORY: T-CLIENT, the map's own controls. No layer, data source or server file.
 FOUND LIVE: with a plane's card open and the plane centered, the first press of Reset view only let go of the plane; the second one moved the view.
@@ -20,6 +43,43 @@ SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to 
 TESTS: 4 new.
 NOT CHECKED YET: in a browser with a live plane.
 ROLLBACK: revert.
+
+## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
+VERSION: v1.0.1878 (main at v1.0.1875).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, with a photo of the tilted map following a plane): "It need to render way faster and not show tiles".
+IN THE PHOTO: a staircase of sharp tiles with a flat green sheet behind it, light and dark squares, some blurred ones.
+CAUSES (read in the code and in maplibre-gl 5.24):
+1. The green sheet is the pinned level 5 photo, 5 km a pixel. For a missing tile MapLibre looks for a coarser one only among those on the map: it does not ask for one and does not look in its own cache, so ground that comes into view has nothing else.
+2. A photo tile that had arrived was held back from the 3D ground by our own bake batcher until the camera had been still for 0.3 s, or for 2 s, and then one ground tile every 4 frames. Following a plane the camera never rests.
+3. Tilted 30 to 60 degrees without terrain, full-size tiles were asked for up to the horizon.
+4. From about level 12 on Esri's photo is made of scenes with a tone each; a tilted view shows several levels at once.
+5. MapLibre never asks again for a tile that failed: while testing, the photo server refused a while and whole views stayed green until the camera went elsewhere.
+CHANGED: 1 coarser levels are asked for first, kept, and stand in for whatever is missing; 2 a ground tile whose photo is complete is redrawn on the next frame, two a frame at most, one still filling every 0.4 s, everything else as before; 3 far ground takes larger tiles from 30 degrees on, in windows of a million CSS pixels or more, with half MapLibre's allowance for slant (its own rule left the distance soft); a phone's view stays as it was; 4 each tile from level 12 on takes the broad tone of the coarser one it lies in, one small draw per tile, detail untouched, open water keeps its own blue, and the photo's extra contrast and saturation ease off between zoom 9 and 12; 5 a failed tile in view is asked for again after 1.5, 4, 10, 30 and 60 s, not when the server has none (404).
+SIMULATED (MapLibre's own tile manager and camera, 32 requests at a time, 2560 x 1200, share of the screen with nothing but the level 5 sheet, average over 6 s): 1,500 px/s drag at 400 ms a tile 63% -> 7% (the first 0.4 s only); zoom 11 to 15 17% -> 7%; opening at 55 degrees without terrain 169 -> 91 tiles, all sharp after 2.4 -> 1.2 s. With terrain the coarse tiles add 14% to the load and the last sharp tile comes 0.15 to 0.4 s later.
+LIVE MAP, the owner's computer, 2560 x 1305, this code loaded into the open page, 4 layers on:
+- opening a tilted view (zoom 13, 60 degrees, no terrain), places not seen before, 4 pairs: 272-275 -> 118-128 tiles; green sheet gone never within 6.5 s -> 0.9-1.1 s; all sharp later than 6.5 s -> 4.0-4.4 s; middle frame 73-84 -> 38-50 ms.
+- the same place twice near Charlotte, new code first, so the old one had the browser's cache: all sharp 6.5 -> 3.6 s and 5.9 -> 3.5 s.
+- moving fast (20 times a 200 m/s plane), no terrain: green sheet 20% of the picture on average -> 0; middle frame 108 -> 66 ms.
+- opening with 3D terrain, 3 pairs: sheet gone 5.5-6.2 -> 1.5-2.4 s, all sharp 5.5-6.2 -> 4.6-5.5 s. Moving fast with it: sheet 29% -> 0.3%; middle frame 190 -> 123 ms.
+- phone size (412 x 860, on the computer): 1.0-1.2 s before and 1.2 s after; the far-tile rule was taken out for phones after this, because the distance was softer.
+LOOKED AT: Charleston (sea), Charlotte, Las Vegas, New York, Rocky Mountain National Park, farmland. South of Charlotte and near Atlanta blue, brown and green scenes now read as one ground; a faint line stays where two scenes meet.
+NOT DONE: a real phone; the retry was tested against MapLibre's own tile manager, not against a refusing server.
+ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
+
+## 2026-12-28 (owner report from the live map, 12:40 ET; market open, draft only) [REPAIR] — SATELLITES: no more fall to the ground, no camera move to the ground spot, a mark that reads at any tilt, and a satellite you can hit (client/src/lib/orbital/{craftCamera,craftCameraHost,groundMark,satTap,modelLayer}.ts + tests; client/src/pages/datamap.tsx; client/src/index.css)
+VERSION: v1.0.1882 (main read v1.0.1873; open PRs hold numbers up to 1.0.1885).
+TERRITORY: T-CLIENT, the satellites layer. The shared tap decision (lib/tapPick, hooks/useTapPick) is not touched.
+ASK (owner, about satellites): hard to click on, and the map thinks something else was clicked; the ground dot looks wrong at an angle; ground lock ends on a blue screen; with the ground spot on as well the view shoots there too fast to see, and the camera is not needed at the ground dot at all.
+FOUND 1 the limit that keeps the camera above the ground when it swings UNDER a craft (v1.0.1872) was measured from the point the view circles. For the ground lock that point is on the ground: past a tilt of about 50 it left some hundred metres. Live: zoom 5.5 became 19.9 over open sea. The same happened for the first frames of ANY lock taken from a tilted map (live: 4.8, 17, 7.6, 4.7).
+FOUND 2 a tap was measured to the MIDDLE of a satellite, 11 px at most for a mouse. The followed one is drawn up to 900 px wide: a tap on its wing took the bay below.
+FOUND 3 the ground spot was one 5 px dot lying flat on the ground, with nothing to say what it belongs to.
+CHANGED: 1 above the horizon the limit is measured from the craft and comes in with the glide; below it nothing changes. 2 the ground lock is gone from the page and the camera; the ground spot switch only shows the mark. 3 the mark is a target that faces the reader, with a dashed line straight up to the satellite, drawn behind it. 4 a satellite counts to the edge of its picture (lib/orbital/satTap). 5 the tools are 38 px high with real icons and carry the satellite's name, which opens its card.
+TESTS: 27 locks from tilted maps, most of which fail on the old limit; tap, mark and tools tests. The two ground lock checks now cover the lock and Orbit in its place.
+NOT CHECKED: a real phone; `npm run visual`.
+STILL OPEN, for the tap decision's own fix: hooks/useTapPick eyeKm reads the eye's height without the raised middle of a lock, so a satellite locked at 1,400 km can count as "above the eye" and lose to a name on the ground.
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
@@ -128148,6 +128208,19 @@ FOUND: on the live site after v1.0.1872, tapping craft and zooming (3D models th
 (5) BACK TO LIVE (#2263, its own entry above), first try in a browser with a live plane: on a wide screen opening a past flight folded the card to nothing at the top edge. The time bar is a new one for each flight, and the card's height was still measured from the old one, gone. Both effects that read the bar now start over with it.
 TESTS: craftCamera.test.ts +1, programCache.test.ts +2, planeCamera.test.ts and planeCardActions.test.ts extended. visual_check --page craftmodels counts the program builds (1; the old code: 2), looks 40 times at the tapped plane across the crossing, measures the button row at 1440, 768, 390 and 360 px, and presses Reset view 2.6, 1 and 0.6 s after Inspect. --page detailcard opens a past flight at four sizes, presses Back to live, and on a wide screen Escape: past flight first, the card stays.
 NOT CHECKED: the live site, a phone, how long the one program takes on the owner's laptop.
+
+## 2026-12-28 (owner, 12:40 ET) [REPAIR] — A tap in space stays in space while a satellite has the camera (client/src/lib/tapPick.ts, hooks/{useTapPick.tsx,useSpaceJunk.ts}, pages/datamap.tsx) (v1.0.1882)
+TERRITORY: T-CLIENT, the live map page.
+ASK (owner, verbatim): "So issues with sar hard to click on and it has a different it thinks i click on something else". His photo: a satellite locked over Panama, space junk all around it, and the open card is a bay's name, "Ensenada de Cazones".
+FOUND: while a satellite had the camera, space junk refused every tap, but it was still drawn. So a tap on a dot fell through to what lay behind it, and a place name answers a tap anywhere on its text. The locked satellite's own picture, up to 400 px wide, did not count either: only its middle did.
+CHANGED:
+- While a satellite has the camera, only what is in space answers, within 6 px of a mouse or 9 px of a finger. A piece of junk that opens this way ends the lock, and comes to the middle once the map is back. Anything else opens nothing: off the satellite the tap lets go of it, as before.
+- On the large picture of a picked plane or ship the same holds: what lies behind it does not answer.
+- Opening a card moved the middle of the view off the Legend even when nothing was held there: on a tilted view the whole picture leapt, and a tapped piece of junk went from y 387 to 759 or off the top. It moves now only for something in the middle.
+- A name written on the map (a town, a bay: text without a mark) comes after every mark and line in reach, and before areas.
+CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
+NOT CHECKED: a real mouse on the live map.
+COST: none.
 ROLLBACK: revert.
 STARVED: no.
 

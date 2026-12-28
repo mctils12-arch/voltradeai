@@ -114,7 +114,7 @@ test('pickNearestAircraft: nearest within tolerance, honest miss outside it', ()
 
 test('shader contract: altitude-aware projection, GLOBE-guarded cull identical to the orbital layers, world-space heading, pixel-constant size measured at the anchor', () => {
   const src = AIR_VERT_SRC('/* prelude stub */', '#define GLOBE');
-  assert.ok(src.includes('vtProject3D(g_xy, a_inst.z * u_altScale * a_altFrac)'),
+  assert.ok(src.includes('vtNear3D(d, a_inst.z * u_altScale * a_altFrac)') && src.includes('vec2 d = vec2(a_inst.x - u_vtRef.x, a_inst.y - u_vtRef.y) + a_vel * u_dtSec;'),
     'anchor = GLIDED position + REAL altitude (terrain-exaggeration matched, drop-line fraction)');
   // GLIDE contract (the satLayer shader-glide pattern): dead-reckoned
   // anchor = poll position + broadcast velocity × capped elapsed seconds,
@@ -376,15 +376,15 @@ test('buildAircraftInstances: climb packs at [8] from vertical_rate_ms / velocit
 test('shader contract: the mesh is laid out in WORLD space along the track and flight-path angle, then projected per vertex', () => {
   const src = AIR_VERT_SRC('/* prelude stub */', '');
   assert.ok(src.includes(AIR_WORLD_GLSL), 'the shared world-space vertex function is compiled in');
-  assert.ok(src.includes('gl_Position = airWorldVertex(anchor, g_xy, altM, a_inst.w, a_climb, a_local.xyz,'),
+  assert.ok(src.includes('gl_Position = airWorldVertex(anchor, d, altM, a_inst.w, a_climb, a_local.xyz,'),
     'every vertex goes through airWorldVertex with the glided anchor, track heading and climb');
   // the GLSL frame is airAttitudeFrame line for line
   assert.ok(AIR_WORLD_GLSL.includes('vec3 rightW = vec3(cos(h), -sin(h), 0.0);'), 'wings stay level');
   assert.ok(AIR_WORLD_GLSL.includes('vec3 upW = vec3(-sin(h) * sin(g), -cos(h) * sin(g), cos(g));'));
   assert.ok(AIR_WORLD_GLSL.includes(`clamp(atan(climb) * ${AIR_PITCH_EXAGGERATION.toFixed(2)}, -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}))`),
     'pitch = exaggerated flight-path angle, clamped');
-  assert.ok(AIR_WORLD_GLSL.includes('vec2 vxy = xy + vec2(o.x, -o.y) / mPerMerc;'), 'north is -y in mercator');
-  assert.ok(AIR_WORLD_GLSL.includes('return vtProject3D(vxy, altM + o.z);'),
+  assert.ok(AIR_WORLD_GLSL.includes('vec2 vd = d + vec2(o.x, -o.y) / mPerMerc;'), 'north is -y in mercator');
+  assert.ok(AIR_WORLD_GLSL.includes('return vtNear3D(vd, altM + o.z);'),
     'each vertex projected exactly like the anchor (same function, same datum)');
   assert.ok(src.includes('v_color.rgb *= a_local.w'), 'face shading from the mesh');
 });
