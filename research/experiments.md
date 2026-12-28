@@ -128016,17 +128016,6 @@ TESTS: planStoreRestart.test.ts 6 new; 160 in the plan, find and feed files pass
 ROLLBACK: revert; the file is ignored and can stay.
 STARVED: no.
 
-## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1875)
-ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
-FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
-CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
-MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, then all of it on the live map (Dec 28, 10:26 to 10:36 ET, on and off back to back).
-PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
-RESULT: PRIOR MISSED. The middle frame was about 10% shorter (phone size 60 to 69 ms became 58 to 61; large window close up 137 to 164 became 124 to 130, all from the joined icons). The picture matched: 0 pixels for the ground pieces, 23 of 3.2 million for icons that cover each other.
-TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
-ROLLBACK: revert.
-STARVED: no.
-
 ## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
 VERSION: v1.0.1857.
 WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
@@ -128065,6 +128054,29 @@ SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the o
 CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
 TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
 LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner's thread, 11:45 ET) [REPAIR] — Whole-day plane tracks: asked at the provider's present address, and a failure is recorded instead of read as "no flights" (server/dayTraceSource.ts, trackedPlanes.ts, aircraftDayTrace.ts, routes.ts) (v1.0.1875)
+TERRITORY: server aircraft modules. DRAFT until the owner has seen it.
+SEEN: on the live site GET /api/data/aircraft/daytrace answered "empty" for planes in the air, so the plane page drew their start as a dashed estimate. Found by the plane page's thread.
+CAUSE: the provider's live map is at https://adsb.lol (its own llms.txt); the code still asked globe.adsb.lol. fetchDayTrace turned every failure into an empty list and logged nothing, so neither the route nor the 15-minute backfill of the tracked planes showed it. NOT KNOWN: the status this server was given, and since when.
+TERMS, read 2026-12-28 on adsb.lol's pages: data ODbL 1.0; 500 requests a day per address without a key, stated for api.adsb.lol. Nothing is said there about the map's track files, so requests are kept few.
+CHANGED: (1) adsb.lol, our own User-Agent, no Referer, no key. (2) dayTraceSource.ts: ok / none (404) / refused / failed, one log line per change. (3) 401, 403 or 429 stops every request for 6 h (30 min for 429, or Retry-After if longer); a refusal is never answered with another address or name. (4) The backfill asks for a plane heard since its last answer, a quiet one every 6 h; it was every plane every 15 minutes. (5) The daytrace answer carries `upstream`, the owner's tracked list `day_trace`.
+HISTORY: the tracked planes' permanent log is written from the live feeds and never from this source, so it lost nothing to this. The backfill's extra points go to the shared hour files, which are kept 30 days. Past days are in the provider's daily archive (github.com/adsblol/globe_history, ODbL).
+TESTS: dayTraceSource.test.ts, 8; one existing expectation follows the new address.
+NOT CHECKED: that the new address answers this server. `upstream` says so within a minute of the release; if it is refused, ask the provider.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1875)
+ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
+FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
+CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
+MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, then all of it on the live map (Dec 28, 10:26 to 10:36 ET, on and off back to back).
+PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
+RESULT: PRIOR MISSED. The middle frame was about 10% shorter (phone size 60 to 69 ms became 58 to 61; large window close up 137 to 164 became 124 to 130, all from the joined icons). The picture matched: 0 pixels for the ground pieces, 23 of 3.2 million for icons that cover each other.
+TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
 ROLLBACK: revert.
 STARVED: no.
 

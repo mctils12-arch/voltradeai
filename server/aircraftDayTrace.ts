@@ -3,13 +3,16 @@
 //
 // WHY. Our own archive holds a fix every few minutes for an ordinary plane, and often
 // nothing from before anyone looked at it, so a flight seemed to begin where it was
-// tapped. globe.adsb.lol serves the day as its whole receiver network heard it
+// tapped. adsb.lol serves the day as its whole receiver network heard it
 // (trackedPlanes.ts already reads it for the tracked tails; ODbL).
 //
 // LIMITS. One request per plane per DAY_TRACE_TTL_MS however many people look, at most
 // DAY_TRACE_MAX_PER_MIN a minute in all, answers held in memory only. A failure is an
 // empty answer that says so: the app then draws the filed route, dashed, instead.
+// `upstream` says how the provider last answered (ok | none | refused | failed), so an
+// empty day can be told apart from a source that stopped answering (2026-12-28).
 import type { Express } from "express";
+import { createDayTraceSource, dayTraceSource, type DayTraceSource } from "./dayTraceSource";
 import { fetchDayTrace } from "./trackedPlanes";
 import { registerHeapGauge } from "./heapDiag";
 
@@ -17,7 +20,6 @@ export const DAY_TRACE_TTL_MS = 3 * 60_000;
 export const DAY_TRACE_EMPTY_TTL_MS = 60_000;
 export const DAY_TRACE_MAX_PER_MIN = 20;
 export const DAY_TRACE_CACHE = 24;
-export const DAY_TRACE_TIMEOUT_MS = 10_000;
 /** fixes kept per plane: a fix every few seconds for a full day is more than a phone can draw */
 export const DAY_TRACE_MAX_ROWS = 6000;
 export const DAY_TRACE_FIELDS = ["t", "lat", "lon", "alt_baro_m", "on_ground"] as const;
@@ -35,11 +37,11 @@ export function dayTraceRows(fixes: readonly Fix[], max = DAY_TRACE_MAX_ROWS): D
   return out;
 }
 
-export function createDayTraces(deps: { fetchImpl: typeof fetch; headers: Record<string, string>; now?: () => number }) {
+export function createDayTraces(deps: { fetchImpl: typeof fetch; now?: () => number; source?: DayTraceSource }) {
   const now = deps.now ?? Date.now;
   const held = new Map<string, DayTraceAnswer>(), pending = new Map<string, Promise<DayTraceAnswer>>();
+  const source = deps.source ?? createDayTraceSource({ now });
   let sent: number[] = [];
-  const timed: typeof fetch = (url, init) => deps.fetchImpl(url, { ...init, signal: AbortSignal.timeout(DAY_TRACE_TIMEOUT_MS) });
   const get = (hex: string): Promise<DayTraceAnswer> => {
     const t = now(), hit = held.get(hex);
     if (hit && t - hit.at < (hit.rows.length ? DAY_TRACE_TTL_MS : DAY_TRACE_EMPTY_TTL_MS)) return Promise.resolve(hit);
@@ -49,7 +51,7 @@ export function createDayTraces(deps: { fetchImpl: typeof fetch; headers: Record
     // over the limit: what is already held, however old, rather than one more request
     if (sent.length >= DAY_TRACE_MAX_PER_MIN) return Promise.resolve(hit ?? { status: "busy", at: t, rows: [] });
     sent.push(t);
-    const p = fetchDayTrace(hex, timed, deps.headers).then((fixes): DayTraceAnswer => {
+    const p = fetchDayTrace(hex, deps.fetchImpl, source).then((fixes): DayTraceAnswer => {
       const rows = dayTraceRows(fixes);
       const a: DayTraceAnswer = rows.length || !hit ? { status: rows.length ? "ok" : "empty", at: now(), rows } : { ...hit, at: now() };
       held.delete(hex); held.set(hex, a);
@@ -59,18 +61,18 @@ export function createDayTraces(deps: { fetchImpl: typeof fetch; headers: Record
     pending.set(hex, p);
     return p;
   };
-  return { get, size: () => held.size };
+  return { get, size: () => held.size, upstream: () => source.status() };
 }
 
 const HEX_RE = /^[0-9a-f]{6}$/;
 export function registerAircraftDayTraceRoute(app: Express, deps: Parameters<typeof createDayTraces>[0]): void {
-  const traces = createDayTraces(deps);
+  const traces = createDayTraces({ source: dayTraceSource, ...deps }); // one gate with the tracked planes' backfill
   registerHeapGauge("aircraftDayTrace.held", () => ({ entries: traces.size(), cap: DAY_TRACE_CACHE }));
   app.get("/api/data/aircraft/daytrace/:hex", async (req, res) => {
     const hex = String(req.params.hex || "").toLowerCase();
     if (!HEX_RE.test(hex)) return res.status(400).json({ error: "icao24 hex required (6 hex digits)" });
     const a = await traces.get(hex);
     res.set("Cache-Control", "public, max-age=60");
-    res.json({ hex, kind: "raw", at: a.at, status: a.status, fields: DAY_TRACE_FIELDS, rows: a.rows, source: "adsb.lol receiver network, current day (ODbL)", honesty: "recorded fixes only: nothing is filled in between them" });
+    res.json({ hex, kind: "raw", at: a.at, status: a.status, fields: DAY_TRACE_FIELDS, rows: a.rows, upstream: traces.upstream(), source: "adsb.lol receiver network, current day (ODbL)", honesty: "recorded fixes only: nothing is filled in between them" });
   });
 }
