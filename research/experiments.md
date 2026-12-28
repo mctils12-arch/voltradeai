@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,glidePace,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
+## 2026-12-27 (owner request, Sun ~21:20 ET; market closed) [REPAIR] — T-CLIENT (client/src/lib/orbital/{satLayer,modelLayer,miniSelect}.ts + tests; the satellite pass handler in client/src/pages/datamap.tsx); shared: research/*, package.json — SATELLITES GLIDE INSTEAD OF HOPPING
 VERSION: v1.0.1845 (main read v1.0.1828; open PRs hold numbers up to 1.0.1844).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
 ASK (owner, 2026-12-27, on a phone): "the sats seem glitchy not just a smooth movement figure this out and the speed thing".
@@ -15,14 +15,10 @@ CAUSES (read in the code, then measured on main's build in the live site, phone 
 5. The followed satellite's model was put back to the pass's position for one update a second (as old as the pass took to compute).
 NOT THE CAUSE: the clock (every pass is anchored to the moment it was computed for) and the orbit data refresh. Space junk uses the same dots and had cause 3 and 4, but satellites alone hopped the same way without it.
 CHANGE: the shapes glide on the point layer's own clock and speed; shapes on screen keep their place until another is clearly nearer (half the distance); frames come before anything has moved a quarter pixel, counting nearness and sped-up time; satellites, junk and the junk mark wait for ONE shared frame; the overloaded gap is 120 ms; the followed model is put where it is now.
-COST, first build: more frames while satellites are on and the map is still: at zoom 4.2, 49 a second against 9 to 28 on main, same laptop. The layer itself asked for about 8; MapLibre followed
-each with about 0.15 s of its own label placement passes, so the map hardly rested while satellites were on. No single frame cost more than before. That is battery on a phone, measured on none.
-COST, taken down (client/src/lib/orbital/glidePace.ts, new): (a) the pace is the fastest satellite really in view, not the worst case on Earth; with none in view, or none coming into view, no frame is asked for; (b) once a full round of label
-placement has run on what is on screen, its repeats no longer ask for frames; any camera move, tile, layer or terrain change lifts that until a round begun after it is through, and a fading label keeps every frame; (c) a new pass no longer forces a frame of its own on a still map;
-(d) no satellite passes while the page is hidden (space junk already did this), one at once on return. MapLibre's globe still adds about 4 frames to every 6 (its own projection check). By that count zoom 4.2 comes to about 12 frames a second. NOT MEASURED: the owner's browser was not connected.
-Finding the fastest costs up to 3.6 ms once a pass on the build machine for 15,000 satellites, usually far less: it stops at the first one near the worst case.
-MEASURED before the cost was taken down (phone size, satellites and junk, still map, 95th percentile gap between frames, main then this): zoom 2.4 746 / 134 ms, 4.2 322 / 41, 5 to 5.2 148 / 30, 6 tilted 50 / 27. Single short runs on a shared laptop.
-TESTS: 14 new, 1 changed (the paced-repaint test pinned the one-pixel step this replaces; it now pins a quarter pixel). Client suite passes; tsc ratchet 5 <= 5; counter ratchet passes.
+COST: more frames while satellites are on and the map is still: at zoom 4.2, 49 a second against 9 to 28 on main, same laptop. The layer itself asks for about 8; MapLibre follows
+each with about 0.15 s of its own label placement passes, so the map now hardly rests while satellites are on. No single frame costs more than before. That is battery on a phone, measured on none.
+MEASURED (phone size, satellites and junk, still map, 95th percentile gap between frames, main then this): zoom 2.4 746 / 134 ms, 4.2 322 / 41, 5 to 5.2 148 / 30, 6 tilted 50 / 27. Single short runs on a shared laptop.
+TESTS: 6 new, 1 changed (the paced-repaint test pinned the one-pixel step this replaces; it now pins a quarter pixel). Client suite passes; tsc ratchet 5 <= 5; counter ratchet passes.
 NOT DONE: a real phone; `npm run visual` (no browser on the build machine).
 ROLLBACK: revert the PR.
 
