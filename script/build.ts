@@ -64,6 +64,9 @@ async function buildAll() {
     logOverride: { "empty-import-meta": "silent" },
   });
 
+  // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
+  await esbuild({ entryPoints: ["server/skyReader.ts"], platform: "node", bundle: true, format: "cjs", outfile: "dist/sky-reader.cjs", define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo
   // datacore/ tree), so server code that READS these from disk at
