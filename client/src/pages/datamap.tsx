@@ -36,7 +36,7 @@ import {
   COAL_CATEGORY_ICON, COAL_CATEGORY_LABEL, coalGradeColor, COAL_GRADE_COLOR, COAL_GRADE_UNKNOWN_COLOR,
   COAL_TERMINAL_TYPE_ICON, COAL_TERMINAL_TYPE_LABEL, coalTerminalStatusColor,
   IRON_ORE_STATUS_LABEL, ironOreStatusColor,
-  IRON_STEEL_TECH_LABEL, ironSteelTechColor, summarizeFurnaceUnits,
+  IRON_STEEL_TECH_LABEL, ironSteelTechColor,
   CHEMICAL_FEEDSTOCK_LABEL, chemicalFeedstockColor,
   LNG_SHIPYARD_COUNTRY_LABEL, lngShipyardCountryTier, LNG_SHIPYARD_COUNTRY_COLOR,
 } from "@/lib/mapIcons";
@@ -55,7 +55,7 @@ import GraphView from "./graph";
 import StreamsView from "./streams";
 import QualityDashboardView from "./qualityDashboard";
 import { fireSatelliteName, firesEmptyNote, firesSourceNote } from "@/lib/fireSource";
-import { addPerimeterLayers, removePerimeterLayers, perimeterDetail, perimeterStatusNote, pointFeatureOwnsClick, FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID, FIRE_PERIM_POLL_MS, PERIM_ICON, PERIM_TYPE_ORDER, PERIM_TYPE_COLOR, PERIM_TYPE_LABEL, type PerimResponse } from "@/lib/firePerimeters";
+import { addPerimeterLayers, removePerimeterLayers, perimeterDetail, perimeterStatusNote, perimeterAnswers, FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID, FIRE_PERIM_POLL_MS, PERIM_ICON, PERIM_TYPE_ORDER, PERIM_TYPE_COLOR, PERIM_TYPE_LABEL, type PerimResponse } from "@/lib/firePerimeters";
 import SignalLadderView from "./signalLadder";
 import ValidatedSignalsView from "./validatedSignals";
 import PipelineHealthDashboardView from "./pipelineHealthDashboard";
@@ -102,6 +102,7 @@ import VehicleComplaintsView from "./vehicleComplaints";
 import BankFailuresView from "./bankFailures";
 import UsaspendingContractsView from "./usaspendingContracts";
 import PortDwellView from "./portDwell";
+import { dwellCaveatText } from "@/lib/portDwellView";
 // W6 ANALYST pane (console charter): lazy chunk — a closed pane loads no
 // analyst code at all (zero-cost-when-off spirit) and never polls.
 const AnalystPane = lazy(() => import("@/components/AnalystPane"));
@@ -411,6 +412,13 @@ import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
+import { cardTime, chipsAndRows, plainDate, titleCaseName } from "@/lib/cardText";
+import { alertCard, borderUpdatedText, countyRateText, fireDetectedAt, laneStatusWords, nuclearTestName, quakeCard } from "@/lib/hazardCards";
+import { chemicalPlantCard, coalMineCard, coalTerminalCard, ironOreMineCard, lngShipyardCard, METHANE_RADIUS_KM, methanePlumeCard, steelPlantCard } from "@/lib/gemCards";
+import { siteAbout, siteEventText } from "@/lib/siteCard";
+import { layerDescription, layerSource } from "@/lib/layerText";
+import { registerGridAreas, type GridAreaCard } from "@/lib/gridAreas";
+import { militaryCard, isInstallation } from "@/lib/militaryCard";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
@@ -423,7 +431,7 @@ import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAG
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, applyPipelineColorMode, PIPELINE_GEM_FILE, type PipeGemDoc, type PipeProps } from "@/lib/pipelines";
 import { serviceLegendRows, readLineColorModes, saveLineColorModes, LINE_COLOR_KEY, LINE_COLOR_MODES, type LineColorLayer, type LineColorMode } from "@/lib/serviceState";
-import { upsertTideLayer, removeTideLayer, tideCard, tideStatusNote, residLegendRows, TIDE_ICON, TIDE_LAYER_ID, TIDE_POLL_MS, type TideDetail, type TidePayload } from "@/lib/tideGauges";
+import { upsertTideLayer, removeTideLayer, tideCard, tideOpeningCard, TIDE_LOADING_NOTE, TIDE_UNAVAILABLE_NOTE, tideStatusNote, residLegendRows, TIDE_ICON, TIDE_LAYER_ID, TIDE_POLL_MS, type TideDetail, type TidePayload } from "@/lib/tideGauges";
 import { useTideGauge } from "@/components/TideGauge";
 import { addMonitorLayer, removeMonitorLayer, monitorDetail, monitorStatusNote, AIR_MONITORS_LAYER_ID, AIR_MONITORS_POLL_MS, AIR_MONITOR_ICON, AIR_MONITOR_ICON_NONE, NO_READING_COLOR, PRELIMINARY_NOTE, type MonitorDoc, type TrendPoint as AirTrendPoint } from "@/lib/airMonitors";
 import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
@@ -445,9 +453,9 @@ import { withDatasetAge } from "@/lib/datasetAge";
 // historic infrastructure events (map work order Part 5): reported sabotage, cuts and ruptures, following the Time Machine
 import { addInfraLayer, applyInfraAxis, disposeInfraLayer, infraEventCard, infraEventsVisible, infraStatusNote, INFRA_LAYER_ID, INFRA_ICON_OFFICIAL, INFRA_ICON_AREA, INFRA_ASSET_COLOR, INFRA_ASSET_LABEL, INFRA_LEGEND_OFFICIAL, INFRA_LEGEND_AREA, type InfraDoc } from "@/lib/infraEvents";
 import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
-import { addHurricaneLayers, removeHurricaneLayers, pickStormHit, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
+import { addHurricaneLayers, removeHurricaneLayers, stormHitForTap, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
-import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, fmtAltitudeCompact, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
+import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, fmtAltitudeCompact, getUnits, setUnits, subscribeUnits, splitUnit, M_PER_FT, kilotonnesWords, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
 import { attachPanelFrames } from "@/lib/panelFrames";
 import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPadding, type Pad } from "@/lib/cardSheet";
@@ -2330,7 +2338,7 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon="vt-power" color={camdUtilizationColor(0.6)} label="EPA CAMD Util. 50-75%" />
                     <LegendIcon icon="vt-power" color={camdUtilizationColor(0.35)} label="EPA CAMD Util. 25-50%" />
                     <LegendIcon icon="vt-power" color={camdUtilizationColor(0.1)} label="EPA CAMD Util. <25%" />
-                    <span className="vt-legend-note">ground-truth capacity utilization from EPA's own unit-level CEMS reporting (TX pilot, quarterly) — not fuel type</span>
+                    <span className="vt-legend-note">share of the quarter each plant's units ran, as reported to the EPA (Texas plants, by quarter). Colour is not the fuel.</span>
                   </>
                 )}
                 {enabled.nrc_reactor_status && (
@@ -2439,7 +2447,7 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ background: STEEL_RAW_ZERO, opacity: 0.5 }} /> Reports 0 mined (faint)</span>
                     <span className="vt-legend-chip"><i style={{ background: "transparent", border: `1px solid ${STEEL_RAW_NO_DATA}` }} /> No GEM record (outline only)</span>
                     <span className="vt-legend-note">{choroplethLegendNote(CHOROPLETHS.steel_raw_materials)}</span>
-                    <span className="vt-legend-note">Global Energy Monitor — national met-coal/iron-ore balance sheet: colour = iron ore mined (ttpa), country-level accounting figure. Off by default. No forecast or trading signal.</span>
+                    <span className="vt-legend-note">Global Energy Monitor — what each country mines and uses for steel. Colour = iron ore mined, thousand tonnes a year.</span>
                   </>
                 )}
               </div>
@@ -2493,7 +2501,7 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon="vt-plume" color={METHANE_MATCH_COLOR.oil_gas_extraction} label={METHANE_MATCH_LABEL.oil_gas_extraction} />
                     <LegendIcon icon="vt-plume" color={METHANE_MATCH_COLOR.coal_mine} label={METHANE_MATCH_LABEL.coal_mine} />
                     <LegendIcon icon="vt-plume" color={METHANE_MATCH_COLOR.unmatched} label={METHANE_MATCH_LABEL.unmatched} />
-                    <span className="vt-legend-note">nearest catalogued GEM asset within 2km — a proximity fact, not a confirmed emissions attribution</span>
+                    <span className="vt-legend-note">Colour = the nearest site Global Energy Monitor lists within {fmtKm(METHANE_RADIUS_KM, 1)}. Near does not mean the plume came from it.</span>
                   </>
                 )}
                 {enabled.coal_mine_features && (
@@ -2544,7 +2552,7 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon="vt-volcano" color={volcanoAlertColor("RED")} label="Volcano — Warning" />
                     <LegendIcon icon="vt-volcano" color={volcanoAlertColor("ORANGE")} label="Volcano — Watch" />
                     <LegendIcon icon="vt-volcano" color={volcanoAlertColor("YELLOW")} label="Volcano — Advisory" />
-                    <span className="vt-legend-note">USGS elevated-alert volcanoes only (steady-state NORMAL volcanoes aren't in this feed); coordinates joined live from the Smithsonian GVP database — a marker missing its coordinate still counts toward totals but can't be placed</span>
+                    <span className="vt-legend-note">Only volcanoes the USGS has on a raised alert level. Positions come from the Smithsonian Global Volcanism Program.</span>
                   </>
                 )}
                 {enabled.buoys && <LegendIcon icon="vt-buoy" color="#22d3ee" label="Ocean Buoy (NDBC)" />}
@@ -4943,11 +4951,13 @@ export default function DataMapPage() {
   // ONE DECISION PER TAP (owner 2026-12-27: "it click on the wrong thing"): lib/tapPick.ts measures all that is drawn
   // near the finger and picks; the layers' own handlers below answer only when they are what was picked.
   const layerName = useMemo(() => layerNamer(layers), [layers]);
+  const layerNameRef = useRef(layerName);
+  layerNameRef.current = layerName;
   const layerHeight = useMemo(() => layerHeights(layers), [layers]);
   const tapPick = useTapPick({
     mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
     openLine: (c, e) => {
-      const card = describeLine(c.layerId, c.features ?? []);
+      const card = describeLine(c.layerId, c.features ?? [], { layerName: c.layer });
       if (!card) return;
       (e.originalEvent as PickedEvent).__vtFeatClaim = true;
       setDetail(card);
@@ -5038,7 +5048,7 @@ export default function DataMapPage() {
             }
             tzSides = tzSidesAt(ring);
           }
-          const card = describeLine(hit.layerId, hit.features, { tzSides });
+          const card = describeLine(hit.layerId, hit.features, { tzSides, layerName: layerNameRef.current(hit.layerId) });
           if (!card) return;
           if (oe) oe.__vtFeatClaim = true;
           setDetail(card);
@@ -5120,7 +5130,7 @@ export default function DataMapPage() {
           if ((oe as { __vtFeatClaim?: boolean } | undefined)?.__vtFeatClaim) {
             const h = clickTargetCandidates(hit.layerId).map((id) => clickTargetFor(map, id)).find(Boolean);
             if (h) h({ ...e, features: hit.features, originalEvent: oe });
-            else { const card = describeLine(hit.layerId, hit.features); if (card) setDetail(card); }
+            else { const card = describeLine(hit.layerId, hit.features, { layerName: layerNameRef.current(hit.layerId) }); if (card) setDetail(card); }
           }
           tracer.trace(hit.layerId, hit.features as any);
         } catch (err) {
@@ -10325,9 +10335,12 @@ export default function DataMapPage() {
       const on = plans[fam].regionFloor > 0 && Object.keys(enabled).some((k) => enabled[k] && regionFamily(k) === fam);
       return on ? ` · ${word} toggles that are on add their detail from zoom ${handoffZoom(fam)} in (this file draws below that)` : "";
     };
+    // a tap on a substation or plant area (lib/gridAreas.ts): reached through the tap picker, no listener per layer
+    const openArea = (card: GridAreaCard) => setDetail(card);
     // add the 6 voltage/element sublayers for one grid source (national or a
     // state); `role` places them in the family's zoom handoff
     const addGrid = (src: string, file: string, role?: { fam: GridFamilyKey; master: boolean }) => {
+      gridDetach.push(registerGridAreas(map, [src], openArea));
       if (!map.getSource(src)) {
         map.addSource(src, {
           type: "vector",
@@ -12895,7 +12908,7 @@ export default function DataMapPage() {
             kind: "site",
             title: f.properties.name,
             subtitle: `${f.properties.category} · ${f.properties.operator}`,
-            body: f.properties.relevance,
+            body: siteAbout(f.properties.id, f.properties.relevance),
             dossierKey,
             imagery: f.properties.imagery_file ? {
               file: f.properties.imagery_file, scene: f.properties.imagery_scene,
@@ -13114,25 +13127,24 @@ export default function DataMapPage() {
           setDetail({
             kind: "camdplant",
             title: p.name,
-            subtitle: `EPA CAMD ground truth · TX · ${d.year} Q${d.quarter}`,
+            subtitle: `Reported to the EPA · Texas · ${d.year} Q${d.quarter}`,
             stats: [
               { label: "Utilization", value: pct != null ? `${(pct * 100).toFixed(0)}%` : "—" },
               { label: "Units", value: String(p.unitCount ?? "—") },
               { label: "Op hours", value: Number.isFinite(p.sumOpTime) ? Number(p.sumOpTime).toLocaleString() : "—" },
-              { label: "Gross load", value: Number.isFinite(p.sumGrossLoad) ? `${Number(p.sumGrossLoad).toLocaleString()} MW-days` : "—" },
             ],
-            sourceTag: "EPA CAMD CEMS",
+            facts: Number.isFinite(p.sumGrossLoad) ? [{ label: "Gross load", value: `${Number(p.sumGrossLoad).toLocaleString()} MWh` }] : [],
+            sourceTag: "EPA CAMD",
             body: `${p.primaryFuelInfo ? `Primary fuel: ${p.primaryFuelInfo}\n` : ""}` +
                   `${p.ownerOperator ? `Operator: ${p.ownerOperator}\n` : ""}` +
-                  `Utilization = operating hours actually reported to EPA's Continuous Emissions Monitoring system, as a fraction of every possible unit-hour in ${d.year} Q${d.quarter} — direct ground truth, not a modeled estimate.\n` +
-                  `v1 pilot scope: Texas only. ${d.key_mode === "shared api.data.gov DEMO_KEY (rate-limited)" ? "Served via the shared api.data.gov DEMO_KEY." : "Served via a dedicated EPA CAMD API key."}\n` +
-                  `RAW ground-truth reading, no predictive claim — this stream exists to validate OTHER inference roots (satellite/imagery power-utilization estimators), not as a trading signal itself.`,
+                  `\nUtilization is the hours the plant's units reported running, out of every hour they could have run in ${d.year} Q${d.quarter}.\n\n` +
+                  `This is a reported reading, not a forecast. Texas plants only for now.\n\nSource: U.S. EPA Clean Air Markets, continuous emissions monitoring.`,
             dossierKey,
           });
           fetchDossier(dossierKey, null, e.lngLat?.lat, e.lngLat?.lng);
         });
         setStatus("plant_operations", "active", geoFacilities.length,
-          `${d.year} Q${d.quarter} · TX pilot · ${d.facilities.length - geoFacilities.length} unmatched (no position)`);
+          `${d.year} Q${d.quarter} · Texas plants only · ${d.facilities.length - geoFacilities.length} not drawn (no position)`);
       },
       (failures) => setStatus("plant_operations", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -13220,9 +13232,9 @@ export default function DataMapPage() {
             ],
             sourceTag: "NRC Power Reactor Status",
             body: `${p.owner ? `Operator: ${p.owner}\n` : ""}` +
-                  `Per-unit % of rated thermal power today:\n` +
+                  `Power today, as a share of each unit's rated heat output:\n` +
                   units.map((u) => `  ${u.unit}: ${u.power != null ? `${u.power}%` : "not reported"}`).join("\n") +
-                  `\n\nU.S. NRC daily Power Reactor Status Report — NRC collects this once daily (4am-8am ET), not a live/real-time feed. RAW ground-truth reading, no predictive claim — outage-adjacent signals stay gate-locked until ladder validation.`,
+                  `\n\nThis is a reported reading, not a forecast. The U.S. NRC collects it once a day, between 4 and 8 AM Eastern; it is not live.\n\nSource: NRC Power Reactor Status Report.`,
             dossierKey,
           });
           fetchDossier(dossierKey, `facility:plant:${p.idx}`, e.lngLat?.lat, e.lngLat?.lng);
@@ -13741,9 +13753,9 @@ export default function DataMapPage() {
               })),
               sourceTag: "CBP Border Wait Times",
               body: lanes.map((l) =>
-                `${borderLaneLabel(l.lane)}: ${l.status || "—"}` +
+                `${borderLaneLabel(l.lane)}: ${laneStatusWords(l.status)}` +
                 (l.lanes_open != null ? ` · ${l.lanes_open} lane(s) open` : "") +
-                (l.update_time ? ` · updated ${l.update_time}` : "")
+                (borderUpdatedText(l.update_time) ? ` · ${borderUpdatedText(l.update_time)}` : "")
               ).join("\n") +
                 `\n\nCBP Border Wait Times — hourly snapshot, published locally by each crossing's serving region. Displayed as-is, not for safety-of-life use.`,
               dossierKey,
@@ -13825,17 +13837,20 @@ export default function DataMapPage() {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
           setDetail({
             kind: "superfund",
-            title: p.name || "Superfund site",
-            subtitle: `${p.status}${p.hrs_score != null && p.hrs_score !== "" ? ` · HRS ${Number(p.hrs_score).toFixed(1)}` : ""}`,
-            body: `${[p.city, p.county && `${p.county} County`, p.state].filter(Boolean).join(", ")}\n` +
-                  `${p.listed ? `Listed: ${p.listed}\n` : ""}` +
-                  `${p.epa_id ? `EPA ID: ${p.epa_id}\n` : ""}` +
-                  `\nEPA Superfund NPL (SEMS, public domain). Factual site record — location + status + Hazard Ranking System score as published; not a risk claim about any specific property.`,
+            title: titleCaseName(p.name) || "Superfund site",
+            subtitle: String(p.status || "Superfund site").replace("NPL Site", "Superfund site").replace("Partial NPL Deletion", "Superfund site, partly cleared"),
+            facts: [
+              ...(p.hrs_score != null && p.hrs_score !== "" ? [{ label: "Hazard ranking score", value: `${Number(p.hrs_score).toFixed(1)} of 100` }] : []),
+              ...(p.listed ? [{ label: "Listed", value: plainDate(p.listed) }] : []),
+              ...(p.epa_id ? [{ label: "EPA number", value: String(p.epa_id) }] : []),
+            ],
+            body: `${[titleCaseName(p.city), p.county && `${titleCaseName(p.county)} County`, p.state].filter(Boolean).join(", ")}\n` +
+                  `\nSource: EPA Superfund National Priorities List (public domain). Where the site is, its status and its hazard ranking score as published. It says nothing about the risk at any one property.`,
           });
         });
         const h = d.health;
         setStatus("superfund", "active", d.sites.length,
-          `U.S. EPA Superfund NPL — ${d.sites.length.toLocaleString()} sites${h?.suspect ? ` (${h.suspect} quarantined by the data-quality gate)` : ""} · ${h?.freshness || "public domain"}`);
+          `U.S. EPA Superfund NPL — ${d.sites.length.toLocaleString()} sites${h?.suspect ? ` (${h.suspect} left out: incomplete record)` : ""} · ${h?.freshness || "public domain"}`);
       },
       (failures) => setStatus("superfund", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -13906,19 +13921,18 @@ export default function DataMapPage() {
             `  ${det.contaminant}: max ${det.max_value} ${det.units} (${det.n_detections} detection${det.n_detections === 1 ? "" : "s"}, last ${det.last_detected})`);
           setDetail({
             kind: "pfas",
-            title: p.name || "Water system",
+            title: titleCaseName(p.name) || "Water system",
             subtitle: `${p.n_analytes_detected} PFAS compound${p.n_analytes_detected === 1 ? "" : "s"} detected${p.population_served ? ` · serves ~${Number(p.population_served).toLocaleString()} people` : ""}`,
             body: `${lines.join("\n")}\n\n` +
-                  `Location is this system's service-area CENTROID (an approximation, not the exact intake). ` +
-                  `EPA UCMR 5 monitoring (2023-2025 cycle), public domain. NOT an MCL-exceedance or health-risk ` +
-                  `claim — PFAS MCL compliance monitoring under the 2024 NPDWR doesn't begin until 2027-2029, ` +
-                  `and UCMR5 predates that compliance data. Marker color is a display bucket of the detected-` +
-                  `compound COUNT (see legend), not a concentration or risk threshold.`,
+                  `The marker is the middle of the area this system serves, not its intake. ` +
+                  `Found in the EPA's 2023 to 2025 monitoring round (UCMR 5, public domain). Finding a compound does not say that ` +
+                  `a legal limit was passed or that the water is unsafe: the limits set in 2024 are not checked until 2027 to 2029. ` +
+                  `The marker's colour counts the compounds found, not how much of them.`,
           });
         });
         const h = d.health;
         setStatus("pfas", "active", d.systems.length,
-          `EPA UCMR 5 — ${d.systems.length.toLocaleString()} water systems with a PFAS detection${h?.suspect ? ` (${h.suspect} quarantined by the data-quality gate)` : ""} · ${h?.freshness || "public domain"}`);
+          `EPA UCMR 5 — ${d.systems.length.toLocaleString()} water systems with a PFAS detection${h?.suspect ? ` (${h.suspect} left out: incomplete record)` : ""} · ${h?.freshness || "public domain"}`);
       },
       (failures) => setStatus("pfas", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -13993,24 +14007,21 @@ export default function DataMapPage() {
         } as any, cancerBefore);
         detach = attachLayerInteractions(map, "cancerrates-fill", (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const label = (n: string | null) => n || "not stated";
           setDetail({
             kind: "cancercounty",
             title: p.county || "County",
             subtitle: p.state ? `${p.state}${p.has_data ? "" : " · no NCI record"}` : (p.has_data ? "" : "no NCI record"),
             body: p.has_data
-              ? `Age-adjusted incidence: ${p.incidence_rate != null ? `${p.incidence_rate} per 100,000 (trend: ${label(p.incidence_trend)})` : "suppressed (fewer than 16 reported records)"}\n` +
-                `Age-adjusted mortality: ${p.mortality_rate != null ? `${p.mortality_rate} per 100,000 (trend: ${label(p.mortality_trend)})` : "suppressed (fewer than 16 reported records)"}\n\n` +
-                `2018-2022, All Cancer Sites combined, all races/sexes/ages. COUNTY-LEVEL AGGREGATE STATISTIC ` +
-                `ONLY — describes this county's whole reported population, NOT any specific address or resident ` +
-                `(ecological fallacy). NCI State Cancer Profiles, public domain.`
-              : `No NCI record for this county (outside NCI's US county coverage, e.g. Puerto Rico, or a ` +
-                `boundary edge case). Not a "zero risk" reading — simply no published data here.`,
+              ? `New cases, age-adjusted: ${countyRateText(p.incidence_rate, p.incidence_trend)}\n` +
+                `Deaths, age-adjusted: ${countyRateText(p.mortality_rate, p.mortality_trend)}\n\n` +
+                `All cancers together, 2018 to 2022, everyone in the county. It describes the county as a whole, ` +
+                `not any address or person in it.\n\nSource: NCI State Cancer Profiles, public domain.`
+              : `The National Cancer Institute publishes no figure for this county. That does not mean there is no risk.`,
           });
         });
         const h = d.health;
         setStatus("cancerrates", "active", d.county_count,
-          `NCI State Cancer Profiles — ${Number(d.county_count).toLocaleString()} US counties${h?.suspect ? ` (${h.suspect} quarantined by the data-quality gate)` : ""} · county-level aggregate, not a point claim`);
+          `NCI State Cancer Profiles — ${Number(d.county_count).toLocaleString()} US counties${h?.suspect ? ` (${h.suspect} left out: incomplete record)` : ""} · county-level aggregate, not a point claim`);
       },
       (failures) => setStatus("cancerrates", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -14193,16 +14204,16 @@ export default function DataMapPage() {
           const away = host && !testedAtHome(t.c, host);
           setDetail({
             kind: "nuketest",
-            title: t.n && t.n !== "NA" ? t.n : "Nuclear test",
+            title: nuclearTestName(t.n, t.d),
             subtitle: `${CTRY[t.c] || t.c} test${away ? ` · in ${host}` : ""} · ${t.d}${t.kt ? ` · ${Number(t.kt).toLocaleString()} kt` : ""}`,
             // §5 chip row — catalogued fields (yield in kt, catalog convention)
             stats: [
-              { label: "Yield kt", value: t.kt ? Number(t.kt).toLocaleString() : "n/a" },
+              ...(t.kt ? [{ label: "Yield kt", value: Number(t.kt).toLocaleString() }] : []),
               // who FIRED it — not where: every UK test from 1962 on was a
               // joint shot at the US Nevada Test Site (see "Site" in the body)
               { label: "Tested by", value: CTRY_SHORT[t.c] || t.c || "—" },
               // date stays in the subtitle; this chip answers "where"
-              { label: "Tested in", value: host ? host.split(" (")[0] : "—" },
+              ...(host ? [{ label: "Tested in", value: host.split(" (")[0] }] : []),
             ],
             sourceTag: "FOA/SIPRI",
             body: `${t.r ? `Site: ${decodeSite(t.r)}\n` : ""}` +
@@ -14211,13 +14222,13 @@ export default function DataMapPage() {
                   `How it was fired: ${decodeType(t.t)}.\n` +
                   `Why (catalog purpose): ${decodePurpose(t.p)}.\n\n` +
                   `Yield: ${yieldContext(t.kt)}\n` +
-                  `${rkm ? `Ring on map: ~${fmtKm(rkm, 1)} severe-blast (5 psi) radius ESTIMATE — Glasstone & Dolan cube-root scaling from the catalogued yield. An estimate of blast reach, not fallout: fallout depends on weather and burst height the catalog doesn't record.\n` :
-                          `No ring on map: ${Number(t.kt) > 0 ? "buried shot — blast contained underground" : "yield not catalogued, so no radius is estimated"}.\n`}` +
+                  `${rkm ? `Ring on map: ~${fmtKm(rkm, 1)} severe blast (5 psi), estimated from the catalogued yield. It says nothing about fallout, which depended on the weather and the height of the burst.\n` :
+                          `No ring on map: ${Number(t.kt) > 0 ? "it was fired underground" : "the yield is not listed, so none is estimated"}.\n`}` +
                   `\nSource: the "Nuclear Explosions 1945–1998" catalog (Bergkvist & Ferm, Swedish Defence Research Establishment FOA / SIPRI) — the standard open historical record of all known tests: who, when, where, yield, emplacement and stated purpose. Locations${t.loc === "site" ? " (except this test's — see Map position above)" : ""} and yields as catalogued (yields are the catalog's upper estimates).`,
           });
         });
         setStatus("nucleartests", "active", d.count,
-          `${d.count.toLocaleString()} tests 1945–1998 (${d.quarantined} unlocated, quarantined) — symbols = how fired (air/surface/water/underground), color = country, ring = 5-psi blast estimate. Drag the year bar to travel`);
+          `${d.count.toLocaleString()} tests 1945–1998 (${d.quarantined} left out: no location) — symbols = how fired (air/surface/water/underground), color = country, ring = 5-psi blast estimate. Drag the year bar to travel`);
       },
       (failures) => setStatus("nucleartests", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -14346,7 +14357,7 @@ export default function DataMapPage() {
             const ago = ageMin < 60 ? `${ageMin} min ago`
               : ageMin < 2880 ? `${(ageMin / 60).toFixed(1)} h ago`
               : `${Math.round(ageMin / 1440)} days ago`;
-            when = `Measured ${ago} (${s.time}) — not a live stream: ${NETWORK_CADENCE[s.network] || "stations report periodically"}, and this layer refreshes on a ~3-hour cycle.`;
+            when = `Measured ${ago} (${cardTime(s.time)}) — not a live stream: ${NETWORK_CADENCE[s.network] || "stations report periodically"}, and this layer refreshes on a ~3-hour cycle.`;
           }
           // factual comparison against the typical natural background range —
           // banding of the measured value, no health interpretation
@@ -14441,28 +14452,22 @@ export default function DataMapPage() {
             title: p.n || "Nuclear facility",
             subtitle: `${p.cat}${p.country ? ` · ${p.country}` : ""}`,
             // §5 chip row — catalogued Wikidata fields only
-            stats: [
-              { label: "Category", value: p.cat || "—" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Catalog", value: p.qid || "Wikidata" },
-            ],
-            sourceTag: "WIKIDATA CC0",
-            body: `What this marker is: a nuclear fuel-cycle or production FACILITY as catalogued in Wikidata — ` +
+            ...chipsAndRows([{ label: "Country", value: p.country }, { label: "Kind", value: p.cat }]),
+            sourceTag: "WIKIDATA",
+            body: `What this is: ` +
                   `${p.cat === "Enrichment plant" ? "a plant that enriches uranium for fuel or weapons." :
                      p.cat === "Reprocessing site" ? "a site that chemically reprocesses spent nuclear fuel." :
                      p.cat === "Waste repository" ? "a radioactive-waste storage/disposal site." :
-                     p.cat === "Test site" ? "a nuclear test SITE facility/region — individual detonations live in the Nuclear Tests layer." :
+                     p.cat === "Test site" ? "a nuclear test site. The tests themselves are in the Nuclear tests layer." :
                      p.cat === "Weapons-complex site" ? "a nuclear-weapons design, production, or assembly site." :
-                     "a nuclear facility whose Wikidata classing is generic."}\n` +
-                  `\nDistinct from power plants (atom icons in the plant layers), radiation monitors (bare trefoil), ` +
-                  `and accident sites (warning triangle).\n` +
-                  `\nSource: Wikidata (CC0), curated 2026-07-12 — power-plant-classed items excluded, English label + ` +
-                  `valid coordinates required; 4 US weapons-complex sites resolved individually (the class tree misses them). ` +
-                  `Provenance: wikidata.org/wiki/${p.qid}. Locations as catalogued — no activity, output, or risk claims.`,
+                     "a nuclear facility; Wikidata does not say which kind."}\n` +
+                  `\nPower plants are in their own layers.\n` +
+                  `\nSource: Wikidata (CC0), checked Jul 12, 2026. Where it is and what kind it is, as listed there; nothing about activity, output or risk.`,
+            sourceUrl: p.qid ? `https://www.wikidata.org/wiki/${p.qid}` : undefined,
           });
         });
         setStatus("nukefacilities", "active", d.count,
-          `${d.count} fuel-cycle & production facilities (Wikidata CC0, curated) — building-trefoil = facility, color = category; plants/reactors live in the power-plant layers`);
+          `${d.count} fuel and production facilities (Wikidata, CC0) · colour = kind · power plants are in their own layers`);
       },
       (failures) => setStatus("nukefacilities", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -14528,36 +14533,10 @@ export default function DataMapPage() {
         detach = attachLayerInteractions(map, "methane-plumes-pt", (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
           const asset = p.nearestAsset ? (typeof p.nearestAsset === "string" ? JSON.parse(p.nearestAsset) : p.nearestAsset) : null;
-          const matchKind: MethaneMatchKind = p.matchKind;
-          setDetail({
-            kind: "methaneplume",
-            title: p.name || "Methane plume detection",
-            subtitle: `${p.infrastructureType || "unclassified infrastructure"}${p.country ? ` · ${p.country}` : ""}`,
-            stats: [
-              { label: "Detected", value: p.observedAt ? p.observedAt.slice(0, 10) : "—" },
-              { label: "Provider", value: p.provider || "—" },
-              { label: "Match", value: METHANE_MATCH_LABEL[matchKind] },
-              ...(asset ? [{ label: "Distance", value: fmtKm(asset.distanceKm, 2) }] : []),
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `What this marker is: a satellite methane-plume detection catalogued by Global Energy Monitor's GMET ` +
-                  `(${p.provider || "unspecified provider"}${p.instrument ? `, ${p.instrument}` : ""}).` +
-                  `${p.emissionsKgHr != null ? ` Modeled emissions rate: ${p.emissionsKgHr.toFixed(1)} kg/hr` +
-                    `${p.emissionsUncertaintyKgHr != null ? ` (±${p.emissionsUncertaintyKgHr.toFixed(1)})` : ""}.` : ""}\n\n` +
-                  (asset
-                    ? `Nearest catalogued GEM asset: ${asset.name || asset.id} (${asset.kind === "coal_mine" ? "coal mine" : "oil/gas extraction"}), ` +
-                      `${fmtKm(asset.distanceKm, 2)} away. ` +
-                      `${asset.operator ? `Operator: ${asset.operator}. ` : ""}${asset.owner ? `Owner: ${asset.owner}. ` : ""}${asset.parent ? `Parent: ${asset.parent}. ` : ""}` +
-                      `${p.ambiguousMatch ? "A second catalogued asset sits nearly as close — this match is AMBIGUOUS, shown as the nearest candidate only. " : ""}` +
-                      `This is a GEOMETRIC PROXIMITY FACT, not a confirmed emissions attribution — flaring, pipeline leaks, and unrelated nearby infrastructure can all produce a similar-looking match.`
-                    : `No GEM oil/gas-extraction or coal-mine asset is catalogued within 2km of this detection.`) +
-                  `\n\nRAW satellite detection, no predictive claim. Source: Global Energy Monitor GMET / Oil & Gas Extraction Tracker / ` +
-                  `Global Coal Mine Tracker (CC BY 4.0). The plume × extraction-registry proximity hypothesis (research/open_questions.md) ` +
-                  `is gate-2(a) only — this proximity join, not a validated signal.`,
-          });
+          setDetail({ kind: "methaneplume", ...methanePlumeCard(p, asset) });
         });
         setStatus("methane_plumes", "active", d.count,
-          `${d.count} plume detections (${d.matchedCount ?? 0} within 2km of a catalogued asset, ${d.ambiguousCount ?? 0} ambiguous) — GEM GMET CC BY 4.0`);
+          `${d.count} plume detections (${d.matchedCount ?? 0} within ${fmtKm(METHANE_RADIUS_KM, 1)} of a listed site, ${d.ambiguousCount ?? 0} ambiguous) — GEM GMET CC BY 4.0`);
       },
       (failures) => setStatus("methane_plumes", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -14642,27 +14621,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const catLabel = COAL_CATEGORY_LABEL[p.category] || p.category || "Coal mine feature";
-          setDetail({
-            kind: "coalminefeature",
-            title: p.mineName || catLabel,
-            subtitle: `${catLabel}${p.subcategory ? ` · ${p.subcategory}` : ""}`,
-            stats: [
-              { label: "Category", value: catLabel },
-              { label: "Coal grade", value: p.coalGrade || "not stated" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Owner", value: p.owners || "—" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `${p.description || "Catalogued mine feature."}\n\n` +
-                  `Mine: ${p.mineName || "unnamed"}${p.mineId ? ` (GEM Mine ID ${p.mineId})` : ""}\n` +
-                  `Category: ${catLabel}${p.subcategory ? ` — ${p.subcategory}` : ""}\n` +
-                  `${p.parent ? `Parent company: ${p.parent}\n` : ""}` +
-                  `${p.dataSourceDate ? `Catalogued as of: ${p.dataSourceDate}\n` : ""}` +
-                  `\nSource: Global Energy Monitor — Coal Mine Boundaries and Methane Sources (CC BY 4.0). ` +
-                  `Locations/geometry as catalogued; no activity, output, or emissions claims.`,
-            sourceUrl: p.wiki || undefined,
-          });
+          setDetail({ kind: "coalminefeature", ...coalMineCard(p) });
         };
         const d1 = attachLayerInteractions(map, "coalmine-pt", onClick);
         const d2 = attachLayerInteractions(map, "coalmine-fill", onClick);
@@ -14733,29 +14692,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const typeLabel = COAL_TERMINAL_TYPE_LABEL[p.typeClass] || p.typeClass;
-          setDetail({
-            kind: "coalterminal",
-            title: p.name,
-            subtitle: `${p.status || "Status not stated"} · ${typeLabel}`,
-            stats: [
-              { label: "Status", value: p.status || "not stated" },
-              { label: "Role", value: typeLabel },
-              { label: "Product", value: p.productType || "—" },
-              { label: "Capacity", value: p.capacityMt != null ? `${p.capacityMt} Mt/yr` : "not stated" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Owner", value: p.owner || "—" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `${p.parentPort ? `Part of: ${p.parentPort}\n` : ""}` +
-                  `Terminal type (as catalogued): ${p.typeRaw || "not stated"}\n` +
-                  `${p.startYear ? `Start year: ${p.startYear}\n` : ""}` +
-                  `${p.retiredYear ? `Retired year: ${p.retiredYear}\n` : ""}` +
-                  `Location accuracy: ${p.locationAccuracy || "not stated"}\n\n` +
-                  `Source: Global Energy Monitor — Global Coal Terminals Tracker (CC BY 4.0). ` +
-                  `Location/status/type as catalogued; no throughput, activity, or output claims.`,
-            sourceUrl: p.wiki || undefined,
-          });
+          setDetail({ kind: "coalterminal", ...coalTerminalCard(p) });
         };
         detach = attachLayerInteractions(map, "coalterm-pt", onClick);
         setStatus("coal_terminals", "active", d.count,
@@ -14820,30 +14757,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const statusLabel = IRON_ORE_STATUS_LABEL[p.status] || p.status;
-          setDetail({
-            kind: "ironoremine",
-            title: p.name,
-            subtitle: statusLabel,
-            stats: [
-              { label: "Status", value: statusLabel },
-              { label: "2024 production", value: p.production2024Kt != null ? `${p.production2024Kt.toLocaleString()} kt` : "not stated" },
-              { label: "Design capacity", value: p.designCapacityKt != null ? `${p.designCapacityKt.toLocaleString()} kt/yr` : "not stated" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Owner", value: p.owner || "—" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `${p.parent ? `Parent company: ${p.parent}\n` : ""}` +
-                  `Operating status (as catalogued): ${p.statusRaw || "not stated"}\n` +
-                  `${p.startDate ? `Start date: ${p.startDate}\n` : ""}` +
-                  `${p.stopDate ? `Stop date: ${p.stopDate}\n` : ""}` +
-                  `${p.totalReservesKt != null ? `Total reserves: ${p.totalReservesKt.toLocaleString()} kt\n` : ""}` +
-                  `${p.totalResourceKt != null ? `Total resource: ${p.totalResourceKt.toLocaleString()} kt\n` : ""}` +
-                  `Coordinate accuracy: ${p.coordinateAccuracy || "not stated"}\n\n` +
-                  `Source: Global Energy Monitor — Global Iron Ore Mines Tracker (CC BY 4.0). ` +
-                  `Location/status/tonnage as catalogued; no forecast, valuation, or trading signal.`,
-            sourceUrl: p.wiki || undefined,
-          });
+          setDetail({ kind: "ironoremine", ...ironOreMineCard(p) });
         };
         detach = attachLayerInteractions(map, "oremine-pt", onClick);
         setStatus("iron_ore_mines", "active", d.count,
@@ -14943,35 +14857,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const techLabel = IRON_STEEL_TECH_LABEL[p.technology] || p.technology;
-          const units: { furnaceType: string; status: string; capacityTtpa: number | null }[] =
-            typeof p.units === "string" ? JSON.parse(p.units || "[]") : (p.units || []);
-          const furnaceLines = summarizeFurnaceUnits(units);
-          setDetail({
-            kind: "ironsteelplant",
-            title: p.name,
-            subtitle: techLabel,
-            stats: [
-              { label: "Technology", value: techLabel },
-              { label: "Product category", value: p.categorySteelProduct || "not stated" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Owner", value: p.owner || "—" },
-              { label: "Workforce", value: p.workforceSize != null ? p.workforceSize.toLocaleString() : "not stated" },
-              { label: "Furnace units", value: units.length > 0 ? String(units.length) : "not catalogued" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `${p.parent ? `Parent company: ${p.parent}\n` : ""}` +
-                  `Production equipment (as catalogued): ${p.technologyRaw || "not stated"}\n` +
-                  `${p.startDate ? `Start date: ${p.startDate}\n` : ""}` +
-                  `${p.idledDate ? `Idled date: ${p.idledDate}\n` : ""}` +
-                  `${p.retiredDate ? `Retired date: ${p.retiredDate}\n` : ""}` +
-                  `${p.soeStatus ? `SOE status: ${p.soeStatus}\n` : ""}` +
-                  `Coordinate accuracy: ${p.coordinateAccuracy || "not stated"}\n` +
-                  `${furnaceLines.length > 0 ? `\nFurnace units (GEM steel-unit release):\n${furnaceLines.join("\n")}\n` : ""}` +
-                  `\nSource: Global Energy Monitor — Global Iron and Steel Tracker (CC BY 4.0). ` +
-                  `Location/technology as catalogued; no forecast, valuation, or trading signal.`,
-            sourceUrl: p.wiki || undefined,
-          });
+          setDetail({ kind: "ironsteelplant", ...steelPlantCard(p) });
         };
         detach = attachLayerInteractions(map, "ironsteel-pt", onClick);
         setStatus("iron_steel_plants", "active", d.count,
@@ -15038,25 +14924,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const familyLabel = CHEMICAL_FEEDSTOCK_LABEL[p.feedstockFamily] || p.feedstockFamily;
-          setDetail({
-            kind: "chemicalplant",
-            title: p.name,
-            subtitle: familyLabel,
-            stats: [
-              { label: "Feedstock family", value: familyLabel },
-              { label: "Primary products", value: p.primaryProducts || "not stated" },
-              { label: "Country", value: p.country || "—" },
-              { label: "Owner", value: p.owner || "—" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `${p.secondaryProducts ? `Secondary products: ${p.secondaryProducts}\n` : ""}` +
-                  `Feedstock (as catalogued): ${p.feedstockRaw || "not stated"}\n` +
-                  `Coordinate accuracy: ${p.coordinateAccuracy || "not stated"}\n\n` +
-                  `Source: Global Energy Monitor — Global Chemicals Inventory (CC BY 4.0). ` +
-                  `Location/feedstock as catalogued; no forecast, valuation, or trading signal.`,
-            sourceUrl: p.wiki || undefined,
-          });
+          setDetail({ kind: "chemicalplant", ...chemicalPlantCard(p) });
         };
         detach = attachLayerInteractions(map, "chemicals-pt", onClick);
         setStatus("chemicals", "active", d.count,
@@ -15128,25 +14996,7 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          const countryLabel = LNG_SHIPYARD_COUNTRY_LABEL[lngShipyardCountryTier(p.country)];
-          setDetail({
-            kind: "lngshipyard",
-            title: p.shipbuilder,
-            subtitle: `${p.carrierCount.toLocaleString()} LNG carriers built here`,
-            stats: [
-              { label: "Country", value: p.country || "—" },
-              { label: "Active", value: p.activeCount.toLocaleString() },
-              { label: "On order", value: p.onOrderCount.toLocaleString() },
-              { label: "Proposed", value: p.proposedCount.toLocaleString() },
-              { label: "Total nameplate capacity", value: p.totalCapacityCbm != null ? `${p.totalCapacityCbm.toLocaleString()} cbm (${p.knownCapacityCount.toLocaleString()} of ${p.carrierCount.toLocaleString()} carriers reporting)` : "not stated" },
-            ],
-            sourceTag: "GEM CC BY 4.0",
-            body: `This is where GEM's tracked LNG carriers were physically BUILT, not a vessel position — `
-                  + `ships move, this shipyard does not. ${countryLabel} shipbuilding yard.\n`
-                  + `Coordinate accuracy: ${p.coordinateAccuracy || "not stated"}\n\n`
-                  + `Source: Global Energy Monitor — Global LNG Carrier Tracker (CC BY 4.0). `
-                  + `Carrier counts/capacity as catalogued; no output, valuation, or trading signal.`,
-          });
+          setDetail({ kind: "lngshipyard", ...lngShipyardCard(p) });
         };
         detach = attachLayerInteractions(map, "lngshipyard-pt", onClick);
         setStatus("lng_shipyards", "active", d.count,
@@ -15225,26 +15075,24 @@ export default function DataMapPage() {
           id: steelSpec.outlineId, type: "line", source: "steelraw",
           paint: choroplethOutlinePaint(steelSpec, steelColor),
         } as any, steelBefore);
-        const fmt = (v: number | null, unit = "kt/yr") => v == null ? "not stated" : `${Math.round(v).toLocaleString()} ${unit}`;
+        const fmt = (v: number | null) => v == null ? "not stated" : kilotonnesWords(Math.round(Number(v)));
         detach = attachLayerInteractions(map, "steelraw-fill", (e) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
           setDetail({
             kind: "steelrawmaterials",
             title: p.name || "Country",
-            subtitle: p.has_data ? "GEM steel raw-materials balance" : "no GEM record",
+            subtitle: p.has_data ? "Steel raw materials, country totals" : "No figures listed",
             body: p.has_data
-              ? `Met coal mined: ${fmt(p.met_coal_mined_ttpa)}\n` +
+              ? `Metallurgical coal mined: ${fmt(p.met_coal_mined_ttpa)}\n` +
                 `Iron ore mined: ${fmt(p.iron_ore_mined_ttpa)}\n` +
-                `Met coal consumed (pig iron route): ${fmt(p.met_coal_consumed_pig_iron_ttpa)}\n` +
-                `Iron ore consumed — pig iron route: ${fmt(p.iron_ore_consumed_pig_iron_ttpa)}\n` +
-                `Iron ore consumed — DRI route: ${fmt(p.iron_ore_consumed_dri_ttpa)}\n` +
-                `Iron ore consumed total: ${fmt(p.iron_ore_consumed_total_ttpa)}\n` +
+                `Metallurgical coal used for pig iron: ${fmt(p.met_coal_consumed_pig_iron_ttpa)}\n` +
+                `Iron ore used for pig iron: ${fmt(p.iron_ore_consumed_pig_iron_ttpa)}\n` +
+                `Iron ore used for direct reduced iron: ${fmt(p.iron_ore_consumed_dri_ttpa)}\n` +
+                `Iron ore used in all: ${fmt(p.iron_ore_consumed_total_ttpa)}\n` +
                 `Pig iron produced: ${fmt(p.pig_iron_produced_ttpa)}\n` +
-                `DRI produced: ${fmt(p.dri_produced_ttpa)}\n\n` +
-                `COUNTRY-LEVEL ACCOUNTING STATISTIC — Global Energy Monitor, CC BY 4.0. ` +
-                `Not a forecast, valuation, or trading signal.`
-              : `No GEM record for this country in this release — not a "zero mined" reading, simply no ` +
-                `published figure here.`,
+                `Direct reduced iron produced: ${fmt(p.dri_produced_ttpa)}\n\n` +
+                `Figures for the whole country. These are reported figures, not a forecast.\n\nSource: Global Energy Monitor (CC BY 4.0).`
+              : `Global Energy Monitor lists no figures for this country in this release. That does not mean none is mined.`,
           });
         });
         const matched = typeof d.matched_countries === "number" ? d.matched_countries : d.geojson.features.length;
@@ -15287,6 +15135,7 @@ export default function DataMapPage() {
         const d = await r.json();
         if (signal.aborted || !Array.isArray(d.installations)) throw new Error("no installations");
         if (map.getSource("mil-inst-poly") || map.getSource("mil-inst-centroid")) return;
+        d.installations = d.installations.filter(isInstallation);
         const withTint = (f: any) => ({ ...f, tint: militaryNationTint(f.operator_nation) });
         // polygons — high-zoom boundaries
         const polys = d.installations.filter((f: any) => f.geometry?.type === "Polygon" || f.geometry?.type === "MultiPolygon");
@@ -15333,35 +15182,13 @@ export default function DataMapPage() {
         } as any);
         const onClick = (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          setDetail({
-            kind: "military_installation",
-            title: p.name || "Military installation",
-            subtitle: `${p.operator_nation || "nation unattributed"}${p.type && p.type !== "other" ? ` · ${p.type}` : ""}`,
-            // §5 chip row — catalogued fields only, no inference
-            stats: [
-              { label: "Nation", value: p.operator_nation || "—" },
-              { label: "Branch", value: p.branch || "n/s" },
-              { label: "Type", value: p.type || "—" },
-              { label: "Status", value: p.status || "—" },
-            ],
-            sourceTag: "OSM/DoD",
-            // NO timeline / cross-tie block — this layer is static reference
-            // geography and is NEVER correlated with live tracking (human rule).
-            body: `Military installation (reference geography).\n` +
-                  `Nation: ${p.operator_nation || "unattributed (offshore / unresolved at source resolution)"}\n` +
-                  `Branch/service: ${p.branch || "not specified in source"}\n` +
-                  `Type: ${p.type}\n` +
-                  `Status: ${p.status}\n\n` +
-                  `Officially published installation location — reference geography only, current as of ${p.source_retrieved_date}; ` +
-                  `not operational information. Source: ${p.source}.`,
-            sourceUrl: p.source_url,
-          } as any);
+          setDetail({ kind: "military_installation", ...militaryCard(p) });
         };
         const d1 = attachLayerInteractions(map, "mil-inst-pt", onClick);
         const d2 = attachLayerInteractions(map, "mil-inst-fill", onClick);
         detach = () => { d1(); d2(); };
-        setStatus("military_installations", "active", d.count,
-          `${d.count} named installations — © OpenStreetMap contributors + US DoD open data + cited government publications · colour = operator nation (reference palette, not a threat board) · reference geography, not operational information`);
+        setStatus("military_installations", "active", d.installations.length,
+          `${d.installations.length.toLocaleString()} named installations from © OpenStreetMap contributors · colour = nation · published locations, not operational information`);
       },
       (failures) => setStatus("military_installations", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -15467,23 +15294,20 @@ export default function DataMapPage() {
           const f = e.features?.[0]; if (!f) return; const ev = f.properties;
           const ines = Number(ev.ines);
           const inesLine = Number.isFinite(ines) && ines >= 1
-            ? `INES level ${ines} of 7 — the IAEA's official severity scale (1–3 incidents, 4–7 accidents; 7 = major accident like Chernobyl/Fukushima).`
-            : "No official INES level is catalogued for this event — shown unrated, never guessed.";
+            ? `Level ${ines} of 7 on the IAEA's official severity scale, INES (1 to 3 are incidents, 4 to 7 accidents; Chernobyl and Fukushima were 7).`
+            : "No official severity level (INES) is listed for this event.";
           setDetail({
             kind: "nukeaccident",
             title: ev.n || "Nuclear event",
-            subtitle: `${ev.d || "date not catalogued"}${ev.loc ? ` · ${ev.loc}` : ""}`,
+            subtitle: `${ev.d ? plainDate(ev.d) : "date not listed"}${ev.loc ? ` · ${ev.loc}` : ""}`,
             body: `${inesLine}\n` +
-                  `\nWhat this marker is: the catalogued site of a nuclear or radiological accident/incident — ` +
-                  `reactor accidents, criticality events, contamination releases and lost-source incidents. ` +
-                  `Distinct from the nuclear TESTS layer (deliberate detonations, mushroom-cloud symbols).\n` +
-                  `\nSource: Wikidata (CC0), curated 2026-07-12 through a quality gate (English label + date-or-INES ` +
-                  `evidence required, duplicates merged, 3 majors resolved individually). Provenance: wikidata.org/wiki/${ev.qid}. ` +
-                  `Facts as catalogued — no radiation, damage, or risk modeling.`,
+                  `\nWhat this is: the listed place of a nuclear or radiation accident or incident. Weapons tests are in the Nuclear tests layer.\n` +
+                  `\nSource: Wikidata (CC0), checked Jul 12, 2026. Facts as listed there; no estimate of radiation, damage or risk.`,
+            sourceUrl: ev.qid ? `https://www.wikidata.org/wiki/${ev.qid}` : undefined,
           });
         });
         setStatus("nukeaccidents", "active", d.count,
-          `${d.count} accidents & incidents 1949–2024 (Wikidata CC0, curated) — triangle-trefoil = nuclear event, color = official INES level, gray = unrated`);
+          `${d.count} accidents and incidents 1949–2024 (Wikidata, CC0) · colour = official INES severity level, gray = none listed`);
       },
       (failures) => setStatus("nukeaccidents", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -15646,7 +15470,7 @@ export default function DataMapPage() {
         });
         const h = d.health;
         setStatus("waterviolators", "active", d.violators.length,
-          `EPA ECHO — ${d.violators.length.toLocaleString()} facilities >8/12 quarters in CWA noncompliance${h?.suspect ? ` (${h.suspect} quarantined)` : ""}`);
+          `EPA ECHO — ${d.violators.length.toLocaleString()} facilities >8/12 quarters in CWA noncompliance${h?.suspect ? ` (${h.suspect} left out: incomplete record)` : ""}`);
       },
       (failures) => setStatus("waterviolators", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -15857,7 +15681,7 @@ export default function DataMapPage() {
               kind: "fire",
               title: "Active fire detection",
               subtitle: `${p.confidence} confidence · ${fireSatelliteName(p.satellite)}${p.daynight ? ` · ${p.daynight === "D" ? "day" : "night"}` : ""}`,
-              body: `Detected ${p.acq_date} ${String(p.acq_time).padStart(4, "0")} UTC` +
+              body: `Detected ${fireDetectedAt(p.acq_date, p.acq_time)}` +
                     `${p.brightness != null ? `\nBrightness: ${Math.round(p.brightness)} K` : ""}` +
                     `${p.frp != null ? `\nFire radiative power: ${p.frp} MW` : ""}\n\n` +
                     `NASA FIRMS/LANCE — for informational purposes only, NOT for safety-of-life use.`,
@@ -15913,8 +15737,8 @@ export default function DataMapPage() {
         }
         doc = d;
         addPerimeterLayers(map, d);
-        detach ??= attachLayerInteractions(map, [FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID], (e: MapMouseEvent & { features?: Array<{ properties?: { i?: unknown } }> }) => {
-          if (pointFeatureOwnsClick(map.queryRenderedFeatures(e.point))) return;
+        detach ??= attachLayerInteractions(map, [FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID], (e: MapMouseEvent & { vtChosen?: boolean; features?: Array<{ properties?: { i?: unknown } }> }) => {
+          if (!perimeterAnswers(e, () => map.queryRenderedFeatures(e.point))) return;
           const c = perimeterDetail(Number(e.features?.[0]?.properties?.i), doc);
           if (c) setDetail({ kind: "fire", ...c });
         });
@@ -15952,7 +15776,7 @@ export default function DataMapPage() {
         const r = await fetch("/api/data/rivergauges/national");
         const d = await r.json();
         if (stop) return;
-        if (d.warming_up) { setStatus("rivergauges", "loading", 0, "warming up — first USGS poll can take a minute"); return; }
+        if (d.warming_up) { setStatus("rivergauges", "loading", 0, "warming up: the first readings can take a minute"); return; }
         // Pillar-6 cross-tie: generating capacity near each barge-corridor
         // gauge, indexed by site for the card (RAW proximity join — see
         // /api/data/plants-near-rivergauges).
@@ -16016,17 +15840,15 @@ export default function DataMapPage() {
                 `\n\nGenerating capacity within ${fmtKm(50)}: ${xt.plant_count} plants, ` +
                 `${xt.total_capacity_mw.toLocaleString()} MW\n  ${fuels}` +
                 `${top ? `\nNearest:\n  ${top}` : ""}` +
-                `\nRAW proximity join (plants near this reach), NOT confirmed water-intake ` +
-                `dependence — low-water → operator-risk is validation-gated.`;
+                `\nThese plants are near the gauge. It does not say that they take water from this river.`;
             }
             const head = `${rgSiteType(props.st)}${props.corridor ? " · barge corridor" : ""}\n` +
-              `${props.prov ? "PROVISIONAL — subject to revision" : "Approved reading"}`;
-            const foot = `\n\nData courtesy U.S. Geological Survey (provisional data revise); flood ` +
-              `categories from NOAA/NWS. Raw readings only — low-water interpretation is validation-gated.`;
+              `${props.prov ? "Provisional reading: the USGS may revise it" : "Approved reading"}`;
+            const foot = `\n\nThis is a reported reading, not a forecast.\n\nSource: U.S. Geological Survey; flood stages from NOAA/NWS.`;
             const dossierKey = `gauge:${props.site}:${Date.now()}`;
             setDetail({
               kind: "gauge",
-              title: `≈ ${props.name || props.site}`,
+              title: titleCaseName(props.name) || `River gauge ${props.site}`,
               subtitle: `USGS ${props.site}`,
               stats: rgStats(props, Date.now()),
               sourceTag: "USGS",
@@ -16053,7 +15875,7 @@ export default function DataMapPage() {
             fetchDossier(dossierKey, null, e.lngLat?.lat, e.lngLat?.lng);
           });
         }
-        const age = d.time ? ` · polled ${Math.max(0, Math.round((Date.now() - d.time) / 60_000))} min ago` : "";
+        const age = d.time ? ` · read ${Math.max(0, Math.round((Date.now() - d.time) / 60_000))} min ago` : "";
         setStatus("rivergauges", "active", fc.features.length,
           `USGS · ${fc.features.length.toLocaleString()} live gages${dropped ? ` (capped: ${dropped} of ${total} not drawn)` : ""}` +
           ` · below zoom 7 the ${rgLodLimitAt(0).toLocaleString()}–${rgLodLimitAt(6).toLocaleString()} largest draw first` +
@@ -16091,7 +15913,7 @@ export default function DataMapPage() {
         if (!r.ok) throw new Error(String(r.status));
         const d: SnowDoc = await r.json();
         if (signal.aborted) return;
-        if (d.warming_up) { setStatus("snow_depth", "loading", 0, "warming up: the first NRCS poll takes a few minutes after a restart"); return; }
+        if (d.warming_up) { setStatus("snow_depth", "loading", 0, "warming up: the first readings take a few minutes"); return; }
         doc = d;
         addSnowLayer(map, d);
         if (!detach.length) detach.push(attachLayerInteractions(map, SNOW_LAYER_ID, (e: { features?: Array<{ properties: { i?: number } }> }) => {
@@ -16199,11 +16021,7 @@ export default function DataMapPage() {
             const dossierKey = `alert:${p.id}:${Date.now()}`;
             setDetail({
               kind: "alert",
-              title: `⚠ ${p.event}`,
-              subtitle: `NWS · ${p.severity} severity`,
-              body: `${p.area || ""}\n${p.ends ? `Ends ${p.ends}` : ""}\n\n` +
-                    `Official National Weather Service alert, displayed as published. ` +
-                    `Not for safety-of-life use — see weather.gov for authoritative guidance.`,
+              ...alertCard(p),
               links: [{ label: "weather.gov alerts", href: "https://www.weather.gov/alerts" }],
               dossierKey,
             });
@@ -16294,9 +16112,9 @@ export default function DataMapPage() {
         latest = d;
         addHurricaneLayers(map, d);
         detach();
-        detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: MapMouseEvent) => {
+        detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: MapMouseEvent & { features?: Array<{ properties?: Record<string, unknown> | null }> }) => {
           // every hit layer runs this; all name the same, most specific feature under the tap
-          const f = pickStormHit<{ properties?: Record<string, unknown> | null }>(map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }));
+          const f = stormHitForTap<{ properties?: Record<string, unknown> | null }>(map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }), e.features);
           const c = f && stormCard(String(f.properties?.storm || ""), latest, f.properties || null);
           if (c) setDetail({ kind: "hurricane", ...c });
         });
@@ -16494,27 +16312,9 @@ export default function DataMapPage() {
             if (!f) return;
             const p = f.properties;
             const dossierKey = `quake:${p.id}:${Date.now()}`;
-            const qDepth = p.depth != null ? splitUnit(fmtKm(p.depth)) : { num: "—", unit: null as string | null };
             setDetail({
               kind: "quake",
-              title: `M${p.mag != null ? Number(p.mag).toFixed(1) : "?"} — ${p.place || "unknown location"}`,
-              subtitle: `${p.time ? new Date(p.time).toUTCString() : "time unknown"}`,
-              // §5 chip row (magnitude is unit-system-fixed; depth through the
-              // units formatter with the unit in the label)
-              stats: [
-                { label: "Mag", value: p.mag != null ? `M${Number(p.mag).toFixed(1)}` : "—" },
-                { label: `Depth${qDepth.unit ? ` ${qDepth.unit}` : ""}`, value: qDepth.num },
-                { label: "Status", value: p.status || "—" },
-                { label: "Tsunami", value: p.tsunami ? "ADVISORY" : "none" },
-              ],
-              sourceTag: "USGS",
-              body: `${p.type !== "earthquake" ? `Reported type: ${p.type}\n` : ""}` +
-                    `${p.status ? `Review status: ${p.status}\n` : ""}` +
-                    `${p.magType ? `Magnitude type: ${p.magType}\n` : ""}` +
-                    `${p.tsunami ? "⚠ TSUNAMI ADVISORY ISSUED\n" : ""}` +
-                    `\nUSGS Earthquake Hazards Program — official feed displayed as-is, ` +
-                    `not for safety-of-life use.`,
-              links: p.url ? [{ label: "USGS event page", href: p.url }] : [],
+              ...quakeCard(p),
               dossierKey,
             });
             // Quakes aren't Everything Graph nodes — lat/lon-only dossier
@@ -16760,7 +16560,7 @@ export default function DataMapPage() {
             setDetail({
               kind: "volcano",
               title: `${p.name || "Unknown volcano"}${p.country ? ` — ${p.country}` : ""}`,
-              subtitle: `${p.sentUtc ? `Notice issued ${p.sentUtc} UTC` : "issue time unknown"}`,
+              subtitle: cardTime(p.sentUtc) ? `Notice issued ${cardTime(p.sentUtc)}` : "issue time unknown",
               stats: [
                 { label: "Alert level", value: p.alertLevel || "—" },
                 { label: "Color code", value: p.colorCode || "—" },
@@ -16769,9 +16569,8 @@ export default function DataMapPage() {
               ],
               sourceTag: "USGS/GVP",
               body: `${p.obsFullname ? `${p.obsFullname}\n` : ""}` +
-                    `\nUSGS Volcano Hazards Program alert level, coordinates joined from the ` +
-                    `Global Volcanism Program, Smithsonian Institution — displayed as-is, not for ` +
-                    `safety-of-life use.`,
+                    `\nAlert level from the USGS Volcano Hazards Program, position from the Smithsonian Global Volcanism Program. ` +
+                    `Shown as published. Not for safety-of-life use.`,
               links: p.noticeUrl ? [{ label: "USGS notice", href: p.noticeUrl }] : [],
               dossierKey,
             });
@@ -16853,7 +16652,7 @@ export default function DataMapPage() {
             setDetail({
               kind: "buoy",
               title: `Buoy ${p.station}`,
-              subtitle: p.time ? new Date(p.time).toUTCString() : "time unknown",
+              subtitle: cardTime(p.time) ?? "time unknown",
               // hPa stays in both systems (NDBC/NWS marine convention — units.ts)
               body: `Wave height: ${fmtMetersSmall(p.waveHeight)}\n` +
                     `Dominant period: ${fmt(p.dominantPeriod, "s", 0)}\n` +
@@ -16904,30 +16703,35 @@ export default function DataMapPage() {
     let attached = false;
     let detach = () => {};
     let clickAc: AbortController | null = null;
+    let doc: TidePayload | null = null;
     const load = async () => {
       try {
         const r = await fetch("/api/data/tide-gauges");
         const d: TidePayload = await r.json();
         if (stop) return;
-        if (d.warming_up) { setStatus("tide_gauges", "loading", 0, "warming up — the first sweep takes a few minutes"); return; }
+        if (d.warming_up) { setStatus("tide_gauges", "loading", 0, "warming up: the first readings take a few minutes"); return; }
         upsertTideLayer(map, d);
+        doc = d;
         if (!attached && map.getLayer(TIDE_LAYER_ID)) {
           attached = true;
           detach = attachLayerInteractions(map, TIDE_LAYER_ID, (e: { features?: Array<{ properties: { id?: string } }>; lngLat?: { lat: number; lng: number } }) => {
             const id = String(e.features?.[0]?.properties?.id || "");
             if (!id) return;
             clickAc?.abort();
-            clickAc = new AbortController();
-            fetch(`/api/data/tide-gauges/${encodeURIComponent(id)}`, { signal: clickAc.signal })
-              .then((x) => (x.ok ? x.json() : null))
-              .then((det: TideDetail | null) => {
-                if (!det || stop) return;
-                const dossierKey = `tidegauge:${det.station.id}:${Date.now()}`;
-                setDetail({ kind: "tidegauge", ...tideCard(det), dossierKey });
-                // Tide gauges aren't Everything Graph nodes — lat/lon-only dossier.
-                fetchDossier(dossierKey, null, det.station.lat, det.station.lon);
-              })
-              .catch(() => { /* aborted by a newer click, or the card simply does not open */ });
+            const ac = clickAc = new AbortController();
+            const first = tideOpeningCard(id, doc);
+            if (!first) return;
+            const { lat, lon, ...opening } = first;
+            // opens at once with what the layer holds; the station's own data fills in, or the card says it could not be read
+            const dossierKey = `tidegauge:${id}:${Date.now()}`;
+            setDetail({ kind: "tidegauge", ...opening, body: `${TIDE_LOADING_NOTE}\n\n${opening.body}`, dossierKey });
+            // Tide gauges aren't Everything Graph nodes — lat/lon-only dossier.
+            fetchDossier(dossierKey, null, lat, lon);
+            const fill = (card: Partial<Detail>) => { if (!stop && !ac.signal.aborted) setDetail((prev) => (prev && prev.dossierKey === dossierKey ? { ...prev, ...card } : prev)); };
+            fetch(`/api/data/tide-gauges/${encodeURIComponent(id)}`, { signal: ac.signal })
+              .then((x) => { if (!x.ok) throw new Error(`HTTP ${x.status}`); return x.json() as Promise<TideDetail>; })
+              .then((det) => fill(tideCard(det)))
+              .catch(() => fill({ body: `${TIDE_UNAVAILABLE_NOTE}\n\n${opening.body}` })); // an aborted read is a newer click's: fill() leaves it
           });
         }
         setStatus("tide_gauges", "active", undefined, tideStatusNote(d));
@@ -17091,7 +16895,7 @@ export default function DataMapPage() {
               anomaly_count: p.anomaly_count,
               anomaly_examples: JSON.stringify(p.anomaly_examples || []),
               window_hours: d.window_hours,
-              caveat: d.caveat, // server's own honesty text — pass through verbatim
+              caveat: dwellCaveatText(d.caveat),
               anchorage: anchBy.get(p.id) ? JSON.stringify(anchBy.get(p.id)) : undefined,
               anchorage_rule: anchPayload?.rule,
               anchorage_caveat: anchPayload?.caveat,
@@ -17144,8 +16948,8 @@ export default function DataMapPage() {
           } catch (e) { console.warn("[portdwell] anchorage areas unavailable:", e); }
         }
         setStatus("portdwell", "active", d.visits_completed,
-          `${Math.round(d.window_hours / 24)}d: ${d.visits_completed} completed calls · ${d.in_port_now} in port now · ` +
-          `${d.anomaly_count} anomaly flag${d.anomaly_count === 1 ? "" : "s"} (${d.vessels_seen} vessels archived)` +
+          `${Math.round(d.window_hours / 24)}d: ${d.visits_completed} finished visits · ${d.in_port_now} in port now · ` +
+          `${d.anomaly_count} unusually long stay${d.anomaly_count === 1 ? "" : "s"} (${d.vessels_seen} ships seen)` +
           (anchPayload?.ports ? ` · ${(anchPayload.ports || []).reduce((s, x) => s + x.waiting_now, 0)} waiting at anchor` +
             (anchPayload.generated_at ? ` (as of ${fmtClock(Date.parse(anchPayload.generated_at))})` : "") : ""));
       } catch {
@@ -17911,8 +17715,8 @@ export default function DataMapPage() {
         </div>
         {descIsOpen && (
           <div className="vt-layer-desc" role="note">
-            {plainText(l.description)}
-            <span className="vt-layer-desc-src">Source: {l.source}</span>
+            {plainText(layerDescription(l.id, l.description))}
+            <span className="vt-layer-desc-src">Source: {layerSource(l.source)}</span>
           </div>
         )}
         {l.id === "aircraft" && on && (
@@ -20956,7 +20760,7 @@ export default function DataMapPage() {
                 Sentinel-2 imagery · {detail.imagery.date}
                 {detail.imagery.cloud_pct != null ? ` · ${Math.round(detail.imagery.cloud_pct)}% scene cloud cover` : ""}
               </p>
-              <p className="vt-site-card-trail vt-site-imagery-attr">{detail.imagery.attribution} — RAW display, not a signal.</p>
+              <p className="vt-site-card-trail vt-site-imagery-attr">{detail.imagery.attribution}. A photo, not an analysis.</p>
             </div>
           )}
           {detail.sourceUrl && (
@@ -20976,7 +20780,7 @@ export default function DataMapPage() {
               {detail.timeline.events.slice(0, 5).map((ev, i) => (
                 <p key={i} className="vt-site-card-trail">
                   {ev.kind === "alert" ? <TriangleAlert size={12} aria-label="Alert" className="vt-btn-icon" />
-                    : ev.kind === "fire" ? <Flame size={12} aria-label="Fire" className="vt-btn-icon" /> : <Waves size={12} aria-label="Gauge" className="vt-btn-icon" />}{ev.label}
+                    : ev.kind === "fire" ? <Flame size={12} aria-label="Fire" className="vt-btn-icon" /> : <Waves size={12} aria-label="Gauge" className="vt-btn-icon" />}{siteEventText(ev.kind, ev.label)}
                   {ev.severity ? ` · ${ev.severity}` : ""} · {String(ev.t).slice(0, 10)}
                 </p>
               ))}
@@ -21042,19 +20846,18 @@ export default function DataMapPage() {
               <div>
                 {companyNode && (
                   <p className="vt-site-card-trail" style={{ fontWeight: 600 }}>
-                    Linked ticker: {companyNode.label} (Everything Graph — RAW, no predictive claim)
+                    Linked company: {companyNode.label}
                   </p>
                 )}
                 {insiderEdges.length > 0 && (
                   <p className="vt-site-card-trail">
                     {insiderEdges.length} insider{insiderEdges.length > 1 ? "s" : ""} on file
-                    (SEC Form 4, our own 30-day archive)
+                    (SEC Form 4, last 30 days)
                   </p>
                 )}
                 {callsAtEdges.length > 0 && (
                   <p className="vt-site-card-trail">
-                    {callsAtEdges.reduce((s, e) => s + (e.attrs?.visit_count || 0), 0)} archived port call(s) —
-                    our own AIS archive
+                    Port calls we have recorded: {callsAtEdges.reduce((s, e) => s + (e.attrs?.visit_count || 0), 0)}
                   </p>
                 )}
                 {contracts.length > 0 && (
@@ -21084,7 +20887,7 @@ export default function DataMapPage() {
                 {hazardsReady && (
                   <div>
                     <p className="vt-site-card-trail" style={{ fontWeight: 600 }}>
-                      Nearby hazard records ({fmtKm(dos.hazards!.radius_km)} radius — facts only, no risk claim):
+                      Records within {fmtKm(dos.hazards!.radius_km)} (what is on file, not a risk rating):
                     </p>
                     {detail.dossierAnchor && (
                       <div className="vt-radius-row" role="group" aria-label="Hazard search radius">
@@ -21115,7 +20918,7 @@ export default function DataMapPage() {
                         </p>
                         {c.section!.hits.slice(0, 3).map((h) => (
                           <p key={h.id} className="vt-site-card-trail" style={{ paddingLeft: 8 }}>
-                            {h.label} · {fmtKm(h.km, 1)}
+                            {c.key === "quakes" ? h.label : titleCaseName(h.label)} · {fmtKm(h.km, 1)}
                           </p>
                         ))}
                         {c.section!.capped && (
@@ -21139,12 +20942,12 @@ export default function DataMapPage() {
                         )}
                         {floodZone!.base_flood_elevation_ft != null && (
                           <p className="vt-site-card-trail" style={{ paddingLeft: 8 }}>
-                            Base flood elevation: {floodZone!.base_flood_elevation_ft} ft
+                            Base flood elevation: {fmtMeters(floodZone!.base_flood_elevation_ft * M_PER_FT)}
                           </p>
                         )}
                       </>
                     ) : (
-                      <p className="vt-site-card-trail">Outside FEMA's mapped NFHL footprint (unstudied, not a low-risk claim).</p>
+                      <p className="vt-site-card-trail">FEMA has not mapped this area. That does not mean the risk is low.</p>
                     )}
                   </div>
                 )}
@@ -21156,17 +20959,17 @@ export default function DataMapPage() {
                     {cancerCounty!.rate ? (
                       <>
                         <p className="vt-site-card-trail">
-                          Incidence: {cancerCounty!.rate.incidence_rate != null ? `${cancerCounty!.rate.incidence_rate} per 100,000 (${cancerCounty!.rate.incidence_trend || "trend not stated"})` : "suppressed (fewer than 16 records)"}
+                          New cases: {countyRateText(cancerCounty!.rate.incidence_rate, cancerCounty!.rate.incidence_trend)}
                         </p>
                         <p className="vt-site-card-trail">
-                          Mortality: {cancerCounty!.rate.mortality_rate != null ? `${cancerCounty!.rate.mortality_rate} per 100,000 (${cancerCounty!.rate.mortality_trend || "trend not stated"})` : "suppressed (fewer than 16 records)"}
+                          Deaths: {countyRateText(cancerCounty!.rate.mortality_rate, cancerCounty!.rate.mortality_trend)}
                         </p>
                         <p className="vt-site-card-trail" style={{ paddingLeft: 8 }}>
-                          COUNTY-LEVEL AGGREGATE — not a claim about this exact point or resident. NCI State Cancer Profiles, 2018-2022.
+                          For the whole county, not this spot or anyone in it. NCI State Cancer Profiles, 2018 to 2022.
                         </p>
                       </>
                     ) : (
-                      <p className="vt-site-card-trail">No NCI record for this county (outside NCI's US county coverage, e.g. Puerto Rico).</p>
+                      <p className="vt-site-card-trail">The National Cancer Institute publishes no figure for this county.</p>
                     )}
                   </div>
                 )}

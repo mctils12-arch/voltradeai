@@ -94,7 +94,7 @@ export function faultDetail(fid: unknown, doc: FaultDoc | null | undefined): Fau
   add("Repair ships named", f.repair_ships?.length ? f.repair_ships.join(", ") : null);
   add("Reported by", f.source);
   add("Primary source", f.primary && f.primary !== f.source ? f.primary : null);
-  add("Detected by us", "No. Fault detection is not available yet (it has not passed validation on our data).");
+  add("Detected by us", "No. This is what the source reported; we do not detect cable faults ourselves.");
   const others = (doc?.faults || []).filter((x) => x.id !== f.id && x.cable === f.cable);
   if (others.length) add("Other reports on this cable", others.map((x) => `${faultPeriod(x)}: ${x.what}`).join(" | "));
   const stats = [

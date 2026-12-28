@@ -38,7 +38,7 @@ export const ALLOW: Record<string, { n: number; why: string }> = {
   "lib/replay/straitsReplay.ts": { n: 2, why: "'hour 16 UTC' wording pinned by straitsReplay.test.ts" },
   "lib/replay/gridReplay.ts": { n: 2, why: "'hour 14 UTC' wording pinned by gridReplay.test.ts (EIA-930 hours are UTC buckets)" },
   "lib/air/closeApproachView.ts": { n: 1, why: "Zulu-mode '14:02:31 UTC' pinned by closeApproachView.test.ts" },
-  "pages/datamap.tsx": { n: 12, why: "GIBS imagery DATES (a UTC day, not a clock: 7), GOES/FIRMS/NWS source stamps quoted as the source publishes them (5, not yet migrated)" },
+  "pages/datamap.tsx": { n: 10, why: "GIBS imagery DATES (a UTC day, not a clock: 7), GOES source stamps quoted as the source publishes them (3, not yet migrated)" },
   "pages/streams.tsx": { n: 1, why: "/streams status page, not yet migrated" },
   "pages/euPower.tsx": { n: 1, why: "ENTSO-E timestamps quoted as published, not yet migrated" },
 };
