@@ -88,3 +88,20 @@ test("every camera button, key and the dial drive the locked satellite, and the 
   // no hold verb reaches past the shared helpers to the rig
   assert.ok(!/hold(Rot|Tilt) = \(sign: 1 \| -1\): HoldFn => \(dt\) => \{ rig\(\)/.test(nav));
 });
+
+test("nothing takes the camera to the ground spot, whatever switches are on (owner 2026-12-28)", () => {
+  const tools = between(page, "<div ref={satToolsRef}", "the separate ephemeris inspect overlay");
+  assert.ok(!/ground lock/i.test(tools) && !/lockSat\("ground/.test(page), "the ground lock is gone");
+  const spot = tools.slice(tools.indexOf("aria-pressed={showNadir}"));
+  assert.ok(/onClick=\{\(\) => setShowNadir\(!showNadir\)\}/.test(spot), "the ground spot switch only shows the mark");
+  assert.ok(/groundMark\.show\(showNadirRef\.current && !onBoard \? c : null\);/.test(page), "and the mark rides the craft's own position");
+  assert.ok(!/easeTo|flyTo|jumpTo/.test(code(readFileSync(join(here, "../lib/orbital/groundMark.ts"), "utf8"))), "the mark never moves the map");
+});
+
+test("the satellite tools say which satellite they are for, and are big enough to press", () => {
+  const tools = between(page, "<div ref={satToolsRef}", "the separate ephemeris inspect overlay");
+  assert.ok(/vt-sat-tools-name[\s\S]*satFollowRef\.current\?\.name/.test(tools), "its name is on them, also when another card is open");
+  assert.ok(!/vt-satfinder-chip/.test(tools) && !/[\u25C9\u2316\u25CE]/.test(tools), "no tiny chips, no symbol characters for icons");
+  const css = readFileSync(join(here, "../index.css"), "utf8"), rule = /\.vt-sat-tool \{[^}]*\}/.exec(css)?.[0] ?? "";
+  assert.ok(Number(/height: (\d+)px/.exec(rule)?.[1]) >= 36 && Number(/font-size: (\d+)px/.exec(rule)?.[1]) >= 14, rule);
+});

@@ -142,6 +142,8 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', only: "wide" },
   // "HISTORICAL" over the map: nothing lies on it, and it makes way only for what is fixed
   { selector: ".vt-time-axis-badge", move: true, only: "wide" },
+  // the line over the map while a past flight shows, with its way back: it finds a clear spot, and never hides
+  { selector: '[data-vt-past-flight="map"]', move: true, only: "wide" },
   { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, move: true, only: "wide", narrowTo: 280, float: true },
   // A phone's card is a FULL-SCREEN PAGE (owner 2026-12-15; .vt-card-full): it fills the map area and the profile
   // dock lies under it by design ("Show on map" folds the page to show the map and the dock). It is never made
