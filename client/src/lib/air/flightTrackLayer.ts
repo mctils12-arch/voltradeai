@@ -63,7 +63,7 @@ import {
 } from './trackModel.js';
 import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
 import type { TierReading } from '../deviceTier.js';
-import { CLOSE_MIN_PX, closeModel, CraftField, craftFloorPx, cssPixelRatio, metresPerPx, requestCraft } from '../models/craftField.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
 import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
@@ -141,8 +141,6 @@ export const MARKER_DOT_RGBA: [number, number, number, number] =
 
 /** glyph size on screen, px (airLayer's AIR_PIXELS sizing convention). */
 export const MARKER_PIXELS = 30;
-/** the selected plane's own 3D model is never smaller than this (CSS px) */
-export const MARKER_MODEL_MIN_PX = 72;
 /** ground dot radius on screen, px. */
 export const MARKER_DOT_PX = 5;
 
@@ -1037,9 +1035,10 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.craftShown = false;
     const wake = () => { this.map?.triggerRepaint(); };
     if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, wake)) return false;
-    const zoom = this.map?.getZoom() ?? 0, floorCss = Math.max(MARKER_MODEL_MIN_PX, craftFloorPx(zoom, m.model.lengthM) * 1.8);
+    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
     const px = Math.max(floorCss, m.model.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
+    this.craftPx = px;
     const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(m.model.model), () => this.map?.triggerRepaint());
     this.craft.setItems([{
       model: m.model.model, mercX: m.mercX, mercY: m.mercY, altM, headingDeg: m.headingDeg,
@@ -1051,6 +1050,13 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.craftShown = this.craft.size > 0;
     return this.craftShown;
   }
+
+  private craftPx = 0;
+  private inspect: InspectSize | null = null;
+  /** Inspect: the selected plane fills the view and grows with the zoom; null = back to its tapped size */
+  setInspect(size: InspectSize | null): void { this.inspect = size; this.repaint(); }
+  /** how long the selected plane's model is on screen, CSS px (0 = the plain shape) */
+  getMarkerPx(): number { return this.craftShown ? this.craftPx : 0; }
 
   /** the selected plane was drawn as its own type's model (harness seam) */
   isMarkerModelShown(): boolean { return this.craftShown; }

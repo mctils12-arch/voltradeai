@@ -10395,7 +10395,7 @@ async function main() {
         { mmsi: "230000004", name: "FIXTURE FERRY", lat: 60.146, lon: 24.92, sog: 0, cog: null, hdg: 90, shiptype: 60, len: 203, beam: 31, destination: null },
         { mmsi: "230000005", name: "NO TYPE", lat: 60.156, lon: 24.925, sog: 0, cog: null, shiptype: null, destination: null },
       ];
-      const planes = [["fa0001", "FALCON", "FA7X", 60.17, 24.95, 900, 40], ["fa0002", "GULF", "GA6C", 60.135, 24.99, 1200, 220], ["fa0003", "BOEING", "B738", 60.165, 24.90, 1500, 120], ["fa0004", "NOMODEL", "ZZZZ", 60.135, 24.915, 1500, 20]]
+      const planes = [["fa0001", "FALCON", "FA7X", 60.17, 24.95, 900, 40], ["fa0002", "GULF", "GA6C", 60.135, 24.99, 1200, 220], ["fa0003", "BOEING", "B738", 60.165, 24.90, 1500, 120], ["fa0004", "NOMODEL", "ZZZZ", 60.135, 24.915, 1500, 20], ["fa0005", "RESCUE", "EC35", 60.150, 25.02, 700, 300]]
         .map(([icao24, callsign, type, lat, lon, altitude_m, heading]) => ({ icao24, callsign, type, lat, lon, altitude_m, heading, velocity_ms: 0, on_ground: false, category: "A3", registration: "", origin_country: "US" }));
       await page.route("**/api/data/vessels**", (r) => json(r, { enabled: true, time: "1", count: ships.length, total_in_view: ships.length, vessels: ships }));
       await page.route("**/api/data/aircraft?**", (r) => json(r, { source: "fixture", kind: "raw", time: Date.now(), count: planes.length, aircraft: planes }));
@@ -10410,13 +10410,14 @@ async function main() {
       const state = () => page.evaluate(() => {
         const m = window.__vtMap, impl = (id) => m.getLayer(id)?.implementation;
         return { ships: impl("vessels-3d")?.getDrawn?.() ?? -1, planes: window.__vtAir?.getCraftDrawn?.() ?? -1, marker: impl("flight-track-3d")?.isMarkerModelShown?.() ?? null,
+          big: Math.round(impl("flight-track-3d")?.getMarkerPx?.() ?? 0), ship: impl("vessels-3d")?.getSelectedShown?.() ?? null, z: m.getZoom(),
           symbols: m.getLayer("vessels-sym") ? m.getPaintProperty("vessels-sym", "icon-opacity") : null };
       });
       const until = async (ok, ms = 20000) => { let s = await state(); for (const t = Date.now(); !ok(s) && Date.now() - t < ms;) { await page.waitForTimeout(300); s = await state(); } return s; };
-      const drawn = await until((s) => s.ships === 4 && s.planes === 3 && Array.isArray(s.symbols));
+      const drawn = await until((s) => s.ships === 4 && s.planes === 4 && Array.isArray(s.symbols));
       cmInfo.drawn = drawn;
       if (drawn.ships !== 4) fail(`${drawn.ships} ships drawn as models, not the 4 that send a type`);
-      if (drawn.planes !== 3) fail(`${drawn.planes} planes drawn as models, not the 3 whose type has one`);
+      if (drawn.planes !== 4) fail(`${drawn.planes} planes drawn as models, not the 4 whose type has one`);
       if (!Array.isArray(drawn.symbols)) fail(`the ship symbols are not handed over: icon-opacity ${JSON.stringify(drawn.symbols)}`);
       await page.waitForTimeout(600);
       await page.screenshot({ path: path.join(OUT, "data-craftmodels-1440.png") }).catch(() => {});
@@ -10437,10 +10438,27 @@ async function main() {
         if (!want.test(text)) fail(`${what}: the card does not say what the shape is: ${JSON.stringify(text.slice(0, 260))}`);
       };
       await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 180 m; not this ship's own design/, "ship");
+      // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
+      const inspect = async (what, size) => {
+        const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 3000 }).catch(() => fail(`${what}: no ${name} button on the card`));
+        await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
+        await press("Inspect"); await page.waitForTimeout(2600);
+        const near = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
+        await press("Stand back"); await page.waitForTimeout(2200);
+        const back = await state(); cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)) };
+        if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
+        return { tapped, near, back };
+      };
+      const shipLook = await inspect("ship", (s) => s.ship);
+      if (shipLook.tapped.ship !== ships[1].mmsi) fail(`the tapped ship is not drawn large: ${JSON.stringify(shipLook.tapped.ship)}`);
       await page.screenshot({ path: path.join(OUT, "data-craftmodels-shipcard.png") }).catch(() => {});
+      await clickAt(planes[4].lon, planes[4].lat, 1, /3D model of the [^,]*(EC135|H135)/, "helicopter");
+      await inspect("helicopter", (s) => s.big);
       await clickAt(planes[0].lon, planes[0].lat, 1, /3D model of the Dassault Falcon 7X, in a paint scheme of ours/, "plane");
       const sel = await until((s) => s.marker === true, 10000);
       if (sel.marker !== true) fail("the selected plane is not drawn as its own type's model");
+      const look = await inspect("plane", (s) => s.big);
+      if (!(look.tapped.big >= 150) || !(look.near.big >= look.tapped.big * 1.8) || look.back.big > look.near.big * 0.6) fail(`the tapped plane's size: ${JSON.stringify(cmInfo.inspect_plane)}`);
       for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
         await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(1200);
         const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

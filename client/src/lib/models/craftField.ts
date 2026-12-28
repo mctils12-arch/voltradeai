@@ -347,6 +347,34 @@ export function craftFloorPx(zoom: number, lengthM: number, onGround = false): n
   return base * size * (onGround ? 0.62 : 1);
 }
 
+/** INSPECT, as for a satellite: at `zoom` the selected craft is `px` long, and
+ *  it grows and shrinks with the map from there. */
+export interface InspectSize { zoom: number; px: number }
+
+/** Pure: how long (CSS px) the SELECTED craft is drawn at least. A satellite
+ *  you tap fills a good part of the view and grows as you zoom in; so does the
+ *  plane or ship you tap (Mike, Dec 28: "when you click on plane it should show
+ *  like the sats"). In the air there is room for it; on the ground or the water
+ *  it stays small enough not to bury the apron or the harbour around it. */
+export function selectedPx(zoom: number, shortSidePx: number, surface: boolean, inspect: InspectSize | null = null): number {
+  const grow = 72 * Math.pow(2, Math.max(0, zoom - 6.6) * 0.57);
+  const base = Math.max(72, Math.min(surface ? 120 : 210, grow, shortSidePx * (surface ? 0.3 : 0.42)));
+  return inspect ? Math.max(base, Math.min(1600, inspect.px * Math.pow(2, zoom - inspect.zoom))) : base;
+}
+
+/** Pure: where Inspect takes the camera, and how long the craft is there. */
+export function inspectView(what: "air" | "surface", zoomNow: number, shortSidePx: number): InspectSize {
+  const [near, far] = what === "air" ? [10.8, 14] : [15, 18];
+  return { zoom: Math.min(far, Math.max(near, zoomNow + 1)), px: Math.min(900, shortSidePx * 0.72) };
+}
+
+/** the shorter side of what the cards leave free of the map, CSS px */
+export function freeShortSide(map: MapLibreMap | null): number {
+  const c = map?.getCanvas?.(), p = map?.getPadding?.();
+  const w = (c?.clientWidth || 800) - (p?.left ?? 0) - (p?.right ?? 0), h = (c?.clientHeight || 600) - (p?.top ?? 0) - (p?.bottom ?? 0);
+  return Math.max(120, Math.min(w, h));
+}
+
 /** Pure: pack items into the instance layout; positions relative to ref. */
 export function packCraft(items: readonly CraftItem[], refX: number, refY: number): ArrayBuffer {
   const buf = new ArrayBuffer(items.length * CRAFT_STRIDE_BYTES);

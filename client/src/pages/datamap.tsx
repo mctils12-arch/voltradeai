@@ -196,6 +196,7 @@ import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
 import { satDesignFor, satDesignLabel } from "@/lib/models/satDesigns";
 import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
+import { freeShortSide, inspectView, type InspectSize } from "@/lib/models/craftField";
 import { shipModelFor, shipModelLabel } from "@/lib/models/shipTypes";
 import { VesselLayer, symbolHandover } from "@/lib/vesselLayer";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
@@ -5722,6 +5723,38 @@ export default function DataMapPage() {
     if (f && f.lockMode) craftCamRef.current?.release();
   };
   releaseToFreeLookRef.current = releaseToFreeLook;
+  // INSPECT for the open plane or ship, as a satellite's card has it: the camera moves in, the craft fills what the
+  // cards leave free and grows with the zoom; pressed again it stands back (lib/models/craftField inspectView)
+  const shipLayerRef = useRef<VesselLayer | null>(null);
+  const inspectRef = useRef<{ id: string; back: number; size: InspectSize } | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const selectedShip = () => (detailRef.current?.kind === "vessel" ? String(detailRef.current.trailId ?? "") || null : null);
+  const setInspect = (v: typeof inspectRef.current) => {
+    inspectRef.current = v;
+    setInspecting(!!v);
+    flightTrackRef.current?.setInspect(detailRef.current?.kind === "aircraft" ? v?.size ?? null : null);
+    shipLayerRef.current?.setSelected(selectedShip(), v?.size ?? null);
+  };
+  const toggleInspect = () => {
+    const map = mapRef.current, d = detailRef.current, pos = selectedLonLat() ?? shipLayerRef.current?.getSelectedLonLat();
+    if (!map || !d || !pos) return;
+    const plane = d.kind === "aircraft", on = inspectRef.current;
+    const view = inspectView(plane && !flightOnGroundRef.current ? "air" : "surface", map.getZoom(), freeShortSide(map));
+    if (!on) setInspect({ id: String(d.trailId), back: Math.min(map.getZoom(), view.zoom - 1), size: view });
+    const pitch = on ? map.getPitch() : Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
+    const at = (plane ? planeGroundPoint(pitch) : null) ?? { lng: pos.lon, lat: pos.lat };
+    pendingFollowRef.current = key;
+    map.easeTo({ center: [at.lng, at.lat], zoom: on ? on.back : view.zoom, pitch, duration: 1200, padding: viewPadRef.current });
+    map.once("moveend", () => {
+      if (on && inspectRef.current === on) setInspect(null);
+      if (pendingFollowRef.current !== key) return; // a drag, a close or a new pick took the camera
+      pendingFollowRef.current = null;
+      if (!flightFollowRef.current) setCentred(plane ? { plane: true } : { plane: false, ...at });
+    });
+  };
+  // another pick, or none, ends it; the ship layer draws the open card's ship large
+  const pickedId = detail?.kind === "aircraft" || detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
+  useEffect(() => { setInspect(inspectRef.current?.id === pickedId ? inspectRef.current : null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pickedId]);
   const planeTargetRef = useRef<() => (HoldTarget & { replay?: boolean }) | null>(() => null);
   planeTargetRef.current = () => {
     // per-frame follow target — the SAME position the marker/tag
@@ -6955,7 +6988,7 @@ export default function DataMapPage() {
         if (p) {
           tag.style.display = "flex";
           tag.style.left = `${p.x}px`;
-          tag.style.top = `${p.y - 14}px`;
+          tag.style.top = `${p.y - Math.max(14, layer.getMarkerPx() * 0.38)}px`; // clear of the plane's model
           const altEl = tag.querySelector<HTMLElement>(".alt");
           const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
           if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
@@ -12281,6 +12314,8 @@ export default function DataMapPage() {
             { label: "ICAO24", value: String(p.icao24 || "—") },
           ],
           sourceTag: "ADS-B",
+          // as on a satellite's card: the camera moves in and the plane fills the view; pressed again it stands back
+          actions: [{ label: "Inspect", primary: true, run: () => toggleInspect() }],
           body: `On-map 3D: ${airModelLabel(p.type, p.callsign, p.icao24)}. ` +
                 `Planned route (gray curtain ahead of the plane): FILED when a filed US flight plan is held, otherwise PREDICTED from this flight's last recorded trip or the community route database — labeled on the Planned route row; ` +
                 `trail is our own archived feed history — the 3D altitude line + translucent curtain climb at the RECORDED altitude, colored low-teal → cruise-blue → high-violet across this track's altitude range, with the ground trace draped on the terrain (gaps where altitude wasn't broadcast). ` +
@@ -12358,7 +12393,7 @@ export default function DataMapPage() {
           const mm = lonLatToMercator(te.lon, te.lat);
           const cv = map.getCanvas();
           const sp = ft.projectToScreen(mm.x, mm.y, te.altDisp, cv.clientWidth || 1, cv.clientHeight || 1);
-          if (sp && Math.hypot(sp.x - e.point.x, sp.y - e.point.y) <= 16) {
+          if (sp && Math.hypot(sp.x - e.point.x, sp.y - e.point.y) <= Math.max(16, ft.getMarkerPx() * 0.35)) {
             if (e.originalEvent) (e.originalEvent as any).__vtAirClaim = true;
             return;
           }
@@ -12508,12 +12543,14 @@ export default function DataMapPage() {
     // from VESSEL_3D_MIN_ZOOM each ship is a lit model of its class; the
     // symbols under them only turn transparent, so they stay clickable
     const shipLayer = new VesselLayer({
-      onCovered: (all) => {
+      onCovered: (all, selected) => {
         if (!map.getLayer("vessels-sym")) return;
-        const next = symbolHandover(map.getPaintProperty("vessels-sym", "icon-opacity"), all);
+        const next = symbolHandover(map.getPaintProperty("vessels-sym", "icon-opacity"), all, selected);
         if (next !== null) map.setPaintProperty("vessels-sym", "icon-opacity", next as any);
       },
     });
+    shipLayerRef.current = shipLayer;
+    shipLayer.setSelected(selectedShip(), inspectRef.current?.size ?? null);
     try { map.addLayer(shipLayer); } catch (e) { console.warn("[VT] ship models wait for the layer keeper:", e); }
     customLayerRegistryRef.current.set("vessels-3d", shipLayer);
     const stopWire = wireLivePoints({
@@ -12571,6 +12608,8 @@ export default function DataMapPage() {
             { label: "Flag", value: flag || "—" },
           ],
           sourceTag: "AIS",
+          // a tapped ship shows its model large (lib/vesselLayer); this moves in on it, and back out
+          actions: shipModelFor(p.shiptype, p.name, p.len) ? [{ label: "Inspect", primary: true, run: () => toggleInspect() }] : undefined,
           body: [
             p.destination ? `Destination (AIS-broadcast): ${p.destination}` : "Destination: not broadcast",
             p.len ? `Size (AIS-broadcast): ${p.len} m long${p.beam ? `, ${p.beam} m wide` : ""}` : null,
@@ -12595,6 +12634,7 @@ export default function DataMapPage() {
       customLayerRegistryRef.current.delete("vessels-3d"); // intentional removal, not a restore case
       try { if (map.getLayer("vessels-3d")) map.removeLayer("vessels-3d"); } catch (e) { console.warn("[VT] ship models removal:", e); }
       shipLayer.dispose();
+      if (shipLayerRef.current === shipLayer) shipLayerRef.current = null;
     };
   }, [enabled.vessels, mapReady, layers, wireLivePoints, setStatus]);
 
@@ -20670,8 +20710,9 @@ export default function DataMapPage() {
               {(detail.actions ?? []).map((a) => (
                 <button key={a.label}
                         className={`vt-card-actbtn${a.primary ? " vt-card-actbtn-primary" : ""}`}
+                        aria-pressed={a.label === "Inspect" && detail.kind !== "satellite" ? inspecting : undefined}
                         onClick={() => { a.run(); if (cardFull) setDetailMin(true); }}>{/* they all change the map: a phone's full-page card steps aside to show it */}
-                  {a.label}
+                  {inspecting && a.label === "Inspect" ? "Stand back" : a.label}
                 </button>
               ))}
               {detail.sourceTag && <span className="vt-card-srctag">{detail.sourceTag}</span>}

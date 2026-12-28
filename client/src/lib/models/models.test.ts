@@ -2,6 +2,7 @@
 // an asset that exists, and no rule ever passes a general shape or a relative
 // off as the real craft.
 import { test } from "node:test";
+import { modelRotation } from "../orbital/craftPose.ts";
 import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { readFileSync, readdirSync } from "node:fs";
@@ -11,8 +12,8 @@ import { decodeVtm2, unpackVtm } from "./vtm2.js";
 import { AIR_MODEL_IDS, airModelFor, airModelLabel } from "./airTypes.js";
 import { SHIP_MODEL_IDS, shipModelFor, shipModelLabel, shipScale } from "./shipTypes.js";
 import { SAT_MODEL_IDS, satDesignFor, satDesignLabel } from "./satDesigns.js";
-import { CRAFT_STRIDE_BYTES, TAIL_SIT, craftFloorPx, craftLight, craftTriangleBudget, dayFactor, packCraft, planCraft, shadowPatch, sunEnu, viewMargin, type CraftItem } from "./craftField.js";
-import { satAttitude, satLight, satSunlight } from "./satMesh.js";
+import { CRAFT_STRIDE_BYTES, inspectView, selectedPx, TAIL_SIT, craftFloorPx, craftLight, craftTriangleBudget, dayFactor, packCraft, planCraft, shadowPatch, sunEnu, viewMargin, type CraftItem } from "./craftField.js";
+import { noseForward, satAttitude, satLight, satSunlight } from "./satMesh.js";
 import { planShips, symbolHandover } from "../vesselLayer.js";
 import { VT_LIT_GLSL } from "./litShader.js";
 import { buildShips } from "../vesselLayer.js";
@@ -279,4 +280,32 @@ test("ship symbols are handed over whenever the models cover them, even if the s
   assert.equal(symbolHandover(on, false), 0.95, "goes back to the opacity it had");
   assert.equal(symbolHandover(0.4, false), null);
   assert.deepEqual(symbolHandover(0.4, true), ["case", ["get", "m3d"], 0, 0.4], "a rebuilt or dimmed symbol layer is caught");
+  const one = symbolHandover(0.95, false, "230000001");
+  assert.deepEqual(one, ["case", ["==", ["to-string", ["get", "mmsi"]], "230000001"], 0, 0.95], "a tapped ship hides only its own symbol");
+  assert.equal(symbolHandover(one, false, "230000001"), null);
+  assert.equal(symbolHandover(one, false, null), 0.95);
+  assert.equal((symbolHandover(one, true, "230000001") as unknown[][])[1][0], "any");
+});
+
+test("the plane or ship you tap is drawn large, like a tapped satellite, and Inspect fills the view", () => {
+  assert.equal(Math.round(selectedPx(9.2, 700, false)), 201, "where a tap on a plane lands");
+  assert.equal(selectedPx(3, 700, false), 72, "zoomed out it never disappears");
+  assert.ok(selectedPx(15, 700, true) <= 120, "parked, it does not bury the apron");
+  assert.ok(selectedPx(9.2, 300, false) <= 126, "a phone with its card open keeps room around it");
+  const v = inspectView("air", 9.2, 700);
+  assert.deepEqual([v.zoom, v.px], [10.8, 504]);
+  assert.equal(selectedPx(v.zoom, 700, false, v), 504);
+  assert.equal(Math.round(selectedPx(v.zoom + 1, 700, false, v)), 1008, "zooming in brings it closer");
+  assert.equal(selectedPx(7, 700, false, v), selectedPx(7, 700, false), "zoomed back out it is its tapped size again");
+  assert.equal(inspectView("air", 20, 700).zoom, 14);
+});
+
+test("a followed satellite flies nose first and shows its underside from below", () => {
+  const near = (a: ArrayLike<number>, b: number[], what: string) => b.forEach((v, i) => assert.ok(Math.abs(a[i] - v) < 1e-5, `${what}: ${Array.from(a).map((x) => x.toFixed(2))}`));
+  const at = { lonDeg: 12, latDeg: 20 }, look = (pitch: number, course: number) => satAttitude(noseForward(modelRotation({ lng: 12, lat: 20, bearing: 0, pitch }, at, course)));
+  const above = look(0, 0), below = look(180, 0), east = look(0, 90);
+  near(above.slice(3, 6), [0, 1, 0], "flying north, seen from above, north up: its nose is up the screen");
+  near(above.slice(6, 9), [0, 0, 1], "and its top faces the viewer");
+  near(below.slice(6, 9), [0, 0, -1], "from below its top faces away");
+  near(east.slice(3, 6), [1, 0, 0], "flying east: nose to the right");
 });
