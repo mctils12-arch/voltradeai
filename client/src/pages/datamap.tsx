@@ -1124,12 +1124,6 @@ const HIST_MAX_YEAR = 2026;
 // 2026-07-12/13/15 entries) — mirrors server/dossier.ts's own
 // HAZARD_RADIUS_KM_DEFAULT (50) and HAZARD_RADIUS_KM_MAX (200); presets
 // only, no free-form input, since the server clamps to [1, 200] anyway.
-// Trip-quality chip prefixes (server classifier: aircraftTrips.ts QC-1).
-// [repair 2026-08-11] the chip rendered a bare "⚠" for everything the
-// classifier did not call "complete", so a 26-minute cruise-altitude
-// coverage pass looked like a broken 26-minute FLIGHT (human: "so many logs
-// but they dont follow the rules a flight"). The classifier was right all
-// along — this says what it decided, in words. "complete" gets no prefix.
 /** a past flight on the map: the row picked, and what the card says of its record */
 interface PastShown {
   hex: string; row: FlightRow;
@@ -20809,7 +20803,7 @@ export default function DataMapPage() {
               the card covers the map, so going back also folds it: what comes back is the plane, live */}
           {tripReplay != null && detail.kind === "aircraft" && (
             <PastFlightBar where="card" name={tripName} startSec={tripReplay} flying={pastFlying}
-                           state={past?.state} note={past?.note} sky={past?.sky} credit={past?.credit}
+                           state={past?.state} note={past?.note} sky={past?.sky} credit={past?.credit ?? past?.sky?.credit}
                            about={past && `${flightRoute(past.row)} · ${flightLength(past.row.duration_s)}`}
                            onBack={() => { if (backToLiveRef.current() && cardFull) setDetailMin(true); }} />
           )}
