@@ -23,6 +23,9 @@ import os
 import sys
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
+
+import page_figures
 
 # Heavy imports are deferred so a partial-data ticker still returns
 # something useful instead of crashing the whole endpoint.
@@ -60,6 +63,16 @@ FILINGS_UNAVAILABLE = "The search of SEC filings could not be loaded right now. 
 
 def _log_failure(section: str, cause) -> None:
     print(f"[insights] {section} unavailable: {str(cause)[:200]}", file=sys.stderr)
+
+
+def _full_sessions(hist, now=None):
+    """The daily bars of sessions that have closed. Yahoo's last bar is today's
+    while the market is open, with part of the day's volume and range; at night
+    and at the weekend it is the last full session."""
+    now = now or datetime.now(ZoneInfo("America/New_York"))
+    if hist.index[-1].date() == now.date() and now.hour < 16:
+        return hist.iloc[:-1]
+    return hist
 
 
 def _pct(fraction, n=2):
@@ -266,9 +279,14 @@ def _float_section(ticker: str) -> dict:
         else:
             short_rising = "stable"
 
-    plain_parts = []
-    if float_shares and shares_out:
+    # Yahoo's two counts can come from different days or share classes: a float
+    # larger than all shares says nothing about how many are held back.
+    insider_lock_pct = None
+    if float_shares and shares_out and float_shares <= shares_out:
         insider_lock_pct = (1 - float_shares / shares_out) * 100
+
+    plain_parts = []
+    if insider_lock_pct is not None:
         if insider_lock_pct > 30:
             plain_parts.append(
                 f"{insider_lock_pct:.0f}% of shares are held by insiders/restricted "
@@ -292,8 +310,7 @@ def _float_section(ticker: str) -> dict:
         "available":           True,
         "shares_outstanding":  int(shares_out) if shares_out else None,
         "float_shares":        int(float_shares) if float_shares else None,
-        "insider_locked_pct":  _round((1 - float_shares / shares_out) * 100, 1)
-                                if (shares_out and float_shares and shares_out > 0) else None,
+        "insider_locked_pct":  _round(insider_lock_pct, 1),
         "held_insiders_pct":   _pct(held_insiders),
         "held_institutions_pct": _pct(held_institutions),
         "short_count":         int(short_count) if short_count else None,
@@ -302,6 +319,7 @@ def _float_section(ticker: str) -> dict:
         "short_ratio_days":    _round(short_ratio, 2),
         "squeeze_setup":       squeeze_setup,
         "short_trend":         short_rising,
+        "short_date":          page_figures.short_interest_date(info),
         "plain_english":       plain,
     }
 
@@ -342,12 +360,12 @@ def _flow_section(ticker: str) -> dict:
     if len(obv_series) >= 10:
         recent = sum(obv_series[-5:]) / 5
         prior = sum(obv_series[-10:-5]) / 5
-        if prior != 0:
-            ratio = recent / prior if prior > 0 else (recent < 0 and abs(recent) < abs(prior))
-            if recent > prior * 1.05:
-                obv_signal = "accumulation"
-            elif recent < prior * 0.95:
-                obv_signal = "distribution"
+        # 5% of its size either way: the running total is often below zero
+        margin = abs(prior) * 0.05
+        if recent > prior + margin:
+            obv_signal = "accumulation"
+        elif recent < prior - margin:
+            obv_signal = "distribution"
 
     # MFI (Money Flow Index, 14-period)
     mfi = None
@@ -357,8 +375,6 @@ def _flow_section(ticker: str) -> dict:
         positive_flow = 0.0
         negative_flow = 0.0
         for i in range(-14, 0):
-            if i + 1 == 0:  # Skip last because we need a successor for direction
-                break
             if typical_prices[i] > typical_prices[i - 1]:
                 positive_flow += money_flows[i]
             elif typical_prices[i] < typical_prices[i - 1]:
@@ -367,9 +383,10 @@ def _flow_section(ticker: str) -> dict:
             money_ratio = positive_flow / (negative_flow + 1e-9)
             mfi = 100 - (100 / (1 + money_ratio))
 
-    # Volume relative to 20-day average
-    avg_vol_20 = sum(vols[-20:]) / 20 if len(vols) >= 20 else None
-    last_vol = vols[-1] if len(vols) > 0 else None
+    # Volume of the last full session against the average of 20 full sessions
+    full_vols = _full_sessions(hist)["Volume"].values
+    avg_vol_20 = sum(full_vols[-20:]) / 20 if len(full_vols) >= 20 else None
+    last_vol = full_vols[-1] if len(full_vols) > 0 else None
     vol_ratio = last_vol / avg_vol_20 if (avg_vol_20 and avg_vol_20 > 0) else None
 
     # Up-day vs down-day volume last 30 days
@@ -415,7 +432,7 @@ def _support_resistance_section(ticker: str) -> dict:
     """
     Computes multiple S/R levels from price history:
       - 20-day, 50-day, 52-week highs and lows
-      - Classic floor pivot points (P, S1/S2, R1/R2) from prior day OHLC
+      - Classic floor pivot points (P, S1/S2, R1/R2) from the last full session's OHLC
       - Volume Profile POC (Point of Control) — most-traded price level
         over last 60 days, computed from daily bar typical prices weighted
         by volume
@@ -468,12 +485,13 @@ def _support_resistance_section(ticker: str) -> dict:
     add_level("52-week high", max(highs), "resistance")
     add_level("52-week low", min(lows), "support")
 
-    # Pivot points from yesterday's OHLC
+    # Pivot points from the last full session's OHLC
     # P = (H + L + C) / 3
     # R1 = 2P - L,    S1 = 2P - H
     # R2 = P + (H-L), S2 = P - (H-L)
-    if len(closes) >= 2:
-        h_y, l_y, c_y = highs[-2], lows[-2], closes[-2]
+    full = _full_sessions(hist)
+    if len(full):
+        h_y, l_y, c_y = (float(full[c].iloc[-1]) for c in ("High", "Low", "Close"))
         p = (h_y + l_y + c_y) / 3
         r1 = 2 * p - l_y
         s1 = 2 * p - h_y
@@ -604,13 +622,18 @@ def _options_section(ticker: str) -> dict:
     except Exception:
         spot = 0.0
 
+    # With no open interest every strike ties at zero, and the first one would be
+    # both the pin and the max pain.
+    counted = page_figures.open_interest(calls, puts)
+
     # Gamma pin
     pin = None
     pin_oi = None
     pin_dist = None
     try:
         from analyze import compute_gamma_pin
-        pin, pin_oi, pin_dist = compute_gamma_pin(calls, puts, spot)
+        if counted:
+            pin, pin_oi, pin_dist = compute_gamma_pin(*counted, spot)
     except Exception:
         pass
 
@@ -631,7 +654,8 @@ def _options_section(ticker: str) -> dict:
     # max-pain strike is the one that MINIMIZES this. (Writers WIN at max-pain.)
     max_pain = None
     try:
-        all_strikes = sorted(set(list(calls["strike"].values) + list(puts["strike"].values)))
+        all_strikes = sorted(set(list(calls["strike"].values) + list(puts["strike"].values))) if counted else []
+        calls, puts = counted or (calls, puts)
         best_k = None
         best_loss = float("inf")
         for k in all_strikes:
@@ -682,7 +706,9 @@ def _options_section(ticker: str) -> dict:
         "put_call_interp": pcr_interp,
         "total_call_oi": total_call_oi,
         "total_put_oi":  total_put_oi,
-        "plain_english": " ".join(plain_parts) if plain_parts else "Standard options activity.",
+        "plain_english": " ".join(plain_parts) if plain_parts
+                         else "Standard options activity." if counted
+                         else "Yahoo lists no open interest for this expiry.",
     }
 
 
