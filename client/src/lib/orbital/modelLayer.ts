@@ -109,6 +109,10 @@ export interface MiniModel {
   mercX: number;
   mercY: number;
   altMeters: number;
+  /** per second, for the glide between passes */
+  velX?: number;
+  velY?: number;
+  velAlt?: number;
   form: FormKind;
   /** stable per-object index → deterministic static orientation. */
   index: number;
@@ -151,9 +155,10 @@ export class SatModelLayer implements CustomLayerInterface {
 
   // O6-2 minis: class forms drawn at browse zoom without a click. Static
   // per-form GPU buffers (uploaded once), one small uniform-anchored draw
-  // per mini, NO self-repaint (minis move only when the worker tick
-  // replaces them — static orientation, no tumble animation).
+  // per mini, NO self-repaint: they glide with the dots they stand on, in the
+  // frames the point layer asks for (static orientation, no tumble animation).
   private minis: MiniModel[] = [];
+  private miniGlideSec: () => number = () => 0;
   private formBuffers = new Map<FormKind, { pos: WebGLBuffer; nor: WebGLBuffer; col: WebGLBuffer; count: number }>();
   // O6 ring fix: the focus ring is drawn HERE, at the anchor's rendered
   // (altitude-projected) position — the old geojson circle sat at the
@@ -205,9 +210,12 @@ export class SatModelLayer implements CustomLayerInterface {
     this.map = null;
   }
 
-  /** O6-2: replace the auto-3D minis (empty/null clears). */
-  setMinis(minis: MiniModel[] | null): void {
+  /** O6-2: replace the auto-3D minis (empty/null clears). `glideSec` is the point
+   *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
+   *  when a pass landed, over dots that never stopped. */
+  setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
     this.minis = minis ?? [];
+    if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
     this.map?.triggerRepaint();
   }
@@ -389,6 +397,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // deterministic per-object orientation (no animation) ──
     if (this.minis.length) {
       if (this.uScale) gl.uniform1f(this.uScale, ((MINI_PIXELS / (2 * MODEL_HALF_EXTENT)) * 2) / h);
+      const dt = this.miniGlideSec();
       for (const mini of this.minis) {
         let fb = this.formBuffers.get(mini.form);
         if (!fb) {
@@ -403,7 +412,11 @@ export class SatModelLayer implements CustomLayerInterface {
           fb = { pos: mk(m.positions), nor: mk(m.normals), col: mk(m.colors), count: m.vertexCount };
           this.formBuffers.set(mini.form, fb);
         }
-        if (this.uAnchor) gl.uniform3f(this.uAnchor, mini.mercX, mini.mercY, mini.altMeters);
+        if (this.uAnchor) {
+          const x = mini.mercX + (mini.velX ?? 0) * dt; // as the dots' shader does it
+          gl.uniform3f(this.uAnchor, x - Math.floor(x),
+            Math.min(1, Math.max(0, mini.mercY + (mini.velY ?? 0) * dt)), mini.altMeters + (mini.velAlt ?? 0) * dt);
+        }
         if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(mini.index * 2.399, 0.35));
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.pos); enableAttrs(this.aPos);
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.nor); enableAttrs(this.aNor);

@@ -237,6 +237,43 @@ test("REGRESSION: headless browser at human map-load rate is never throttled", (
   }
 });
 
+const BROWSER = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36", accept: "*/*" };
+/** a visitor's requests through the real middleware, by time; returns the statuses that were not let through */
+function visit(events: [ms: number, path: string][]): number[] {
+  _resetAntiScraping();
+  let now = 0;
+  const mw = antiScraping(() => now), refused: number[] = [];
+  for (const [t, path] of [...events].sort((a, b) => a[0] - b[0])) {
+    now = 1_000_000 + t;
+    const res = { setHeader() { return this; }, status(c: number) { refused.push(c); return this; }, json() { return this; } };
+    mw({ path, headers: BROWSER, ip: "7.7.7.7" } as never, res as never, () => undefined);
+  }
+  return refused;
+}
+const weatherPan = (from: number, views: number): [number, string][] =>
+  Array.from({ length: views * 36 }, (_, i) => [from + i * 55, `/api/data/wxtile/${i % 2 ? "temp_new" : "wind_new"}/5/${Math.floor(i / 2)}/7`]);
+
+test("REGRESSION: a visitor who pans the map with weather tiles or a 3D city on is never refused", () => {
+  assert.deepEqual(visit(weatherPan(0, 10)), [], "both weather layers, ten screenfuls in 20 s");
+  assert.deepEqual(visit(Array.from({ length: 600 }, (_, i) => [i * 33, "/api/data/3dtiles/proxy"])), [], "a 3D city, 30 tiles a second");
+});
+
+test("REGRESSION: opening the map with every layer on is never refused, and there is room to add layers", () => {
+  const root = path.join(here, "../client/src");
+  const files = [path.join(root, "pages/datamap.tsx"), ...fs.readdirSync(path.join(root, "lib")).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => path.join(root, "lib", f))];
+  const asked = new Set(files.flatMap((f) => fs.readFileSync(f, "utf8").match(/\/api\/data\/[a-z0-9_/-]+/g) ?? []));
+  assert.ok(asked.size > 80, `found ${asked.size}`);
+  assert.ok(asked.size <= AS_CONFIG.breadthSoft - 10, `the map knows ${asked.size} data addresses: raise breadthSoft (${AS_CONFIG.breadthSoft}) with it`);
+  const open: [number, string][] = [...asked].map((p, i) => [i * 40, p]);
+  assert.deepEqual(visit([...open, ...weatherPan(1000, 4)]), []);
+});
+
+test("a sweep of the catalogue by a browser is still blocked, tiles or not", () => {
+  const sweep: [number, string][] = Array.from({ length: 400 }, (_, i) => [i * 20, `/api/data/thing/${i}`]);
+  assert.ok(visit(sweep).includes(403));
+  assert.ok(visit([...sweep, ...weatherPan(0, 4)]).includes(403));
+});
+
 test("REGRESSION: cli API customer at modest sustained rate stays allowed", () => {
   _resetAntiScraping();
   let now = 50_000;

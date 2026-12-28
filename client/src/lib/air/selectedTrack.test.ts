@@ -57,8 +57,10 @@ test('the card readouts read only the card\'s own plane\'s track', () => {
 });
 
 test('the follow camera never targets the previous plane\'s track', () => {
-  const b = body('followTarget={() => {');
+  const b = body('planeTargetRef.current = () => {');
   assert.match(b, /ownTrack\(trackSamplesRef\.current, detailRef\.current\?\.trailId\)/);
+  // the rig rides it while Follow is on or a clicked plane is centered (2026-12-27), and only then
+  assert.match(SRC, /followTarget=\{\(\) => \(flightFollowRef\.current \|\| centredRef\.current\?\.plane \? planeTargetRef\.current\(\) : null\)\}/);
 });
 
 test('a click on another plane drops the previous plane\'s track before the new card paints', () => {

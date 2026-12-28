@@ -12,8 +12,11 @@
   --sans: 'Geist', system-ui, -apple-system, sans-serif;
   --mono: 'Geist Mono', ui-monospace, monospace;
   background: var(--bg); color: var(--ink); font-family: var(--sans);
+  letter-spacing: normal;
   -webkit-font-smoothing: antialiased; min-height: 100vh; overflow-x: hidden;
 }
+/* index.css sets every heading in spaced Inter capitals and spaces all body text; this page doesn't */
+.vt-landing-root h1, .vt-landing-root h2, .vt-landing-root h3 { font-family: var(--sans); text-transform: none; color: inherit; }
 .vt-landing-root *, .vt-landing-root *::before, .vt-landing-root *::after { box-sizing: border-box; margin: 0; padding: 0; }
 .vt-landing-root a { color: inherit; text-decoration: none; }
 .vt-landing-root a:focus-visible, .vt-landing-root button:focus-visible, .vt-landing-root input:focus-visible {
@@ -68,7 +71,6 @@
 
 /* sections */
 .vt-landing-root .block { position: relative; padding: clamp(72px, 9vw, 128px) 0; }
-.vt-landing-root .block-raised { background: var(--bg-2); border-block: 1px solid var(--hairline); }
 .vt-landing-root .split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 56px; align-items: center; }
 .vt-landing-root .split + .split { margin-top: clamp(56px, 6vw, 88px); }
 .vt-landing-root .split-flip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
@@ -78,13 +80,37 @@
 .vt-landing-root .credit { font-size: 13px; color: var(--muted); margin-top: 44px; }
 .vt-landing-root .credit a { text-decoration: underline; text-underline-offset: 3px; padding: 14px 0; }
 
+/* space junk: the globe on the page's own black, its picture fading out at the edges */
+.vt-landing-root .junk { overflow: hidden; }
+.vt-landing-root .junk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 24px; align-items: center; }
+.vt-landing-root .junk-globe { width: 100%; height: auto; -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); }
+.vt-landing-root .junk-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 22px; font-size: 15px; }
+.vt-landing-root .junk-key i { display: inline-block; width: 9px; height: 9px; margin-right: 10px; }
+.vt-landing-root .junk-key .k-debris { background: #ff5a6e; transform: rotate(45deg); }
+.vt-landing-root .junk-key .k-stage { background: var(--ink); width: 7px; height: 11px; }
+.vt-landing-root .junk .credit { font-size: 13px; color: var(--muted); margin-top: 24px; }
+
 /* early access */
 .vt-landing-root .access { display: grid; grid-template-columns: 1.35fr 1fr; gap: 72px; align-items: center; }
 .vt-landing-root .plan-list { list-style: none; margin-top: 24px; border-top: 1px solid var(--hairline-2); }
 .vt-landing-root .plan-list li { padding: 14px 0; border-bottom: 1px solid var(--hairline); font-size: 16px; color: var(--ink-2); }
 .vt-landing-root .plan-list strong { display: block; color: var(--ink); font-size: 18px; font-weight: 600; }
-.vt-landing-root .markets { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; align-items: center; }
-.vt-landing-root .markets .plan-list { margin-top: 0; }
+
+/* the stocks section sits on a moving map of the world (marketsEarth.ts): words above it, the list along its foot */
+.vt-landing-root .markets { position: relative; overflow: hidden; background: #060d19; border-block: 1px solid var(--hairline); }
+.vt-landing-root .markets .container { z-index: 1; }
+.vt-landing-root .markets-earth { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.vt-landing-root #markets-earth { position: relative; display: block; width: 100%; height: 100%; }
+.vt-landing-root .markets-belt { position: absolute; left: 0; display: flex; will-change: transform; }
+.vt-landing-root .markets-belt canvas { flex: none; display: block; }
+/* darkens the map under the words, and fades its edges into the page */
+.vt-landing-root .markets-earth::after { content: ""; position: absolute; inset: 0; background:
+  linear-gradient(90deg, rgba(6,13,25,0.8) 0%, rgba(6,13,25,0.62) 30%, rgba(6,13,25,0) 56%) top / 100% 60% no-repeat,
+  linear-gradient(180deg, #060d19 0%, rgba(6,13,25,0) 22%, rgba(6,13,25,0) 52%, rgba(6,13,25,0.93) 74%, #060d19 100%); }
+.vt-landing-root .markets .plan-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 32px; margin-top: clamp(170px, 19vw, 300px); }
+.vt-landing-root .markets .plan-list li { border-bottom: 0; }
+.vt-landing-root .markets .lede { max-width: 46ch; }
+.vt-landing-root .markets-note { margin-top: 18px; font-size: 14px; color: var(--muted); }
 .vt-landing-root .access-form { display: grid; gap: 14px; padding: 28px; border: 1px solid var(--hairline-2); border-radius: 14px; background: var(--bg); }
 .vt-landing-root .access-form label { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .vt-landing-root .access-form input { width: 100%; min-height: 52px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--hairline-2); background: var(--bg-2); color: var(--ink); font: 400 16px var(--sans); }
@@ -93,10 +119,16 @@
 .vt-landing-root .form-note { font-size: 13px; color: var(--muted); }
 
 /* data section: live globe behind, counters in front */
-#data-intel { overflow: hidden; }
-#data-intel #di-globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(ellipse at 70% 40%, #0a1428 0%, #04070f 65%); }
+#data-intel { overflow: hidden; background: radial-gradient(ellipse at 77% 34%, #0a1428 0%, #04070f 65%); }
+#data-intel #di-globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 #data-intel #di-globe canvas { pointer-events: none !important; }
-#data-intel .di-globe-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(90deg, rgba(4,7,15,0.78) 0%, rgba(4,7,15,0.36) 55%, rgba(4,7,15,0.04) 100%); }
+#data-intel .di-globe-shade { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(4,7,15,0.72) 0%, rgba(4,7,15,0.42) 100%); }
+/* wide screens: the globe has the empty right side to itself, so it never
+   turns under the counters; narrower ones keep it dimmed behind them */
+@media (min-width: 1200px) {
+  #data-intel #di-globe { left: 55%; bottom: 320px; }
+  #data-intel .di-globe-shade { display: none; }
+}
 #data-intel .container { z-index: 2; }
 #data-intel .dataintel-stats { display: flex; flex-wrap: wrap; gap: 28px 64px; margin: 44px 0 36px; }
 #data-intel .dataintel-stat { display: flex; flex-direction: column; gap: 4px; }
@@ -129,11 +161,15 @@
 
 @media (max-width: 900px) {
   .vt-landing-root .nav-links { display: none; }
-  .vt-landing-root .split, .vt-landing-root .split-flip, .vt-landing-root .markets, .vt-landing-root .access { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .vt-landing-root .split, .vt-landing-root .split-flip, .vt-landing-root .access { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .vt-landing-root .split-flip .shot { order: 0; }
+  .vt-landing-root .junk-grid { grid-template-columns: minmax(0, 1fr); }
   .vt-landing-root .hero-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .vt-landing-root .hero-globe { max-width: 560px; margin: 0 auto; }
-  #data-intel .di-globe-shade { background: linear-gradient(180deg, rgba(4,7,15,0.72) 0%, rgba(4,7,15,0.42) 100%); }
+  /* the map gets its own band between the words and the list, its edges running under both */
+  .vt-landing-root .markets-earth { position: relative; inset: auto; height: clamp(400px, 62vw, 540px); margin: -20px 0 -44px; }
+  .vt-landing-root .markets-earth::after { background: linear-gradient(180deg, #060d19 0%, rgba(6,13,25,0) 18%, rgba(6,13,25,0) 74%, #060d19 100%); }
+  .vt-landing-root .markets .plan-list { margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .vt-landing-root .container { padding: 0 20px; }
@@ -141,10 +177,13 @@
   .vt-landing-root .hero-grid { padding-block: 40px 0; }
   .vt-landing-root .hero-globe { width: 112%; max-width: none; margin: 0 -6%; }
   .vt-landing-root .split .shot { aspect-ratio: 4 / 3; object-fit: cover; }
+  .vt-landing-root .junk-globe { width: 116%; max-width: none; margin: 0 -8%; }
   .vt-landing-root .nav-inner { padding: 0 12px 0 20px; }
   .vt-landing-root .nav-cta .btn { padding: 0 14px; }
   .vt-landing-root .hero-cta .btn, #data-intel .di-links .btn { flex: 1 1 100%; }
   .vt-landing-root .access-form { padding: 22px; }
+  .vt-landing-root .markets .plan-list { grid-template-columns: minmax(0, 1fr); }
+  .vt-landing-root .markets .plan-list li + li { border-top: 1px solid var(--hairline); }
   #data-intel .dataintel-num { font-size: 32px; line-height: 51.2px; }
   #data-intel .dataintel-num[data-state="pending"],
   #data-intel .dataintel-num[data-state="retrying"],

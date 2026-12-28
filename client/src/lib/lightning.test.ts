@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   lightningFeatures, fovFeatures, agePaint, lightningLayerDefs, addLightningLayers, removeLightningLayers, startAgeFade,
-  lightningDetail, lightningStatusNote, nominalCloudKm, dispose, maxFeatures, vramBudget, FADE_HZ, AGE_BANDS,
+  lightningDetail, lightningStatusNote, nominalCloudKm, dispose, maxFeatures, vramBudget, FADE_EVERY_MS, AGE_BANDS,
   LIGHTNING_LAYER_ID, LIGHTNING_FOV_LAYER_ID, type LightningResponse, type FlashRow,
 } from "./lightning.ts";
 import { verifyLayerContract } from "../render/layerContract.ts";
@@ -64,7 +64,7 @@ function fakeMap() {
   };
 }
 
-test("fade runs on the shared frame loop at FADE_HZ (Law I), stops on dispose; teardown removes everything", () => {
+test("fade runs on the shared frame loop every FADE_EVERY_MS (Law I), stops on dispose; teardown removes everything", () => {
   const m = fakeMap();
   addLightningLayers(m, resp([row(5)]), NOW);
   addLightningLayers(m, resp([row(5), row(70)]), NOW);
@@ -75,14 +75,25 @@ test("fade runs on the shared frame loop at FADE_HZ (Law I), stops on dispose; t
   const register = (fn: (dt: number, now: number) => void) => { cb = fn; return () => { offCalls++; cb = null; }; };
   let clock = NOW;
   startAgeFade(m, register, () => clock);
-  for (let f = 0; f < 60; f++) { clock += 1000 / 60; cb!(16, clock); } // one second of frames
+  for (let f = 0; f < 60 * 60; f++) { clock += 1000 / 60; cb!(16, clock); } // one minute of frames
   const rewrites = m.paints.filter(([, p]) => p === "icon-opacity").length;
-  assert.ok(rewrites <= FADE_HZ + 1 && rewrites >= FADE_HZ - 1, `~${FADE_HZ} rewrites per second, got ${rewrites}`);
+  const want = 60_000 / FADE_EVERY_MS;
+  assert.ok(rewrites <= want + 1 && rewrites >= want - 1, `~${want} rewrites a minute, got ${rewrites}`);
   dispose();
   assert.equal(offCalls, 1);
   assert.equal(m.layers.length, 0);
   assert.equal(m.sources.size, 0);
   assert.equal(removeLightningLayers(m), true);
+});
+
+test("the fade is gentle on the map: a step is invisible, and flashes of one minute share a draw", () => {
+  const o = agePaint(NOW / 1000).opacity as unknown[];
+  const at = (stop: number) => o[o.indexOf(stop) + 1] as number;
+  const perSecond = (at(NOW / 1000 - 20) - at(NOW / 1000 - 300)) / 280;
+  assert.ok(perSecond * (FADE_EVERY_MS / 1000) < 0.02, "opacity change per rewrite");
+  assert.ok(FADE_EVERY_MS >= 5_000, "each rewrite rebuilds every lightning tile");
+  const sym = lightningLayerDefs(NOW / 1000).find((d) => d.id === LIGHTNING_LAYER_ID) as { layout: Record<string, unknown> };
+  assert.deepEqual(sym.layout["symbol-sort-key"], ["round", ["/", ["get", "t"], 60]], "15 minutes of flashes = 16 keys, not one per flash");
 });
 
 test("nominal cloud height follows the GLM lightning ellipsoid and is labelled nominal, not measured", () => {

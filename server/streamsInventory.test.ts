@@ -22,6 +22,7 @@ import { feedsWithSavedData } from "./streamsInventory";
 import { STREAM_CADENCE, archiveRows } from "./freshnessTable";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
 import { setColdDayFileSource } from "./datacoreArchive";
+import { archiveGp, resetSatellitesForTests } from "./satellites";
 
 function tmp(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "sinv-"));
@@ -351,6 +352,20 @@ test("a stream kept one directory per entity (layout per_entity_dirs: aircraft_t
   assert.match(real.cadence, /as they occur/);
 });
 
+test("the satellite archive (satellites/<group>/<day>.jsonl) as archiveGp writes it reads fresh under the real manifest, not dead (2026-12-28)", async () => {
+  const base = tmp(), mdir = tmp();
+  fs.copyFileSync(path.join(MANIFEST_DIR_DEFAULT, "satellites.json"), path.join(mdir, "satellites.json"));
+  resetSatellitesForTests();
+  const now = Date.now();
+  const iss = { OBJECT_NAME: "ISS (ZARYA)", NORAD_CAT_ID: 25544, EPOCH: "2026-12-27T13:44:07.012896" } as unknown as Parameters<typeof archiveGp>[1][number];
+  assert.equal(archiveGp("stations", [iss], base, now), 1);
+  const [row] = (await buildStreamsInventory(base, mdir, now, {}, {}, {})).streams;
+  assert.equal(row.files, 1);
+  assert.equal(row.newest_file, `stations/${new Date(now).toISOString().slice(0, 10)}.jsonl`);
+  assert.equal(row.status, "fresh");
+  resetSatellitesForTests();
+});
+
 test("a snapshot served from the nightly job's volume copy says so; a bundled one keeps its wording (2026-11-25)", async () => {
   const base = tmp();
   const mdir = tmp();
@@ -428,4 +443,17 @@ test("a stream missing from STREAM_CADENCE falls back to the cadence keyword heu
 test("feedsWithSavedData counts the rows that hold data, and says nothing before the first scan", () => {
   assert.equal(feedsWithSavedData(null), null);
   assert.equal(feedsWithSavedData({ streams: [{ health: "live" }, { health: "recent" }, { health: "stale" }, { health: "no-data" }] }), 3);
+});
+
+test("our own operating records are listed but never shown (2026-12-27)", async () => {
+  const mdir = tmp(); const base = tmp();
+  for (const name of ["waitlist", "apiusage"]) {
+    fs.writeFileSync(path.join(mdir, `${name}.json`), JSON.stringify({ stream: name, source: "own", cadence: "event" }));
+    fs.mkdirSync(path.join(base, name));
+    fs.writeFileSync(path.join(base, name, "2026-07-04.jsonl"), JSON.stringify({ email: "someone@example.com" }) + "\n");
+  }
+  const inv = await buildStreamsInventory(base, mdir, Date.parse("2026-07-06T12:00:00Z"));
+  assert.equal(inv.streams.length, 2, "still listed");
+  for (const s of inv.streams) { assert.equal(s.latest_peek, null); assert.equal(s.records_newest_file, null); }
+  assert.ok(!JSON.stringify(inv).includes("someone@example.com"));
 });

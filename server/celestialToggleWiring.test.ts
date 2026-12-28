@@ -178,7 +178,8 @@ test("RATCHET: space cards step aside for the open layers panel (nothing covers 
   assert.ok(i > 0,
     "the space cards are right-anchored on the same edge the layers panel owns — they must shift when it opens (the nav cluster and flight profile already do)");
   const rule = css.slice(i, i + 260);
-  assert.ok(/right:\s*3\d\dpx/.test(rule),
+  // the panel can be resized since 2026-12-27: the shift is its live width and a gap, not a fixed number
+  assert.ok(/right:\s*calc\(var\(--vt-layers-w, 3\d\dpx\) \+ \d+px\)/.test(rule),
     "shift must clear the panel width");
   assert.ok(/:not\(\[style\*="left:"\]\)/.test(css.slice(i - 120, i + 260)),
     "a card the user dragged carries an inline left/top — their placement must win over ours");

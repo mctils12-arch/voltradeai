@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 320 | 5 | 2 | 25 | 11 |
+| HTTP routes | 321 | 5 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 298 in `datacore/layers.json` (297 live). The /data layers panel, the legend and
+Map layers: 301 in `datacore/layers.json` (300 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -129,7 +129,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (364)
+## Surfaced (365)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -200,6 +200,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/cameras/still/:id` | `server/cameras.ts` | a page calls it |
 | route | `GET /api/data/tide-gauges` | `server/coopsTides.ts` | a page calls it |
 | route | `GET /api/data/tide-gauges/:id` | `server/coopsTides.ts` | a page calls it |
+| route | `GET /api/data/aircraft/filed/:ident` | `server/filedRoute.ts` | a page calls it |
 | route | `GET /api/data/fire-perimeters` | `server/firePerimeters.ts` | a page calls it |
 | route | `GET /api/data/fires/completeness` | `server/firesCompleteness.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan-history/:hex` | `server/flightPlanHistory.ts` | a page calls it |

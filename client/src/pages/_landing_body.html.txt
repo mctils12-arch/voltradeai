@@ -70,19 +70,37 @@
   </div>
 </section>
 
-<section class="block block-raised" id="markets">
-  <div class="container markets">
-    <div>
-      <h2>Markets, beside the map</h2>
-      <p class="lede">Look up a US stock and read its options, insiders, fundamentals and news on one screen.</p>
-      <div class="hero-cta"><a href="/app#/analyze/options" class="btn btn-primary btn-xl">Look up a stock</a></div>
+<section class="block junk" id="space-junk">
+  <div class="container junk-grid">
+    <div class="split-text">
+      <h2>Space junk, piece by piece</h2>
+      <p>More than 12,000 tracked pieces of broken satellites and spent rockets, each on its real orbit. Turn on Space junk in the map&rsquo;s layers, then tap a piece to see what it is and the path it takes.</p>
+      <ul class="junk-key">
+        <li><i class="k-debris"></i>Debris</li>
+        <li><i class="k-stage"></i>Dead rocket stages</li>
+      </ul>
+      <p class="credit">A real screen from the live map, December 27, 2026. Orbits from CelesTrak. Pieces too small to track aren&rsquo;t shown.</p>
     </div>
+    <img class="junk-globe" src="/landing/space-junk.webp" width="1000" height="1000" loading="lazy" decoding="async" alt="The Earth inside a shell of thousands of red and white marks, each a tracked piece of debris or a dead rocket stage" />
+  </div>
+</section>
+
+<section class="block markets" id="markets">
+  <div class="container">
+    <h2>Markets, beside the map</h2>
+    <p class="lede">Look up a US stock and read its options, insiders, fundamentals and news on one screen.</p>
+    <div class="hero-cta"><a href="/app#/analyze/options" class="btn btn-primary btn-xl">Look up a stock</a></div>
+  </div>
+  <!-- the moving Earth (marketsEarth.ts): a backdrop, so screen readers skip it -->
+  <div class="markets-earth" aria-hidden="true"><canvas id="markets-earth"></canvas></div>
+  <div class="container">
     <ul class="plan-list">
       <li><strong>Options and volatility</strong> Price of risk, spreads and put/call balance</li>
       <li><strong>Insiders and institutions</strong> Company filings as they arrive</li>
       <li><strong>Funds</strong> What an ETF holds and what it costs you</li>
       <li><strong>Planner and taxes</strong> Position size, gains and lots</li>
     </ul>
+    <p class="markets-note">Bright land is where it&rsquo;s daytime now. The moving lines are only a picture, not live trades.</p>
   </div>
 </section>
 
