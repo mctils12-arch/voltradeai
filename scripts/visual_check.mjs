@@ -9837,7 +9837,7 @@ async function main() {
         }
         const note = document.querySelector('[data-testid="plane-estimate"]');
         return { t: performance.now(), zoom: map.getZoom(), plane, by, head, gapPx, gapM, count3d,
-                 dim: mk ? !!mk.estimated : null, note: note ? note.textContent : null };
+                 dim: mk ? !!mk.estimated : null, note: note ? `${note.textContent} (${note.title})` : null };
       };
       // sample every animation frame for ms: [t, lon, lat, gapPx]
       window.__pgSample = (index, ms) => new Promise((resolve) => {
@@ -9895,7 +9895,8 @@ async function main() {
       }
       if (!spot) { pgFailures.push(`planeglide: fixture plane ${hex} never rendered as a clickable symbol`); return false; }
       await page.mouse.click(spot.x, spot.y);
-      const chip = await page.waitForSelector('[data-testid="trail-freshness"]', { timeout: 10000 }).catch(() => null);
+      // a plane with no new report shows its estimate line in place of the age of its last position
+      const chip = await page.waitForSelector('[data-testid="trail-freshness"], [data-testid="plane-estimate"]', { timeout: 10000 }).catch(() => null);
       if (!chip) { pgFailures.push(`planeglide: selecting ${hex} opened no flight card`); return false; }
       // the click eases the camera in (zoom >= 9.2, pitch 55) and locks the follow
       for (let i = 0; i < 30; i++) {
@@ -9981,7 +9982,7 @@ async function main() {
         pgInfo.abc003 = { ageSec: Math.round(age()), movedM: Math.round(movedM), reachM: Math.round(reachM), note: r1.note };
         if (movedM < 0 || movedM > 5) pgFailures.push(`planeglide hold: ${Math.round(age())} s after its last fix the drawn plane still moved ${Math.round(movedM)} m in 2 s (it must hold past 120 s)`);
         if (reachM > V * 121) pgFailures.push(`planeglide hold: the plane is drawn ${Math.round(reachM)} m past its last real fix (limit ${V * 120} m = 120 s straight ahead)`);
-        if (!/held|hold/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
+        if (!/last known position.*held/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
         // phone width: the same plane must still sit at the head of its track
         // (card minimized and layers panel closed so the map is what is shot)
         await page.setViewportSize({ width: 768, height: 1024 });
