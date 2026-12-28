@@ -287,6 +287,14 @@ function paintInfraBurst(ctx: CanvasRenderingContext2D, s: number, filled: boole
 
 const S = 40; // px canvas; rendered ~0.45 scale on map
 
+// ── UNDERWATER SENSORS are badges (Mike, 2026-12-28: "the way they are displayed on the map it hard to distinguish"):
+// a solid plate in the kind's colour with one dark picture cut out of it. Ships are hulls, buoys stand on the water and
+// space junk is points, so a plate can only be a sensor. Round plates drift in the water, square ones stay in one place.
+const ROUND = "O20 20 18", SQUARE = "M8 2L32 2Q38 2 38 8L38 32Q38 38 32 38L8 38Q2 38 2 32L2 8Q2 2 8 2Z";
+function badge(plate: string, picture: (ctx: CanvasRenderingContext2D) => void): ImageData {
+  return draw(S, (ctx) => { fill(ctx, plate); ctx.save(); erase(ctx, () => picture(ctx)); ctx.restore(); });
+}
+
 const shapes: Record<string, () => ImageData> = {
   // swept-wing jet silhouette
   "vt-jet": () => draw(S, (ctx) => {
@@ -453,61 +461,32 @@ const shapes: Record<string, () => ImageData> = {
   }),
   // ── ocean sensors (2026-12-15, lib/oceanSensors.ts): one glyph per instrument kind ──
   // Argo float: an upright cylinder with an antenna (the instrument as it surfaces)
-  "vt-argo-float": () => draw(S, (ctx) => {
-    fill(ctx, "M14 14Q14 11 17 11L23 11Q26 11 26 14L26 32Q26 37.5 20 37.5Q14 37.5 14 32Z", "R10 14.6 20 3.4");
-    line(ctx, 2.6, "M20 11L20 3");
-    fill(ctx, "O20 3.6 2.2");
-    cutLine(ctx, 1.9, "M14 23.6L26 23.6", "M14 28L26 28");
-    line(ctx, 2.8, "M2.8 21Q5.4 18 8.4 21", "M31.6 21Q34.6 24 37.2 21");
+  "vt-argo-float": () => badge(ROUND, (ctx) => {            // hangs under the surface, antenna out of the water
+    wave(ctx, 13.4, 4.6, 35.4, 2.6, 1.5);
+    line(ctx, 3, "M20 14L20 6.4");
+    fill(ctx, "M15 20.4L25 20.4L25 29.6Q25 34.4 20 34.4Q15 34.4 15 29.6Z", "R17.6 16 4.8 5");
   }),
-  // glider: a torpedo body with swept wings, seen from above
-  "vt-glider": () => draw(S, (ctx) => {
-    wave(ctx, 6.4, 3, 37, 2.8, 1.9);
-    ctx.save(); ctx.translate(20, 24); ctx.rotate(0.3);
-    fill(ctx, "M-15 -4.2L9 -4.2Q17.5 -3.6 17.5 0Q17.5 3.6 9 4.2L-15 4.2Z", "M-3 -2L4 -2L-7 -13L-10.5 -13Z", "M-3 2L4 2L-7 13L-10.5 13Z", "R-19 -1.2 6 2.4");
-    cutLine(ctx, 1.8, "M9.5 -4L9.5 4", "M-10.5 -4L-10.5 4");
-    ctx.restore();
+  "vt-glider": () => badge(ROUND, (ctx) => {                // a winged torpedo diving below the surface
+    wave(ctx, 10.4, 6.6, 33.4, 2.6, 1.4);
+    ctx.translate(20, 23.4); ctx.rotate(0.42); ctx.scale(0.92, 0.92);
+    fill(ctx, "M-12 -3.2L8 -3.2Q14 -2.6 14 0Q14 2.6 8 3.2L-12 3.2Z", "M-3 -2L4 -2L-4.4 -9.4L-8.4 -9.4Z", "M-3 2L4 2L-4.4 9.4L-8.4 9.4Z");
   }),
-  // sea-floor pressure recorder: a dome on the sea bed with a pressure wave above it
-  "vt-seafloor-pressure": () => draw(S, (ctx) => {
-    wave(ctx, 6.4, 3, 37, 3, 2.2);
-    fill(ctx, "R3 33.4 34 3.4", "M9 33.6Q9 23.4 20 23.4Q31 23.4 31 33.6Z");
-    cut(ctx, "O20 29.4 2");
-    line(ctx, 2.6, "M20 11.4L20 19", "M10 13L10 19", "M30 13L30 19");
-    fill(ctx, "M16.6 17L23.4 17L20 21.4Z");
+  "vt-seafloor-pressure": () => badge(SQUARE, (ctx) => {    // tsunami station: the breaking wave it warns of
+    fill(ctx, "M6 31.6Q10 13.6 23 8.4Q33 6.6 34 15.4Q30.4 12 26.4 14.4Q21.4 18 25.4 24.4Q28.4 28.6 34 28.6L34 31.6Z");
   }),
-  // hydrophone: a microphone capsule with sound arcs
-  "vt-hydrophone": () => draw(S, (ctx) => {
-    line(ctx, 2.6, "M20 2.5L20 9");
-    fill(ctx, "M14.6 14Q14.6 8 20 8Q25.4 8 25.4 14L25.4 29Q25.4 35.5 20 35.5Q14.6 35.5 14.6 29Z");
-    cutLine(ctx, 1.8, "M14.6 15.4L25.4 15.4", "M14.6 20L25.4 20", "M14.6 24.6L25.4 24.6");
-    for (const r of [10.5, 16]) for (const a of [0, Math.PI]) { ctx.lineWidth = 2.8; ctx.beginPath(); ctx.arc(20, 21, r, a - 0.62, a + 0.62); ctx.stroke(); }
+  "vt-hydrophone": () => badge(SQUARE, (ctx) => {           // an underwater microphone with sound on both sides
+    fill(ctx, "M17 14.4Q17 11.4 20 11.4Q23 11.4 23 14.4L23 25.6Q23 28.6 20 28.6Q17 28.6 17 25.6Z");
+    for (const r of [8.4, 14]) for (const a of [0, Math.PI]) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(20, 20, r, a - 0.7, a + 0.7); ctx.stroke(); }
   }),
-  // observatory node: a square junction box with cable stubs on two sides
-  "vt-observatory-node": () => draw(S, (ctx) => {
-    line(ctx, 3, "M20 20L20 35.5", "M20 20Q4 20 4 33", "M20 20Q36 20 36 33");
-    cut(ctx, "R9.4 5.4 21.2 21.2");
-    fill(ctx, "R11.4 7.4 17.2 17.2", "O4 34 2.9", "O20 34.4 2.9", "O36 34 2.9");
-    cut(ctx, "O20 16 5"); fill(ctx, "O20 16 2.4");
+  "vt-observatory-node": () => badge(SQUARE, (ctx) => {     // an instrument frame on the sea floor and its cable
+    line(ctx, 3.2, "M12.6 9L27.4 9L27.4 20L12.6 20Z", "M13 20.4L9 31.6", "M27 20.4L31 31.6", "M20 21L20 27.4Q20 31.6 24 31.6");
+    fill(ctx, "O20 14.5 2.8");
   }),
-  // mooring: an anchor line from the sea bed to a sub-surface float
-  "vt-mooring": () => draw(S, (ctx) => {
-    fill(ctx, "O20 8 5.6");
-    cutLine(ctx, 1.9, "M14 8L26 8");
-    line(ctx, 2.6, "M20 13L20 35");
-    line(ctx, 3, "M15 20.5L25 20.5", "M11 28.6Q12.4 35.6 20 35.6Q27.6 35.6 29 28.6");
-    fill(ctx, "M8 30.6L11 24.8L15 30Z", "M32 30.6L29 24.8L25 30Z");
-    wave(ctx, 7.6, 3, 11, 2.6, 1.5); wave(ctx, 7.6, 29, 37, 2.6, 1.5);
+  "vt-mooring": () => badge(SQUARE, (ctx) => line(ctx, 3, "O20 9.6 3", "M20 13L20 32", "M14 17.6L26 17.6", "M8.6 23.4Q9.8 32 20 32Q30.2 32 31.4 23.4")), // an anchor
+  "vt-sosus-station": () => badge(SQUARE, (ctx) => {        // a shore house listening
+    fill(ctx, "M6.4 21.4L14.6 13.4L22.8 21.4L20.6 21.4L20.6 31.4L8.6 31.4L8.6 21.4Z");
+    for (const r of [6, 12]) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(21, 14, r, -0.75, 0.75); ctx.stroke(); }
   }),
-  // historical SOSUS shore station: a building with a cable running out to sea, drawn hollow (history, not live)
-  "vt-sosus-station": () => draw(S, (ctx) => {
-    line(ctx, 2.4, "M4.4 15.6L13 7.4L21.6 15.6", "M6.6 15.8L6.6 26.4L19.4 26.4L19.4 15.8", "M19.4 22.4Q28 22.4 28 29.6");
-    wave(ctx, 34, 3, 37, 2.6, 1.9);
-    for (const r of [5, 9.6]) { ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(26.4, 12, r, -0.75, 0.75); ctx.stroke(); }
-  }),
-  // a REPORTED cable fault (2026-12-08, lib/cableFaults.ts): an outline ring (hollow:
-  // the marker is the place the source names, not the fault position) around a
-  // broken line with a spark gap. Outline only, so it never reads as a measured point.
   "vt-cable-fault": () => draw(S, (ctx) => {
     line(ctx, 2.6, "O20 20 16.4");
     fill(ctx, "M4.6 17L13 17L15.6 19.4L12.4 21L14.6 23L4.6 23Z", "M35.4 17L27 17L24.4 19.4L27.6 21L25.4 23L35.4 23Z");

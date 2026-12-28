@@ -6,6 +6,12 @@
   min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent;
   color: var(--accent-bright); font-size: 13px; cursor: pointer; white-space: nowrap;
 }
+.vt-argo-now { width: 100%; max-width: 420px; margin-bottom: 12px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.vt-argo-now caption { padding-bottom: 6px; text-align: left; color: var(--text-primary); font-weight: 600; }
+.vt-argo-now th, .vt-argo-now td { padding: 5px 0; text-align: right; font-weight: 400; border-top: 1px solid var(--border-subtle); }
+.vt-argo-now th:first-child { text-align: left; }
+.vt-argo-now thead th { border-top: 0; color: var(--text-tertiary); font-size: 12px; }
+.vt-argo-now tbody td { color: var(--text-primary); }
 .vt-argo-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .vt-argo-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .vt-argo-key i { width: 14px; height: 3px; border-radius: 2px; }

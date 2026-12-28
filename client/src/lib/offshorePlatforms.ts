@@ -18,6 +18,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/offshorePlatforms.test.ts`.
 
 import { notPublishedRow } from "./cardText.ts";
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, statusIconExpression, statusIconName, type AssetStatus } from "./assetStatus.ts";
 
@@ -106,7 +107,7 @@ export interface PlatformMap {
 /** A symbol layer: lib/drapeOrder.ts keeps it above every line and fill, so no beforeId. */
 export function addPlatformLayer(map: PlatformMap, data: unknown): void {
   if (!map.getSource(PLATFORM_SOURCE_ID)) map.addSource(PLATFORM_SOURCE_ID, { type: "geojson", data, attribution: PLATFORM_ATTRIBUTION });
-  if (!map.getLayer(PLATFORM_LAYER_ID)) map.addLayer(platformLayerDef());
+  if (!map.getLayer(PLATFORM_LAYER_ID)) map.addLayer(zoomedInOnly(platformLayerDef()));
 }
 
 /** Teardown on toggle-off; false when the style is already gone (page leaving). */

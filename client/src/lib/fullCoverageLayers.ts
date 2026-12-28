@@ -21,6 +21,7 @@ export interface FullCoverage {
 export const FULL_COVERAGE: readonly FullCoverage[] = [
   { id: "vegetation", name: "Vegetation (NDVI)", what: "VIIRS 8-day vegetation index — tints all land" },
   { id: "soilmoisture", name: "Soil moisture (SMAP)", what: "SMAP L4 root-zone soil moisture — tints all land" },
+  { id: "ocean_salinity", name: "Ocean salinity", what: "How salty the sea surface is, NASA satellite and NOAA model estimate — tints all open water" },
   { id: "biomass", name: "Biomass density (GEDI)", what: "GEDI L4B above-ground biomass, 2019-2023 mean — tints forested land" },
   { id: "forest", name: "Forest extent (JRC)", what: "JRC forest cover 2020 — tints every forested area" },
   { id: "surfacewater", name: "Surface water (JRC)", what: "JRC water occurrence 1984-2021 — tints every lake and river" },
