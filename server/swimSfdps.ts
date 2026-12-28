@@ -157,7 +157,8 @@ function deepAttr(n: XNode | null | undefined, names: string[]): string | null {
 }
 
 // ── 1b. FIXM / SFDPS extraction ─────────────────────────────────────────────
-export type SwimRouteKind = "expanded" | "airway" | "direct" | "radial" | "corridor";
+const SWIM_ROUTE_KINDS = ["expanded", "airway", "direct", "radial", "corridor"] as const;
+export type SwimRouteKind = (typeof SWIM_ROUTE_KINDS)[number];
 
 export interface SwimRoutePoint {
   lat: number; lon: number;
@@ -796,6 +797,35 @@ export function droppedPlanOver(p: Pick<StoredSwimPlan, "flightStatus" | "arriva
   return p.arrivalTime != null ? now - p.arrivalTime > SWIM_DROPPED_AFTER_ETA_MS : now - p.updatedAt > SWIM_DROPPED_NO_ETA_MS;
 }
 
+/** a plan as written to disk: the route's numbers as base64, left out when there are none */
+export type SavedSwimPlan = Omit<StoredSwimPlan, "route"> & { route?: string };
+
+/** One saved row back into a plan, or null when it does not hold together. */
+function savedPlan(r: unknown): StoredSwimPlan | null {
+  if (!r || typeof r !== "object") return null;
+  const o = r as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const key = text(o.key), firstSeen = num(o.firstSeen), updatedAt = num(o.updatedAt), amendments = num(o.amendments);
+  if (!key || firstSeen == null || updatedAt == null || amendments == null || firstSeen > updatedAt || amendments < 0) return null;
+  const bytes = typeof o.route === "string" ? Buffer.from(o.route, "base64") : null;
+  const fits = !!bytes && bytes.length > 0 && bytes.length % 12 === 0 && bytes.length <= SWIM_ROUTE_MAX_POINTS * 12;
+  const route = fits ? new Float32Array(new Uint8Array(bytes as Buffer).buffer) : EMPTY_ROUTE;
+  const arrivalTime = num(o.arrivalTime), registration = text(o.registration);
+  const kind = SWIM_ROUTE_KINDS.find((k) => k === o.routeKind);
+  return {
+    key, gufi: text(o.gufi), callsign: text(o.callsign), departure: text(o.departure), arrival: text(o.arrival),
+    cruiseAltFt: num(o.cruiseAltFt), routeText: text(o.routeText), route,
+    routeNames: fits && typeof o.routeNames === "string" ? o.routeNames : "",
+    ...(fits && kind ? { routeKind: kind } : {}),
+    messageType: text(o.messageType), flightStatus: text(o.flightStatus),
+    timestamp: num(o.timestamp), departureTime: num(o.departureTime),
+    ...(arrivalTime != null ? { arrivalTime, arrivalTimeActual: o.arrivalTimeActual === true } : {}),
+    ...(registration ? { registration } : {}),
+    firstSeen, updatedAt, amendments: Math.floor(amendments),
+  };
+}
+
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
   private keysByCallsign = new Map<string, Set<string>>();
@@ -847,6 +877,47 @@ export class SwimPlanStore {
       n++;
     }
     return n;
+  }
+
+  /** The held plans themselves, oldest message first, for the copy kept across a restart.
+   *  `skip` leaves a plan out (a listed private aircraft's plan is never written). */
+  exportPlans(skip?: (p: StoredSwimPlan) => boolean): SavedSwimPlan[] {
+    const out: SavedSwimPlan[] = [];
+    for (const p of this.byKey.values()) {
+      if (skip?.(p)) continue;
+      const { route, ...rest } = p;
+      out.push(route.length ? { ...rest, route: Buffer.from(route.buffer, route.byteOffset, route.byteLength).toString("base64") } : rest);
+    }
+    return out;
+  }
+
+  /** Put saved plans back after a restart. Each keeps its own updatedAt, so it ages and expires
+   *  as if nothing had happened, and its age is shown truthfully. A plan already heard again wins
+   *  over its saved copy. Malformed, expired and impossible rows are dropped. */
+  restorePlans(rows: unknown, now = Date.now()): number {
+    if (!Array.isArray(rows)) return 0;
+    const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
+    const plans = rows.map((r) => savedPlan(r))
+      .filter((p): p is StoredSwimPlan => !!p && now - p.updatedAt <= ttl && p.updatedAt <= now + 60_000 && !this.byKey.has(p.key))
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .slice(-(this.opts.max ?? SWIM_STORE_MAX));
+    // eviction reads the map from its oldest end, so restored plans go in front of any heard since
+    const heard = Array.from(this.byKey);
+    if (heard.length) this.byKey.clear();
+    for (const p of plans) { this.byKey.set(p.key, p); this.index(p); this.seed.delete(p.key); }
+    for (const [k, p] of heard) this.byKey.set(k, p);
+    this.evict(now);
+    return plans.length;
+  }
+
+  private index(p: StoredSwimPlan): void {
+    const add = (m: Map<string, Set<string>>, id: string) => {
+      const set = m.get(id) || new Set<string>();
+      set.add(p.key);
+      m.set(id, set);
+    };
+    if (p.callsign) add(this.keysByCallsign, p.callsign);
+    if (p.registration) add(this.keysByReg, p.registration);
   }
 
   private keyFor(m: SwimFlightMessage, now: number): string | null {
@@ -912,17 +983,8 @@ export class SwimPlanStore {
     }
     this.byKey.delete(key);
     this.byKey.set(key, merged);
-    if (merged.callsign) {
-      const set = this.keysByCallsign.get(merged.callsign) || new Set<string>();
-      set.add(key);
-      this.keysByCallsign.set(merged.callsign, set);
-    }
     if (prev?.registration && prev.registration !== merged.registration) this.unindexReg(prev.registration, key);
-    if (merged.registration) {
-      const set = this.keysByReg.get(merged.registration) || new Set<string>();
-      set.add(key);
-      this.keysByReg.set(merged.registration, set);
-    }
+    this.index(merged);
     this.evict(now);
     if (amended) {
       try { this.opts.onAmended?.(merged, amended); } catch (e) {

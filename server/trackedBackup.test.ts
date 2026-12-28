@@ -34,6 +34,8 @@ import {
 } from "./trackedPlanes";
 import { FAILOVER_BACKOFF_BASE_MS, FAILOVER_REFUSED_BACKOFF_MS } from "./sweepFailover";
 import { UpstreamGovernor } from "./adsbGovernor";
+import { providerBudget, resetProviderBudgets } from "./providers/aircraft/budget";
+import { providerLane, resetProviderLanes } from "./providers/aircraft/lane";
 import { subscribeFixes, type FixBatch } from "./aircraftFixBus";
 import { GlobalSnapshot, ROW_FIELDS, encodeRow } from "./globalSnapshot";
 import { TrackedPlaneLog } from "./trackedPlaneLog";
@@ -610,12 +612,51 @@ test("the poller with the backup switched off sends adsb.fi nothing and says why
   }
 });
 
+test("in production (routes.ts passes the real fetch) the backup takes its turn in adsb.fi's shared budget and sends through its one lane; a refusal there holds it too", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "tracked-backup-lane-"));
+  saveRegistry({ planes: [{ reg: "N843S", added_at: 1, hex: A, ...EARLIER }] }, base);
+  resetProviderLanes();
+  resetProviderBudgets();
+  const real = globalThis.fetch;
+  let refuse = false;
+  const m = mockFetch((url) => (url.startsWith("https://opendata.adsb.fi/")
+    ? (refuse ? { status: 429, body: {} } : { body: answer(Date.now(), positioned(A)) })
+    : { body: { ac: [], msg: "No error", now: Date.now(), total: 0 } }));
+  globalThis.fetch = m.fetchImpl;
+  const run = async (): Promise<number> => {
+    const before = m.calls.filter((c) => c.url.startsWith("https://opendata.adsb.fi/")).length;
+    const poller = startTrackedPoller({ fetchImpl: fetch, headers: {}, sites: [], baseDir: base, governor: quietGovernor(), env: {}, backupStartDelayMs: 0 });
+    await new Promise((r) => setTimeout(r, 150));
+    poller.stop();
+    return m.calls.filter((c) => c.url.startsWith("https://opendata.adsb.fi/")).length - before;
+  };
+  try {
+    assert.equal(await run(), 1);
+    const lane = providerLane("adsbfi")!;
+    assert.equal(lane.stats().sent["tracked-backup"], 1, "through the lane every other path to adsb.fi uses");
+    assert.equal(providerBudget("adsbfi")!.stats(Date.now()).granted["tracked-backup"], 1, "on a turn of the shared budget");
+    // refused: every path waits, this one included
+    resetProviderLanes();
+    resetProviderBudgets();
+    refuse = true;
+    assert.equal(await run(), 1);
+    assert.ok(providerLane("adsbfi")!.heldUntil() > Date.now() + 20_000, "its own refusal holds the shared lane");
+    assert.equal(await run(), 0, "and a new loop sends nothing while the lane is held");
+  } finally {
+    globalThis.fetch = real;
+    resetProviderLanes();
+    resetProviderBudgets();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("wiring: startTrackedPoller runs the backup as its own unref'd loop through ONE application path; routes.ts serves its status", () => {
   const src = fs.readFileSync(path.join(here, "trackedPlanes.ts"), "utf8");
   const start = src.slice(src.indexOf("export function startTrackedPoller("));
   // built once, from the poller's own fetch and env
   assert.equal(src.split("createTrackedBackup(").length - 1, 1);
-  assert.match(start, /const backup = createTrackedBackup\(\{ fetchImpl: deps\.fetchImpl, env: deps\.env \}\);/);
+  // (the real fetch is not an injected one: it must get adsb.fi's shared budget and lane; pinned by the test below)
+  assert.match(start, /const backup = createTrackedBackup\(\{ fetchImpl: deps\.fetchImpl === fetch \? undefined : deps\.fetchImpl, env: deps\.env \}\);/);
   // both loops land their readings through applyOutcome: merge, fix bus, archive, coalesced save
   const apply = start.slice(start.indexOf("const applyOutcome = ("), start.indexOf("const tick = async () => {"));
   assert.match(apply, /registry = mergePolled\(registry, out\.registry\);/);

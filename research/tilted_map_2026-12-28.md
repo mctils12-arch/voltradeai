@@ -47,7 +47,27 @@ Not timed: layers that are still drafts, the 165 regional grid files, and the se
 3. `client/src/lib/groundPictures.ts`: a new piece of ground takes one picture, not a chain of 3 to 5, and there is room for 60 in the memory 30 took. **Tried in the owner's Chrome**, four pairs: pictures redrawn a frame 2.3 / 1.4 to 1.4 / 0.7 close up and 1.3 / 0.8 to 0.5 / 0.6 at zoom 10.2.
 4. The terrain under labels is looked up once per tile during label placement too, as it already was during drawing (`loadedMap.ts`).
 
-**Still to do before release:** 1 and 2 have not run on the live map yet, and the picture has not been compared with all four on. No phone was used.
+## On the live map
+
+Dec 28, 10:26 to 10:36 AM ET, the owner's laptop, uptown Charlotte, each change switched on and off back to back. Middle frame in ms, every number one run:
+
+| view | what | off | on |
+|---|---|---|---|
+| 2560 x 1249, 24 layers, zoom 14.8, 72 degrees | icons together | 164 / 137 | 130 / 124 |
+| the same, zoom 10.2, 64 degrees | icons together | 132 / 128 | 131 / 124 |
+| zoom 10.2 | view once | 132 / 140 | 139 / 136 |
+| zoom 14.8 | view once | 139 / 141 | 192 / 144 |
+| zoom 10.2 | ground pictures | 134 / 136 | 130 / 126 |
+| zoom 14.8 | ground pictures | 138 / 140 | 123 / 148 |
+| phone size, 13 layers, zoom 10.2 | all three | 69 / 61 / 68 | 61 / 59 / 58 |
+| phone size, zoom 14.8 | all three | 89 / 90 | 82 / 81 |
+
+- Icons together: draws a frame 889 to 171 close up, 600 to 400 zoomed out. The gain is real close up only, where the cell towers are.
+- View once: this part of the script fell from 8 to 4 and from 15 to 8 ms at phone size. In the large window the gain (about 3 ms) is lost in the noise.
+- Ground pictures: no gain here, since 13 to 16 pieces of ground were in view and MapLibre has room for 30. It counts only when more are in view.
+- Picture, with moving things hidden: ground pieces and view once 0 pixels different in both views. Icons: the same as the control close up, 23 pixels of 3.2 million at zoom 10.2 (icons that cover each other).
+
+No phone was used.
 
 ## Left
 

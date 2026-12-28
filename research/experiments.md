@@ -3,6 +3,30 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
+WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
+FOUND 1 (all day, not only after a restart): the watched-planes backup asked adsb.fi OUTSIDE the shared budget and the one send lane. createTrackedBackup() takes an injected fetch to mean a test and leaves both out; routes.ts passes the real `fetch` through startTrackedPoller, so production looked like a test. Every 30 s its request landed beside the lane's, adsb.fi answered 429 to one of the two, and every path then waited 30 to 36 s. Production, 12:47 to 13:01 UTC: 14 refusals, about one a minute, each within about a second of the backup's own 30 s tick (DNS log: exactly boot + n x 30 s); adsb.fi was paused about half of those 14 minutes. The backup's refusals read "not asked for 30 s" flat, without the lane's random extra, which is how it showed. The wiring test of v1.0.1852 matched the source text and could not see this.
+FOUND 2 (every release): the worldwide snapshot is memory only, so a release drops every position. The map refills one 250 nm disc at a time; 13 minutes after this boot it held 7,709 planes and 202 of 782 discs had been answered. A close-up view opened while a feed makes us wait and nothing is held is answered 502.
+NOT A FAULT: the adsb.lol daily quota was not used up (274 of 500 left at 12:59 UTC). The zoomed-in and worldwide views are kept off it by our own rule (watched planes first) whenever its limit is 500. airplanes.live answers 403 to this server; it is asked once per half hour.
+CHANGED: the poller hands the real fetch on as "not injected", so the backup takes its turn and uses the lane; a test runs the real poller on the global fetch and reads the lane's and the budget's own counters. The snapshot's rows are written to the data volume once a minute while they change and on SIGTERM, and those still under 10 minutes old go back in at boot, each at its own fix time (true age, dimmed after 2 min as always, dropped at 10). Aircraft in the FAA privacy program are never written; in commercial mode neither are rows of a provider that mode may not ask.
+ALSO FOLLOWS: with 1,000 rows or more held at boot the failover orders its first pass by where planes are, not by airports.
+COST: an estimated 1 to 2 MB written once a minute. No rate is raised for any provider; adsb.fi is asked more steadily because it is no longer waited out, still at about half its published limit.
+TESTS: 9 new (one stops a real process and finds both saved copies, planes and filed plans), 2 source pins updated to the corrected line. The poller test fails on the old code.
+PRIOR: 85% that adsb.fi refuses under 2% of requests in the first hour with the zoomed-out map open (was 7%). LIVE CHECK: /api/health aircraft_providers.lanes.adsbfi: `sent` lists tracked-backup, `refused` empty or close to it; after the next release coverage.snapshot.kept.restored_at_boot is in the thousands.
+SWITCH: LIVE_POSITIONS_KEEP=0. ROLLBACK: revert.
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1870)
+TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
+ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
+FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
+CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
+MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
+PICTURE: the tilted Gulf coast is the same to the pixel with and without it, at phone and computer size (repeated 2026-12-28).
+NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
+ROLLBACK: drop the installMapOpening line in datamap.tsx.
+NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
@@ -127886,14 +127910,24 @@ ASK (Mike, his landing page task): "... and show the space junk layer ...". The 
 CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
+## 2026-12-28 (follow-up to the filed-plan release, Mon) [REPAIR] — FILED PLANS SURVIVE A RESTART WITH THEIR TIMES (server/swimSfdps.ts exportPlans/restorePlans, server/flightPlans.ts startPlanHistoryPersistence, server/planStoreRestart.test.ts new; Shared: package.json, research/experiments.md) (v1.0.1858)
+FOUND: v1.0.1854 checked live as a visitor 14 minutes after its restart. UPS300 (KSDF to MMMY, cruising) had its route and no departure time and no ETA. The feed sends a flight's times when it is filed, amended or departs, and the plan store lived in memory only, so every release emptied it: a plane already in the air came back from the next track message without its times and kept none until it landed. Releases go out many times a day, so most flights in the air met one.
+CHANGE: the held plans are written to the data volume every 5 minutes and on the stop signal (synchronously, like visitHistory.ts), and read back at the next start before the feed connects. Each plan keeps its own last-message time, so it ages, expires (6 h) and shows its age as if nothing had happened; a change made while the site was down is still recorded as an amendment. One file, replaced each time.
+PRIVACY: a listed private aircraft's plan is never written, and every read of a plan still asks the same rules as before (filedPlanPrivacy.ts, laddRegistry.ts).
+COST: 8,000 plans with 45 fixes each are 10.8 MB, 42 ms to write and 101 ms to read here. The live store held 2,188 plans two minutes after a start.
+KNOWN LIMIT: a flight that lands or is cancelled in the two minutes the site is down keeps its plan until its own times or the 6 h limit end it, as with any missed message.
+PRIOR: 85% that after the first restart WITH a saved file, planStoreSize is above 80% of its value before it within a minute, and at least 8 of 10 airline flights in the air show both times.
+TESTS: planStoreRestart.test.ts 6 new; 160 in the plan, find and feed files pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert; the file is ignored and can stay.
 STARVED: no.
 
-## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1866)
+## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1873)
 ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
 FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
 CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
-MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, not on the live map yet.
+MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, then all of it on the live map (Dec 28, 10:26 to 10:36 ET, on and off back to back).
 PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
+RESULT: PRIOR MISSED. The middle frame was about 10% shorter (phone size 60 to 69 ms became 58 to 61; large window close up 137 to 164 became 124 to 130, all from the joined icons). The picture matched: 0 pixels for the ground pieces, 23 of 3.2 million for icons that cover each other.
 TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
 ROLLBACK: revert.
 STARVED: no.
@@ -127908,3 +127942,15 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
+ROLLBACK: revert.
+STARVED: no.
