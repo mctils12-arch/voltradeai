@@ -86,6 +86,13 @@ export function satAttitude(rot: ArrayLike<number>): Float32Array {
   return new Float32Array([...x, -z[0], -z[1], -z[2], ...y]);
 }
 
+/** Pure: the attitude of a craft flying its course (lib/orbital/craftPose
+ *  modelRotation, forward = +z) as satAttitude takes it, where the designs
+ *  fly the other way along z: half a turn about the vertical. */
+export function noseForward(r: ArrayLike<number>): Float32Array {
+  return new Float32Array([-r[0], -r[1], -r[2], r[3], r[4], r[5], -r[6], -r[7], -r[8]]);
+}
+
 /** Turn that shows a craft's best side at north up; the station's sunward
  *  wings face away in NASA's model. */
 export const satViewYaw = (model: string): number => (model === "nasa_iss" ? 0.35 + Math.PI : 0.6);
