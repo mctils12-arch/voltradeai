@@ -13,6 +13,7 @@
 // Hermetic (no React, no maplibre): `npx tsx --test client/src/lib/tideGauges.test.ts`.
 
 import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
+import { twoToneIcon } from "./mapIcons.ts";
 import { fmtClockDay, fmtRelative } from "./timeDisplay.ts";
 
 export const TIDE_SOURCE_ID = "tide-gauges";
@@ -89,7 +90,7 @@ export function tideLayerDef(): Record<string, unknown> {
   return {
     id: TIDE_LAYER_ID, type: "symbol", source: TIDE_SOURCE_ID,
     layout: {
-      "icon-image": TIDE_ICON,
+      "icon-image": twoToneIcon(TIDE_ICON, residColorExpression()),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.45, 6, 0.62, 10, 0.8],
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
