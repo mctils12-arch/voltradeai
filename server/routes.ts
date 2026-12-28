@@ -140,7 +140,7 @@ import { bootFailuresPoll, latestFailures } from "./fdicBanks";
 import { bootComplaintsPoll, latestComplaintStats } from "./nhtsaComplaints";
 import { bootGridDemandPoll, latestDemand, latestDemandPoll, gridDemandEnabled } from "./gridDemand";
 import { bootGridGenerationPoll, latestGeneration, latestGenerationPoll, gridGenerationEnabled } from "./gridGeneration";
-import { bootEpaCamdPoll, latestEpaCamd, aggregateByFacility, epaCamdUsingDemoKey } from "./epaCamd";
+import { bootEpaCamdPoll, latestEpaCamd, aggregateByFacility, quarterCoverage, epaCamdUsingDemoKey } from "./epaCamd";
 import { bootGridStressPoll, latestGridStress, gridStressEnabled, REGION_LABEL, STRAIN_WITHHELD_REASON } from "./gridStress";
 import { bootSuperfundPoll, latestSuperfund } from "./superfund";
 import { floodZoneAt } from "./femaFlood";
@@ -205,8 +205,8 @@ import { boot13FPoll, latest13FFilings, trimHoldings, FOCUSED_MAX_HOLDINGS } fro
 import { filings13fHistory } from "./edgar13fFiledHistory";
 import { bootFredPoll, latestFredSeries, buildMacroPayload, fredEnabled } from "./fredMacro";
 import { raceDeadline, slotExpired, makeSlot, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { bootContractsPoll, latestContracts, largestContracts } from "./usaSpending";
-import { bootFdaPoll, latestFdaEvents } from "./fdaEvents";
+import { bootContractsPoll, latestContracts, contractsForPage } from "./usaSpending";
+import { bootFdaPoll, latestFdaEvents, servedFdaEvents } from "./fdaEvents";
 import { bootClinicalTrialsPoll, latestClinicalTrials } from "./clinicalTrials";
 import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
@@ -2936,6 +2936,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       year: hit.year,
       quarter: hit.quarter,
       unit_days: hit.rows.length,
+      coverage: quarterCoverage(hit.rows, hit.year, hit.quarter),
       facilities: aggregateByFacility(hit.rows),
     });
   });
@@ -3852,7 +3853,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         days,
         today: latestAttention()?.day ?? null,
         trend: readAggregateHistory(days, undefined),
-        note: "seed-total daily pageviews across the curated ticker->article panel; pass ?ticker=TICKER for that ticker's own series",
+        note: "seed-total daily pageviews across the curated ticker->article panel (null on a day when a ticker is missing); pass ?ticker=TICKER for that ticker's own series",
       });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "history read failed" });
@@ -3983,14 +3984,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ kind: "raw", source: "openFDA + Federal Register", warming_up: true, count: 0, events: [] });
     }
     res.set("Cache-Control", "public, max-age=300");
+    const events = servedFdaEvents(hit.events);
     res.json({
       kind: "raw",
       source: "openFDA (drugsfda approvals) + Federal Register (FDA advisory-committee notices)",
       attribution: "openFDA (U.S. FDA); Federal Register (U.S. National Archives)",
       time: hit.at,
-      count: hit.events.length,
+      count: events.length,
+      more_approvals: hit.moreApprovals === true,
       note: "No PDUFA target dates — legally unavailable free (21 CFR 314.430); adcom dates carry parse confidence",
-      events: hit.events,
+      events,
     });
   });
 
@@ -4133,7 +4136,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         weeks,
         today: latestGithubActivity()?.at ?? null,
         trend: readGithubActivityAggregateHistory(weeks),
-        note: "watchlist-wide per-week trend: orgs_reporting counts orgs with at least one non-null field that week; totals exclude nulls (never coerced to 0); pass ?ticker=TICKER for that org's own weekly series",
+        note: "watchlist-wide per-week trend: orgs_reporting counts orgs with at least one non-null field that week; a total is null when any of the orgs_expected has no figure that week; pass ?ticker=TICKER for that org's own weekly series",
       });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message || "history read failed" });
@@ -4155,6 +4158,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ kind: "raw", source: "USAspending.gov", warming_up: true, count: 0, contracts: [] });
     }
     res.set("Cache-Control", "public, max-age=300");
+    const page = contractsForPage(hit.txns, 500);
     res.json({
       kind: "raw",
       source: "USAspending.gov, U.S. Department of the Treasury (contracts A-D, |amt| >= $25k)",
@@ -4162,7 +4166,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       time: hit.at,
       count: hit.txns.length,
       note: "action dates are signature dates — DoD/USACE publish ~90 days late; rt is the as-seen date",
-      contracts: largestContracts(hit.txns, 500),
+      listed_count: page.listedTotal,
+      listed_sent: page.listedSent,
+      contracts: page.contracts,
     });
   });
 
@@ -5322,7 +5328,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/fda-events", status: 503, tier: auth.tier });
         return;
       }
-      res.json(v1Envelope("data/fda-events", { count: hit.events.length, events: hit.events }, hit.at));
+      const events = servedFdaEvents(hit.events);
+      res.json(v1Envelope("data/fda-events", { count: events.length, more_approvals: hit.moreApprovals === true, events }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/fda-events", status: 200, tier: auth.tier });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message });
@@ -5746,7 +5753,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           days,
           today: latestAttention()?.day ?? null,
           trend: readAggregateHistory(days, undefined),
-          note: "seed-total daily pageviews across the curated ticker->article panel; pass ?ticker=TICKER for that ticker's own series",
+          note: "seed-total daily pageviews across the curated ticker->article panel (null on a day when a ticker is missing); pass ?ticker=TICKER for that ticker's own series",
         }));
       }
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/attention-history", status: 200, tier: auth.tier });
