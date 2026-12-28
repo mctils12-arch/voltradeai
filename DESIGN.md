@@ -172,6 +172,10 @@ kind's color with one dark picture cut out of it. Round plates drift, square
 ones stay in one place. No other point layer uses a plate, so a plate on the
 map always means an underwater sensor.
 
+On the tilted map a symbol stands up: the same drawing as a solid block on
+a stem with its foot and shadow on the spot (lib/standingSymbols.ts). A new
+symbol layer gets this by itself; one that shows a heading stays flat.
+
 ## Imagery metadata honesty (human-approved 2026-07-04)
 
 Where capture dates are available (Sentinel-2 scenes when that pipeline

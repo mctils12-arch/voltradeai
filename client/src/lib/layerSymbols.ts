@@ -95,7 +95,7 @@ export function symbolOfFeature(feature: unknown): MapSymbol | null {
   const image = layer.layout?.["icon-image"] as { name?: string } | string | undefined;
   const id = typeof image === "string" ? image : image?.name;
   if (!id || !id.startsWith("vt-")) return null;
-  const [icon, own] = id.split("~");
+  const [icon, own] = id.split("^")[0].split("~");                 // "^": the standing picture of the tilted map
   if (own) return { icon, color: own };                       // a two-tone picture carries its colour in its name
   const c = layer.paint?.["icon-color"] as Rgba | string | undefined;
   if (typeof c === "string") return { icon, color: c };
