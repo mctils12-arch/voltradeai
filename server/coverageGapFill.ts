@@ -23,6 +23,7 @@ import { mapPointAircraft, type DiscPlan } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { licenceGate, type LicencePath } from "./providers/aircraft/licenceGate";
 import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 
 /** viewports wider than this (one disc) are not gap-filled */
 export const GAPFILL_MAX_RADIUS_NM = 60;
@@ -30,6 +31,8 @@ export const GAPFILL_MAX_RADIUS_NM = 60;
 export const GAPFILL_MIN_INTERVAL_MS = 1_100;
 export const GAPFILL_TIMEOUT_MS = 6_000;
 export const GAPFILL_PROVIDER = "adsbfi";
+/** with a turn in hand, a fill waits this long at most for the request before it to be answered */
+export const GAPFILL_LANE_WAIT_MS = 1_500;
 
 export const adsbFiDiscUrl = (lat: number, lon: number, rNm: number): string =>
   `https://opendata.adsb.fi/api/v2/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${Math.max(1, Math.round(rNm))}`;
@@ -92,6 +95,8 @@ export function createGapFiller(deps: {
    *  skipped_rate). Default: the process-wide budget, EXCEPT when `fetchImpl`
    *  is injected (tests), where the filler keeps its own 1,100 ms slot. */
   budget?: ProviderBudget | null;
+  /** adsb.fi's one send lane (providers/aircraft/lane.ts). Same default. */
+  lane?: ProviderLane | null;
 } = {}): GapFiller {
   const enabled = deps.enabled ?? gapFillEnabled();
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -109,9 +114,11 @@ export function createGapFiller(deps: {
   };
 
   const budget = deps.budget !== undefined ? deps.budget : (deps.fetchImpl ? null : providerBudget(GAPFILL_PROVIDER));
+  const lane = deps.lane !== undefined ? deps.lane : (deps.fetchImpl ? null : providerLane(GAPFILL_PROVIDER));
   const takeSlot = (path: LicencePath): boolean => {
     const t = now();
     // one budget for every path that asks adsb.fi; a viewer's fill does not wait for a turn, it is skipped
+    if (lane && lane.waitMs(t) > GAPFILL_LANE_WAIT_MS) { s.skipped_rate++; return false; } // held, or a queue
     if (budget) {
       if (budget.tryTake(t, path, "fg")) return true;
       s.skipped_rate++;
@@ -121,9 +128,16 @@ export function createGapFiller(deps: {
     lastAt = t;
     return true;
   };
-  const get = async (url: string): Promise<any | null> => {
+  /** null = no answer, or nothing sent */
+  const get = async (url: string, path: LicencePath): Promise<any | null> => {
     try {
-      const r = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      const ask = () => {
+        if (path === "gapfill") s.disc_requests++; else s.hex_requests++;
+        return fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      };
+      const out = lane ? await lane.send(path, ask, GAPFILL_LANE_WAIT_MS) : { sent: true as const, res: await ask() };
+      if (!out.sent) { s.skipped_rate++; return null; }
+      const r = out.res;
       if (!r.ok) throw new Error(`adsb.fi ${r.status}`);
       return await r.json();
     } catch (e) {
@@ -138,9 +152,8 @@ export function createGapFiller(deps: {
   return {
     async fillDisc(plan, primary, providersUsed) {
       if (!enabled || !shouldGapFill(plan, providersUsed) || !allowed("gapfill") || !takeSlot("gapfill")) return { aircraft: primary, added: 0 };
-      s.disc_requests++;
       const c = plan.centers[0];
-      const raw = await get(adsbFiDiscUrl(c.lat, c.lon, plan.radiusNm));
+      const raw = await get(adsbFiDiscUrl(c.lat, c.lon, plan.radiusNm), "gapfill");
       if (!raw) return { aircraft: primary, added: 0 };
       const mapped = mapPointAircraft(raw, "aircraft", GAPFILL_PROVIDER);
       const { merged, added } = mergeMissing(primary, mapped as typeof primary);
@@ -159,8 +172,7 @@ export function createGapFiller(deps: {
     },
     async fetchHex(hex) {
       if (!enabled || !allowed("selected") || !takeSlot("selected")) return [];
-      s.hex_requests++;
-      const raw = await get(adsbFiHexUrl(hex));
+      const raw = await get(adsbFiHexUrl(hex), "selected");
       if (!raw) return [];
       const mapped = mapPointAircraft(raw, "ac", GAPFILL_PROVIDER)
         .filter((a: { icao24?: unknown }) => String(a.icao24 || "").toLowerCase() === hex);

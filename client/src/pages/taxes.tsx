@@ -3,7 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { extractErrorMessage } from "@/lib/errorText";
 import { STATES, STATE_RATES_AS_OF, stateListWord, stateNote } from "@/lib/stateTax";
-import { countedTrades, tradesToFix, uncertainTrades } from "@/lib/taxTrades";
+import { countedTrades, incomeToFix, tradesToFix, uncertainTrades } from "@/lib/taxTrades";
 import { stripPictographs } from "@/lib/tradeWords";
 import { Button, Group, Notice, Row } from "@/components/house";
 import "@/house.calc.css";
@@ -100,6 +100,9 @@ export function TaxesBody() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState<string | null>(null);
+  // The figures shown belong to these inputs; anything changed since is said.
+  const inputs = JSON.stringify([status, state, stateRate, w2, inc1099, other, trades]);
+  const [resultFor, setResultFor] = useState("");
 
   const setTrade = (i: number, patch: Partial<TradeRow>) =>
     setTrades(ts => ts.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
@@ -108,7 +111,7 @@ export function TaxesBody() {
 
   async function calculate() {
     setError(null);
-    const toFix = tradesToFix(trades);
+    const toFix = incomeToFix({ w2, inc1099, stateRate }) ?? tradesToFix(trades);
     if (toFix) { setResult(null); setError(toFix); return; }
     setBusy(true);
     try {
@@ -123,7 +126,7 @@ export function TaxesBody() {
         },
         trades: countedTrades(trades)
           .map(t => ({
-            symbol: t.symbol || "—",
+            symbol: t.symbol.trim(),
             account: t.account,
             buy_date: t.buy_date,
             sell_date: t.sell_date,
@@ -133,6 +136,7 @@ export function TaxesBody() {
       };
       const res = await apiRequest("POST", "/api/tax/estimate", payload);
       setResult(await res.json());
+      setResultFor(inputs);
       setUncertain(uncertainTrades(trades));
     } catch (e) {
       setResult(null); // the figures below would be for the inputs before this change
@@ -143,7 +147,7 @@ export function TaxesBody() {
   }
 
   return (
-    <div className="vt-h-work">
+    <form className="vt-h-work" noValidate onSubmit={e => { e.preventDefault(); if (!busy) void calculate(); }}>
       <Group title="Your profile">
         <div className="vt-h-form vt-h-calc">
           <label className="vt-h-field vt-h-span">Filing status
@@ -166,7 +170,7 @@ export function TaxesBody() {
                   const hit = STATES.find(s => s.code.toLowerCase() === v.trim().toLowerCase()
                     || s.name.toLowerCase() === v.trim().toLowerCase());
                   if (hit) { setState(hit.code); setStateRate(String(hit.rate)); }
-                  else setState(""); // half a name is no state: the note below is only for a picked one
+                  else if (state) { setState(""); setStateRate("0"); } // half a name is no state, and the rate belonged to the one just cleared
                 }}
                 onFocus={() => setShowStates(true)}
                 onBlur={() => setTimeout(() => setShowStates(false), 150)}
@@ -196,7 +200,7 @@ export function TaxesBody() {
             <input className="vt-h-input" type="number" placeholder="0" value={other} onChange={e => setOther(e.target.value)} />
           </label>
         </div>
-        <p className="vt-h-note vt-h-after">Picking a state fills in its top rate as of {STATE_RATES_AS_OF}. Most people pay less than the top rate, so change it if you know yours.</p>
+        <p className="vt-h-note vt-h-after">Your income decides the rate on your gains, so fill it in. Picking a state fills in its top rate as of {STATE_RATES_AS_OF}. Most people pay less than the top rate, so change it if you know yours.</p>
         {stateNote(state) && <Notice>{stateNote(state)}</Notice>}
       </Group>
 
@@ -233,11 +237,12 @@ export function TaxesBody() {
           </tbody>
         </table>
         <p className="vt-h-note vt-h-after">
-          A trade needs its sell date, and its buy date to count as long-term. Held more than a year is long-term, at a lower rate.
-          Gains in a Roth, IRA or HSA are sheltered.
+          Only sales in 2026 count. Held more than a year is long-term, at a lower rate. Gains in a Roth, IRA or HSA are not taxed now.
+          If you sold at a loss and bought the same stock within 30 days before or after, add that purchase too. For shares you still hold,
+          enter the symbol, account and buy date, and leave the rest empty.
         </p>
         <div className="vt-h-bar vt-h-act">
-          <Button kind="primary" onClick={calculate} disabled={busy}>{busy ? "Calculating…" : "Estimate my taxes"}</Button>
+          <Button kind="primary" type="submit" disabled={busy}>{busy ? "Calculating…" : "Estimate my taxes"}</Button>
           <Button onClick={addTrade}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />Add trade</Button>
         </div>
         {error && <Notice tone="bad" title="No estimate was made">{error}</Notice>}
@@ -251,6 +256,7 @@ export function TaxesBody() {
               <Row label="After-tax gain" value={usd(result.after_tax_gain)} tone={result.after_tax_gain > 0 ? "good" : result.after_tax_gain < 0 ? "bad" : undefined} />
               <Row label="Effective rate on gains" value={pct(result.effective_rate_on_gains)} />
             </div>
+            {resultFor !== inputs && <Notice tone="warn">You changed something since this estimate. Press Estimate my taxes again.</Notice>}
             {uncertain && <Notice tone="warn">{uncertain}</Notice>}
             {result.flags.length > 0 && (
               <Notice tone="warn" title={result.flags.length > 1 ? "Warnings" : "Warning"}>
@@ -261,7 +267,7 @@ export function TaxesBody() {
 
           <Group title="Breakdown">
             <div className="vt-h-ledger">
-              <Row label={`Short-term gain (taxed at ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
+              <Row label={`Short-term gain (top bracket reached: ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
               <Row label="Federal tax on short-term" value={usd(result.federal_st_tax)} />
               <Row label="Long-term gain (0, 15 or 20%)" value={usd(result.long_term_gain)} />
               <Row label="Federal tax on long-term" value={usd(result.federal_lt_tax)} />
@@ -269,7 +275,7 @@ export function TaxesBody() {
               <Row label="State tax" value={usd(result.state_tax)} />
               {result.sheltered_gain !== 0 && <Row label="Sheltered in Roth, IRA or HSA (untaxed)" value={usd(result.sheltered_gain)} tone={result.sheltered_gain > 0 ? "good" : undefined} />}
               {result.se_tax !== 0 && <Row label="Self-employment tax (1099, estimated)" value={usd(result.se_tax)} />}
-              {result.wash_sale_disallowed !== 0 && <Row label="Wash-sale losses disallowed" value={usd(result.wash_sale_disallowed)} />}
+              {result.wash_sale_disallowed !== 0 && <Row label="Wash-sale losses not counted when sold" value={usd(result.wash_sale_disallowed)} />}
             </div>
           </Group>
 
@@ -278,7 +284,7 @@ export function TaxesBody() {
           </div>
         </>
       )}
-    </div>
+    </form>
   );
 }
 
