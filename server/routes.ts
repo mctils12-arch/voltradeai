@@ -147,7 +147,7 @@ import { latestCancerRates, countyFipsAt } from "./cdcCancer";
 import { bootEuLoadPoll, latestLoad, euLoadEnabled } from "./euLoad";
 import { bootEuGenerationMixPoll, latestGenMix, euGenerationMixEnabled } from "./euGenerationMix";
 import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPricesEnabled } from "./euDayAheadPrices";
-import { bootAirQualityPoll, latestAirQuality, airQualityEnabled } from "./airQuality";
+import { bootAirQualityExpiry, currentAirQuality, airQualityEnabled, AQ_ATTRIBUTION } from "./airQuality";
 import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
@@ -2780,31 +2780,32 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
-  // Google Air Quality (RAW — strategic-site AQI/PM2.5/NO2 archive; key-gated
-  // on GOOGLE_MAPS_API_KEY, activates on API-enable). Serves the poller's
-  // cache only (event-loop rule); never fetches on request. Free-tier budget
-  // guard in the module keeps polling under 150 calls/day.
   // EPA AirNow monitors map layer (air_monitors; RAW, preliminary; hourly poll, server/airNowMonitors.ts)
   registerAirNowRoutes(app);
-  bootAirQualityPoll();
-  app.get("/api/data/air-quality", (_req, res) => {
+  // Google Air Quality (RAW — strategic-site AQI/PM2.5/NO2; key-gated on
+  // GOOGLE_MAPS_API_KEY, works by itself once the API is enabled). Google lets
+  // a reading be kept one hour, so nothing is archived and browsers must not
+  // cache it either. A request refreshes the readings when they are about to
+  // lapse: one shared refresh at a time, inside the module's daily call cap.
+  bootAirQualityExpiry();
+  app.get("/api/data/air-quality", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
     if (!airQualityEnabled()) {
       return res.json({ kind: "raw", enabled: false, reason: "GOOGLE_MAPS_API_KEY not set", awaiting_key: true, count: 0, sites: [] });
     }
-    const hit = latestAirQuality();
+    const hit = await currentAirQuality();
     if (!hit) {
-      return res.json({ kind: "raw", source: "Google Air Quality API", attribution: "Air quality data \u00a9 Google", warming_up: true, count: 0, sites: [] });
+      return res.json({ kind: "raw", source: "Google Air Quality API", attribution: AQ_ATTRIBUTION, warming_up: true, count: 0, sites: [] });
     }
-    res.set("Cache-Control", "public, max-age=1800");
     res.json({
       kind: "raw",
       source: "Google Maps Platform Air Quality API (current conditions)",
-      attribution: "Air quality data \u00a9 Google",
+      attribution: AQ_ATTRIBUTION,
       time: hit.at,
       awaiting_enable: hit.awaiting_enable,
       note: hit.awaiting_enable
-        ? "Air Quality API is not yet enabled on the GCP project — enable it in the Google Cloud console; readings populate on the next poll"
-        : "latest current-conditions reading per strategic site; universal + US EPA AQI, PM2.5/NO2; archived over time (Google exposes only 30d history)",
+        ? "Air Quality API is not enabled on the Google Cloud project — once it is, readings return within ten minutes of the next look"
+        : "current conditions per strategic site; universal + US EPA AQI, PM2.5/NO2; held for one hour and not saved, as Google's terms require",
       budget: hit.budget,
       count: hit.readings.length,
       sites: hit.readings,
@@ -2813,8 +2814,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // CelesTrak GP satellite element sets (RAW overlay — ANALYST CONSOLE W2,
-  // keyless; licensing verified 2026-07-07: freely available, courtesy
-  // limits enforced in the module — 6h/group vs the 2h update cycle).
+  // keyless; licensing verified 2026-07-07: freely available). In production
+  // they come from our 6-hourly copy, not CelesTrak (server/satellites.ts).
   // Serves the poller's cache only (event-loop rule); never fetches here.
   bootSatellitesPoll();
   app.get("/api/data/satellites", (req, res) => {
