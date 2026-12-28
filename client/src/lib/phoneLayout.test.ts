@@ -94,6 +94,11 @@ test("the map's layers panel on a phone: readable labels, a name a finger can hi
   for (const c of ["vt-kind-badge", "vt-layer-group-count", "vt-layer-contract", "vt-layer-covnote"]) {
     assert.match(shared, new RegExp(`\\.vt-layer-panel :is\\([^{]*\\.${c}[^{]*\\{ font-size: 11px; \\}`), c);
   }
-  assert.match(shared, /\.vt-layer-panel \.vt-layer-namebtn \{ min-height: 44px;/);
+  // a finger's room round the name (18.85 px line + 2 x 13 = 44.8 px), and the
+  // margin gives back exactly the padding, or a two-line name lies on its badge
+  const name = shared.match(/\.vt-layer-panel \.vt-layer-namebtn \{ padding: (\d+)px \d+px (\d+)px 0; margin-block: -(\d+)px; \}/);
+  assert.ok(name, "the layer name's tap room");
+  assert.equal(name![1], name![3]); assert.equal(name![2], name![3]);
+  assert.ok(14.5 * 1.3 + 2 * Number(name![3]) >= 44);
   assert.match(read("../index.css"), /\.vt-layer-name \{[^}]*flex-direction: column; align-items: flex-start;/);
 });
