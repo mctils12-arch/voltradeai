@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (follow-up to v1.0.1875, found in the production log) [REPAIR] — WHOLE-DAY PLANE TRACKS FROM THE PROVIDER'S API, NOT ITS MAP (server/dayTraceSource.ts + test, trackedPlanes.ts, aircraftDayTrace.ts, adsbGovernor.ts) (v1.0.1876)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code, no client file.
+WHY: v1.0.1875 moved the whole-day track to the file adsb.lol's live map reads. Production's first request (18:21 UTC) was answered 403, so flights still began where they were first seen, dashed.
+FOUND: a rule, not our User-Agent or a missing key. adsb.lol/agents.txt keeps programs off the live map ("not_allowed: scraping the live map without solving the browser proof-of-work challenge") and names the API. v1.0.1875 should not have used that address: its author read the licence and the limits and missed agents.txt. A public bug report shows the same 403 for every plane on 2026-10-19 (bilawalsidhu/gods-eye-view #1251).
+CHANGED: the track is asked of the documented API, GET api.adsb.lol/1/trace/full/{hex} ("every point the aircraft reported for the day"), under the site's own name. The map's address is gone from the code and a test keeps it out.
+THE QUOTA: the API counts 500 requests a day without a key and the watched planes live on the same count. Each track request goes through the shared governor and is held back when it would eat into the others' part of what is left of the day: opened planes leave 65% alone, the watched planes' backfill 85%. One plane's day is asked for at most every 10 minutes (was 3), a watched plane's at most hourly while it flies (was 15 minutes). When it is held back the start is dashed, as now.
+CHECKED: every other adsb.lol address in the server is the API or the route files it publishes for this use (vrs-standing-data, CC0); the one link to the map opens in the reader's own browser.
+NOT CHECKED: the API from the production server. One full track was read from it on 2026-12-28 through a web reading tool, without a key.
+TESTS: 6 new; 4 follow the new address and pace.
+PRIOR: 85% that opened US airliners show their recorded start. LIVE CHECK: /api/health day_trace: state ok, refused 0; the governor's quota is not spent before its reset.
+ROLLBACK: revert.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
