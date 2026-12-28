@@ -1,6 +1,6 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { READ_EVERY_MS, _stopLiveHeapForTests, liveHeap, startLiveHeap, summarize, type ProfileNode } from "./liveHeap";
+import { _stopLiveHeapForTests, checkLiveHeap, liveHeap, readingDueFor, startLiveHeap, summarize, type ProfileNode } from "./liveHeap";
 
 afterEach(_stopLiveHeapForTests);
 const node = (url: string, line: number, selfSize: number, children: ProfileNode[] = []): ProfileNode =>
@@ -21,21 +21,34 @@ test("memory allocated inside Node counts for the caller of ours; the same place
   assert.equal(summarize(head, ours, 2).rows.length, 2);
 });
 
-test("the real profiler finds what is kept and forgets what was dropped; a request never waits for it", async () => {
+test("the real profiler finds what is kept and forgets what was dropped; asking for it never takes a reading", async () => {
   assert.equal(startLiveHeap({}), true);
   assert.equal(startLiveHeap({}), false, "started once");
   const kept: object[] = [];
   for (let i = 0; i < 300_000; i++) { kept.push({ i, s: `row ${i} ${"x".repeat(60)}` }); JSON.stringify({ i, dropped: true }).split(","); }
-  const t = Date.now();
-  assert.equal(liveHeap(t), null, "the first request gets nothing rather than waiting");
+  const quiet = Date.parse("2026-12-28T08:10:00Z"); // 03:10 in New York
+  assert.equal(checkLiveHeap(Date.parse("2026-12-28T15:00:00Z"), 0), false, "10:00 in New York: the market is open");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(liveHeap(), null, "a health request gets nothing rather than stopping the server for a reading");
+  assert.equal(checkLiveHeap(quiet, 0), true);
   await new Promise((r) => setImmediate(() => setImmediate(r)));
-  const h = liveHeap(t + 1)!;
+  const h = liveHeap()!;
   assert.ok(h.rows.some((r) => r.at.startsWith("liveHeap.test.ts:") && r.mb > 10), JSON.stringify(h.rows.slice(0, 5)));
-  assert.equal(liveHeap(t + READ_EVERY_MS - 1), h, "no new reading before it is due");
+  assert.equal(checkLiveHeap(quiet + 10 * 60_000, 0), false, "one reading a day");
+  assert.equal(liveHeap(), h);
   assert.equal(kept.length, 300_000);
 });
 
 test("off with the heap diagnostic's own switch", () => {
   assert.equal(startLiveHeap({ VOLTRADE_HEAP_DIAG: "0" }), false);
   assert.equal(liveHeap(), null);
+});
+
+test("a reading is due once a day from 03:00 to 04:00 in New York, summer and winter, never just after a start", () => {
+  const at = (iso: string) => Date.parse(iso);
+  assert.equal(readingDueFor(at("2026-12-28T08:00:00Z"), 0, ""), "2026-12-28");
+  assert.equal(readingDueFor(at("2026-07-28T07:59:00Z"), 0, ""), "2026-07-28");
+  for (const t of ["2026-12-28T07:59:00Z", "2026-12-28T09:00:00Z", "2026-12-28T14:30:00Z", "2026-12-28T20:59:00Z"]) assert.equal(readingDueFor(at(t), 0, ""), null, t);
+  assert.equal(readingDueFor(at("2026-12-28T08:20:00Z"), 0, "2026-12-28"), null, "already done");
+  assert.equal(readingDueFor(at("2026-12-28T08:20:00Z"), at("2026-12-28T08:00:00Z"), ""), null, "20 minutes after a start");
 });

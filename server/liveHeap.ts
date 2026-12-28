@@ -9,10 +9,13 @@
  * SAMPLE_BYTES and forgets the note when that memory is freed, so what is left
  * is an estimate of the live heap by the function that allocated it.
  *
- * COST, measured on Node 22 (3 million short-lived objects and 500,000 kept):
- * no slowdown outside run-to-run noise; one reading took about 60 ms with 157 MB
- * live. A reading is therefore taken at most once per READ_EVERY_MS and never
- * at a health request's expense: the request gets the last one.
+ * COST. Sampling itself: no slowdown outside run-to-run noise (3 million
+ * short-lived objects and 500,000 kept). A READING is not free: V8 first runs a
+ * full, uninterrupted garbage collection, and the inspector has no way to skip
+ * it. Measured 2026-12-28: 0.15 s with 160 MB live, 0.6 s with 800 MB, 1.0 to
+ * 1.3 s with 1.6 GB, and the whole server waits. So a request never causes one:
+ * a timer takes ONE reading a day in the hour from READ_HOUR_ET, when the
+ * market is closed and the site is quietest.
  *
  * READING IT. The server bundle is minified, so a row is a position in
  * dist/index.cjs. `npx tsx scripts/live_heap_names.ts health.json` builds the
@@ -25,7 +28,11 @@ import inspector from "node:inspector";
 import { heapDiagEnabled } from "./heapDiag";
 
 export const SAMPLE_BYTES = 1024 * 1024;
-export const READ_EVERY_MS = 15 * 60_000;
+/** the hour in New York in which the day's one reading is taken */
+export const READ_HOUR_ET = 3;
+export const CHECK_EVERY_MS = 10 * 60_000;
+/** a server that just started has little to show yet */
+export const MIN_UPTIME_MS = 30 * 60_000;
 export const ROWS = 40;
 
 export interface ProfileNode {
@@ -55,7 +62,9 @@ export function summarize(head: ProfileNode, isOurs: (url: string) => boolean, r
 
 let session: inspector.Session | null = null;
 let last: LiveHeap | null = null;
-let lastAt = 0;
+let lastDay = "";
+let startedAt = 0;
+let timer: NodeJS.Timeout | null = null;
 
 /** Call once, as early in the boot as possible: only allocations after it are seen. */
 export function startLiveHeap(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -67,6 +76,9 @@ export function startLiveHeap(env: NodeJS.ProcessEnv = process.env): boolean {
       if (err) console.error("[live-heap] sampling did not start:", err.message);
     });
     session = s;
+    startedAt = Date.now();
+    timer = setInterval(() => checkLiveHeap(), CHECK_EVERY_MS);
+    timer.unref();
     return true;
   } catch (err) {
     console.error("[live-heap] not available:", err);
@@ -74,13 +86,27 @@ export function startLiveHeap(env: NodeJS.ProcessEnv = process.env): boolean {
   }
 }
 
-/** The last reading; a new one is taken after this call when it is due. */
-export function liveHeap(now = Date.now()): LiveHeap | null {
-  if (session && now - lastAt >= READ_EVERY_MS) {
-    lastAt = now;
-    setImmediate(readNow, now);
-  }
+/** The last reading, never a new one: reading stops the server (see COST). */
+export function liveHeap(): LiveHeap | null {
   return last;
+}
+
+const ET = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+
+/** The New York day a reading is due for, or null: once a day, in the quiet hour, half an hour after a start. */
+export function readingDueFor(now: number, started: number, doneDay: string): string | null {
+  const p = Object.fromEntries(ET.formatToParts(now).map((x) => [x.type, x.value]));
+  const day = `${p.year}-${p.month}-${p.day}`;
+  return Number(p.hour) === READ_HOUR_ET && now - started >= MIN_UPTIME_MS && day !== doneDay ? day : null;
+}
+
+/** The timer's step; returns whether it took a reading. */
+export function checkLiveHeap(now = Date.now(), started = startedAt): boolean {
+  const day = session ? readingDueFor(now, started, lastDay) : null;
+  if (!day) return false;
+  lastDay = day;
+  readNow(now);
+  return true;
 }
 
 function readNow(now: number): void {
@@ -94,5 +120,6 @@ function readNow(now: number): void {
 
 export function _stopLiveHeapForTests(): void {
   session?.disconnect();
-  session = null; last = null; lastAt = 0;
+  if (timer) clearInterval(timer);
+  session = null; last = null; lastDay = ""; startedAt = 0; timer = null;
 }
