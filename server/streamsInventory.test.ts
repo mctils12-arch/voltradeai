@@ -22,6 +22,7 @@ import { feedsWithSavedData } from "./streamsInventory";
 import { STREAM_CADENCE, archiveRows } from "./freshnessTable";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
 import { setColdDayFileSource } from "./datacoreArchive";
+import { archiveGp, resetSatellitesForTests } from "./satellites";
 
 function tmp(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "sinv-"));
@@ -349,6 +350,20 @@ test("a stream kept one directory per entity (layout per_entity_dirs: aircraft_t
   const real = JSON.parse(fs.readFileSync(path.join(MANIFEST_DIR_DEFAULT, "aircraft_tracked.json"), "utf8")) as { layout: string; cadence: string };
   assert.equal(real.layout, "per_entity_dirs");
   assert.match(real.cadence, /as they occur/);
+});
+
+test("the satellite archive (satellites/<group>/<day>.jsonl) as archiveGp writes it reads fresh under the real manifest, not dead (2026-12-28)", async () => {
+  const base = tmp(), mdir = tmp();
+  fs.copyFileSync(path.join(MANIFEST_DIR_DEFAULT, "satellites.json"), path.join(mdir, "satellites.json"));
+  resetSatellitesForTests();
+  const now = Date.now();
+  const iss = { OBJECT_NAME: "ISS (ZARYA)", NORAD_CAT_ID: 25544, EPOCH: "2026-12-27T13:44:07.012896" } as unknown as Parameters<typeof archiveGp>[1][number];
+  assert.equal(archiveGp("stations", [iss], base, now), 1);
+  const [row] = (await buildStreamsInventory(base, mdir, now, {}, {}, {})).streams;
+  assert.equal(row.files, 1);
+  assert.equal(row.newest_file, `stations/${new Date(now).toISOString().slice(0, 10)}.jsonl`);
+  assert.equal(row.status, "fresh");
+  resetSatellitesForTests();
 });
 
 test("a snapshot served from the nightly job's volume copy says so; a bundled one keeps its wording (2026-11-25)", async () => {

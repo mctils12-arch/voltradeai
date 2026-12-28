@@ -100,6 +100,11 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
                 "modelLayer.ts",
+                # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
+                # offscreen WebGL2 canvas spaceFrame.ts composites. Declares
+                # maxFeatures / vramBudget; dispose() frees every texture,
+                # buffer and program and aborts its loads
+                "moonGlobe.ts",
                 "planCurtainLayer.ts",
                 # 2026-09-30: instrument-procedure path + georeferenced plate
                 # raster (lib/air/procedureLayer.ts) — declares maxFeatures /
