@@ -10015,7 +10015,7 @@ export default function DataMapPage() {
         const d = await r.json();
         if (signal.aborted) return;
         if (!map.getSource("tz-lines")) {
-          map.addSource("tz-lines", { type: "geojson", data: d as any } as any);
+          map.addSource("tz-lines", { type: "geojson", data: d as any, attribution: "Time zones: timezone-boundary-builder, © OpenStreetMap contributors (ODbL 1.0)" } as any);
         }
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         if (!map.getLayer("tz-borders")) {

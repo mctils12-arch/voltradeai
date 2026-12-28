@@ -127666,6 +127666,17 @@ NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
 
+## 2026-12-27 (owner-asked map wish list, 16:40 ET) [PRODUCT] — A first visit to the map now has state borders and time zone lines on, beside country borders (client/src/lib/mapViewMemory.ts + test, one source credit in datamap.tsx, datacore/attributions.json, scripts/visual_check.mjs) (v1.0.1806)
+TERRITORY: T-CLIENT, the first-visit layer list only. The shape of the border lines belongs to another task open today and is not touched.
+ASK (Mike, Dec 2026): the default view should have state and country borders and time zone lines always on, rather than power plants. The Dec 5 change took the power plants and ten others off; the state borders and time zone lines were never added.
+CHANGED: FIRST_VISIT_LAYERS gains boundaries_admin1 and timezones. A browser that has been here before keeps the layers it was left with, so nobody's saved map changes.
+COST: two static files, once: 116 KB (state borders) and 302 KB (time zones) gzipped, two light line layers. Both load after the map is up and hold nothing back.
+CREDIT: the time zone lines are built from OpenStreetMap (ODbL). They carried no credit on the map; now that they are on by default the source names it, and the builder project is on the Credits page.
+TEST PIN CHANGED ON PURPOSE: the first-visit list in mapViewMemory.test.ts (two lines) and the visual battery's DEFAULTS. Added: every first-visit layer is live in the registry and the lines are light; an older saved set is restored as it was.
+LIMITS: `npm run visual` not run here (no browser).
+ROLLBACK: revert, or remove the two ids.
+STARVED: no (next: cell sites on rooftops).
+
 ## 2026-12-27 (owner-asked site review, 17:35 ET) [REPAIR] — Account pages upkeep: the set-a-new-password page opens again, and look-ups wait their turn (server/accountGuards.ts, server/publicPython.ts + tests new; index.ts, routes.ts, streamsInventory.ts, App.tsx) (v1.0.1816)
 TERRITORY: T-SITE server routes outside bot.ts, and one client route. auth.ts and billing.ts are frozen and unchanged. No order, risk or schedule code touched.
 ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site". He okayed the release the same day.

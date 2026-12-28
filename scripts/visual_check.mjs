@@ -19885,7 +19885,7 @@ async function main() {
       }
       return (await sw.getAttribute("aria-checked").catch(() => null)) === String(want);
     };
-    const DEFAULTS = ["aircraft", "boundaries", "imagery"];
+    const DEFAULTS = ["aircraft", "boundaries", "boundaries_admin1", "imagery"]; // time zone lines are checked in the stored record: the fixture registry has no row for them
     const OLD_DEFAULTS_ONLY = ["places", "sites", "insider", "earnings", "shortvol", "attention", "cot", "powerplants", "trains", "shadowstats", "portdwell", "graph"];
     try {
       // A + B — one browser profile across a reload
