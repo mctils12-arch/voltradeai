@@ -35,6 +35,7 @@ interface Segment { vertexOffset: number; primitiveOffset: number; vertexLength:
 interface MeshLike { vertexBuffer: unknown; indexBuffer: { buffer?: unknown }; segments: { get(): Segment[] }; destroy(): void }
 interface PainterLike {
   transform: TransformLike;
+  style?: { projection?: { transitionState?: number } };
   context: {
     gl: { ELEMENT_ARRAY_BUFFER: number; bufferSubData(target: number, at: number, data: Uint16Array): void };
     unbindVAO?(): void; bindElementBuffer?: { set(b: unknown): void };
@@ -94,7 +95,7 @@ export function frontFirst(terrain: TerrainLike | null | undefined): Restore {
   const sorted = function (this: unknown): TileLike[] {
     const tiles = stock.call(tm);
     if (tiles.length < 2) return tiles;
-    const m = terrain.painter.transform.modelViewProjectionMatrix, sig = `${m ? Array.from(m).join() : ""}|${tiles.length}|${tiles[0].tileID.key}`;
+    const m = terrain.painter.transform.modelViewProjectionMatrix, sig = `${m ? Array.from(m).join() : ""}|${terrain.painter.style?.projection?.transitionState}|${tiles.length}|${tiles[0].tileID.key}`;
     if (!m || kept?.sig !== sig || !tiles.every((t) => kept!.order.has(t.tileID.key))) {
       const near = tiles.map((t) => [t.tileID.key, nearness(projectionOf(terrain, t.tileID))] as const).sort((a, b) => a[1] - b[1]);
       kept = { sig, order: new Map(near.map(([k], i) => [k, i])) };
@@ -151,12 +152,13 @@ export function inViewOnly(terrain: TerrainLike | null | undefined): Restore {
     const mesh = stock.call(this, id), whole = mesh.segments.get()[0], size = this.meshSize;
     if (!Number.isInteger(size / BLOCKS) || !mesh.indexBuffer.buffer || !whole) return mesh;
     if (!blocked.has(mesh)) {
-      ctx.unbindVAO!(); // the buffer in use belongs to whichever mesh is bound
-      ctx.bindElementBuffer!.set(mesh.indexBuffer.buffer);
-      ctx.gl.bufferSubData(ctx.gl.ELEMENT_ARRAY_BUFFER, 0, blockedCells(size));
+      const c = this.painter.context;
+      c.unbindVAO!(); // the buffer in use belongs to whichever mesh is bound
+      c.bindElementBuffer!.set(mesh.indexBuffer.buffer);
+      c.gl.bufferSubData(c.gl.ELEMENT_ARRAY_BUFFER, 0, blockedCells(size));
       blocked.set(mesh, size);
     }
-    const m = this.painter.transform.modelViewProjectionMatrix, now = m ? Array.from(m).join() : "";
+    const m = this.painter.transform.modelViewProjectionMatrix, now = m ? `${Array.from(m).join()}|${this.painter.style?.projection?.transitionState}` : "";
     if (!m || now !== sig) { sig = now; kept = new Map(); }
     const { minElevation: lo, maxElevation: hi } = this.getMinMaxElevation(id), key = `${id.key}|${lo}|${hi}`;
     let r = kept.get(key);
