@@ -214,12 +214,14 @@ function isoDay(ms: number): string {
 }
 
 /** "Updated with the latest charts on 07-09-2026." -> "2026-07-09". Accepts
- *  MM-DD-YYYY or MM/DD/YYYY; null when the text carries no such date. */
+ *  MM-DD-YYYY or MM/DD/YYYY, and the two-digit year the IFR High service
+ *  states ("10-29-26", read 2026-12-27; it was shown as "edition unknown");
+ *  null when the text carries no such date. */
 export function parseEditionFromSubject(subject: string | null | undefined): string | null {
   if (!subject) return null;
-  const m = /(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(subject);
+  const m = /(?<!\d)(\d{1,2})[-/](\d{1,2})[-/](\d{4}|\d{2})(?!\d)/.exec(subject);
   if (!m) return null;
-  const mm = Number(m[1]), dd = Number(m[2]), yyyy = Number(m[3]);
+  const mm = Number(m[1]), dd = Number(m[2]), yyyy = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
   if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
   const d = new Date(Date.UTC(yyyy, mm - 1, dd));
   if (d.getUTCMonth() !== mm - 1) return null; // 02-31 etc.
