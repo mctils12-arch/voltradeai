@@ -76,7 +76,7 @@ in vec2 v_uv;
 in vec4 v_color;
 out vec4 o;
 void main() {
-  float a = smoothstep(0.25, 0.85, texture(u_atlas, v_uv).a);
+  float d = texture(u_atlas, v_uv).a, a = clamp((d - 0.75) / max(fwidth(d), 0.001) + 0.5, 0.0, 1.0);
   if (a < 0.02) discard;
   o = vec4(v_color.rgb, v_color.a * a * u_alpha);
 }`;
@@ -85,17 +85,21 @@ const rgba = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(
 const COLORS = new Float32Array([...BAND_COLORS.flat(), ...rgba(STALE_BAND_COLORS.ground), ...rgba(STALE_BAND_COLORS.low), ...rgba(STALE_BAND_COLORS.cruise)]);
 const UNIFORMS = ["u_now", "u_swap", "u_half", "u_mppSeed", "u_keep", "u_viewportPx", "u_colors", "u_atlas", "u_alpha", "u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix"] as const;
 
-/** the four icons exactly as the website registers them, side by side */
-function atlas(): Uint8Array {
-  const n = FLEET_ICONS.length, px = new Uint8Array(CELL * CELL * n * 4);
+type Picture = Pick<ImageData, "width" | "data">;
+/** square pictures of one size, side by side in one */
+export function sideBySide(pictures: readonly Picture[]): { size: number; px: Uint8Array } {
+  const size = pictures[0].width, n = pictures.length, px = new Uint8Array(size * size * n * 4);
+  pictures.forEach((img, at) => { for (let y = 0; y < size; y++) px.set(img.data.subarray(y * size * 4, (y + 1) * size * 4), (y * size * n + at * size) * 4); });
+  return { size, px };
+}
+/** the four icons exactly as the website registers them: distance fields, the edge at alpha 0.75 (lib/mapIcons.ts) */
+function atlas(): { size: number; px: Uint8Array } {
+  const pictures: ImageData[] = [];
   registerIcons({
     hasImage: (name: string) => !FLEET_ICONS.includes(name),
-    addImage: (name: string, img: ImageData) => {
-      const at = FLEET_ICONS.indexOf(name);
-      for (let y = 0; y < CELL; y++) px.set(img.data.subarray(y * CELL * 4, (y + 1) * CELL * 4), (y * CELL * n + at * CELL) * 4);
-    },
+    addImage: (name: string, img: ImageData) => { pictures[FLEET_ICONS.indexOf(name)] = img; },
   });
-  return px;
+  return sideBySide(pictures);
 }
 
 export class FleetLayer implements CustomLayerInterface {
@@ -155,7 +159,8 @@ export class FleetLayer implements CustomLayerInterface {
     if (!this.tex) {
       this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, CELL * FLEET_ICONS.length, CELL, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas());
+      const { size, px } = atlas();
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size * FLEET_ICONS.length, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 1); gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
