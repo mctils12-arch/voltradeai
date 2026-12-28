@@ -18,7 +18,7 @@ import { HELPER_ENV } from "./skyHelper";
 import type { NightResult } from "./skyNightJob";
 
 export const SKY_NIGHT_JOB = "sky_day_nightly";
-export const TICK_MS = 10 * 60_000;
+export const SKY_TICK_MS = 10 * 60_000;
 /** minutes after midnight, New York */
 export const OPEN_MIN = 10;
 export const CLOSE_MIN = 3 * 60;
@@ -87,7 +87,7 @@ export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
     if (running) return;
     running = true;
     try {
-      const go = chooseNight(Date.now(), heartbeatStore().snapshot().jobs, memoryCeiling(), Math.round(process.memoryUsage().heapUsed / 1048576));
+      const go = chooseNight(Date.now(), heartbeatStore().snapshot().jobs, memoryCeiling(), Math.round(process.memoryUsage().heapUsed / (1024 * 1024)));
       if (go.do === "wait") { waited = go.why; return; }
       if (go.do === "idle") {
         if (waited) { // the window closed while it waited
@@ -106,5 +106,5 @@ export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
       beat("sky_day_nightly", "finish", "error", e instanceof Error ? e.message : String(e));
     } finally { running = false; }
   };
-  setInterval(() => { void tick(); }, TICK_MS).unref?.();
+  setInterval(() => { void tick(); }, SKY_TICK_MS).unref?.();
 }

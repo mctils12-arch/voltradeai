@@ -1,6 +1,6 @@
 // skyNightJob.ts: the night step's own process (skyNight.ts starts it and says when).
 //
-// One run: clear the bucket's day files older than KEEP_DAYS, stop if the bucket is
+// One run: clear the bucket's day files older than SKY_KEEP_DAYS, stop if the bucket is
 // near the free limit, make the newest missing day (and one more a missed night
 // left behind), store it, check it, say so in one line. It writes only sky/YYYY-MM-DD.sky and deletes only those names; the
 // rest of the bucket (the site's archive) is counted and never touched.
@@ -9,7 +9,7 @@ import { createR2Client, r2ConfigFromEnv, type R2Client } from "./r2Client";
 import { buildDay } from "./skyBuild";
 
 export const SKY_KEY = /^sky\/(\d{4}-\d{2}-\d{2})\.sky$/;
-export const KEEP_DAYS = 30;
+export const SKY_KEEP_DAYS = 30;
 /** a missed night is made up on the next ones: this far back, this many a night */
 export const LOOK_BACK_DAYS = 3;
 export const MAKE_A_NIGHT = 2;
@@ -28,7 +28,7 @@ const full = (used: number): string => `storage is at ${(used / 1e9).toFixed(1)}
 export function planNight(objects: ReadonlyArray<{ key: string; size: number }>, nowMs: number, whole = true): NightPlan {
   // a list that was cut short says neither how full the bucket is nor what is missing
   if (!whole) return { drop: [], make: [], stop: "the bucket's list was cut short", used: 0 };
-  const held = new Set<string>(), drop: string[] = [], make: string[] = [], oldest = dayAt(nowMs - KEEP_DAYS * DAY);
+  const held = new Set<string>(), drop: string[] = [], make: string[] = [], oldest = dayAt(nowMs - SKY_KEEP_DAYS * DAY);
   let used = OTHER_BYTES;
   for (const o of objects) {
     const day = SKY_KEY.exec(o.key)?.[1];
@@ -49,7 +49,7 @@ export async function runNight(client: R2Client, o: { nowMs?: number; build?: ty
   const say = (status: NightResult["status"], line: string): NightResult => ({ status, line: [...lines, line].filter(Boolean).join("; ") });
   if (p.drop.length) {
     const d = await client.deleteObjects(p.drop);
-    lines.push(d.ok ? `${p.drop.length} older than ${KEEP_DAYS} days removed` : `removing old days failed: ${d.error}`);
+    lines.push(d.ok ? `${p.drop.length} older than ${SKY_KEEP_DAYS} days removed` : `removing old days failed: ${d.error}`);
   }
   if (p.stop) return say("skipped", p.stop);
   if (!p.make.length) return say("ok", `the last ${LOOK_BACK_DAYS} days are all stored`);
