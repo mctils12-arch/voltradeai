@@ -39,11 +39,17 @@
 //     in view are kept, however many a tilted view needs.
 //  M. installIconsTogether() (./iconsTogether.ts): icons with a draw order are
 //     drawn a tile at a time, not one by one.
+//  N. depthsAtHalfSize() (./groundDepth.ts): the 3D ground's unseen depth
+//     picture at half size.
+//  O. installGroundPass() (./groundPass.ts): the 3D ground's nearest tiles
+//     first, and of each only the part in view.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
 
+import { depthsAtHalfSize } from "./groundDepth.ts";
+import { installGroundPass } from "./groundPass.ts";
 import { installGroundPictures } from "./groundPictures.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 
@@ -659,7 +665,7 @@ export function letPagePaintFirst(map: unknown, frame: (f: () => void) => unknow
 
 interface HeightView { getAllTiles?(): HeightTile[] }
 
-/** Install A-J, L and M. The terrain, the height tiles and the first labels come later
+/** Install A-J and L-O. The terrain, the height tiles and the first labels come later
  *  than the map, so A, D, E, G, H and J look for them before each frame until they
  *  have been seen once. */
 export function installLoadedMap(map: unknown): Restore {
@@ -667,11 +673,14 @@ export function installLoadedMap(map: unknown): Restore {
   if (!m?.style || !m.painter) return none;
   const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter)];
   let ground: ReturnType<typeof terrainDataOnce> | null = null;
+  const pass = installGroundPass(m);
+  undo.push(pass.restore);
   let terrain = false, heights = false, labels = false, icons = false, order: TileOrder | null = null;
   const painter = m.painter, stock = painter.render;
   if (typeof stock !== "function") return () => undo.forEach((f) => f());
   const wrapped = function (this: PainterLike, ...args: unknown[]): unknown {
-    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture)); }
+    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture), depthsAtHalfSize(m.painter as never)); }
+    pass.look();
     if (!order) for (const id in m.style?.tileManagers) {
       if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore); break; }
     }

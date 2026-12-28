@@ -128244,3 +128244,15 @@ NOT CHECKED: a real mouse on the live map.
 COST: none.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 14:29 ET) [REPAIR] — The 3D ground costs the graphics chip less, same picture (client/src/lib/groundDepth.ts new; loadedMap.ts) (v1.0.1898)
+ASK (Mike, following a plane): "It need to run smoothly"; earlier: every layer on with no slowdown and "not to degrade quality".
+CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill. On the owner's PC the two take 15 to 20 of about 27 ms on the chip.
+CHANGED: A the depth picture has half the width and height, on windows of 1,200 page pixels and up; labels look it up by share of the screen. B the ground's triangles go to the chip in bands of 8 cells instead of rows of 128: the same triangles in another order.
+PRIOR: A half the depth pass, B a tenth of the ground seen.
+MEASURED on the live page (owner's PC, 2560x1305, the chip's own timers, side by side): A 9.2 to 4.3 ms at 14:28 ET, 7.7 to 5.5 at 14:51 with the PC slowed. B 10.8 to 9.2 ms. No gain from a coarser depth mesh, smaller copies of the ground pictures (mipmaps), less anisotropy, no blending, or far tiles first.
+NOT YET: this build itself in the browser, frames a second with it, and labels behind a ridge before and after.
+FALSIFIED BY: a label that shows through a hill or fades in the open, or a frame rate no better than before.
+TESTS: 4 new; all client tests pass.
+ROLLBACK: revert.
+STARVED: no.
