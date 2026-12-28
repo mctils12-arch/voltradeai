@@ -13,7 +13,6 @@
 // stays put on the screen.
 //
 //   mode "craft"  — the camera circles the craft
-//   mode "ground" — the camera circles the point under it
 //   mode "board"  — the camera is AT the craft and looks around; zoom is a lens
 //
 // PAN never lets go: it slides the craft inside the part of the map that no
@@ -29,7 +28,7 @@ import {
   rangeKmForZoom, rangeUnderKm, readLook, toVec, zoomForRangeKm, dot,
 } from "./craftPose";
 
-export type CraftMode = "craft" | "ground" | "board";
+export type CraftMode = "craft" | "board";
 
 export interface View { widthPx: number; heightPx: number; fovDeg: number; minZoom: number }
 export interface Insets { left: number; top: number; right: number; bottom: number }
@@ -50,7 +49,7 @@ export interface CraftFrame {
   released: boolean;
 }
 
-/** The ordinary map's ceiling (also the ground lock's: its centre is on the ground, nothing is below it). */
+/** The ordinary map's ceiling: its centre is on the ground, nothing is below it. */
 export const TILT_MAX = 84;
 /** Around a craft, and looking out from it, the view goes all the way: from straight down to straight up. */
 export const SWING_MAX = 180;
@@ -59,7 +58,7 @@ const tiltMaxAt = (altKm: number): number => TILT_MAX + (SWING_MAX - TILT_MAX) *
 /** letting go from below: swing back up to here first, then hand over */
 const SWING_BACK_TILT = 60, SWING_BACK_MS = 1300;
 const FOV_MIN = 4, FOV_MAX = 70;
-const ENGAGE_MS = 1100, BOARD_MS = 1200, GROUND_MS = 700, RELEASE_MS = 450, STAND_BACK_MS = 900;
+const ENGAGE_MS = 1100, BOARD_MS = 1200, RELEASE_MS = 450, STAND_BACK_MS = 900;
 /** from here up a craft sees the whole Earth as a ball: framing goes by its height, not by its size on screen */
 const HIGH_KM = 3000;
 /** closest the craft may be panned to the edge of the free area, px */
@@ -124,7 +123,6 @@ export class CraftCamera {
   private heading = 0;
   private from: Craft | null = null;
   private readonly near = new Fade(1);
-  private readonly ground = new Fade(0);
   private readonly board = new Fade(0);
   private hump = 0;
   private leave: { at: Craft; bearing: number; t0: number; tilt0: number; tilt1: number; t: number; ms: number; sx: number; sy: number; fov: number; to: { under: Craft; rangeKm: number; tilt: number } | null } | null = null;
@@ -204,9 +202,9 @@ export class CraftCamera {
     const f = this.free(); this.insX.setTarget(f.x); this.insY.setTarget(f.y);
     this.logFov.snap(Math.log(this.baseFov));
     this.near.set(0); this.near.go(1, nowMs, ENGAGE_MS);
-    this.ground.set(mode === "ground" ? 1 : 0);
     this.board.set(0);
-    const z = goal?.zoom ?? this.zoomFor("select", craft, now.zoom);
+    // as near as it was: the same zoom number stands for a longer way at the equator than in the north or south
+    const z = goal?.zoom ?? this.zoomFor("select", craft, zoomForRangeKm(r0, 0, this.vp()));
     this.logR.setTarget(this.clampLogR(Math.log(rangeKmForZoom(z, 0, this.vp()))));
     // the Earth stays in the first picture: a grazing tilt left over from the last view would look past it
     this.tilt.setTarget(clamp(goal?.tilt ?? Math.min(now.pitch, craft.altKm >= HIGH_KM ? 20 : 60), 0, TILT_MAX));
@@ -226,12 +224,11 @@ export class CraftCamera {
   }
 
   /** The card's buttons, and the lock chips. */
-  go(kind: "inspect" | "orbit" | "board" | "ground" | "craft", craft: Craft, nowMs: number): void {
+  go(kind: "inspect" | "orbit" | "board" | "craft", craft: Craft, nowMs: number): void {
     if (!this._mode) return;
     if (kind === "board") { this._mode = "board"; this.goBoard(nowMs); return; }
     if (this._mode === "board") { this.board.go(0, nowMs, BOARD_MS); this.logFov.setTarget(Math.log(this.baseFov)); }
-    if (kind === "ground") { this._mode = "ground"; this.ground.go(1, nowMs, GROUND_MS); this.tiltBy(0); return; }
-    this._mode = "craft"; this.ground.go(0, nowMs, GROUND_MS);
+    this._mode = "craft";
     if (kind === "craft") return;
     this.panX.setTarget(0); this.panY.setTarget(0);
     this.logR.setTarget(this.clampLogR(Math.log(rangeKmForZoom(this.zoomFor(kind, craft), 0, this.vp()))));
@@ -266,7 +263,7 @@ export class CraftCamera {
   /** degrees; + tilts toward the horizon, and past it: the camera goes under the craft (on board: it looks up) */
   tiltBy(deg: number): void {
     if (this._mode === "board") this.lookTilt.setTarget(clamp(this.lookTilt.target + deg, 0, SWING_MAX));
-    else this.tilt.setTarget(clamp(this.tilt.target + deg, 0, this._mode === "ground" ? TILT_MAX : SWING_MAX));
+    else this.tilt.setTarget(clamp(this.tilt.target + deg, 0, SWING_MAX));
   }
   /** change in log range (render/zoomInput units: + = out) */
   zoomBy(dLog: number): void {
@@ -371,15 +368,21 @@ export class CraftCamera {
     if (this.last) this.heading = carryBearing(this.last, craft, this.heading);
     this.last = craft;
 
-    const near = this.near.at(nowMs), g = this.ground.at(nowMs), b = this.board.at(nowMs);
-    const aim: Craft = { lonDeg: craft.lonDeg, latDeg: craft.latDeg, altKm: Math.max(0, craft.altKm) * (1 - g) };
+    const near = this.near.at(nowMs), b = this.board.at(nowMs);
+    const aim: Craft = { lonDeg: craft.lonDeg, latDeg: craft.latDeg, altKm: Math.max(0, craft.altKm) };
     const target = near < 1 && this.from ? between(this.from, aim, near) : aim;
     // the distance the user set; below the craft the ground may leave less room than that, and the craft keeps
     // the size the user gave it
     const wanted = Math.exp(this.logR.value + (near < 1 ? this.hump * Math.sin(Math.PI * near) : 0));
     const bearing = this.heading + this.yaw.value;
     const tilt = clamp(this.tilt.value, 0, tiltMaxAt(target.altKm));
-    const range = rangeUnderKm(wanted, target.altKm, tilt);
+    // The limit is for passing UNDER the craft. While the view glides up from the ground it was measured from a
+    // target still near the ground: from a tilted map that left a hundred metres, and the first frames fell to the
+    // surface and back (seen live 2026-12-28: zoom 4.8, 17, 7.6, 4.7). Above the horizon it is measured from the
+    // craft, and comes in with the glide; below it nothing changes.
+    const above = 1 - smooth((tilt - TILT_MAX) / 12);
+    const limited = rangeUnderKm(wanted, Math.max(target.altKm, target.altKm + (aim.altKm - target.altKm) * above), tilt);
+    const range = wanted * Math.pow(limited / wanted, 1 - (1 - near) * above);
     const fov = Math.exp(this.logFov.value);
     const sizeZoom = zoomForRangeKm(wanted, 0, this.vp());
 

@@ -5,6 +5,7 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from
 import { AIR_3D_MIN_ZOOM, BAND_COLORS } from "@/lib/air/airLayer";
 import { STALE_BAND_COLORS } from "@/lib/air/globalFeed";
 import { FrameProjection, VT_PROJECT_3D_GLSL, VT_PROJ_ELEV_GLSL, customLayerTransition, projectFrameToScreen } from "@/lib/glElev";
+import { mercatorToSphere } from "@/lib/orbital/occlusion";
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from "@/lib/lod";
 import { registerIcons } from "@/lib/mapIcons";
 import { seedMetresPerDevicePixel } from "@/lib/air/airLayer";
@@ -30,7 +31,7 @@ in vec2 a_c;     // corner: x right, y nose, each -1 to 1
 in vec4 a_pos;   // mercator x, y, heading, style (band + 3 when old)
 in vec4 a_misc;  // icon, rank, mercator per second x, y
 in vec3 a_time;  // time of the fix, what is left to correct x, y
-uniform float u_now, u_swap, u_half, u_mppSeed, u_keep, u_line;
+uniform float u_now, u_swap, u_half, u_mppSeed, u_keep;
 uniform vec2 u_viewportPx;
 uniform vec4 u_colors[6];
 out vec2 v_uv;
@@ -38,8 +39,6 @@ out vec4 v_color;
 void gone() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_color = vec4(0.0); v_uv = vec2(0.0); }
 void main() {
   if (a_misc.y >= u_keep) { gone(); return; }
-  float speed = length(a_misc.zw);
-  if (u_line > 0.0 && speed == 0.0) { gone(); return; }
   float age = clamp(u_now - a_time.x, 0.0, ${FLEET_GLIDE_SEC.toFixed(1)});
   float k = clamp((u_now - u_swap) / ${FLEET_EASE_SEC.toFixed(2)}, 0.0, 1.0);
   k = 1.0 - k * k * (3.0 - 2.0 * k);
@@ -63,8 +62,6 @@ void main() {
   float pxPerM = max(length((e.xy / e.w - o) * u_viewportPx * 0.5), length((n.xy / n.w - o) * u_viewportPx * 0.5)) / stepM;
   if (!(pxPerM > 0.0)) { gone(); return; }
   vec2 m = a_c * u_half / pxPerM;
-  // the website's velocity line: 600 seconds' worth of the broadcast speed, 1 px wide
-  if (u_line > 0.0) m = vec2(a_c.x * u_line / pxPerM, (a_c.y * 0.5 + 0.5) * max(2000.0, min(speed * mPerMerc, 350.0) * 600.0));
   float h = radians(a_pos.z), s = sin(h), c = cos(h);
   vec2 en = vec2(m.x * c + m.y * s, m.y * c - m.x * s);
   gl_Position = vtProject3D(xy + vec2(en.x, -en.y) / mPerMerc, 0.0);
@@ -74,32 +71,35 @@ void main() {
 export const FLEET_FRAG = `#version 300 es
 precision mediump float;
 uniform sampler2D u_atlas;
-uniform highp float u_line; // shared with the vertex stage, so the same precision
 uniform float u_alpha;
 in vec2 v_uv;
 in vec4 v_color;
 out vec4 o;
 void main() {
-  float a = u_line > 0.0 ? 1.0 : smoothstep(0.25, 0.85, texture(u_atlas, v_uv).a);
+  float d = texture(u_atlas, v_uv).a, a = clamp((d - 0.75) / max(fwidth(d), 0.001) + 0.5, 0.0, 1.0);
   if (a < 0.02) discard;
   o = vec4(v_color.rgb, v_color.a * a * u_alpha);
 }`;
 
 const rgba = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).concat(0.95);
 const COLORS = new Float32Array([...BAND_COLORS.flat(), ...rgba(STALE_BAND_COLORS.ground), ...rgba(STALE_BAND_COLORS.low), ...rgba(STALE_BAND_COLORS.cruise)]);
-const UNIFORMS = ["u_now", "u_swap", "u_half", "u_mppSeed", "u_keep", "u_line", "u_viewportPx", "u_colors", "u_atlas", "u_alpha", "u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix"] as const;
+const UNIFORMS = ["u_now", "u_swap", "u_half", "u_mppSeed", "u_keep", "u_viewportPx", "u_colors", "u_atlas", "u_alpha", "u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix"] as const;
 
-/** the four icons exactly as the website registers them, side by side */
-function atlas(): Uint8Array {
-  const n = FLEET_ICONS.length, px = new Uint8Array(CELL * CELL * n * 4);
+type Picture = Pick<ImageData, "width" | "data">;
+/** square pictures of one size, side by side in one */
+export function sideBySide(pictures: readonly Picture[]): { size: number; px: Uint8Array } {
+  const size = pictures[0].width, n = pictures.length, px = new Uint8Array(size * size * n * 4);
+  pictures.forEach((img, at) => { for (let y = 0; y < size; y++) px.set(img.data.subarray(y * size * 4, (y + 1) * size * 4), (y * size * n + at * size) * 4); });
+  return { size, px };
+}
+/** the four icons exactly as the website registers them: distance fields, the edge at alpha 0.75 (lib/mapIcons.ts) */
+function atlas(): { size: number; px: Uint8Array } {
+  const pictures: ImageData[] = [];
   registerIcons({
     hasImage: (name: string) => !FLEET_ICONS.includes(name),
-    addImage: (name: string, img: ImageData) => {
-      const at = FLEET_ICONS.indexOf(name);
-      for (let y = 0; y < CELL; y++) px.set(img.data.subarray(y * CELL * 4, (y + 1) * CELL * 4), (y * CELL * n + at * CELL) * 4);
-    },
+    addImage: (name: string, img: ImageData) => { pictures[FLEET_ICONS.indexOf(name)] = img; },
   });
-  return px;
+  return sideBySide(pictures);
 }
 
 export class FleetLayer implements CustomLayerInterface {
@@ -117,14 +117,14 @@ export class FleetLayer implements CustomLayerInterface {
   private dirty = false;
   private failed = 0;
   /** 1, or less while one plane is selected and the others step back */
-  private strength = 1; private strengthTo = 1; private strengthAt = 0; private lines = true;
-  private readonly fp = new FrameProjection();
+  private strength = 1; private strengthTo = 1; private strengthAt = 0;
+  private readonly fp = new FrameProjection(); private readonly clip = new Float32Array(4);
   /** now: seconds on the clock the fleet was packed with */
   constructor(private now: () => number) {}
 
   setFrame(f: FleetFrame): void { this.frame = f; this.dirty = true; this.failed = 0; this.map?.triggerRepaint(); }
-  /** one plane is selected: the rest fade back, and their speed lines go */
-  stepBack(on: boolean): void { this.strength = this.strengthNow(); this.strengthTo = on ? 0.3 : 1; this.strengthAt = this.now(); this.lines = !on; this.map?.triggerRepaint(); }
+  /** one plane is selected: the rest fade back */
+  stepBack(on: boolean): void { this.strength = this.strengthNow(); this.strengthTo = on ? 0.3 : 1; this.strengthAt = this.now(); this.map?.triggerRepaint(); }
   private strengthNow(): number { return this.strength + (this.strengthTo - this.strength) * Math.min(1, Math.max(0, (this.now() - this.strengthAt) / 0.3)); }
   get seq(): number { return this.frame?.seq ?? 0; }
   /** is a correction still being eased in (so every frame counts)? */
@@ -141,7 +141,10 @@ export class FleetLayer implements CustomLayerInterface {
   }
 
   render(gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
-    if (!this.frame?.count || !this.map || this.failed > 4) return;
+    if (!this.map) return;
+    // also with no planes to draw: the names over the map are placed with it
+    const pd = args.defaultProjectionData; this.fp.capture(pd as Parameters<FrameProjection["capture"]>[0], customLayerTransition(this.map, pd)); this.clip.set(pd.clippingPlane as number[]);
+    if (!this.frame?.count || this.failed > 4) return;
     try { this.draw(gl as WebGL2RenderingContext, args); }
     catch (e) { this.failed++; this.drop(); console.error("planes: drawing failed, starting it again", e); }
   }
@@ -151,13 +154,13 @@ export class FleetLayer implements CustomLayerInterface {
     if (!this.quad) { this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); }
     if (!this.buf) this.buf = gl.createBuffer();
     const u = this.u, t = customLayerTransition(map, pd), w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1, ratio = w / (map.getCanvas().clientWidth || w);
-    this.fp.capture(pd as Parameters<FrameProjection["capture"]>[0], t);
     gl.useProgram(this.program);
     gl.activeTexture(gl.TEXTURE0);
     if (!this.tex) {
       this.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, CELL * FLEET_ICONS.length, CELL, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas());
+      const { size, px } = atlas();
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size * FLEET_ICONS.length, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 1); gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -178,10 +181,8 @@ export class FleetLayer implements CustomLayerInterface {
     if (this.dirty) { gl.bufferData(gl.ARRAY_BUFFER, f.inst, gl.DYNAMIC_DRAW); this.dirty = false; }
     const S = PLANE_STRIDE * 4; on(this.a.pos, 4, S, 0, 1); on(this.a.misc, 4, S, 16, 1); on(this.a.time, 3, S, 32, 1);
     gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const lines = !this.lines ? 0 : Math.min(1, Math.max(0, (zoom - 6) / 0.4));
-    if (lines > 0) { gl.uniform1f(u.u_line, 0.5 * ratio); gl.uniform1f(u.u_alpha, 0.47 * lines); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
     // the 3D shapes take over from here on
-    if (zoom < AIR_3D_MIN_ZOOM) { gl.uniform1f(u.u_line, 0); gl.uniform1f(u.u_alpha, this.strengthNow()); gl.uniform1f(u.u_half, (iconPx(zoom) / 2) * ratio); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
+    if (zoom < AIR_3D_MIN_ZOOM) { gl.uniform1f(u.u_alpha, this.strengthNow()); gl.uniform1f(u.u_half, (iconPx(zoom) / 2) * ratio); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
     // leave MapLibre's own state as it was
     for (const loc of Object.values(this.a)) if (loc >= 0) { gl.vertexAttribDivisor(loc, 0); gl.disableVertexAttribArray(loc); }
   }
@@ -198,6 +199,17 @@ export class FleetLayer implements CustomLayerInterface {
     this.program = p; this.variant = variant;
     for (const n of UNIFORMS) this.u[n] = gl.getUniformLocation(p, n);
     this.a = { c: gl.getAttribLocation(p, "a_c"), pos: gl.getAttribLocation(p, "a_pos"), misc: gl.getAttribLocation(p, "a_misc"), time: gl.getAttribLocation(p, "a_time") };
+  }
+
+  /** where a spot on the ground was in the last drawn frame; null when it is behind the camera or the globe */
+  spot(mx: number, my: number, w: number, h: number): { x: number; y: number } | null {
+    if (!this.fp.valid) return null;
+    if (this.fp.t > 0 && this.clip[3] < 0) { // the shader's own test for the far side
+      const k = -1 / this.clip[3], c = [this.clip[0] * k, this.clip[1] * k, this.clip[2] * k], p = mercatorToSphere(mx, my, 0), v = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+      const t = -(c[0] * v[0] + c[1] * v[1] + c[2] * v[2]) / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+      if (t > 0 && t < 1 && Math.hypot(c[0] + t * v[0], c[1] + t * v[1], c[2] + t * v[2]) < 0.999) return null;
+    }
+    return projectFrameToScreen(this.fp, mx, my, 0, w, h);
   }
 
   /** the drawn plane nearest a tap, as an index into the last frame, or -1 */

@@ -160,6 +160,17 @@ legend node names an icon registered on the map. Color-only chips
 (altitude tints, raster ramps) are color meanings, not symbols — chips,
 not icons.
 
+The same symbol stands for the layer in the Layers list and heads the card
+a tap opens (lib/layerSymbols.ts). A symbol is drawn on the 40-unit grid,
+fills it, says what the thing is with one plain picture, and must read at
+18 px on satellite imagery: no stroke or gap under about 2 units, and no
+two symbols told apart by color alone. Each layer sets a dark
+icon-halo-color, which the distance fields draw as the outline.
+
+On the tilted map a symbol stands up: the same drawing as a solid block on
+a stem with its foot and shadow on the spot (lib/standingSymbols.ts). A new
+symbol layer gets this by itself; one that shows a heading stays flat.
+
 ## Imagery metadata honesty (human-approved 2026-07-04)
 
 Where capture dates are available (Sentinel-2 scenes when that pipeline

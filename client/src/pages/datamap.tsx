@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2 } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Truck, Star, Trash2 } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -14,7 +14,8 @@ import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
-import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
+import { CityLayer, handheld, type CityStatus } from "@/lib/city3d/cityLayer";
+import { StandingSymbols, type StandMap } from "@/lib/standingSymbols";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
@@ -25,7 +26,7 @@ import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
-  registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
+  serveIcons, twoToneIcon, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
   AIRCRAFT_ICON, VESSEL_ICON, SITE_ICON, AIRCRAFT_CLASS_LABEL, VESSEL_CLASS_LABEL,
   POWER_FUEL_ICON, POWER_FUEL_COLOR, POWER_FUEL_LABEL, FIRE_CONFIDENCE_COLOR,
   EIA_FUEL_TO_CANON, EIA_FUEL_LABEL, quakeMagnitudeColor, volcanoAlertColor,
@@ -128,7 +129,7 @@ import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import {
   applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
-  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
+  terrainMeshSize, terrainSky, PHOTO_RELIEF_PAINT, PHOTO_TONE, TERRAIN_LANDING_PITCH, type MeshTerrainLike,
 } from "@/lib/terrainLook";
 import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
@@ -175,8 +176,9 @@ import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfile
 import { usePlannedRoute } from "@/components/PlannedRoute";
 import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
 import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
+import PastFlightBar, { pastFlightName } from "@/components/PastFlightBar";
 import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
-import { NOT_LIVE_NOTE, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
+import { NO_SIGNAL_WHY, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
 import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
@@ -214,6 +216,9 @@ import { satelliteIdentityLines, nameStemForOperator, buildNoradIndex } from "@/
 // follow; this file owns the camera easing and the stop conditions.
 import { followTarget } from "@/lib/orbital/follow";
 import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
+import { GroundMark } from "@/lib/orbital/groundMark";
+import { NameShade } from "@/lib/orbital/nameShade";
+import { MARK_RADIUS_PX, satellitesNear } from "@/lib/orbital/satTap";
 import { insetsFrom, type CameraMap } from "@/lib/orbital/craftCameraMap";
 import type { CraftFrame } from "@/lib/orbital/craftCamera";
 import { courseBetween, type Craft } from "@/lib/orbital/craftPose";
@@ -225,10 +230,14 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { installGroundFill } from "@/lib/groundFill";
+import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
+import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
 import { installViewOnce } from "@/lib/viewOnce";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
@@ -364,7 +373,7 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
-import { Cctv, ScanLine } from "lucide-react";
+import { Crosshair, Plus } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
@@ -385,12 +394,12 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
-import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint } from "@/lib/mapInteractions";
+import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClickedPoint, stampClickedSymbol, type ClickStamp } from "@/lib/mapInteractions";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
+import { layerSymbol, type MapSymbol } from "@/lib/layerSymbols";
 import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
-import { nearInLayer } from "@/lib/orbital/spaceJunkLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
@@ -407,7 +416,6 @@ import { upsertTideLayer, removeTideLayer, tideCard, tideStatusNote, residLegend
 import { useTideGauge } from "@/components/TideGauge";
 import { addMonitorLayer, removeMonitorLayer, monitorDetail, monitorStatusNote, AIR_MONITORS_LAYER_ID, AIR_MONITORS_POLL_MS, AIR_MONITOR_ICON, AIR_MONITOR_ICON_NONE, NO_READING_COLOR, PRELIMINARY_NOTE, type MonitorDoc, type TrendPoint as AirTrendPoint } from "@/lib/airMonitors";
 import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
-import { Snowflake } from "lucide-react";
 import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addAssetEventLayers, removeAssetEventLayers, incidentDetail, changeDetail, assetEventSource, assetEventCount, assetEventStatusLine, assetEventLegendRows, INCIDENT_LAYER_ID, CHANGE_LAYER_ID, ASSET_EVENT_TILES, ASSET_EVENT_META, type AssetEventMeta, type EventProps } from "@/lib/assetEvents";
@@ -456,6 +464,8 @@ const GIBS_NO2_SPEC = { layer: "TROPOMI_L2_Nitrogen_Dioxide_Tropospheric_Column"
 const GIBS_SO2_SPEC = { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
 const GIBS_FLOODS_SPEC = { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" } as const;
 
+/** where the camera follows the selected plane: `drawn` is the live motion it was worked out from */
+type PlaneTarget = HoldTarget & { replay?: boolean; drawn?: MotionOut; id?: string; lengthM?: number };
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
@@ -699,7 +709,7 @@ interface LayerMeta {
 }
 
 /** which satellite lock holds the camera (lib/orbital/craftCameraHost) */
-type SatLock = "sat" | "ground" | "board";
+type SatLock = "sat" | "board";
 /** panels a locked satellite is kept clear of (a phone's full-page card covers the whole map: not one of them) */
 const SAT_VIEW_PANELS = ".vt-site-card:not(.vt-card-full), .vt-card-part, .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
 /** and off this one only where it lies over the middle (it stands beside an open card) */
@@ -718,6 +728,8 @@ const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk",
 interface Detail {
   kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
   title: string;
+  /** the map symbol that was tapped, in its class colour (lib/layerSymbols.ts); setDetail fills it in */
+  symbol?: MapSymbol | null;
   subtitle: string;
   body: string;
   /** Compact vitals — ONE row of ≤4 chips always visible under the header
@@ -1818,7 +1830,7 @@ function ServiceLegend({ layer }: { layer: LineColorLayer }) {
 function LegendIcon({ icon, color, label }: { icon: string; color: string; label: string }) {
   return (
     <span className="vt-legend-item" data-vt-icon={icon}>
-      <img src={iconDataURL(icon, color)} width={15} height={15} alt="" aria-hidden />
+      <img src={iconDataURL(icon, color)} width={18} height={18} alt="" aria-hidden />
       {label}
     </span>
   );
@@ -3033,7 +3045,7 @@ export default function DataMapPage() {
   };
   /** Lock on, or change the view: Inspect fills the frame with the craft,
    *  Orbit stands back so the Earth is behind it, Onboard looks out from it. */
-  const lockSat = useCallback((kind: "craft" | "ground" | "inspect" | "orbit" | "board", newTarget = false) => {
+  const lockSat = useCallback((kind: "craft" | "inspect" | "orbit" | "board", newTarget = false) => {
     const c = craftNow();
     if (!c || spaceActiveRef.current) return;
     // the plane follow never shares the camera (its armed landing would lock on behind this one)
@@ -3043,6 +3055,12 @@ export default function DataMapPage() {
     try { craftCamRef.current?.go(kind, c, newTarget); } catch (e) { console.warn("[sat camera] could not take the view", e); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** The name on the satellite tools: back to its card, also when another thing's card took the place. */
+  const openFollowedCard = () => {
+    const f = satFollowRef.current;
+    if (detailRef.current?.kind === "satellite") setDetailMin(false);
+    else if (f) focusSatByIndexRef.current?.(f.index);
+  };
   // CONTINUOUS SPACE FRAME (human-approved 2026-07-18 — the third "no
   // separate scenes" directive, same precedent as INSPECT IS THE MAP above):
   // the O6-7 separate solar-system scene (lib/celestial/solarView) is
@@ -3470,7 +3488,10 @@ export default function DataMapPage() {
   const detailRef = useRef<Detail | null>(null);
   const setDetail = useCallback((v: React.SetStateAction<Detail | null>) => {
     detailSeqRef.current++;
-    setDetailState(v);
+    // a card opened by a tap shows the symbol that was tapped
+    const c = clickedRef.current;
+    const tapped = c && performance.now() - c.t <= CLICK_CARD_MS ? c.oe?.__vtFeatSymbol : null;
+    setDetailState(tapped && v && typeof v !== "function" && !v.symbol ? { ...v, symbol: tapped } : v);
   }, []);
   useEffect(() => { detailRef.current = detail; }, [detail]);
   const applySatGroup = useCallback((key: string | null) => {
@@ -4705,9 +4726,9 @@ export default function DataMapPage() {
               // resolve; the parent is always present underneath, so the fade
               // costs no blankness. Saturation/contrast lift unchanged.
               { id: "imagery-pin", type: "raster", source: "imagery-pin",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
               { id: "imagery", type: "raster", source: "imagery",
-                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
+                paint: baseRasterPaint(PHOTO_TONE.map) },
             ],
           },
           // A1: the camera this browser left the map in, else the US default
@@ -4759,6 +4780,8 @@ export default function DataMapPage() {
         // The ground's height and what is under the mouse, asked thousands of
         // times, answered once per view and per mouse move (lib/groundLookups.ts).
         installGroundLookups(map);
+        // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
+        installCanvasSize(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -4781,7 +4804,11 @@ export default function DataMapPage() {
         // are queued and re-baked once the camera is still (or after 2 s at
         // most) instead of each one re-baking terrain on the next frame. The
         // previous bake stays on screen meanwhile; nothing is dropped.
-        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        // The photo is drawn the moment it is there, also while the camera moves.
+        // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
+          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
           (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },
@@ -4801,13 +4828,13 @@ export default function DataMapPage() {
           try { map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open"); } catch {}
           setMapReady(true);
           // STARTUP TTI (2026-07-22: skeleton-clear crept ~250ms over the
-          // gate as symbol layers accumulated — registerIcons is the one
-          // pre-ready call that scales with layer count, and it adds every
-          // layer's SDF icon synchronously). Defer it to the next frame:
+          // gate as symbol layers accumulated — registering the icons is the
+          // one pre-ready call that scales with layer count). Defer it to
+          // the next frame, and let serveIcons spread it over idle slices:
           // the skeleton clears the instant the BASE map is interactive,
           // and icons are only consumed by symbol layers, which mount
           // behind mapSettled below — so nothing needs them this frame.
-          requestAnimationFrame(() => { if (!cancelled) { try { registerIcons(map); } catch {} } });
+          requestAnimationFrame(() => { if (!cancelled) { try { serveIcons(map); } catch {} } });
           // v2.4 deferred mount: heavy default-on layers wait for the first
           // post-ready idle (base map + aircraft win the initial contention);
           // 4s failsafe so tile errors can't starve them forever.
@@ -4874,6 +4901,8 @@ export default function DataMapPage() {
       // space frame: Escape = fly home — a continuous flight back through
       // the seam (the frame exits itself on landing), never a scene cut
       if (spaceActiveRef.current) { try { spaceHandleRef.current?.flyHome(); } catch {} return; }
+      // a past flight on the map: Escape goes back to the live plane first, and only the next one closes the card
+      if (backToLiveRef.current()) return;
       setDetail(null);
       clearTrail();
       // AUDIT FIX (drive-caught 2026-07-18): Esc must be equivalent to the
@@ -4902,6 +4931,19 @@ export default function DataMapPage() {
       if (!card) return;
       (e.originalEvent as PickedEvent).__vtFeatClaim = true;
       setDetail(card);
+    },
+    // (owner 2026-12-28, a satellite picked over Panama: "it thinks i click on something else": the bay's name behind it)
+    held: (p) => {
+      if (craftCamRef.current?.cam.mode) return { front: 3, not: (c) => c.layerId === "orbital_sats" && c.index === satFollowRef.current?.index };
+      const map = mapRef.current, d = detailRef.current;
+      if (!map || (d?.kind !== "aircraft" && d?.kind !== "vessel")) return null;
+      const plane = d.kind === "aircraft", size = plane ? flightTrackRef.current?.getMarkerPx() : shipLayerRef.current?.getSelectedPx();
+      if (!size) return null;
+      const pad = map.getPadding(), box = map.getCanvas(), ship = plane ? null : shipLayerRef.current?.getSelectedLonLat();
+      const at = ship ? map.project([ship.lon, ship.lat])
+        : plane && (flightFollowRef.current || centredRef.current?.plane) ? { x: (pad.left! + box.clientWidth - pad.right!) / 2, y: (pad.top! + box.clientHeight - pad.bottom!) / 2 } : null;
+      const off = at ? Math.hypot(p.x - at.x, p.y - at.y) : Infinity;
+      return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
     },
     card: detail ? `${detail.kind}|${detail.title}` : null,
   });
@@ -5299,6 +5341,11 @@ export default function DataMapPage() {
   useEffect(() => subscribeWatchlist(() => setWlTick((t) => t + 1)), []);
   const [cardTrips, setCardTrips] = useState<{ hex: string; trips: any[]; coverageNote: string; error?: boolean } | null>(null);
   const [tripReplay, setTripReplay] = useState<number | null>(null); // start_t of the replayed trip
+  const tripName = pastFlightName(cardTrips?.trips.find((t) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
+  const tripReplayRef = useRef<number | null>(null);
+  tripReplayRef.current = tripReplay;
+  /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
+  const backToLiveRef = useRef<() => boolean>(() => false);
   // "retry" on the unavailable note bumps this (the uncached 30-day archive
   // scan measured ~114 s live on 2026-09-30 — a first read can fail/time out)
   const [tripsRetry, setTripsRetry] = useState(0);
@@ -5374,6 +5421,7 @@ export default function DataMapPage() {
     if (!card || !page || !panel || !profileShown || detailMin || cardFull || typeof ResizeObserver === "undefined") return;
     let lifted = false;
     const fit = () => {
+      if (!panel.isConnected) return;
       const beside = panelBesideCard(card.offsetLeft, card.offsetWidth * cardScale, panel.offsetLeft);
       const room = beside
         ? cardRoomAbove({ cardTop: card.offsetTop, panelTop: page.clientHeight, scale: cardScale })
@@ -5393,9 +5441,9 @@ export default function DataMapPage() {
       // a lifted card goes back to the spot the user left it (or the stylesheet's) once the panel is gone
       if (lifted && card.isConnected && !applyPanelPos(card, "site-card")) clearPanelPos(card);
     };
-  }, [profileShown, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);
+  }, [profileShown, tripReplay, detailMin, cardFull, cardScale, detail?.title, detail?.kind]); // a past flight brings its own dock (its key): the old one, gone, reads as standing at the top
   // a real drag hands the camera back (the same convention as the sat
-  // ground lock) — and disarms a click-frame ease that hasn't landed yet
+  // lock) — and disarms a click-frame ease that hasn't landed yet
   const pendingFollowRef = useRef<string | null>(null);
   useEffect(() => {
     if (!mapReady) return;
@@ -5786,7 +5834,15 @@ export default function DataMapPage() {
   // another pick, or none, ends it; the ship layer draws the open card's ship large
   const pickedId = detail?.kind === "aircraft" || detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
   useEffect(() => { setInspect(inspectRef.current?.id === pickedId ? inspectRef.current : null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pickedId]);
-  const planeTargetRef = useRef<() => (HoldTarget & { replay?: boolean }) | null>(() => null);
+  // zoomed out past where it began (Reset view, a pinch), the inspection is over: "Stand back" has nothing to stand back from
+  useEffect(() => {
+    const map = mapRef.current; if (!map || !inspecting) return;
+    const over = () => { const on = inspectRef.current; if (on && map.getZoom() < on.back - 0.5) setInspect(null); };
+    map.on("zoomend", over);
+    return () => { map.off("zoomend", over); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspecting]);
+  const planeTargetRef = useRef<() => PlaneTarget | null>(() => null);
   planeTargetRef.current = () => {
     // per-frame follow target — the SAME position the marker/tag
     // shows: glided live fix, or the replay sample under the playhead.
@@ -5814,14 +5870,14 @@ export default function DataMapPage() {
         // a fix without an altitude keeps the height the plane is drawn at
         // (the tail's), never the ground: the camera would drop to it
         const held = liveTailEndRef.current?.altDisp;
-        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined) };
+        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined), drawn: o, id: lv.id, lengthM: flightModelRef.current?.lengthM };
       }
       if (!st || st.samples.length === 0) return null; // no fix and no track: nothing to follow
       const end = st.samples[st.samples.length - 1];
       return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat) };
     }
     const s = st ? trackSampleAt(st.samples, clock.t) : null;
-    return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat), replay: true } : null;
+    return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat), replay: true, lengthM: flightModelRef.current?.lengthM } : null;
   };
   /** the ground point the camera looks at with the selected plane in the middle of the view (lib/planeCamera) */
   const planeGroundPoint = (pitch?: number): { lng: number; lat: number } | null => {
@@ -5849,7 +5905,7 @@ export default function DataMapPage() {
   // CENTER WHAT A CLICK OPENED. A click on the map is remembered; the first card it opens (at once, or when its
   // handler's fetch lands) sends the camera to the clicked point feature, or to the clicked spot of a line or an
   // area. Planes have their own flight-in; satellites and the sky's bodies their own cameras.
-  const clickedRef = useRef<{ t: number; seq: number; lng: number; lat: number; oe?: { __vtFeatPoint?: [number, number] } } | null>(null);
+  const clickedRef = useRef<{ t: number; seq: number; lng: number; lat: number; oe?: ClickStamp } | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -5858,7 +5914,7 @@ export default function DataMapPage() {
     let seq = 0;
     const before = () => { clickedRef.current = null; seq = detailSeqRef.current; };
     const onClick = (e: MapMouseEvent) => {
-      clickedRef.current = { t: performance.now(), seq, lng: e.lngLat.lng, lat: e.lngLat.lat, oe: e.originalEvent as { __vtFeatPoint?: [number, number] } };
+      clickedRef.current = { t: performance.now(), seq, lng: e.lngLat.lng, lat: e.lngLat.lat, oe: e.originalEvent as ClickStamp };
     };
     el.addEventListener("click", before, { capture: true });
     map.on("click", onClick);
@@ -5912,7 +5968,11 @@ export default function DataMapPage() {
       // shortest way, as for a locked satellite
       const b = box.getBoundingClientRect(), l = card && legend?.getBoundingClientRect();
       const off = l ? insetsFrom({ left: b.left + free.left, top: b.top + free.top, right: b.right - free.right, bottom: b.bottom - free.bottom }, [], [l]) : NO_PAD;
-      const pad: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      const clear: Pad = { left: free.left + off.left, top: free.top + off.top, right: free.right + off.right, bottom: free.bottom + off.bottom };
+      if (samePad(clear, viewPadRef.current) && !go) return;
+      // with nothing in the middle there is nothing for the Legend to cover: a tilted view would leap for no reason,
+      // and what was just tapped with it (space junk is opened where it is)
+      const pad = go || landing || heldTarget() ? clear : free;
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }
@@ -5935,7 +5995,7 @@ export default function DataMapPage() {
     if (legend) mo?.observe(legend, { attributes: true, attributeFilter: ["style", "data-vt-crowded"] });
     return () => { gone = true; ro?.disconnect(); mo?.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown]);
+  }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay]);
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
   const resumeFollow = () => {
     const map = mapRef.current;
@@ -6120,6 +6180,38 @@ export default function DataMapPage() {
   // its fix time (epoch s) — the card prefers it over derivation while fresh
   const lastLiveVsRef = useRef<{ t: number; fpm: number } | null>(null);
   const flightTagRef = useRef<HTMLDivElement | null>(null);
+  const steadyTagRef = useRef(new SteadyTag());
+  /** the tag's own size, read again only when its words change: it is placed inside the map's frame */
+  const tagSizeRef = useRef<{ words: string; w: number; h: number } | null>(null);
+  const hideFlightTag = () => {
+    try { flightTrackRef.current?.setTag(null); } catch { /* the layer went with its map */ }
+    steadyTagRef.current.reset();
+    if (flightTagRef.current) flightTagRef.current.style.display = "none";
+  };
+  /** called by the track layer from inside each frame it draws, with the plane's place in that frame */
+  const placeFlightTag = (p: { x: number; y: number } | null, planePx: number) => {
+    const tag = flightTagRef.current;
+    if (!tag) return;
+    if (!p) { // behind the camera, or off the far side
+      steadyTagRef.current.reset();
+      if (tag.style.display !== "none") tag.style.display = "none";
+      return;
+    }
+    if (tag.style.display !== "flex") tag.style.display = "flex";
+    const words = tag.textContent ?? "";
+    let s = tagSizeRef.current;
+    if (!s || s.words !== words || !s.w) s = tagSizeRef.current = { words, w: tag.offsetWidth, h: tag.offsetHeight };
+    // clear of the plane's own model, and in view when the plane fills it
+    const at = steadyTagRef.current.place(p.x - s.w / 2, p.y - Math.max(14, Math.min(planePx * 0.38, (mapRef.current?.getCanvas().clientHeight ?? 800) * 0.3)) - s.h * 1.3, window.devicePixelRatio);
+    const move = `translate3d(${at.x.toFixed(3)}px, ${at.y.toFixed(3)}px, 0)`;
+    if (tag.style.transform !== move) tag.style.transform = move;
+  };
+  /** the camera moves a held plane: one step puts both where they belong (lib/air/planeTag) */
+  const heldPlaneRef = useRef(new HeldPlane<PlaneTarget>());
+  const onFollowFrame = (at: PlaneTarget) => {
+    if (at.replay) updateFlightMarker();
+    else if (at.drawn) { heldPlaneRef.current.set(at); updateFlightTail(); }
+  };
   const flightGridRef = useRef<HTMLDivElement | null>(null);
 
   // ── PLANNED ROUTE (FLIGHT PROGRAM 2026-09-28): the GRAY curtain from the
@@ -6199,6 +6291,8 @@ export default function DataMapPage() {
   }, [detail?.kind, detail?.trailId, detail?.title]);
   // a flight nobody has heard has no address to poll: ask for it by name until someone does, then open its live card
   const unheard = detail?.kind === "aircraft" && !detail.trailId ? detail.noSignal?.ident ?? null : null;
+  // that card holds the plan and nothing else: no signal badge, no Watch or Follow, no Flown track, nothing to fold away
+  const planOnlyCard = unheard != null && !!detail?.noSignal?.seed;
   useEffect(() => {
     if (!unheard) return;
     return watchForSignal(unheard, (row) => openLiveAircraftRowRef.current(row));
@@ -6221,7 +6315,7 @@ export default function DataMapPage() {
       } catch (e) { bmark("filed-route-fit-failed", { err: String(e).slice(0, 80) }); }
     },
     registry: customLayerRegistryRef.current,
-    flown: { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
+    flown: planOnlyCard ? null : { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
     getLive: () => {
       const lv = airFollowLiveRef.current;
       if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
@@ -6438,7 +6532,7 @@ export default function DataMapPage() {
     pendingFollowRef.current = null; // an in-flight click-frame must not re-arm follow
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
     if (centredRef.current?.plane) setCentred(null);
-    if (flightTagRef.current) flightTagRef.current.style.display = "none";
+    hideFlightTag();
     // NOTE: archivedTrackRef is deliberately NOT cleared here. paintTrack's
     // first-paint setup branch calls clearTrail before adding the source —
     // clearing the cache there wiped the archived points showTrail had just
@@ -6829,14 +6923,16 @@ export default function DataMapPage() {
       // the plane IS this layer's marker at that same point, at every zoom.
       // The old per-renderer glide clocks (and the frozen-2D special case
       // that kept two of them in step) are gone with the second renderer.
-      const out = stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
+      // (a plane the camera holds stands where the camera was aimed, until the camera moves again)
+      const aim = heldPlaneRef.current.get(), aimed = aim?.id === fid ? aim : null;
+      const out = aimed?.drawn ?? stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
       const lo = out.lon, la = out.lat;
       const estimated = out.phase !== "live";
       syncPlaneNote(planeMotionNote(out));
       const li = st ? st.samples.length - 1 : -1;
       // ALTITUDE HOLD (2026-07-31): a live fix without altitude reuses the
       // track's last display altitude; NaN (an honest gap) with no track
-      const toAlt = out.altM == null ? (st && li >= 0 ? st.altDisp[li] : NaN) : displayAltReal(map, out.altM, lo, la);
+      const toAlt = aimed && out.altM != null && Number.isFinite(aimed.elevM) ? aimed.elevM! : out.altM == null ? (st && li >= 0 ? st.altDisp[li] : NaN) : displayAltReal(map, out.altM, lo, la);
       liveTailEndRef.current = { lon: lo, lat: la, altDisp: toAlt, headingDeg: out.headingDeg, estimated };
       if (!st || li < 0) {
         // no recorded track yet: the plane is still drawn, at the same point
@@ -6911,7 +7007,7 @@ export default function DataMapPage() {
     if (!det || det.trailKind !== "aircraft" || (!hasTrack && !liveOk)) {
       try { layer.setMarker(null); } catch {}
       syncHiddenAircraftIcon(map, null);
-      if (tag) tag.style.display = "none";
+      hideFlightTag();
       flightMarkerPosRef.current = null;
       return;
     }
@@ -7007,7 +7103,6 @@ export default function DataMapPage() {
       // floating tag above the craft (screen-projected DOM chip, §4) —
       // display meters straight through (layer altScale is pinned 1)
       if (tag) {
-        const canvas = map.getCanvas();
         const mm = lonLatToMercator(lon, lat);
         // live: the tail's own end altitude (held when the fix has none), so
         // the tag sits on the plane the line ends at
@@ -7015,17 +7110,11 @@ export default function DataMapPage() {
         const tagAlt = tailEnd && Number.isFinite(tailEnd.altDisp)
           ? tailEnd.altDisp
           : (Number.isNaN(alt) ? gZ : displayAltReal(map, alt, lon, lat));
-        const p = layer.projectToScreen(mm.x, mm.y, tagAlt, canvas.clientWidth || 1, canvas.clientHeight || 1);
-        if (p) {
-          tag.style.display = "flex";
-          tag.style.left = `${p.x}px`;
-          tag.style.top = `${p.y - Math.max(14, layer.getMarkerPx() * 0.38)}px`; // clear of the plane's model
-          const altEl = tag.querySelector<HTMLElement>(".alt");
-          const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
-          if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
-        } else {
-          tag.style.display = "none"; // behind the camera / far side
-        }
+        const altEl = tag.querySelector<HTMLElement>(".alt");
+        const altTxt = Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
+        if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
+        // placed by the layer while it draws, never here: this runs before the frame, and the camera may still move
+        layer.setTag({ mercX: mm.x, mercY: mm.y, altM: tagAlt }, placeFlightTag);
       }
       // card 2×2 readouts (ALT MSL · ALT AGL · GND SPD · VERT SPD)
       const grid = flightGridRef.current;
@@ -7131,11 +7220,14 @@ export default function DataMapPage() {
     }).catch((e: unknown) => bmark("daytrace-failed", { err: String(e).slice(0, 80) }))
       .finally(() => { if (dayAskRef.current === id) dayAskRef.current = null; });
   };
+  /** the selected plane's live track, kept while a past flight is on the map: going back must not wait for a read */
+  const liveTrackRef = useRef<{ kind: string; id: string; raw: TrackPoint[] } | null>(null);
   const showTrail = async (kind: "aircraft" | "vessels" | "trains", id: string,
       range?: { from: number; to: number }):
       Promise<{ note: string; lastT?: number }> => {
     if (!mapRef.current) return { note: "" };
-    activeTrailRangeRef.current = range ?? null;
+    const want = range ?? null;
+    activeTrailRangeRef.current = want;
     try {
       // plane-tracking T3: a range replays ONE archived trip (server slices
       // the raw window); the no-range path is the legacy recent read.
@@ -7149,6 +7241,9 @@ export default function DataMapPage() {
       if (whole) askDayTrace(id, own);
       const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
+      if (whole) liveTrackRef.current = { kind, id, raw };
+      // a past flight was picked, or left, while this read was on its way: the map is no longer its to draw
+      if (activeTrailRangeRef.current !== want) return { note: "" };
       if (kind === "aircraft") {
         // the flight this read returned is what "Replay this flight" replays — no second read
         const tf = { ...summarizeCardTrack(d), id: id.toLowerCase() };
@@ -7182,6 +7277,28 @@ export default function DataMapPage() {
         lastT,
       };
     } catch { return { note: "trail unavailable" }; }
+  };
+
+  backToLiveRef.current = () => {
+    const d = detailRef.current;
+    if (tripReplayRef.current == null || d?.kind !== "aircraft" || !d.trailId) return false;
+    const id = String(d.trailId);
+    tripReplayRef.current = null;
+    setTripReplay(null);
+    activeTrailRangeRef.current = null;
+    flightClockRef.current = { t: 0, live: true, playing: false };
+    // the live track as it was, at once; the read under it brings it up to date
+    const own = liveTrackRef.current?.id === id ? liveTrackRef.current : { kind: "aircraft", id, raw: [] };
+    archivedTrackRef.current = own;
+    if (airCrumbsRef.current.id === id) paintFollowedTrail(); else paintTrack("aircraft", own.raw);
+    updateFlightMarker();
+    void showTrail("aircraft", id);
+    // Follow stays as the user left it: on, the camera rides the live plane from the next frame; off, it flies there
+    if (!flightFollowRef.current) {
+      if (centredRef.current) setCentred(null);
+      resumeFollow();
+    }
+    return true;
   };
 
   /** ENTITY DOSSIER v2 (ANALYST CONSOLE charter W5) — fetch identity +
@@ -7257,7 +7374,7 @@ export default function DataMapPage() {
         // NO SIGNAL BUT A PLAN ON FILE (owner, Dec 2026): its filed route goes on the map, with a card that says so
         if (d.kind !== "live" && d.filed && ans && ans !== "invalid") {
           setNote(filedShownNote(String(ans.reg || Q), d.filed));
-          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, note: d.note, seed: filedSeed(d.filed) });
+          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, seed: filedSeed(d.filed) });
           return;
         }
         if (d.kind === "live") openLiveAircraftRowRef.current(d.row);
@@ -7352,7 +7469,12 @@ export default function DataMapPage() {
         ],
         sourceTag: p.noSignal?.seed ? "FILED PLAN" : "ARCHIVE",
         ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
-        body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
+        // opened for its filed plan: the plan block has said the rest, so only what it cannot know
+        body: p.noSignal?.seed
+          ? heardNow + (lastSeen != null ? `Last position ${fmtAgeShort(Date.now() - lastSeen)} ago. ` : "")
+            + (failed ? "One of the live lookups could not be reached just now. " : "")
+            + `${NO_SIGNAL_WHY} Past flights and the trail come from our own archive.`
+          : heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
           : "No position from this watched plane in our worldwide snapshot or the 24-7 tracked poll. ")
           + (failed ? "One of the live lookups could not be reached just now, so this may be out of date. " : "")
@@ -7366,16 +7488,14 @@ export default function DataMapPage() {
   }, []);
   /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
    *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
-  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; note: string; seed: NoSignalSeed }) => {
+  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; seed: NoSignalSeed }) => {
     const noSignal = { ident: o.ident, seed: o.seed };
     const hex = String(o.hex || "").toLowerCase();
     if (/^[0-9a-f]{6}$/.test(hex)) { openWatchedCb({ hex, reg: o.reg ?? o.ident, noSignal }); return; }
     watchedAbortRef.current?.abort();
     clearTrail();
     setDetail({
-      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
-      facts: [{ label: "Filed as", value: o.seed.times.callsign }],
-      sourceTag: "FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan", body: NO_SIGNAL_WHY, noSignal,
     });
   };
   const openFiledPlanRef = useRef(openFiledPlan);
@@ -7673,7 +7793,7 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !cityShown) return;
-    const layer = new CityLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    const layer = new CityLayer({ map, phone: handheld(window.innerWidth, window.innerHeight, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
@@ -7682,6 +7802,14 @@ export default function DataMapPage() {
       setCityStatus(null);
     };
   }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
+
+  // On the tilted map the symbols stand up as solid signs and city names hang over their city (lib/standingSymbols.ts).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const standing = new StandingSymbols({ map: map as unknown as StandMap, cityNames: ["places-city"] });
+    return () => standing.dispose(mapRef.current === map);   // a removed map has no layers left to lay flat
+  }, [mapReady]);
 
   // The camera stays above the ground in 3D (lib/terrainCamera.ts: MapLibre's
   // own guard cannot fire on the globe projection).
@@ -9011,6 +9139,9 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
+    // the target on the ground under the followed craft; it never moves the camera
+    const groundMark = new GroundMark(map, "orbital_sats", customLayerRegistryRef.current);
+    const nameShade = new NameShade(map); // place names make way for the locked craft
     const teardown = () => {
       try { satWorkerRef.current?.postMessage({ type: "stop" }); } catch {}
       try { satWorkerRef.current?.terminate(); } catch {}
@@ -9056,8 +9187,8 @@ export default function DataMapPage() {
         // legacy ground-point ring (pre-O6-ring-fix sessions) — clean up if present
         if (map.getLayer("sat-focus-ring")) map.removeLayer("sat-focus-ring");
         if (map.getSource("sat-focus")) map.removeSource("sat-focus");
-        if (map.getLayer("sat-nadir-pt")) map.removeLayer("sat-nadir-pt");
-        if (map.getSource("sat-nadir")) map.removeSource("sat-nadir");
+        groundMark.dispose();
+        nameShade.dispose();
       } catch {}
       setSatFollowing(false);
     };
@@ -9078,28 +9209,6 @@ export default function DataMapPage() {
       // null sentinel tick = both hidden, never a guessed placement.
       satModelLayerRef.current?.setAnchor(
         t ? { mercX: at?.x ?? t.mercX, mercY: at?.y ?? t.mercY, altMeters: (p?.altKm ?? t.altKm) * 1000 } : null);
-      // O6 tools: the GROUND-SPOT marker — the exact point the object is
-      // passing over right now (its nadir; a real geodetic fact).
-      try {
-        const nsrc: any = map.getSource("sat-nadir");
-        if (showNadirRef.current && t) {
-          const fc = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p?.lonDeg ?? t.lonDeg, p?.latDeg ?? t.latDeg] }, properties: {} }] };
-          if (nsrc) nsrc.setData(fc);
-          else {
-            map.addSource("sat-nadir", { type: "geojson", data: fc as any });
-            map.addLayer({
-              id: "sat-nadir-pt", type: "circle", source: "sat-nadir",
-              paint: {
-                "circle-radius": 5, "circle-color": "#ffd166",
-                "circle-stroke-width": 2, "circle-stroke-color": "#0b1220",
-                "circle-pitch-alignment": "map",
-              },
-            });
-          }
-        } else if (nsrc) {
-          nsrc.setData({ type: "FeatureCollection", features: [] });
-        }
-      } catch { /* marker is chrome */ }
     };
     // ── SMOOTH FOLLOW: the ONE followed craft gets an SGP4 propagation per
     // FRAME (same kernel as sampleOrbitArc; single object = cheap); the model,
@@ -9137,16 +9246,9 @@ export default function DataMapPage() {
       }
       model?.setAnchor(onBoard ? null : { mercX: m.x, mercY: m.y, altMeters: c.altKm * 1000 });
       // GROUND SPOT rides the same frame-fresh fix (human 2026-07-20: "the
-      // ground point is laggy still") — one tiny single-point setData per
-      // frame; the tick's version stays as the create/teardown backstop.
-      if (showNadirRef.current) {
-        try {
-          (map.getSource("sat-nadir") as any)?.setData({
-            type: "FeatureCollection",
-            features: [{ type: "Feature", geometry: { type: "Point", coordinates: [c.lonDeg, c.latDeg] }, properties: {} }],
-          });
-        } catch {}
-      }
+      // ground point is laggy still"); from on board there is no line to draw
+      groundMark.show(showNadirRef.current && !onBoard ? c : null);
+      nameShade.show(view && !onBoard ? model?.focusRadiusPx() ?? null : null, frameCore().now());
     };
     // a new map object can stand behind this effect after a context loss: one host per run
     const host = new CraftCameraHost(map as unknown as CameraMap, glRef.current.LngLat, {
@@ -9186,7 +9288,8 @@ export default function DataMapPage() {
       satArcLayerRef.current?.setArcs(null); // the one-object orbit arc goes with it
       setSatFollowing(false); // tools cluster goes with the focus
       setSatLockMode(null);
-      try { (map.getSource("sat-nadir") as any)?.setData({ type: "FeatureCollection", features: [] }); } catch {}
+      groundMark.show(null);
+      nameShade.show(null, 0);
     };
     // O6-1: the card's X (and layer teardown) end the focus completely
     stopSatFocusRef.current = stopFollow;
@@ -9224,6 +9327,7 @@ export default function DataMapPage() {
     //     tick when paused. The layer's glide runs at the sim rate between
     //     ticks under the same 2.5 sim-second honesty cap.
     const SAT_WARP_TICK_HZ = 4;
+    let satAsleep = false;
     let satWarpTimer: number | null = null;
     const stopSatWarpTimer = () => {
       if (satWarpTimer != null) { window.clearInterval(satWarpTimer); satWarpTimer = null; }
@@ -9234,7 +9338,8 @@ export default function DataMapPage() {
       const st = getSimClock();
       satLayerRef.current?.setTimeScale(st.rate); // 1 at realtime = identity
       stopSatWarpTimer();
-      if (lodPaused) { worker.postMessage({ type: "stop" }); return; }
+      satAsleep = document.hidden; // nobody sees them: no passes, and one at once on the way back
+      if (lodPaused || satAsleep) { worker.postMessage({ type: "stop" }); return; }
       if (isRealtime(st)) {
         worker.postMessage({ type: "start", hz: 1 }); // today's exact drive
         return;
@@ -9348,8 +9453,8 @@ export default function DataMapPage() {
       const layer = satLayerRef.current;
       if (!layer) return;
       const camKm = cameraAltitudeKmFromMap(map); // null → lodOpacity fails OPEN (visible)
-      // a locked craft is on screen whatever the camera's height (looking at
-      // the ground spot from low down, or flying low itself): never fade it
+      // a locked craft is on screen whatever the camera's height (it may
+      // fly low itself): never fade it
       // (still true while the lock lets go: from below, the camera starts that near the ground)
       const op = craftCamRef.current?.active ? 1 : lodOpacity(orbitalLodRef.current ?? ORBITAL_LOD_FALLBACK, camKm);
       if (op === lodLastOpacity) return;
@@ -9486,6 +9591,7 @@ export default function DataMapPage() {
             // coverage can read the whole sky between ticks (satRawPosRef).
             let posBuf = new Float32Array(m.buf);
             satRawPosRef.current = posBuf;
+            if (document.hidden && !satAsleep) applySatDrive(); // the page went to the background
             lastMeta = { shown: m.shown, deepSpaceSkipped: m.deepSpaceSkipped, invalidSkipped: m.invalidSkipped };
             const gmask = satGroupMaskRef.current;
             if (gmask) posBuf = applyGroupSentinel(posBuf, gmask);
@@ -9552,6 +9658,7 @@ export default function DataMapPage() {
 
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
+    const offSatWake = onTabResume(() => { if (satAsleep) applySatDrive(); });
     // [REPAIR 2026-12-08] satellites are COMPUTED movers (render/motionResume):
     // SGP4 gives the position at any instant, so a return after a cut
     // re-asserts the drive, which propagates at now at once (the `start`
@@ -9563,7 +9670,7 @@ export default function DataMapPage() {
       onResume: (ev) => { if (ev.snap) applySatDrive(); },
     });
 
-    return () => { offMover(); stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
+    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
@@ -9855,7 +9962,9 @@ export default function DataMapPage() {
       // ── ORBITAL O5 slice 1 + O6-1: FOLLOW — only with an honest live
       // position this tick; the focus persists until the card's ✕. ──
       if (t && s) {
-        satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: null };
+        // the one the camera is on already, picked again (its name, the search): its card opens and the view stays
+        const same = satFollowRef.current?.index === index && !!craftCamRef.current?.cam.mode;
+        if (!same) satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: null };
         setSatFollowing(true); // shows the follow-tools cluster
         // phone (live report round 9): the layers panel covers ~half the
         // viewport — a correctly-centered craft hides behind it. Locking
@@ -9869,7 +9978,7 @@ export default function DataMapPage() {
           satArcLayerRef.current?.setArcs(arcPts ? [{ pts: arcPts, color: [1.0, 0.82, 0.4, 0.85] }] : null);
         } catch { satArcLayerRef.current?.setArcs(null); }
         // the camera glides to it and stays on it (framing by altitude: craftCamera.zoomFor)
-        lockSat("craft", true);
+        if (!same) lockSat("craft", true);
         // O5-2b: the on-map 3D form — ONLY when the catalog knows the class
         // (unknown class = honest ring-only follow, never a guessed spacecraft)
         const focusForm = sc ? classFormNamed(sc.objectType, sc.rcsSize, g.name ?? sc.name) : null;
@@ -9966,7 +10075,12 @@ export default function DataMapPage() {
     map.on("click", onClick);
     const unregister = registerOwnPicker(map, "orbital_sats", {
       name: "Satellites",
-      near: (p, r, max) => nearInLayer(satLayerRef.current, orbitalGpRef.current, map, p, r, max, (g) => g.name ?? `NORAD ${g.noradId}`),
+      near: (p, r, max) => {
+        const model = satModelLayerRef.current;
+        return satellitesNear(satLayerRef.current, orbitalGpRef.current, map, p, r, max, (g) => g.name ?? `NORAD ${g.noradId}`, {
+          focus: satFollowRef.current?.index ?? -1, focusRadius: model?.focusRadiusPx() ?? 0, radiusOf: (i) => model?.miniRadiusPx(i) ?? MARK_RADIUS_PX,
+        });
+      },
     });
     return () => { unregister(); map.off("click", onClick); focusSatByIndexRef.current = null; };
   }, [enabled["orbital_sats"], mapReady, setDetail]);
@@ -11574,7 +11688,7 @@ export default function DataMapPage() {
         try {
           if (e?.originalEvent) {
             if (id === "aircraft") e.originalEvent.__vtAirClaim = true;
-            else { e.originalEvent.__vtFeatClaim = true; stampClickedPoint(e.originalEvent, f); }
+            else { e.originalEvent.__vtFeatClaim = true; stampClickedPoint(e.originalEvent, f); stampClickedSymbol(e.originalEvent, f); }
           }
         } catch {}
         opts.onClick(f.properties, e.lngLat);
@@ -12525,6 +12639,7 @@ export default function DataMapPage() {
         if (hiddenIconHexRef.current) updateFlightTail(nowMs);
         return;
       }
+      if (heldPlaneRef.current.tick()) return; // the camera moves it (onFollowFrame)
       // (a throw here is caught, counted and named by frameCore itself)
       const z = map.getZoom();
       const stepVisible = shouldGlidePerFrame(lv.motion.lat, z);
@@ -15715,7 +15830,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.9 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.9, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 0.8 },
           });
           detach = attachLayerInteractions(map, "fires-sym", (e: any) => {
             const f = e.features?.[0];
@@ -15843,7 +15958,7 @@ export default function DataMapPage() {
           map.addLayer({
             id: RG_LAYER, type: "symbol", source: RG_SOURCE,
             layout: {
-              "icon-image": "vt-gauge",
+              "icon-image": twoToneIcon("vt-gauge", rgColorExpr()),
               "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 8, 0.8],
               // density LOD is the rank filter below (tile-worker side, integer
               // zooms) — no collision pass over ~10k symbols per frame
@@ -16356,7 +16471,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
           });
           detach = attachLayerInteractions(map, "earthquakes-sym", (e: any) => {
             const f = e.features?.[0];
@@ -16541,7 +16656,7 @@ export default function DataMapPage() {
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             },
-            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92 },
+            paint: { "icon-color": ["get", "color"], "icon-opacity": 0.92, "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
           });
           detach = attachLayerInteractions(map, "meteors-sym", (e: any) => {
             const f = e.features?.[0];
@@ -16706,7 +16821,7 @@ export default function DataMapPage() {
           map.addLayer({
             id: "buoys-sym", type: "symbol", source: "buoys",
             layout: {
-              "icon-image": "vt-buoy",
+              "icon-image": twoToneIcon("vt-buoy", "#22d3ee") as any,
               "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.4, 8, 0.7],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
@@ -17587,7 +17702,12 @@ export default function DataMapPage() {
   }, [enabled.graph, mapSettled, setStatus]);
 
   // ── panel helpers ──
-  const layerIcon = (id: string) =>
+  const layerIcon = (id: string) => {
+    // a layer that draws a symbol shows that symbol; the rest keep an interface icon
+    const sym = layerSymbol(id);
+    return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
+  };
+  const interfaceIcon = (id: string) =>
     id === "imagery" ? <Satellite size={15} /> :
     id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
@@ -17596,32 +17716,9 @@ export default function DataMapPage() {
     id === "weather" ? <CloudRain size={15} /> :
     id === "weather_temp" ? <Thermometer size={15} /> :
     id === "weather_wind" ? <Wind size={15} /> :
-    id === "wind_turbines" ? <Wind size={15} /> :
-    id === "aircraft" ? <Plane size={15} /> :
-    id === "vessels" ? <Ship size={15} /> :
-    id === "sites" ? <MapPin size={15} /> :
-    id === "powerplants" ? <Zap size={15} /> :
-    id === "dams" ? <Waves size={15} /> :
-    id === "plant_operations" ? <Gauge size={15} /> :
-    id === "nrc_reactor_status" ? <Zap size={15} /> :
-    id === "faa_airports" ? <TowerControl size={15} /> :
-    id === "airport_wx" ? <Wind size={15} /> :
-    id === "flight_restrictions" ? <Ban size={15} /> :
     id === "class_airspace" ? <Cylinder size={15} /> :
     id === "gnss_cloud" ? <Radar size={15} /> :
-    id === "border_waits" ? <Milestone size={15} /> :
-    id === "coal_mine_features" ? <Mountain size={15} /> :
-    id === "coal_terminals" ? <ArrowLeftRight size={15} /> :
-    id === "iron_ore_mines" ? <Gem size={15} /> :
-    id === "iron_steel_plants" ? <Factory size={15} /> :
-    id === "chemicals" ? <FlaskConical size={15} /> :
-    id === "lng_shipyards" ? <Anchor size={15} /> :
-    id === "military_installations" ? <Shield size={15} /> :
-    id === "trains" ? <TrainFront size={15} /> :
     id === "rail_network" ? <TrainTrack size={15} /> :
-    id === "fires" ? <Flame size={15} /> :
-    id === "fire_perimeters" ? <Flame size={15} /> :
-    id === "methane_plumes" ? <Cloud size={15} /> :
     id === "nightlights" ? <Moon size={15} /> :
     id === "aerosol" ? <CloudFog size={15} /> :
     id === "vegetation" ? <Leaf size={15} /> :
@@ -17632,18 +17729,6 @@ export default function DataMapPage() {
     id === "floods" ? <Droplet size={15} /> :
     id === "firetemp" ? <ThermometerSun size={15} /> :
     id === "biomass" ? <TreePine size={15} /> :
-    id === "snow_depth" ? <Snowflake size={15} /> :
-    id === "earthquakes" ? <Activity size={15} /> :
-    id === "storm_reports" ? <CloudRain size={15} /> :
-    id === "hurricanes" ? <Wind size={15} /> :
-    id === "volcanoes" ? <Mountain size={15} /> :
-    id === "buoys" ? <Waves size={15} /> :
-    id === "tide_gauges" ? <Waves size={15} /> :
-    id === "air_monitors" ? <Wind size={15} /> :
-    id === "ocean_sensors" ? <Waves size={15} /> :
-    id === "comm_towers" ? <RadioTower size={15} /> :
-    id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
-    id === "plate_readers" ? <ScanLine size={15} /> :
     id === "attention" ? <Eye size={15} /> :
     id === "cot" ? <Scale size={15} /> :
     id === "insider" || id === "earnings" ? <FileText size={15} /> :
@@ -17680,7 +17765,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "asset_events" ? "reports" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
@@ -18712,7 +18797,7 @@ export default function DataMapPage() {
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
             {!terrainOn && !globeOn ? "Needs the 3D view."
               : cityStatus?.state === "error" ? cityStatus.note
-              : `${cityStatus?.about || "Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+              : `${cityStatus?.about || "Charlotte, New York and London so far. In Charlotte, shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
         <DeviceStoreRow />
@@ -18790,7 +18875,7 @@ export default function DataMapPage() {
     const n = ids.filter((id) => enabled[id]).length;
     return (
       <div key="cameras-all" className="vt-layer-row" data-vt-layer="cameras_all">
-        <span className="vt-layer-ic"><Cctv size={15} /></span>
+        <span className="vt-layer-ic">{layerIcon(CAMERA_LAYER_PREFIX)}</span>
         <span className="vt-layer-name">
           All cameras
           <span className="vt-layer-status">
@@ -19219,6 +19304,9 @@ export default function DataMapPage() {
       {/* every fidelity adaptation stays visible (deviceTier honesty contract,
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
+      {tripReplay != null && detail?.kind === "aircraft" && !spaceActive && (
+        <PastFlightBar where="map" name={tripName} startSec={tripReplay} onBack={() => { backToLiveRef.current(); }} />
+      )}
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
           positioned every glide tick (the hover-tip ref pattern; hidden when
@@ -19265,12 +19353,14 @@ export default function DataMapPage() {
           // pan is a no-op instead of a follow-killer. Sat conventions
           // unchanged: the lock + focus survive (O6-1).
           // (a locked satellite never gets here: the cluster drives its camera)
+          pendingFollowRef.current = null; // and one the camera is still on its way to is not centered when it gets there
           if (centredRef.current) setCentred(null); // a centered object is let go by any pan
         }}
         craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
-        yieldRig={() => padSlideRef.current || !!centreHoldRef.current?.busy()}
+        onFollowFrame={onFollowFrame}
+        yieldRig={() => (centreHoldRef.current?.busy() ? true : padSlideRef.current && "slide")}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight
           card; the 2D twin of the 3D curtain, sharing its clock with the
@@ -19285,6 +19375,8 @@ export default function DataMapPage() {
           onClockChange={updateFlightMarker}
           onPhoneExpand={() => setDetailMin(true)}
           tzMarks={flightProfile.tzMarks}
+          key={tripReplay ?? "live"}
+          onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined}
           historical={tripReplay != null}
           sourceNote={tripReplay != null
             ? `archived trip${enabled.terrain ? "" : " · ground: Terrain Tiles DEM"}`
@@ -20294,33 +20386,34 @@ export default function DataMapPage() {
           </button>
           {!satToolsMin && (
             <>
+              <button className="vt-sat-tools-name" title="Open its card" onClick={openFollowedCard}>
+                {satFollowRef.current?.name ?? `NORAD ${satFollowRef.current?.noradId ?? ""}`}
+              </button>
               {([
-                ["sat", "craft", "◉ sat lock", "Keep the satellite in view: drag turns and tilts around it, pinch or scroll zooms. Tap again, or anywhere off it, to let go"],
-                ["ground", "ground", "⌖ ground lock", "Keep the point under it in view instead. Tap again, or anywhere off it, to let go"],
-                ["board", "board", "◎ onboard", "Look out from the satellite: drag to look around, pinch or scroll to zoom. Tap again to go back to it"],
-              ] as const).map(([lock, kind, label, title]) => (
-                <button key={lock} className={`vt-satfinder-chip${satLockMode === lock ? " vt-satfinder-chip-on" : ""}`}
-                        aria-pressed={satLockMode === lock} title={title}
+                ["sat", "craft", Crosshair, "Sat lock", "Keep the satellite in view: drag turns and tilts around it, pinch or scroll zooms. Tap again, or anywhere off it, to let go"],
+                ["board", "board", Eye, "Onboard", "Look out from the satellite: drag to look around, pinch or scroll to zoom. Tap again to go back to it"],
+              ] as const).map(([lock, kind, Icon, label, title]) => (
+                <button key={lock} className="vt-sat-tool" aria-pressed={satLockMode === lock} title={title}
                         onClick={() => {
                           if (satLockMode !== lock) lockSat(kind);
                           else if (lock === "board") lockSat("orbit"); // getting off lands you beside it
                           else craftCamRef.current?.release();
                         }}>
-                  {label}
+                  <Icon size={16} aria-hidden /> {label}
                 </button>
               ))}
-              <button className="vt-satfinder-chip" title="Zoom in" aria-label="Zoom in on the satellite"
+              <button className="vt-sat-tool" title="Zoom in" aria-label="Zoom in on the satellite"
                       disabled={!satLockMode} onClick={() => craftCamRef.current?.cam.zoomBy(-Math.LN2)}>
-                +
+                <Plus size={16} aria-hidden />
               </button>
-              <button className="vt-satfinder-chip" title="Zoom out" aria-label="Zoom out from the satellite"
+              <button className="vt-sat-tool" title="Zoom out" aria-label="Zoom out from the satellite"
                       disabled={!satLockMode} onClick={() => craftCamRef.current?.cam.zoomBy(Math.LN2)}>
-                −
+                <Minus size={16} aria-hidden />
               </button>
-              <button className={`vt-satfinder-chip${showNadir ? " vt-satfinder-chip-on" : ""}`}
-                      title="Mark the exact ground point the object is passing over"
+              <button className="vt-sat-tool" aria-pressed={showNadir}
+                      title="Mark the spot on the ground right under it. The view stays where it is"
                       onClick={() => setShowNadir(!showNadir)}>
-                ⌖ ground spot
+                <MapPin size={16} aria-hidden /> Ground spot
               </button>
             </>
           )}
@@ -20392,7 +20485,7 @@ export default function DataMapPage() {
       )}
       {detail && !detailMin && (
         <div ref={detailCardRef}
-             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}`}
+             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}${planOnlyCard ? " vt-card-planonly" : ""}`}
              role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
           {/* below 768 px: the part of the page the card opens as, and its handle (lib/cardSheet.ts); pulled up it is
               the full page of 2026-12-15 (lib/detailCard.ts) */}
@@ -20407,11 +20500,15 @@ export default function DataMapPage() {
             {!cardFull && <PanelGrip id="site-card" name="the card" getEl={() => detailCardRef.current} onChanged={() => cardFitRef.current?.()} />}
             <div style={{ flex: "1 1 auto", minWidth: 132 }}>
               <div className="vt-site-card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span title={detail.title}
+                {detail.symbol && (
+                  <img src={iconDataURL(detail.symbol.icon, detail.symbol.color, 24)} width={24} height={24} alt="" aria-hidden
+                       data-vt-card-symbol={detail.symbol.icon} style={{ flex: "none" }} />
+                )}
+                <span title={detail.symbol ? detail.title.replace(/^[✈⚓]\s*/u, "") : detail.title}
                       style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {detail.title}
                 </span>
-                {detail.kind === "aircraft" && (() => {
+                {detail.kind === "aircraft" && !planOnlyCard && (() => {
                   // DATA-STATE BADGE (human 2026-07-22: "have the adsb on the
                   // card that blinks show the state of the data"): the dot
                   // was always a green pulse regardless of freshness. Now it
@@ -20487,18 +20584,20 @@ export default function DataMapPage() {
             </div>
           </div>
           {/* THE PLANE'S ACTION ROW (owner brief "The aircraft card: Watch vs Follow"; built 2026-12-16): Watch and
-              Follow side by side, directly under the header and OUTSIDE the card's scroll region, so they never
+              Follow side by side, and Inspect beside them, directly under the header and OUTSIDE the card's scroll region, so they never
               scroll away. Two independent toggles: what each says and whether it can be pressed is
-              lib/planeCardActions.ts (neither reads the other's state). wlTick re-renders on a watch-list
+              lib/planeCardActions.ts (neither reads the other's state). Inspect sat under the flight log until 2026-12-28 and
+              was pushed off the card as the log loaded. wlTick re-renders on a watch-list
               change from anywhere. Aircraft cards only. */}
           {detail.kind === "aircraft" && (() => {
+            if (planOnlyCard) return null; // no address to watch, no track to follow
             void wlTick;
             const hex = detail.trailId ? String(detail.trailId) : "";
             const watched = isWatched(getWatchlist(), hex);
             // the camera follows the plane's TRACK, which flightProfile holds once it has two positions
             const row = planeActionRow({ hex, watched, hasTrack: !!flightProfile, following: flightFollow });
             return (
-              <div className="vt-card-actionrow" role="group" aria-label="Watch and follow" data-vt-card-actionrow>
+              <div className="vt-card-actionrow" role="group" aria-label="Watch, follow and inspect" data-vt-card-actionrow>
                 <button
                   className={`vt-card-toggle${row.watch.lit ? " on" : ""}`}
                   aria-pressed={row.watch.pressed}
@@ -20531,9 +20630,23 @@ export default function DataMapPage() {
                   </svg>
                   <span>{row.follow.label}</span>
                 </button>
+                {detail.actions?.map((a) => (
+                  <button key={a.label} className={`vt-card-toggle${inspecting ? " on" : ""}`} aria-pressed={inspecting} data-vt-plane-inspect
+                          title={inspecting ? "Move the camera back out" : "Move the camera in on the 3D model"}
+                          onClick={() => { a.run(); if (cardFull) setDetailMin(true); /* a phone's full-page card steps aside to show it */ }}>
+                    <ZoomIn size={13} strokeWidth={2.4} aria-hidden />
+                    <span>{inspecting ? "Stand back" : a.label}</span>
+                  </button>
+                ))}
               </div>
             );
           })()}
+          {/* a past flight is on the map: the card says so where it never scrolls away, with the way back. On a phone
+              the card covers the map, so going back also folds it: what comes back is the plane, live */}
+          {tripReplay != null && detail.kind === "aircraft" && (
+            <PastFlightBar where="card" name={tripName} startSec={tripReplay}
+                           onBack={() => { if (backToLiveRef.current() && cardFull) setDetailMin(true); }} />
+          )}
           {/* THE CARD'S ONE SCROLL REGION (same brief: "Fixed header (identity + Watch + Follow), one scroll
               region for details ... No nested scroll areas"): everything below the header, and below the
               plane's action row, scrolls here and nowhere else, for every card kind */}
@@ -20641,8 +20754,11 @@ export default function DataMapPage() {
                                       className={`vt-trip-row${on ? " on" : ""}`} aria-pressed={on}
                                       title={`${t.quality ? `[${String(t.quality).replace(/_/g, " ")}] ${t.quality_basis || ""} · ` : ""}${t.fixes} archived fixes · ${(t.callsigns || []).join("/") || "no callsign"} · durations are lower bounds (thinned sampling)`}
                                       onClick={() => {
-                                        setTripReplay(on ? null : t.start_t);
-                                        if (!on && Array.isArray(t.bbox) && t.bbox.length === 4) {
+                                        if (on) { if (backToLiveRef.current() && cardFull) setDetailMin(true); return; }
+                                        setTripReplay(t.start_t);
+                                        // each flight starts with its own time bar, not the last one's place in time
+                                        flightClockRef.current = { t: 0, live: true, playing: false };
+                                        if (Array.isArray(t.bbox) && t.bbox.length === 4) {
                                           // 2026-08-11 directive: a past log zooms to WHERE the
                                           // flight happened, then the curtain draws there. maxZoom
                                           // keeps short hops from slamming to street level; follow
@@ -20657,7 +20773,7 @@ export default function DataMapPage() {
                                           // drawn flight is on screen (the bar reopens the card)
                                           if (cardFull) setDetailMin(true);
                                         }
-                                        void showTrail("aircraft", hex, on ? undefined : { from: t.start_t, to: t.end_t });
+                                        void showTrail("aircraft", hex, { from: t.start_t, to: t.end_t });
                                       }}>
                                 <span className="vt-trip-when">
                                   {d0.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
@@ -20735,7 +20851,7 @@ export default function DataMapPage() {
           {/* actions + source tag — always visible without scrolling */}
           {((detail.actions && detail.actions.length > 0) || detail.sourceTag) && (
             <div className="vt-card-actions">
-              {(detail.actions ?? []).map((a) => (
+              {(detail.kind === "aircraft" ? [] : detail.actions ?? []).map((a) => (
                 <button key={a.label}
                         className={`vt-card-actbtn${a.primary ? " vt-card-actbtn-primary" : ""}`}
                         aria-pressed={a.label === "Inspect" && detail.kind !== "satellite" ? inspecting : undefined}

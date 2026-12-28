@@ -85,6 +85,8 @@ test("airportByIdent: exact ident lookup (case/whitespace-insensitive), unknown 
   assert.ok(sfo, "KSFO must resolve");
   assert.equal(sfo!.id, "KSFO");
   assert.ok(Math.abs(sfo!.la - 37.62) < 0.05 && Math.abs(sfo!.lo + 122.38) < 0.05);
+  // a code given out after the list was made finds the same airport, and never takes another one's
+  assert.equal(airportByIdent("KDJT")!.id, "KPBI"); assert.equal(airportByIdent("KPBI")!.id, "KPBI"); assert.equal(airportByIdent("SPJC")!.id, "SPIM");
   assert.equal(airportByIdent("ZZZZNOPE"), null);
   assert.equal(airportByIdent(""), null);
 });

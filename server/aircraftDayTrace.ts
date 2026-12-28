@@ -9,6 +9,9 @@
 // LIMITS. One request per plane per DAY_TRACE_TTL_MS however many people look, at most
 // DAY_TRACE_MAX_PER_MIN a minute in all, answers held in memory only. A failure is an
 // empty answer that says so: the app then draws the filed route, dashed, instead.
+// The requests count against adsb.lol's daily quota, which the watched planes live on
+// (dayTraceSource.ts): ten minutes between two for one plane, since the app joins its
+// own newer fixes to the day, and none once only the watched planes' part is left.
 // `upstream` says how the provider last answered (ok | none | refused | failed), so an
 // empty day can be told apart from a source that stopped answering (2026-12-28).
 import type { Express } from "express";
@@ -16,7 +19,7 @@ import { createDayTraceSource, dayTraceSource, type DayTraceSource } from "./day
 import { fetchDayTrace } from "./trackedPlanes";
 import { registerHeapGauge } from "./heapDiag";
 
-export const DAY_TRACE_TTL_MS = 3 * 60_000;
+export const DAY_TRACE_TTL_MS = 10 * 60_000;
 export const DAY_TRACE_EMPTY_TTL_MS = 60_000;
 export const DAY_TRACE_MAX_PER_MIN = 20;
 export const DAY_TRACE_CACHE = 24;

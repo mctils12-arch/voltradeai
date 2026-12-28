@@ -72,7 +72,9 @@ export class CraftCameraWriter {
   private held = false;
   private maxPitch: number | null = null;
   private probeEvery: number | null = null;
-  constructor(private readonly map: CameraMap, private readonly LngLat: new (lng: number, lat: number) => unknown) {}
+  /** the map's own jump, from before the host listens for other people's (craftCameraHost.watchFlights) */
+  private readonly jump: CameraMap["jumpTo"];
+  constructor(private readonly map: CameraMap, private readonly LngLat: new (lng: number, lat: number) => unknown) { this.jump = map.jumpTo; }
 
   /** can this MapLibre draw a raised centre? (false: the lock stays top-down over the craft) */
   ready(): boolean { try { return installGlobeCenterElevation(this.map.transform); } catch { return false; } }
@@ -131,7 +133,7 @@ export class CraftCameraWriter {
       map.fire("move");
       if (Math.abs(f.pose.zoom - this.lastZoom) > 1e-3) { this.lastZoom = f.pose.zoom; map.fire("zoom"); }
     } else {
-      map.jumpTo({ center, zoom: f.pose.zoom, bearing: f.pose.bearing, pitch: f.pose.pitch, elevation: f.pose.elevM, padding: pad });
+      this.jump.call(map, { center, zoom: f.pose.zoom, bearing: f.pose.bearing, pitch: f.pose.pitch, elevation: f.pose.elevM, padding: pad });
     }
     if (f.released) { this.letGo(); return; }
     if (nowMs - this.lastSettle >= SETTLE_EVERY_MS) { this.lastSettle = nowMs; map.fire("zoomend"); map.fire("moveend"); }

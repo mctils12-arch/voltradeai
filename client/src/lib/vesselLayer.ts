@@ -118,19 +118,23 @@ export class VesselLayer implements CustomLayerInterface {
   }
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
+  /** how long it is on screen, CSS px (0 = its symbol) */
+  getSelectedPx(): number { return this.shown ? this.shownPx : 0; }
 
   private paintSelected: (() => void) | null = null;
+  private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     const wake = () => { this.map?.triggerRepaint(); };
-    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, wake)) return false;
+    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
     const zoom = this.map?.getZoom() ?? 0, floor = selectedPx(zoom, freeShortSide(this.map), true, this.inspect);
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === "minimal";
     const px = Math.max(floor, s.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
     const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(s.model), wake);
     this.one.setItems([{ ...s, hi: true, close, floorPx: floor * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) }], s.mercX, s.mercY);
     if (!this.one.size) return false;
+    this.shownPx = px;
     this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
       this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }));
     return true;
@@ -144,7 +148,7 @@ export class VesselLayer implements CustomLayerInterface {
     const map = this.map as MapLibreMap, t = performance.now(), bufferW = gl.drawingBufferWidth || 1;
     const wake = () => { this.planKey = ""; this.planAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: the symbols come back now, not at the next plan
-    if (this.field.size && !this.field.prepare(gl, args, wake)) { this.planKey = ""; this.planAt = -1e9; }
+    if (this.field.size && !this.field.prepare(gl, args, this.map, wake)) { this.planKey = ""; this.planAt = -1e9; }
     if (t - this.planAt < PLAN_MS) return;
     this.planAt = t;
     const zoom = map.getZoom(), c = map.getCenter(), key = `${zoom.toFixed(2)}|${c.lng.toFixed(5)}|${c.lat.toFixed(5)}|${map.getBearing().toFixed(0)}|${map.getPitch().toFixed(0)}|${bufferW}|${isOverloaded()}|${this.shown}`;
@@ -162,7 +166,7 @@ export class VesselLayer implements CustomLayerInterface {
     // does not flip back to symbols while the next one downloads
     this.models.forEach((m) => requestCraft(m, wake));
     const loaded = cands.filter((k) => requestCraft(k.model, wake));
-    const ready = loaded.length && this.field.prepare(gl, args, wake) ? loaded : [];
+    const ready = loaded.length && this.field.prepare(gl, args, this.map, wake) ? loaded : [];
     const tier = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier ?? "full";
     const picked = planShips(ready, craftTriangleBudget(tier, isOverloaded()) / 2, zoom >= VESSEL_HI_ZOOM, craftTris);
     const ratio = cssPixelRatio(map, bufferW), ref = lonLatToMercator(c.lng, c.lat);

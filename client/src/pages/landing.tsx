@@ -207,7 +207,7 @@ export default function LandingPage() {
             // varied default (hashed by track id, stable across refreshes)
             // keeps the mix believable — real classification always wins
             // when the feed provides it (ADS-B type/category, AIS shiptype).
-            icons.registerIcons(globeMap);
+            icons.serveIcons(globeMap);
             const hash = (s: string) => {
               let h = 0;
               for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;

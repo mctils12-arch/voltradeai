@@ -60,7 +60,37 @@ Mouse moves over uptown, tilt 64, zoom 10.2, 24 layers on (48 questions a move),
 
 The hand cursor was the same at all 32 spots.
 
-## Left
+## The rest of the page work (Dec 28, 1:28 to 1:38 PM ET, same laptop, v1.0.1875)
+An airliner at 38,000 ft with its filed route, tilt 55, zoom 9.2, terrain, curtain, trail and tag on, 2560x1249. The test
+waits for the graphics chip after every frame, so the rates read a little low. `without` and `with` = the kept zoom, the
+canvas size and the ridden depth of #2268, switched in the open page:
+
+| | frames a second | middle / 99 in 100 / longest | page work | zoom events |
+|---|---|---|---|---|
+| without | 22.2 and 23.8 | 44 / 68 / 76 ms and 42 / 60 / 74 ms | 11.4 and 9.6 ms | 247 and 264 |
+| with | 23.4 and 24.7 | 42 / 58 / 79 ms and 40 / 58 / 63 ms | 9.0 and 8.3 ms | 0 |
+
+Page work is now about a fifth of a frame. The graphics chip has the rest: two ground passes of 752,640 triangles each,
+about 158,000 for 117 plane models, 49,000 for the track.
+
+## Second sitting (Dec 28, 2:24 to 2:32 PM ET, v1.0.1878, the tab in front, the chip's own timers)
+A CRJ900, tilt 66, zoom 9.2, terrain on (19 ground tiles), 2560x1305. The screen got 20 to 25 frames a second, middle
+frame 33 ms, longest 385 ms. On the chip, about 27 ms a frame: ground seen 10.8, ground for depths 7.4 to 9.2, other planes
+3.7, photo and hills into the ground pictures 3.5, the followed plane and its track 1.2, sky 0.6 to 1.2.
+
+The ground is bound by pixels, not triangles: a quarter of the triangles in the depth pass took it from 8.2 to 7.6 ms; half
+its width and height from 9.2 to 4.3. Triangles in bands of 8 took the seen ground from 10.8 to 9.2.
+
+Page work over 50 ms, 45 s: the map's drawing up to 552 ms; the name under the mouse (`useTapPick`) 19 times, 2.3 s in
+all, up to 179 ms; MapLibre's mouse move 22 times, 0.8 s. Both of the last wait for the chip: groundRay.ts.
+
+## Third sitting (Dec 28, 2:46 to 2:52 PM ET)
+The PC was slowed (one frame a second on an empty page), so only side-by-side numbers count. groundRay: a mouse move 47 and
+51 ms before, 7 and 5 after; 456 spots of ground 0.5 to 0.8 px from the chip's in the middle, 4 at most. The depth pass at
+half size: 7.7 to 5.5 ms. No gain on the ground seen from smaller copies of its pictures (mipmaps), less anisotropy, no
+blending, or far tiles first: 4.3 to 4.8 ms each time. The chip changes speed by itself: one view 11 ms, then 24.
+
+## Left (before #2268)
 About 20 ms of page work a frame outside the map's own drawing while a plane is followed (phone size): the
 follow camera's `jumpTo` 6, height questions 4, the route curtain's frame work 3, one read of `clientWidth` that forces a
 page layout 4. The rest of a track rebuild (samples, time zones, geometry) is about 20 ms and stays.
