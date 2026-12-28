@@ -246,14 +246,15 @@ import { courseBetween, type Craft } from "@/lib/orbital/craftPose";
 import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
-import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio, onSurface } from "@/lib/air/airLayer";
+import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio, onSurface, AIR_INST_STRIDE } from "@/lib/air/airLayer";
 // DEAD-RECKONING GLIDE (2026-07-18 "planes stopped moving"): between-poll
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
 import { readout } from "@/lib/air/groundReadout";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut } from "@/lib/air/planeMotion";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
+import { FleetMotion, type FleetAt } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
@@ -309,7 +310,7 @@ import {
   regionFamilies, familyIndex, collapseFamilies, isFamilyEntry, familyMasterNext, familyStatusLine, onIds,
   readPickerPrefs, writePickerPrefs, type RegionFamily, type FamilyEntry,
 } from "@/lib/regionPicker";
-import { lonLatToMercator } from "@/lib/orbital/satBuffer";
+import { lonLatToMercator, wrapMercDelta } from "@/lib/orbital/satBuffer";
 import { propagate } from "@/lib/orbital/propagate";
 import { readTerrainExag, TERRAIN_EXAG_KEY, TERRAIN_EXAG_MIN, TERRAIN_EXAG_MAX, TERRAIN_EXAG_DEFAULT } from "@/lib/terrainExag";
 import { bootMapView, CAMERA_SAMPLE_MS, layersToSave, MAP_VIEW_KEY, MapViewWriter, onPageLeave, readCamera, readMapView, reconcileLayers } from "@/lib/mapViewMemory";
@@ -5329,7 +5330,7 @@ export default function DataMapPage() {
   const airPayloadMetaRef = useRef<{ global: boolean; time: unknown; at: unknown; recvWallMs: number } | null>(null);
   // seconds of display glide the feed renderers are applying right now, so a
   // newly selected plane starts where its icon is drawn (set by the layer)
-  const airDrawnGlideSecRef = useRef<() => number>(() => 0);
+  const airDrawnAtRef = useRef<(row: any, nowMs: number) => { lon: number; lat: number }>((row) => row);
   // A live fix the watched-plane lookup found OUTSIDE the viewport feed
   // (worldwide snapshot / tracked registry — 2026-09-30 N843S): the curtain
   // seed below uses it when the clicked row is not in airPayloadRef yet.
@@ -6244,15 +6245,16 @@ export default function DataMapPage() {
   // display-datum altitude (displayAltReal), NaN = altitude gap.
   // 2026-11-19: it IS the selected plane's drawn position (planeMotion), with
   // its eased heading and whether it is an estimate (drawn faded).
-  const liveTailEndRef = useRef<{ lon: number; lat: number; altDisp: number; headingDeg: number | null; estimated: boolean } | null>(null);
+  const liveTailEndRef = useRef<{ lon: number; lat: number; altDisp: number; headingDeg: number | null; estimated: boolean; down: boolean } | null>(null);
   // the flight card's sentence about the drawn position (null while live);
   // state changes only when the sentence does
   const [planeNote, setPlaneNote] = useState<string | null>(null);
   const planeNoteRef = useRef<string | null>(null);
-  const syncPlaneNote = (n: string | null) => {
+  const [planePhase, setPlanePhase] = useState<MotionPhase>("live");
+  const syncPlaneNote = (n: string | null, phase: MotionPhase = "live") => {
     if (planeNoteRef.current === n) return;
     planeNoteRef.current = n;
-    setPlaneNote(n);
+    setPlaneNote(n); setPlanePhase(phase);
   };
   // the tail's terrain-following interior points, rebuilt at the glide step
   // cadence and reused by the per-frame tail in between
@@ -6903,7 +6905,7 @@ export default function DataMapPage() {
   const ingestSelectedLiveFix = (
     fid: string,
     sent: Crumb,
-    row: { lat: number; heading: number | null; velocity_ms: number | null; on_ground: boolean },
+    row: { lat: number; heading: number | null; velocity_ms: number | null; on_ground: boolean; vertical_rate_ms?: number | null },
     opts: { ageMs: number; vsFpm?: number | null },
   ): boolean => {
     const cur = airFollowLiveRef.current, fix = aboveSea(sent); // the crumbs keep the height as sent, like the archive
@@ -6913,6 +6915,7 @@ export default function DataMapPage() {
     const mfix: MotionFix = {
       lon: fix.lo, lat: fix.la, altM: fix.al, headingDeg: row.heading ?? null,
       speedMs: row.velocity_ms ?? null, onGround: !!row.on_ground,
+      climbMs: opts.vsFpm != null ? opts.vsFpm * 0.00508 : row.vertical_rate_ms ?? null,
     };
     if (cur && cur.id === fid) {
       // the SAME fix of a moving plane re-delivered (another source, an
@@ -7025,15 +7028,17 @@ export default function DataMapPage() {
       // that kept two of them in step) are gone with the second renderer.
       // (a plane the camera holds stands where the camera was aimed, until the camera moves again)
       const aim = heldPlaneRef.current.get(), aimed = aim?.id === fid ? aim : null;
+      // coming down without a report: the height ends at the field (lib/air/gapFlight)
+      if (lv.motion.climb < 0) setMotionField(lv.motion, groundElevationSync(lv.motion.lon, lv.motion.lat), frameNowMs ?? performance.now());
       const out = aimed?.drawn ?? stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
       const lo = out.lon, la = out.lat;
       const estimated = out.phase !== "live";
-      syncPlaneNote(planeMotionNote(out));
+      syncPlaneNote(planeMotionNote(out), out.phase);
       const li = st ? st.samples.length - 1 : -1;
       // ALTITUDE HOLD (2026-07-31): a live fix without altitude reuses the
       // track's last display altitude; NaN (an honest gap) with no track
       const toAlt = aimed && out.altM != null && Number.isFinite(aimed.elevM) ? aimed.elevM! : out.altM == null ? (st && li >= 0 ? st.altDisp[li] : NaN) : displayAltReal(map, out.altM, lo, la);
-      liveTailEndRef.current = { lon: lo, lat: la, altDisp: toAlt, headingDeg: out.headingDeg, estimated };
+      liveTailEndRef.current = { lon: lo, lat: la, altDisp: toAlt, headingDeg: out.headingDeg, estimated, down: out.down };
       if (!st || li < 0) {
         // no recorded track yet: the plane is still drawn, at the same point
         layer.setTail(null);
@@ -7125,7 +7130,7 @@ export default function DataMapPage() {
           // the SAME point the tail ends at: the motion model's drawn position
           lon = tailEnd ? tailEnd.lon : lv.motion.lon;
           lat = tailEnd ? tailEnd.lat : lv.motion.lat;
-          alt = lv.fix.al == null ? NaN : lv.fix.al; // the card reads the last fix's own height, above the sea
+          alt = lv.motion.altM ?? NaN; // the height it is drawn at, above the sea: the last report carried on at its climb rate, one number everywhere
           headingDeg = tailEnd?.headingDeg ?? lastLiveHeadingRef.current; // eased toward the broadcast track
           gsKt = lastLiveKtsRef.current; // broadcast (real feed value)
           // broadcast rate (fast lane) while it belongs to the current fix,
@@ -7138,7 +7143,8 @@ export default function DataMapPage() {
           gsKt = end.gap ? null : end.gsKt;
           vsFpm = end.gap ? null : end.vsFpm;
         } else return;
-        ground = onSurface({ flag: flightOnGroundRef.current, altM: alt, groundM: groundElevationSync(lon, lat), gsMs: gsKt == null ? null : gsKt * 0.5144 });
+        ground = !!tailEnd?.down || onSurface({ flag: flightOnGroundRef.current, altM: alt, groundM: groundElevationSync(lon, lat), gsMs: gsKt == null ? null : gsKt * 0.5144 });
+        if (tailEnd?.down) gsKt = null; // slowing on the runway: how fast is not known
         if (ground) vsFpm = 0; // a rate from before the wheels touched says nothing now
         // LIVE: the tracked plane is THIS layer's marker at the tail's own end
         // point (altitude included), and its 2D icon and 3D feed instance are
@@ -7223,7 +7229,8 @@ export default function DataMapPage() {
           : (Number.isNaN(alt) ? gZ : displayAltReal(map, alt, lon, lat));
         const altEl = tag.querySelector<HTMLElement>(".alt");
         const altTxt = !clock.live && pastSilentRef.current ? "not recorded here" : read.ground ? "On the ground" : Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
-        if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
+        const altShown = tailEnd?.estimated ? `${altTxt} · estimated` : altTxt;
+        if (altEl && altEl.textContent !== altShown) altEl.textContent = altShown;
         // placed by the layer while it draws, never here: this runs before the frame, and the camera may still move
         layer.setTag({ mercX: mm.x, mercY: mm.y, altM: tagAlt }, placeFlightTag);
       }
@@ -7846,10 +7853,7 @@ export default function DataMapPage() {
           const ageMs = (meta ? feedRowAgeMs(meta, row, Date.now()) : null) ?? 0;
           const tFeed = meta ? feedRowFixTimeSec(meta, row) : null;
           const fix = aboveSea({ lo: row.lon, la: row.lat, al: row.on_ground ? 0 : (row.altitude_m ?? null), t: tFeed ?? (Date.now() - ageMs) / 1000 });
-          const v = glideDegPerSec(row.lat, row.heading, row.velocity_ms, row.on_ground);
-          const g = v ? airDrawnGlideSecRef.current() : 0;
-          const motion = createPlaneMotion({ ...motionFixFromRow(row), altM: fix.al }, nowMs - ageMs, nowMs,
-            { lon: row.lon + (v?.dLon ?? 0) * g, lat: row.lat + (v?.dLat ?? 0) * g });
+          const motion = createPlaneMotion({ ...motionFixFromRow(row), altM: fix.al }, nowMs - ageMs, nowMs, airDrawnAtRef.current(row, nowMs));
           airFollowLiveRef.current = { id: detailTrailId, fix, motion };
         } else if (watchedSeedRef.current && watchedSeedRef.current.id === String(detailTrailId).toLowerCase()) {
           // opened from the watch/tracked list while outside the viewport
@@ -12491,6 +12495,33 @@ export default function DataMapPage() {
     customLayerRegistryRef.current.set("aircraft-3d", airLayer); // context-restore re-add
     (window as any).__vtAir = airLayer; // harness seam (prod-inert, like __vtMap)
     let airRows: any[] = []; // index-aligned to the instance buffer (picking)
+    // every plane but the tapped one is flown on between reports and through a short gap (lib/air/fleetMotion)
+    const fleet = new FleetMotion<any>();
+    // the ground, in heights as planes send them (lib/air/pressure sets those right only when they are drawn)
+    const fieldAsSent = (lon: number, lat: number) => { const g = groundElevationPeek(lon, lat); return g == null ? null : g + 1 - mslOf(1, lon, lat); };
+    const flyFleet = (d: any) => {
+      const nowMs = performance.now();
+      // the worldwide answer is only ever small icons from far out, where a minute's flight is a few pixels
+      if (!d || d.global === true || !Array.isArray(d.aircraft)) { fleet.clear(); return d; }
+      const meta = { time: d.time, recvWallMs: Date.now() };
+      return { ...d, aircraft: fleet.take(d.aircraft, nowMs, { ageMs: (a) => feedRowAgeMs(meta, a, Date.now()), fieldAt: fieldAsSent, carry: true }) };
+    };
+    const placed = (rows: any[]) => { const nowMs = performance.now(); return fleet.size ? rows.map((a) => fleet.placed(a, nowMs)) : rows; };
+    // what the instance buffer was built with, so a step moves heights by the difference only (no ground look-ups)
+    let builtZ = new Float32Array(0), builtAlt = new Float64Array(0);
+    const at0: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 }, at1: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 };
+    const stepFleet = (inst: Float32Array) => {
+      const nowMs = performance.now(), dt = AIR_GLIDE_STEP_MS / 1000;
+      for (let i = 0; i < airRows.length; i++) {
+        const id = airRows[i].icao24, p = fleet.at(id, nowMs, at0); if (!p) continue;
+        const q = fleet.at(id, nowMs + AIR_GLIDE_STEP_MS, at1)!, b = i * AIR_INST_STRIDE;
+        const m = lonLatToMercator(p.lon, p.lat), n = lonLatToMercator(q.lon, q.lat);
+        inst[b] = m.x; inst[b + 1] = m.y;
+        if (p.altM != null && Number.isFinite(builtAlt[i])) inst[b + 2] = Math.max(0, builtZ[i] + p.altM - builtAlt[i]);
+        inst[b + 6] = wrapMercDelta(n.x - m.x) / dt; inst[b + 7] = (n.y - m.y) / dt;
+      }
+      fleet.drawn(nowMs);
+    };
 
     const wire = () => wireLivePoints({
       id: "aircraft",
@@ -12511,7 +12542,7 @@ export default function DataMapPage() {
       iconMaxZoom: AIR_3D_MIN_ZOOM,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
       // layer; the note discloses exactly what the filter dropped.
-      transformData: (d: any) => applyAirlineFilter(d, airFilter),
+      transformData: (d: any) => flyFleet(applyAirlineFilter(d, airFilter)),
       onData: (d: any) => {
         // ONE display datum with the curtain/marker (displayAltReal):
         // terrain-off = AGL above the flat plane, terrain-on = MSL clamped
@@ -12539,11 +12570,15 @@ export default function DataMapPage() {
           // head of its own track — never a second time from this buffer
           const hide = hiddenIconHexRef.current;
           const shown = hide ? rowsNow.filter((a) => a?.icao24 !== hide) : rowsNow;
-          const built = buildAircraftInstances(shown, worldwide ? undefined : {
+          const built = buildAircraftInstances(worldwide ? shown : placed(shown), worldwide ? undefined : {
             displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, onGround ? altM : mslOf(altM, lon, lat), lon, lat, onGround, false),
           });
           airRows = built.rows;
+          builtZ = Float32Array.from(airRows, (_a, i) => built.inst[i * AIR_INST_STRIDE + 2]);
+          builtAlt = Float64Array.from(airRows, (a) => (a.on_ground ? NaN : a.altitude_m ?? NaN));
+          if (fleet.size) stepFleet(built.inst);
           airLayer.setInstances(built.inst, built.groups, built.models);
+          if (fleet.size) airLayer.setTickTime(); // placed as of now, whatever asked for the rebuild
           return built;
         };
         airPayloadRef.current = rowsIn; // terrain toggles re-datum without waiting a poll
@@ -12564,7 +12599,7 @@ export default function DataMapPage() {
         try {
           const fid = airCrumbsRef.current.id;
           if (fid) {
-            const live = (d.aircraft || []).find((x: any) => x.icao24 === fid);
+            const live = (d.aircraft || []).find((x: any) => x.icao24 === fid && !x.gap); // a report, never our own reckoning
             const liveCs = String(live?.callsign || "").trim();
             if (liveCs) selectedCallsignRef.current = { id: String(fid).toLowerCase(), callsign: liveCs };
             // B1: worldwide rows carry per-row ages (up to 10 min), not one
@@ -12594,12 +12629,13 @@ export default function DataMapPage() {
       glide: {
         rows: (d: any) => d.aircraft || [],
         withRows: (d: any, rows: any[]) => ({ ...d, aircraft: rows }),
-        velOf: (a: any) => glideDegPerSec(a.lat, a.heading, a.velocity_ms, a.on_ground),
+        // held by the fleet: toFeatures puts each one where it is now; the worldwide rows glide as they did
+        velOf: (a: any) => (fleet.size ? null : glideDegPerSec(a.lat, a.heading, a.velocity_ms, a.on_ground)),
         minZoom: AIR_GLIDE_2D_MIN_ZOOM,
-        maxSec: MAX_AIR_GLIDE_SEC,
+        get maxSec() { return fleet.size ? PLANE_HOLD_AFTER_SEC : MAX_AIR_GLIDE_SEC; },
         stepMs: AIR_GLIDE_STEP_MS,
       },
-      toFeatures: (d) => (d.aircraft || []).map((a: any) => {
+      toFeatures: (d) => { fleet.drawn(performance.now()); return placed(d.aircraft || []).map((a: any) => {
         const cls = classifyAircraft(a.type, a.category);
         return {
           type: "Feature",
@@ -12615,8 +12651,8 @@ export default function DataMapPage() {
             stale: !!a.stale, // B1 global feed: fix older than 2 min -> dimmed
           },
         };
-      }),
-      toVectors: (d) => (d.aircraft || [])
+      }); },
+      toVectors: (d) => placed(d.aircraft || [])
         .filter((a: any) => a.heading != null && !a.on_ground)
         .map((a: any) => ({
           type: "Feature",
@@ -12855,10 +12891,8 @@ export default function DataMapPage() {
     // at z8+ where the silhouettes own the map; the layer upgrades itself to
     // per-frame self-repaint at close zooms (shouldGlidePerFrame) and stops
     // at the honesty cap. No-op below the hand-off or with no planes.
-    const glideRepaintIv = window.setInterval(() => { airLayer.glideRepaintTick(); }, AIR_GLIDE_STEP_MS);
-    airDrawnGlideSecRef.current = () => {
-      try { return map.getZoom() >= AIR_GLIDE_2D_MIN_ZOOM ? airLayer.getGlideDtSec() : 0; } catch { return 0; }
-    };
+    const glideRepaintIv = window.setInterval(() => { airLayer.glideRepaintTick(fleet.size ? stepFleet : undefined); }, AIR_GLIDE_STEP_MS);
+    airDrawnAtRef.current = (row, nowMs) => fleet.at(row?.icao24, nowMs) ?? row;
     // THE SELECTED PLANE (2026-11-19) advances on the shared frame loop (Law
     // I): its drawn position, the tail that ends there, the tag and the card
     // readouts. Every frame only where a 300 ms step would be seen (close
@@ -12902,7 +12936,8 @@ export default function DataMapPage() {
       stopWire();
       window.clearInterval(glideRepaintIv);
       offPlaneFrame();
-      airDrawnGlideSecRef.current = () => 0;
+      airDrawnAtRef.current = (row) => row;
+      fleet.clear();
       try { map.off("click", onAir3dClick); } catch {}
       unregisterAir();
       try { delete (window as any).__vtAir; } catch {}
@@ -20506,6 +20541,7 @@ export default function DataMapPage() {
               <NoSignalBarText store={plannedRoute.store} active={filedIdent != null && tripReplay == null} seed={detail.noSignal?.seed}>
                 <span className="vt-bar-stats" ref={flightGridRef}>
                   <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
+                  {planeNote && <span className="vt-bar-est"> · {planePhase === "held" ? "last known" : "estimated"}</span>}
                 </span>
               </NoSignalBarText>
             ) : detail.peek ? (
@@ -20744,6 +20780,10 @@ export default function DataMapPage() {
               <div><div className="lbl">ALT AGL</div><div className="val" data-flight-stat="agl">—</div></div>
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
+              {/* the last report is over 30 s old: these are worked out from it, and past 2 min they stand still (lib/air/planeMotion) */}
+              {planeNote && detail.trailLastT != null && (
+                <div className="vt-flight-est" data-testid="plane-estimate" title={planeNote}>{planeMotionWord(planePhase, formatAge(detail.trailLastT) ?? "a while ago")}</div>
+              )}
             </div>
             </NoSignalPlan>
           )}
@@ -20875,7 +20915,7 @@ export default function DataMapPage() {
           {/* live-trail freshness — honesty machinery stays on the COMPACT
               card (PREMIUM EXPERIENCE STANDARD: every number visibly carries
               freshness), never buried behind the expander */}
-          {detail.trailLastT != null && tripReplay == null && (
+          {detail.trailLastT != null && tripReplay == null && !(detail.kind === "aircraft" && planeNote) && (
             <p className="vt-card-fresh">
               <span className="vt-trail-freshness" data-testid="trail-freshness" data-tick={freshTick}>
                 last position {formatAge(detail.trailLastT)}
@@ -20886,14 +20926,6 @@ export default function DataMapPage() {
           {detail.trailCollision && (
             <p className="vt-card-fresh" style={{ paddingTop: 4 }}>
               <span data-testid="trail-mmsi-collision" style={{ color: "var(--accent-orange)" }}>{detail.trailCollision}</span>
-            </p>
-          )}
-          {/* the plane keeps moving between fixes; once the last real fix is
-              over 30 s old the card says the drawn position is an estimate,
-              and past 2 min that it is held (lib/air/planeMotion.ts) */}
-          {detail.kind === "aircraft" && planeNote && (
-            <p className="vt-card-fresh" style={{ paddingTop: 4 }}>
-              <span data-testid="plane-estimate">{planeNote}</span>
             </p>
           )}
           {/* actions + source tag — always visible without scrolling */}

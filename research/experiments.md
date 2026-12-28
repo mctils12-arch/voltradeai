@@ -8,6 +8,25 @@ Owner, on a call: "the satellite sizing and things like that, so it has correct 
 
 ## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
 
+## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — EVERY PLANE FLIES ON THROUGH A SHORT GAP, HEIGHT INCLUDED (client/src/lib/air/gapFlight.ts, fleetMotion.ts new; planeMotion.ts, airLayer.ts, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, live planes. Draft on claude/map-sweep-planes; the card's words go to the owner with a picture first.
+ASK: "if you lose ADS-B data for a short period of time, you already know its altitude and its direction if it was descending or climbing, and you can just sort of calculate off of that".
+WAS: the tapped plane went on for 2 minutes at its last speed and track, with its height standing still. Every other plane was put down where it had been when it was last heard, glided 25 s, froze, and took the next answer in one step; one that dropped out of an answer vanished at once.
+MEASURED on adsb.lol's recorded flights of Dec 22 (ODbL; one 130 MB stretch of the day's file, 3,091 aircraft), 28,091 gaps cut into 2,347 planes. Off the real place, half / 9 in 10:
+  after 30 s  142 m / 1.2 km    after 1 min  562 m / 3.4 km    after 2 min  2.4 / 9.2 km    after 5 min  11.7 / 35 km    (standing still: 2.4, 4.9, 10 and 23 km, half)
+  cruise after 2 min 258 m / 4.8 km, climb 3.1 / 11.9, descent 1.5 / 8.4, low descent 3.1 / 7.4
+Height off, half: a climb after 30 s 144 ft (held 812), after 2 min 940 (3,485); a descent 70 (697) and 525 (2,506). In cruise the rate is noise: under 300 fpm the height holds.
+Landings, off the real place 60 s after touchdown, report 30 s before it, half: flying on 3.3 km, stopping dead at the field 1.5, slowing to a stop over 30 s 0.56 (1,288 landings).
+SO: 2 minutes for every plane at 40 kt or more, 30 s below that; the last climb rate; the height ends at the field and the plane rolls to a stop there. Keeping a turn going was no better in the middle (154 against 142 m after 30 s), so a turn is still not made up.
+CHANGED: 1) gapFlight.ts holds those rules, for the tapped plane and for all others. 2) fleetMotion.ts flies every other plane on from its own report, at that report's own time, closes on a new report over 1.5 to 12 s, and keeps one that drops out until its report is 2 minutes old. The worldwide view from far out is as it was. 3) The tapped plane's height, tag and card show one number, worked out the same way. 4) Past 30 s the card says "Estimated, last heard 48s ago" under its four readouts and the tag says "estimated"; past 2 minutes "Last known position". The long sentence is the tooltip.
+REPLAYED through the page's own code, 1,200 recorded flights, an answer every 15 s with reports 2 to 10 s old: off the real place, half, 1,275 m before and 32 m after; the largest step in 1,000, 2,384 m before and 184 m after. With a minute's gap in every three: planes on the map 67% of the time before, 99% after.
+COST, before and after: the page's own layer code run frame by frame at 60 a second for a minute on real recorded planes, drawing calls left out (this cloud computer, 3 runs each).
+  500 planes: 0.04 / 0.05 ms a frame, the slow one in 20 0.27 / 0.35, a new answer 1.2 / 3.1 ms.    3,000 planes: 0.16 / 0.17 ms a frame, 1.9 / 2.3, a new answer 4.1 / 10.3 ms.
+  So a frame costs the same (16.7 ms to spend at 60 a second); a new answer, every 15 s or every 2 s with a card open, costs 2 to 6 ms more. The models are picked once a step (3.3 a second, 4 before). NOT TIMED YET: the drawing itself, in a real browser.
+HEIGHTS: the field a plane comes down to is compared in heights as planes send them (lib/air/pressure), so a high or low pressure day does not land it early or late.
+NOT COVERED: ships (next); a plane that turns inside the gap; the selected altitude the autopilot sends is not used (it changed the middle error after 2 min from 940 to 807 ft).
+TESTS: fleetMotion 13. ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 11:40 ET) [PRODUCT] — The plane page looks like its design: Map, Fleet and Schedule, every airport, state names, no banners (client/src/planeapp, client/planeapp/public, vite.planeapp.config.ts, scripts/planeapp_pictures.ts, scripts/planeapp_lines.py) (v1.0.1888)
 TERRITORY: T-CLIENT, the plane page only. One server file changes (the fleet answer names a plane's type) and the shared airport list; no page of the main site.
 WHY: the owner on the live page, 2026-12-28: "get rid of credits and the have the states as well and like airport names and fleet tracking show me first how it would look like"; "Why does the plane tracker not look like what was rendered"; then on the first pictures "So I just wanted to see all airports not have big banners"; on the second set "Yes, put it live", once tested.
