@@ -1,6 +1,59 @@
 {
  "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo, and the last refused rebuild of each that has one (cleared when a build passes). Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
  "datasets": {
+  "asset_events": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "asset_events",
+   "version": "20261228T000427Z-ff4fc468",
+   "status": "published",
+   "built_at": "2026-12-28T00:04:27Z",
+   "builder": {
+    "script": "scripts/asset_events_build.py",
+    "git_sha": "e3be4d0dda501810349ef42dfa184cdbb7f3dcd4",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "US PHMSA pipeline accident and incident reports (via the DOT data portal, dataset 27nc-rsge)",
+     "as_of": "2026-02-27",
+     "licence": "US government work, public domain",
+     "id": "phmsa",
+     "url": "https://data.transportation.gov/d/27nc-rsge",
+     "feature_count": 7846,
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": "2026-02-27",
+   "licence": "US government work, public domain",
+   "attribution": "US PHMSA pipeline incident reports (public domain)",
+   "feature_count": 7846,
+   "coverage": {
+    "by_system.gt": 1996,
+    "by_system.hl": 5850
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/asset_events.pmtiles",
+     "bytes": 6060841,
+     "sha256": "b606756c16a56a39183757ba329c97f34276896099e0e6371a0e6f9471f4c8f2"
+    },
+    {
+     "path": "client/public/tiles/asset_events.meta.json",
+     "bytes": 881,
+     "sha256": "6a87f0be50918c13e0d3f1d35d74fbdcab3fd7ce8c6d037ae7388d7b65952877"
+    }
+   ],
+   "bytes": 6061722,
+   "content_hash": "sha256:ff4fc4686aa380bc9da81c529f47da7a82214bf3e8db2be2e74a3b1ed2646b7d",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "boundaries": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "boundaries",

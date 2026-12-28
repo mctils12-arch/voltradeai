@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type maplibregl from "maplibre-gl";
 import { apiRequest } from "@/lib/queryClient";
-import { CITY3D_MIN_ZOOM } from "@/lib/google3d";
+import { CITY3D_MIN_ZOOM, pauseMap } from "@/lib/google3d";
 import type { Place } from "./Google3dView";
 import "./google3dView.css";
 
@@ -23,6 +23,9 @@ export default function Google3dButton({ map }: { map: maplibregl.Map }) {
     const h = setInterval(read, 400);
     return () => clearInterval(h);
   }, [map]);
+  // the view covers the map: drawing under it took a quarter of the time the view needed to fill in
+  const open = start !== null;
+  useEffect(() => (open ? pauseMap(map) : undefined), [open, map]);
 
   if (!isOwner || !(status.data as { enabled?: boolean } | undefined)?.enabled) return null;
   return (

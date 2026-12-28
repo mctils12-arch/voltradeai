@@ -9,11 +9,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { MathUtils, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color, type Mesh, type MeshBasicMaterial, type Object3D } from "three";
+import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color, type Mesh, type MeshBasicMaterial, type Object3D } from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, FIRST_PASS, GOOGLE_ROOT, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import "./google3dView.css";
@@ -38,7 +38,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     try { renderer = new WebGLRenderer({ antialias: surfacePixelRatio() < 2, powerPreference: "high-performance" }); }
     catch { setProblem("This device could not start 3D graphics."); return; }
     const small = renderer.capabilities.maxTextureSize < 8192 || Math.min(el.clientWidth, el.clientHeight) < 700;
-    const detail = detailFor(small);
+    const detail = detailFor(small, el.clientWidth, el.clientHeight);
     renderer.setPixelRatio(Math.min(surfacePixelRatio(), detail.pixelRatio));
     el.appendChild(renderer.domElement);
 
@@ -46,7 +46,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     scene.background = new Color(0x9cc3e6);
     const camera = new PerspectiveCamera(50, 1, 1, 1e8);
     const tiles = new TilesRenderer(GOOGLE_ROOT);
-    tiles.errorTarget = detail.errorTarget;
+    tiles.errorTarget = detail.errorTarget * FIRST_PASS; // the whole view first, sharp second
     tiles.lruCache.maxBytesSize = detail.maxMB * MB;
     tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
     tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
@@ -57,6 +57,16 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     tiles.registerPlugin({ name: "VOLTRADE_GOOGLE_PROXY", fetchData: google3dFetch(fetch.bind(window), setProblem) });
     tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: draco }));
     tiles.registerPlugin(new TilesFadePlugin({ fadeDuration: 200 }));
+    // Choosing the pieces took 45 to 70 ms in the owner's Chrome, on every frame: it runs when the
+    // camera moved or a piece arrived, for at most a quarter of the time.
+    const choose = new Pace(100, 4);
+    // A still picture is drawn again only for what changed in it, at most ten times a second.
+    const redraw = new Pace(100);
+    let chose = false;
+    tiles.registerPlugin({ name: "VOLTRADE_PACE", doTilesNeedUpdate: () => (chose = choose.take(performance.now())) });
+    const on = (types: string[], fn: () => void) => { for (const t of types) tiles.addEventListener(t as "needs-update", fn); };
+    on(["needs-update", "load-error"], () => { choose.dirty = true; });
+    on(["needs-render", "load-model", "tile-visibility-change"], () => { redraw.dirty = true; });
     tiles.addEventListener("tile-visibility-change", (ev: unknown) => {
       const e = ev as { visible: boolean; tile?: { engineData?: { metadata?: { asset?: { copyright?: string } } } } };
       copyrights.change(e.tile?.engineData?.metadata?.asset?.copyright, e.visible ? 1 : -1);
@@ -108,6 +118,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     };
     tiles.addEventListener("tiles-load-end", () => {
       setReady(true);
+      if (tiles.errorTarget !== detail.errorTarget) { tiles.errorTarget = detail.errorTarget; choose.dirty = true; }
       if (settled || touched) return;
       const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
       if (g != null) { settled = true; place(g); }
@@ -127,12 +138,15 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
         bearing: MathUtils.radToDeg(Math.atan2(dir.dot(east), dir.dot(north))) };
     };
 
+    const seen = new Matrix4(), seenLens = new Matrix4();
+    let resized = true;
     const size = () => {
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       tiles.setResolutionFromRenderer(camera, renderer);
+      resized = true; // a new size clears the canvas
     };
     size();
     const ro = new ResizeObserver(size);
@@ -142,8 +156,15 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     const off = frameCore().register((dt, now) => {
       controls.update(Math.min(dt, 64) / 1000);
       camera.updateMatrixWorld();
+      const moved = resized || !seen.equals(camera.matrixWorld) || !seenLens.equals(camera.projectionMatrix);
+      if (moved) { seen.copy(camera.matrixWorld); seenLens.copy(camera.projectionMatrix); choose.dirty = true; resized = false; }
+      const t0 = performance.now();
+      chose = false;
       tiles.update();
-      renderer.render(scene, camera);
+      if (chose) choose.ran(t0, performance.now());
+      // a dropped request ends without an event: while anything loads, look again twice a second
+      else if ((tiles as unknown as { isLoading: boolean }).isLoading && choose.since(t0) > 500) choose.dirty = true;
+      if (moved || redraw.take(now)) { redraw.ran(now, now); renderer.render(scene, camera); }
       if (creditsDirty && now - creditsAt > 500) { creditsAt = now; creditsDirty = false; setCredits(copyrights.toString()); }
     }, PRIORITY.RENDER, { label: "google3d" });
 
