@@ -3,6 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+<<<<<<< HEAD
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
@@ -43,6 +44,22 @@ SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to 
 TESTS: 4 new.
 NOT CHECKED YET: in a browser with a live plane.
 ROLLBACK: revert.
+=======
+## 2026-12-28 (owner-asked, 12:46 ET) [PRODUCT] — A past flight whole, and the real planes around it, out of adsb.lol's daily archive (server/skyDay.ts, pastFlights.ts, pastAirport.ts, skyStore.ts, pastSky.ts, skyHelper.ts, skyReader.ts, skyRoutes.ts and pastSky.test.ts, new; scripts/sky_day_build.ts, new; server/r2Client.ts, server/routes.ts, script/build.ts) (v1.0.1886)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code. The map's side (the past flight view) is a change of its own.
+ASK (the owner, verbatim): "when I click on a past flight it get weird it should just show me the past flight not what it currently doing ... it shouldn't show other planes that are live ... but if we have the past data on the real planes from the past flight we could add those".
+MEASURED, OUR OWN RECORD: 715 of 715 hours held over 30 days, but thin. Dec 22, 14:45 to 15:45 ET, North Carolina to New York: 747 aircraft, most with one position, because the US-wide pass is archived about every 16 minutes. adsb.lol's archive for the same box and hour: 2,026 aircraft, half with 194 positions or more. The trip in the owner's photo (N131NN, "partial, joined mid-air at 14:30") is whole there: Miami, off the ground 12:50 ET, LaGuardia 15:16, on its stand 15:22.
+SOURCE: github.com/adsblol/globe_history_2026, ODbL 1.0 (credit and share-alike; may be sold), one release per UTC day, about 3.5 GB, out about 03:30 UTC the next day.
+BUILT: 1 scripts/sky_day_build.ts streams one day and writes one file of about 138 MB (Dec 22, 26 and 27: 139, 123, 138): every aircraft's place in the original archive, its flights with both airports, and all tracks thinned to the positions that change the drawn path, by area and hour, at two levels. 105 to 155 s and 1.2 GB of memory on 4 cores, never on the server. 2 GET /api/data/aircraft/past-track (one flight, stand to stand, every recorded position, read by range from the original), /past-flights (a plane's flights of the last days: airports, takeoff, landing), /past-sky (everything recorded in a box and a time, in the Time Machine's own track shape).
+ACCURACY against the untouched archive, about 5,750 moments of 400 aircraft: close-up level half within 28 m, worst 146 m, height worst 38 m; wide level half within 184 m, worst 1.1 km (about one pixel at the zooms it serves).
+SPEED (built server, this cloud computer, day files on disk): past-track 1.6 s the first time (one read from GitHub), past-flights 0.04 s, past-sky 0.4 to 1.3 s for a Miami to New York view over 2.5 hours.
+THE BOT'S SERVER: read in the same process it held about 150 MB more and paused the loop up to 55 ms, so it runs in a helper process that starts when asked and ends 60 s after. Main process before and after: 287 and 290 MB. Helper: 131 to 172 MB while it runs. It is handed the settings it reads, not the server's keys.
+WHO SEES WHAT: visitors get scheduled airline flights not marked private in the archive (filedPlanPrivacy.ts's rule) until the FAA's own list is in place; the signed-in owner gets everything. The answer says how many are held back, never which.
+NOT DONE: no day file is on the server and nothing makes them: without one the answers say the day isn't on the site yet, and the last days fall back to our own record, marked thin. Where they are kept and what makes them each night is the owner's decision (30 days are about 4 GB). The current day could come from the whole-day track of #2254, which asks adsb.lol through one shared gate in the main process.
+TESTS: 27 new, on a small day file built with the builder's own functions, through the real routes and the real helper process.
+ROLLBACK: revert; nothing else reads these files.
+STARVED: no.
+>>>>>>> origin/claude/past-sky
 
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
