@@ -18430,11 +18430,11 @@ async function main() {
           await route.fulfill({ response: res, json: body });
         });
         await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
-        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { d.aircraft = [{ ...d.aircraft[1], callsign: "NEAR1", lat: 38.5, lon: -97.8, velocity_ms: 0, on_ground: false }]; d.count = 1; } });
+        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { d.aircraft = [{ ...d.aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }]; d.count = 1; } });
         await page.route(/\/api\/data\/aircraft\/global/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
         await edit(/\/api\/data\/alerts(\?|$)/, (d) => { d.alerts = [{ id: "fx.area", event: "Flood Watch", severity: "Moderate", area: "Test area", ends: null, rings: [[[-101, 36], [-95, 36], [-95, 42], [-101, 42], [-101, 36]]] }]; d.count = 1; });
         await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
-        const drawn = () => page.evaluate(() => { const m = window.__vtMap; const n = (id) => (m?.getLayer(id) ? m.queryRenderedFeatures({ layers: [id] }).length : 0); return n("superfund-pts") >= 2 && n("aircraft-sym") >= 1 && n("alerts-fill") >= 1 && !m.isMoving(); }).catch(() => false);
+        const drawn = () => page.evaluate(() => { const m = window.__vtMap; const n = (id) => (m?.getLayer(id) ? m.queryRenderedFeatures({ layers: [id] }).length : 0); return n("superfund-pts") >= 2 && n("aircraft-sym") >= 1 && n("alerts-fill") >= 1 && m.loaded() && !m.isMoving(); }).catch(() => false);
         let up = false;
         for (let i = 0; i < 80 && !(up = await drawn()); i++) await page.waitForTimeout(300);
         if (!up) { fail("the test sites and the test area were not drawn"); continue; }
@@ -18465,7 +18465,8 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `data-tappick-${w}.png`) });
         await back();
         if ((await see()).ring) fail("the ring outlived its card");
-        await tap(await at(-97.915, 38.5));
+        await page.waitForFunction(() => !window.__vtMap.isMoving(), null, { timeout: 4000 }).catch(() => {});
+        await tap(await at(phone ? -97.915 : -97.93, 38.5)); // midway: 9 and 14 px apart
         info.two = await see();
         if (info.two.card || !["Left site", "NEAR1"].every((n) => info.two.list.slice(0, 2).includes(n)) || info.two.list[2] !== "Flood Watch") fail(`a tap between a site and a plane gave ${JSON.stringify(info.two)}`);
         const second = page.locator(".vt-pick-menu button").nth(1);

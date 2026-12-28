@@ -76,7 +76,7 @@ export const reach = (coarse: boolean) => coarse
   ? { point: 22, line: 18, lineOverArea: 9, close: 5, sure: 12 }
   : { point: 11, line: 10, lineOverArea: 5, close: 3, sure: 7 };
 
-const NOT_THINGS = /^(vt-trace|vt-picked|trail-)/;
+const NOT_THINGS = /^(vt-trace|vt-picked|trail-)|-veclines$/; // a trail, and the line from a plane or ship to where it is heading
 /** lines that cross everything: the line picker still names them where nothing else is near */
 const BACKDROP = /^(ne-|tz-|daynight)/;
 const MOVING = /^(aircraft|vessels|trains)-sym/;
