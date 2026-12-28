@@ -127584,6 +127584,17 @@ OVERLAP: #2186 (satellite camera) and #2190 (followed planes) rewrite the same f
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-27 (owner-asked site review, 18:45 ET) [REPAIR] — Research report and trade planner: a figure no source gives is "not available", never a sample value (alphadesk/ providers.py, analysis.py, options.py, engine.py, market.py, new yahoo.py; planner.tsx, research.tsx one line each; test_research_real_figures.py new) (v1.0.1825)
+TERRITORY: the alphadesk/ package and two client lines. No bot file: nothing in bot.ts, bot_engine.py or the daemon imports alphadesk or calls /api/research or /api/plan (searched).
+FOUND: LiveProvider started every object from SampleProvider (hash of the ticker) and only overwrote what a source gave, so gaps were shown and scored as live. On the live AAPL report of 2026-12-27, 16 of 23 scored lines were sample values: FCF margin, leverage, P/E vs own history, P/E vs sector, EV/EBITDA, forward P/E, short interest, days to cover, borrow fee, insider net, institutional flow, VIX, credit spreads, IV rank, put/call skew, implied vs realized. An unknown symbol got a whole invented company. A failed EDGAR read got invented filing text, and a failed quote gave the planner an invented price.
+CHANGED: 1 LiveProvider never touches SampleProvider; make_provider returns it only for --sample. 2 Real sources added: Yahoo (short interest, days to cover, forward P/E, EV/EBITDA, free cash flow, debt), Finnhub (insider net shares over 6 months, five-year P/E history), Alpaca indicative option quotes (implied volatility, 25-delta skew). 3 Still without a source we may show: borrow fee, institutional flow, sector P/E, IV rank, credit spreads, VIX (ICE and CBOE data are marked restricted in fredMacro.ts). 4 The score leaves a missing figure out, names it in the part's note, and weighs each part by the share it has. Under 40% there is no verdict, only a sentence. 5 A negative P/E or EV/EBITDA scored 100 ("cheap"); a loss-maker now has no P/E. 6 No options idea without an implied volatility. 7 Conviction is 0 to 100 and was printed "/10". 8 The sources are read side by side.
+EFFECT ON VERDICTS: they will change, because most of the old inputs were invented. Funds such as SPY have too few company figures and get no verdict.
+TESTS: test_research_real_figures.py 10 new (any use of SampleProvider by a live report fails). alphadesk selftest 80 of 80. Silent-handler pin for providers.py 6 to 0.
+NOT CHECKED: the new vendor reads against the real services (no keys here); visual harness not run. Check AAPL, a loss-maker and SPY on the live site after release.
+ROLLBACK: revert.
+NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
+STARVED: yes — the item under NEXT.
+
 ## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1831)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
