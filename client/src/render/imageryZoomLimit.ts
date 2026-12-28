@@ -168,12 +168,29 @@ export interface ZoomLimitMap {
   setMaxZoom(z: number | null): unknown;
   easeTo(o: { zoom: number; duration: number }): unknown;
   isMoving(): boolean;
-  transform?: { cameraToCenterDistance: number; width: number; height: number };
+  transform?: MapCamera;
+  /** MapLibre's copy of where the camera was asked to be (3D terrain, or a held object). */
+  _requestedCameraState?: MapCamera;
+}
+interface MapCamera { cameraToCenterDistance: number; width: number; height: number; apply?(from: unknown, constrain: boolean): void }
+
+/**
+ * The map's max zoom, on every camera it keeps. MapLibre's globe camera is
+ * three in one, and setMaxZoom tells the inner two only when the zoom changes
+ * with it. A camera standing AT the old stop does not change when the stop is
+ * raised, so the next pan or the start of a pinch copied the old stop back
+ * from the inner camera, and the view stayed stuck there (seen in Chrome on
+ * 2026-12-28: the Sahara's 16.48 held in Charlotte). Applied to itself, a
+ * camera passes its limits on.
+ */
+export function setMapMaxZoom(map: ZoomLimitMap, z: number): void {
+  map.setMaxZoom(z);
+  for (const t of [map.transform, map._requestedCameraState]) t?.apply?.(t, false);
 }
 
 /** What the clamp remembers between samples. */
-export interface ClampState { applied: number; easing: number | null; at: string; since: number }
-export const clampState = (baseMax: number): ClampState => ({ applied: baseMax, easing: null, at: "", since: 0 });
+export interface ClampState { easing: number | null; at: string; since: number }
+export const clampState = (): ClampState => ({ easing: null, at: "", since: 0 });
 
 /**
  * The clamp half: what to do with the map given the current stop. Raising the
@@ -186,7 +203,8 @@ export function applyZoomStop(map: ZoomLimitMap, stop: number | null, baseMax: n
   const z = map.getZoom(), c = map.getCenter(), at = `${z.toFixed(3)}|${c.lng.toFixed(6)}|${c.lat.toFixed(6)}`;
   if (at !== s.at || map.isMoving()) { s.at = at; s.since = nowMs; }
   const limit = Math.max(want, z > want + ZOOM_LIMIT.EPS ? z : -Infinity);
-  if (Math.abs(limit - s.applied) > 1e-6) { map.setMaxZoom(limit); s.applied = limit; }
+  // asked of the map, not remembered: whatever else moved its limit, it is right again on the next sample
+  if (Math.abs(limit - map.getMaxZoom()) > 1e-6) setMapMaxZoom(map, limit);
   if (z <= want + ZOOM_LIMIT.EPS) { s.easing = null; return; }
   if (z <= want + ZOOM_LIMIT.SLACK && s.easing !== want) return;
   if (nowMs - s.since < ZOOM_LIMIT.REST_MS) return;
@@ -226,7 +244,7 @@ export function stopWithCraft(stop: number | null, craft: ReturnType<CloserLook>
 export function attachImageryZoomLimit(map: ZoomLimitMap & object, closer: CloserLook = () => null, fetchJson?: FetchJson): () => void {
   const limiter = new ImageryZoomLimiter(fetchJson);
   live.set(map, limiter);
-  const baseMax = map.getMaxZoom(), state = clampState(baseMax);
+  const baseMax = map.getMaxZoom(), state = clampState();
   let last = -Infinity;
   const off = frameCore().register((_dt, nowMs) => {
     if (nowMs - last < ZOOM_LIMIT.SAMPLE_MS) return;
@@ -240,6 +258,6 @@ export function attachImageryZoomLimit(map: ZoomLimitMap & object, closer: Close
     off();
     limiter.dispose();
     if (live.get(map) === limiter) live.delete(map);
-    map.setMaxZoom(baseMax);
+    setMapMaxZoom(map, baseMax);
   };
 }

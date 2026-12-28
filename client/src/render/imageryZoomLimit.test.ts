@@ -2,8 +2,10 @@
 // zooming where Esri's imagery stops (and the placeholder is never drawn).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyZoomStop, clampState, ImageryZoomLimiter, stopWithCraft, ZOOM_LIMIT, type ClampState, type ZoomLimitMap } from "./imageryZoomLimit";
+import { applyZoomStop, clampState, ImageryZoomLimiter, setMapMaxZoom, stopWithCraft, ZOOM_LIMIT, type ClampState, type ZoomLimitMap } from "./imageryZoomLimit";
 import { ESRI_PROBE_MIN_ZOOM, esriZoomStop, PHOTO_PX_MOST, photoZoomStop, pickEsriResolution } from "../lib/baseImagery";
+import { RIG_BUTTON_MAX_ZOOM, zoomGoalStep } from "../lib/cameraRig";
+import { GlobeTransform, LngLat, MercatorTransform, type LngLatLike, type TestTransform } from "../lib/orbital/mapTransformForTests";
 
 /** A fake tilemap: data to `deepest` everywhere; records every URL and signal. */
 function fakeTilemap(deepest: number, opts: { hold?: boolean; fail?: boolean } = {}) {
@@ -113,7 +115,7 @@ function fakeMap(zoom: number, maxZoom = 22) {
 const run = (m: ReturnType<typeof fakeMap>, s: ClampState, stop: number | null, from: number, ms: number) => { for (let t = from; t <= from + ms; t += ZOOM_LIMIT.SAMPLE_MS) applyZoomStop(m, stop, 22, s, t); return from + ms; };
 
 test("the clamp: past the stop it goes no deeper at once, and backs off once at rest", () => {
-  const stop = esriZoomStop(13), m = fakeMap(17), s = clampState(22);
+  const stop = esriZoomStop(13), m = fakeMap(17), s = clampState();
   m.moving = true; // the wheel is still turning
   run(m, s, stop, 0, 2000);
   assert.deepEqual(m.log, ["max 17"], "no ease while it moves");
@@ -137,16 +139,16 @@ test("the clamp: past the stop it goes no deeper at once, and backs off once at 
 });
 
 test("the clamp: under the stop it is set directly, and never above the map's own", () => {
-  const m = fakeMap(11), s = clampState(22);
+  const m = fakeMap(11), s = clampState();
   run(m, s, 12.48, 0, 0);
   assert.deepEqual(m.log, ["max 12.48"]);
-  const n = fakeMap(11, 19), u = clampState(19);
+  const n = fakeMap(11, 19), u = clampState();
   applyZoomStop(n, 21, 19, u, 0);
-  assert.deepEqual([n.log, u.applied], [[], 19]);
+  assert.deepEqual([n.log, n.max], [[], 19]);
 });
 
 test("a pan to a place a little less sharp leaves the camera alone; a much less sharp one takes it back", () => {
-  const m = fakeMap(18.3), s = clampState(22);
+  const m = fakeMap(18.3), s = clampState();
   run(m, s, 18.48, 0, 1000);
   run(m, s, 18.0, 1100, 3000);
   assert.ok(!m.log.some((l) => l.startsWith("ease")));
@@ -189,4 +191,94 @@ test("a craft may be seen up close wherever it is: held, no stop; tapped, where 
   assert.equal(stopWithCraft(ocean, { ...ship, lng: 179.999 }, { lng: -179.999, lat: 2 }, view)! > 16, true, "across the date line");
   assert.equal(stopWithCraft(20, ship, ship, view), 20, "never farther than the ground allows");
   assert.equal(stopWithCraft(null, ship, ship, view), null);
+});
+
+// ── from a poor place to a sharp one, on MapLibre's own camera ──────────────
+type Cam = TestTransform & { maxZoom: number; cameraToCenterDistance: number; setMaxZoom(z: number): void; setLocationAtPoint(l: LngLatLike, p: { x: number; y: number }): void };
+const POOR = 16.48, SHARP = 19.48, SAHARA = [10, 23.5] as const, CHARLOTTE = [-80.8529, 35.2258] as const;
+
+/** ui/camera.ts's bookkeeping: with 3D terrain on, a copy takes the changes and lives until the camera rests. */
+function realMap(kind: "globe" | "flat", terrain: boolean) {
+  const tr = new (kind === "globe" ? GlobeTransform : MercatorTransform)({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 80, renderWorldCopies: true }) as Cam;
+  if (kind === "globe") (tr as unknown as { _globeness: number })._globeness = 0; // this close the globe is drawn flat
+  tr.resize(400, 800);
+  const m = {
+    transform: tr, _requestedCameraState: undefined as Cam | undefined, moving: false,
+    write(change: (t: Cam) => void) {
+      const t = terrain ? (m._requestedCameraState ??= tr.clone() as Cam) : tr;
+      change(t);
+      if (terrain) tr.apply(t.clone(), false);
+    },
+    rest() { m._requestedCameraState = undefined; m.moving = false; },
+    getCenter: () => tr.center, getZoom: () => tr.zoom, getMaxZoom: () => tr.maxZoom, isMoving: () => m.moving,
+    setMaxZoom(z: number | null) { m.write((t) => t.setMaxZoom(z ?? 22)); return m; },
+    easeTo(o: { zoom: number }) { m.write((t) => t.setZoom(o.zoom)); m.rest(); return m; },
+    /** a search, a link or a flight that ends there */
+    go(at: readonly [number, number], zoom: number) { m.write((t) => { t.setCenter(new LngLat(...at)); t.setZoom(zoom); }); m.rest(); },
+    /** two fingers (or a drag, by = 0): the hand slides a little before the first zoom step */
+    fingers(by: number) {
+      m.moving = true;
+      const at = { x: 210, y: 405 };
+      for (let i = 0; i <= 10; i++) m.write((t) => { const l = t.screenPointToLocation({ x: 200, y: 400 }); if (i && by) t.setZoom(t.zoom + by / 10); t.setLocationAtPoint(l, at); });
+      m.rest();
+    },
+    /** the + button: the rig's goal, written with jumpTo each frame */
+    button() {
+      for (let i = 0; i < 40; i++) m.go([tr.center.lng, tr.center.lat], zoomGoalStep(tr.zoom, tr.zoom, 0.25, 0, tr.maxZoom, SHARP > RIG_BUTTON_MAX_ZOOM ? tr.maxZoom : RIG_BUTTON_MAX_ZOOM));
+    },
+  };
+  return m;
+}
+/** zoomed right in where the photo is poor, then taken to where it is sharp, and the stop there found */
+function poorToSharp(m: ReturnType<typeof realMap>): { sample: (stop: number | null) => void } {
+  const s = clampState();
+  let t = 0;
+  const sample = (stop: number | null) => { t += ZOOM_LIMIT.SAMPLE_MS; applyZoomStop(m as unknown as ZoomLimitMap, stop, 22, s, t); };
+  m.go(SAHARA, 14); sample(POOR);
+  for (let i = 0; i < 3; i++) m.fingers(2);
+  assert.equal(m.getZoom().toFixed(2), String(POOR), "held at the poor place's stop");
+  m.go(CHARLOTTE, 17); sample(SHARP);
+  return { sample };
+}
+const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 0.01, `${what}: ${a}, not ${b}`);
+
+for (const kind of ["globe", "flat"] as const) for (const terrain of [true, false]) {
+  const on = `${kind}, 3D terrain ${terrain ? "on" : "off"}`;
+  test(`poor place to sharp place (${on}): a drag, a pinch, the buttons and a search all get the new stop`, () => {
+    for (const [what, act] of [
+      ["drag then pinch", (m: ReturnType<typeof realMap>) => { m.fingers(0); m.fingers(4); }],
+      ["pinch", (m: ReturnType<typeof realMap>) => { m.fingers(4); }],
+      ["buttons", (m: ReturnType<typeof realMap>) => { m.button(); }],
+      ["drag then buttons", (m: ReturnType<typeof realMap>) => { m.fingers(0); m.button(); }],
+      ["search", (m: ReturnType<typeof realMap>) => { m.go(CHARLOTTE, 21); }],
+      ["drag then search", (m: ReturnType<typeof realMap>) => { m.fingers(0); m.go(CHARLOTTE, 21); }],
+    ] as const) {
+      const m = realMap(kind, terrain);
+      poorToSharp(m); // and no sample after it: the limit has to hold through the gesture by itself
+      act(m);
+      near(m.getMaxZoom(), SHARP, `${what}, limit`);
+      near(m.getZoom(), SHARP, `${what}, zoom`);
+    }
+  });
+  test(`poor place to a followed plane (${on}): no stop from the ground, and it comes back after`, () => {
+    const m = realMap(kind, terrain), { sample } = poorToSharp(m);
+    const held = stopWithCraft(POOR, "held", { lng: 0, lat: 0 }, { camPx: 1300, shortSidePx: 400 });
+    m.go(SAHARA, 16); sample(POOR); m.fingers(3); sample(held);
+    m.fingers(0); m.go(SAHARA, 20.5);
+    near(m.getZoom(), 20.5, "close to the plane");
+    m.fingers(0);
+    near(m.getMaxZoom(), 22, "limit while held");
+    sample(POOR); m.moving = false; for (let i = 0; i < 8; i++) sample(POOR);
+    near(m.getZoom(), POOR, "back to the ground's stop");
+  });
+}
+
+test("a limit something else moved is right again on the next sample", () => {
+  const m = realMap("globe", true), { sample } = poorToSharp(m);
+  m.write((t) => t.setMaxZoom(POOR));
+  sample(SHARP);
+  near(m.getMaxZoom(), SHARP, "limit");
+  setMapMaxZoom(m as unknown as ZoomLimitMap, 22);
+  m.fingers(0);
+  near(m.getMaxZoom(), 22, "given back");
 });
