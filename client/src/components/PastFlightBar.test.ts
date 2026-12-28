@@ -35,7 +35,7 @@ test("one press puts back the track, the clock, the readouts and the view, in th
   const at = [
     "setTripReplay(null)", "activeTrailRangeRef.current = null",
     "flightClockRef.current = { t: 0, live: true, playing: false }",
-    "paintFollowedTrail()", "updateFlightMarker()", 'showTrail("aircraft", id)', "resumeFollow()",
+    "paintFollowedTrail()", "updateFlightMarker()", 'showTrail("aircraft", id)', "resumeFollow(",
   ].map((s) => { const i = f.indexOf(s); assert.ok(i >= 0, s); return i; });
   assert.deepEqual([...at].sort((x, y) => x - y), at);
   // the live track kept from before is drawn first: a read that fails must not leave the past one on the map

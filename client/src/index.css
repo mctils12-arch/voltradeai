@@ -5026,7 +5026,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* where it is narrow the time goes under the flight */
 .vt-past-flight-card .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
 .vt-past-flight-card .vt-past-flight-when { margin-left: 0; }
-.vt-past-flight-card { flex: none; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
+/* what its record holds, small, under the line and its button */
+.vt-past-flight-more { flex: 1 0 100%; display: flex; flex-direction: column; gap: 2px; padding-right: 6px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); }
+.vt-past-flight-about { font-size: 12.5px; color: var(--text-primary); }
+.vt-past-flight-more a { color: var(--text-tertiary); text-decoration: underline; text-underline-offset: 2px; }
+.vt-past-flight-card { flex: none; flex-wrap: wrap; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
 @media (max-width: 767px) {
   /* under the search field, which keeps the phone's top edge */
   .vt-past-flight-map { top: 66px; width: max-content; }
@@ -6387,18 +6391,21 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 .vt-card-section-sub { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--text-tertiary); }
 .vt-trip-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; flex: none;
+  width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px;
   background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
   color: #c4d6f7; text-align: left; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11.5px;
+  font-family: var(--font-body); font-size: 12px;
 }
 .vt-trip-row:hover { background: rgba(120, 168, 255, 0.12); }
 .vt-trip-row:active { background: rgba(120, 168, 255, 0.18); }
 .vt-trip-row.on { border-color: var(--accent, #4d9fff); background: rgba(77, 159, 255, 0.16); color: #fff; }
+/* the route leads; when, and what the record lacks, under it */
+.vt-trip-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 8px; line-height: 1.4; }
+.vt-trip-route { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: #eaf1ff; }
 .vt-trip-when { color: var(--text-secondary); white-space: nowrap; }
-.vt-trip-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dbe7ff; }
-.vt-trip-dur { color: var(--text-tertiary); white-space: nowrap; }
+.vt-trip-missing { color: var(--text-tertiary); }
+.vt-trip-dur { flex: none; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vt-trip-more {
   min-height: 36px; border-radius: 8px; border: 1px dashed rgba(120, 168, 255, 0.28);
   background: transparent; color: var(--accent-bright, #7cc4ff); cursor: pointer;

@@ -17612,7 +17612,7 @@ async function main() {
         if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
         const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
         dcInfo[`firstRow_${tag}`] = firstRow;
-        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        if (!/PHX to LAS/.test(firstRow) || !/1 h 30 min/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected PHX to LAS, 1 h 30 min)`);
         await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
         await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(250);

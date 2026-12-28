@@ -16,7 +16,7 @@ import type maplibregl from "maplibre-gl";
 import { registerLayer } from "../../render/layerContract.ts";
 import { AIR_INST_STRIDE, AirLayer, buildAircraftInstances, maxFeatures, vramBudget, type AircraftInstanceInput } from "./airLayer.ts";
 import { MAX_AIR_GLIDE_SEC } from "./airGlide.ts";
-import { prepareFleet, headAt, mercX, mercY, type FleetTrack, type Head, type WindowHexIn } from "./fleetModel.ts";
+import { fixIndexAtOrBefore, prepareFleet, headAt, mercX, mercY, type FleetTrack, type Head, type WindowHexIn } from "./fleetModel.ts";
 import { bboxParam, cameraQueryBBox, needsRefetch, type BBox } from "./replayCamera.ts";
 import { distMeters } from "./trackModel.ts";
 
@@ -49,7 +49,8 @@ export interface PastPlane extends AircraftInstanceInput { icao24: string; calls
 export function planesAt(tracks: readonly FleetTrack[], types: ReadonlyMap<string, string | null>, t: number, mid?: { lng: number; lat: number }): { rows: PastPlane[]; heads: Head[]; tracks: FleetTrack[] } {
   const rows: PastPlane[] = [], heads: Head[] = [], out: FleetTrack[] = [];
   for (const tr of tracks) {
-    const h = headAt(tr, t);
+    // heard now, or on its way between two heard positions; the Time Machine holds a lost plane a while, a past day need not
+    const k = fixIndexAtOrBefore(tr, t), h = k >= 0 && (t === tr.t[k] || (k < tr.n - 1 && !tr.gapBefore[k + 1])) ? headAt(tr, t) : null;
     if (!h || (mid && distMeters(mid.lat, mid.lng, h.lat, h.lon) > FAR_SIDE_M)) continue;
     const ground = !Number.isFinite(h.altM), on = headAt(tr, t + 10);
     const speed = on && !ground ? distMeters(h.lat, h.lon, on.lat, on.lon) / 10 : 0;
@@ -118,7 +119,8 @@ export class PastSky {
   at(t: number, rate: number): void {
     const jumped = rate !== this.rate || t < this.t || Math.abs(t - this.t) > Math.max(30, rate);
     this.t = t; this.rate = rate;
-    if (jumped || this.now() - this.placedAt >= PAST_STEP_MS) this.place();
+    // standing still, every change is shown at once: the last move of a drag has no next one to carry it
+    if (jumped || (rate === 0 && t !== this.placedT) || this.now() - this.placedAt >= PAST_STEP_MS) this.place();
   }
 
   /** put every plane where it was (again) */

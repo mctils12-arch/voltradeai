@@ -181,3 +181,16 @@ export function trackBounds(points: readonly RawTrackPoint[]): [[number, number]
   }
   return [[w, s], [e, n]];
 }
+
+export interface Free { left: number; top: number; right: number; bottom: number }
+/** the camera that has the whole trip in the part of the map the card and the time bar leave free */
+export function tripView(b: [[number, number], [number, number]], view: { w: number; h: number }, pad: Free, maxZoom = 11): { center: [number, number]; zoom: number } {
+  const y = (lat: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360)) / (2 * Math.PI);
+  const y0 = y(b[1][1]), y1 = y(b[0][1]), dx = Math.max(1e-9, (b[1][0] - b[0][0]) / 360), dy = Math.max(1e-9, y1 - y0);
+  // room for the tag, the plane's own size and the tilt
+  const w = Math.max(80, view.w - pad.left - pad.right) * 0.8, h = Math.max(80, view.h - pad.top - pad.bottom) * 0.74;
+  const zoom = Math.min(maxZoom, Math.log2(Math.min(w / dx, h / dy) / 512));
+  const lat = (Math.atan(Math.exp((0.5 - (y0 + y1) / 2) * 2 * Math.PI)) * 360) / Math.PI - 90;
+  const lng = (b[0][0] + b[1][0]) / 2;
+  return { center: [((lng + 540) % 360) - 180, lat], zoom: Math.max(1, zoom) };
+}
