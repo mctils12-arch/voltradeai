@@ -170,6 +170,26 @@
    }
   },
   {
+   "id": "wells",
+   "label": "Offshore oil and gas wells (BOEM, Sodir, NSTA registers)",
+   "layer": "wells",
+   "storage": "repo",
+   "builder": "scripts/wells_build.py",
+   "builder_note": "three steps, run by hand: build (--boem register|gis --out DIR), scripts/tileset_bake.py DIR/spec.json, then --publish ARCHIVE through the shrink guard",
+   "artifacts": [
+    "client/public/tiles/wells.meta.json",
+    "client/public/tiles/wells.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.05,
+    "by_source.boem": 0.05,
+    "by_source.sodir": 0.05,
+    "by_source.nsta": 0.05
+   }
+  },
+  {
    "id": "data_centers",
    "label": "Data centers (OpenStreetMap telecom= / building= data_center, nearest mapped substation)",
    "layer": "data_centers",

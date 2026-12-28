@@ -1344,6 +1344,11 @@
    "row": "dataset:cell_sites",
    "note": "client fetches /cellsites/cell_sites.json (scripts/cell_sites_build.py; FCC cellular licence locations compiled by HIFLD)"
   },
+  "wells": {
+   "source": "row",
+   "row": "dataset:wells",
+   "note": "client reads /tiles/wells.pmtiles + wells.meta.json (scripts/wells_build.py; BOEM, Sodir and NSTA registers)"
+  },
   "data_centers": {
    "source": "row",
    "row": "dataset:data_centers",

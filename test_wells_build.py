@@ -139,3 +139,32 @@ def test_aggregate_counts_exactly_the_wells_not_drawn_individually_at_each_zoom(
         lon, lat = f["geometry"]["coordinates"]
         assert abs(((lon + 180) / deg) % 1 - 0.5) < 1e-6 and abs(((lat + 90) / deg) % 1 - 0.5) < 1e-6   # the cell centre
     assert len({f["id"] for f in agg}) == len(agg)
+
+
+def gis_row(api, code, x=-90.2, y=27.8, **kw):
+    a = {"API_NUMBER": api, "STATUS": code, "TYPE_CODE": "D", "WELL_NAME": " A003", "OPERATOR": "02957",
+         "SPUD_DATE": "5/8/1984", "DEPTH": "2315", **kw}
+    return {"attributes": a, "geometry": {"x": x, "y": y}}
+
+
+def test_boem_map_service_rows_have_the_register_shape_and_say_what_they_lack():
+    recs, meta = wb.boem_gis_records({"features": [
+        gis_row("608115007000", "PA"), gis_row("2", "CNL"), gis_row("3", "COM", x=0, y=0), gis_row("4", "DRL", x=None),
+        gis_row("5", "COM", x=-119.6, y=34.3), gis_row("6", "ZZ", x=-150.0, y=70.5), gis_row("7", "TA", x=-72.0, y=39.0)]})
+    assert meta["rows"] == 7 and meta["dropped_cancelled"] == 1 and meta["no_position"] == 2
+    r = recs[0]
+    assert (r["status"], r["spud"], r["wd_m"], r["n"]) == ("abandoned", "1984-05-08", round(2315 * 0.3048, 1), "A003")
+    assert r["op"] == "BOEM company number 02957" and r["datum"] == "wgs84" and "since" not in r and "lease" not in r
+    assert [x["region"] for x in recs] == ["Gulf of America", "Pacific", "Alaska", "Atlantic"]
+    assert recs[2]["status"] == "unknown"
+    assert set(wb.to_feature(r)["properties"]) <= set(wb.FIELDS) | {"source", "confidence", "zg"}
+
+
+def test_committed_meta_file_agrees_with_the_served_archive():
+    root = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(root, wb.META_REL)) as f:
+        meta = json.load(f)
+    s = meta["summary"]
+    assert s["count"] == sum(s["by_source"].values()) == sum(s["by_status"].values()) == sum(x["feature_count"] for x in meta["sources"])
+    assert {x["id"]: x["feature_count"] for x in meta["tileset"]["sublayers"]}["wells"] == s["count"]
+    assert os.path.getsize(os.path.join(root, wb.TILES_REL)) > 1_000_000

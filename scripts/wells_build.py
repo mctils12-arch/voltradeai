@@ -5,8 +5,10 @@ RAW reference geography, no predictive claim. Owner 2026-12-07: "add oil rigs an
 pipe lines and the info on them". Map Master Prompt Part 4 (Agent C): wells from
 regulators' open data, drawn by STATUS from the source's own status field.
 
-OUTPUT (never the repo): <out>/spec.json + <out>/wells.geojsonl. The lead's
-scripts/tileset_bake.py validates and bakes them; the lead publishes to R2.
+OUTPUT: <out>/spec.json + <out>/wells.geojsonl (never the repo). scripts/tileset_bake.py
+validates and bakes them; `--publish <baked>.pmtiles` then writes the served pair
+client/public/tiles/wells.pmtiles + wells.meta.json (about 16 MB, the way the towers and
+dams tilesets are served, so no bucket keys are needed).
 
 SOURCES (licences read at the source 2026-12-08):
   boem   BOEM Data Center, Borehole raw data (US Outer Continental Shelf: Gulf, Pacific,
@@ -22,6 +24,10 @@ SOURCES (licences read at the source 2026-12-08):
          NSTA Open User Licence: "You are free to ... exploit the Information commercially
          and non-commercially"; attribution "Contains information provided by the OGA"
          (the NSTA was the OGA).
+         BOEM also serves the same wells from its map service (--boem gis, MMC_Layers layer 1):
+         fewer fields (no operator name, lease, status date or drilled depth; the operator is a
+         BOEM company number) but BOEM has converted the positions to WGS84. Used when the
+         register's zip cannot be read; the edition of 2026-12-27 is built this way.
   NOT used: Global Energy Monitor (the download form's non-commercial promise, pending the
   owner: research/wishlist.md); paid well databases (Enverus, S&P/IHS, Rystad).
 
@@ -58,6 +64,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import time
 import urllib.parse
@@ -68,6 +75,7 @@ from datetime import date, datetime, timezone
 USER_AGENT = "voltradeai-reference-geography/1.0 (wells layer build)"
 BOEM_URL = "https://www.data.boem.gov/Well/Files/BoreholeRawData.zip"
 BOEM_PAGE = "https://www.data.boem.gov/Well/Borehole/Default.aspx"
+BOEM_GIS_URL = "https://gis.boem.gov/arcgis/rest/services/BOEM_BSEE/MMC_Layers/MapServer/1"
 SODIR_URL = "https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer/5000"
 NSTA_URL = ("https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services/"
             "UKCS_offshore_wellbore_top_holes_(WGS84)/FeatureServer/0")
@@ -106,7 +114,7 @@ NSTA_KIND = {"EXPLORATION": "exploration", "APPRAISAL": "exploration", "DEVELOPM
              "INJECTION": "injection"}
 
 SOURCES = {
-    "boem": {"name": "BOEM Data Center, Borehole raw data (US OCS)", "url": BOEM_URL,
+    "boem": {"name": "BOEM, wells on the US Outer Continental Shelf", "url": BOEM_URL,
              "licence": "US government information, public", "licence_url": "https://www.data.boem.gov/Main/Disclaimer.aspx",
              "licence_clause": "Information presented on this website is considered public information and may be "
                                "distributed or copied.", "commercial_use": True, "share_alike": False},
@@ -142,6 +150,7 @@ FIELDS = {
     "region": {"type": "string", "note": "region or area"},
     "rig": {"type": "string", "note": "drilling facility as the register names it"},
     "rigtype": {"type": "string", "note": "drilling facility type / fixed-or-mobile, as the register says"},
+    "datum": {"type": "string", "enum": ["nad27", "wgs84"], "note": "BOEM only: nad27 = the register's Gulf positions, unshifted; wgs84 = converted by BOEM"},
     "u": {"type": "string", "note": "source page"},
     "sid": {"type": "string", "note": "the source's own id (API well number, Sodir npdid, NSTA well registration no.)"},
 }
@@ -264,7 +273,46 @@ def boem_records(zip_bytes):
             "td_m": num(r.get("BH_TOTAL_MD"), FT_TO_M), "tvd_m": num(r.get("WELL_BORE_TVD"), FT_TO_M),
             "wd_m": num(r.get("WATER_DEPTH"), FT_TO_M),
             "lease": clean(r.get("SURF_LEASE_NUMBER")), "region": BOEM_REGION.get((r.get("REGION_CODE") or "").strip()),
+            "datum": "nad27" if (r.get("REGION_CODE") or "").strip() == "G" else None,
             "u": BOEM_PAGE,
+        })
+    return recs, meta
+
+
+def boem_gis_region(lon, lat):
+    """The OCS region a point lies in, by the coast it is off (the map service states none)."""
+    if lon < -140 or lon > 0:
+        return "Alaska"
+    if lon < -110:
+        return "Pacific"
+    return "Gulf of America" if lon < -81.5 and lat < 31 else "Atlantic"
+
+
+def boem_gis_records(doc):
+    """BOEM's map service rows -> the same record shape as boem_records."""
+    recs, meta = [], {"rows": 0, "dropped_cancelled": 0, "no_position": 0, "codes": {}}
+    for f in doc.get("features", []):
+        a, g = f.get("attributes") or {}, f.get("geometry") or {}
+        meta["rows"] += 1
+        code = (a.get("STATUS") or "").strip().upper()
+        meta["codes"][code] = meta["codes"].get(code, 0) + 1
+        if code in BOEM_DROP:
+            meta["dropped_cancelled"] += 1
+            continue
+        lon, lat = g.get("x"), g.get("y")
+        if not isinstance(lon, (int, float)) or not isinstance(lat, (int, float)) or not (lon or lat):
+            meta["no_position"] += 1
+            continue
+        ty = (a.get("TYPE_CODE") or "").strip().upper()
+        co = clean(a.get("OPERATOR"))
+        recs.append({
+            "source": "boem", "sid": (a.get("API_NUMBER") or "").strip(), "lon": lon, "lat": lat,
+            "status": BOEM_STATUS.get(code, "unknown"),
+            "code": f"{BOEM_STATUS_WORDS.get(code, code or 'no status code')} (BOEM {code or 'blank'})",
+            "kind": BOEM_TYPE.get(ty, "unstated"), "purpose": BOEM_TYPE_WORDS.get(ty),
+            "n": clean(a.get("WELL_NAME")), "op": f"BOEM company number {co}" if co else None,
+            "spud": us_date(a.get("SPUD_DATE")), "wd_m": num(a.get("DEPTH"), FT_TO_M),
+            "region": boem_gis_region(lon, lat), "datum": "wgs84", "u": BOEM_PAGE,
         })
     return recs, meta
 
@@ -417,7 +465,7 @@ def spec(counts, as_of, retrieved):
                 {"minzoom": 8, "rule": "status in (abandoned, unknown): every remaining well"},
             ],
             "confidence_rule": "source for every well: positions and attributes as the register publishes them "
-                               "(BOEM Gulf positions are NAD27, unshifted)",
+                               "(BOEM's register gives Gulf positions on NAD27, unshifted; its map service gives them in WGS84)",
             "max_age_h": 24 * 45, "rebuild_every_h": 24 * 30, "shrink": {"max_drop_fraction": 0.05},
         }],
     }
@@ -460,23 +508,75 @@ def summarize(recs):
     return out
 
 
+DATASET_ID, BUILDER = "wells", "scripts/wells_build.py"
+TILES_REL = "client/public/tiles/wells.pmtiles"
+META_REL = "client/public/tiles/wells.meta.json"
+
+
+def manifest_inputs(meta):
+    """The dataset manifest's facts, read from the served meta file."""
+    return {"sources": [{k: x[k] for k in ("id", "name", "url", "as_of", "licence", "feature_count")}
+                        | {"commercial_use": True, "share_alike": False} for x in meta["sources"]],
+            "licence": "US public information; NLOD 2.0; NSTA Open User Licence", "attribution": meta["attribution"],
+            "feature_count": meta["summary"]["count"],
+            "coverage": {f"by_source.{k}": v for k, v in meta["summary"]["by_source"].items()}}
+
+
+def publish(archive, out_dir, override_reason=None):
+    """A baked archive -> the served pair (wells.pmtiles, wells.meta.json), through the shrink guard."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import dataset_manifest as dm
+    with open(os.path.join(out_dir, "spec.json")) as f:
+        sp = json.load(f)
+    with open(os.path.join(out_dir, "build_summary.json")) as f:
+        built = json.load(f)
+    counts, summary = built["counts"], built["summary"]
+    regs = [x for x in sp["sources"] if x["id"] != AGG_SOURCE]
+    meta = {
+        "built_at": dm.utc_now_iso(), "source_date": min(x["as_of"] for x in regs), "attribution": sp["attribution"],
+        "sources": [{k: x[k] for k in ("id", "name", "url", "as_of", "licence", "licence_url", "feature_count")} for x in regs],
+        "summary": summary,
+        "tileset": {"minzoom": 0, "maxzoom": MAXZOOM,
+                    "sublayers": [{"id": "wells_agg", "feature_count": counts[AGG_SOURCE]}, {"id": "wells", "feature_count": summary["count"]}]},
+    }
+    tiles_tmp, meta_tmp = os.path.join(out_dir, "wells.pmtiles.candidate"), os.path.join(out_dir, "wells.meta.json.candidate")
+    shutil.copyfile(archive, tiles_tmp)
+    with open(meta_tmp, "w") as f:
+        json.dump(meta, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    m = dm.publish_repo_build(
+        DATASET_ID, [(TILES_REL, tiles_tmp), (META_REL, meta_tmp)], built_at=meta["built_at"], builder_script=BUILDER,
+        override_reason=override_reason, **manifest_inputs(meta))
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']})")
+    return meta
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", help="directory for the downloaded registers (resumable)")
     ap.add_argument("--out", required=True, help="output directory for spec.json + wells.geojsonl (scratchpad, never the repo)")
+    ap.add_argument("--boem", choices=("register", "gis"), default="register", help="BOEM's register zip, or its map service")
+    ap.add_argument("--publish", metavar="ARCHIVE", help="serve this baked archive of --out: client/public/tiles/wells.pmtiles + its meta file, and stop")
+    ap.add_argument("--allow-shrink", metavar="REASON")
     args = ap.parse_args(argv)
+    if args.publish:
+        print(json.dumps(publish(args.publish, args.out, args.allow_shrink)["tileset"]))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
-    boem_zip = cached(args.cache, "boem_borehole.zip", lambda: http(BOEM_URL), binary=True)
+    if args.boem == "gis":
+        boem_file, (b, bm) = "boem_gis.json", boem_gis_records(cached(args.cache, "boem_gis.json", lambda: arcgis_all(BOEM_GIS_URL)))
+    else:
+        boem_file, (b, bm) = "boem_borehole.zip", boem_records(cached(args.cache, "boem_borehole.zip", lambda: http(BOEM_URL), binary=True))
     sodir = cached(args.cache, "sodir_wellbores.json", lambda: arcgis_all(SODIR_URL))
     nsta = cached(args.cache, "nsta_tophole.json", lambda: arcgis_all(NSTA_URL))
-    b, bm = boem_records(boem_zip)
     s, sm = sodir_records(sodir)
     n, nm = nsta_records(nsta)
     recs = b + s + n
     if len(recs) > MAX_FEATURES:
         raise SystemExit(f"{len(recs)} wells exceed the declared cap {MAX_FEATURES}")
-    as_of = {"boem": fetched_date(args.cache, "boem_borehole.zip"), "sodir": fetched_date(args.cache, "sodir_wellbores.json"),
+    as_of = {"boem": fetched_date(args.cache, boem_file), "sodir": fetched_date(args.cache, "sodir_wellbores.json"),
              "nsta": fetched_date(args.cache, "nsta_tophole.json")}
     counts = write_contract(recs, args.out, as_of)
     summary = {"written": args.out, "counts": counts, "summary": summarize(recs), "sources": {"boem": bm, "sodir": sm, "nsta": nm}}
