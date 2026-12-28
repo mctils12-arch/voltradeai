@@ -693,13 +693,14 @@ export function installLoadedMap(map: unknown): Restore {
       return ground ? ground.drawing(() => stock.apply(this, args)) : stock.apply(this, args);
     } finally { order?.release(); }
   };
-  // label placement comes right before drawing, in the same go
+  // label placement comes right before drawing, in the same go; labels over 3D
+  // ground ask for the terrain under them too
   const st = m.style as StyleLike & { _updatePlacement?(...a: unknown[]): unknown };
   const place = st._updatePlacement;
   if (typeof place === "function") {
     const placing = function (this: unknown, ...args: unknown[]): unknown {
       order?.hold();
-      try { return place.apply(this, args); } catch (e) { order?.release(); throw e; }
+      try { return ground ? ground.drawing(() => place.apply(this, args)) : place.apply(this, args); } catch (e) { order?.release(); throw e; }
     };
     st._updatePlacement = placing;
     undo.push(() => { if (st._updatePlacement === placing) st._updatePlacement = place; });

@@ -127876,3 +127876,13 @@ CHANGED: one picture of the live map's own space junk layer over satellite image
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1866)
+ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
+FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
+CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
+MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, not on the live map yet.
+PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
+TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
+ROLLBACK: revert.
+STARVED: no.
