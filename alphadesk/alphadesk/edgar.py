@@ -146,7 +146,7 @@ def press_release_url(raw: str, page_url: str) -> Optional[str]:
     """The address of the press release an 8-K attaches (Exhibit 99.x), from the
     link in its own exhibit list. Only a document on sec.gov, never another site."""
     for m in _LINK_RE.finditer(raw):
-        row = html_to_text(raw[max(0, m.start() - 1500):m.start()] + " " + m.group(2))
+        row = html_to_text(raw[max(0, m.start() - 4000):m.start()] + " " + m.group(2))
         numbers = re.findall(r"(?<![\d.$])(\d{1,3})\.\d{1,2}(?![\d.])", row)
         if numbers and numbers[-1] == "99":
             url = urllib.parse.urljoin(page_url, m.group(1))
