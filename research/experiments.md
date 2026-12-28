@@ -127898,7 +127898,7 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
-## 2026-12-27 (owner-asked, 21:15 ET) [PRODUCT] — Map symbols look like what they are, with a dark outline that draws; the same symbol in the Layers list and on the tapped card (client/src/lib/mapIcons.ts, layerSymbols.ts new; dams.ts, tideGauges.ts, mapInteractions.ts, datamap.tsx, landing.tsx, FlightProcedures.tsx) (v1.0.1858)
+## 2026-12-27 (owner-asked, 21:15 ET) [PRODUCT] — Map symbols look like what they are, with a dark outline that draws; the same symbol in the Layers list and on the tapped card (client/src/lib/mapIcons.ts, layerSymbols.ts new; dams.ts, tideGauges.ts, mapInteractions.ts, datamap.tsx, landing.tsx, FlightProcedures.tsx) (v1.0.1859)
 TERRITORY: the flat symbol registry and where it is shown. The 3D models (#2210), the wind arrow (#2207) and the space junk shapes are not touched.
 ASK (Mike, verbatim): "And I want symbols to look more like what they are it hard to tell like the dam".
 FOUND: 1 every registry shape was a plain 40 px mask handed to maplibre as a distance field. It is not one, so edges came out jagged on phones and the dark outline almost every layer asks for never drew. 2 Of 132 drawings, about 90 were hard to read at 18 px: thin lines, empty space around a small picture, or a sign that does not say the thing (a dam was a triangle, a tank farm three rings, an air monitor a box). 3 The Layers list used stock interface icons (waves for a dam), and a card showed no symbol.
