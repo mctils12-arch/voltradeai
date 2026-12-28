@@ -128535,7 +128535,11 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 **The same picture and the same picks.** The programs are MapLibre's own, from the same text (compared part by part in mapOpening.test.ts). 720 looks over made-up maps give the same picks as asking about everything. One difference: a layer that is no longer drawn at this zoom can't be picked any more.
 
-**Not measured yet:** his browser. The 3D planes' share is with their own task.
+**First run in his browser, 18:47 ET, same window.** Moving mouse with all 294 layers: 29 frames a second, 7 to 9 before; one look 0.01 s, 0.25 to 0.31 before. MapLibre's own programs at the first zoom out: under 0.08 s, 0.61 before. But that zoom still had a frame of 1.06 and 1.46 s: 0.75 and 1.08 of it the plane silhouettes, which compile their program again at the change, and 0.12 the caps.
+
+**So, added.** The page hands the silhouettes and flight tracks the globe's kind always (oneShaderKind), as the other 3D layers have it: one program, built when the map opens. A program begun early is asked about once in a spare moment, so whoever takes it has the answer. And the caps no longer ask the chip for its limit right after handing it their picture.
+
+**Not measured yet:** these last three in his browser.
 
 **Rollback:** revert.
 

@@ -398,7 +398,9 @@ export class PoleCapLayer implements CustomLayerInterface {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
     if (aniso) {
-      const max = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number;
+      // MapLibre asked for it when the map was made; asking again waits for the picture just handed over (0.08 s)
+      const max = (this.map as unknown as { painter?: { context?: { extTextureFilterAnisotropicMax?: number } } } | null)?.painter?.context?.extTextureFilterAnisotropicMax
+        ?? gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number;
       gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, max);
     }
   }

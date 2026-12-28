@@ -97,7 +97,7 @@ interface Build { program: WebGLProgram; ready: boolean; ground: boolean; stubs:
 interface Ahead { which: string; more: unknown[]; projection: unknown; terrain: boolean; build: Build }
 /** call back when the page has time to spare, `ms` from now at the earliest; returns the way to call it off */
 type Spare = (work: () => void, ms: number) => Restore;
-const inSpareTime: Spare = (work, ms) => {
+export const inSpareTime: Spare = (work, ms) => {
   if (typeof window === "undefined") return none;
   let idle = 0;
   const idleWait = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;

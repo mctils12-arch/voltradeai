@@ -10,6 +10,9 @@
 //    instead of building it once each.
 // A browser without the extension builds it on the spot, as before.
 
+import type { CustomRenderMethodInput } from "maplibre-gl";
+import { inSpareTime } from "../mapOpening";
+
 interface Entry { program: WebGLProgram; shaders: WebGLShader[]; ready: boolean; failed: boolean }
 interface ParallelCompile { COMPLETION_STATUS_KHR: number }
 
@@ -93,6 +96,17 @@ export function craftShaderKind(gl: AnyGl, map: unknown, sd: ShaderKind): Shader
   if (/^#define GLOBE\b/m.test(sd.define)) { if (!globeKind.has(gl)) globeKind.set(gl, sd); return sd; }
   return globeShaderKind(gl, map) ?? sd;
 }
+/**
+ * The same for a layer whose own code builds for the kind it is handed (the
+ * plane silhouettes, flight tracks): it is always handed the globe's. The first
+ * zoom out of a visit stood still for 0.55 to 1.1 s while the silhouettes'
+ * program was built again (owner's PC, 2026-12-28).
+ */
+export function oneShaderKind<L extends { render(gl: AnyGl, args: CustomRenderMethodInput): void }>(layer: L, map: unknown): L {
+  const render = layer.render;
+  layer.render = function (gl, args) { render.call(this, gl, { ...args, shaderData: craftShaderKind(gl, map, args.shaderData) }); };
+  return layer;
+}
 /** the globe's kind before any frame has been drawn; null on a flat-only map */
 function globeShaderKind(gl: AnyGl, map: unknown): ShaderKind | null {
   let k = globeKind.get(gl);
@@ -135,6 +149,22 @@ export function beginProgram(gl: AnyGl, vert: string, frag: string): void {
   }
   const list = mine.get(key);
   if (list) list.push(program); else mine.set(key, [program]);
+  const todo = unasked.get(gl);
+  if (todo) todo.push(program); else { unasked.set(gl, [program]); inSpareTime(() => askNext(gl, 0), ASK_MS); }
+}
+/** The first question about a finished program goes to the graphics chip and waits for all it was given before: 30 to
+ *  45 ms each in the middle of a zoom. So it is asked once in a spare moment, one program at a time; the browser keeps
+ *  the answer, and where the program's variables are, for whoever takes it. */
+const unasked = new WeakMap<AnyGl, WebGLProgram[]>(), ASK_MS = 250, ASKS = 80;
+function askNext(gl: AnyGl, tries: number): void {
+  const todo = unasked.get(gl) ?? [], ext = isLost(gl) ? null : (gl.getExtension("KHR_parallel_shader_compile") as ParallelCompile | null);
+  if (!ext || !todo.length || tries >= ASKS) { unasked.delete(gl); return; }
+  const i = todo.findIndex((p) => gl.isProgram(p) ? gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR) : true);
+  if (i >= 0) {
+    const [p] = todo.splice(i, 1);
+    if (gl.isProgram(p) && gl.getProgramParameter(p, gl.LINK_STATUS)) gl.getUniformLocation(p, "u_matrix");
+  }
+  inSpareTime(() => askNext(gl, i >= 0 ? 0 : tries + 1), ASK_MS);
 }
 /** The same, for a layer whose vertex part is made for MapLibre's globe. */
 export function beginGlobeProgram(gl: AnyGl, map: unknown, vert: (prelude: string, define: string) => string, frag: string): void {

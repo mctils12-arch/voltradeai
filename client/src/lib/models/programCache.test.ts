@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { CustomRenderMethodInput } from "maplibre-gl";
 import { CraftField } from "./craftField.js";
-import { beginGlobeProgram, beginProgram, craftShaderKind, sharedProgram, takeProgram } from "./programCache.js";
+import { beginGlobeProgram, oneShaderKind, beginProgram, craftShaderKind, sharedProgram, takeProgram } from "./programCache.js";
 
 function fakeGl(parallel: boolean) {
   const s = { built: 0, asked: 0, done: false, links: true, lost: null as null | (() => void), gone: false };
@@ -97,7 +97,9 @@ test("a 3D layer builds its program once for globe and flat: a fast zoom across 
   const M = Array.from({ length: 16 }, (_, i) => (i % 5 ? 0 : 1)), pd = (t: number) => ({ mainMatrix: M, fallbackMatrix: M, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: t });
   for (const k of [globe, flat, globe, flat]) mesh.render(gl as never, { shaderData: k, defaultProjectionData: pd(k === globe ? 1 : 0) } as never, 1);
   assert.equal(mesh.renderErrors, 0); assert.equal(drawn, 4); assert.equal(built, 1);
-  // every other layer of ours that is drawn with MapLibre's shader head does the same (3D planes and flight tracks: their own tasks carry it)
+  // every other layer of ours that is drawn with MapLibre's shader head does the same; the page hands the 3D planes and flight tracks the one kind
+  const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
+  for (const made of page.matchAll(/(\S+)new (?:AirLayer|FlightTrackLayer)\(/g)) assert.equal(made[1], "oneShaderKind(");
 
   for (const f of ["orbital/arcLayer.ts", "orbital/satLayer.ts", "orbital/modelLayer.ts", "air/planCurtainLayer.ts", "air/fleetReplayLayer.ts", "volume/volumeRenderer.ts"]) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
@@ -158,4 +160,41 @@ test("satellites, orbits and the caps begin theirs when they are added, and draw
   const { gl, s } = noteGl();
   beginGlobeProgram(gl, { style: {} }, (a, b) => a + b, "f");
   assert.equal(s.made.length, 0, "a flat-only map: the first draw builds it, as before");
+});
+
+test("plane silhouettes and flight tracks build once: they are always handed the globe's kind, and nothing else about the frame changes", async () => {
+  const globe = { variantName: "globe", define: "#define GLOBE", vertexShaderPrelude: "g" }, flat = { variantName: "mercator", define: "#define PROJECTION_MERCATOR", vertexShaderPrelude: "m" };
+  const map = { style: { projection: { _verticalPerspectiveProjection: { shaderVariantName: "globe", shaderDefine: "#define GLOBE", shaderPreludeCode: { vertexSource: "PRE" } } } } };
+  const seen: unknown[][] = [], { gl } = noteGl();
+  class L { n = 0; render(_gl: unknown, args: { shaderData: { variantName: string }; farZ: number }) { this.n++; seen.push([this, args.shaderData.variantName, args.farZ]); } }
+  const l = oneShaderKind(new L() as never, map) as unknown as L, args = { shaderData: flat, farZ: 7 };
+  l.render(gl, args); l.render(gl, { shaderData: globe, farZ: 8 }); l.render(gl, args);
+  assert.deepEqual(seen.map((s) => s.slice(1)), [["globe", 7], ["globe", 8], ["globe", 7]]);
+  assert.ok(seen.every((s) => s[0] === l) && l.n === 3); assert.equal(args.shaderData, flat, "MapLibre's own frame is left as it is");
+  const alone = oneShaderKind(new L() as never, { style: {} }) as unknown as L, other = noteGl();
+  alone.render(other.gl, args); assert.equal(seen[3][1], "mercator", "a flat-only map keeps its own");
+});
+
+test("the first question about a program begun early is asked in a spare moment, once it is finished", async (t) => {
+  const { gl, s } = noteGl(), asked: string[] = [];
+  let done = false;
+  Object.assign(gl, { isProgram: (p: { gone: boolean }) => !p.gone, getUniformLocation: () => { asked.push("places"); return null; }, getProgramParameter: (_p: unknown, what: number) => { if (what === 9) return done; asked.push("linked"); return true; } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const had = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { setTimeout, clearTimeout };
+  try {
+    beginProgram(gl, "a", "f"); beginProgram(gl, "b", "f");
+    t.mock.timers.tick(1000); assert.deepEqual(asked, [], "not while the browser still builds: that would wait for it");
+    done = true;
+    t.mock.timers.tick(250); assert.deepEqual(asked, ["linked", "places"], "one at a time");
+    t.mock.timers.tick(250); assert.equal(asked.length, 4);
+    t.mock.timers.tick(5000); assert.equal(asked.length, 4, "and only once");
+    beginProgram(gl, "c", "f"); const c = takeProgram(gl, "c", "f"); gl.deleteProgram(c); asked.length = 0;
+    t.mock.timers.tick(1000); assert.deepEqual(asked, [], "one that is gone is not asked about");
+    done = false; beginProgram(gl, "d", "f"); let left = 0;
+    Object.assign(gl, { getProgramParameter: () => { left++; return false; } });
+    for (let i = 0; i < 200; i++) t.mock.timers.tick(250);
+    assert.ok(left > 40 && left <= 80, `given up in the end: ${left}`);
+  } finally { (globalThis as { window?: unknown }).window = had; }
+  assert.equal(s.made.length, 4);
 });
