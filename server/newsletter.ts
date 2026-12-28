@@ -98,7 +98,7 @@ function loadIssue(filename: string): IssueFull | null {
 }
 
 /** Get all valid issues sorted newest-first. */
-function loadAllIssues(): IssueFull[] {
+export function loadAllIssues(): IssueFull[] {
   if (!fs.existsSync(CONTENT_DIR)) {
     console.warn(`[NEWSLETTER] Content directory missing: ${CONTENT_DIR}`);
     return [];

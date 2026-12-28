@@ -154,13 +154,6 @@ function AppShell() {
       <Route path="/contact" component={ContactPage} />
       <Route path="/credits" component={CreditsPage} />
       <Route path="/developers" component={DevelopersPage} />
-      {/* Single-segment path deliberately: vite.config.ts's base:"./" bakes
-          relative asset URLs into index.html, so any route with 2+ path
-          segments (e.g. "/account/api-keys") resolves "./assets/x.js"
-          against the wrong directory and 404s in production — confirmed
-          against the built dist/public output, filed in open_questions.md.
-          Every other top-level marketing/account route here is flat for
-          the same reason; keep new ones flat too. */}
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/cameras" component={CameraWallPage} />

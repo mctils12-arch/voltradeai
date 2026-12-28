@@ -1,7 +1,9 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { siteOrigin } from "./accountGuards";
 import { CC_KEEP, loadFileVersions } from "./fileVersions";
+import { headFor, publishedIssues, withHead } from "./pageHead";
 
 /**
  * File extensions that are only ever a FILE, never a page of the app. A request
@@ -111,13 +113,15 @@ export function serveStatic(app: Express, distDir?: string) {
     // `packed` holds only names found in distPath, so req.path cannot leave it
     res.sendFile(`${req.path.slice(1)}.br`, { root: distPath }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
   });
-  app.use(express.static(distPath, { setHeaders: cacheHeaders }));
+  // index: false, so the front page gets its head below like every other page
+  app.use(express.static(distPath, { setHeaders: cacheHeaders, index: false }));
 
   // SPA fallback: any unmatched route returns a fresh index.html.
   // No-cache headers ensure the user always gets the latest bundle references.
   // A missing FILE is a 404, never the page (see FILE_EXTENSIONS). express.static
   // has already answered every file the folder holds, so reaching here with a
   // file extension means it is not there.
+  const page = fs.readFileSync(path.join(distPath, "index.html"), "utf8");
   app.use("/{*path}", (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.setHeader("Pragma", "no-cache");
@@ -128,6 +132,7 @@ export function serveStatic(app: Express, distDir?: string) {
       res.status(404).type("text/plain").send("Not found");
       return;
     }
-    res.sendFile(path.resolve(distPath, "index.html"));
+    const head = headFor(pathname, publishedIssues);
+    res.status(head.status).type("html").send(withHead(page, head, siteOrigin()));
   });
 }

@@ -1,16 +1,8 @@
 // Every page had the same browser title, so tabs, history and bookmarks could
 // not be told apart (site review 2026-12-27). Name first, then the site.
 import { useEffect } from "react";
+import { PAGES, SITE_NAME } from "../../../shared/pages";
 import { getActiveTicker, subscribeActiveTicker } from "./activeTicker";
-
-export const SITE_NAME = "VolTradeAI";
-
-const ROUTES: Record<string, string> = {
-  "/login": "Sign in", "/reset": "Set a new password", "/pricing": "Pricing", "/about": "About",
-  "/newsletter": "Newsletter", "/careers": "Careers", "/contact": "Contact", "/credits": "Credits",
-  "/terms": "Terms", "/developers": "Developers", "/apikeys": "API keys", "/admin": "Admin",
-  "/cameras": "Camera wall",
-};
 
 const TABS: Record<string, string> = {
   analyze: "Trade", scanner: "Screener", watchlist: "Watchlist", research: "Research", news: "News",
@@ -47,7 +39,7 @@ export function pageName(path: string, hash: string, ticker?: string | null): st
   const flat = path.replace(/\/$/, "");
   // the front page keeps its own title; an issue of the newsletter names itself
   if (!flat || flat.startsWith("/newsletter/")) return null;
-  return ROUTES[flat] ?? "Page not found";
+  return PAGES[flat]?.name ?? "Page not found";
 }
 
 export function pageTitle(path: string, hash: string, ticker?: string | null): string | null {
