@@ -4276,12 +4276,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* Phase 3a imagery capture-date chip — bottom-left inside the map page
    (the page already clears the mobile tab bar), left of the compact
    maplibre attribution. Never intercepts map gestures. */
-/* EARTH TWIN E3 follow-up: 3D-aircraft hover tooltip (altitude on hover).
-   position:fixed + cursor clientX/clientY (set inline by the effect) so it
-   tracks the pointer regardless of the map container's own offset;
-   pointer-events:none so it can never intercept the mousemove/click it is
-   reacting to. Desktop-hover-only by construction (mousemove never fires
-   from touch), so it costs nothing on mobile — no separate touch path. */
 /* COMBINED BOTTOM STATUS BAR (2026-07-22 human directive: "build our own
    [scale] … put that and the capture data in one thing at the bottom …
    less words"): scale bar + distance · zoom · capture date, one element,
@@ -6556,6 +6550,12 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   }
   .vt-map-page.vt-profile-open .vt-site-card:not(.vt-card-closed):not(.vt-site-card-min):not(.vt-space-card) {
     max-height: min(85vh, var(--vt-card-room, 85vh));
+  }
+  /* the floating Legend (bottom-left) covered the card's lower half and its
+     controls: while a card sits in its default spot the Legend steps to the
+     right of it (a dragged card or Legend keeps the user's placement) */
+  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-space-card):not([style*="left:"])) .vt-legend-float:not([style*="left:"]) {
+    left: 432px;
   }
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-detbody,
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-trips-list,

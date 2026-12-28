@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { boxesIntersect, middleOf, boxInside, floatOrder, placeClear, shrinkToClear, FOLD_PX, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
+import { boxesIntersect, boxInside, floatOrder, placeClear, shrinkToClear, FOLD_PX, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
 import { isPanelDragging, panelDragProps } from "./panelLayout.ts";
 
 const B = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
@@ -33,8 +33,6 @@ test("placeClear: the measured 1440 case — the open Legend over the open card 
 
 test("placeClear: where it is when nothing is in the way; null when there is no room", () => {
   const legend = B(500, 300, 272, 200);
-  const page = B(0, 0, 1280, 800), card = B(68, 64, 352, 288), away = placeClear(B(18, 340, 272, 366), [card, middleOf(page)], page)!;
-  assert.ok(!boxesIntersect({ ...away, width: 272, height: 366 }, middleOf(page)), "off the middle, where a click brings what it picked");
   assert.deepEqual(placeClear(legend, [B(0, 56, 300, 300)], PAGE), { left: 500, top: 300 });
   // a phone with the sheet over all of it
   const phone = B(0, 56, 390, 788);

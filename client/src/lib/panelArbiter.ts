@@ -85,9 +85,6 @@ export function placeClear(r: Box, obstacles: readonly Box[], bounds: Box, gap =
   return best;
 }
 
-const MIDDLE_PX = 160;
-export const middleOf = (b: Box): Box => ({ left: b.left + (b.width - MIDDLE_PX) / 2, top: b.top + (b.height - MIDDLE_PX) / 2, width: MIDDLE_PX, height: MIDDLE_PX });
-
 export interface ArbitratedPanel {
   /** a CSS selector under the map page (the first match is the panel) */
   selector: string;
@@ -108,8 +105,6 @@ export interface ArbitratedPanel {
   /** every match together is one fixed obstacle (a row of buttons);
    *  never moved, and with `hide` all step aside under a sheet */
   group?: boolean;
-  /** pushed out of its place it does not land on the middle of the map, where a click brings what it picked */
-  offMiddle?: boolean;
   /** moved / shrunk / hidden on phones too (else pinned below the drag width,
    *  where panels are bottom sheets) */
   phone?: boolean;
@@ -172,7 +167,7 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: ".vt-site-card-min:not(.vt-card-bar)", move: true, phone: true },
   { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
-  { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true, offMiddle: true },
+  { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
   { selector: ".vt-device-notice", move: true, hide: true, phone: true },
 ];
 
@@ -373,10 +368,7 @@ function pass(root: HTMLElement, panels: readonly ArbitratedPanel[], reserve: nu
     if (!el) continue;
     const box = visibleBox(el, p.partsSelector);
     if (!box) continue;
-    const pushed = p.offMiddle && !phone && placed.some((o) => boxesIntersect(box, o));
-    const others = pushed ? [...placed, middleOf(bounds)] : placed;
-    if (settle(el, p, box, others, bounds, phone, p.float && !phone ? reserve : 0, out)) out.acted++;
-    if (pushed) placed.push(...others.slice(placed.length + 1));
+    if (settle(el, p, box, placed, bounds, phone, p.float && !phone ? reserve : 0, out)) out.acted++;
   }
   return out;
 }
