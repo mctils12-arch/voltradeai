@@ -300,9 +300,17 @@ export const TZ_MARK_RGBA: [number, number, number, number] =
 /** tz crossing mark ribbon width, px. */
 export const TZ_MARK_WIDTH_PX = 2.5;
 
+/** THE altitude scale of every drawn flight track, metres MSL (0 to about
+ *  41,000 ft): one colour is one altitude, on every flight and for as long as
+ *  the track grows. The selected flight's curtain normalized over its own
+ *  min..max until 2026-12-27, so level cruise showed the full ramp for a few
+ *  feet of wobble and recoloured itself with each new extreme. */
+export const TRACK_ALT_DOMAIN_M: [number, number] = [0, 12500];
+
 /**
- * Altitude (m MSL) → [r,g,b] on the handoff ramp, min→max normalized across
- * the visible track, linear in two halves (lo→mid then mid→hi).
+ * Altitude (m MSL) → [r,g,b] on the handoff ramp, min→max normalized over the
+ * given domain (callers pass TRACK_ALT_DOMAIN_M), linear in two halves
+ * (lo→mid then mid→hi).
  */
 export function altRampColor(altM: number, altMin: number, altMax: number): [number, number, number] {
   const span = altMax - altMin;
