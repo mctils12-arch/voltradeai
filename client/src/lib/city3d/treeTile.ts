@@ -40,7 +40,7 @@ function drift(x: number, y: number, size: number, k: number): number {
 /** the tile from above: size x size dots, rgba, north row first */
 export interface TreePhoto { size: number; rgba: ArrayLike<number> }
 /** towards the sun: east, north, up; the same sun as the buildings' (cityLight.ts) */
-export const SUN = [-0.74, -0.4, 0.6].map((v) => v / Math.hypot(0.74, 0.4, 0.6));
+export const SUN_WAY = [-0.74, -0.4, 0.6].map((v) => v / Math.hypot(0.74, 0.4, 0.6));
 const FACE = 0.62, LIT = 0.55, GREEN = 88;
 
 /** how bright a crown is at every cell, from its slope towards the sun and how far its neighbours stand over it */
@@ -49,7 +49,7 @@ export function crownLight(t: Pick<TreeTile, "cells" | "height">, cellM: number)
   return (i) => {
     const k = i % n, j = (i - k) / n, own = t.height[i], w = at(k - 1, j, own), e = at(k + 1, j, own), s = at(k, j - 1, own), o = at(k, j + 1, own);
     const slope = (near: number, far: number) => Math.max(-1.6, Math.min(1.6, (near / 2 + far / 4) / (2 * cellM))); // over one and two cells: the crown's shape, not each leaf's
-    const x = -slope(e - w, at(k + 2, j, own) - at(k - 2, j, own)), y = -slope(o - s, at(k, j + 2, own) - at(k, j - 2, own)), face = Math.max(0, (x * SUN[0] + y * SUN[1] + SUN[2]) / Math.sqrt(x * x + y * y + 1)), under = (w + e + s + o) / 4 - own / 5;
+    const x = -slope(e - w, at(k + 2, j, own) - at(k - 2, j, own)), y = -slope(o - s, at(k, j + 2, own) - at(k, j - 2, own)), face = Math.max(0, (x * SUN_WAY[0] + y * SUN_WAY[1] + SUN_WAY[2]) / Math.sqrt(x * x + y * y + 1)), under = (w + e + s + o) / 4 - own / 5;
     return (FACE + LIT * face) * Math.max(0.62, 1 - 0.05 * Math.max(0, under));
   };
 }
