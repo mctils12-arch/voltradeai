@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Copyrights, GOOGLE_ROOT, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
+import { Copyrights, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
 import { is3dTilesUrl } from "../../../server/tiles3dProxy";
 
 const ROOT = { root: { children: [{ children: [{ content: { uri: "/v1/3dtiles/datasets/CgA/files/x.json?session=S1" } }] }] } };
@@ -62,10 +62,38 @@ test("a busy answer for a tile is asked again, later each time, and is not a ref
   __clearRoot();
 });
 
-test("a phone is asked for detail that shows windows, not the far-away version", () => {
-  assert.ok(detailFor(true).errorTarget <= 12);
-  assert.ok(detailFor(false).errorTarget <= detailFor(true).errorTarget);
-  assert.ok(detailFor(true).maxMB < detailFor(false).maxMB);
+test("a phone is asked for detail that shows windows; a very big window accepts a little less", () => {
+  assert.equal(detailFor(true, 360, 780).errorTarget, 10);
+  assert.equal(detailFor(false, 1366, 700).errorTarget, 8);
+  const big = detailFor(false, 2844, 1450).errorTarget;
+  assert.ok(big > 15 && big < 17, String(big));
+  assert.ok(detailFor(true, 360, 780).maxMB < detailFor(false, 1366, 700).maxMB);
+});
+
+test("a costly step runs only after a change, and rests in step with what it cost", () => {
+  const p = new Pace(100, 4);
+  assert.equal(p.take(0), true);
+  p.ran(0, 60); // rests 240 ms from its end
+  assert.equal(p.take(1000), false, "nothing changed");
+  p.dirty = true;
+  assert.equal(p.take(250), false);
+  assert.equal(p.take(300), true);
+  p.dirty = true; // a change while the step runs is kept for the next one
+  p.ran(300, 310);
+  assert.equal(p.take(400), false);
+  assert.equal(p.take(410), true);
+});
+
+test("the map under the view stops asking for frames, and asks for one when it is back", () => {
+  let asked = 0;
+  class M { triggerRepaint() { asked++; } }
+  const m = new M();
+  const back = pauseMap(m);
+  m.triggerRepaint();
+  assert.equal(asked, 0);
+  back();
+  assert.equal(asked, 1);
+  assert.ok(!Object.hasOwn(m, "triggerRepaint"));
 });
 
 test("every data provider on screen is credited once, most used first", () => {
