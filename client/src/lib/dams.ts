@@ -25,6 +25,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/dams.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
 import { CFS_TO_M3S, M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
@@ -146,7 +147,7 @@ export function addDamLayer(map: DamMap, tileUrl: string): void {
   if (!map.getSource(DAM_SOURCE_ID)) {
     map.addSource(DAM_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: DAM_ATTRIBUTION });
   }
-  if (!map.getLayer(DAM_LAYER_ID)) map.addLayer(damLayerDef());
+  if (!map.getLayer(DAM_LAYER_ID)) map.addLayer(zoomedInOnly(damLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV); false when the style is already gone (page leaving). */

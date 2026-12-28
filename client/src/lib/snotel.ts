@@ -12,6 +12,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/snotel.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtCentimeters, fmtCelsius, fmtMeters, getUnits, M_PER_FT, type UnitSystem } from "./units.ts";
 import { fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
 
@@ -112,7 +113,7 @@ export function addSnowLayer(map: SnowMap, doc: SnowDoc): void {
   const src = map.getSource(SNOW_SOURCE_ID) as { setData?: (d: unknown) => void } | undefined;
   if (src?.setData) src.setData(snowFeatures(doc));
   else if (!src) map.addSource(SNOW_SOURCE_ID, { type: "geojson", data: snowFeatures(doc), attribution: "USDA NRCS SNOTEL" });
-  if (!map.getLayer(SNOW_LAYER_ID)) map.addLayer(snowLayerDef());
+  if (!map.getLayer(SNOW_LAYER_ID)) map.addLayer(zoomedInOnly(snowLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */

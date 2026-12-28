@@ -13,6 +13,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
@@ -90,17 +91,18 @@ export function sensorColorExpression(): unknown[] {
   return ["match", ["get", "k"], ...SENSOR_KIND_ORDER.flatMap((k) => [k, SENSOR_KIND_COLOR[k]]), SENSOR_KIND_COLOR.float];
 }
 
-/** One symbol layer. Floats (~4,400) are small and let collide below z4 so
- *  the fixed stations stay readable; the fixed kinds always draw. */
+/** One symbol layer, hidden from far out (farPoints.ts). Floats (~4,400) are small and thin out where they crowd, so
+ *  the ocean under them stays readable; the fixed stations are placed first. */
 export function sensorLayerDef(): Record<string, unknown> {
   return {
     id: OCEAN_SENSORS_LAYER_ID, type: "symbol", source: OCEAN_SENSORS_SOURCE_ID,
     layout: {
       "icon-image": sensorIconExpression(),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 1, ["match", ["get", "k"], "float", 0.22, 0.34], 6, ["match", ["get", "k"], "float", 0.38, 0.5], 10, 0.62],
-      // placement (not data-driven in the style spec): below z4 symbols may not overlap, and the sort key places
-      // the fixed stations before the floats, so a float yields where they collide; from z4 everything draws
-      "icon-allow-overlap": ["step", ["zoom"], false, 4, true],
+      // placement (not data-driven in the style spec): symbols keep a gap that closes as you zoom in, and the sort key
+      // places the fixed stations before the floats, so a float yields where they collide; from z6.5 everything draws
+      "icon-padding": ["interpolate", ["linear"], ["zoom"], 3, 14, 5, 6, 6.5, 0],
+      "icon-allow-overlap": ["step", ["zoom"], false, 6.5, true],
       "symbol-sort-key": ["match", ["get", "k"], "float", 2, 1],
     },
     paint: { "icon-color": sensorColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
@@ -114,7 +116,7 @@ export interface SensorMap {
 
 export function addSensorLayer(map: SensorMap, doc: SensorDoc): void {
   if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { type: "geojson", data: sensorFeatures(doc), attribution: OCEAN_SENSORS_ATTRIBUTION });
-  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(sensorLayerDef());
+  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
