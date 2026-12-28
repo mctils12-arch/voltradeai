@@ -3,6 +3,11 @@ window.trial = async (RAW, kind, o, settle = 4500, ms = 4500) => {
   const SS = window.__SS ??= WebGL2RenderingContext.prototype.texSubImage2D, GM = window.__GM ??= WebGL2RenderingContext.prototype.generateMipmap;
   window.fetch = (u, q) => { const s = String(u), i = s.indexOf('/space/moon/'); return F(i >= 0 && !s.includes('raw.githubusercontent') ? RAW + s.slice(i + 1).split('?')[0] : u, q); };
   WebGL2RenderingContext.prototype.getExtension = function (n) { return o.noKHR && n === 'KHR_parallel_shader_compile' ? null : GE.call(this, n); };
+  const P = WebGL2RenderingContext.prototype, G = window.__G ??= { sh: P.shaderSource, dr: P.drawElements, ss: P.texSubImage2D };
+  const moon = c => !(c.canvas instanceof HTMLCanvasElement && c.canvas.isConnected);
+  P.shaderSource = function (sh, src) { let t = src; if (o.flat && src.includes('uMatch')) t = src.replace(/void main\(\)\{[\s\S]*$/, 'void main(){frag=vec4(texture(uWac,guv(uPatch.x+vD.x,uPatch.y+vD.y)).rrr,1.);}'); if (o.noShadow && src.includes('i<9')) t = src.replace('flat0<.42', 'flat0<-9.'); if (o.noVtf && src.includes('aPos.z*uPatch.w')) t = src.replace(/textureLod\(uHeightG,g,uHLodG\).r/, '0.').replace(/if\(uFine>0.\) hgt=[^;]*;/, ''); return G.sh.call(this, sh, t); };
+  P.drawElements = function (...a) { if (o.noDraw) return; return G.dr.apply(this, a); };
+  P.texSubImage2D = function (...a) { if (o.noSub && a[8]?.byteLength > 4e5) return; return G.ss.apply(this, a); };
   const wsrc = window.__wsrc ??= await (await F(RAW + 'new/moonReliefWorker.js')).text();
   window.Worker = function (u, q) {
     if (!String(u).includes('moonReliefWorker')) return new W(u, q);
