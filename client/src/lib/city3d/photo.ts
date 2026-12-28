@@ -12,7 +12,7 @@ export interface PhotoCam {
 }
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean }
-export const PHOTO_MAX = 6, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
+export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
 const NEAR = 24, FAR = 9000, OVER = 1.12, D = Math.PI / 180;
 
 const many = <T,>(n: number, f: () => T): T[] => Array.from({ length: n }, f);
@@ -45,7 +45,7 @@ export class PhotoSet {
       const v = photoVectors(p), c = new PerspectiveCamera(), A = new Vector3(x + p.x, y + p.y, p.z), tan = [OVER / v.lens.x, OVER / v.lens.y], mid = [p.cx / p.f, -p.cy / p.f];
       u.uCamAt.value[i].set(A.x, A.y, A.z, p.like ?? 1); u.uCamR.value[i].copy(v.r); u.uCamU.value[i].copy(v.u); u.uCamF.value[i].copy(v.f); u.uLens.value[i].copy(v.lens); u.uMid.value[i].set((2 * p.cx) / p.width, (-2 * p.cy) / p.height, p.f, 0); u.uTone.value[i].set(p.haze ?? 0, p.veil ?? 0.7, p.gain ?? 1, 0);
       c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; c.matrix.set(v.r.x, v.u.x, -v.f.x, A.x, v.r.y, v.u.y, -v.f.y, A.y, v.r.z, v.u.z, -v.f.z, A.z, 0, 0, 0, 1); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert();
-      c.projectionMatrix.set(1 / tan[0], 0, mid[0] / tan[0], 0, 0, 1 / tan[1], mid[1] / tan[1], 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR), 0, 0, -1, 0); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+      c.projectionMatrix.set(1 / tan[0], 0, -mid[0] / tan[0], 0, 0, 1 / tan[1], -mid[1] / tan[1], 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR), 0, 0, -1, 0); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       return c;
     });
     not.slice(0, NOT_MAX).forEach((q, i) => { u.uNot.value[i].set(x + q.x, y + q.y, q.r, q.blocks ? 1 : 0); u.uNotFor.value[i].set(q.photos.reduce((a, b) => a + 2 ** b, 0), 0, 0, 0); });
