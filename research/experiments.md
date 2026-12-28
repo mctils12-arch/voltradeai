@@ -3,6 +3,11 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Five more planes with their own shape: T-28, T-34, Cessna 195, Commander 112 and Aztec (v1.0.1918)
+ADDED: North American T-28 Trojan, Beechcraft T-34 Mentor (T34P, T34T), Cessna 195 (C195, C190), Rockwell Commander 112 / 114, Piper Aztec (PA27, and the older PA23, which stood in as a Baron until now). Each is traced from its maker's own three-view drawing or a published one; the source stands in MODELS.json. The Cessna 195 stands on its tail wheel. 258 aircraft in all.
+NOT EXACT: a T34T and a PA23 show the piston Mentor and the Aztec, their nearest relatives.
+TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint, parked on all wheels).
+
 ## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1913)
 ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
 CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
