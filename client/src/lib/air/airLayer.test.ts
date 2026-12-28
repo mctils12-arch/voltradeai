@@ -18,6 +18,8 @@ import {
   AirLayer,
   climbRatio,
   AIR_MAX_CLIMB,
+  AIR_MAX_DESCENT,
+  onSurface,
   AIR_DIR_STEP_M,
   AIR_WORLD_GLSL,
   AIR_MESHES,
@@ -352,14 +354,25 @@ test('glideRepaintTick: overloaded+terrain forces zero frames; overloaded alone 
 test('climbRatio: broadcast vertical rate / ground speed, clamped; unknown or ground = level, never guessed', () => {
   assert.equal(climbRatio(10, 100), 0.1, 'climbing 10 m/s at 100 m/s');
   assert.equal(climbRatio(-4, 80), -0.05, 'descending keeps its sign');
-  assert.equal(climbRatio(50, 60), AIR_MAX_CLIMB, 'junk-steep pairs clamp to 30°');
-  assert.equal(climbRatio(-50, 60), -AIR_MAX_CLIMB);
-  assert.ok(Math.abs(AIR_MAX_CLIMB - Math.tan(Math.PI / 6)) < 1e-12);
+  assert.equal(climbRatio(30, 90), AIR_MAX_CLIMB, 'a steep climb shows 15°');
+  assert.equal(climbRatio(-15, 80), -AIR_MAX_DESCENT, 'a steep descent shows 7°');
+  assert.equal(climbRatio(-19.03, 44.2), 0, '-3,746 fpm at 86 kt cannot be true: level (AAL1969 at Charlotte, 2026-12-28)');
+  assert.equal(climbRatio(50, 60), 0);
   assert.equal(climbRatio(null, 100), 0, 'no vertical rate broadcast');
   assert.equal(climbRatio(5, null), 0, 'no ground speed');
   assert.equal(climbRatio(5, 0.5), 0, 'hovering / near-zero speed has no defined path angle');
   assert.equal(climbRatio(5, 100, true), 0, 'on the ground');
   assert.equal(climbRatio(Number.NaN, 100), 0);
+});
+
+test('onSurface: the plane\'s own word, or a height and a speed only a plane on the ground has', () => {
+  assert.equal(onSurface({ flag: true, altM: 3000, gsMs: 200 }), true);
+  assert.equal(onSurface({ altM: 0, groundM: 228, gsMs: 44 }), true, 'a recorded ground fix is stored as height 0');
+  assert.equal(onSurface({ altM: 0, groundM: null, gsMs: null }), true);
+  assert.equal(onSurface({ altM: 232, groundM: 228, gsMs: 9 }), true, 'taxiing');
+  assert.equal(onSurface({ altM: 250, groundM: 228, gsMs: 65 }), false, 'over the threshold');
+  assert.equal(onSurface({ altM: 0, groundM: 2, gsMs: 130 }), false, 'low over the sea, fast');
+  assert.equal(onSurface({ altM: null, groundM: 228, gsMs: 0 }), false, 'no height: never guessed');
 });
 
 test('buildAircraftInstances: climb packs at [8] from vertical_rate_ms / velocity_ms', () => {

@@ -202,7 +202,7 @@ import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
 import { satDesignFor, satDesignLabel } from "@/lib/models/satDesigns";
 import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
-import { freeShortSide, inspectView, type InspectSize } from "@/lib/models/craftField";
+import { freeShortSide, INSPECT_FILL } from "@/lib/models/craftField";
 import { shipModelFor, shipModelLabel } from "@/lib/models/shipTypes";
 import { VesselLayer, symbolHandover } from "@/lib/vesselLayer";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
@@ -228,7 +228,7 @@ import { courseBetween, type Craft } from "@/lib/orbital/craftPose";
 import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
-import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio } from "@/lib/air/airLayer";
+import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio, onSurface } from "@/lib/air/airLayer";
 // DEAD-RECKONING GLIDE (2026-07-18 "planes stopped moving"): between-poll
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
@@ -445,7 +445,7 @@ import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPaddi
 import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
 import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
-import { groundBehind } from "@/lib/planeCamera";
+import { groundBehind, zoomAtLength, type HeldGlide } from "@/lib/planeCamera";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
@@ -5818,33 +5818,45 @@ export default function DataMapPage() {
     if (f && f.lockMode) craftCamRef.current?.release();
   };
   releaseToFreeLookRef.current = releaseToFreeLook;
-  // INSPECT for the open plane or ship, as a satellite's card has it: the camera moves in, the craft fills what the
-  // cards leave free and grows with the zoom; pressed again it stands back (lib/models/craftField inspectView)
+  // INSPECT for the open plane or ship, as a satellite's card has it: the camera moves in until the craft fills what the
+  // cards leave free; pressed again it stands back. The craft keeps its real size against the ground (Mike, 2026-12-28)
   const shipLayerRef = useRef<VesselLayer | null>(null);
-  const inspectRef = useRef<{ id: string; back: number; size: InspectSize } | null>(null);
+  const inspectRef = useRef<{ id: string; back: number; craftBack?: number; pitch: number } | null>(null);
+  const heldGlideRef = useRef<HeldGlide | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const selectedShip = () => (detailRef.current?.kind === "vessel" ? String(detailRef.current.trailId ?? "") || null : null);
   const setInspect = (v: typeof inspectRef.current) => {
     inspectRef.current = v;
     setInspecting(!!v);
-    flightTrackRef.current?.setInspect(detailRef.current?.kind === "aircraft" ? v?.size ?? null : null);
-    shipLayerRef.current?.setSelected(selectedShip(), v?.size ?? null);
+    if (!v) heldGlideRef.current = null;
+    shipLayerRef.current?.setSelected(selectedShip());
   };
   const toggleInspect = () => {
     const map = mapRef.current, d = detailRef.current, pos = selectedLonLat() ?? shipLayerRef.current?.getSelectedLonLat();
     if (!map || !d || !pos) return;
     const plane = d.kind === "aircraft", on = inspectRef.current;
-    const view = inspectView(plane && !flightOnGroundRef.current ? "air" : "surface", map.getZoom(), freeShortSide(map));
-    if (!on) setInspect({ id: String(d.trailId), back: Math.min(map.getZoom(), view.zoom - 1), size: view });
-    const pitch = on ? map.getPitch() : Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
-    const at = (plane ? planeGroundPoint(pitch) : null) ?? { lng: pos.lon, lat: pos.lat };
+    const zoom = map.getZoom(), pitch = Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
+    const now: NonNullable<typeof inspectRef.current> = on ?? { id: String(d.trailId), back: zoom, pitch: map.getPitch() };
+    if (!on) setInspect(now);
+    if (plane) {
+      // the rig rides the plane all the way in: at 500 knots a flight to where it was arrives beside it
+      pendingFollowRef.current = null;
+      map.stop();
+      if (!flightFollowRef.current) setCentred({ plane: true });
+      heldGlideRef.current = on
+        ? { zoom: on.craftBack ?? on.back, pitch: on.pitch, ms: 1200, done: () => { if (inspectRef.current === on) setInspect(null); } }
+        : { fill: INSPECT_FILL, pitch, ms: 1600, done: (g) => { now.craftBack = g.from!.zoom; } };
+      return;
+    }
+    const at = { lng: pos.lon, lat: pos.lat }, camPx = (map.transform as { cameraToCenterDistance?: number }).cameraToCenterDistance || 1000;
+    const near = Math.min(19, Math.max(zoom, zoomAtLength(shipLayerRef.current?.getSelectedLengthM() || 100, freeShortSide(map) * INSPECT_FILL, pos.lat, camPx)));
     pendingFollowRef.current = key;
-    map.easeTo({ center: [at.lng, at.lat], zoom: on ? on.back : view.zoom, pitch, duration: 1200, padding: viewPadRef.current });
+    map.easeTo({ center: [at.lng, at.lat], zoom: on ? on.back : near, pitch: on ? on.pitch : pitch, duration: 1200, padding: viewPadRef.current });
     map.once("moveend", () => {
       if (on && inspectRef.current === on) setInspect(null);
       if (pendingFollowRef.current !== key) return; // a drag, a close or a new pick took the camera
       pendingFollowRef.current = null;
-      if (!flightFollowRef.current) setCentred(plane ? { plane: true } : { plane: false, ...at });
+      setCentred({ plane: false, ...at });
     });
   };
   // another pick, or none, ends it; the ship layer draws the open card's ship large
@@ -7049,8 +7061,7 @@ export default function DataMapPage() {
       let lon: number, lat: number, alt: number;
       let headingDeg: number | null;
       let gsKt: number | null;
-      let vsFpm: number | null;
-      let onGround = flightOnGroundRef.current;
+      let vsFpm: number | null, ground = false;
       const end = hasTrack ? st!.samples[st!.samples.length - 1] : null;
       if (clock.live) {
         const lv = airFollowLiveRef.current;
@@ -7072,6 +7083,8 @@ export default function DataMapPage() {
           gsKt = end.gap ? null : end.gsKt;
           vsFpm = end.gap ? null : end.vsFpm;
         } else return;
+        ground = onSurface({ flag: flightOnGroundRef.current, altM: alt, groundM: groundElevationSync(lon, lat), gsMs: gsKt == null ? null : gsKt * 0.5144 });
+        if (ground) vsFpm = 0; // a rate from before the wheels touched says nothing now
         // LIVE: the tracked plane is THIS layer's marker at the tail's own end
         // point (altitude included), and its 2D icon and 3D feed instance are
         // hidden: one plane, joined to its line. Below the 3D zoom since
@@ -7088,10 +7101,10 @@ export default function DataMapPage() {
             altM: tailEnd ? tailEnd.altDisp : (Number.isNaN(alt) ? alt : displayAltReal(map, alt, lon, lat)),
             groundZ: terrOn ? groundZAt(map, lon, lat) : 0,
             headingDeg: headingDeg ?? 0,
-            climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
+            climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144, ground),
             shape: flightShapeRef.current,
             model: flightModelRef.current,
-            onGround: flightOnGroundRef.current,
+            onGround: ground,
             estimated: !!tailEnd?.estimated,
           });
           syncHiddenAircraftIcon(map, fid);
@@ -7109,22 +7122,23 @@ export default function DataMapPage() {
         lastPastHeadingRef.current = headingDeg;
         gsKt = s.silent ? null : s.gsKt; // derived from recorded fixes (replay)
         vsFpm = s.gap ? null : s.vsFpm;
-        onGround = s.ground;
+        ground = s.ground || onSurface({ altM: alt, groundM: groundElevationSync(lon, lat), gsMs: gsKt == null ? null : gsKt * 0.5144 });
+        if (ground) vsFpm = 0;
         pastSkyRef.current?.at(clock.t, clock.playing ? replaySpeed(all[all.length - 1].t - all[0].t) : 0);
         const mm = lonLatToMercator(lon, lat);
         const terrOn = !!map.getTerrain();
         layer.setMarker({
           // ONE display datum with the silhouettes/curtain (displayAltReal)
           mercX: mm.x, mercY: mm.y,
-          altM: Number.isNaN(alt) ? alt : displayAltReal(map, alt, lon, lat),
+          altM: Number.isNaN(alt) ? alt : displayAltReal(map, alt, lon, lat, ground),
           groundZ: terrOn ? groundZAt(map, lon, lat) : 0,
           headingDeg: headingDeg ?? 0,
+          onGround: ground,
           // nose pitches along the replayed climb/descent (rates derived
           // from the recorded fixes; null either way -> level)
-          climb: s.ground ? 0 : climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144),
+          climb: climbRatio(vsFpm == null ? null : vsFpm * 0.00508, gsKt == null ? null : gsKt * 0.5144, ground),
           shape: flightShapeRef.current,
           model: flightModelRef.current,
-          onGround: s.ground,
           estimated: s.silent, // the record is silent here: the plane waits, pale, where it was last heard
         });
       }
@@ -7141,7 +7155,7 @@ export default function DataMapPage() {
       // follow-aircraft recenter block. Same expression as the paint closure.
       const altScale = terrainOn ? terrainExagRef.current : 1;
       const groundM = terrainOn ? gZ / (altScale > 0 ? altScale : 1) : groundElevationSync(lon, lat);
-      const read = readout({ altM: !clock.live && pastSilentRef.current ? NaN : alt, groundM, vsFpm, onGround });
+      const read = readout({ altM: !clock.live && pastSilentRef.current ? NaN : alt, groundM, vsFpm, onGround: ground });
       // floating tag above the craft (screen-projected DOM chip, §4) —
       // display meters straight through (layer altScale is pinned 1)
       if (tag) {
@@ -12838,7 +12852,7 @@ export default function DataMapPage() {
       },
     });
     shipLayerRef.current = shipLayer;
-    shipLayer.setSelected(selectedShip(), inspectRef.current?.size ?? null);
+    shipLayer.setSelected(selectedShip());
     try { map.addLayer(shipLayer); } catch (e) { console.warn("[VT] ship models wait for the layer keeper:", e); }
     customLayerRegistryRef.current.set("vessels-3d", shipLayer);
     const stopWire = wireLivePoints({
@@ -19530,6 +19544,7 @@ export default function DataMapPage() {
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
         onFollowFrame={onFollowFrame}
+        heldGlide={heldGlideRef}
         yieldRig={() => (centreHoldRef.current?.busy() ? true : padSlideRef.current && "slide")}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight

@@ -17,7 +17,7 @@ test("a plane in the air reads as it did", () => {
 });
 test("the card and the tag over the plane both use it", () => {
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(page, /const read = readout\(\{ altM: [^}]+ alt, groundM, vsFpm, onGround \}\)/);
+  assert.match(page, /const read = readout\(\{ altM: [^}]+ alt, groundM, vsFpm, onGround: ground \}\)/);
   assert.match(page, /read\.ground \? "On the ground"/);
 });
 
@@ -27,7 +27,7 @@ test("a landing ends at the field's height: no dive to sea level at the end of i
   const roll = [1, 2, 3].map((k) => ({ t: 1165 + k * 10, la: 35.21 + k * 0.004, lo: -80.95, al: 0 }));
   const old = buildTrackSamples([...fly, ...roll]).samples, now = buildTrackSamples(standOnGround(groundMarks([...fly, ...roll]), () => F)).samples;
   const worst = (s: typeof old) => Math.min(...s.map((x) => x.vsFpm));
-  assert.ok(worst(old) < -1500, `before: ${worst(old).toFixed()} fpm`);
+  assert.equal(Math.min(...old.map((x) => x.altM)), 0, "before: down to sea level, 748 ft under the runway");
   assert.ok(worst(now) > -760 && worst(now) < -600, `now: ${worst(now).toFixed()} fpm`);
   assert.equal(now[now.length - 1].altM, F);
   assert.ok(now[now.length - 1].ground && now[now.length - 1].vsFpm === 0 && !now[0].ground);

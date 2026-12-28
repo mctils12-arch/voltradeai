@@ -3,7 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1889; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
+## 2026-12-28 (owner's thread, 14:35 ET) [REPAIR] — Planes and ships at their real size near the ground, level on the runway; Inspect moves the camera (v1.0.1899)
+ASK (owner, verbatim, three screenshots of a landing at Charlotte): "you see the issue here why so large on the ground and scaling issues and the plane angle whats up".
+FOUND: (1) ANGLE. The card said -3746 fpm at 86 kt and 0 ft, and the nose pointed 23 degrees down. No such rate was sent: trackModel derives a rate from the recorded fixes, a fix on the ground is stored as height 0, and the step from the last height in the air to 0 (Charlotte lies at 748 ft) read as a dive. Neither setMarker call told climbRatio that the plane was on the ground.
+(2) SIZE. A tapped craft was held up to 72 to 120 px on the ground and 210 px in the sky at every zoom, every other craft to 18 to 76 px, and Inspect scaled the craft itself to 72% of the view: 648 px at zoom 17, where an A321 is 91 px long.
+CHANGED:
+- trackModel: no rate on the ground; in the air only neighbors in the air count. airLayer.onSurface says whether a plane is on the ground, also for a recorded flight, which keeps only heights. climbRatio: level when the rate and the speed cannot belong together (past 22 degrees), at most 15 degrees up and 7 down; a descent is never exaggerated.
+- craftField.fromAfar: the least size of a craft fades out between about zoom 13 and 15.5 (8 to 1.4 m a pixel). From there a craft on the ground or the water is as long as it is; in the sky a small plane keeps 30% of the least size. A tapped plane low down (under 150 m, eased to 1200 m) follows the ground's rule. The least size also shrinks with distance from the middle of the view, to 35%.
+- Inspect: the craft is never scaled. For a plane the follow rig glides to where its real length fills 72% of the free view (planeCamera.zoomAtLength, HeldGlide), so the plane stays in the middle however fast it flies; Stand back glides to the distance and tilt it began at. A ship: the same by a flight of the camera. No closer than zoom 19, where the photo of the ground ends.
+- On the ground the card says "Ground", the tag "on ground", the rate 0.
+- lib/haze.ts, from the map sweep: far trails, routes and now 3D craft lie in the haze the 3D ground has.
+TESTS: models.test.ts (real length at zoom 15.6 to 18.5; no jump in size on the way in or on the way down), airLayer.test.ts (onSurface, climbRatio on that landing's numbers), trackModel.test.ts (that landing), haze.test.ts. visual_check --page craftmodels passes: Inspect goes from zoom 10 to 14.7 on a Falcon 7X and 13 to 16 on a 180 m tanker, and back. Pictures: the same view before and after on Charlotte's own runway, paving and buildings, placed from the FAA diagram.
+NOT CHECKED: the live site, a phone, 3D ground.
+COST: none.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1900; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
 TERRITORY: T-CLIENT, the selected plane's trail. Draft: the owner sees it before it goes live.
 FOUND: a jet landing at CLT had a hole of about nine minutes in its trail and its altitude chart, right before the landing. The server holds a plane's day for ten minutes, so a plane picked again got a day that ended up to ten minutes ago; our own fixes begin when it is picked, and the page read the day once and never again.
 CHANGED: when the day ends more than three minutes before our own fixes begin, it is read again once the server would answer afresh, at most three times for one plane, because those reads count against a daily limit. TESTS: wholeFlight 1 new.

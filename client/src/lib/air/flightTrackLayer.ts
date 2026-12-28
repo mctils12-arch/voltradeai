@@ -64,7 +64,7 @@ import {
 import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
 import type { TierReading } from '../deviceTier.js';
 import { SmoothPass } from '../models/smoothPass.js';
-import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx } from '../models/craftField.js';
 import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
@@ -1107,7 +1107,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.craftShown = false;
     const wake = () => { this.map?.triggerRepaint(); };
     if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, this.map, wake)) return false;
-    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
+    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), m.onGround ? 0 : Math.max(0, altM - m.groundZ), metresPerPx(zoom, this.map?.getCenter?.().lat ?? 0));
     const px = Math.max(floorCss, m.model.lengthM * this.pxPerMetre(m.mercX, m.mercY, altM * this.altScale));
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
     this.craftPx = px;
@@ -1137,9 +1137,6 @@ export class FlightTrackLayer implements CustomLayerInterface {
   }
 
   private craftPx = 0;
-  private inspect: InspectSize | null = null;
-  /** Inspect: the selected plane fills the view and grows with the zoom; null = back to its tapped size */
-  setInspect(size: InspectSize | null): void { this.inspect = size; this.repaint(); }
   /** how long the selected plane's model is on screen, CSS px (0 = the plain shape) */
   getMarkerPx(): number { return this.craftShown ? this.craftPx : 0; }
 

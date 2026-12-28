@@ -210,7 +210,7 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
 } {
   const fixes = raw
     .filter((p) => p != null && Number.isFinite(p.la) && Number.isFinite(p.lo) && Number.isFinite(p.t))
-    .map((p) => ({ t: p.t as number, la: p.la, lo: p.lo, al: p.al ?? null, held: !!p.held, ground: !!p.ground }));
+    .map((p) => ({ t: p.t as number, la: p.la, lo: p.lo, al: p.al ?? null, held: !!p.held, ground: !!p.ground || p.al === 0 })); // 0 is how a fix on the ground is stored
   if (fixes.length === 0) return { samples: [], altMin: 0, altMax: 0 };
 
   // derived rates at each RAW fix (±2 window like the prototype)
