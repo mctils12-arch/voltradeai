@@ -160,7 +160,9 @@ void main() {
   vec2 n = a.xy / a.w, half2 = u_viewportPx * 0.5 / a.w;
   float ppm = max(length((ce.xy - ce.w * n) * half2), max(length((cn.xy - cn.w * n) * half2), length((cu.xy - cu.w * n) * half2)));
   float ext = u_extent * max(i_c.x, i_c.y);
-  float unit = max(1.0, i_c.z / max(ext * ppm, 1e-9)); // displayed metres per real metre
+  // the least size is for the middle of the view: one far off toward the horizon is smaller, as everything there is
+  float floorPx = i_c.z * clamp(u_wRef / a.w, 0.35, 1.0);
+  float unit = max(1.0, floorPx / max(ext * ppm, 1e-9)); // displayed metres per real metre
   vec3 gw = vec3(ce.w, cn.w, cu.w);
   float extW = ext * unit * length(gw);
   if (a.w < extW * 0.3) { hide(); return; } // the camera is inside it
