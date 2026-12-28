@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NOT_LIVE_NOTE, arrivalLine, arrivalText, departureLine, filedBarText, normalizeFiled, routeBounds, routeFitPadding, type FiledTimes } from "./filedPlan.js";
+import { NOT_LIVE_NOTE, NO_SIGNAL_WHY, arrivalLine, arrivalText, departureLine, filedBarText, normalizeFiled, routeBounds, routeFitPadding, type FiledTimes } from "./filedPlan.js";
 import { decidePlaneFind, filedSeed, filedShownNote, type FindFiledPlan, type PlaneFindAnswer } from "./planeFind.js";
 import { createPlanRouteStore } from "./planRouteController.js";
 import { normalizePlan } from "./flightPlan.js";
@@ -102,6 +102,18 @@ test("the card: route, times and 'not live' in the readouts' place; the readouts
   assert.match(renderToStaticMarkup(createElement(NoSignalBarText, { store: createPlanRouteStore(), active: true, seed: filedSeed(plan), children: "x" })), /KCLT → KTEB filed/);
 });
 
+test("the card says each thing once: nothing under the route buttons, no buttons that cannot work, plain words in Details", () => {
+  const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../pages/datamap.tsx"), "utf8");
+  const row = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../components/PlannedRoute.tsx"), "utf8");
+  assert.match(row, /st\.status === "ok" && plan\?\.filed\) \{[\s\S]{0,420}\} else if \(on && st\.status === "ok" && plan\) \{/, "a filed, not-live plan adds no lines");
+  assert.match(page, /const planOnlyCard = unheard != null && !!detail\?\.noSignal\?\.seed;/);
+  assert.match(page, /"aircraft" && !planOnlyCard && tripReplay == null && \(\(\) => \{\s*\/\/ DATA-STATE BADGE/, "no ADS-B badge on a plane nobody hears");
+  assert.match(page, /if \(planOnlyCard\) return null;/, "no Watch or Follow row");
+  assert.match(page, /flown: planOnlyCard \? null : \{/);
+  assert.match(page, /subtitle: "filed flight plan", body: NO_SIGNAL_WHY, noSignal,/, "not the search box's sentence");
+  for (const t of [NOT_LIVE_NOTE, NO_SIGNAL_WHY]) assert.doesNotMatch(t, /transponder|callsign|lookup|feed|\u2014/i);
+});
+
 test("datamap: the filed card opens from Find, folded on a phone, and a stale fix never turns it live", () => {
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../pages/datamap.tsx"), "utf8");
   assert.match(src, /if \(d\.kind !== "live" && d\.filed && ans && ans !== "invalid"\) \{[\s\S]{0,240}openFiledPlanRef\.current\(/);
@@ -109,7 +121,7 @@ test("datamap: the filed card opens from Find, folded on a phone, and a stale fi
   // whether it is live is signalGap's one answer: read by the plan request, the card, the bar and the ETA alike
   assert.match(src, /if \(signalRef\.current\.ident\) return null;/);
   assert.match(src, /getFiledIdent: \(\) => signalRef\.current\.ident,/);
-  assert.equal(src.match(/active=\{filedIdent != null\}/g)?.length, 2, "card and folded bar");
+  assert.equal(src.match(/active=\{filedIdent != null && tripReplay == null\}/g)?.length, 2, "card and folded bar");
   assert.match(src, /selectedHexLc\(\) \|\| signalRef\.current\.state === "lost"\) return null;/);
   assert.match(src, /s\.state = nextSignalState\(was, own \?/);
   assert.match(src, /syncSignalRef\.current\(\); \/\/ back this instant/);

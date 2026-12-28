@@ -119,11 +119,28 @@ export function customLayerTransition(map: unknown, pd: { projectionTransition: 
   return typeof t === "number" && Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : pd.projectionTransition;
 }
 
+/**
+ * The same frame in 64-bit numbers. MapLibre hands custom layers its flat matrix
+ * in doubles but the globe's in 32 bits, which alone moves a plane 50 m from the
+ * camera by a pixel a frame. The transform keeps the globe's in doubles too
+ * (without the correction for the graphics chip's own arc tangent, which a point
+ * worked out here does not need). Without that getter: MapLibre's data as it is.
+ */
+export function inDoubles<T extends CustomProjectionData>(map: unknown, pd: T): CustomProjectionData {
+  if (!(pd.projectionTransition > 0)) return pd;
+  const m = (map as { transform?: { modelViewProjectionMatrix?: unknown } } | null)?.transform?.modelViewProjectionMatrix;
+  if (!(m instanceof Float64Array) || m.length !== 16) return pd;
+  const size = Math.abs(pd.mainMatrix[15]) + Math.abs(pd.mainMatrix[14]);
+  if (Math.abs(m[15] - pd.mainMatrix[15]) + Math.abs(m[14] - pd.mainMatrix[14]) > size * 1e-3) return pd; // not this frame's
+  return { mainMatrix: m, fallbackMatrix: pd.fallbackMatrix, projectionTransition: pd.projectionTransition };
+}
+
 /** A layer's frame projection: the globe (or flat) main matrix, the mercator
  *  fallback and the transition actually drawn with. Arrays reused per frame. */
 export class FrameProjection {
-  readonly main = new Float32Array(16);
-  readonly fallback = new Float32Array(16);
+  // in doubles, as MapLibre hands them over: rounded to 32 bits a point near the camera moves by metres
+  readonly main = new Float64Array(16);
+  readonly fallback = new Float64Array(16);
   t = 0;
   valid = false;
   /** copy this frame's data (no allocation) */
@@ -172,6 +189,79 @@ function mercatorToSphereVec(mx: number, my: number, eleMeters: number): Float64
   _sphere[1] = Math.sin(sy) * r;
   _sphere[2] = Math.cos(sx) * len * r;
   return _sphere;
+}
+
+// ── CLOSE UP (2026-12-28) ───────────────────────────────────────────────────
+// Mike, zoomed way in on a plane: "the plane too it moved around". A graphics
+// chip works in 32-bit numbers, and a place on the whole earth in 32 bits is
+// only good to 1 or 2 metres. The step changes as the plane moves, so it jumped
+// about: 5 px at close zoom 17, 45 px at 20 (planeUpClose.test.ts). So a layer
+// that is looked at up close hands the chip ONE point near what it draws,
+// projected here in doubles (NearFrame), and every vertex as a short way from
+// that point: the big numbers cancel before the chip sees them.
+
+/**
+ * GLSL: `vec4 vtNear3D(vec2 d, float eleMeters)`, the same place vtProject3D
+ * gives for `u_vtRef.xy + d`, without its rounding. Paste after the prelude.
+ */
+export const VT_NEAR_GLSL = `
+uniform vec3 u_vtRef;       // the near point: mercator x, y and its elevation in metres
+uniform vec4 u_vtRefFlat;   // its clip position on the flat map, from doubles
+uniform vec4 u_vtRefGlobe;  // and on the globe
+float vtSinhS(float x) { return abs(x) < 0.1 ? x * (1.0 + x * x / 6.0) : sinh(x); } // the built-in one loses small numbers
+float vtSinS(float x) { return abs(x) < 0.1 ? x * (1.0 - x * x / 6.0) : sin(x); }
+float vtMercPerM(float mercY) { return cosh(${Math.PI} * (1.0 - 2.0 * mercY)) * ${(1 / MAPLIBRE_WORLD_CIRCUMFERENCE_M).toExponential(10)}; }
+/** unit sphere: from the near point to the point d away from it */
+vec3 vtSphereStep(vec2 d) {
+  float l0 = 6.28318531 * u_vtRef.x + ${Math.PI}, dl = 6.28318531 * d.x;
+  float p0 = ${Math.PI} * (1.0 - 2.0 * u_vtRef.y), dp = -6.28318531 * d.y;
+  float c0 = 1.0 / cosh(p0), c1 = 1.0 / cosh(p0 + dp);
+  float dSinLat = vtSinhS(dp) * c0 * c1, dCosLat = -2.0 * sinh(p0 + 0.5 * dp) * vtSinhS(0.5 * dp) * c0 * c1;
+  float h = 2.0 * vtSinS(0.5 * dl), dSinLon = cos(l0 + 0.5 * dl) * h, dCosLon = -sin(l0 + 0.5 * dl) * h;
+  return vec3(dSinLon * c1 + sin(l0) * dCosLat, dSinLat, dCosLon * c1 + cos(l0) * dCosLat);
+}
+vec4 vtNear3D(vec2 d, float eleMeters) {
+  float k0 = vtMercPerM(u_vtRef.y), k = d.y == 0.0 ? k0 : vtMercPerM(u_vtRef.y + d.y), de = eleMeters - u_vtRef.z;
+  vec4 step3 = vec4(d, de * k + u_vtRef.z * (k - k0), 0.0);
+#ifdef GLOBE
+  if (u_projection_transition <= 0.0) return u_vtRefFlat + u_projection_fallback_matrix * step3;
+  vec3 up = projectToSphere(u_vtRef.xy, u_vtRef.xy);
+  vec4 g = u_vtRefGlobe + u_projection_matrix * vec4(vtSphereStep(d) * (1.0 + eleMeters / GLOBE_RADIUS) + up * (de / GLOBE_RADIUS), 0.0);
+  if (u_projection_transition > 0.999) return g;
+  return mix(u_vtRefFlat + u_projection_fallback_matrix * step3, g, u_projection_transition);
+#else
+  return u_vtRefFlat + u_projection_matrix * step3;
+#endif
+}
+`;
+
+/** The near point of a frame, for VT_NEAR_GLSL. Arrays reused per frame. */
+export class NearFrame {
+  readonly ref = new Float64Array(3);
+  readonly flat = new Float64Array(4);
+  readonly globe = new Float64Array(4);
+  /** `t` = the transition drawn with. Pass a point in 32-bit numbers when the shader takes d as a difference from it. */
+  aim(pd: Pick<CustomProjectionData, "mainMatrix" | "fallbackMatrix">, t: number, mx: number, my: number, eleMeters: number): this {
+    const { mainMatrix: M } = pd, F = t > 0 ? pd.fallbackMatrix : M;
+    this.ref[0] = mx; this.ref[1] = my; this.ref[2] = eleMeters;
+    const z = mercatorZFromAltitude(eleMeters, my), p = mercatorToSphereVec(mx, my, eleMeters);
+    for (let r = 0; r < 4; r++) {
+      this.flat[r] = F[r] * mx + F[4 + r] * my + F[8 + r] * z + F[12 + r];
+      this.globe[r] = M[r] * p[0] + M[4 + r] * p[1] + M[8 + r] * p[2] + M[12 + r];
+    }
+    return this;
+  }
+}
+
+/** where VT_NEAR_GLSL's numbers go in a program */
+export interface NearUniforms { ref: WebGLUniformLocation | null; flat: WebGLUniformLocation | null; globe: WebGLUniformLocation | null }
+export function nearUniforms(gl: WebGLRenderingContext | WebGL2RenderingContext, p: WebGLProgram): NearUniforms {
+  return { ref: gl.getUniformLocation(p, "u_vtRef"), flat: gl.getUniformLocation(p, "u_vtRefFlat"), globe: gl.getUniformLocation(p, "u_vtRefGlobe") };
+}
+export function bindNear(gl: WebGLRenderingContext | WebGL2RenderingContext, u: NearUniforms, n: NearFrame): void {
+  if (u.ref) gl.uniform3f(u.ref, n.ref[0], n.ref[1], n.ref[2]);
+  if (u.flat) gl.uniform4f(u.flat, n.flat[0], n.flat[1], n.flat[2], n.flat[3]);
+  if (u.globe) gl.uniform4f(u.globe, n.globe[0], n.globe[1], n.globe[2], n.globe[3]);
 }
 
 const _clip = new Float64Array(3);

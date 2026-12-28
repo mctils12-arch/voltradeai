@@ -208,7 +208,7 @@ export function useTapPick(a: TapPickArgs) {
   const H = Math.min(42 + rows * 46, Math.max(130, bottom - top)), y = menu?.y ?? 0;
   const listTop = y + 18 + H <= bottom ? y + 18 : y - 18 - H >= top ? y - 18 - H : Math.max(top, bottom - H);
   return createPortal(
-    <div className="vt-pick" data-vt-pick-layer="">
+    <div className="vt-tap-pick" data-vt-pick-layer="">
       <div ref={ring} className="vt-pick-ring" hidden />
       <div ref={tip} className="vt-pick-tip" role="tooltip" hidden />
       {menu && (

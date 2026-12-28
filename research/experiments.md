@@ -3,6 +3,85 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found on the live site, 14:20 ET) [REPAIR] — THE MAP STOOD AT HALF ITS BRIGHTNESS, AND THE BOT PAGE'S TRADE CARDS LAY ON TOP OF EACH OTHER (client/src/mapClear.css, hooks/useTapPick.tsx; lib/stylesheetNames.test.ts new)
+TERRITORY: T-CLIENT, two class names. No layer, data source, server file or bot code.
+FOUND: since v1.0.1873 a clear sheet lies over the map to show what a tap will pick. Its class, "vt-pick", was already the bot page's trade card in index.css, and every stylesheet is loaded on every page. So the sheet had the card's background, navy at 50%, over the whole map; and each trade card had the sheet's place (absolute, edge to edge, no presses).
+SEEN: in a browser, the sheet was the only full-size element over the map with a color, rgba(15, 29, 51, 0.5); cleared, the map was bright again at once. The trade cards: read from the two rules, not looked at.
+CHANGED: the sheet is called vt-tap-pick.
+TESTS: 2 new: a stylesheet beside index.css may not style a class index.css already uses (the elements tuned in both on purpose are named), and a sheet over the whole map has no color of its own. The first fails on the old name.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 14:13 ET) [PRODUCT] — A PAST FLIGHT HAS THE MAP TO ITSELF, WITH THE RECORDED PLANES OF THAT DAY AROUND IT (client/src/lib/air/pastFlight.ts, pastSky.ts new; datamap.tsx, PastFlightBar.tsx, airLayer.ts, detailCard.ts, index.css)
+TERRITORY: T-CLIENT, the selected plane and the flight log. Reads the three past flight answers of the server draft (#2270); without them it falls back to our own archive. Draft: the owner sees it before it goes live.
+ASK: "when I click on a past flight it get weird it should just show me the past flight not what it currently doing"; "it shouldn't show other planes that are live as it does this but if we have the past data on the real planes from the past flight we could add those"; "you could access when watched as well".
+FOUND: a picked row drew the old track, but the live plane, its trail, tag, title, filed plan and every other live plane stayed. Follow rode the replay at a random place in time, the view was not framed, and a hole in the record was crossed by a straight line.
+CHANGED: 1) picking a row takes every live plane off the map at once, frames the whole trip in the part of the map the card and time bar leave free, and starts paused at the gate. 2) The card, the tag and the line over the map carry that flight's own number, date, height and speed; rows about now (filed plan, runway in use, controllers) are away. 3) In a hole of the record the plane waits, pale, where it was last heard; the line breaks. 4) The recorded planes around it: asked for when the view rests, moved on the time bar's clock, 250, 400 or 800 by device, the count said on the card, never drawn over a hole. 5) Back to live gives back the view, zoom, tilt and Follow as they were; a plane that isn't flying says so and the button reads "Back to the map". 6) The log's rows lead with the route ("MIA to LGA"), the missing part as a small plain note; both records are one list. 7) "Past flights" beside each watched plane opens its card at the log.
+TESTS: pastFlight 7, pastSky 5, PastFlightBar 3 new; five wiring pins follow the new code.
+SEEN IN A BROWSER (the owner's, 14:20 ET, 2560 x 1249, this build with the server draft's Dec 22 answers fed from a file): N131NN, Miami to LaGuardia. The live planes and the live plane were gone at once, the trip framed, 800 recorded planes moving with the time bar, Follow and zoom fine, and Back to live gave back center, zoom, tilt and bearing to the last digit.
+FOUND THERE, CHANGED SINCE: a flight our own archive joined late and ended long after the landing stood in the list a second time; the arrow at the map's edge and the time bar's button still spoke of now; far out the nearest planes were drawn as 3D models among plain ones. And a landed plane that goes on sending 0 ft at the gate lost its flight from the time bar when it was heard again after a silence: a height alone no longer counts as flying (trackModel.ts).
+SEEN AGAIN (same browser, 14:35 ET, the page at 360 x 700): all four right, and Back to live too. FOUND AT THAT SIZE, CHANGED SINCE: the search field's note lay over the past flight's bar; and the trip's start lay behind the time bar, because a tilted map draws its near half larger. tripView now works with the tilt and with what stands along the edges, and the trip is framed again when the time bar opens, until the view is moved.
+NOT CHECKED YET: a real phone; those two changes in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
+TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
+ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
+FOUND 1: a graphics chip counts in 32 bits, and a place on the whole earth in 32 bits is good to 1 or 2 m. The step changes as the plane moves, so it jumped: the plain shape, drop line, dot and the end of the track at every close zoom, the 3D models only while the map is still part globe (a jet up high without 3D terrain). MapLibre hands custom layers the globe's matrix in 32 bits too (the flat one comes in doubles).
+FOUND 2: the follow camera is worked out on the globe. Where the map is flat its aim was 30 m off for a jet at 35,000 ft: 80 px at the old closest zoom, off the top of the view from closer. The globe's own aim was 0.1% short of the height (MapLibre lifts by 6371008.8 m and zooms on 6378137 m).
+FOUND 3: MapLibre's near plane stands 150 m off for a jet up high, which cut track and plain shape from up close; the smoothing box and the close-up mesh went by the ground's zoom, not the plane's distance.
+CHANGED: vtNear3D (glElev): the CPU projects one point at the plane in doubles, every vertex is a short way from it. planeCamera is exact on both maps and blends as MapLibre does. A held plane has its own end of the zoom: where it is 1.2 times as long as the view's shorter side; near the ground the old end stays, so no blank tiles.
+MEASURED: the layer's real code and shaders, run frame by frame on a software graphics chip (Mesa), jet at 35,000 ft, 230 m/s, closest zoom of today (17.5): largest step between two frames 3 px (A321 model, globe) and 8 px (plain shape, 3D terrain) before, 0.0 to 0.2 after; 68 to 125 px above the middle before, under 6 after. By the shader's own output at zoom 20: 16 to 45 px before, 0.000 after.
+TESTS: 7 new; planeCamera.test's own model of MapLibre's lift corrected to 6371008.8.
+NOT CHECKED YET: in a browser. SATELLITES seen close have the same fault in satMesh.ts and modelLayer.ts; they can use the same helper.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 12:42 ET) [REPAIR] — THE TAG OVER A FOLLOWED PLANE HOLDS STILL (client/src/lib/air/planeTag.ts + .test.ts new; flightTrackLayer.ts, MapNavCluster.tsx, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, the selected plane. No server file, data source or layer. Draft: the owner sees it before it goes live.
+ASK: "It get laggy on the plane and the card that is displayed above as well shakes", following a jet on the tilted map near Richmond.
+FOUND: the camera, the plane's position and the map's drawing each ran on their own animation callback. The tag was placed with the view of the last drawn frame and the plane's next position, so it stood off by one frame's travel; frames are not equally long, so that gap changed all the time, and the browser rounds a box placed by left/top to whole pixels.
+CHANGED: a plane the camera holds is moved in the step that moves the camera, and the tag is placed from inside the track layer's own draw, with that frame's view, by a transform. A tag that stands still rests on whole pixels; one that moves is not rounded. A frame's matrix is kept in doubles, as MapLibre hands it over.
+MEASURED: by calculation, on MapLibre's own transform with uneven frames (17 to 83 ms), a jet at 434 kt, tilt 60, zoom 13: the old tag changed its pixel in 1,189 of 1,800 frames and swung 1.3 px, 13 px at zoom 16.5; the new one changes in none. Zoomed out past zoom 11 the old one held still too unless the map was being moved.
+ALSO LOOKED AT: satellites and ships have no such tag; the planned route's labels are placed inside their own draw already.
+TESTS: 5 new. The map's speed itself is another piece of work (#2254 and after).
+NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (found in the live check of v1.0.1872; goes out inside the 3D models follow-up) [REPAIR] — RESET VIEW IN ONE PRESS WHILE A PLANE IS CENTERED (client/src/components/MapNavCluster.tsx)
+TERRITORY: T-CLIENT, the map's own controls. No layer, data source or server file.
+FOUND LIVE: with a plane's card open and the plane centered, the first press of Reset view only let go of the plane; the second one moved the view.
+WHY: the press set the goal and then let go. The next frame saw the hold was over and took the rig's numbers, goal included, from the live view, so the goal just set was gone. A double click on the map had the same fault, and a pan lost its first step.
+CHANGED: letGo() ends the hold first and does the hand-over at once; Reset view, double click and the pan buttons call it before they set a goal. Follow still keeps its plane, and a locked satellite is not touched.
+TESTS: 1 new wiring test (order of letting go and setting the goal). NOT CHECKED: this build in a browser.
+ROLLBACK: revert the commit.
+
+## 2026-12-28 (owner-asked, 12:46 ET) [REPAIR] — THE WAY BACK FROM A PAST FLIGHT (client/src/components/PastFlightBar.tsx + .test.ts new; datamap.tsx, FlightProfilePanel.tsx, lib/panelArbiter.ts, index.css)
+TERRITORY: T-CLIENT, the plane card's flight log. No server file, data source or layer. Draft: the owner sees it before it goes live.
+ASK: with a past flight on the map, "Then how do I go back to normal the live plane after the flight log there is no way".
+FOUND: the way was to press the same row again, which nothing said, and it did half the job. The past track went only when the live track's read came back, so a failed read left it; a time bar that had been played or dragged stayed in the past; the view stayed where the old flight was. The time bar's LIVE button jumped to the end of the old flight. A live read already on its way when a flight was picked drew over it.
+CHANGED: a line over the map and one on the card under Watch and Follow, "Past flight · AAL3196 · Dec 22, 2:30 PM", with a "Back to live" button; the number is the one that flight flew under, not the plane's number now. The button, Escape, the same row and the time bar's button take one way back: the live track kept from before is drawn at once and then brought up to date, the clock and the readouts are live, and the view flies to the plane, or rides it at once if Follow is on. Escape again closes the card as before. A late read no longer draws over what was picked since.
+SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to a clear spot, on wide screens only).
+TESTS: 4 new.
+NOT CHECKED YET: in a browser with a live plane.
+ROLLBACK: revert.
+## 2026-12-28 (owner-asked, 12:46 ET) [PRODUCT] — A past flight whole, and the real planes around it, out of adsb.lol's daily archive (server/skyDay.ts, pastFlights.ts, pastAirport.ts, skyStore.ts, pastSky.ts, skyHelper.ts, skyReader.ts, skyRoutes.ts, skyFill.ts, skyBuild.ts, skyBuildWorker.ts, skyNight.ts, skyNightJob.ts, pastSky.test.ts and skyNight.test.ts, new; scripts/sky_day_build.ts, new; server/r2Client.ts, server/routes.ts, server/jobHeartbeat.ts, script/build.ts, scripts/job_windows.ts) (v1.0.1886)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code. The map's side (the past flight view) is a change of its own.
+ASK (the owner, verbatim): "when I click on a past flight it get weird it should just show me the past flight not what it currently doing ... it shouldn't show other planes that are live ... but if we have the past data on the real planes from the past flight we could add those".
+MEASURED, OUR OWN RECORD: 715 of 715 hours held over 30 days, but thin. Dec 22, 14:45 to 15:45 ET, North Carolina to New York: 747 aircraft, most with one position, because the US-wide pass is archived about every 16 minutes. adsb.lol's archive for the same box and hour: 2,026 aircraft, half with 194 positions or more. The trip in the owner's photo (N131NN, "partial, joined mid-air at 14:30") is whole there: Miami, off the ground 12:50 ET, LaGuardia 15:16, on its stand 15:22.
+SOURCE: github.com/adsblol/globe_history_2026, ODbL 1.0 (credit and share-alike; may be sold), one release per UTC day, about 3.5 GB, out about 03:30 UTC the next day.
+BUILT: 1 scripts/sky_day_build.ts streams one day and writes one file of about 138 MB (Dec 22, 26 and 27: 139, 123, 138): every aircraft's place in the original archive, its flights with both airports, and all tracks thinned to the positions that change the drawn path, by area and hour, at two levels. 105 to 155 s and 1.2 GB of memory on 4 cores at a desk. 2 GET /api/data/aircraft/past-track (one flight, stand to stand, every recorded position, read by range from the original), /past-flights (a plane's flights of the last days: airports, takeoff, landing), /past-sky (everything recorded in a box and a time, in the Time Machine's own track shape).
+ACCURACY against the untouched archive, about 5,750 moments of 400 aircraft: close-up level half within 28 m, worst 146 m, height worst 38 m; wide level half within 184 m, worst 1.1 km (about one pixel at the zooms it serves).
+SPEED (built server, this cloud computer, day files on disk): past-track 1.6 s the first time (one read from GitHub), past-flights 0.04 s, past-sky 0.4 to 1.3 s for a Miami to New York view over 2.5 hours.
+THE BOT'S SERVER: read in the same process it held about 150 MB more and paused the loop up to 55 ms, so it runs in a helper process that starts when asked and ends 60 s after. Main process before and after: 287 and 290 MB. Helper: 131 to 172 MB while it runs. It is handed the settings it reads, not the server's keys.
+WHO SEES WHAT: visitors get scheduled airline flights not marked private in the archive (filedPlanPrivacy.ts's rule) until the FAA's own list is in place; the signed-in owner gets everything. The answer says how many are held back, never which.
+EVERY NIGHT, SWITCHED OFF: server/skyNight.ts makes yesterday's file and puts it in the archive bucket as sky/YYYY-MM-DD.sky. It does nothing unless SKY_NIGHT=1 (no timer, no process). On, once a night between 00:10 and 03:00 ET: a process of its own started under nice 15 with one worker. It waits while tier 1, 2 or 3, the retrain or the daily reset has a run open in the job log, and unless 3 GB of the container's memory is free; it is ended below 1.5 GB or after 25 minutes; a failed or cut-off night gets one more try. It deletes only names of the form sky/YYYY-MM-DD.sky older than 30 days, counts the whole bucket and adds nothing once storage would pass 9.5 GB (R2's free 10 GB, with 1.5 GB set aside for the map tiles' bucket), checks the stored size, and logs one line. It never makes the 30 days at once: at most two a night, no further back than three days. bot.ts is not touched.
+A DAY THAT FADES: 1 of 31 days checked (Dec 18) falls away in its last hours in the archive. The builder samples a day first (aircraft per ten minutes; an ordinary night's low is 0.47 to 0.78 of the day's median, that evening's was 0.05) and takes the thin stretch, two hours either side, from adsb.lol's second copy of the day (tag staging-0). Dec 18, southeast US at 23:54 UTC: 3 aircraft before, 2,362 after; 21:40 to midnight filled, nothing left thin. past-track reads both copies for such a day.
+REHEARSED on this cloud computer with the built files, the real archive and a stand-in bucket: one old day removed, Dec 27 made, stored and checked in 299 s with 797 MB of memory at its highest, every thread at nice 15. A day that has to be filled: 376 s and 1.1 GB.
+NOT DONE: no day file is on the server until the owner turns this on. Until then the answers say the day isn't on the site yet, and the last days fall back to our own record, marked thin. The current day could come from the whole-day track of #2254, which asks adsb.lol through one shared gate in the main process.
+COST: an estimated 30 cents a month on the existing service, and nothing at R2 while it stays under 10 GB. At today's growth (about 0.4 GB a month) 30 days of sky bring the account close to the mark within a couple of months, and the step then stops adding days and says so.
+TESTS: 39 new, 27 on a small day file built with the builder's own functions, through the real routes and the real helper process; 12 on the night step: off by default, when it waits, what it deletes, where it stops, and a fading day filled from two made-up copies.
+SWITCH: SKY_NIGHT=1 turns the night step on. ROLLBACK: revert; nothing else reads these files.
+STARVED: no.
+
 ## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
 VERSION: v1.0.1878 (main at v1.0.1875).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
@@ -25,6 +104,20 @@ LIVE MAP, the owner's computer, 2560 x 1305, this code loaded into the open page
 LOOKED AT: Charleston (sea), Charlotte, Las Vegas, New York, Rocky Mountain National Park, farmland. South of Charlotte and near Atlanta blue, brown and green scenes now read as one ground; a faint line stays where two scenes meet.
 NOT DONE: a real phone; the retry was tested against MapLibre's own tile manager, not against a refusing server.
 ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
+## 2026-12-28 (owner report from the live map, 12:40 ET; market open, draft only) [REPAIR] — SATELLITES: no more fall to the ground, no camera move to the ground spot, a mark that reads at any tilt, and a satellite you can hit (client/src/lib/orbital/{craftCamera,craftCameraHost,groundMark,satTap,modelLayer}.ts + tests; client/src/pages/datamap.tsx; client/src/index.css)
+VERSION: v1.0.1882 (main read v1.0.1873; open PRs hold numbers up to 1.0.1885).
+TERRITORY: T-CLIENT, the satellites layer. The shared tap decision (lib/tapPick, hooks/useTapPick) is not touched.
+ASK (owner, about satellites): hard to click on, and the map thinks something else was clicked; the ground dot looks wrong at an angle; ground lock ends on a blue screen; with the ground spot on as well the view shoots there too fast to see, and the camera is not needed at the ground dot at all.
+FOUND 1 the limit that keeps the camera above the ground when it swings UNDER a craft (v1.0.1872) was measured from the point the view circles. For the ground lock that point is on the ground: past a tilt of about 50 it left some hundred metres. Live: zoom 5.5 became 19.9 over open sea. The same happened for the first frames of ANY lock taken from a tilted map (live: 4.8, 17, 7.6, 4.7).
+FOUND 2 a tap was measured to the MIDDLE of a satellite, 11 px at most for a mouse. The followed one is drawn up to 900 px wide: a tap on its wing took the bay below.
+FOUND 3 the ground spot was one 5 px dot lying flat on the ground, with nothing to say what it belongs to.
+CHANGED: 1 above the horizon the limit is measured from the craft and comes in with the glide; below it nothing changes. 2 the ground lock is gone from the page and the camera; the ground spot switch only shows the mark. 3 the mark is a target that faces the reader, with a dashed line straight up to the satellite, drawn behind it. 4 a satellite counts to the edge of its picture (lib/orbital/satTap). 5 the tools are 38 px high with real icons and carry the satellite's name, which opens its card.
+TESTS: 27 locks from tilted maps, most of which fail on the old limit; tap, mark and tools tests. The two ground lock checks now cover the lock and Orbit in its place.
+NOT CHECKED: a real phone; `npm run visual`.
+STILL OPEN, for the tap decision's own fix: hooks/useTapPick eyeKm reads the eye's height without the raised middle of a lock, so a satellite locked at 1,400 km can count as "above the eye" and lose to a name on the ground.
+ROLLBACK: revert.
+STARVED: no.
+
 
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
@@ -128133,6 +128226,26 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-directed) [REPAIR] — filed plans: an ETA follows its departure, and the no-signal card says each thing once (v1.0.1886)
+WHY: read on the live site 2026-12-28 after a restart, 31 of 32 airline flights had an ETA; the 20 checked against distance over speed were within 23 min. AAL2486 (CLT to STL) held a departure of 10:55 AM ET and an ETA of 11:13 AM ET. Two public flight trackers list it off the ground about 10:21 to 10:35 AM ET, over an hour behind schedule, and landed at 12:06 to 12:11 PM ET.
+CAUSE: likely, not proven (no raw message can be read from a session). The store took each time on its own: a message that moved the departure and carried no ETA left the first ETA in place, and an estimate could replace a reported departure. The ETA held is the one that fits the flight's schedule, not its real departure.
+CHANGE: server/swimSfdps.ts mergeTimes. (1) A reported departure is final. (2) A new departure without a new ETA moves the old estimate by the same amount. (3) An estimate the flight could not make (over 700 kt across the ground, or before it leaves) is dropped, so "not on file yet" is said instead. Whatever caused AAL2486, (3) stops it being shown. plan-status gets planEta {movedWithDeparture, impossibleDropped} so the cause can be read from the live feed.
+CARD: with no signal the card gave the route and the ETA three times, two buttons that could not work, and the search box's sentence under Details. Now: the plan block once, the route button, and one plain line on why there is no signal and what happens next.
+TESTS: server/swimSfdps.test.ts +3, client/src/lib/air/filedPlan.test.ts +1.
+NEXT: a day after release, read planEta; if movedWithDeparture stays near zero the cause was something else.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner's thread) [REPAIR] — 3D models: no freeze after a satellite, no vanishing craft, Inspect in the card's top row, Reset view while the camera is still arriving (v1.0.1886)
+FOUND: on the live site after v1.0.1872, tapping craft and zooming (3D models thread).
+(1) FREEZE. Closing an inspected satellite's card and jumping to a place within the next second stopped the page for good. Repeated headless on that release: no answer in 160 s, 4 of 4 looks. CAUSE: while the view eases back its centre still hangs at the craft's height (the station: 420 km). craftCameraHost.watchFlights let go of it for easeTo and flyTo, not for jumpTo, so a street-level zoom was drawn from 420 km up and MapLibre asked for up to 1.6 million tiles. CHANGED: a jump that names a place lets go first; one that names none passes. The lock's own fallback uses the map's jump from before the catch.
+(2) VANISHING CRAFT. The first crossing between globe and flat map (about zoom 12) built a second drawing program, 10 seconds on the owner's laptop, and the tapped craft was gone meanwhile. CHANGED: programCache.craftShaderKind builds the globe's kind only. With transition 0 and the fallback matrix, which on a flat frame is the flat matrix, it gives the flat map's positions. A flat-only map keeps the flat kind.
+(3) INSPECT sat under the flight log and slid off the card as the log loaded. Now beside Watch and Follow, outside the scroll region. Zooming out past where it began ends it.
+(4) RESET VIEW, on top of the entry at the top of this file: a press while the camera was still flying to the plane was undone on landing, and the page's quarter-second slide (the Legend changed size) stopped the flight home at zoom 8.5. Both missed in about 1 of 4 tries here.
+(5) BACK TO LIVE (#2263, its own entry above), first try in a browser with a live plane: on a wide screen opening a past flight folded the card to nothing at the top edge. The time bar is a new one for each flight, and the card's height was still measured from the old one, gone. Both effects that read the bar now start over with it.
+TESTS: craftCamera.test.ts +1, programCache.test.ts +2, planeCamera.test.ts and planeCardActions.test.ts extended. visual_check --page craftmodels counts the program builds (1; the old code: 2), looks 40 times at the tapped plane across the crossing, measures the button row at 1440, 768, 390 and 360 px, and presses Reset view 2.6, 1 and 0.6 s after Inspect. --page detailcard opens a past flight at four sizes, presses Back to live, and on a wide screen Escape: past flight first, the card stays.
+NOT CHECKED: the live site, a phone, how long the one program takes on the owner's laptop.
 
 ## 2026-12-28 (owner, 12:40 ET) [REPAIR] — A tap in space stays in space while a satellite has the camera (client/src/lib/tapPick.ts, hooks/{useTapPick.tsx,useSpaceJunk.ts}, pages/datamap.tsx) (v1.0.1882)
 TERRITORY: T-CLIENT, the live map page.
