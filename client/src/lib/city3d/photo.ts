@@ -2,8 +2,10 @@
 // everything that camera could see: walls, roofs and streets get the picture's own pixels. Which photo shows which piece
 // of a wall is worked out once, when the buildings arrive, into a small picture of plans (one dot for every COL_M x ROW_M of wall);
 // drawing then looks up one dot and one photo. A piece no photo shows borrows one from the same building, never from another.
-import { ClampToEdgeWrapping, DataArrayTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
+import { ClampToEdgeWrapping, CompressedArrayTexture, DataArrayTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBA_BPTC_Format, RGBAFormat, UnsignedByteType, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
 import type { CityPhotoSet } from "@shared/cityPhotoSets";
+import { copies, packedBytes } from "./bc7.ts";
+import type { PhotoAsk, PhotoSaid } from "./photoWorker.ts";
 
 /** x, y: metres east and north of the set's anchor; z above the sea; yaw from north to the east, pitch up, roll, in degrees; f: focal length, cx, cy: how far the lens's middle is off the picture's, in pixels; k: how the lens bends */
 export interface PhotoCam {
@@ -21,6 +23,9 @@ export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; no
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign, plain: g.plain })),
   };
 }
+/** The pictures, px x px each: `plain` one after another, four bytes a dot, or `packed` (bc7.ts), one stack of copies a photo, where the graphics card reads those: a quarter of the size, so twice as sharp a photo fits. */
+export type PhotoPictures = { px: number } & ({ plain: Uint8Array } | { packed: Uint8Array[] });
+export const PLAIN_PX = 2048, PACKED_PX = 3840;
 /** the plan of what lies flat, roofs and streets: seen from straight above, this far around the anchor, this many dots a side */
 const LAY_M = 1950, LAY_PX = 2048;
 const NEAR = 24, FAR = 9000, OVER = 1.12, D = Math.PI / 180;
@@ -44,14 +49,16 @@ export class PhotoSet {
   readonly at = new Vector3();
   private readonly seen: WebGLArrayRenderTarget;
   private readonly cams: PerspectiveCamera[];
-  private readonly texture: DataArrayTexture;
+  private readonly texture: DataArrayTexture | CompressedArrayTexture;
+  private toSend = 0;
   private readonly lay = new WebGLRenderTarget(LAY_PX, LAY_PX, { type: UnsignedByteType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter });
   private readonly above = new OrthographicCamera(-LAY_M, LAY_M, LAY_M, -LAY_M, 1, 3000);
   private drawnFor = -1;
-  /** x, y: the anchor in the scene, metres. px: how wide and high each photo is kept; pixels: the photos one after another, stretched to px x px */
-  constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, readonly px: number, pixels: Uint8Array, readonly u: PhotoUniforms) {
+  /** x, y: the anchor in the scene, metres. */
+  constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, private readonly pictures: PhotoPictures, readonly u: PhotoUniforms) {
     const n = Math.min(PHOTO_MAX, photos.length); this.at.set(x, y, 0);
-    const t = (this.texture = new DataArrayTexture(pixels, px, px, n)); t.format = RGBAFormat; t.type = UnsignedByteType; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.wrapS = t.wrapT = ClampToEdgeWrapping; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    const { px } = pictures, t = (this.texture = "plain" in pictures ? new DataArrayTexture(pictures.plain, px, px, n) : stack(pictures.packed.slice(0, n), px)); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.wrapS = t.wrapT = ClampToEdgeWrapping; t.anisotropy = 4;
+    if ("plain" in pictures) { t.format = RGBAFormat; t.type = UnsignedByteType; t.generateMipmaps = true; t.needsUpdate = true; } else this.toSend = n;
     const w = 2048, h = 1536; this.seen = new WebGLArrayRenderTarget(w, h, n, { type: HalfFloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     this.cams = photos.slice(0, n).map((p, i) => {
       const v = photoVectors(p), c = new PerspectiveCamera(), A = new Vector3(x + p.x, y + p.y, p.z), tan = [OVER / v.lens.x, OVER / v.lens.y], mid = [p.cx / p.f, -p.cy / p.f];
@@ -64,7 +71,14 @@ export class PhotoSet {
     u.uPhotos.value = t; u.uSeen.value = this.seen.texture; u.uLay.value.set(x - LAY_M, y - LAY_M, 2 * LAY_M); u.uLayMap.value = this.lay.texture;
     this.above.position.set(x, y, 2500); this.above.updateMatrixWorld(); this.above.matrixAutoUpdate = this.above.matrixWorldAutoUpdate = false;
   }
-  get bytes(): number { return this.photos.length * (this.px ** 2 * 5.4 + 2048 * 1536 * 2) + LAY_PX ** 2 * 8; }
+  get bytes(): number { const { px } = this.pictures; return this.photos.length * (("plain" in this.pictures ? px ** 2 * 5.4 : packedBytes(px)) + 2048 * 1536 * 2) + LAY_PX ** 2 * 8; }
+  /** Hands the graphics card one packed photo a frame: all at once would hold the map still for a moment. False once it has them all. */
+  send(gl: WebGLRenderer): boolean {
+    if (!this.toSend) return false;
+    const t = this.texture as CompressedArrayTexture; t.addLayerUpdate(--this.toSend); t.needsUpdate = true; gl.initTexture(t);
+    if (!this.toSend) for (const m of t.mipmaps!) m.data = new Uint8Array(0); // the card has them: the page's own copy goes
+    return this.toSend > 0;
+  }
   /** how far the nearest thing is in every direction of every photo; drawn again when tiles come or go. True when it was. `which` tells the material whose turn it is */
   look(gl: WebGLRenderer, scene: Scene, version: number, which: { value: number }): boolean {
     if (version === this.drawnFor) return false;
@@ -193,6 +207,22 @@ void main() {
   outColor = vec4(float(best + 1) / 255.0, sure * smoothstep(0.02, 0.12, top), 0.0, 1.0);
 }`;
 
+function stack(photos: Uint8Array[], px: number): CompressedArrayTexture {
+  let at = 0; const levels = copies(px).map((s) => { const data = new Uint8Array(s * s * photos.length); photos.forEach((p, i) => data.set(p.subarray(at, at + s * s), i * s * s)); at += s * s; return { data, width: s, height: s }; });
+  return new CompressedArrayTexture(levels, px, px, photos.length, RGBA_BPTC_Format, UnsignedByteType);
+}
+/** the photos fetched and packed by helpers of their own, a few side by side; anything that goes wrong is an error, never a photo short */
+export async function packPhotos(photos: PhotoCam[], px: number, signal: AbortSignal, helper: () => Worker = () => new Worker(new URL("./photoWorker.ts", import.meta.url), { type: "module" })): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [], todo = photos.map((_, i) => i), hands = Array.from({ length: Math.min(photos.length, Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 2))) }, helper);
+  try {
+    await Promise.all(hands.map((w) => new Promise<void>((done, fail) => {
+      const next = () => { const id = todo.shift(); if (id === undefined) done(); else w.postMessage({ id, url: new URL(photos[id].url, location.href).href, px } satisfies PhotoAsk); };
+      w.onmessage = (e: MessageEvent<PhotoSaid>) => { if ("error" in e.data) fail(new Error(e.data.error)); else { out[e.data.id] = e.data.packed; next(); } };
+      w.onerror = (e) => fail(new Error(e.message || "photo helper stopped")); signal.addEventListener("abort", () => fail(new Error("no longer needed")), { once: true }); next();
+    })));
+  } finally { for (const w of hands) w.terminate(); }
+  return out;
+}
 /** The photos themselves, each stretched to px x px, one after another. */
 export async function loadPhotos(photos: PhotoCam[], px: number, signal: AbortSignal): Promise<Uint8Array> {
   const out = new Uint8Array(photos.length * px * px * 4), c = new OffscreenCanvas(px, px), x = c.getContext("2d", { willReadFrequently: true })!;

@@ -33,7 +33,6 @@ const LOOK_EVERY_MS = 160;
 const PARALLEL = 4;
 const RETRY_MS = 30_000;
 const KEEP_AWAY_MS = 45_000;
-const PHOTO_PX = 2048;
 
 /** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it.
  * Photos on the walls come on top of a computer's share, never of a phone's: inside it they left no room for half of the buildings */
@@ -215,10 +214,11 @@ export class CityLayer implements CustomLayerInterface {
   }
   private async loadPhotos(p: NonNullable<CityLayer["photos"]>): Promise<void> {
     try {
-      const { loadPhotos, photoCams } = await import("./photo.ts"), { cams, not } = photoCams(p.set, PHOTO_PX), pixels = await loadPhotos(cams, PHOTO_PX, p.ctl.signal);
+      const { loadPhotos, packPhotos, photoCams, PACKED_PX, PLAIN_PX } = await import("./photo.ts"), packs = this.draw!.packs, px = packs ? PACKED_PX : PLAIN_PX, { cams, not } = photoCams(p.set, px);
+      const pictures = packs ? { px, packed: await packPhotos(cams, px, p.ctl.signal) } : { px, plain: await loadPhotos(cams, px, p.ctl.signal) };
       if (p.ctl.signal.aborted || !this.draw) return;
       const o = this.draw.origin, at = originAt(p.set.lng, p.set.lat);
-      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, PHOTO_PX, pixels); p.on = true; this.repaint();
+      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, pictures); p.on = true; this.repaint();
     } catch (e) { if (!p.ctl.signal.aborted) { p.failedAt = this.clock; console.warn(`[3D city] photos did not load, walls stay drawn: ${e instanceof Error ? e.message : String(e)}`); } }
   }
 

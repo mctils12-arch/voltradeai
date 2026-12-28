@@ -29,7 +29,7 @@ float skyAt(vec3 p, vec3 n) {
   }
   return 1.0 - o * uLit;
 }
-vec3 haze(vec3 c, vec3 p) { vec3 v = p - uCam; float d = length(v), f = 1.0 - exp(-d / 15000.0 * exp(-max(p.z, 0.0) / 900.0)); c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.97, 1.0, 1.04), 0.66 * smoothstep(700.0, 4200.0, d)); return mix(c, vec3(0.55, 0.61, 0.68), f); }
+vec3 haze(vec3 c, vec3 p) { vec3 v = p - uCam; float d = length(v), f = 1.0 - exp(-d / 24000.0 * exp(-max(p.z, 0.0) / 900.0)); c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.97, 1.0, 1.04), 0.40 * smoothstep(1500.0, 9000.0, d)); return mix(c, vec3(0.55, 0.61, 0.68), f); }
 vec3 film(vec3 c) { c *= 0.80; c = max(mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, 1.06), 0.0); return clamp((c * (2.51 * c + 0.02)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 vec3 linear(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
