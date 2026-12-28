@@ -5875,7 +5875,8 @@ export default function DataMapPage() {
       if (samePad(pad, viewPadRef.current) && !go) return;
       viewPadRef.current = pad;
       if (go) { go(); return; }
-      if (spaceActive || flightFollowRef.current) { map.setPadding(pad); return; }
+      // (a satellite under its lock is re-centred every frame, which cuts an ease short)
+      if (spaceActive || flightFollowRef.current || satFollowRef.current?.lockMode === "sat") { map.setPadding(pad); return; }
       // a held object slides to the new middle; a free view keeps its picture as near as it can
       const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
       // (named, not left to the camera: a plane can still be a way off its clicked spot when its card changes size)
