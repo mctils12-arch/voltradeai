@@ -44,6 +44,27 @@ TESTS: 4 new.
 NOT CHECKED YET: in a browser with a live plane.
 ROLLBACK: revert.
 
+
+## 2026-12-28 (follow-up to v1.0.1875, found in the production log) [REPAIR] — WHOLE-DAY PLANE TRACKS FROM THE PROVIDER'S API, NOT ITS MAP (server/dayTraceSource.ts + test, trackedPlanes.ts, aircraftDayTrace.ts, adsbGovernor.ts) (v1.0.1879)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code, no client file.
+WHY: v1.0.1875 moved the whole-day track to the file adsb.lol's live map reads. Production's first request (18:21 UTC) was answered 403, so flights still began where they were first seen, dashed.
+FOUND: a rule, not our User-Agent or a missing key. adsb.lol/agents.txt keeps programs off the live map ("not_allowed: scraping the live map without solving the browser proof-of-work challenge") and names the API. v1.0.1875 should not have used that address: its author read the licence and the limits and missed agents.txt. A public bug report shows the same 403 for every plane on 2026-10-19 (bilawalsidhu/gods-eye-view #1251).
+CHANGED: the track is asked of the documented API, GET api.adsb.lol/1/trace/full/{hex} ("every point the aircraft reported for the day"), under the site's own name. The map's address is gone from the code and a test keeps it out.
+THE QUOTA: the API counts 500 requests a day without a key and the watched planes live on the same count. Each track request goes through the shared governor and is held back when it would eat into the others' part of what is left of the day: opened planes leave 65% alone, the watched planes' backfill 85%. One plane's day is asked for at most every 10 minutes (was 3), a watched plane's at most hourly while it flies (was 15 minutes). When it is held back the start is dashed, as now.
+CHECKED: every other adsb.lol address in the server is the API or the route files it publishes for this use (vrs-standing-data, CC0); the one link to the map opens in the reader's own browser.
+NOT CHECKED: the API from the production server. One full track was read from it on 2026-12-28 through a web reading tool, without a key.
+TESTS: 6 new; 4 follow the new address and pace.
+PRIOR: 85% that opened US airliners show their recorded start. LIVE CHECK: /api/health day_trace: state ok, refused 0; the governor's quota is not spent before its reset.
+ROLLBACK: revert.
+
+## 2026-12-28 (found on the live site, 14:20 ET) [REPAIR] — THE MAP STOOD AT HALF ITS BRIGHTNESS, AND THE BOT PAGE'S TRADE CARDS LAY ON TOP OF EACH OTHER (client/src/mapClear.css, hooks/useTapPick.tsx; lib/stylesheetNames.test.ts new)
+TERRITORY: T-CLIENT, two class names. No layer, data source, server file or bot code.
+FOUND: since v1.0.1873 a clear sheet lies over the map to show what a tap will pick. Its class, "vt-pick", was already the bot page's trade card in index.css, and every stylesheet is loaded on every page. So the sheet had the card's background, navy at 50%, over the whole map; and each trade card had the sheet's place (absolute, edge to edge, no presses).
+SEEN: in a browser, the sheet was the only full-size element over the map with a color, rgba(15, 29, 51, 0.5); cleared, the map was bright again at once. The trade cards: read from the two rules, not looked at.
+CHANGED: the sheet is called vt-tap-pick.
+TESTS: 2 new: a stylesheet beside index.css may not style a class index.css already uses (the elements tuned in both on purpose are named), and a sheet over the whole map has no color of its own. The first fails on the old name.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
 VERSION: v1.0.1878 (main at v1.0.1875).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
@@ -128221,5 +128242,17 @@ CHANGED:
 CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite locked: v1.0.1873 opened or offered the place 5 of 5 times, this the junk 5 of 5, and 4 of 4 by finger at 412 px. Satellites and junk over names without a lock: right before and after. Tests: tapPick.test.ts, datamap.satCamera.test.ts.
 NOT CHECKED: a real mouse on the live map.
 COST: none.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome for issues ... the cards should work ui should look correct as a user should", 15:40 ET) [REPAIR] — Map cards, panels and controls: 63 faults found by reading every card and control (v1.0.1888)
+TERRITORY: T-CLIENT, one line in server/dossier.ts, shared last-and-minimal (package.json, research/*). No bot, account, payment, poller or archive code.
+WHY: three read-only audits of the map page: object cards, the panels around the map, the cards of every other layer.
+WORST: a large ocean quake was called a tsunami advisory (the USGS flag only says to look at tsunami.gov); substations and plants of the power grid layers opened nothing; a burned area could not be opened with Active fires on; satellite and ship height, speed and heading froze at the tap while looking live; a ship opened from search said heading 0 and no destination; Ctrl+F, Ctrl+R and Ctrl +/- moved the map; the full screen button opened a blank strip; one Escape in the search box closed four things behind it.
+CHANGED: (cards) lib/shipCard.ts, lib/liveCard.ts, lib/cardChips.ts, lib/cardText.ts, lib/hazardCards.ts, lib/gemCards.ts, lib/gridAreas.ts, lib/militaryCard.ts, lib/siteCard.ts, lib/pickLabels.ts, lib/orbital/satCard.ts; (controls) lib/escOrder.ts, lib/mapKeys.ts, lib/mapFullscreen.ts, lib/yearBar.ts, lib/navMenu.ts, lib/replay/snapshotRead.ts, lib/panelArbiter.ts; (new, small) a "Find a layer" box in the Layers panel, "Turn on Satellites to find ISS" in the search, an arrow back to a ship that left the view. Words: "As reported" and "Our estimate" for RAW and SIGNAL, and lib/plainWords.ts and lib/layerText.ts rewrite layer notes at display only: datacore/layers.json is untouched and no estimate lost its caution.
+AIRPORT TABLE: MTN is Martin State in Baltimore, not Dobbins; Duluth is DLH, not DUL.
+TESTS: about 20 new files; the visual harness text pins follow the new words. tsc 5 as before.
+NOT CHECKED YET: a real browser, at computer and phone width.
+PRIOR: 80% that no visitor-facing control regresses; the likeliest trouble is a tap on a substation area taking the place of a symbol above it.
 ROLLBACK: revert.
 STARVED: no.

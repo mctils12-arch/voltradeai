@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, KIND_LABEL, KIND_TITLE, NOT_PROVEN, plainText } from "./plainWords.ts";
+import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS, KIND_TITLE, NOT_PROVEN, plainText } from "./plainWords.ts";
 import { GNSS_CLASS_LABEL } from "./replay/gnssReplay.ts";
 
 const read = (rel: string) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -28,9 +28,9 @@ test("the grip's buttons are 32 px under a finger, and four of them with the dot
 });
 
 test("the panel's words are everyday words, and still say which layers are ours", () => {
-  const all = [...Object.values(KIND_LABEL), ...Object.values(KIND_TITLE), ...Object.values(COST_LABEL), COST_TITLE, AWAITING_ACCESS, HIDDEN_FROM_HERE, NOT_PROVEN, ...Object.values(GNSS_CLASS_LABEL)];
+  const all = [...Object.values(LAYER_KIND_WORDS), ...Object.values(KIND_TITLE), ...Object.values(COST_LABEL), COST_TITLE, AWAITING_ACCESS, HIDDEN_FROM_HERE, NOT_PROVEN, ...Object.values(GNSS_CLASS_LABEL)];
   for (const t of all) assert.doesNotMatch(t, /\bRAW\b|gate|ladder|LOD|TFR|\bNIC\b|API key|load\b|—/, t);
-  assert.notEqual(KIND_LABEL.raw, KIND_LABEL.signal);
+  assert.notEqual(LAYER_KIND_WORDS.raw, LAYER_KIND_WORDS.signal);
   assert.match(KIND_TITLE.raw, /does not claim to predict/);
   assert.match(KIND_TITLE.signal, /only once testing/);
   const page = read("../pages/datamap.tsx").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
@@ -44,7 +44,7 @@ test("every layer's description reads without our shorthand, and still says what
   assert.equal(plainText("RAW overlay, no predictive claim, no ladder gating."), "Shown as reported, it predicts nothing, nothing is inferred from it.");
   assert.equal(plainText("X is an open gate-2 hypothesis, not yet surfaced as a signal."), "X is an idea we have not proven, not used to predict anything yet.");
   assert.equal(plainText("Ships, from AIS."), "Ships, from AIS.");
-  assert.match(read("../pages/datamap.tsx"), /\{plainText\(l\.description\)\}/);
+  assert.match(read("../pages/datamap.tsx"), /\{plainText\(layerDescription\(l\.id, l\.description\)\)\}/);
 });
 
 test("line icons, not typed signs, in the panels, the Legend, the Time Machine and the viewers", () => {

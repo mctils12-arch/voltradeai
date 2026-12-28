@@ -4,7 +4,7 @@
 
 export type LayerKind = "raw" | "signal";
 
-export const KIND_LABEL: Record<LayerKind, string> = { raw: "As reported", signal: "Our estimate" };
+export const LAYER_KIND_WORDS: Record<LayerKind, string> = { raw: "As reported", signal: "Our estimate" };
 export const KIND_TITLE: Record<LayerKind, string> = {
   raw: "Shown as its source reports it, with the source named. It does not claim to predict anything.",
   signal: "Worked out by us from the data. It is shown only once testing has found that it predicts something.",

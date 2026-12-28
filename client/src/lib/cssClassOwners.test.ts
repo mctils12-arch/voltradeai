@@ -16,7 +16,7 @@ const TRADING = /^(?:bot|cockpit|trade)\//;
 const MAP = /^(?:pages\/datamap\.tsx|hooks\/|components\/(?:Map|Panel|Time|Google3d|Past|Plan|Voyage|Flight|Layer|Year|Region|Camera|Analyst|SatFinder))/;
 
 /** the clash itself: its own fix gives one of the two another name, and this line can go */
-const KNOWN = ["vt-pick"];
+const KNOWN: string[] = [];
 
 const painted = (css: string): Set<string> => new Set(
   [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?:^|\})\s*\.([a-z][\w-]*)\s*\{([^{}]*)(?=\})/g)]

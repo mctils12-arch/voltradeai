@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2, ChevronDown, Pause, RotateCcw } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star, Trash2, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -162,7 +162,7 @@ import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
-import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, KIND_LABEL as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
+import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
 import { KindBadge } from "@/components/KindBadge";
 import { YearBar } from "@/components/YearBar";
 import { LayerFinder, type FindRow } from "@/components/LayerFinder";
@@ -274,7 +274,7 @@ import {
   LUNAR_SITES, APOLLO_SITE_IDS, APOLLO_IMAGERY_NOTE, NON_APOLLO_IMAGERY_NOTE,
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE, lrocFeaturedUrl,
 } from "@/lib/celestial/lunarMissions";
-import { KIND_LABEL, OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { LAYER_KIND_WORDS, OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
 // it would silently re-enable the layer for everyone who turned it off
 import {
@@ -20169,7 +20169,7 @@ export default function DataMapPage() {
                   <>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Operator</div><div className="vt-card-fact-v">{site.agency}</div></div>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Country</div><div className="vt-card-fact-v">{site.country}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Type</div><div className="vt-card-fact-v">{KIND_LABEL[site.kind]}{site.rover_name ? ` · ${site.rover_name}` : ""}</div></div>
+                    <div className="vt-card-fact"><div className="vt-card-fact-l">Type</div><div className="vt-card-fact-v">{LAYER_KIND_WORDS[site.kind]}{site.rover_name ? ` · ${site.rover_name}` : ""}</div></div>
                     <div className="vt-card-fact"><div className="vt-card-fact-l">Outcome</div><div className="vt-card-fact-v">{OUTCOME_LABEL[site.outcome]}</div></div>
                   </>
                 )}

@@ -17,7 +17,6 @@ import { Copyrights, FIRST_PASS, GOOGLE_ROOT, Pace, detailFor, google3dFetch, ra
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { onEscapeFirst } from "@/lib/escOrder";
-import { X } from "lucide-react";
 import "./google3dView.css";
 
 export interface Place { lat: number; lng: number; zoom: number; bearing: number }
