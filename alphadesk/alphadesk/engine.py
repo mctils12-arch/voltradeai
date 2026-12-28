@@ -9,6 +9,7 @@ without changing anything else.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Protocol
 
@@ -42,6 +43,24 @@ VERDICT_BANDS = [
 ]
 
 
+# Below this share of the score's weight resting on real figures, there is no verdict.
+MIN_COMPLETENESS = 0.4
+
+
+class NotEnoughData(Exception):
+    """Raised instead of a verdict built on too little. Its text is shown to the visitor."""
+
+    def __init__(self, ticker: str, no_price: bool, completeness: float, pillars: List[Pillar]):
+        t = ticker.upper()
+        if no_price:
+            text = f"There is no price for {t} right now, so there is no research report. Check the symbol, or try again in a few minutes."
+        else:
+            names = ", ".join(p.name.replace(" / ", " and ").lower() for p in pillars if p.score is None) or "several figures"
+            text = f"There isn't enough data on {t} for a verdict. Not available: {names}."
+        super().__init__(text)
+        self.completeness = completeness
+
+
 class ModelScorer(Protocol):
     """Optional ML hook: maps pillar scores + features to a 0-100 score."""
     def score(self, features: Dict[str, float]) -> float: ...
@@ -73,13 +92,13 @@ def analyze(
     tax = tax or TaxProfile()
     weights = weights or DEFAULT_WEIGHTS
 
-    q = provider.quote(ticker)
-    f = provider.fundamentals(ticker)
-    o = provider.ownership(ticker)
-    m = provider.market_context()
-    filings = provider.filings(ticker, limit=5)
-    opt_snap = provider.options(ticker)
-    news = provider.news(ticker)
+    # The sources don't depend on each other: read them side by side.
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        jobs = [pool.submit(fn, *a) for fn, *a in (
+            (provider.quote, ticker), (provider.fundamentals, ticker), (provider.ownership, ticker),
+            (provider.market_context,), (provider.filings, ticker, 5), (provider.options, ticker),
+            (provider.news, ticker))]
+        q, f, o, m, filings, opt_snap, news = [j.result() for j in jobs]
 
     pillars: List[Pillar] = [
         analysis.score_fundamentals(f),
@@ -89,20 +108,27 @@ def analyze(
         analysis.score_options(opt_snap),
     ]
     filing_read = analysis.FilingReasoner(llm=filing_llm).read(filings)
-    pillars.append(Pillar("Filings", _filing_pillar_score(filing_read),
-                          [], filing_read.summary))
+    pillars.append(Pillar("Filings", _filing_pillar_score(filing_read), [],
+                          filing_read.summary if filing_read else "Not available: recent SEC filings.",
+                          [] if filing_read else ["SEC filings"], 1.0 if filing_read else 0.0))
 
-    # Composite (explainable, weighted average of available pillars).
-    num = den = 0.0
+    # Composite (explainable, weighted average of available pillars). A pillar with
+    # only part of its figures counts for that part, so one line can't stand in
+    # for five.
+    num = den = full = 0.0
     feature_vec: Dict[str, float] = {}
     for p in pillars:
+        full += weights.get(p.name, 0.1)
         if p.score is None:
             continue
-        w = weights.get(p.name, 0.1)
+        w = weights.get(p.name, 0.1) * p.coverage
         num += p.score * w
         den += w
         feature_vec[p.name] = p.score
-    rules_score = round(num / den, 1) if den else 50.0
+    completeness = round(den / full, 2) if full else 0.0
+    if q.price is None or completeness < MIN_COMPLETENESS:
+        raise NotEnoughData(ticker, q.price is None, completeness, pillars)
+    rules_score = round(num / den, 1)
 
     # Optional ML overlay: average the model and the rules score so the model
     # informs but never silently dominates an unexplainable verdict.
@@ -115,7 +141,6 @@ def analyze(
     else:
         composite = rules_score
 
-    completeness = round(sum(1 for p in pillars if p.score is not None) / len(pillars), 2)
     # Conviction scales with data completeness and how far from neutral we are.
     conviction = round(min(100, abs(composite - 50) * 1.6 * (0.5 + 0.5 * completeness)), 1)
 
@@ -217,8 +242,9 @@ def _narrative(ticker, price, composite, pillars, fr: FilingRead, m):
     if fr and fr.sentiment > 0.2:
         parts.append("constructive filing tone")
     driver = ", ".join(parts) if parts else "a mixed signal set"
-    thesis = (f"{ticker.upper()} scores {composite:.0f}/100 overall, driven by {driver}. "
-              f"The market backdrop is {m.trend_label.replace('_', '-')}.")
+    thesis = f"{ticker.upper()} scores {composite:.0f}/100 overall, driven by {driver}."
+    if m.trend_label != "unknown":
+        thesis += f" The market backdrop is {m.trend_label.replace('_', '-')}."
 
     risks: List[str] = list(fr.red_flags) if fr else []
     if val < 40:
