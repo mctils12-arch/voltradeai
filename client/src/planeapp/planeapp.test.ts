@@ -11,7 +11,7 @@ import { scriptOf } from "./update";
 import { backSteps } from "./back";
 import { airportName, fieldsJson, findAirports, shortCode, type AirportRow } from "./airports";
 import { CREDITS, CREDIT_LINE } from "./credits";
-import { STATES, coverPoints, detailLayers } from "./details";
+import { STATE_LABELS, coverPoints, detailLayers } from "./details";
 import { flying, legOf, legWords, myFleet, openTrip, pastEnds, recorded, restsAt, stops, tripState, tripTime, tripWords } from "./myFleet";
 import { pictureOf, typeOfModel } from "./pictures";
 import { PLAN_HELD_NOTE } from "../../../server/filedPlanPrivacy";
@@ -171,8 +171,8 @@ test("every field of the site's list is on the map: the large ones by name first
   assert.ok(layers[at("airports-dot")].minzoom! <= 2); assert.ok(at("airports-name") > at("home-state") && at("home-state") > at("places-city"), "airports claim their room before states and towns"); assert.equal(at("cover"), layers.length - 1);
 });
 test("all 50 states and the 13 provinces and territories have a name", () => {
-  assert.equal(STATES.length, 63); assert.equal(new Set(STATES.map((s) => s.short)).size, 63);
-  assert.ok(STATES.every((s) => s.name && s.at.every(Number.isFinite) && s.at[0] < -50 && s.at[1] > 18));
+  assert.equal(STATE_LABELS.length, 63); assert.equal(new Set(STATE_LABELS.map((s) => s.short)).size, 63);
+  assert.ok(STATE_LABELS.every((s) => s.name && s.at.every(Number.isFinite) && s.at[0] < -50 && s.at[1] > 18));
 });
 test("the closer lines hold the borders on land and the states, fine enough to follow the line south of Charlotte", () => {
   const f = JSON.parse(readFileSync("client/planeapp/public/lines.json", "utf8")).features as { properties: { k: string }; geometry: { coordinates: [number, number][][] } }[];

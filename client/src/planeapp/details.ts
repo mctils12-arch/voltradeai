@@ -32,7 +32,7 @@ const AIRPORTS = "airports", COVER = "cover";
 export const COVER_PX = 24;
 /** US states and Canadian provinces: letters, where the name stands (GeoNames), and the name. A list of
  *  their own because the place tiles leave some of them out from far away. */
-export const STATES: readonly { short: string; name: string; at: [number, number] }[] = `AL -86.75 32.75 Alabama, AK -150.00 64.00 Alaska, AB -117.47 52.28 Alberta, AZ -111.50 34.50 Arizona, AR -92.50 34.75 Arkansas, BC -125.00 54.00 British Columbia,
+export const STATE_LABELS: readonly { short: string; name: string; at: [number, number] }[] = `AL -86.75 32.75 Alabama, AK -150.00 64.00 Alaska, AB -117.47 52.28 Alberta, AZ -111.50 34.50 Arizona, AR -92.50 34.75 Arkansas, BC -125.00 54.00 British Columbia,
 CA -119.75 37.25 California, CO -105.50 39.00 Colorado, CT -72.67 41.67 Connecticut, DE -75.50 39.00 Delaware, FL -82.50 28.75 Florida, GA -83.50 32.75 Georgia,
 HI -156.38 20.79 Hawaii, ID -114.25 44.50 Idaho, IL -89.25 40.00 Illinois, IN -86.25 40.00 Indiana, IA -93.50 42.00 Iowa, KS -98.50 38.50 Kansas,
 KY -84.88 38.20 Kentucky, LA -92.00 31.00 Louisiana, ME -69.25 45.50 Maine, MB -97.00 55.00 Manitoba, MD -76.75 39.00 Maryland, MA -71.11 42.37 Massachusetts,
@@ -44,7 +44,7 @@ QC -72.00 52.00 Quebec, RI -71.50 41.75 Rhode Island, SK -106.00 54.00 Saskatche
 TX -99.25 31.25 Texas, UT -111.75 39.25 Utah, VT -72.75 44.00 Vermont, VA -77.45 37.55 Virginia, WA -120.50 47.50 Washington, WV -80.50 38.50 West Virginia,
 WI -90.00 44.50 Wisconsin, WY -107.50 43.00 Wyoming, YT -135.00 63.00 Yukon`
   .split(/,\s+/).map((x) => { const [short, lon, lat, ...n] = x.split(" "); return { short, name: n.join(" "), at: [Number(lon), Number(lat)] }; });
-const stateFeatures = () => ({ type: "FeatureCollection" as const, features: STATES.map((s) => ({ type: "Feature" as const, properties: { short: s.short, name: s.name }, geometry: { type: "Point" as const, coordinates: s.at } })) });
+const stateFeatures = () => ({ type: "FeatureCollection" as const, features: STATE_LABELS.map((s) => ({ type: "Feature" as const, properties: { short: s.short, name: s.name }, geometry: { type: "Point" as const, coordinates: s.at } })) });
 const STATE_NAMES = "state-names";
 const HOME: Expr = ["match", ["get", "cc"], ["US", "CA"], true, false];
 
