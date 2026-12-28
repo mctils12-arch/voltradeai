@@ -2564,7 +2564,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    the left column with the detail card (the two were stacking). */
 .vt-sat-tools {
   position: absolute; z-index: 12; /* above the detail card — never buried */
-  left: 50%; transform: translateX(-50%); bottom: 84px;
+  left: 50%; transform: translateX(-50%); bottom: 12px; /* under the Legend's own line (64px up), never behind it */
   display: flex; align-items: center; gap: 4px;
   padding: 4px 6px; border-radius: 10px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
@@ -2575,7 +2575,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-sat-tools:active { cursor: grabbing; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
-  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; }
+  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
 }
 .vt-sat-tools-min { padding: 2px; }
 
@@ -5035,14 +5035,33 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-flight-profile-toggle {
   border: 0; background: none; color: var(--flight-ink-dim); cursor: pointer;
-  font-size: 12px; padding: 2px 6px; flex: none; min-width: 28px; min-height: 28px;
+  padding: 0; flex: none; width: 36px; height: 36px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
 }
-.vt-flight-profile-toggle:hover { color: var(--flight-ink); }
-.vt-flight-chartwrap { position: relative; margin-top: 8px; cursor: crosshair; touch-action: none; }
+.vt-flight-profile-toggle:hover { color: var(--flight-ink); background: rgba(120, 168, 255, 0.12); }
+/* a drag here is a scrub: it never selects the labels under it */
+.vt-flight-chartwrap { position: relative; margin-top: 8px; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.vt-flight-gridlabel, .vt-flight-tzlabel {
+  position: absolute; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 10px; line-height: 1;
+}
+.vt-flight-gridlabel { left: 6px; transform: translateY(-115%); color: #8fa3bf; }
+.vt-flight-tzlabel { top: 4px; transform: translateX(-50%); color: #ffcc66; }
 .vt-flight-chart { display: block; width: 100%; height: 118px; }
 .vt-flight-axis {
   display: flex; justify-content: space-between; font-size: 9px;
   color: var(--flight-ink-dim); margin-top: 4px; font-family: var(--font-mono);
+}
+/* A SHORT WINDOW (a laptop with its browser bars: 529 px on the owner's): the
+   open timeline took 197 px across the full width and left the plane card
+   about 50 px of readings. There the timeline starts beside the card, so the
+   card keeps the map's height. Only while the card is at its own place and
+   size (not dragged, resized, scaled or folded) and the layers panel is closed;
+   elsewhere the dock runs the full width as before. */
+@media (min-width: 1100px) and (max-height: 800px) {
+  .vt-map-page:not([data-vt-panel-open="true"]):has(.vt-site-card:not(.vt-site-card-min):not([style*="left:"]):not([style*="width:"]):not([style*="scale("])) .vt-flight-profile {
+    left: 428px; border-left: 1px solid var(--flight-panel-border); border-top-left-radius: 12px;
+  }
 }
 /* the profile owns the bottom edge while open — bottom-center controls lift
    (the preset switch moved to the top-left 2026-07-21 and no longer lifts) */
@@ -5051,6 +5070,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-flight-profile { left: 0; right: 0; bottom: 0; }
   .vt-flight-legend { display: none; }
   .vt-flight-chart { height: 84px; }
+  .vt-flight-profile-toggle { width: 44px; height: 44px; }
 }
 
 /* ── MOVABLE PANELS: grip / lock / mini chrome (layout memory, human
