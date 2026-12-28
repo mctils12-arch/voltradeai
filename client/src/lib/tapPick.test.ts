@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { candidatesAt, decide, decideAgain, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
+import { candidatesAt, decide, decideAgain, decideHeld, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
 import { attachLayerInteractions, registerClickTarget } from "./mapInteractions";
 import type { LinePickFeature } from "./linePick";
 
@@ -15,7 +15,7 @@ function fake(features: F[], hidden: string[] = []): PickMap {
     project: ([lng, lat]) => ({ x: lng * 100, y: -lat * 100 }),
     unproject: ([x, y]) => ({ lng: x / 100, lat: -y / 100 }),
     getPaintProperty: (id) => (hidden.includes(id) ? 0 : undefined),
-    getLayoutProperty: (id) => (id.includes("label") ? "{name}" : undefined),
+    getLayoutProperty: (id, prop) => (id.includes("label") && prop === "text-field" ? "{name}" : undefined),
     queryRenderedFeatures(at) {
       const box = Array.isArray(at) ? { x0: at[0][0], y0: at[0][1], x1: at[1][0], y1: at[1][1] } : { x0: at.x, y0: at.y, x1: at.x, y1: at.y };
       const mid = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, r = (box.x1 - box.x0) / 2;
@@ -127,6 +127,28 @@ test("space junk over a sea cable or a border: the junk, out to where the finger
   assert.deepEqual([0, 6, 12, 17].map((px) => by(px, true)), ["DEB 3", "DEB 3", "DEB 3", "DEB 3"], "a finger");
   assert.deepEqual([0, 4, 8, 10].map((px) => by(px, false)), ["DEB 3", "DEB 3", "DEB 3", "DEB 3"], "a mouse");
   assert.equal(by(21, true), "Marea", "the finger is on the cable");
+});
+
+test("a name on the map comes after every mark and line near the finger, and before areas", () => {
+  const bay = point("places-label", 100, 100, "Ensenada de Cazones", 40), map = fake([bay, area("alerts-fill", "Flood Watch")]);
+  assert.equal(name(at(map, 100, 100)), "Ensenada de Cazones");
+  const off = registerOwnPicker(map, "orbital_sats", { name: "Satellites", near: () => [{ index: 3, dist: 9, label: "SAT 3", height: 500_000 }] });
+  for (const coarse of [true, false]) assert.equal(name(at(map, 100, 100, coarse)), "SAT 3", "the finger is on the name, 9 px from the satellite");
+  off();
+  assert.equal(name(at(fake([bay, point("sites-pt", 110, 100, "Site")]), 100, 100)), "Site");
+  assert.equal(name(at(fake([bay, line("cable", { x: 0, y: 114 }, { x: 300, y: 114 }, "Marea")]), 100, 100)), "Ensenada de Cazones", "a line has to be nearer than 9 px");
+});
+
+test("while a satellite has the camera only space answers, right under the tap", () => {
+  const map = fake([point("places-label", 100, 100, "Ensenada de Cazones", 40), point("vessels-sym", 101, 100, "Ship"), area("alerts-fill", "Flood Watch")]);
+  let junk = 4;
+  registerOwnPicker(map, "space_junk", { name: "Space junk", near: () => [{ index: 7, dist: junk, label: "DEB 7", height: 800_000 }] });
+  registerOwnPicker(map, "orbital_sats", { name: "Satellites", near: () => [{ index: 3, dist: 0, label: "SAT 3", height: 500_000 }] });
+  const all = () => candidatesAt(map, { x: 100, y: 100 }, false, (id) => id), held = { front: 3, coarse: false, not: (c: Candidate) => c.layerId === "orbital_sats" };
+  assert.equal(name(decideHeld(all(), held)), "DEB 7");
+  junk = 8;
+  assert.deepEqual(decideHeld(all(), held), { kind: "list", items: [] }, "a tap beside it lets go of the satellite and opens nothing");
+  assert.equal(name(decideHeld(all(), { ...held, front: 1, not: (c) => c.kind === "own" })), "Ship", "on a picked ship's large picture another ship still answers, a name does not");
 });
 
 test("a second tap on the picked thing lists what else is there", () => {
