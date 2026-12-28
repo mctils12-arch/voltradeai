@@ -1,12 +1,13 @@
 // THE WORLD GRID behind the 3D map: every built place is cut into web-mercator z15 tiles (about 1 km), so an area can
 // be added, widened or rebuilt one tile at a time. Files are content-named: a rebuilt tile is a new name.
 //
-// index.json: { base, tiles: { "x/y": { b?: [file, buildings, bytes], o?: [same], r?: [roof photo], t?: [trees, cells, bytes] } } }
-// "o" holds buildings whose outline or height comes from OpenStreetMap (ODbL, share-alike), kept apart from the rest.
+// index.json: { base, tiles: { "x/y": { b?: [file, buildings, bytes], o?: [same], s?: [same], r?: [roof photo], t?: [trees, cells, bytes] } } }
+// "o" holds buildings whose outline or height comes from OpenStreetMap (ODbL, share-alike), kept apart from the rest;
+// "s" the shapes of famous buildings that upright blocks cannot give (scripts/city3d/landmarks.py), beside the same tile's "o".
 // Buildings are solid shapes (meshTile.ts); trees are grown as splats from a height grid (treeTile.ts); the ground is the map's own terrain.
 
 export const TILE_Z = 15;
-export type Kind = "b" | "o" | "r" | "t";
+export type Kind = "b" | "o" | "s" | "r" | "t";
 export type TileFile = [file: string, count: number, bytes: number];
 export interface GridIndex { base: string; tiles: Record<string, Partial<Record<Kind, TileFile>>> }
 

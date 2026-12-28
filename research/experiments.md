@@ -127539,3 +127539,14 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (map wish list, owner-asked; ~19:45 ET) [PRODUCT] — New York and London look like buildings, not blocks: real wall colors, rendered walls, sun and shadow, and the first famous towers (client/src/lib/city3d, scripts/city3d) (v1.0.1826)
+WHY: Mike on the first version: "I want way better renders the shapes look good but they should look like them if you took a Pic in real life", then "there no color and there are so many pic of the building we could built it to be reastic vs using googles". So: our own buildings, no Google.
+BUILT: 23 wall types rendered with a path tracer (own work, 0.75 MB for all), laid on at true size and tinted with each building's color. Sun shadows and dim narrow streets from two small pictures redrawn only when the view moves on. Glass mirrors the towers really standing across from it. Roofs from the map's aerial picture. Streets between buildings read as asphalt. Empire State, Chrysler and Citigroup Center are modelled one by one; about 30 other towers have their known color set.
+COLOR: Overture lists a color for about 13,200 New York shapes. Used as listed they were far too vivid against openly licensed aerial photos, so they are toned down, and guessed bricks are browner than the first try.
+SPEED, MEASURED in Chrome on a 4-core laptop, 1280x490 at 1.5: Midtown 34.7 ms a frame with the city, 11.3 without it (median of 5 pairs). The first, plain version added about 10 ms. So the look costs more than twice as much there; nearly all of it is the wall pass. Tried without gain: less texture filtering, no mirrored skyline, no depth-first pass. Kept: far low houses and roof details are not drawn, tiles are cut in quarters and drawn nearest first. The governor still steps the area down when frames pass 30 ms.
+CHECKED: lib/city3d tests 28 (5 new), test_open_buildings.py 12 (4 new), every tile read back by the page's own reader. No assertion weakened; a flat roof above 14 m now lies 0.9 m below its wall's top and has a test of its own.
+NOT CHECKED: a phone, and all layers on at once. London has the new walls but no famous buildings yet.
+ROLLBACK: revert.
+NEXT: the wall pass's cost, then more famous buildings, street trees.
+STARVED: no.

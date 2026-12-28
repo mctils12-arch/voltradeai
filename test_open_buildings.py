@@ -12,6 +12,7 @@ pytest.importorskip("scipy")
 from shapely.geometry import box, mapping  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "city3d"))
+import landmarks as L  # noqa: E402
 import open_buildings as B  # noqa: E402
 
 D = 1e-4  # about 11 m
@@ -75,3 +76,50 @@ def test_a_tile_has_the_length_its_header_says():
     magic, n, _, _, parts, nr, pts = struct.unpack("<4sHHdIII", raw[:28])
     assert (magic, n, parts, nr, pts) == (b"VTB2", 33, 2, 2, 8)
     assert len(raw) == 28 + n * n * 2 + parts * 18 + nr * 2 + pts * 4
+
+
+def outward(faces, up=False):
+    """no face of a round or four-sided shape looks at its own middle line"""
+    for _, p in faces:
+        n = np.zeros(3)
+        for a, b in zip(p, p[1:] + p[:1]):
+            n += np.cross(a, b)
+        mid = np.mean(p, 0) * [1, 1, 0]
+        assert np.dot(n, mid) > -1e-6 or n[2] > 0
+
+
+def test_the_famous_buildings_keep_their_height_and_their_place():
+    k = 1.32
+    sq = lambda r: box(-r * k, -r * k, r * k, r * k)  # noqa: E731
+    base = {"id": "x", "height": None}
+    parts = [(base, sq(30), 0, 200), (base, sq(17), 0, 209), (base, sq(2), 209, 443)]
+    for name, top in (("chrysler", 319), ("empire_state", 443.2)):
+        draw, mid, shapes = getattr(L, name)(base, sq(30), parts, k)
+        faces = [f for _, fs in shapes for f in fs]
+        assert abs(mid.x) < 1e-6 and abs(mid.y) < 1e-6
+        assert max(p[2] for _, f in faces for p in f) == pytest.approx(top, abs=.5)
+        assert all(len(f) >= 3 and max(abs(c) for p in f for c in p[:2]) < 30 for _, f in faces), "in metres, inside the outline"
+        outward(faces)
+        for r, *_ in [*draw, *[(r,) for r, _ in shapes]]:
+            assert r.get("wall_kit", 1) in range(1, 32)
+
+
+def test_the_slanted_top_rises_from_the_south_edge_to_the_north():
+    draw, _, ((_, faces),) = L.citigroup({"id": "x"}, box(-24, -24, 24, 24), [({}, box(-24, -24, 24, 24), 35, 279), ({}, box(-30, -30, 30, 30), 0, 10)], 1)
+    assert [d[3] for d in draw] == [242, 10]
+    low, high = (np.array([p for _, f in faces for p in f if p[2] == z]) for z in (242, 279))
+    assert high[:, 1].min() == 24 and low[:, 1].min() == -24
+
+
+def test_landmark_shapes_are_packed_for_the_page():
+    look = (np.array([90., 95., 100.]), 0.0, [23, 4, 1], 12, 9)
+    raw = gzip.decompress(B.pack_solid([(2.0, look, [(0, [(0, 0, 0), (4, 0, 0), (4, 0, 9)])])], np.zeros((B.NG, B.NG)), 1e-8))
+    assert raw[:4] == b"VTM1" and struct.unpack("<5I", raw[16:36]) == (1, 1, 1, 3, 3)
+    assert raw[36 + B.NG ** 2 * 2 + 4:][:9] == bytes([90, 95, 100, 0, 23, 4, 1, 12, 9])
+
+
+def test_listed_colours_are_calmed_and_an_unlisted_tower_is_mostly_glass():
+    pal = next(iter(B.PLACES.values()))
+    c, _, known, style, _ = B.look(pal, {"facade_color": "#c03a20", "facade_material": "brick"}, 30, 500, 5)
+    assert (max(c) - min(c)) / max(c) < .5 and known == [0, 1, 1] and style & B.KNOWN
+    assert B.look(pal, {}, 300, 2000, 1)[2][1] == B.MADE["glass"]

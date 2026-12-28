@@ -26,6 +26,9 @@ from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
 from shapely.geometry import Polygon, shape
 
+import landmarks
+import solid_tile
+
 RELEASE = "2026-12-16.0"
 DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
@@ -34,19 +37,24 @@ FLOOR_M, BURY_M, PODIUM_M = 3.3, 3.0, 20
 PLACES = {
     "new-york": {
         "box": (-74.03, 40.68, -73.90, 40.88),
-        "low": ["#8c4a3a", "#9b5f4a", "#7d5344", "#b08d72", "#a7785e", "#c2b29a", "#8a6a58", "#b9a58c"],
-        "mid": ["#a8755c", "#b89f84", "#c9bba4", "#9a5e4a", "#bfae98", "#8f7a68", "#d0c6b4", "#a48b76"],
-        "tall": ["#b7b0a3", "#a9b4bd", "#c9c2b4", "#8fa0ae", "#9f968a", "#b9c4cb", "#d2cbbd", "#7f93a4"],
+        "low": ["#7d4a3a", "#8a5a47", "#6e4537", "#9a7259", "#a08468", "#8b7460", "#b09a7c", "#76604f", "#a99a86", "#93664e", "#5f4a40", "#bdb09a", "#9c8a75", "#84503f"],
+        "mid": ["#8c6049", "#a3876a", "#97755a", "#b3a085", "#7c5646", "#a8977f", "#bcae96", "#8e7a66", "#9b6b52", "#c4b8a3", "#867262", "#ad9272"],
+        "tall": ["#b5a88f", "#56707f", "#a38a6c", "#5f7c83", "#bdb29c", "#43586a", "#8f6b55", "#5f5246", "#7d92a0", "#33393e", "#aa9a7e", "#6b8583"],
+        "glass": ["#6f8ea3", "#4f7391", "#7c9aa0", "#55656f", "#8fa9b6", "#3d4a54", "#64888a"],
     },
     "london": {
         "box": (-0.21, 51.465, 0.02, 51.55),
         "low": ["#b59a72", "#a98c66", "#c4ae8a", "#9a5f4a", "#8f5946", "#e2dccf", "#d8cfbd", "#a67d60"],
         "mid": ["#b8a285", "#a06a54", "#cfc4b0", "#d9d2c4", "#a8a49c", "#b39271", "#c5bcae", "#8f8a84"],
         "tall": ["#9fb0bd", "#b4c0c8", "#8a9cab", "#c3c4c0", "#a7aeb2", "#7f94a6", "#cbc7bd", "#93a7b5"],
+        "glass": ["#7f97a6", "#5f7f95", "#8ba3a6", "#66757e", "#97adb8"],
     },
 }
 NAMED = {"white": "#ffffff", "black": "#222222", "grey": "#8c8c8c", "gray": "#8c8c8c", "red": "#a04438", "brown": "#7a5540", "beige": "#d9ccb0",
          "yellow": "#c8b070", "blue": "#6f8ca8", "green": "#6f8a74", "silver": "#b8bec2", "tan": "#c8b08c", "orange": "#b87848"}
+MADE = {"brick": 1, "cement_block": 3, "glass": 2, "concrete": 3, "metal": 4, "stone": 5, "limestone": 5, "sandstone": 5, "marble": 5, "plaster": 6}
+BARE = 4  # style bit: no aerial photo on this roof
+KNOWN = 8  # style bit: the bytes after the glass share are wall type + 1, material, and whether the colour is the source's own
 MATERIAL = {"brick": "#9b5f4a", "stone": "#c9bfa9", "limestone": "#cdc3ae", "sandstone": "#c2a47c", "concrete": "#b0aca4", "plaster": "#dcd5c6",
             "metal": "#a9b2b8", "wood": "#a98b66", "glass": "#8ea6b8", "marble": "#e0dcd2"}
 
@@ -150,10 +158,17 @@ def look(pal, r, h, area, q):
         era = 3
     if r.get("subtype") in ("industrial", "transportation") and h < 20:
         era = 3
-    c = np.array(own or rgb(pal["low" if h < 24 else "mid" if h < 80 or old else "tall"][q % 8]), float)
-    c = np.clip(c + ((q >> 8) % 17 - 8), 0, 255)
+    if own and mat != "glass":  # listed colours are picked by eye and come out stronger than weathered walls are
+        hue, light, sat = colorsys.rgb_to_hls(*[v / 255 for v in own])
+        own = [round(v * 255) for v in colorsys.hls_to_rgb(hue, light * .94, min(sat * .66, .20 if .09 < hue < .5 else .26))]
+    near = pal["low" if h < 24 else "mid" if h < 80 or old else "tall"]
+    if not own and h > 150 and not old and q % 5:  # what stands that tall and has no colour listed is mostly glass
+        near, mat, era = pal["glass"], "glass", 2
+    c = np.array(own or rgb(near[q % len(near)]), float)
+    c = np.clip(c + (0 if own else (q >> 8) % 17 - 8), 0, 255)
     share = {0: .28, 1: .42, 2: .78 if mat == "glass" or q % 2 else .58, 3: 0}[era]
-    return c, share, ((78, 86, 94), (88, 98, 106), (100, 126, 146), (90, 96, 100))[era], era, (q >> 16) % 256
+    known = [r.get("wall_kit", 0), MADE.get(mat, 0), int(bool(r.get("facade_color") and own))]
+    return c, share, known, era | KNOWN | (BARE if r.get("bare_roof") else 0), (q >> 16) % 256
 
 
 def pack(rec, ground, units_per_m):
@@ -168,6 +183,21 @@ def pack(rec, ground, units_per_m):
     q = np.vstack(pts).astype("<i2")
     return gzip.compress(struct.pack("<4sHHdIII", b"VTB2", NG, 0, units_per_m, n, len(lens), len(q)) + np.round(ground * 10).astype("<i2").tobytes()
                          + z.tobytes() + u.T.tobytes() + np.array(lens, "<u2").tobytes() + q[:, 0].tobytes() + q[:, 1].tobytes(), 9, mtime=0)
+
+
+def pack_solid(parts, ground, units_per_m, per=32):
+    """landmark shapes [(ground, look, [(kind, corners)])] as a VTM1 tile"""
+    b, xyz, face, ringlen = [], [], [], []
+    for i, (_, _, faces) in enumerate(parts):
+        for kind, pts in faces:
+            face.append(kind)
+            ringlen.append(len(pts))
+            b += [i] * len(pts)
+            xyz += [[round(v * per) for v in p] for p in pts]
+    b, xyz = np.array(b), np.array(xyz)
+    pts, _, local = solid_tile.number_points(b, xyz)
+    look_ = np.array([[*c.astype(int), round(share * 255), *known, style, seed] for _, (c, share, known, style, seed), _ in parts])
+    return solid_tile.pack(units_per_m, per, ground, np.array([g for g, _, _ in parts]), np.array([len(f) for _, _, f in parts]), look_, np.array(face), np.ones(len(face), int), np.array(ringlen), local, b, pts)
 
 
 def read_rows(place, cache):
@@ -256,25 +286,33 @@ def build(place, cache, only=None):
     tw = 2 * RR / ZN
     x0, x1 = int((mx(west) + RR) // tw), int((mx(east) + RR) // tw)
     y0, y1 = int((RR - my(north)) // tw), int((RR - my(south)) // tw)
-    items, how, _ = shapes(*read_rows(place, cache))
+    rows, parts = read_rows(place, cache)
+    landmarks.walls(rows)
+    items, how, _ = shapes(rows, parts)
     tiles, counts = collections.defaultdict(list), collections.Counter()
     for it in items:
         c = it[1].centroid
         key = (int((c.x + RR) // tw), int((RR - c.y) // tw))
-        if x0 <= key[0] <= x1 and y0 <= key[1] <= y1:
+        if x0 <= key[0] <= x1 and y0 <= key[1] <= y1 and (not only or key in only):
             tiles[key].append(it)
     out = {}
     for (tx, ty), its in sorted(tiles.items()):
         midx, midy = -RR + (tx + .5) * tw, RR - (ty + .5) * tw
         k = 1 / math.cos(math.atan(math.sinh(midy * math.pi / RR)))  # mercator metres in one real metre here
         g = ground_grid(cache, tx, ty)
-        rec = []
+        rec, solid = [], []
         at = lambda x, y: float(ndi.map_coordinates(g, [[min(max((y - midy) / tw + .5, 0), 1) * (NG - 1)], [min(max((x - midx) / tw + .5, 0), 1) * (NG - 1)]], order=1)[0])  # noqa: E731,B023
         for b, whole, draw in its:
             q = int(hashlib.md5(b["id"].encode()).hexdigest()[:8], 16)
             c, bb = whole.centroid, whole.bounds
             gr = at(c.x, c.y)
             relief = min(15, max(0, gr - min(at(bb[i], bb[j]) for i in (0, 2) for j in (1, 3))))
+            if b["id"] in landmarks.SHAPES:
+                draw = landmarks.SHAPES[b["id"]](b, whole, draw, k)
+                if isinstance(draw, tuple):
+                    draw, mid, shapes_ = draw
+                    for r, faces in shapes_:
+                        solid.append((gr, look(cfg, r, 300, 1000, q), [(kind, [((mid.x - midx) / k + x, (mid.y - midy) / k + y, z) for x, y, z in pts]) for kind, pts in faces]))
             top = max(d[3] for d in draw)
             for r, geom, z0, z1 in draw:
                 face = look(cfg, r, top, whole.area / k / k, q)
@@ -285,7 +323,7 @@ def build(place, cache, only=None):
                         if e - a > .2 and len(rings) < 256 and all(3 <= len(o) < 65536 and abs(o).max() < 32000 for o in rings):
                             rec.append((a if a > .5 else -BURY_M - relief, e, ridge, gr, face, rings))
         if rec:
-            out[f"{tx}/{ty}"] = (pack(rec, g, k / (2 * RR)), len(rec))
+            out[f"{tx}/{ty}"] = (pack(rec, g, k / (2 * RR)), len(rec), pack_solid(solid, g, k / (2 * RR)) if solid else None)
             counts["buildings"] += len(its)
     return out, how, counts
 
@@ -301,20 +339,24 @@ def main():
     path = os.path.join(args.out, "index.json")
     with open(path) as f:
         index = json.load(f)
-    for key, (data, n) in tiles.items():
+    for key, (data, n, solid) in tiles.items():
         kept = index["tiles"].setdefault(key, {})
-        if set(kept) - {"o"}:
+        if set(kept) - {"o", "s"}:
             raise SystemExit(f"{key} already holds another area's files")
-        name = f"{key.replace('/', '_')}_o-{hashlib.sha256(data).hexdigest()[:10]}.bin"
-        if kept.get("o") and kept["o"][0] != name and os.path.exists(os.path.join(args.out, kept["o"][0])):
-            os.remove(os.path.join(args.out, kept["o"][0]))
-        with open(os.path.join(args.out, name), "wb") as f:
-            f.write(data)
-        kept["o"] = [name, n, len(data)]
+        for kind, blob, size in (("o", data, n), ("s", solid, 1)):  # s: the landmarks' own shapes, where there are any
+            name = blob and f"{key.replace('/', '_')}_{kind}-{hashlib.sha256(blob).hexdigest()[:10]}.bin"
+            if kept.get(kind) and kept[kind][0] != name and os.path.exists(os.path.join(args.out, kept[kind][0])):
+                os.remove(os.path.join(args.out, kept[kind][0]))
+            if not blob:
+                kept.pop(kind, None)
+                continue
+            with open(os.path.join(args.out, name), "wb") as f:
+                f.write(blob)
+            kept[kind] = [name, size, len(blob)]
     with open(path, "w") as f:
         json.dump(index, f, separators=(",", ":"))
-    print(json.dumps({"place": args.place, "tiles": len(tiles), "buildings": counts["buildings"], "shapes": sum(n for _, n in tiles.values()),
-                      "bytes": sum(len(d) for d, _ in tiles.values()), "heights_in_box": how}))
+    print(json.dumps({"place": args.place, "tiles": len(tiles), "buildings": counts["buildings"], "shapes": sum(t[1] for t in tiles.values()),
+                      "bytes": sum(len(t[0]) + len(t[2] or b"") for t in tiles.values()), "heights_in_box": how}))
 
 
 if __name__ == "__main__":

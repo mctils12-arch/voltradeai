@@ -8,13 +8,15 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import type { SplatMesh } from "@sparkjsdev/spark";
 import { frameCore, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
+import { ESRI_IMAGERY_TILES } from "../baseImagery.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { originAt } from "./camera.ts";
 import type { CityRender, Drawn } from "./cityRender.ts";
 import { gunzip } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
-import { placeAbout, RegionTiles } from "./regions.ts";
+import type { LookFiles } from "./looks.ts";
+import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees } from "./treeTile.ts";
@@ -65,12 +67,15 @@ export class CityLayer implements CustomLayerInterface {
   private exag = 0;
   private disposed = false;
   private error = "";
+  private readonly phone: boolean;
+  private readonly lookCtl = new AbortController();
   status: CityStatus = { state: "off", note: "", step: 0, about: "" };
 
   constructor(opts: { map: MapLibreMap; loop?: FrameLoop; phone: boolean; memoryGB?: number; indexUrl?: string; onStatus?: (s: CityStatus) => void }) {
     this.map = opts.map;
     this.indexUrl = opts.indexUrl ?? "/city3d/index.json";
     this.onStatus = opts.onStatus ?? (() => undefined);
+    this.phone = opts.phone;
     this.governor = new Governor(opts);
     this.maxBytes = memoryFor(opts.phone);
     this.off.push(
@@ -130,7 +135,7 @@ export class CityLayer implements CustomLayerInterface {
       if (h.busy || (h.failedAt && this.clock - h.failedAt < RETRY_MS)) continue;
       if (full && (!h.ready || h.roofAsked < w.roofPx)) continue;
       if (!h.ready) { busy++; void this.run(h, () => this.loadBuildings(h)); }
-      else if (h.drawn && t.r && h.roofAsked < w.roofPx) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
+      else if (h.drawn && h.roofAsked < w.roofPx) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
       else if (w.trees && (!h.treesAsked || (h.trees && Math.abs(h.treeExag - this.exag) > 0.01 && !this.map.isMoving()))) { busy++; h.treesAsked = true; void this.run(h, () => this.loadTrees(h)); }
     }
     for (const h of this.held.values()) if (h.trees) { const show = h.want.trees && h.seen === this.clock; if (h.trees.visible !== show) { h.trees.visible = show; this.repaint(); } }
@@ -168,13 +173,24 @@ export class CityLayer implements CustomLayerInterface {
     this.drawAsked = true;
     try {
       const { CityRender } = await import("./cityRender.ts");
-      if (!this.disposed && this.gl) this.draw = new CityRender(this.gl, at);
+      if (!this.disposed && this.gl) { this.draw = new CityRender(this.gl, at, this.phone ? 1024 : 2048); void this.loadLooks(); }
     } catch (e) { this.error = `3D city did not start (${e instanceof Error ? e.message : String(e)})`; this.say(); }
   }
 
+  /** Plain walls stand until the pictures are here, and stay if they never come. */
+  private async loadLooks(): Promise<void> {
+    const f = (this.index as (GridIndex & { looks?: LookFiles }) | null)?.looks;
+    if (!f || !this.draw) return;
+    try {
+      const { loadLooks } = await import("./looks.ts");
+      const l = await loadLooks(this.index!.base, f, this.phone ? 256 : 512, this.draw.anisotropy, this.lookCtl.signal);
+      if (this.draw) this.draw.dress(l); this.repaint();
+    } catch (e) { if (!this.lookCtl.signal.aborted) console.warn(`[3D city] wall pictures did not load, walls stay plain: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
   private async loadBuildings(h: Held): Promise<void> {
-    const t = h.files, names = [t.b, t.o].flatMap((f) => (f ? [f[0]] : []));
-    const parts = await Promise.all(names.map(async (n) => buildAnyMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()))));
+    const t = h.files, names = [t.b, t.o, t.s].flatMap((f) => (f ? [f[0]] : []));
+    const parts = await Promise.all(names.map(async (n) => buildAnyMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()), cityAt(h.want.x, h.want.y))));
     if (h.ctl.signal.aborted || !this.draw) return;
     if (parts.length) h.drawn = this.draw.add(h.want.x, h.want.y, parts);
     h.ready = true;
@@ -182,11 +198,21 @@ export class CityLayer implements CustomLayerInterface {
   }
 
   private async loadRoof(h: Held, px: RoofPx): Promise<void> {
-    const blob = await (await this.read(h.files.r![0], h.ctl.signal)).blob();
-    const img = await createImageBitmap(blob, { resizeWidth: px, resizeHeight: px, resizeQuality: "high" });
+    const img = h.files.r ? await createImageBitmap(await (await this.read(h.files.r[0], h.ctl.signal)).blob(), { resizeWidth: px, resizeHeight: px, resizeQuality: "high" }) : await this.mapPhoto(h, px);
     if (h.ctl.signal.aborted || !h.drawn || !this.draw) { img.close(); return; }
     this.draw.roof(h.drawn, img);
     setGauge("city3d.mb", Math.round(this.draw.bytes / 1e6));
+  }
+
+  /** No roof photo of its own: the map's own aerial picture, from the tiles the ground under it is drawn with. */
+  private async mapPhoto(h: Held, px: RoofPx): Promise<ImageBitmap> {
+    const deep = px === 896 ? 2 : px === 448 ? 1 : 0, n = 2 ** deep, c = new OffscreenCanvas(256 * n, 256 * n), g = c.getContext("2d")!;
+    await Promise.all(Array.from({ length: n * n }, async (_, i) => {
+      const a = i % n, b = Math.floor(i / n), u = ESRI_IMAGERY_TILES.replace("{z}", String(TILE_Z + deep)).replace("{x}", String(h.want.x * n + a)).replace("{y}", String(h.want.y * n + b)), r = await fetch(u, { signal: h.ctl.signal });
+      if (!r.ok) throw new Error(`${r.status}`);
+      const t = await createImageBitmap(await r.blob()); g.drawImage(t, a * 256, b * 256, 256, 256); t.close();
+    }));
+    return c.transferToImageBitmap();
   }
 
   private async loadTrees(h: Held): Promise<void> {
@@ -232,7 +258,8 @@ export class CityLayer implements CustomLayerInterface {
     const cam = `${m[0]},${m[5]},${m[12]},${m[13]}`;
     if (cam !== this.lastCam && this.governor.frame(dt, now)) this.say();
     this.lastCam = cam;
-    if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt))) this.repaint();
+    this.draw.simple = this.governor.step < 2;
+    if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(this.map.getCenter().lng, this.map.getCenter().lat))) this.repaint();
   }
 
   private free(): void {
@@ -246,6 +273,7 @@ export class CityLayer implements CustomLayerInterface {
     if (this.disposed) return;
     this.free();
     this.disposed = true;
+    this.lookCtl.abort();
     this.regions?.dispose();
     for (const u of this.off.splice(0)) u();
     // leaving the map page removes the map before this runs, and a removed map has no style: getLayer throws there.

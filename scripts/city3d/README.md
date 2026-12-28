@@ -32,7 +32,18 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 - New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count
   (3.3 m a floor), 47% neither: those get the middle height of the eight nearest known buildings of their size.
 - Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs are drawn in steps.
-- Wall colour and windows are estimated, except where the source gives a colour or material. No roof photos, no trees.
+- Wall colour and material are the source's where it gives them (about 13,200 New York shapes have a colour), toned down because
+  listed colours are stronger than weathered walls. The rest is estimated. Windows are always estimated. No trees.
+- Roofs take the map's own aerial picture (Esri World Imagery, fetched by the browser, never stored in the tiles).
+
+### Famous buildings and the look of the walls
+
+- `landmarks.py` holds one function a famous building (Empire State, Chrysler, Citigroup Center) and a list of about thirty
+  more whose wall colour the source leaves out. Heights and shapes come from published descriptions. Openly licensed photos
+  were looked at to judge colour and proportion; no photo or model is copied into anything. Shapes upright blocks cannot give
+  are written as a small `s` file (`VTM1`) beside the tile's `o` file.
+- `facades.py FOLDER` renders the 23 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
+  no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
 
 ## A whole country: the Netherlands
 
