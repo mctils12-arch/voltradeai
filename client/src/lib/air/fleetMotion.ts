@@ -91,12 +91,12 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
         touchSec = secondsToField(altM, climb, o.fieldAt(r.lon + v!.dLon * limitSec, r.lat + v!.dLat * limitSec));
         if (touchSec < limitSec) touchSec = secondsToField(altM, climb, o.fieldAt(r.lon + v!.dLon * touchSec, r.lat + v!.dLat * touchSec));
       }
-      const next: Craft<T> = {
-        row: r, lon: r.lon, lat: r.lat, altM, dLon: v?.dLon ?? 0, dLat: v?.dLat ?? 0, climb, atMs, limitSec, touchSec,
-        offLon: 0, offLat: 0, offAlt: 0, easeFrom: nowMs, easeMs: 0, answer: n,
-      };
+      const next = c ?? ({} as Craft<T>); // the same record for as long as the plane is held: nothing for the browser to clear away
+      next.row = r; next.lon = r.lon; next.lat = r.lat; next.altM = altM; next.dLon = v?.dLon ?? 0; next.dLat = v?.dLat ?? 0; next.climb = climb;
+      next.atMs = atMs; next.limitSec = limitSec; next.touchSec = touchSec;
+      next.offLon = next.offLat = next.offAlt = 0; next.easeFrom = nowMs; next.easeMs = 0; next.answer = n;
       if (c && fresh) {
-        const to = this.place(next, nowMs, { lon: 0, lat: 0, altM: null, ageSec: 0 }), gap = distMeters(was.lat, was.lon, to.lat, to.lon);
+        const to = this.place(next, nowMs, SCRATCH), gap = distMeters(was.lat, was.lon, to.lat, to.lon);
         if (gap < FLEET_SNAP_M) {
           next.offLon = lonDiff(was.lon, to.lon); next.offLat = was.lat - to.lat;
           next.offAlt = was.altM != null && to.altM != null && !r.on_ground ? was.altM - to.altM : 0;
@@ -106,7 +106,7 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
           next.easeMs = 1000 * (sec > FLEET_EASE_MAX_SEC ? FLEET_CATCHUP_SEC : Math.max(FLEET_EASE_MIN_SEC, sec));
         }
       }
-      this.held.set(id, next);
+      if (!c) this.held.set(id, next);
     }
     let all = out;
     this.held.forEach((c, id) => {

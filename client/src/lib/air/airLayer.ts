@@ -35,7 +35,7 @@ import type {
 } from 'maplibre-gl';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
-import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
+import { AIR_GLIDE_STEP_MS, MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
 import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
@@ -719,6 +719,7 @@ export class AirLayer implements CustomLayerInterface {
   private skip = new Uint8Array(0);
   private skipDirty = false;
   private craftPlanAt = -1e9;
+  private steppedAt = -1e9;
   private craftDrawn = 0;
   private uAltScale: WebGLUniformLocation | null = null;
   private uPxPerUnit: WebGLUniformLocation | null = null;
@@ -892,7 +893,7 @@ export class AirLayer implements CustomLayerInterface {
     if (isOverloaded() && (this.overloadParity = !this.overloadParity)) return;
     if (step && this.inst) { // positions as of now (lib/air/fleetMotion); the shader takes them on to the next step
       step(this.inst);
-      this.tickAnchorMs = this.now();
+      this.tickAnchorMs = this.steppedAt = this.now();
       this.instDirty = true;
       this.craftPlanAt = -1e9; // the 3D models are packed from the same numbers, in the same frame
     }
@@ -919,7 +920,8 @@ export class AirLayer implements CustomLayerInterface {
     const t = this.now(), wake = () => { this.craftPlanAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: back to the plain shapes now, not at the next plan
     if (this.craftDrawn && !this.craft.prepare(gl, args, this.map, wake)) this.craftPlanAt = -1e9;
-    if (t - this.craftPlanAt < CRAFT_PLAN_MS) return;
+    // while the planes are stepped, each step asks for its own plan: none in between
+    if (t - this.craftPlanAt < (t - this.steppedAt < 2 * AIR_GLIDE_STEP_MS ? 2 * AIR_GLIDE_STEP_MS : CRAFT_PLAN_MS)) return;
     this.craftPlanAt = t;
     const zoom = this.map.getZoom(), cands: CraftCandidate[] = [];
     for (let i = 0; i < this.count; i++) {

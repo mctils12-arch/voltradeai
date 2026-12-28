@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { ROLLOUT_SEC, groundSeconds, heightAfter, secondsToField, usableClimb } from "./gapFlight.js";
 import { FleetMotion, type FleetRow } from "./fleetMotion.js";
 import { createPlaneMotion, planeMotionWord, retargetPlaneMotion, setMotionField, stepPlaneMotion, type MotionFix } from "./planeMotion.js";
+import { AirLayer, buildAircraftInstances } from "./airLayer.js";
 import { distMeters } from "./trackModel.js";
 
 const FPM = 0.00508;
@@ -135,7 +136,36 @@ test("wiring: the page flies the fleet, steps it on the existing tick, and leave
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /transformData: \(d: any\) => flyFleet\(applyAirlineFilter\(d, airFilter\)\)/);
   assert.match(page, /if \(!d \|\| d\.global === true[^\n]+fleet\.clear\(\); return d; \}/);
+  assert.match(page, /g == null \? null : g \+ 1 - mslOf\(1, lon, lat\)/, "the field is compared in heights as sent");
   assert.match(page, /glideRepaintTick\(fleet\.size \? stepFleet : undefined\)/);
   assert.match(page, /x\.icao24 === fid && !x\.gap/, "the tapped plane never takes our own reckoning for a report");
   assert.match(page, /className="vt-flight-est" data-testid="plane-estimate" title=\{planeNote\}/);
+});
+
+test("the 3D layer draws stepped planes without failing, and picks its models once a step, not twice", () => {
+  class GL2 {} // enough of the drawing context for the layer's own code to run; nothing is drawn
+  const g = globalThis as any, had = g.WebGL2RenderingContext; g.WebGL2RenderingContext = GL2;
+  try {
+    const gl: any = new Proxy(new GL2(), { get: (_t, k) => {
+      const s = String(k);
+      if (s === "drawingBufferWidth") return 1920; if (s === "drawingBufferHeight") return 1080;
+      if (/^[A-Z_0-9]+$/.test(s)) return 1; if (s === "getAttribLocation") return () => 1;
+      return /get(Program|Shader)Parameter/.test(s) ? () => true : /create|Location/.test(s) ? () => ({}) : () => {};
+    } });
+    let clock = 0;
+    const map: any = { getZoom: () => 9, getCenter: () => ({ lng: -74, lat: 40.7 }), getCanvas: () => ({ clientWidth: 1920, clientHeight: 1080 }), triggerRepaint: () => {}, getTerrain: () => null, getPitch: () => 0, transform: {}, getProjection: () => null };
+    const I = new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const args: any = { farZ: 1, shaderData: { variantName: "mercator", vertexShaderPrelude: "", define: "" }, defaultProjectionData: { mainMatrix: I, fallbackMatrix: I, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0 } };
+    const layer = new AirLayer({ now: () => clock }); layer.onAdd(map, gl);
+    const b = buildAircraftInstances([{ icao24: "a", type: "B738", category: "A3", lon: -74, lat: 40.7, altitude_m: 9000, heading: 90, velocity_ms: 230, on_ground: false } as any]);
+    layer.setInstances(b.inst, b.groups, b.models); layer.setTickTime();
+    const plans = new Set<number>(); let steps = 0;
+    for (let f = 0; f <= 180; f++) {
+      clock = 1000 + (f * 1000) / 60;
+      if (f % 18 === 0) layer.glideRepaintTick(() => { steps++; });
+      layer.render(gl, args); plans.add((layer as any).craftPlanAt);
+    }
+    assert.equal(layer.getRenderFailed(), false); assert.equal((layer as any).failStreak, 0);
+    assert.equal(plans.size, steps);
+  } finally { g.WebGL2RenderingContext = had; }
 });
