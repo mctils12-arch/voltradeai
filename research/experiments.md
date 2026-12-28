@@ -8,7 +8,9 @@ TERRITORY: T-CLIENT, how ground photos are fetched. No layer, data source or ser
 ASK: "Can you make it faster some how not decreasing quality"; "when I zoom back out really fast, it populates everything else".
 FOUND: MapLibre asks for 8 photos at a time while the map moves and 16 at rest, and unpacks each on the page's own thread. A fast zoom out crosses levels nobody has asked for yet, so it shows holes until they come.
 CHANGED: 1 the photos are fetched and unpacked in a worker, 48 at a time, each once; if the worker can't start, MapLibre's own way is used. 2 the ground ahead is asked for 1.5 s ahead of the move. 3 at rest, the coarse photos of every zoom above are kept ready (at most 60 on a large screen, 27 on a phone), last in the queue, and drawn only when a zoom out shows them. Same photos, same addresses, same sharpness; nothing is kept on the device.
-MEASURED WITH THIS BUILD: @@
+MEASURED on the live page with this code put over it, owner's PC on power and Wi-Fi, 2026-12-28 16:30 to 16:45 ET, zoom out 16.5 to 9 in 1.2 s, time until sharp after it ends, live against this: about 70 layers and 3D terrain on: 2.75 against 1.66 s, bare ground during the zoom 24.6% against 0 (one run each); 3D terrain on, few layers: 1.20 against 0.60; terrain off: 0.40 against 0.40, tilted 1.00 against 0.80; a phone-size map (412x860 at 2.6): 0.81, 0.61, 0.46, 0.81, 0.80 against 0.63, 0.46, 0.31, 0.41, 0.80, 1.00. So little with few layers, clear with many.
+SEEN ONCE EACH: bare ground during the zoom itself with this code (5 to 47%) in three of the runs with terrain, gone before or 0.2 s after its end, and not again in 4 later runs, two of them at new places. Cause not known.
+NOT CHECKED: this build itself, the phone page's layout, a real phone.
 TESTS: 9 new. In the test of a fast zoom out from 16.5 to 9, more than 72 of 144 points of the view were bare with MapLibre alone, 0 now.
 FALSIFIED BY: refusals from the photo server (429 or 403) in ordinary use, or a hole in a zoom out over ground that stood sharp before.
 
@@ -30,7 +32,8 @@ TERRITORY: T-CLIENT, the map's zoom limit. No layer, data source or server file.
 ASK: "you can only zoom in so close to the ground at certain layers ... you only have imagery probably 200 feet in this area, maybe 10 feet in this area ... you sort of have to calculate that".
 FOUND: the limit went by the deepest tile level the photo server has. In many places the deep levels are the coarser photo enlarged, so the map let you into a blur. The zoom buttons stopped at 17.5 everywhere, and two picture modes had no limit.
 CHANGED: 1 the stop is the nearer of two: the deepest tile level, and where one pixel of the photo, by the resolution its owner states, covers 2 screen pixels. 2 every mode with a photo under it has the limit, the zoom buttons too. 3 it never pulls the view back while the map moves; at rest it eases back, only when more than a third of a level past. 4 a plane, ship or satellite the camera holds has no ground stop, and one tapped on the ground can be looked at until it fills the view.
-MEASURED WITH THIS BUILD: @@
+MEASURED on the live page, 2026-12-28: the stop before and after, by the photo's stated resolution: Charlotte (0.04 m a pixel), New York (0.15), the Blue Ridge (0.15), Lagos, the Sahara, the Amazon, the Congo, Siberia and Tibet (0.34 to 0.5) and Greenland (15 m) keep theirs, 19.48 to 12.48; London 18.48 to 18.26, Tonopah in Nevada (0.5) 18.48 to 17.91. A view 1,280 page pixels wide is then 370 ft across in Charlotte and 3,300 ft in the Sahara. So the photo's resolution moves few places; the buttons and the two modes without a limit are the larger part.
+NOT CHECKED: this build's buttons and modes in a browser.
 TESTS: 11 for the limit, 3 of them new.
 FALSIFIED BY: a place whose photo is sharp at its stop and could be entered further, or a held craft that can't be reached up close.
 ROLLBACK: revert.
