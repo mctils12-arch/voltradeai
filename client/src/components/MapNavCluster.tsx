@@ -45,6 +45,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { isOverloaded } from "@/lib/deviceTier";
 import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
+import { imageryZoomStop } from "@/render/imageryZoomLimit";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
@@ -583,7 +584,8 @@ export default function MapNavCluster({
     const ft = lockRef.current ? followRef.current?.() : null;
     // on a held plane the zoom is the distance to it: way in, and a stop before the camera goes through it
     if (ft) r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, Infinity, Math.max(r.goal.zoom, closest(ft, Math.min(maxZ, RIG_BUTTON_MAX_ZOOM))));
-    else r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ);
+    // where the photo's sharpness is known, that is how close the buttons go too (render/imageryZoomLimit)
+    else r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ, map && imageryZoomStop(map) != null ? maxZ : RIG_BUTTON_MAX_ZOOM);
   };
 
   // hold-to-repeat wiring (pointer capture; touch-friendly). Press/release
