@@ -62,7 +62,7 @@ export function NoSignalPlan({ store, active, seed, children }: {
           </dl>
           <p className="vt-nosig-note">
             {NOT_LIVE_NOTE}
-            {s.times.updatedMs != null && ` FAA update ${fmtAge(now - s.times.updatedMs)} ago.`}
+            {s.times.updatedMs != null && ` Plan updated ${fmtAge(now - s.times.updatedMs)} ago.`}
           </p>
         </section>
       )}
