@@ -107,6 +107,18 @@ test("fullTrackAsync collapses same-second poller+backfill duplicates, keeping t
   rmSync(base, { recursive: true, force: true });
 });
 
+test("off_t and on_t leave out the time parked: a landing doesn't share its minute with the next take-off", () => {
+  const park = (from: number, to: number) => { const out = []; for (let t = from; t <= to; t += 300) out.push(fix(t, { al: null, g: true })); return out; }, air = (from: number, to: number) => { const out = []; for (let t = from; t <= to; t += 300) out.push(fix(t, { al: t - from < 300 || to - t < 300 ? 900 : 9000 })); return out; };
+  const [second, first] = splitTrips([
+    ...park(0, 900), ...air(1000, 6700),
+    ...park(7000, 14500), fix(14600, { al: 900 }), fix(15000, { al: 5000 }), fix(15200, { al: 6000 }),
+  ]);
+  assert.deepEqual([first.off_t, first.on_t].map((t) => t - first.start_t), [900, 7000]); assert.equal(second.off_t - first.start_t, 14500);
+  assert.equal(first.end_t, second.start_t, "start_t and end_t stay as they were"); assert.equal(second.on_t, second.end_t, "not on the ground yet");
+  // no altitude is not the ground
+  const quiet = splitTrips([fix(0, { al: 9000 }), fix(60, { al: 9000 }), fix(120, { al: 8000 }), fix(180, { al: null })])[0]; assert.equal(quiet.on_t, quiet.end_t);
+});
+
 // ── QC-1 trip quality (human directive 2026-08-11) ──────────────────────────
 
 test("classifyTrip: a real flight — ground, climb, cruise, descend, ground — is complete", () => {

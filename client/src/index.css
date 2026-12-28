@@ -2570,17 +2570,34 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-sat-tools {
   position: absolute; z-index: 12; /* above the detail card — never buried */
   left: 50%; transform: translateX(-50%); bottom: 12px; /* under the Legend's own line (64px up), never behind it */
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 6px; border-radius: 10px;
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-radius: 12px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
   border: 1px solid var(--border-subtle);
   backdrop-filter: blur(6px);
   cursor: grab; touch-action: none; user-select: none;
 }
 .vt-sat-tools:active { cursor: grabbing; }
+/* 2026-12-28 (the owner, at a large monitor): the buttons were 10 px text, and nothing said which satellite they are for */
+.vt-sat-tools-name {
+  min-width: 0; max-width: 220px; height: 38px; padding: 0 8px; border: 0; background: none; cursor: pointer;
+  color: var(--text-primary); font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vt-sat-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+  min-width: 38px; height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  font-size: 14px; font-weight: 500; color: var(--text-secondary);
+  background: var(--surface-2, rgba(255, 255, 255, 0.06)); border: 1px solid var(--border-subtle);
+}
+.vt-sat-tool:hover, .vt-sat-tools-name:hover { color: var(--text-primary); }
+.vt-sat-tool[aria-pressed="true"] { color: #0b1220; background: var(--accent, #4d9fff); border-color: var(--accent, #4d9fff); font-weight: 600; }
+.vt-sat-tool:disabled { cursor: default; opacity: 0.5; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
   .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
+  /* two rows, not three: the folded card at the bottom already carries the name */
+  .vt-sat-tools-name { display: none; }
+  .vt-sat-tool { padding: 0 8px; }
 }
 .vt-sat-tools-min { padding: 2px; }
 
@@ -4952,6 +4969,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-nosig-times > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .vt-nosig-times dt { font-size: 12.5px; color: var(--flight-ink-dim); }
 .vt-nosig-times dd { margin: 0; font: 600 13px/1.4 var(--font-mono); color: var(--flight-ink); }
+/* a flight nobody hears: one short line under the plan, nothing to fold away */
+.vt-card-planonly .vt-card-details-toggle { display: none; }
 .vt-nosig-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 .vt-flight-follow {
   margin: 12px 14px 0; display: flex; align-items: center; justify-content: center; gap: 7px;
@@ -4968,8 +4987,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 
 /* ── in-scene floating tag (handoff §4; screen-projected DOM chip) ────── */
 .vt-flight-tag {
-  position: absolute; z-index: 9; pointer-events: none;
-  transform: translate(-50%, -130%);
+  /* placed by a transform, inside the frame the map draws (lib/air/planeTag) */
+  position: absolute; left: 0; top: 0; z-index: 9; pointer-events: none; will-change: transform;
   background: var(--flight-panel); border: 1px solid var(--flight-panel-border);
   border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 600;
   white-space: nowrap; display: flex; gap: 7px; align-items: center;
@@ -5011,6 +5030,34 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   letter-spacing: 0.8px; padding: 2px 8px; cursor: pointer;
 }
 .vt-flight-live-btn:hover { background: rgba(56, 209, 193, 0.12); }
+/* a past flight is on the map: what it is, and the one way back (components/PastFlightBar) */
+.vt-past-flight { display: flex; align-items: center; gap: 12px; font-family: var(--font-body); color: var(--text-primary); }
+.vt-past-flight-line { flex: 1 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt-past-flight-back {
+  flex: none; min-height: 36px; padding: 0 16px; border: none; border-radius: 9px; cursor: pointer;
+  background: #2563eb; color: #fff; font-family: var(--font-body); font-size: 13.5px; font-weight: 600; white-space: nowrap;
+}
+.vt-past-flight-back:hover { background: #3b76f0; }
+.vt-past-flight-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.vt-past-flight-map {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 12;
+  padding: 7px 7px 7px 16px; border-radius: 13px; max-width: calc(100% - 24px);
+  background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.35); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+/* the card's own line, under Watch and Follow: outside the scroll region, so the way back is always there */
+.vt-past-flight-line > span { white-space: nowrap; }
+.vt-past-flight-when { color: var(--text-secondary); margin-left: 6px; }
+/* where it is narrow the time goes under the flight */
+.vt-past-flight-card .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
+.vt-past-flight-card .vt-past-flight-when { margin-left: 0; }
+.vt-past-flight-card { flex: none; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
+@media (max-width: 767px) {
+  /* under the search field, which keeps the phone's top edge */
+  .vt-past-flight-map { top: 66px; width: max-content; }
+  .vt-past-flight-map .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
+  .vt-past-flight-map .vt-past-flight-when { margin-left: 0; }
+  .vt-past-flight-back { min-height: 44px; }
+}
 .vt-flight-legend {
   margin-left: auto; display: flex; gap: 14px; font-size: 10px;
   color: var(--flight-ink-dim); align-items: center; flex: none;
@@ -6581,16 +6628,19 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   display: flex; flex-direction: column;
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
 }
-/* THE PLANE'S ACTION ROW: Watch and Follow, two equal halves on one row,
-   outside the scroll region so they never scroll away. Off is an outline,
+/* THE PLANE'S ACTION ROW: Watch, Follow and Inspect on one row, each as wide
+   as its words need and sharing what is left, outside the scroll region so they never scroll away. Off is an outline,
    on is filled; a toggle that cannot be offered is dashed and dimmed and its
    title says why. 44 px on a phone and on any touch screen. */
 .vt-card-actionrow {
   flex: 0 0 auto;
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
+  display: flex; gap: 8px;
   padding: 2px 14px 10px;
   border-bottom: 1px solid rgba(120, 168, 255, 0.12);
 }
+.vt-card-actionrow > .vt-card-toggle { flex: 1 1 auto; padding-inline: 8px; gap: 6px; }
+/* "Follow · waiting" gives way before the short words beside it are cut */
+.vt-card-actionrow > .vt-card-toggle:not([data-vt-flight-follow]) { flex-shrink: 0; }
 .vt-card-toggle {
   display: flex; align-items: center; justify-content: center; gap: 7px;
   min-width: 0; min-height: 36px; margin: 0; padding: 6px 10px;
@@ -6613,6 +6663,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 @media (max-width: 767px) {
   .vt-map-page .vt-site-card.vt-card-full .vt-card-actionrow { padding: 0 14px 10px; }
 }
+@media (max-width: 374px) { .vt-card-actionrow > .vt-card-toggle > svg { display: none; } }
 
 /* EDGE ARROW to an off-screen selection (owner 2026-12-15: "you can be in
    China, but it's still there"; lib/selectionCamera.ts). The frame loop

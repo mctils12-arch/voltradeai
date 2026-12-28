@@ -38,7 +38,7 @@ import type { Express } from "express";
 import { archiveBaseDir, streamJsonlLines, recentTrackCached } from "./datacoreArchive";
 import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraftTrips";
 import { nearestAirport, airportByIdent } from "./airportsIndex";
-import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, type StoredSwimPlan } from "./swimSfdps";
+import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, etaCounters, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
 import { isOwnerSession } from "./ownerAccess";
 import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
@@ -1490,6 +1490,8 @@ export function planStatus(ctx: PlanContext) {
       planStoreSize: s.storeSize,
       // additive (2026-12-27): tail numbers the held plans name (a tail search finds a flight-numbered plan through these)
       planRegistrations: ctx.swim.registrationCount,
+      // ETAs moved with a changed departure, and ones dropped as impossible (swimSfdps.ts mergeTimes)
+      planEta: { ...etaCounters },
       routeShape: s.routeShape,
       envVars: swimEnvVarNames(SFDPS_ENV_PREFIX),
     },
