@@ -10,7 +10,7 @@
 //   3. an <img> is unpacked by the draw call that first uses it, on the page's
 //      own thread.
 //
-// WHAT THIS DOES. The worker keeps PLACES requests going, moving or not, starts
+// WHAT THIS DOES. The worker keeps PHOTOS_AT_ONCE requests going, moving or not, starts
 // the next one itself, and hands over a picture that is ready to use. Same
 // address, same bytes, same browser cache: nothing extra is stored.
 //
@@ -18,7 +18,7 @@
 // is missing, tiles load the way they did.
 
 /** Requests at a time. The photo server answers over one shared connection. */
-export const PLACES = 48;
+export const PHOTOS_AT_ONCE = 48;
 export const PHOTO_SCHEME = "vtphoto";
 
 interface Answer { id: number; image?: ImageBitmap; status?: number; error?: string }
@@ -28,7 +28,7 @@ interface Waiting { url: string; ok(image: ImageBitmap): void; no(e: Error): voi
 export interface PhotoLoader { get(url: string, signal?: AbortSignal): Promise<ImageBitmap>; readonly dead: boolean }
 
 /** The queue in front of the worker: first come first served, `places` at a time. */
-export function createPhotoLoader(worker: PhotoWorkerLike, places = PLACES): PhotoLoader {
+export function createPhotoLoader(worker: PhotoWorkerLike, places = PHOTOS_AT_ONCE): PhotoLoader {
   let next = 1, going = 0, dead = false;
   const all = new Map<number, Waiting>(), queue: number[] = [], sent = new Set<number>();
   const pump = () => {
