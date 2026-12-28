@@ -127624,3 +127624,14 @@ LIMIT: no backup copy. If CelesTrak does not answer and nothing is saved in the 
 ROLLBACK: revert.
 NEXT: the mirror, on Mike's yes. Dead satellites could be told apart in the satellites layer from SATCAT's status codes.
 STARVED: no.
+
+## 2026-12-27 (owner's thread, 21:25 ET) [REPAIR] — Google 3D sharp instead of far-away and blurry; a refused piece is asked for again (client/src/lib/google3d.ts, Google3dView.tsx, google3d.test.ts) (v1.0.1844)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner's phone picture of uptown Charlotte, 19:48 ET: towers with no windows, a missing piece at the lower left.
+FOUND in the code: 1 a phone accepted an error of 28, and the renderer counts that in CSS pixels (setResolutionFromRenderer reads getSize), so on a 3x screen a feature 80 real pixels wide could stay a blur. 2 the renderer marks a piece failed for good after one bad answer, and the site's own copying guard answers 429 above 150 requests in 10 s; the coarse piece above it then stays. 3 textures had no anisotropic filtering, so walls and streets seen at a slant smear.
+CHANGED: 1 error 28 to 10 on phones, 16 to 8 elsewhere; pixel ratio up to 2 on phones (was 1.5); tile memory 256 to 512 MB on phones, 768 to 1,024 elsewhere. 2 a 429, 502, 503 or 504 for a piece is asked again after 1, 3 and 8 s. 3 anisotropy up to 8.
+NEEDS #2215 with it, which takes Google 3D pieces out of the copying guard. Without it the finer view asks for more pieces and meets the guard sooner.
+COST: none added. Google bills the root request only; pieces inside a session are free.
+NOT CHECKED: real tiles, frame rate and memory. The view opens only for the signed-in owner, and no signed-in browser with 3D graphics was at hand. The numbers above are chosen, not measured.
+ROLLBACK: revert.
+STARVED: no.
