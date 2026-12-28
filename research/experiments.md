@@ -128076,3 +128076,37 @@ HARNESS: older batteries click one layer's mark and expect its card; the harness
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner's thread, 11:45 ET) [REPAIR] — Whole-day plane tracks: asked at the provider's present address, and a failure is recorded instead of read as "no flights" (server/dayTraceSource.ts, trackedPlanes.ts, aircraftDayTrace.ts, routes.ts) (v1.0.1875)
+TERRITORY: server aircraft modules. DRAFT until the owner has seen it.
+SEEN: on the live site GET /api/data/aircraft/daytrace answered "empty" for planes in the air, so the plane page drew their start as a dashed estimate. Found by the plane page's thread.
+CAUSE: the provider's live map is at https://adsb.lol (its own llms.txt); the code still asked globe.adsb.lol. fetchDayTrace turned every failure into an empty list and logged nothing, so neither the route nor the 15-minute backfill of the tracked planes showed it. NOT KNOWN: the status this server was given, and since when.
+TERMS, read 2026-12-28 on adsb.lol's pages: data ODbL 1.0; 500 requests a day per address without a key, stated for api.adsb.lol. Nothing is said there about the map's track files, so requests are kept few.
+CHANGED: (1) adsb.lol, our own User-Agent, no Referer, no key. (2) dayTraceSource.ts: ok / none (404) / refused / failed, one log line per change. (3) 401, 403 or 429 stops every request for 6 h (30 min for 429, or Retry-After if longer); a refusal is never answered with another address or name. (4) The backfill asks for a plane heard since its last answer, a quiet one every 6 h; it was every plane every 15 minutes. (5) The daytrace answer carries `upstream`, the owner's tracked list `day_trace`.
+HISTORY: the tracked planes' permanent log is written from the live feeds and never from this source, so it lost nothing to this. The backfill's extra points go to the shared hour files, which are kept 30 days. Past days are in the provider's daily archive (github.com/adsblol/globe_history, ODbL).
+TESTS: dayTraceSource.test.ts, 8; one existing expectation follows the new address.
+NOT CHECKED: that the new address answers this server. `upstream` says so within a minute of the release; if it is refused, ask the provider.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 7:52 ET) [REPAIR] — THE TILTED MAP: ground in view once per frame, ordered icons a tile at a time, ground pictures kept (client/src/lib/viewOnce.ts, iconsTogether.ts, groundPictures.ts, their tests; loadedMap.ts, datamap.tsx) (v1.0.1875)
+ASK: time every layer that can be on, over uptown Charlotte as in his photo, and make it faster "not to degrade quality".
+FOUND: the largest cost is no layer: every source works out the ground in view for itself, 1,000 to 1,500 height look-ups a frame. Then road names, cell towers (672 draws close up) and river gauges (172), the last two because each sort key is a draw of its own. With terrain on, each new piece of ground makes MapLibre redraw 3 to 5 ground pictures, and past 30 in view all of them, every frame.
+CHANGE: one answer per tile and frame for all sources; a tile's ordered icons joined into one piece; a new piece of ground takes one picture. Numbers, method and the two small exceptions to "same picture": research/tilted_map_2026-12-28.md.
+MEASURED: ground pictures only, in the owner's Chrome (about half as many redrawn). The other two in tests against MapLibre's own code, then all of it on the live map (Dec 28, 10:26 to 10:36 ET, on and off back to back).
+PRIOR: 75% that with 20 layers over uptown Charlotte, tilted, the middle frame is at least 20% shorter than v1.0.1855 in the same sitting.
+RESULT: PRIOR MISSED. The middle frame was about 10% shorter (phone size 60 to 69 ms became 58 to 61; large window close up 137 to 164 became 124 to 130, all from the joined icons). The picture matched: 0 pixels for the ground pieces, 23 of 3.2 million for icons that cover each other.
+TESTS: 17 new (5 viewOnce, 5 iconsTogether, 7 groundPictures).
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 09:24 ET) [REPAIR] — Following a plane over 3D terrain no longer stops the map (client/src/lib/groundLookups.ts new) (v1.0.1875)
+ASK (Mike, with a photo of a followed plane, tilted, curtain and route on): "And everything is very laggy".
+CAUSE: each question for the ground's height walked the whole tree of ground tiles in view. The track asks up to 6,000 times per new position, the planned route up to 1,536 times every 2 s. Separately, every clickable layer asked twice per mouse move what is under the mouse.
+CHANGED: the walk's result is kept until the camera, the terrain or a tile changes; one question per mouse move for all layers. No change to what is drawn, clicked or read.
+MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,390 ms before, 2 to 5 ms after. research/followed_plane_2026-12-28.md.
+CHECKED on the live map in Mike's Chrome, on and off back to back: following an airliner with its filed route, stops of 0.4 to 1.5 s every 2 s became none over 0.3 s (5.0 and 7.6 frames a second became 10.9 and 13.2; phone size 8.2 became 10). One mouse move with 24 layers: 570 to 617 ms became 25 to 28 ms, same hand cursor.
+FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
+TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.
