@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { queryClient } from "@/lib/queryClient";
 import { surfacePixelRatio } from "@/lib/deviceTier";
+import { reducedMotion } from "@/cockpit/useTier";
+import { RESET_SENT, resetAnswer } from "@/lib/signInWords";
 
 interface LoginProps {
   onLogin?: () => void;
@@ -19,7 +21,9 @@ function CityMatrixCanvas() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animId: number;
+    let animId = 0;
+    // less motion asked for: one frame of the same picture, drawn again only when the window changes size
+    const still = reducedMotion();
     let W = window.innerWidth;
     let H = window.innerHeight;
     const dpr = surfacePixelRatio();
@@ -42,6 +46,7 @@ function CityMatrixCanvas() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       staticCanvas = null; // invalidate cache
       generateCity();
+      if (still) draw();
     };
     window.addEventListener("resize", handleResize);
 
@@ -610,7 +615,7 @@ function CityMatrixCanvas() {
     }
 
     function draw() {
-      if (document.hidden) { animId = requestAnimationFrame(draw); return; }
+      if (document.hidden && !still) { animId = requestAnimationFrame(draw); return; }
       time++;
       const c = ctx!;
 
@@ -626,7 +631,7 @@ function CityMatrixCanvas() {
       // Draw dynamic elements (windows, lights, streams, scan line)
       drawDynamic(c, time);
 
-      animId = requestAnimationFrame(draw);
+      if (!still) animId = requestAnimationFrame(draw);
     }
 
     draw();
@@ -693,11 +698,11 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         body: JSON.stringify({ email }),
         credentials: "include",
       });
-      const data = await res.json();
-      if (data.ok !== false) {
+      const answer = resetAnswer(res.ok, await res.json());
+      if (answer.sent) {
         setResetSent(true);
       } else {
-        setError(data.error || "Reset failed");
+        setError(answer.error);
       }
     } catch {
       setError("Reset failed");
@@ -810,7 +815,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
       {/* Binary data streams overlay */}
       <div style={{ position: "absolute", inset: 0, overflow: "hidden", zIndex: 1, opacity: 0.08, pointerEvents: "none" }}>
         {Array.from({length: 15}, (_, i) => (
-          <div key={i} style={{
+          <div key={i} className="login-motion" style={{
             position: "absolute",
             left: `${3 + i * 6.5}%`,
             top: "-100%",
@@ -828,7 +833,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
       <div style={{
         position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none", overflow: "hidden",
       }}>
-        <div style={{
+        <div className="login-motion" style={{
           position: "absolute", top: 0, left: 0, right: 0, height: "1px",
           background: "rgba(77, 159, 255, 0.06)",
           animation: "scanLine 6s linear infinite",
@@ -846,6 +851,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         @keyframes matrixFall { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(0, 100vh, 0); } }
         @keyframes scanLine { 0% { transform: translate3d(0, -2px, 0); } 100% { transform: translate3d(0, 100vh, 0); } }
 
+        @media (prefers-reduced-motion: reduce) { .login-motion { animation: none !important; } }
         @media (max-width: 600px) {
           .login-card {
             padding: 1.5rem 1.25rem !important;
@@ -879,9 +885,9 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
             <span style={{ color: "#ffffff" }}>VolTrade</span>
             <span style={{ color: "#4d9fff" }}>AI</span>
           </div>
-          <div style={{ fontSize: 11, color: "#4a5c70", letterSpacing: "0.15em", marginTop: 6, textTransform: "uppercase", fontFamily: "'JetBrains Mono', monospace" }}>
+          <h1 style={{ margin: "6px 0 0", fontWeight: "inherit", fontSize: 11, color: "#4a5c70", letterSpacing: "0.15em", textTransform: "uppercase", fontFamily: "'JetBrains Mono', monospace" }}>
             {mode === "login" ? "SIGN IN TO YOUR ACCOUNT" : mode === "signup" ? "CREATE AN ACCOUNT" : mode === "reset-confirm" ? "SET NEW PASSWORD" : "RESET YOUR PASSWORD"}
-          </div>
+          </h1>
         </div>
 
         {notice && mode === "login" && (
@@ -912,7 +918,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
-            {error && <div style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
+            {error && <div role="alert" style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
             <button type="submit" disabled={loading} style={{
               width: "100%", padding: "12px",
               background: "rgba(77, 159, 255, 0.08)",
@@ -951,7 +957,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
               onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
               onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
             />
-            {error && <div style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
+            {error && <div role="alert" style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
             <button type="submit" disabled={loading} style={{
               width: "100%", padding: "12px",
               background: "rgba(77, 159, 255, 0.08)",
@@ -1004,7 +1010,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
                   onFocus={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.4)"; e.target.style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.08)"; }}
                   onBlur={e => { e.target.style.borderColor = "rgba(77, 159, 255, 0.15)"; e.target.style.boxShadow = "none"; }}
                 />
-                {error && <div style={{ color: "#ff453a", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
+                {error && <div role="alert" style={{ color: "#ff453a", fontSize: 12, marginBottom: 12, textAlign: "center", fontFamily: "'JetBrains Mono', monospace" }}>{error}</div>}
                 <button type="submit" disabled={loading} style={{
                   width: "100%", padding: "12px",
                   background: "rgba(77, 159, 255, 0.08)",
@@ -1021,8 +1027,8 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
         ) :
           <form onSubmit={handleReset}>
             {resetSent ? (
-              <div style={{ textAlign: "center", color: "#4d9fff", fontSize: 13, padding: "1rem 0", fontFamily: "'JetBrains Mono', monospace" }}>
-                Reset link sent to {email}
+              <div role="status" style={{ textAlign: "center", color: "#4d9fff", fontSize: 13, padding: "1rem 0", fontFamily: "'JetBrains Mono', monospace" }}>
+                {RESET_SENT}
               </div>
             ) : (
               <>
@@ -1030,7 +1036,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
                   onChange={e => setEmail(e.target.value)} required
                   style={{ ...inputStyle, marginBottom: 16 }}
                 />
-                {error && <div style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center" }}>{error}</div>}
+                {error && <div role="alert" style={{ color: "#ff5a6e", fontSize: 12, marginBottom: 12, textAlign: "center" }}>{error}</div>}
                 <button type="submit" disabled={loading} style={{
                   width: "100%", padding: "12px",
                   background: "rgba(77, 159, 255, 0.08)",
@@ -1048,7 +1054,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
 
         <div style={{ textAlign: "center", marginTop: 16 }}>
           <button
-            onClick={() => { setMode(mode === "login" ? "reset" : "login"); setError(""); setResetSent(false); setEmail(""); setPassword(""); }}
+            onClick={() => { setMode(mode === "login" ? "reset" : "login"); setError(""); setResetSent(false); setPassword(""); }}
             style={{
               background: "none", border: "none", color: "#fbb24c",
               fontSize: 11, cursor: "pointer", letterSpacing: "0.1em",
@@ -1061,7 +1067,7 @@ export default function LoginPage({ onLogin, notice }: LoginProps) {
 
         <div style={{ textAlign: "center", marginTop: 12 }}>
           <button
-            onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setError(""); setConfirmPassword(""); setEmail(""); setPassword(""); }}
+            onClick={() => { setMode(mode === "signup" ? "login" : "signup"); setError(""); setConfirmPassword(""); setPassword(""); }}
             style={{
               background: "none", border: "none", color: "#4d9fff",
               fontSize: 11, cursor: "pointer", letterSpacing: "0.08em",
