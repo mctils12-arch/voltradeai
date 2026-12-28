@@ -136,7 +136,7 @@ export async function readLog(dir: string, icao: string, now: number): Promise<L
     }
     for (const line of text.split("\n")) {
       if (!line) continue;
-      try { const l = JSON.parse(line) as Landing; if (typeof l.hex === "string" && Number.isFinite(l.down_at) && typeof l.runway === "string") out.push(l); } catch { /* a line cut by a crash */ }
+      try { const l = JSON.parse(line) as Landing; if (typeof l.hex === "string" && Number.isFinite(l.down_at) && typeof l.runway === "string") out.push(l); } catch { console.warn("[arrival-log] skipped a line cut by a crash:", fp); }
     }
   }
   return out;
