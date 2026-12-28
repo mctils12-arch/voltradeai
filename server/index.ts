@@ -14,7 +14,8 @@ import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
 import { ownerAccess } from "./ownerAccess";
-import { db, requireOwner } from "./auth";
+import { requireOwner } from "./auth";
+import { db } from "./auth"; // on its own line: ownerAccess.test.ts reads the one above
 import { createPlanePass } from "./planePass";
 import { registerRobots } from "./robots";
 import { registerAdminStats } from "./adminStats";
