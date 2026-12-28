@@ -41,12 +41,12 @@ export function decodeTrack(raw: unknown): RawTrackPoint[] {
   const d = record(raw), f = list(d.fields);
   const ix = (k: string) => f.indexOf(k);
   const I = { t: ix("t"), lat: ix("lat"), lon: ix("lon"), alt: ix("alt_m"), baro: ix("alt_baro_m"), gnd: ix("on_ground") };
-  const out: RawTrackPoint[] = [];
+  const out: (RawTrackPoint & { g?: boolean })[] = [];
   for (const row of list(d.rows)) {
     const r = list(row), t = num(r[I.t]), la = num(r[I.lat]), lo = num(r[I.lon]);
     if (t == null || la == null || lo == null) continue;
     const gnd = r[I.gnd] === true || r[I.gnd] === 1;
-    out.push({ t, la, lo, al: gnd ? null : (I.baro >= 0 ? num(r[I.baro]) : null) ?? num(r[I.alt]) });
+    out.push({ ...(gnd ? { g: true } : {}), t, la, lo, al: gnd ? null : (I.baro >= 0 ? num(r[I.baro]) : null) ?? num(r[I.alt]) });
   }
   return out.sort((a, b) => (a.t as number) - (b.t as number));
 }
@@ -105,6 +105,8 @@ export interface Flight {
   altMin: number; altMax: number;
   crossings: TzCrossing[];
   t0: number; t1: number;
+  /** when it was last heard on the ground before it flew, and first heard there after; null when it wasn't */
+  off: number | null; on: number | null;
 }
 
 /** The website's crossing finder on every few samples, then the exact sample inside
@@ -149,9 +151,12 @@ export function buildFlight(raw: RawTrackPoint[], opts: { trim?: boolean } = {})
   }
   if (samples.length < 2) return null;
   if (!Number.isFinite(altMin)) { altMin = 0; altMax = 0; }
+  const parked = (i: number) => (fixes[i] as { g?: boolean }).g === true, last = fixes.length - 1; let up = 0, down = last;
+  while (up < last && parked(up + 1)) up++; while (down > 0 && parked(down - 1)) down--;
   return {
     samples, breaks, gaps, altMin, altMax, crossings: zoneCrossings(samples),
     t0: samples[0].t, t1: samples[samples.length - 1].t,
+    off: parked(0) && up < last ? fixes[up].t as number : null, on: parked(last) && down > 0 ? fixes[down].t as number : null,
   };
 }
 
@@ -271,6 +276,8 @@ export function profilePaths(f: Flight, w: number, h: number): { line: string; a
   const step = Math.max(1, Math.floor(f.samples.length / 400));
   const brk = new Set(f.breaks);
   let line = "", area = "", gap = "", x0 = 0, lastX = 0, lastY = 0, open = false;
+  // on the ground no height is sent: the chart's foot stands for it, and joins the first and the last height
+  const foot = (t: number): string => `${(((t - f.t0) / span) * w).toFixed(1)} ${h}`;
   const close = () => { if (open) area += `L${lastX.toFixed(1)} ${h}L${x0.toFixed(1)} ${h}z`; open = false; };
   for (let i = 0; i < f.samples.length; i++) {
     const s = f.samples[i], edge = brk.has(i) || brk.has(i + 1) || i === f.samples.length - 1;
@@ -279,12 +286,14 @@ export function profilePaths(f: Flight, w: number, h: number): { line: string; a
     if (s.gap) { close(); continue; }
     if (open && i % step && !edge && !gapEdge) continue;
     const x = ((s.t - f.t0) / span) * w, y = h - (s.altM / top) * h;
+    if (!line && f.off != null) gap += `M0 ${h}L${foot(f.off)}L${x.toFixed(1)} ${y.toFixed(1)}`;
     if (!open && line) gap += `M${lastX.toFixed(1)} ${lastY.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}`;
     if (!open) { x0 = x; line += `M${x.toFixed(1)} ${y.toFixed(1)}`; area += `M${x.toFixed(1)} ${y.toFixed(1)}`; open = true; }
     else { line += `L${x.toFixed(1)} ${y.toFixed(1)}`; area += `L${x.toFixed(1)} ${y.toFixed(1)}`; }
     lastX = x; lastY = y;
   }
   close();
+  if (line && f.on != null) gap += `M${lastX.toFixed(1)} ${lastY.toFixed(1)}L${foot(f.on)}L${w} ${h}`;
   return { line, area, gap };
 }
 

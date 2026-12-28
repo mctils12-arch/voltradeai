@@ -88,6 +88,10 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
   });
   // as on the website's map: coarse ground first, then the sharp tiles, all in one tone
   if (tiles) installGroundFill(map, "imagery", (tm) => installPhotoTone(tm, createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+  // Seen from far, the sea is a shade darker in each finer level of the photo, so two levels side by side
+  // drew a straight edge across it. While that costs few tiles, the whole view takes one level.
+  const oneLevel = () => { const s = map.getSource("imagery") as { calculateTileZoom?: (middle: number) => number } | undefined; if (s) s.calculateTileZoom = map.getZoom() < 7.5 && map.getPitch() <= 45 ? (middle) => middle : undefined; };
+  map.on("move", oneLevel); map.on("style.load", oneLevel);
   map.touchZoomRotate.enableRotation();
   map.touchPitch.enable();
 

@@ -35,10 +35,10 @@ test("a new fix never makes a plane jump: it starts where it was drawn and eases
   assert.ok(Math.abs(c.inst[9]) < 1e-7 && Math.abs(c.inst[10]) < 1e-7);
 });
 test("a plane is carried only so long without a fix; parked and old ones stand still", () => {
-  const p = packFleet([plane({}), plane({ icao24: "a00001", on_ground: true }), plane({ icao24: "a00002", stale: true, altitude_m: 500 })], 0, 0);
+  const p = packFleet([plane({}), plane({ icao24: "a00001", on_ground: true }), plane({ icao24: "a00002", stale: true, seen_pos: 400, altitude_m: 500 }), plane({ icao24: "a00003", stale: true, seen_pos: 200, altitude_m: 500 })], 0, 0);
   assert.equal(drawnAt(p.inst, 0, FLEET_GLIDE_SEC, 0).x, drawnAt(p.inst, 0, 9e4, 0).x);
-  for (const i of [1, 2]) assert.equal(drawnAt(p.inst, i, 0, 0).x, drawnAt(p.inst, i, 60, 0).x);
-  assert.deepEqual([0, 1, 2].map((i) => p.inst[i * PLANE_STRIDE + 3]), [2, 0, 4], "cruise, ground, low and dimmed"); assert.equal(p.up, 2);
+  for (const i of [1, 2, 3]) assert.equal(drawnAt(p.inst, i, 0, 0).x, drawnAt(p.inst, i, 60, 0).x);
+  assert.deepEqual([0, 1, 2, 3].map((i) => p.inst[i * PLANE_STRIDE + 3]), [2, 0, 4, 1], "cruise, ground, low and dimmed, and low without a fix for a few minutes"); assert.equal(p.up, 3);
 });
 test("the owner's planes are placed on the map with no plane open, and not on the far side of the globe", () => {
   type T = InstanceType<typeof GlobeTransform> & { getProjectionDataForCustomLayer(globe: boolean): unknown; locationToScreenPoint(p: unknown): { x: number; y: number } };
@@ -237,6 +237,19 @@ test("the fleet: the public gets no list, the owner's planes come flying first w
   const plan = { hex: "a00002", callsign: "TST2", source: "FILED_FAA", label: "FILED", origin: { icao: "KDFW", iata: "DFW", name: "Dallas", lat: 32.9, lon: -97.04, elevM: 0 }, destination: { icao: "KLGA", iata: "LGA", name: "LaGuardia Airport", lat: 40.78, lon: -73.87, elevM: 0 }, cruiseAltFt: 36000, points: [{ lat: 32.9, lon: -97.04, altM: 0 }, { lat: 40.78, lon: -73.87, altM: 0 }], events: [], deviation: { state: "ON_PLAN" } };
   const leg = legOf(f[0], plan, now)!; assert.equal(legWords(leg), "Dallas/Fort Worth to LaGuardia"); assert.ok(leg.landsMs! > now && leg.landsMs! < now + 3 * 3600e3);
   const s = stops(f, new Map([["N2TEST", leg]]), [{ reg: "N1TEST", hex: "a00001", from: "Charlotte", to: "LaGuardia", leavesMs: now + 3600e3, landsMs: null }]); assert.deepEqual(s.map((x) => x.state), ["done", "air", "filed"]);
+});
+test("each flight once, from take-off to landing: the time parked between two of them belongs to neither", () => {
+  // as the site sent them on Dec 28: the arrival ran on until the next take-off
+  const [out, home] = recorded([{ ...rec(1000, 17000, "partial_start", null, LGAP), off_t: 1000, on_t: 9000 }, { ...rec(17000, 19000, "signal_lost_airborne", LGAP, null), off_t: 17000, on_t: 19000 }]);
+  assert.equal(home.end_t, 9000); assert.equal(out.start_t, 17000); assert.equal(home.duration_s, 8000);
+  // silent over the sea for two hours, then heard again under the same flight number: still that flight
+  const now = 2_000_000_000, S = now / 1000, fleetOf = (cs: string) => myFleet({ planes: [{ reg: "N1TEST", hex: "a00001" }] }, { aircraft: [{ tail: "N1TEST", hex: "a00001", live: { seen_t: S, lat: 20, lon: -80, alt_m: 11000, on_ground: false, gs_ms: 230, track_deg: 160, callsign: cs }, flights: [rec(S - 10000, S - 8500, "signal_lost_airborne", CLTP, null)] }] }, () => "")!;
+  const s = stops(fleetOf("TST1"), new Map(), []); assert.equal(s.length, 1); assert.equal(s[0].t, now - 10_000_000); assert.equal(s[0].state, "air"); assert.equal(stops(fleetOf("OTHER"), new Map(), []).length, 2);
+});
+test("the height chart starts and ends on the ground when the plane was heard there", () => {
+  const rows = Array.from({ length: 60 }, (_, i) => [1000 + i * 10, 35 + i * 0.01, -81, i < 5 || i > 54 ? null : 3000, i < 5 || i > 54]), f = buildFlight(decodeTrack({ fields: ["t", "lat", "lon", "alt_m", "on_ground"], rows }), { trim: false })!;
+  assert.equal(f.off, 1040); assert.equal(f.on, 1550); const g = profilePaths(f, 320, 92).gap; assert.match(g, /^M0 92L[\d.]+ 92L[\d.]+ [\d.]+M[\d.]+ [\d.]+L[\d.]+ 92L320 92$/);
+  assert.equal(buildFlight(decodeTrack({ fields: ["t", "lat", "lon", "alt_m", "on_ground"], rows: rows.slice(5, 55) }), { trim: false })!.off, null);
 });
 test("a past trip is one clean curve between its two airports", () => {
   const l = bow({ lat: 32.9, lon: -97 }, { lat: 40.8, lon: -73.9 }); assert.ok(Math.abs(l[0][0] + 97) < 1e-9 && Math.abs(l[24][1] - 40.8) < 1e-6); const mid = l[12]; assert.ok(mid[1] > 37.5, "bowed to the north");

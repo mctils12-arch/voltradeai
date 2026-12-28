@@ -1189,7 +1189,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
           fixes: "archived fixes in the flight", from: "first fix {la, lo} degrees", to: "last fix {la, lo} degrees",
           from_airport: "nearest fixed-wing airport within 6 km of the first fix (OurAirports) or null", to_airport: "same for the last fix",
           max_alt_m: "highest archived altitude, metres: barometric where the aircraft sent one, else geometric (the archive's al)",
-          callsigns: "callsigns seen", quality: "complete | taxi_only | partial_start | signal_lost_airborne | partial_both", quality_basis: "why",
+          callsigns: "callsigns seen", off_t: "last heard on the ground before take-off, else start_t", on_t: "first heard on the ground after landing, else end_t", quality: "complete | taxi_only | partial_start | signal_lost_airborne | partial_both", quality_basis: "why",
           is_flight: "false = ground movement only", verified: "both ends agree with an airport's position and elevation",
           bbox: "[minLon, minLat, maxLon, maxLat]",
         },
