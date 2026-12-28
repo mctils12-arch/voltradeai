@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, 15:42 ET) [REPAIR] — A TRAIL BEHIND A MOUNTAIN IS SEEN TO BE BEHIND IT (client/src/lib/behindGround.ts new; air/flightTrackLayer.ts, air/planCurtainLayer.ts)
+TERRITORY: T-CLIENT, the selected plane's trail and filed route on 3D ground.
+ASK (owner, 15:14 ET, by voice): any plane in any view, "look for any issues with like the track".
+FOUND: MapLibre leaves our own layers no depth of its 3D ground, so a trail showed through every ridge in front of it at full strength and looked as if it hung before the mountain.
+CHANGED: MapLibre does keep a picture of how far away the ground is at each pixel, for its labels. The two layers read it: the part of a line that is more than 1.5 to 4.5 percent farther away than the ground at that pixel is drawn at a fifth of its strength, so the flight can still be followed through. Off on the globe and without 3D ground. The planes themselves stay solid, so they can be found.
+COST: one look into a picture that is drawn anyway, for the pixels of the trail only. Works with the depth picture at half size (#2274).
+TESTS: behindGround 4, and drawn with the real shaders on a software chip over made-up mountains, four views. NOT CHECKED YET: the real map in a browser, the frame time on the owner's PC.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 11:40 ET) [PRODUCT] — The plane page looks like its design: Map, Fleet and Schedule, every airport, state names, no banners (client/src/planeapp, client/planeapp/public, vite.planeapp.config.ts, scripts/planeapp_pictures.ts, scripts/planeapp_lines.py) (v1.0.1888)
 TERRITORY: T-CLIENT, the plane page only. One server file changes (the fleet answer names a plane's type) and the shared airport list; no page of the main site.
 WHY: the owner on the live page, 2026-12-28: "get rid of credits and the have the states as well and like airport names and fleet tracking show me first how it would look like"; "Why does the plane tracker not look like what was rendered"; then on the first pictures "So I just wanted to see all airports not have big banners"; on the second set "Yes, put it live", once tested.

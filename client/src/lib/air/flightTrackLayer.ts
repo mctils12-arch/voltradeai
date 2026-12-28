@@ -67,6 +67,7 @@ import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, 
 import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
+import { VT_BEHIND_GLSL, behindUniforms, bindBehind, type BehindUniforms } from '../behindGround.js';
 import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
@@ -466,11 +467,11 @@ in vec4 v_color;
 in float v_cull;
 in float v_edge;
 out vec4 o;
-${VT_HAZE_GLSL}
+${VT_HAZE_GLSL}${VT_BEHIND_GLSL}
 void main() {
   if (v_cull > 0.01) discard;
   o = vtHaze(v_color);
-  o.a *= mix(1.0, 0.55, abs(v_edge));
+  o.a *= mix(1.0, 0.55, abs(v_edge)) * vtBehind();
 }`;
 
 /** Marker program: one anchored glyph/dot/drop-line in local pixel space
@@ -662,6 +663,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
   private readonly frame = new FrameProjection();
   private lastTransition = 0;
   private uHaze: HazeUniforms | null = null;
+  private uBehind: BehindUniforms | null = null;
   private uFarW: WebGLUniformLocation | null = null;
   /** the point everything here is drawn from: the plane, else the live end of its line, else the middle of the view */
   private readonly near = new NearFrame();
@@ -932,7 +934,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     // LEQUAL works and costs nothing. WITH terrain enabled MapLibre leaves
     // NO usable depth for '2d' custom layers (every fragment failed: the
     // trail was invisible, census 223 vs 2,502) — so the test is SKIPPED
-    // there: the curtain X-rays through ridges rather than vanishing.
+    // there, and the part behind a ridge is drawn faint (behindGround.ts).
     // Never writes depth either way. MapLibre re-syncs its own tracked GL
     // state after custom layers via setDirty().
     gl.enable(gl.BLEND);
@@ -954,6 +956,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       this.bindProjection(gl, args, this.geomProj);
       if (this.uNear) bindNear(gl, this.uNear, this.near);
       bindHaze(gl, this.uHaze, hazeOf(this.map, this.lastTransition, args.farZ));
+      bindBehind(gl, this.uBehind, this.map, this.lastTransition, args.nearZ, args.farZ);
       if (this.uFarW) gl.uniform1f(this.uFarW, farWidth(this.map, this.lastTransition));
       const n = this.near, w = n.flat[3] + (n.globe[3] - n.flat[3]) * this.lastTransition;
       if (this.uNearW) gl.uniform1f(this.uNearW, Math.max(1e-6, Math.abs(w) * 0.02));
@@ -1211,6 +1214,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.geomProj = proj(gp);
     this.uNear = nearUniforms(gl, gp);
     this.uHaze = hazeUniforms(gl, gp);
+    this.uBehind = behindUniforms(gl, gp);
     this.uFarW = gl.getUniformLocation(gp, 'u_farW');
     this.uWay = gl.getUniformLocation(gp, 'u_way');
     this.uNearW = gl.getUniformLocation(gp, 'u_nearW');

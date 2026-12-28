@@ -66,6 +66,7 @@ import {
   mercatorToSphere,
   mercatorZFromAltitude,
 } from '../orbital/occlusion.js';
+import { VT_BEHIND_GLSL, behindUniforms, bindBehind, type BehindUniforms } from '../behindGround.js';
 import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { metersPerPixel } from '../lod.js';
@@ -839,12 +840,12 @@ in highp float v_along;
 in float v_dash;
 uniform highp float u_dashM; // dash period in meters at the view center
 out vec4 o;
-${VT_HAZE_GLSL}
+${VT_HAZE_GLSL}${VT_BEHIND_GLSL}
 void main() {
   if (v_cull > 0.01) discard;
   if (v_dash > 0.5 && fract(v_along / u_dashM) > ${PLAN_DASH_ON.toFixed(2)}) discard;
   o = vtHaze(v_color);
-  o.a *= mix(1.0, 0.55, abs(v_edge));
+  o.a *= mix(1.0, 0.55, abs(v_edge)) * vtBehind();
 }`;
 
 // ── the layer ───────────────────────────────────────────────────────────────
@@ -932,6 +933,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
 
   private map: MapLibreMap | null = null;
   private uHaze: HazeUniforms | null = null;
+  private uBehind: BehindUniforms | null = null;
   /** this frame's projection as drawn (band-blended), for the labels */
   private readonly frameProj = new FrameProjection();
   private glRef: AnyGl | null = null;
@@ -1537,6 +1539,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     const t = customLayerTransition(this.map, pd);
     this.frameProj.capture(pd, t);
     bindHaze(gl, this.uHaze, hazeOf(this.map, t, args.farZ));
+    bindBehind(gl, this.uBehind, this.map, t, args.nearZ, args.farZ);
     if (this.u.farW) gl.uniform1f(this.u.farW, farWidth(this.map, t));
     if (u.trans) gl.uniform1f(u.trans, t);
     if (u.fallback) gl.uniformMatrix4fv(u.fallback, false, pd.fallbackMatrix);
@@ -1594,6 +1597,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       farW: gl.getUniformLocation(p, 'u_farW'),
     };
     this.uHaze = hazeUniforms(gl, p);
+    this.uBehind = behindUniforms(gl, p);
     this.proj = {
       matrix: gl.getUniformLocation(p, 'u_projection_matrix'),
       tile: gl.getUniformLocation(p, 'u_projection_tile_mercator_coords'),

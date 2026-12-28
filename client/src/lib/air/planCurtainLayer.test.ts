@@ -162,7 +162,7 @@ function fakeGl() {
     createProgram: () => { programs++; return { p: programs }; }, attachShader: () => {}, linkProgram: () => {},
     getProgramParameter: () => true, useProgram: () => {},
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {},
+    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1i: () => {}, uniform1f: () => {}, uniform2f: () => {},
     createBuffer: () => { const b = {}; live.add(b); return b; },
     deleteBuffer: (b: object) => { live.delete(b); },
     deleteProgram: () => { programs--; },

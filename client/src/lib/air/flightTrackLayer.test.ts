@@ -238,7 +238,7 @@ test('render sets THE CRITICAL FIX GL state: depth-test OFF (2026-09-30), depth-
     createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
     getProgramParameter: () => true, useProgram: () => {},
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, uniform4fv: () => {},
+    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1i: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, uniform4fv: () => {},
     createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {},
     enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, disableVertexAttribArray: () => {},
     vertexAttrib2f: () => {}, vertexAttrib1f: () => {},
