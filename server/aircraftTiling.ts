@@ -50,6 +50,7 @@ import { attachIntent, parseReadsbIntent } from "./aircraftIntent";
 import { markLaddRow, rawRowIsLadd } from "./laddRegistry";
 import { licenceGate } from "./providers/aircraft/licenceGate";
 import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 
 /** adsb.lol / airplanes.live / adsb.fi point-query hard radius cap (nm). */
 export const DISC_RADIUS_MAX_NM = 250;
@@ -332,6 +333,9 @@ export interface TiledFetchDeps {
    *  the process-wide budgets, EXCEPT when `fetchImpl` is injected (a test's
    *  fetch must not queue behind, or use up, the real process's turns). */
   budgets?: (providerKey: string) => ProviderBudget | null;
+  /** The provider's one send lane (providers/aircraft/lane.ts), or null when it
+   *  has none. Same default as `budgets`. */
+  lanes?: (providerKey: string) => ProviderLane | null;
   /** how long a disc waits for its turn (default VIEWPORT_BUDGET_WAIT_MS) */
   budgetWaitMs?: number;
   /** the clock the budget's turns are counted on (default Date.now; a replay test injects virtual time) */
@@ -376,6 +380,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
     governor = adsbLolGovernor,
     licence = (key: string) => licenceGate(key, "viewport", deps.env),
     budgets = deps.fetchImpl ? () => null : (key: string) => providerBudget(key),
+    lanes = deps.fetchImpl ? () => null : (key: string) => providerLane(key),
     budgetWaitMs = VIEWPORT_BUDGET_WAIT_MS,
     now = Date.now,
     onDisc,
@@ -390,8 +395,10 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
       // the licence comes first: a provider commercial mode does not ask is
       // passed over before anything else is looked at, and nothing is sent
       if (!licence(p.key)) { errs.push(`${p.key} not asked in commercial mode (licence)`); continue; }
-      if (backoffActive(p.key)) { errs.push(`${p.key} in backoff`); continue; }
       const governed = p.key === GOVERNED_PROVIDER_KEY;
+      // this path's own backoff, or the one every path to the provider keeps
+      const lane = governed ? null : lanes(p.key);
+      if (backoffActive(p.key) || lane?.heldUntil()) { errs.push(`${p.key} in backoff`); continue; }
       const gov = governed ? governor : null;
       // daily quota spent, or kept for the watched planes: the next provider, at once
       if (gov && !gov.admit("viewport", Date.now())) { errs.push(`${p.key} held by its daily quota`); continue; }
@@ -407,9 +414,16 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
       let statusNoted = false;
       try {
         gov?.noteRequest("fg", Date.now());
-        const r = await fetchImpl(p.url(c.lat, c.lon, plan.radiusNm), {
+        const ask = () => fetchImpl(p.url(c.lat, c.lon, plan.radiusNm), {
           headers: governed ? governedHeaders : headers, signal: AbortSignal.timeout(timeoutMs),
         });
+        const out = lane ? await lane.send("viewport", ask, budgetWaitMs) : { sent: true as const, res: await ask() };
+        if (!out.sent) {
+          // nothing went out, so nothing failed: the next provider
+          errs.push(out.why === "held" ? `${p.key} in backoff` : `${p.key} has no free turn within ${Math.round(budgetWaitMs / 1000)} s (shared lane)`);
+          continue;
+        }
+        const r = out.res;
         gov?.noteQuota(r.headers, Date.now(), r.status);
         if (!r.ok) {
           statusNoted = true;

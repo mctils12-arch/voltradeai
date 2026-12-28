@@ -8,11 +8,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MathUtils, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color } from "three";
+import { MathUtils, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color, type Mesh, type MeshBasicMaterial, type Object3D } from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import "./google3dView.css";
@@ -37,16 +37,17 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     try { renderer = new WebGLRenderer({ antialias: surfacePixelRatio() < 2, powerPreference: "high-performance" }); }
     catch { setProblem("This device could not start 3D graphics."); return; }
     const small = renderer.capabilities.maxTextureSize < 8192 || Math.min(el.clientWidth, el.clientHeight) < 700;
-    renderer.setPixelRatio(Math.min(surfacePixelRatio(), small ? 1.5 : 2));
+    const detail = detailFor(small);
+    renderer.setPixelRatio(Math.min(surfacePixelRatio(), detail.pixelRatio));
     el.appendChild(renderer.domElement);
 
     const scene = new Scene();
     scene.background = new Color(0x9cc3e6);
     const camera = new PerspectiveCamera(50, 1, 1, 1e8);
     const tiles = new TilesRenderer(GOOGLE_ROOT);
-    tiles.errorTarget = small ? 28 : 16;
-    tiles.lruCache.maxBytesSize = (small ? 256 : 768) * MB;
-    tiles.lruCache.minBytesSize = (small ? 180 : 560) * MB;
+    tiles.errorTarget = detail.errorTarget;
+    tiles.lruCache.maxBytesSize = detail.maxMB * MB;
+    tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
     tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
 
     const draco = new DRACOLoader().setDecoderPath("/draco/");
@@ -59,6 +60,14 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       const e = ev as { visible: boolean; tile?: { engineData?: { metadata?: { asset?: { copyright?: string } } } } };
       copyrights.change(e.tile?.engineData?.metadata?.asset?.copyright, e.visible ? 1 : -1);
       creditsDirty = true;
+    });
+    // walls and streets are seen at a slant: without this their photos smear into streaks
+    const slant = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    tiles.addEventListener("load-model", (ev: unknown) => {
+      (ev as { scene: Object3D }).scene.traverse((o) => {
+        const map = ((o as Mesh).material as MeshBasicMaterial | undefined)?.map;
+        if (map) map.anisotropy = slant;
+      });
     });
     scene.add(tiles.group);
 

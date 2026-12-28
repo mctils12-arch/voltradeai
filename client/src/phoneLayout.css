@@ -170,6 +170,16 @@
   .vt-trade-lookup .vt-lookup-box button[type="submit"]:disabled { opacity: 0.5; }
   :is(.vt-bot-stack, .vt-bot-grid) > .vt-bot-kpi[data-empty="true"] { display: none; }
 
+  /* THE LAYERS PANEL: its labels were 8.5 to 10.5 px and a layer's name, which
+     opens its description, was 17 px tall. The name now takes a finger without
+     making the row taller than its own words. */
+  .vt-layer-panel :is(.vt-kind-badge, .vt-layer-group-head span, .vt-layer-group-count, .vt-layer-group-chev,
+    .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src, .vt-cost-note), .vt-layer-onnow-head { font-size: 11px; }
+  .vt-layer-panel .vt-layer-status { font-size: 11.5px; }
+  .vt-layer-panel .vt-layer-name { font-size: 14.5px; gap: 3px; }
+  .vt-layer-panel .vt-layer-namebtn { min-height: 44px; margin-block: -11px; padding-right: 12px; }
+  .vt-layer-panel .vt-layer-row { padding-block: 9px; }
+
   /* READING: nothing under 11 px, DESIGN.md's phone floor. The named classes the
      2026-11-26 pass (index.css, PHONE TEXT FLOOR) did not reach, then the sizes
      page code writes inline (9 to 10.5 px on eight pages): the attribute match

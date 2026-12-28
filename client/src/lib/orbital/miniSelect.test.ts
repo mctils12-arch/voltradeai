@@ -76,3 +76,13 @@ test('co-location thinning: docked/co-orbiting craft collapse to one mini; the f
   // without thinning, all three non-excluded would draw (the old bug)
   assert.equal(selectMiniSats(positions, forms, VIEW, 12, 0).length, 3);
 });
+
+test('the forms on screen keep their place until another satellite is clearly nearer; each carries its speed', () => {
+  const at = (x: number) => { const b = buf([[0.5 + x, 0.5, 500_000, 0], [0.5 - 0.02, 0.5, 500_000, 0]]); b.set([1e-4, 2e-4, 3], 4); return b; };
+  const forms = ['bus', 'bus'] as any, pick = (x: number, keep: number[]) => selectMiniSats(at(x), forms, VIEW, 1, -1, 0, null, new Set(keep))[0];
+  assert.equal(pick(0.021, [0]).index, 0, 'a hair further than its neighbor: it stays');
+  assert.equal(pick(0.021, []).index, 1);
+  assert.equal(pick(0.05, [0]).index, 1, 'clearly further: it goes');
+  const m = pick(0.01, []);
+  assert.ok(Math.abs(m.velX - 1e-4) < 1e-9 && Math.abs(m.velY - 2e-4) < 1e-9 && m.velAlt === 3);
+});
