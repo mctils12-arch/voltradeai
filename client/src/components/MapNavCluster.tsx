@@ -64,6 +64,7 @@ import {
   zoomGoalStep,
   type Rig,
 } from "@/lib/cameraRig";
+import type { CraftCamera } from "@/lib/orbital/craftCamera";
 
 export /** each 160ms space-hold repeat applies this fraction of one zoom level:
  *  0.42 x (1000/160) ≈ 2.6 levels/s — the moon.html hold rate, here eased by
@@ -93,6 +94,10 @@ interface MapNavClusterProps {
    *  input; the 300ms fallback tick lurched instead — the 2026-07-21
    *  'moving all over the place' video). */
   followActive?: boolean;
+  /** the satellite camera while a satellite lock is on, else null. It owns the
+   *  view then: every button, key and the dial move IT, and the rig writes
+   *  nothing (two writers on one camera is what broke the lock before). */
+  craftCamera?: () => CraftCamera | null;
   /** true while the hand (a drag on a centered plane, two fingers) or a
    *  flight has the camera: the rig stands still, since its jumpTo would end
    *  the gesture, and glides back to its target after (lib/centreHold.ts). */
@@ -124,6 +129,9 @@ interface MapNavClusterProps {
 
 type HoldFn = (dt: number) => void;
 
+/** arrow buttons and keys while a satellite is locked: px of slide per second */
+const CRAFT_PAN_PX_S = 420;
+
 /** RESET VIEW home — the /data map's initial camera (datamap map init). */
 export const NAV_HOME = { lng: -96.77, lat: 37.5, zoom: 3.6, bearing: 0, pitch: 0 };
 
@@ -135,6 +143,7 @@ export default function MapNavCluster({
   onUserPan,
   followTarget,
   followActive = false,
+  craftCamera,
   yieldRig,
   onRecenter,
   onSuspendedZoom,
@@ -159,6 +168,9 @@ export default function MapNavCluster({
   suspendedRef.current = !!suspended;
   const followRef = useRef<MapNavClusterProps["followTarget"]>(followTarget);
   followRef.current = followTarget;
+  const craftRef = useRef(craftCamera);
+  craftRef.current = craftCamera;
+  const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
   const followWasRef = useRef(false); // 3D-center engaged last frame — restore ground clamp on release
@@ -170,6 +182,8 @@ export default function MapNavCluster({
   // the rig pins to the craft, so zooming keeps the plane mid-window.
   useEffect(() => {
     if (!map || !mapReady) return;
+    // a satellite lock holds the gestures and the centre: it gives them back itself
+    if (!followActive && craft()) { followWasRef.current = false; return; }
     try {
       if (followActive) {
         wakeRef.current?.();
@@ -243,6 +257,8 @@ export default function MapNavCluster({
       const nearest = Math.round(raw / 90) * 90;
       const onStep = Math.abs(raw - nearest) < 2;
       const target = onStep ? (nearest + 90) % 360 : 0;
+      const c = craft();
+      if (c) { c.faceBearing(target); return; }
       wake(); // re-seeds goals from the live camera when passive
       const r = rig();
       const delta = (((target - r.goal.bearing) % 360) + 540) % 360 - 180;
@@ -268,6 +284,14 @@ export default function MapNavCluster({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (suspendedRef.current) { activeRef.current = false; return; }
+      if (craft()) { // held buttons and keys turn the satellite camera; its own frame draws it
+        syncFromMap();
+        heldRef.current.tick(dt);
+        keysRef.current.forEach((k) => keyFns[k]?.(dt));
+        if (heldRef.current.size() > 0 || keysRef.current.size > 0) rafRef.current = requestAnimationFrame(frame);
+        else activeRef.current = false;
+        return;
+      }
       if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
         syncFromMap();
         if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
@@ -416,32 +440,39 @@ export default function MapNavCluster({
   const wake = () => wakeRef.current?.();
   const rig = () => rigRef.current;
   const atZoomFloor = () => {
-    try { return !!map && map.getZoom() <= map.getMinZoom() + 0.05; } catch { return false; }
+    try { return !!map && !craft() && map.getZoom() <= map.getMinZoom() + 0.05; } catch { return false; }
   };
   const viewportH = () => {
     try { return map?.getCanvas().clientHeight || 600; } catch { return 600; }
   };
 
+  // one place per verb, so the satellite camera and the rig can never differ on a button
+  const turnBy = (deg: number) => { const c = craft(); if (c) c.rotateBy(deg); else rig().goal.bearing += deg; };
+  const tiltBy = (deg: number) => { const c = craft(); if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
+  const panHold = (fx: number, fz: number): HoldFn => (dt) => {
+    const c = craft();
+    // the camera goes the arrow's way, so the craft slides the other way (and stops at the edge)
+    if (c) { c.panBy(-fx * CRAFT_PAN_PX_S * dt, -fz * CRAFT_PAN_PX_S * dt); return; }
+    const r = rig();
+    const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
+    r.goal.lng += d.dLng;
+    r.goal.lat = clampLat(r.goal.lat + d.dLat);
+    onUserPan?.();
+  };
+
   // hold-button verbs (prototype rates; goals only — the loop damps)
   const keyFns: Record<string, HoldFn> = useMemo(() => {
-    const pan = (fx: number, fz: number): HoldFn => (dt) => {
-      const r = rig();
-      const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
-      r.goal.lng += d.dLng;
-      r.goal.lat = clampLat(r.goal.lat + d.dLat);
-      onUserPan?.();
-    };
     const fns: Record<string, HoldFn> = {
-      q: (dt) => { rig().goal.bearing += RIG_ROTATE_DEG_S * dt; },
-      e: (dt) => { rig().goal.bearing -= RIG_ROTATE_DEG_S * dt; },
+      q: (dt) => turnBy(RIG_ROTATE_DEG_S * dt),
+      e: (dt) => turnBy(-RIG_ROTATE_DEG_S * dt),
       // R = flatter (toward the grazing tilt), F = toward top-down —
       // probe-verified prototype directions
-      r: (dt) => { rig().goal.pitch = clampPitch(rig().goal.pitch + RIG_TILT_DEG_S * dt); },
-      f: (dt) => { rig().goal.pitch = clampPitch(rig().goal.pitch - RIG_TILT_DEG_S * dt); },
-      arrowup: pan(0, -1),
-      arrowdown: pan(0, 1),
-      arrowleft: pan(-1, 0),
-      arrowright: pan(1, 0),
+      r: (dt) => tiltBy(RIG_TILT_DEG_S * dt),
+      f: (dt) => tiltBy(-RIG_TILT_DEG_S * dt),
+      arrowup: panHold(0, -1),
+      arrowdown: panHold(0, 1),
+      arrowleft: panHold(-1, 0),
+      arrowright: panHold(1, 0),
       "=": (dt) => { zoomBy(RIG_ZOOM_LEVELS_S * dt); },
       "+": (dt) => { zoomBy(RIG_ZOOM_LEVELS_S * dt); },
       "-": (dt) => { zoomBy(-RIG_ZOOM_LEVELS_S * dt); },
@@ -455,6 +486,8 @@ export default function MapNavCluster({
    *  map bounds + imagery ceiling + goal-ahead cap (live fix 2026-07-20:
    *  hold-zoom flew uncontrollably into blank placeholder tiles). */
   const zoomBy = (delta: number) => {
+    const c = craft();
+    if (c) { c.zoomBy(-delta * Math.LN2); return; }
     const r = rig();
     let minZ = 0, maxZ = 22;
     try { if (map) { minZ = map.getMinZoom(); maxZ = map.getMaxZoom(); } } catch {}
@@ -625,7 +658,7 @@ export default function MapNavCluster({
   const onDialDown = (e: React.PointerEvent) => {
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dialState.current = { grab: dialAngle(e), startBearing: rig().goal.bearing, moved: false };
+    dialState.current = { grab: dialAngle(e), startBearing: craft()?.bearingTarget ?? rig().goal.bearing, moved: false };
     wake();
   };
   const onDialMove = (e: React.PointerEvent) => {
@@ -633,6 +666,8 @@ export default function MapNavCluster({
     if (!d) return;
     const a = dialAngle(e);
     if (Math.abs(a - d.grab) > 0.02) d.moved = true;
+    const c = craft();
+    if (c) { c.faceBearing(dialBearing(d.startBearing, d.grab, a)); return; }
     rig().goal.bearing = dialBearing(d.startBearing, d.grab, a);
     wake();
   };
@@ -641,6 +676,8 @@ export default function MapNavCluster({
     dialState.current = null;
     if (d && !d.moved) {
       // click → animate heading to north, shortest way (prototype-exact)
+      const c = craft();
+      if (c) { c.faceBearing(0); return; }
       const r = rig();
       wake();
       r.goal.bearing += bearingDeltaToNorth(r.goal.bearing);
@@ -648,6 +685,8 @@ export default function MapNavCluster({
   };
 
   const resetView = () => {
+    const c = craft();
+    if (c) { c.reset(performance.now()); return; } // the plain view OF the satellite, not a flight away from it
     const r = rig();
     wake();
     r.goal = { ...NAV_HOME } as typeof r.goal;
@@ -804,16 +843,10 @@ export default function MapNavCluster({
     );
   }
 
-  const holdRot = (sign: 1 | -1): HoldFn => (dt) => { rig().goal.bearing += sign * RIG_ROTATE_DEG_S * dt; };
-  const holdTilt = (sign: 1 | -1): HoldFn => (dt) => { rig().goal.pitch = clampPitch(rig().goal.pitch + sign * RIG_TILT_DEG_S * dt); };
+  const holdRot = (sign: 1 | -1): HoldFn => (dt) => turnBy(sign * RIG_ROTATE_DEG_S * dt);
+  const holdTilt = (sign: 1 | -1): HoldFn => (dt) => tiltBy(sign * RIG_TILT_DEG_S * dt);
   const holdZoom = (sign: 1 | -1): HoldFn => (dt) => { zoomBy(sign * RIG_ZOOM_LEVELS_S * dt); };
-  const holdPan = (fx: number, fz: number): HoldFn => (dt) => {
-    const r = rig();
-    const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
-    r.goal.lng += d.dLng;
-    r.goal.lat = clampLat(r.goal.lat + d.dLat);
-    onUserPan?.();
-  };
+  const holdPan = panHold;
 
   return (
     <>
