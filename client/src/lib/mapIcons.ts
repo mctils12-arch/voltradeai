@@ -123,6 +123,22 @@ function paintPlateDisc(ctx: CanvasRenderingContext2D, s: number, r: number): vo
   for (let i = -1; i <= 1; i++) ctx.fillRect(m + i * r * 0.42 - r * 0.13, m - r * 0.2, r * 0.26, r * 0.4);
 }
 
+// ── historic infrastructure events (2026-12-28, lib/infraEvents.ts) ──
+function paintInfraBurst(ctx: CanvasRenderingContext2D, s: number, filled: boolean): void {
+  const m = s / 2;
+  ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(2.5, m + 9); ctx.lineTo(m - 7, m + 9); ctx.stroke();      // the line, left piece
+  ctx.beginPath(); ctx.moveTo(m + 7, m + 9); ctx.lineTo(s - 2.5, m + 9); ctx.stroke();  // right piece: severed
+  ctx.beginPath();                                                                        // the burst above the gap
+  for (let i = 0; i < 16; i++) {
+    const r = i % 2 === 0 ? 14 : 6.5, a = -Math.PI / 2 + (i * Math.PI) / 8;
+    const x = m + r * Math.cos(a), y = m - 3 + r * Math.sin(a);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  if (filled) ctx.fill(); else { ctx.lineWidth = 2.6; ctx.stroke(); }
+}
+
 const S = 40; // px canvas; rendered ~0.45 scale on map
 
 const shapes: Record<string, () => ImageData> = {
@@ -396,6 +412,12 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
     for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
   }),
+  // historic infrastructure event (2026-12-28, lib/infraEvents.ts, map work order
+  // Part 5): an eight-point burst over a severed line — a thing that was hit, not
+  // a site that exists. Filled = a position an authority published; outlined
+  // (-area) = the place or sea area the reports name, never the damage position.
+  "vt-infra-event": () => draw(S, (ctx, s) => paintInfraBurst(ctx, s, true)),
+  "vt-infra-event-area": () => draw(S, (ctx, s) => paintInfraBurst(ctx, s, false)),
   // cable landing station (submarine cables, 2026-12-15): a station house on the
   // shore line with the cable dropping from it into a wave — a place where cables
   // come ashore, never a cable end or a fault

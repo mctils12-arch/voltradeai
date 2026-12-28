@@ -79,7 +79,7 @@ import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
@@ -776,7 +776,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           if (lat == null || lon == null) return;
           vesselPositions.set(mmsi, {
             lat, lon,
-            sog: pos.Sog ?? null, cog: pos.Cog ?? null,
+            sog: aisSog(pos.Sog), cog: aisCog(pos.Cog),
             name: String(meta.ShipName || "").trim() || mmsi,
             at: Date.now(), ns: pos.NavigationalStatus ?? null,
           });
