@@ -128385,3 +128385,19 @@ ROLLBACK: revert.
 **Left in one piece:** the end of a round itself, and writing the visibility of a new tile's symbols.
 
 **Rollback:** revert; or drop the one line `installLabelMatch(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+
+**Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
+
+**Built.** Within one frame, sources cut the same way (tile size, first and last level) share one walk. Where the tiles in view are exactly the ones a source holds, all loaded and none fading out, MapLibre's own work would change nothing and is skipped. Anything else goes to MapLibre as before. The photo and the terrain keep their own way.
+
+**On the test bench** (MapLibre's own classes, globe, tilt 65, turning, 1920 x 826, a stand-in for the terrain): 60 sources 2.4 -> 0.8 ms a frame, 280 sources 11.3 -> 1.8 ms. Those 280 had to share a budget of 4 ms a frame, so a layer could wait three frames for its turn; now all fit in one.
+
+**The same map.** Two maps flown the same way, 700 steps each on flat, globe, terrain and a phone-size globe (turns, jumps over the date line, tiles landing late or failing, layers off and on, new data): both hold, ask for, keep and let go of the same tiles in the same order, also with the wide tiles, the time budget and the shared view around it.
+
+**Found on the way, MapLibre 5.24's own fault, live today.** With a tilted globe whose middle lies just past the 180° line and the camera still before it, the camera's distance comes out as the whole way round the world. Every source then asks for its finest tiles: 1,150 to 5,509 instead of about ten. Near Fiji or the Aleutians, or following a ship or plane across, that stops the map. Now the camera's place is given on the same side as the middle of the view; everywhere else the tiles are the very same.
+
+**Not measured yet:** a real browser.
+
+**Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.

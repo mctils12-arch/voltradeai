@@ -243,6 +243,8 @@ import { installGroundLookups } from "@/lib/groundLookups";
 import { installLineNames } from "@/lib/lineNames";
 import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
+import { installSettledTiles } from "@/lib/settledTiles";
+import { installDateLine } from "@/lib/dateLine";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -4773,6 +4775,10 @@ export default function DataMapPage() {
         // switched on (lib/loadedMap.ts).
         installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
+        // A source that has all the view needs is passed over (lib/settledTiles.ts),
+        // and a tilted globe at the 180° line asks for the tiles in view only (lib/dateLine.ts).
+        installSettledTiles(map);
+        installDateLine(map);
         // While layers arrive: their data goes to the map workers in one copy and
         // the graphics programs are built beside the page (lib/mapOpening.ts).
         installMapOpening(map);
