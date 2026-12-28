@@ -1,17 +1,7 @@
-// UnComtradeView — USA bilateral goods-trade archive (#/data/un-comtrade).
-// server/unComtrade.ts (RAW view, shipped 2026-09-07, GATE 1 DATA passed
-// same day — see datacore/signal_ladder.json's un_comtrade_bilateral_trade
-// entry) reads the static datacore/un_comtrade/bilateral_trade.json archive
-// with no client view until now — same shipped-data-no-client-page-gap
-// pattern this repo has closed for JODI/FINRA/plant-operations before.
-// RAW display only (kind:"raw", predictive:false): USA vs its 6 largest
-// tracked partners, cmdCode=TOTAL (UN's own computed aggregate, not
-// commodity-level detail). No spatial coordinates in the source feed, so
-// this launches from the panel-top "streams" list like fred-macro/
-// jodi-oil-stocks/eu-macro, not from a map-layer toggle.
-// Reuses the vt-filings shell (same as jodiOilStocks.tsx) — no new styles.
-import { useEffect, useState } from "react";
+// US goods trade with its largest partners (#/data/un-comtrade): monthly totals
+// from the UN Comtrade database (server/unComtrade.ts). Reported numbers only.
 import { ArrowLeft, ExternalLink, ArrowLeftRight } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface UnComtradeRow {
   partnerCode: number;
@@ -30,11 +20,9 @@ interface UnComtradePayload {
   attribution?: string;
   license?: string;
   reporter?: string;
-  cmdCode?: string;
   archiveLatestPeriod?: string | null;
   partnerCount?: number;
   rows: UnComtradeRow[];
-  note?: string;
 }
 
 const usd = (n: number | null) => {
@@ -49,22 +37,8 @@ const pct1 = (n: number | null) => (n == null ? "—" : `${n > 0 ? "+" : ""}${n.
 const fmtPeriod = (p: string) => (p.length === 6 ? `${p.slice(0, 4)}-${p.slice(4)}` : p);
 
 export default function UnComtradeView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<UnComtradePayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/un-comtrade");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<UnComtradePayload>("/api/data/un-comtrade");
+  const data = feed.data;
 
   const rows = data?.rows ?? [];
   const maxAbsBalance = Math.max(1, ...rows.map((r) => Math.abs(r.tradeBalanceUsd ?? 0)));
@@ -75,22 +49,24 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <ArrowLeftRight size={16} />
         <div>
-          <div className="vt-filings-title">USA bilateral goods trade — UN Comtrade</div>
+          <div className="vt-filings-title">US goods trade by partner (UN Comtrade)</div>
           <div className="vt-filings-sub">
-            {data?.reporter ?? "USA"} vs {data?.partnerCount ?? "…"} major partners, monthly · RAW ·{" "}
+            Monthly imports and exports with {data?.partnerCount ? `${data.partnerCount} ` : ""}major partners.{" "}
+            {data?.archiveLatestPeriod ? `The newest month is ${fmtPeriod(data.archiveLatestPeriod)}. ` : ""}
             <a href="https://comtradeapi.un.org" target="_blank" rel="noreferrer">UN Comtrade Database <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && data && rows.length === 0 && <div className="vt-filings-state">No bilateral series archived yet.</div>}
+      <FeedBody feed={feed}>
+      {data && rows.length === 0 && <div className="vt-filings-state">No partner is on file yet.</div>}
 
-      {!error && data && rows.length > 0 && (
+      {data && rows.length > 0 && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data.note}
+            This shows the reported numbers. It is not a forecast. Imports include freight and insurance (CIF) and exports do
+            not (FOB), so every deficit looks somewhat larger than it is. We checked the imports against Census Bureau
+            figures: they run a steady few percent higher, as freight and insurance would explain.
           </div>
 
           <div className="vt-filings-tablewrap">
@@ -98,9 +74,9 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
               <thead>
                 <tr>
                   <th>Partner</th>
-                  <th>Period</th>
+                  <th>Month</th>
                   <th className="num">Imports (CIF)</th>
-                  <th className="num">Imports vs. prior</th>
+                  <th className="num">Change from the month before</th>
                   <th className="num">Exports (FOB)</th>
                   <th className="num">Trade balance</th>
                   <th>Balance</th>
@@ -114,9 +90,9 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
                   return (
                     <tr key={row.partnerCode}>
                       <td data-l="Partner">{row.partnerName}</td>
-                      <td data-l="Period">{fmtPeriod(row.period)}</td>
+                      <td data-l="Month">{fmtPeriod(row.period)}</td>
                       <td data-l="Imports (CIF)" className="num">{usd(row.importsCifUsd)}</td>
-                      <td data-l="Imports vs. prior" className="num">{pct1(row.importsDeltaPct)}</td>
+                      <td data-l="Change from the month before" className="num">{pct1(row.importsDeltaPct)}</td>
                       <td data-l="Exports (FOB)" className="num">{usd(row.exportsFobUsd)}</td>
                       <td data-l="Trade balance" className="num" style={{ color: bal == null ? undefined : deficit ? "var(--accent-red, #e5484d)" : "var(--accent-green, #30a46c)" }}>
                         {bal == null ? "—" : bal >= 0 ? `+${usd(bal)}` : usd(bal)}
@@ -138,12 +114,13 @@ export default function UnComtradeView({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="vt-filings-sub vt-streams-foot">
-            {data.attribution} · {data.license} · archive latest period {data.archiveLatestPeriod ? fmtPeriod(data.archiveLatestPeriod) : "—"} ·{" "}
-            reporter total-commodity aggregate (cmdCode {data.cmdCode ?? "TOTAL"}), not HS-6 detail. Each partner's row
-            uses that partner's own latest archived month — periods are not forced to align across partners.
+            Source: {data.attribution}. {data.license ? `License: ${data.license.split(";")[0]}. ` : ""}
+            These are
+            totals for all goods together. Each row shows that partner's own latest month, so months can differ.
           </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

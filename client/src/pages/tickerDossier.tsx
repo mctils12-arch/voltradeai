@@ -20,7 +20,7 @@ import { LIVE_ANALYSIS, ON_FOCUS } from "@/lib/liveRefresh";
 import {
   type Dossier, type RangeH, type LayerMeta, type Plan, type Trend, type EventItem,
   fmtPx, fmtPct, fmtRate, parseSymbol, symbolFromHash, bandGeometry, ladderGeometry, positionSize, decileFor, decileLine,
-  coverageLine, ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, ageText, pushRecent, historyLine, insiderCluster, dossierKpis,
+  coverageLine, ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, ageText, pushRecent, historyLine, insiderCluster, dossierKpis, regimeWords,
   DOSSIER_RECENT_KEY, TIER_SHORT,
 } from "@/lib/tickerDossier";
 import { LookupCard } from "@/bot/panels";
@@ -292,7 +292,7 @@ export default function TickerDossierPage() {
               {d.market?.status === "live" ? (
                 <>
                   <div className="vt-ds-kvs">
-                    <Kv k="regime" v={d.market.composite ?? "—"} />
+                    <Kv k="regime" v={regimeWords(d.market.composite)} />
                     <Kv k="exposure" v={typeof d.market.exposure === "number" ? `${Math.round(d.market.exposure * 100)}%` : "—"} />
                     <Kv k="trend" v={d.market.trend ?? "—"} /><Kv k="volatility" v={d.market.vol ?? "—"} /><Kv k="breadth" v={d.market.breadth ?? "—"} />
                     <Kv k="VIX" v={typeof d.market.stress?.vix === "number" ? (d.market.stress.vix as number).toFixed(1) : "—"} />

@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { GripVertical, LayoutGrid, Maximize2, Minimize2, X } from "lucide-react";
 import "./cameraViewer.css";
 import type Hls from "hls.js";
 import {
@@ -20,6 +21,8 @@ import {
 } from "@/lib/cameras";
 import { addToWall, openWallWindow, readWall, writeWall } from "@/lib/cameraWall";
 import { fmtCelsius, fmtMetersPerSec, fmtKm, fmtMeters, subscribeUnits } from "@/lib/units";
+
+const ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 // the layers panel and the map controls are never covered (Standing UI Law); other
 // floating panels are the panel arbiter's job once PR #2000 lands
@@ -261,16 +264,16 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
       data-vt-camera-viewer={cam.id}
       onPointerDown={() => setZ(++zTop) /* bring to front without reordering the DOM (keeps pointer capture) */}>
       <div className="vt-cam-head" onPointerDown={onHeadDown} onPointerMove={onHeadMove} onPointerUp={onHeadUp} onPointerCancel={onHeadUp}>
-        <span className="vt-cam-grip" aria-hidden>⋮⋮</span>
+        <span className="vt-cam-grip" aria-hidden><GripVertical size={14} strokeWidth={1.75} /></span>
         <span className="vt-cam-title" title={cam.name}>{cam.name}</span>
         {wide && (
           <button type="button" className="vt-cam-btn" aria-label="Move to camera wall" title="Move to camera wall"
-            onClick={() => { writeWall(addToWall(readWall(), cam)); closeCameraViewer(cam.id); openWallWindow(); }}>▦</button>
+            onClick={() => { writeWall(addToWall(readWall(), cam)); closeCameraViewer(cam.id); openWallWindow(); }}><LayoutGrid {...ICON} /></button>
         )}
         <button type="button" className="vt-cam-btn" onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Restore floating viewer" : "Expand to full screen"}>
-          {expanded ? "⤡" : "⤢"}
+          {expanded ? <Minimize2 {...ICON} /> : <Maximize2 {...ICON} />}
         </button>
-        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer">✕</button>
+        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer"><X {...ICON} /></button>
       </div>
       <div className="vt-cam-body" onPointerDown={onBodyDown} onPointerMove={onBodyMove} onPointerUp={onBodyUp} onPointerCancel={onBodyUp}>
         <div className="vt-cam-img">

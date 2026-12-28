@@ -1,15 +1,8 @@
-// RailTrafficView — Class I railroad weekly carloads, STB EP 724
-// (#/data/rail-traffic). server/railTraffic.ts has served this on the keyed
-// API and listed it on /developers since 2026-09; no /data panel read it.
-// UI coverage batch C (2026-11-20) places it beside "US port imports".
-// RAW, self-reported counts. Gate 1 (data) passed 2026-09-27; gate 2
-// (signal) was REJECTED 2026-09-28, and the page says so in the server's own
-// words: nothing here is a trading signal.
-//
-// The week-over-week column is signed and uncoloured (portImports.tsx
-// precedent): more carloads is not "good", fewer is not "bad".
-import { useEffect, useState } from "react";
+// Rail carloads (#/data/rail-traffic): weekly counts the large railroads report
+// to the Surface Transportation Board (server/railTraffic.ts). Reported numbers
+// only. The change column has no colour: more carloads is not good or bad.
 import { ArrowLeft, ExternalLink, TrainFront } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 import { signedPct, weeksBehind } from "@/lib/dataPanelsView";
 
 interface Commodity {
@@ -32,30 +25,14 @@ interface Payload {
   systemNonIntermodalLatestWeekCarloads?: number | null;
   commodities?: Commodity[];
   railroads?: Railroad[];
-  note?: string;
   attribution?: string;
 }
 
 const count = (n: number | null | undefined) => (typeof n === "number" ? n.toLocaleString("en-US") : "—");
 
 export default function RailTrafficView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<Payload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/rail-traffic");
-        if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<Payload>("/api/data/rail-traffic");
+  const data = feed.data;
 
   const commodities = data?.commodities ?? [];
   const railroads = data?.railroads ?? [];
@@ -68,28 +45,27 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrainFront size={16} />
         <div>
-          <div className="vt-filings-title">Rail carloads — Class I railroads, weekly</div>
+          <div className="vt-filings-title">Rail carloads by week, large US railroads</div>
           <div className="vt-filings-sub">
-            carloads originated, as the railroads report them to the regulator — RAW, no predictive claim ·{" "}
-            <span data-vt-rail-week>{data?.latestWeek ? `week of ${data.latestWeek}` : error ? "not loaded" : "loading…"}</span> ·{" "}
+            Carloads as the railroads report them to their regulator.{" "}
+            <span data-vt-rail-week>{data?.latestWeek ? `The newest week is ${data.latestWeek}. ` : ""}</span>
             <a href="https://www.stb.gov/reports-data/rail-service-data/" target="_blank" rel="noreferrer">Surface Transportation Board EP 724 <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">The archive did not load. A refresh asks again.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && data && !data.latestWeek && <div className="vt-filings-state">The rail archive holds no week yet.</div>}
+      <FeedBody feed={feed}>
+      {data && !data.latestWeek && <div className="vt-filings-state">No week is on file yet.</div>}
 
-      {!error && data?.latestWeek && (
+      {data?.latestWeek && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub" data-vt-rail-age>
-            Newest week in our archive: {data.latestWeek}
-            {behind != null ? ` (${behind === 0 ? "this week" : `${behind} week${behind === 1 ? "" : "s"} ago`})` : ""}
-            {built ? ` · archive rebuilt ${built}` : ""}
-            {typeof data.weeksArchived === "number" ? ` · ${data.weeksArchived.toLocaleString("en-US")} weeks held` : ""}
-            {typeof data.railroadsReporting === "number" ? ` · ${data.railroadsReporting} railroads reported this week` : ""}
-            . The archive is rebuilt from the regulator's weekly file by a session, not polled live.
+            The newest week we hold is {data.latestWeek}
+            {behind != null ? ` (${behind === 0 ? "this week" : `${behind} week${behind === 1 ? "" : "s"} ago`})` : ""}.
+            {built ? ` Our copy was last updated on ${built}.` : ""}
+            {typeof data.weeksArchived === "number" ? ` It holds ${data.weeksArchived.toLocaleString("en-US")} weeks.` : ""}
+            {typeof data.railroadsReporting === "number" ? ` ${data.railroadsReporting} railroads reported for it.` : ""}
+            {" "}The regulator publishes a new file once a week.
           </div>
 
           <div className="vt-rail-tiles">
@@ -137,9 +113,15 @@ export default function RailTrafficView({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          {data.note && <div className="vt-filings-sub vt-streams-foot">{data.note}</div>}
+          <div className="vt-filings-sub vt-streams-foot">
+            This shows the reported numbers. It is not a forecast. We tested whether unusual growth in intermodal freight
+            predicts transport stocks over the next five days. It did not (September 2026). A shipment that travels over two
+            railroads can be counted by both, so the sum here is higher than the national rail figures. Source:{" "}
+            {data.attribution ?? "Surface Transportation Board (EP 724 rail service data)"}, public domain.
+          </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

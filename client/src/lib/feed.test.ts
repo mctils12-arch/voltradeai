@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fetchJson, feedPhase } from "./feed";
+
+const answer = (status: number, body: string) =>
+  (async () => new Response(body, { status, headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch;
+
+async function withFetch<T>(f: typeof fetch, run: () => Promise<T>): Promise<T> {
+  const real = globalThis.fetch;
+  globalThis.fetch = f;
+  try { return await run(); } finally { globalThis.fetch = real; }
+}
+
+test("a 500 with a JSON body is an error, not an empty feed", async () => {
+  await withFetch(answer(500, '{"error":"x"}'), () => assert.rejects(fetchJson("/api/data/x"), /^Error: 500/));
+});
+
+test("a page of HTML from the proxy is an error too", async () => {
+  await withFetch(answer(200, "<html>"), () => assert.rejects(fetchJson("/api/data/x")));
+});
+
+test("a good answer comes back as its body", async () => {
+  const d = await withFetch(answer(200, '{"rows":[1]}'), () => fetchJson<{ rows: number[] }>("/api/data/x"));
+  assert.deepEqual(d.rows, [1]);
+});
+
+test("what a page shows: loading, error, warm-up, then data", () => {
+  const base = { data: null, error: false, loading: true, warming: false };
+  assert.equal(feedPhase(base), "loading");
+  assert.equal(feedPhase({ ...base, loading: false, error: true }), "error");
+  assert.equal(feedPhase({ ...base, loading: false, data: { warming_up: true }, warming: true }), "warming");
+  assert.equal(feedPhase({ ...base, loading: false, data: { rows: [] } }), "ready");
+});
+
+test("a failed refresh keeps the last good answer on the page", () => {
+  assert.equal(feedPhase({ data: { rows: [1] }, error: true, loading: false, warming: false }), "ready");
+});

@@ -13,8 +13,9 @@ const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'
 
 // Every file the Trade world draws with. A page joins this list when it is redrawn.
 const HOUSE = [
-  "trade/TradePage.tsx", "components/house.tsx", "components/SectorHeatmap.tsx",
-  ...["analyze", "InsightsView", "ETFBuilderView", "scanner", "news", "watchlist", "research", "planner", "taxes"].map((p) => `pages/${p}.tsx`),
+  "trade/TradePage.tsx", "trade/TradeSheet.tsx", "trade/VolYear.tsx", "components/house.tsx", "components/SectorHeatmap.tsx",
+  ...["analyze", "InsightsView", "ETFBuilderView", "scanner", "news", "watchlist", "research", "planner", "taxes",
+    "_MarketingPage", "about", "careers", "contact", "credits", "newsletter", "newsletter-issue", "developers", "apikeys", "admin", "cameraWall"].map((p) => `pages/${p}.tsx`),
 ];
 // pictographs, dingbats, and the arrows and triangles that stand in for icons
 const PICTOGRAPH = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{2190}-\u{21FF}\u{25A0}-\u{25FF}\u{2300}-\u{23FF}]/u;

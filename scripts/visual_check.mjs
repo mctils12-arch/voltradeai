@@ -5554,12 +5554,12 @@ async function main() {
           // served and its first warning ends 95 minutes after. The page must say those, by its own clock: one text
           // on a prompt run (it was `[45] min`, a number widened by hand for slow runs).
           const puaServed = SERVED.get("/api/data/plants-under-alerts");
-          const wantAge = shownSince(puaServed, (late) => `warnings read ${panelAgeWords(4 * MIN + late)}`);
+          const wantAge = shownSince(puaServed, (late) => `Warnings read ${panelAgeWords(4 * MIN + late)}.`);
           if (!wantAge.includes(age)) fail(`age reads "${age}" (warnings read 4 minutes before the fixture was served: ${orTexts(wantAge)})`);
           const scope = await page.locator("[data-vt-pua-scope]").innerText();
-          if (!/10 warnings with a polygon checked against 14,428 US plants · 2 cover at least one plant · 421 alerts are issued for a forecast zone with no polygon and could not be checked/.test(scope)) fail(`scope line reads "${scope}"`);
+          if (!/We checked 10 warnings with a mapped area against 14,428 US plants\. 2 cover at least one plant\. 421 more name only a forecast zone, without a mapped area, so we could not check them\./.test(scope)) fail(`scope line reads "${scope}"`);
           const sum = await blocks.nth(0).locator("[data-vt-pua-sum]").innerText();
-          if (sum !== "10 plants inside the polygon · 3,341 MW nameplate · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
+          if (sum !== "10 plants inside the warning area · 3,341 MW at full output · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
           const meta = await blocks.nth(0).locator(".vt-pua-alert-meta").innerText();
           const wantEnd = shownSince(puaServed, (late) => `Severe · ${panelEndsWords(95 * MIN - late)}`);
           if (!wantEnd.includes(meta)) fail(`first warning's end reads "${meta}" (it ends 95 minutes after the fixture was served: ${orTexts(wantEnd)})`);
@@ -5579,7 +5579,7 @@ async function main() {
           if (wraps.some((w) => w.sh > w.ch + 1)) fail(`a plant table is clipped vertically: ${JSON.stringify(wraps)}`);
           if (vp.w < 640) {
             const lbl = await blocks.nth(0).locator("tbody tr td:last-child").first().evaluate((td) => getComputedStyle(td, "::before").content);
-            if (!/Nameplate capacity/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
+            if (!/Full output/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
           }
           if ((await blocks.nth(1).locator("[data-vt-pua-more]").count()) !== 0) fail("a two-plant warning offers a more control");
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-opened.png`), fullPage: true });
@@ -5790,9 +5790,9 @@ async function main() {
             over: w ? Math.round(w.getBoundingClientRect().right - window.innerWidth) : 0,
           };
         });
-        if (!/^Forecast strain\s*Withheld\s*the archive keeps the first day-ahead forecast received/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
+        if (!/^Forecast strain\s*Withheld\s*The forecast we hold for an hour can be the first one published/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
         if (/[+-]\d[\d,.]*%/.test(g.withheld)) fail("the withheld strain tile still shows a percentage");
-        if (g.basis !== "equal-weighted mean of demand + weather; forecast strain not used") fail(`the composite basis reads "${g.basis}"`);
+        if (g.basis !== "The average of demand and weather, each counting the same. Forecast strain is not used.") fail(`the composite basis reads "${g.basis}"`);
         if (!/78th percentile/.test(g.body)) fail("the composite of demand (82nd) and weather (74th) is not the 78th percentile");
         if (/NaN|undefined|\bnull\b/.test(g.body)) fail("a bare NaN / undefined / null on the page");
         if (g.over > 1) fail("the withheld tile runs past the window");
@@ -5905,7 +5905,7 @@ async function main() {
         const total = await page.locator("[data-vt-rail-total]").innerText().catch(() => "");
         if (total !== "741,292") fail(`system total reads "${total}"`);
         const age = await page.locator("[data-vt-rail-age]").innerText().catch(() => "");
-        if (!/^Newest week in our archive: 2026-10-28 \(\d+ weeks? ago\) · archive rebuilt 2026-11-02 · 501 weeks held · 6 railroads reported this week\. The archive is rebuilt/.test(age)) fail(`age line reads "${age}"`);
+        if (!/^The newest week we hold is 2026-10-28 \(\d+ weeks? ago\)\. Our copy was last updated on 2026-11-02\. It holds 501 weeks\. 6 railroads reported this week\. The regulator publishes a new file once a week\./.test(age)) fail(`age line reads "${age}"`);
         const cells = await page.$$eval("[data-vt-rail-commodities] tbody tr", (trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent)));
         if (cells.length !== 4) fail(`${cells.length} commodity rows, expected 4`);
         else {
@@ -5925,7 +5925,7 @@ async function main() {
         const rr = await page.locator("[data-vt-rail-railroads] tbody tr").count();
         if (rr !== 6) fail(`${rr} railroad rows, expected 6`);
         const txt = await page.evaluate(() => document.body.innerText);
-        if (!/GATE 2 \(signal\) REJECTED/.test(txt)) fail("the rejected signal test is not stated on the page");
+        if (!/predicts transport stocks over the next five days\. It did not \(September 2026\)/.test(txt)) fail("the rejected signal test is not stated on the page");
       }
       if (name === "forecastexpired") {
         const fail = (m) => checks.failures.push("session-expired: " + m);

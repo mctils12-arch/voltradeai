@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
-import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
+import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Lock, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { onSessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import type { AnalyzeSection } from "./analyze";
@@ -718,7 +718,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                                   onClick={() => handleTabClick(tab.id)}>
                             {tab.mobileIcon}
                             <span>{tab.label}</span>
-                            {tab.requiresAuth && !authenticated && <span className="mobile-tab-lock">🔒</span>}
+                            {tab.requiresAuth && !authenticated && <span className="mobile-tab-lock"><Lock size={10} strokeWidth={2} role="img" aria-label="Sign in needed" /></span>}
                           </button>
                         ))}
                       </div>
@@ -758,7 +758,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                   {tab.mobileIcon}
                   <span className="mobile-tab-label">{tab.label}</span>
                   {tab.requiresAuth && !authenticated && (
-                    <span className="mobile-tab-lock">🔒</span>
+                    <span className="mobile-tab-lock"><Lock size={10} strokeWidth={2} role="img" aria-label="Sign in needed" /></span>
                   )}
                 </button>
               ))}

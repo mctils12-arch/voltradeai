@@ -140,7 +140,7 @@ import { bootComplaintsPoll, latestComplaintStats } from "./nhtsaComplaints";
 import { bootGridDemandPoll, latestDemand, latestDemandPoll, gridDemandEnabled } from "./gridDemand";
 import { bootGridGenerationPoll, latestGeneration, latestGenerationPoll, gridGenerationEnabled } from "./gridGeneration";
 import { bootEpaCamdPoll, latestEpaCamd, aggregateByFacility, epaCamdUsingDemoKey } from "./epaCamd";
-import { bootGridStressPoll, latestGridStress, gridStressEnabled, REGION_LABEL } from "./gridStress";
+import { bootGridStressPoll, latestGridStress, gridStressEnabled, REGION_LABEL, STRAIN_WITHHELD_REASON } from "./gridStress";
 import { bootSuperfundPoll, latestSuperfund } from "./superfund";
 import { floodZoneAt } from "./femaFlood";
 import { latestPfas } from "./pfas";
@@ -204,7 +204,7 @@ import { boot13FPoll, latest13FFilings, trimHoldings, FOCUSED_MAX_HOLDINGS } fro
 import { filings13fHistory } from "./edgar13fFiledHistory";
 import { bootFredPoll, latestFredSeries, buildMacroPayload, fredEnabled } from "./fredMacro";
 import { raceDeadline, slotExpired, makeSlot, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { bootContractsPoll, latestContracts } from "./usaSpending";
+import { bootContractsPoll, latestContracts, largestContracts } from "./usaSpending";
 import { bootFdaPoll, latestFdaEvents } from "./fdaEvents";
 import { bootClinicalTrialsPoll, latestClinicalTrials } from "./clinicalTrials";
 import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
@@ -2863,6 +2863,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       time: hit.at,
       count: hit.stats.length,
       note: "hourly demand (MWh) for US48 + major balancing authorities, ~1-2h publication lag; latest_forecast_mwh is EIA's day-ahead forecast FOR THE SAME HOUR as latest_mwh (null when not yet published); the US48 forecast aggregate back-fills progressively as BAs report, so it can understate near the leading edge; industrial-activity nowcast signals stay gate-locked until ladder validation",
+      strain_withheld: STRAIN_WITHHELD_REASON, // the grid stress page's own rule, so both pages withhold or show together
       respondents: hit.stats,
       poll: latestDemandPoll(), // the last poll: newest hour, rows archived, any read-back (eia930CatchUp.ts)
     });
@@ -2892,7 +2893,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       attribution: "EIA-930 Hourly Electric Grid Monitor",
       time: hit.at,
       count: hit.stats.length,
-      note: "hourly net generation (MWh) by fuel type for US48 + major balancing authorities, ~1-2h publication lag; storage fuel types (BAT/OES/PS/UES) legitimately read negative during charging; no predictive claim — the operator-concentration fusion hypothesis this feeds stays ladder-locked until its own gate 1 (research/open_questions.md, CLAUDE.md FUSION HYPOTHESES (b))",
+      note: "hourly net generation (MWh) by fuel type for US48 + major balancing authorities; `time` is when we polled, each respondent's latest_period is its newest data hour and can be many hours older; storage fuel types (BAT/OES/PS/UES) legitimately read negative during charging; no predictive claim — the operator-concentration fusion hypothesis this feeds stays ladder-locked until its own gate 1 (research/open_questions.md, CLAUDE.md FUSION HYPOTHESES (b))",
       respondents: hit.stats,
       poll: latestGenerationPoll(), // the last poll: newest hour, rows archived, any read-back (eia930CatchUp.ts)
     });
@@ -2917,7 +2918,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "U.S. EPA Clean Air Markets Division (CAMD) — Continuous Emissions Monitoring, unit-level daily",
       attribution: "U.S. EPA Clean Air Markets Division (CAMD)",
       state: "TX",
-      note: "Per-facility rollup (sum grossLoad MW-days, sum operating hours) of the newest archived quarter — direct plant-utilization ground truth from EPA's own unit-level CEMS reporting. RAW, no predictive claim; any trading signal built from this stays gate-2-locked.",
+      note: "Per-facility rollup (sum grossLoad MWh, sum operating hours) of the newest archived quarter — direct plant-utilization ground truth from EPA's own unit-level CEMS reporting. RAW, no predictive claim; any trading signal built from this stays gate-2-locked.",
       key_mode: epaCamdUsingDemoKey() ? "shared api.data.gov DEMO_KEY (rate-limited)" : "dedicated key",
       time: hit.at,
       year: hit.year,
@@ -3165,6 +3166,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         + MATCH_RADIUS_KM + "km, ambiguous matches excluded). A count/rate of repeat detections is NOT "
         + "an emissions signal on its own — no base rate or disclosed-intensity comparison exists yet "
         + "(gate 2(c)/(d), research/open_questions.md).",
+      match_radius_km: MATCH_RADIUS_KM,
       count: hit.assetStats.length,
       assetStats: hit.assetStats,
     });
@@ -4022,7 +4024,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       attribution: "Apple Inc.",
       time: hit.at,
       count: hit.records.length,
-      note: "GATE 1 (DATA) only — no signal validated yet. Android excluded (ToS-blocked). rank:null means outside the top 100 that day, never a fabricated worst rank.",
+      note: "GATE 1 (DATA) only — no signal validated yet. Android excluded (ToS-blocked). rank:null means outside the top 100 that day, never a fabricated worst rank. A chart with no rows in `records` was not read.",
       records: hit.records,
     });
   });
@@ -4144,7 +4146,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       time: hit.at,
       count: hit.txns.length,
       note: "action dates are signature dates — DoD/USACE publish ~90 days late; rt is the as-seen date",
-      contracts: hit.txns.slice(0, 500),
+      contracts: largestContracts(hit.txns, 500),
     });
   });
 
