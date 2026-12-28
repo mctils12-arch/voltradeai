@@ -93,6 +93,8 @@ export interface VesselSnapshot {
     cog: number | null;
     shiptype: number | null;
     destination: string | null;
+    /** how old the position was at the payload's `time`, whole seconds */
+    age: number;
     /** each only when the ship broadcasts it, so most rows stay small */
     hdg?: number;
     len?: number;
@@ -124,6 +126,7 @@ export function buildVesselSnapshot(
       sog: v.sog, cog: v.cog,
       shiptype: st?.shiptype ?? null,
       destination: st?.destination ?? null,
+      age: Math.max(0, Math.round((now - v.at) / 1000)),
       ...(v.hdg != null ? { hdg: v.hdg } : {}),
       ...(st?.len != null ? { len: st.len } : {}),
       ...(st?.beam != null ? { beam: st.beam } : {}),

@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — SHIPS SAIL ON BETWEEN REPORTS AND THROUGH A GAP (client/src/lib/vesselMotion.ts new; vesselLayer.ts, air/fleetMotion.ts, datamap.tsx, index.css, server/liveDelta.ts)
+TERRITORY: T-CLIENT, live ships; one field more in a ship's row (server/liveDelta.ts `age`, whole seconds, about 9 bytes a ship).
+ASK: "think of anything else like that ... like the same thing with the plane".
+WAS: a ship stood where its last report put it, up to 20 minutes, and took the next one in a step. Nothing said how old the position was.
+MEASURED on the Danish Maritime Authority's recorded tracks off Gothenburg, 5 July 2017 (sample in movingpandas-examples; 100 ships, 69 under way at 3 kt or more; narrow water, the hard case). Off the real place, half / 9 in 10, carried on against standing still:
+  1 min 20 / 142 m against 272 / 397    2 min 67 / 403 against 535 / 779    5 min 343 / 1,341 against 1,270 / 1,713    10 min 988 / 2,935 against 2,088 / 2,934    15 min 2,140 / 5,246 against 2,181 / 4,191    20 min 3,357 / 7,166 against 1,949 / 5,290
+  High-speed craft: 1 min 214 against 572, 2 min 734 against 1,010, 5 min 2,464 against 878. Pilot boats: 2 min 221 against 524, 10 min 2,092 against 1,115. Under 1 kt: 1 min 3 against 0.
+  Open water, our own archive of today (19 ships, Gulf of Finland and Oslofjord, course taken from the 10 minutes before): 10 min 288 m / 1.1 km against 3.3 / 5.7 km, 20 min 0.6 / 2.3 against 6.6 / 11.8, 30 min 1.4 / 3.7 against 9.1 / 17.3.
+SO: 10 minutes; 2 for high-speed craft, pilot boats and anything at 30 kt or more; none under 1 kt. After that a ship holds its last place until it is 20 minutes old and goes, as before. A longer time would be right at sea and wrong near a harbor, and a ship on land is the worse fault.
+CHANGED: a ship goes on from its report at that report's own time, closes on a new one over up to 90 s without going backward, and in a gap stops short of ground 5 m or higher where the ground is known. In 3D the models move between two steps in the shader, and a frame is asked for when the fastest ship in view has moved half a pixel. The card says "Estimated, last heard 4 min ago" from 2 minutes, "Last known position, heard 14 min ago" past the limit. Inspect stays with a moving ship; before, it sailed out of the picture.
+REPLAYED through the page's own code, the same 100 ships, sources read once a minute, answers every 20 s, ships at 3 kt or more: off the real place, half, 174 m before and 17 after (9 in 10: 361 and 133); with 5 minutes of every 30 missing 194 and 23 (663 and 247).
+COST (this cloud computer): an answer with 3,000 ships 0.7 ms, a step once a second 0.4 ms, 15,000 ships 5.4 and 1.8. Nothing below zoom 10 but one pass per answer. In 3D a still map with a moving ship in view now draws frames: for a ship at 15 kt one a second at zoom 11, 7 at zoom 14, 30 at most from zoom 16. NOT TIMED YET in a real browser.
+NOT COVERED: a ship that turns inside the gap; the cable ships layer still shows the reported place, up to a minute behind the ship drawn here.
+TESTS: vesselMotion 8. ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — EVERY PLANE FLIES ON THROUGH A SHORT GAP, HEIGHT INCLUDED (client/src/lib/air/gapFlight.ts, fleetMotion.ts new; planeMotion.ts, airLayer.ts, datamap.tsx, index.css)
 TERRITORY: T-CLIENT, live planes. Draft on claude/map-sweep-planes; the card's words go to the owner with a picture first.
 ASK: "if you lose ADS-B data for a short period of time, you already know its altitude and its direction if it was descending or climbing, and you can just sort of calculate off of that".

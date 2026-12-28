@@ -42,7 +42,11 @@ export interface FleetAt { lon: number; lat: number; altM: number | null; ageSec
 
 const lonDiff = (a: number, b: number): number => { const d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; };
 
+/** Ships run on the same rules, slower and for longer (lib/vesselMotion). */
+export interface FleetRules<T> { limitSec: (r: T, moves: boolean) => number; easeMaxSec: number; catchupSec: number }
+
 export class FleetMotion<T extends FleetRow = FleetRow> {
+  constructor(private readonly rules: FleetRules<T> = { limitSec: (r, moves) => reckonLimitSec(r.velocity_ms, moves), easeMaxSec: FLEET_EASE_MAX_SEC, catchupSec: FLEET_CATCHUP_SEC }) {}
   private readonly held = new Map<string, Craft<T>>();
   private answer = 0;
   private drawnMs = -Infinity;
@@ -82,7 +86,7 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
         this.place(c, nowMs, was);
       }
       const v = glideDegPerSec(r.lat, r.heading, r.velocity_ms, r.on_ground), age = (nowMs - atMs) / 1000;
-      let limitSec = reckonLimitSec(r.velocity_ms, v != null);
+      let limitSec = this.rules.limitSec(r, v != null);
       if (!c && age > limitSec) limitSec = 0; // first seen already too old: drawn where it was
       const climb = limitSec > 0 ? usableClimb(r.vertical_rate_ms, r.on_ground) : 0;
       const altM = r.on_ground ? 0 : r.altitude_m ?? null;
@@ -103,7 +107,7 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
           const speed = limitSec > 0 ? r.velocity_ms ?? 0 : 0;
           // slow enough that a plane that got ahead of itself waits, and never flies backward
           const sec = speed > 0 ? (2 * gap) / speed : FLEET_EASE_MIN_SEC;
-          next.easeMs = 1000 * (sec > FLEET_EASE_MAX_SEC ? FLEET_CATCHUP_SEC : Math.max(FLEET_EASE_MIN_SEC, sec));
+          next.easeMs = 1000 * (sec > this.rules.easeMaxSec ? this.rules.catchupSec : Math.max(FLEET_EASE_MIN_SEC, sec));
         }
       }
       if (!c) this.held.set(id, next);
@@ -119,6 +123,13 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
     });
     return all;
   }
+
+  /** It goes no farther than this many seconds from its report. */
+  stopAfter(id: string, sec: number): void { const c = this.held.get(id); if (c && sec < c.limitSec) c.limitSec = sec; }
+  /** How long it is carried on, s; 0 = it stands. */
+  limitOf(id: string): number { return this.held.get(id)?.limitSec ?? 0; }
+
+  rowOf(id: string): T | undefined { return this.held.get(id)?.row; }
 
   /** Where a plane is drawn now; null = not held. */
   at(id: string | null | undefined, nowMs: number, out: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 }): FleetAt | null {
