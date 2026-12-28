@@ -15628,7 +15628,7 @@ async function main() {
       for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.waitForTimeout(500);
-        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 800 }).catch(() => {});
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 5000 }).catch(() => {});
         await page.waitForTimeout(300);
         const lg = await page.evaluate(() => { const el = document.querySelector('[data-testid="legend-salinity"]'); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(), t = [...el.querySelectorAll(".vt-sal-ticks span")].map((s) => s.getBoundingClientRect());
           return { text: el.textContent, out: t.some((b) => b.left < r.left - 1 || b.right > r.right + 1), hit: t.some((b, i) => i && b.left < t[i - 1].right + 1), over: document.documentElement.scrollWidth - innerWidth }; });
