@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 11:29 ET, and by voice 15:14) [REPAIR] — THE GROUND FILLS IN FASTER STILL, AND A FAST ZOOM OUT HAS NO HOLES (client/src/lib/photoLoader.ts, photoWorker.ts + test new; groundFill.ts, datamap.tsx) (v1.0.1904)
+TERRITORY: T-CLIENT, how ground photos are fetched. No layer, data source or server file. Follows #2255.
+ASK: "Can you make it faster some how not decreasing quality"; "when I zoom back out really fast, it populates everything else".
+FOUND: MapLibre asks for 8 photos at a time while the map moves and 16 at rest, and unpacks each on the page's own thread. A fast zoom out crosses levels nobody has asked for yet, so it shows holes until they come.
+CHANGED: 1 the photos are fetched and unpacked in a worker, 48 at a time, each once; if the worker can't start, MapLibre's own way is used. 2 the ground ahead is asked for 1.5 s ahead of the move. 3 at rest, the coarse photos of every zoom above are kept ready (at most 60 on a large screen, 27 on a phone), last in the queue, and drawn only when a zoom out shows them. Same photos, same addresses, same sharpness; nothing is kept on the device.
+MEASURED WITH THIS BUILD: @@
+TESTS: 9 new. In the test of a fast zoom out from 16.5 to 9, more than 72 of 144 points of the view were bare with MapLibre alone, 0 now.
+FALSIFIED BY: refusals from the photo server (429 or 403) in ordinary use, or a hole in a zoom out over ground that stood sharp before.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
 ASK: "and the plane too it moved around on when you zoomed way in"; "It should stop you at some point on the Zoom on lock, but you should be able to go way far in".
