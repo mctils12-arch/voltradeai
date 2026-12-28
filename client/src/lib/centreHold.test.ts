@@ -176,7 +176,10 @@ test("stampClickedPoint: a point feature leaves its own place on the click; the 
 
 test("the page: a click centers and never locks; only the Follow button locks", () => {
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /setFlightFollow\(true\)/, "nothing turns Follow on by itself");
+  // one exception: Back to live gives back the Follow he had pressed himself before he picked a past flight
+  const own = /if \(as\?\.follow\) \{ flightFollowRef\.current = true; setFlightFollow\(true\); \}/;
+  assert.match(src, own);
+  assert.doesNotMatch(src.replace(own, ""), /setFlightFollow\(true\)/, "nothing turns Follow on by itself");
   assert.match(src, /setCentred\(\{ plane: true \}\); \/\/ centered and riding along/);
   assert.match(src, /dragScheme=\{flightFollow && /, "the left button pans unless Follow is on");
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");

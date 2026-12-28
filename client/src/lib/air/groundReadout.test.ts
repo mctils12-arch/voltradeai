@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { readout } from "./groundReadout.ts";
+import { groundMarks, standOnGround } from "./pastFlight.ts";
+import { buildTrackSamples } from "./trackModel.ts";
 
 test("a plane on the ground stands at the field's height, with no rate of descent", () => {
   assert.deepEqual(readout({ altM: 0, groundM: 228, vsFpm: -3746, onGround: true }), { mslM: 228, aglM: 0, vsFpm: 0, ground: true });
@@ -15,6 +17,20 @@ test("a plane in the air reads as it did", () => {
 });
 test("the card and the tag over the plane both use it", () => {
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(page, /const read = readout\(\{ altM: alt, groundM, vsFpm, onGround: clock\.live && flightOnGroundRef\.current \}\)/);
+  assert.match(page, /const read = readout\(\{ altM: [^}]+ alt, groundM, vsFpm, onGround \}\)/);
   assert.match(page, /read\.ground \? "On the ground"/);
+});
+
+// Charlotte, 748 ft: an approach at 700 fpm, then the feed's ground mark (height 0) on the runway
+test("a landing ends at the field's height: no dive to sea level at the end of it", () => {
+  const F = 228, fly = Array.from({ length: 12 }, (_, i) => ({ t: 1000 + i * 15, la: 35.1 + i * 0.01, lo: -80.95, al: F + 5 + (11 - i) * 53 }));
+  const roll = [1, 2, 3].map((k) => ({ t: 1165 + k * 10, la: 35.21 + k * 0.004, lo: -80.95, al: 0 }));
+  const old = buildTrackSamples([...fly, ...roll]).samples, now = buildTrackSamples(standOnGround(groundMarks([...fly, ...roll]), () => F)).samples;
+  const worst = (s: typeof old) => Math.min(...s.map((x) => x.vsFpm));
+  assert.ok(worst(old) < -1500, `before: ${worst(old).toFixed()} fpm`);
+  assert.ok(worst(now) > -760 && worst(now) < -600, `now: ${worst(now).toFixed()} fpm`);
+  assert.equal(now[now.length - 1].altM, F);
+  assert.ok(now[now.length - 1].ground && now[now.length - 1].vsFpm === 0 && !now[0].ground);
+  assert.ok(Math.min(...now.map((x) => x.altM)) >= F, "never under the runway");
+  const plain = [...fly]; assert.equal(groundMarks(plain), plain, "a track in the air is left as it is");
 });

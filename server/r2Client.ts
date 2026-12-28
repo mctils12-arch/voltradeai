@@ -227,7 +227,8 @@ export interface R2Client {
   readonly configured: boolean;
   putObject(key: string, body: Buffer | string, contentType?: string, contentEncoding?: string,
             opts?: { signal?: AbortSignal; payloadSha256?: string }): Promise<R2PutResult>;
-  getObject(key: string, opts?: { maxBytes?: number; signal?: AbortSignal }): Promise<R2GetResult>;
+  /** `range` = first and last byte, inclusive; anything but a 206 for it is a failure */
+  getObject(key: string, opts?: { maxBytes?: number; signal?: AbortSignal; range?: [number, number] }): Promise<R2GetResult>;
   getObjectToFile(key: string, destPath: string, opts?: { maxBytes?: number; signal?: AbortSignal }): Promise<R2GetFileResult>;
   headObject(key: string, opts?: { signal?: AbortSignal }): Promise<R2HeadResult>;
   listObjects(prefix: string, opts?: { delimiter?: string; maxPages?: number; signal?: AbortSignal }): Promise<R2ListResult>;
@@ -473,9 +474,10 @@ export function createR2Client(cfg: R2Config | null, deps: R2ClientDeps = {}): R
     async getObject(key, opts = {}) {
       if (!cfg) return { ...notConfigured };
       return send<R2GetResult>(
-        { method: "GET", key, signal: opts.signal },
+        { method: "GET", key, signal: opts.signal, ...(opts.range ? { headers: { range: `bytes=${opts.range[0]}-${opts.range[1]}` } } : {}) },
         async (res, attempts) => {
           if (!res.ok) return { ok: false, status: res.status, error: await failText(res), attempts };
+          if (opts.range && res.status !== 206) { await releaseBody(res.body); return { ok: false, status: res.status, error: "range not honoured", attempts }; }
           const body = await readBounded(res, opts.maxBytes ?? R2_DEFAULT_MAX_GET_BYTES);
           if (!body.ok) return { ok: false, status: res.status, error: body.error, attempts };
           return { ok: true, status: res.status, body: Buffer.concat(body.chunks), attempts };

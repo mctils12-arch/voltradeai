@@ -62,6 +62,8 @@ export interface FlightProfilePanelProps {
   tzMarks?: { t: number; label: string }[];
   /** set while a past flight is shown: LIVE leaves it (it used to jump to that old flight's last position) */
   onBackToLive?: () => void;
+  /** what that button says: a plane that isn't flying has no live position to go back to */
+  backLabel?: string;
 }
 
 const CW = 1000;
@@ -114,6 +116,7 @@ export default function FlightProfilePanel({
   historical,
   tzMarks,
   onBackToLive,
+  backLabel = "BACK TO LIVE",
 }: FlightProfilePanelProps) {
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
@@ -480,7 +483,7 @@ export default function FlightProfilePanel({
           {(onBackToLive || !live) && (
             <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
                     title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
-              {onBackToLive ? "BACK TO LIVE" : "● LIVE"}
+              {onBackToLive ? backLabel : "● LIVE"}
             </button>
           )}
         </div>

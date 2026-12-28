@@ -41,6 +41,10 @@ export interface RawTrackPoint {
    *  never set on archived fixes). Passed through so downstream consumers
    *  (the profile chart) can mark the reading, never display it as fresh. */
   held?: boolean;
+  /** a past flight's record says it stood on the ground here (al is null) */
+  ground?: boolean;
+  /** the edge of a hole in a past flight's record, not a position (lib/air/pastFlight) */
+  silent?: boolean;
 }
 
 /** One densified sample — everything downstream consumers need. */
@@ -59,6 +63,8 @@ export interface TrackSample {
    *  set from the archive; only mergeTrackWithCrumbs's live merge sets
    *  it. Consumers must not draw held spans identically to real data. */
   held: boolean;
+  /** on the ground here: its height is the field's own */
+  ground?: boolean;
   /** derived ground speed, knots (from neighboring fixes). */
   gsKt: number;
   /** derived vertical speed, feet per minute (from neighboring fixes). */
@@ -106,6 +112,14 @@ export const FLIGHT_PARKED_KEEP_SEC = 60 * 60;
  *  3. never airborne at all → the trailing FLIGHT_PARKED_KEEP_SEC.
  */
 
+/** In the air: high up, or moving at flying speed with a height sent. A height alone does not say it: many planes go
+ *  on sending one, 0 ft or the field's, at the gate, and heard again there after a silence one stood on the card as
+ *  a flight of its own (seen live 2026-12-28: a landed A321 whose track shrank to the last 40 seconds). */
+function flew(pts: readonly RawTrackPoint[]): boolean {
+  return pts.some((p, i) => p.al != null && (p.al > 3000 || (i > 0 && pts[i - 1].al != null && (p.t as number) > (pts[i - 1].t as number)
+    && distMeters(pts[i - 1].la, pts[i - 1].lo, p.la, p.lo) / ((p.t as number) - (pts[i - 1].t as number)) > 40)));
+}
+
 /** CURTAIN TRUTH (repro-proven 2026-08-11, recon run 6): for a plane that
  *  LANDED hours ago, trimToCurrentFlight's newest block is the post-landing
  *  taxi/parked sliver — the altitude chart showed the flight while the map
@@ -116,10 +130,11 @@ export const FLIGHT_PARKED_KEEP_SEC = 60 * 60;
  *  airborne fix anywhere (pure ground log) keeps the old behavior. */
 export function trimToCurrentFlightWithAirborne(raw: RawTrackPoint[]): RawTrackPoint[] {
   const cur = trimToCurrentFlight(raw);
-  if (cur.some((p) => p.al != null)) return cur;
+  if (flew(cur)) return cur;
+  // the newest fix in the air before this block on the ground
   let k = -1;
-  for (let i = raw.length - 1; i >= 0; i--) {
-    if (raw[i].al != null) { k = i; break; }
+  for (let i = raw.length - 1; i > 0; i--) {
+    if (raw[i].al != null && raw[i - 1].al != null && flew([raw[i - 1], raw[i]])) { k = i; break; }
   }
   if (k < 0) return cur;
   const flight = trimToCurrentFlight(raw.slice(0, k + 1));
@@ -188,7 +203,7 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
 } {
   const fixes = raw
     .filter((p) => p != null && Number.isFinite(p.la) && Number.isFinite(p.lo) && Number.isFinite(p.t))
-    .map((p) => ({ t: p.t as number, la: p.la, lo: p.lo, al: p.al ?? null, held: !!p.held }));
+    .map((p) => ({ t: p.t as number, la: p.la, lo: p.lo, al: p.al ?? null, held: !!p.held, ground: !!p.ground }));
   if (fixes.length === 0) return { samples: [], altMin: 0, altMax: 0 };
 
   // derived rates at each RAW fix (±2 window like the prototype)
@@ -198,10 +213,16 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
     const a = fixes[Math.max(0, i - 2)];
     const b = fixes[Math.min(fixes.length - 1, i + 2)];
     const dt = b.t - a.t;
+    // the rate is a plane's in the air: none on the ground, and the last seconds of a flight are not measured down to
+    // the runway's own height, which is no height the plane sent
+    let va = i, vb = i;
+    while (va > 0 && i - va < 2 && !fixes[va - 1].ground) va--;
+    while (vb < fixes.length - 1 && vb - i < 2 && !fixes[vb + 1].ground) vb++;
     if (dt > 0) {
       gs[i] = (distMeters(a.la, a.lo, b.la, b.lo) / dt) * MS_TO_KT;
-      if (a.al != null && b.al != null) vs[i] = ((b.al - a.al) / dt) * M_TO_FT * 60;
     }
+    const p = fixes[va], q = fixes[vb];
+    if (!fixes[i].ground && q.t > p.t && p.al != null && q.al != null) vs[i] = ((q.al - p.al) / (q.t - p.t)) * M_TO_FT * 60;
   }
 
   // total distance → adaptive spacing under the sample cap
@@ -212,19 +233,20 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
   const spacing = Math.max(TRACK_DENSIFY_M, total / Math.max(1, TRACK_MAX_SAMPLES - fixes.length));
 
   const out: TrackSample[] = [];
-  const push = (t: number, lon: number, lat: number, altM: number | null, g: number, v: number, held: boolean) => {
+  const push = (t: number, lon: number, lat: number, altM: number | null, g: number, v: number, held: boolean, ground: boolean) => {
     out.push({
       t, lon, lat,
       altM: altM == null ? NaN : altM,
       gap: altM == null,
       held,
       gsKt: g, vsFpm: v,
+      ...(ground ? { ground } : {}),
     });
   };
 
   for (let i = 0; i < fixes.length; i++) {
     const f = fixes[i];
-    push(f.t, f.lo, f.la, f.al ?? null, gs[i], vs[i], f.held);
+    push(f.t, f.lo, f.la, f.al ?? null, gs[i], vs[i], f.held, f.ground);
     if (i + 1 >= fixes.length) break;
     const n = fixes[i + 1];
     const segM = distMeters(f.la, f.lo, n.la, n.lo);
@@ -243,7 +265,7 @@ export function buildTrackSamples(raw: RawTrackPoint[]): {
         segGap ? null : (f.al as number) + ((n.al as number) - (f.al as number)) * u,
         gs[i] + (gs[i + 1] - gs[i]) * u,
         segGap ? 0 : vs[i] + (vs[i + 1] - vs[i]) * u,
-        segHeld,
+        segHeld, f.ground && n.ground,
       );
     }
   }
@@ -427,6 +449,7 @@ export function sampleAt(samples: TrackSample[], t: number): TrackSample | null 
     altM: gap ? NaN : a.altM + (b.altM - a.altM) * u,
     gap,
     held: a.held || b.held,
+    ...(a.ground && b.ground ? { ground: true } : {}),
     gsKt: a.gsKt + (b.gsKt - a.gsKt) * u,
     vsFpm: gap ? 0 : a.vsFpm + (b.vsFpm - a.vsFpm) * u,
   };
