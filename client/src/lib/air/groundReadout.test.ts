@@ -15,6 +15,6 @@ test("a plane in the air reads as it did", () => {
 });
 test("the card and the tag over the plane both use it", () => {
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(page, /const read = readout\(\{ altM: alt, groundM, vsFpm, onGround: clock\.live && flightOnGroundRef\.current \}\)/);
+  assert.match(page, /const read = readout\(\{ altM: alt, groundM, vsFpm, onGround: ground \}\)/);
   assert.match(page, /read\.ground \? "On the ground"/);
 });

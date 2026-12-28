@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 14:35 ET) [REPAIR] — THE FILED ROUTE ENDS WHEN THE PLANE HAS LANDED (client/src/lib/air/planLanded.ts new; planRouteController.ts, PlannedRoute.tsx, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's planned route. Goes out with the draft for planes on the ground; the owner sees it first.
+FOUND: on the owner's picture (14:33 ET) and in a browser (14:58 ET, AAL3153 at Charlotte) a plane rolling out still had "KOMA → KCLT · FILED" standing over it and its route line drawn. Nothing ever ended the plan: the server goes on answering with it after the landing.
+CHANGED: on the ground (groundReadout's rule) within 10 km of the plan's destination, the line, the label, the arrival time and the fix names go. The card's row keeps the flight and says "Landed, nothing left ahead". A bounce or one stray row does not bring it back (15 s in the air does, so a go-around gets its route again), a silent plane at the gate stays landed, and the next leg is drawn as soon as its plan is there. A flight out and back to one field counts as landed only once it was seen flying.
+NOT COVERED: a card opened after an out-and-back flight has landed (nothing says it flew); a plane that landed somewhere else keeps its plan; the tracker page (/planeapp/) does not say on the ground yet, so it draws as before.
+TESTS: planLanded 5. NOT CHECKED YET: a real landing in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
 TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
 ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".

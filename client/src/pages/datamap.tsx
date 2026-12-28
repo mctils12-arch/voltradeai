@@ -6328,6 +6328,8 @@ export default function DataMapPage() {
         lon: lv.fix.lo, lat: lv.fix.la, altM: lv.fix.al,
         trkDeg: lastLiveHeadingRef.current ?? row?.heading ?? null,
         callsign: String(row?.callsign || "").trim() || selectedCallsignOf(selectedHexLc()),
+        // landed at its destination = the route ahead ends (lib/air/planLanded)
+        onGround: readout({ altM: lv.fix.al ?? NaN, groundM: null, vsFpm: null, onGround: lv.motion.fix.onGround || !!row?.on_ground }).ground,
       };
     },
     getCallsign: () => selectedCallsignOf(selectedHexLc()),
@@ -7110,7 +7112,7 @@ export default function DataMapPage() {
       // follow-aircraft recenter block. Same expression as the paint closure.
       const altScale = terrainOn ? terrainExagRef.current : 1;
       const groundM = terrainOn ? gZ / (altScale > 0 ? altScale : 1) : groundElevationSync(lon, lat);
-      const read = readout({ altM: alt, groundM, vsFpm, onGround: clock.live && flightOnGroundRef.current });
+      const read = readout({ altM: alt, groundM, vsFpm, onGround: ground });
       // floating tag above the craft (screen-projected DOM chip, §4) —
       // display meters straight through (layer altScale is pinned 1)
       if (tag) {
