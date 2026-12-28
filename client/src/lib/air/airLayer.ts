@@ -38,7 +38,9 @@ import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js
 import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
-import { isOverloaded } from '../deviceTier.js';
+import { isOverloaded, type TierReading } from '../deviceTier.js';
+import { CraftField, chooseClose, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, planCraft, requestCraft, type CraftCandidate, type CraftItem } from '../models/craftField.js';
+import { paintedModelFor, type AirModel } from '../models/airTypes.js';
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
 
 /** The 2D↔3D hand-off zoom: symbols below, silhouettes at/above.
@@ -325,6 +327,8 @@ export interface AircraftInstanceInput {
   velocity_ms?: number | null;
   /** broadcast vertical rate (m/s, + = climbing); null = unknown -> level. */
   vertical_rate_ms?: number | null;
+  /** ICAO type designator (B738) - picks the 3D model; null = plain symbol */
+  type?: string | null;
 }
 
 export interface AirShapeGroup { shape: number; start: number; count: number }
@@ -381,7 +385,7 @@ export function buildAircraftInstances<T extends AircraftInstanceInput>(
      *  doesn't. */
     displayAlt?: (altM: number, lon: number, lat: number, onGround: boolean) => number;
   },
-): { inst: Float32Array; rows: T[]; groups: AirShapeGroup[] } {
+): { inst: Float32Array; rows: T[]; groups: AirShapeGroup[]; models: (AirModel | null)[] } {
   let rows: T[] = [];
   for (const a of aircraft) {
     if (a == null || !Number.isFinite(a.lon as number) || !Number.isFinite(a.lat as number)) continue;
@@ -423,7 +427,7 @@ export function buildAircraftInstances<T extends AircraftInstanceInput>(
     if (g && g.shape === shape) g.count += 1;
     else groups.push({ shape, start: i, count: 1 });
   }
-  return { inst, rows, groups };
+  return { inst, rows, groups, models: rows.map(paintedModelFor) };
 }
 
 /** Glided mercator X of instance i at dtSec (wraps the antimeridian like
@@ -565,6 +569,12 @@ const _pickClip = new Float64Array(3);
 
 /** Silhouette length on screen in px (the focused-traffic size at z8+). */
 export const AIR_PIXELS = 30;
+/** zoom from which models are drawn in full detail (light mesh below) */
+export const CRAFT_HI_ZOOM = 12;
+/** how often the set of modelled aircraft is chosen again */
+export const CRAFT_PLAN_MS = 250;
+/** GPU memory for aircraft meshes; the least recently drawn types go first */
+export const AIR_MESH_BUDGET_MB = 24;
 const LOCAL_EXTENT = 1.24; // silhouette spans ~[-0.62, 0.62]
 
 /** Exported for airLayer.test.ts — pins the projection/cull/rotation contract. */
@@ -581,6 +591,7 @@ in vec4 a_inst;            // per-instance: mercX, mercY, altMeters, headingDeg
 in float a_band;           // per-instance: altitude band (0 ground / 1 low / 2 cruise)
 in vec2 a_vel;             // per-instance GLIDE: d/dt of (mercX, mercY) per second
 in float a_climb;          // per-instance: climbRatio() = tan(flight-path angle), 0 = level/unknown
+in float a_skip;           // per-instance: 1 = drawn as a 3D model instead (mesh pass only)
 uniform float u_altScale;  // 1, or the terrain exaggeration so vertical datums match
 uniform float u_pxPerUnit; // device px per local mesh unit (AIR_PIXELS / LOCAL_EXTENT)
 uniform float u_mppSeed;   // metres per device px at the view centre (step seed only)
@@ -589,6 +600,7 @@ uniform float u_dtSec;     // seconds since the poll anchor, CPU-clamped to MAX_
 uniform vec4 u_bandColors[3];
 out vec4 v_color;
 void main() {
+  if (a_skip > 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_color = vec4(0.0); return; }
   // PER-FRAME GLIDE (the satLayer pattern): poll position + broadcast-track
   // dead-reckoning rate × capped elapsed time. fract() wraps X across the
   // antimeridian; Y clamps at the poles like lonLatToMercator's own pack.
@@ -675,6 +687,16 @@ export class AirLayer implements CustomLayerInterface {
   private aBand = -1;
   private aVel = -1;
   private aClimb = -1;
+  private aSkip = -1;
+  private skipBuffer: WebGLBuffer | null = null;
+  // ── real models (lib/models): the planes nearest the view centre are drawn
+  // as their own type, the rest keep the class symbol
+  private readonly craft = new CraftField({ meshBudgetMB: AIR_MESH_BUDGET_MB });
+  private models: (AirModel | null)[] = [];
+  private skip = new Uint8Array(0);
+  private skipDirty = false;
+  private craftPlanAt = -1e9;
+  private craftDrawn = 0;
   private uAltScale: WebGLUniformLocation | null = null;
   private uPxPerUnit: WebGLUniformLocation | null = null;
   private uMppSeed: WebGLUniformLocation | null = null;
@@ -753,12 +775,14 @@ export class AirLayer implements CustomLayerInterface {
     try {
       if (gl) {
         if (this.program) gl.deleteProgram(this.program);
-        for (const b of [...this.geomBuffers, this.lineBuffer, this.instBuffer]) if (b) gl.deleteBuffer(b);
+        for (const b of [...this.geomBuffers, this.lineBuffer, this.instBuffer, this.skipBuffer]) if (b) gl.deleteBuffer(b);
       }
     } catch { /* context gone — handles already invalid */ }
+    this.craft.dropGl(gl ?? null);
     this.program = null;
     this.geomBuffers = [];
-    this.lineBuffer = this.instBuffer = null;
+    this.lineBuffer = this.instBuffer = this.skipBuffer = null;
+    this.skipDirty = true;
     this.cachedVariant = null;
     this.geomUploaded = false;
     this.instDirty = this.inst != null;
@@ -766,14 +790,19 @@ export class AirLayer implements CustomLayerInterface {
 
   /** Fresh tick's instance buffer + contiguous per-shape draw groups
    *  (null clears). Groups default to one DEFAULT-shape run for callers
-   *  that don't classify. */
-  setInstances(inst: Float32Array | null, groups?: AirShapeGroup[]): void {
+   *  that don't classify. `models` (index-aligned) names each aircraft's 3D
+   *  model; absent or null = the class symbol. */
+  setInstances(inst: Float32Array | null, groups?: AirShapeGroup[], models?: (AirModel | null)[]): void {
     this.inst = inst;
     this.count = inst ? Math.floor(inst.length / AIR_INST_STRIDE) : 0;
     this.groups = inst
       ? (groups && groups.length ? groups : [{ shape: AIR_SHAPE.DEFAULT, start: 0, count: this.count }])
       : [];
     this.instDirty = inst != null;
+    this.models = models ?? [];
+    this.skip = new Uint8Array(this.count);
+    this.skipDirty = true;
+    this.craftPlanAt = -1e9; // plan again on the next frame
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
     this.map?.triggerRepaint();
   }
@@ -836,6 +865,52 @@ export class AirLayer implements CustomLayerInterface {
   getCounts(): { total: number; drawn: boolean } {
     const zoomOk = (this.map?.getZoom() ?? 0) >= AIR_3D_MIN_ZOOM;
     return { total: this.count, drawn: zoomOk && this.count > 0 };
+  }
+
+  /** aircraft drawn as real 3D models in the last frame (harness seam) */
+  getCraftDrawn(): number {
+    return this.craftDrawn;
+  }
+
+  /**
+   * Choose which aircraft get a model: in view, nearest the centre first,
+   * inside the machine's triangle budget. Runs a few times a second, not per
+   * frame. A model still downloading leaves its aircraft on the symbol.
+   */
+  private planModels(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, bufferW: number, dtSec: number): void {
+    const inst = this.inst; if (!inst || !this.models.length || !this.map) return;
+    const t = this.now(), wake = () => { this.craftPlanAt = -1e9; this.map?.triggerRepaint(); };
+    // the projection changed and its program is still building: back to the plain shapes now, not at the next plan
+    if (this.craftDrawn && !this.craft.prepare(gl, args, wake)) this.craftPlanAt = -1e9;
+    if (t - this.craftPlanAt < CRAFT_PLAN_MS) return;
+    this.craftPlanAt = t;
+    const zoom = this.map.getZoom(), cands: CraftCandidate[] = [];
+    for (let i = 0; i < this.count; i++) {
+      const m = this.models[i]; if (!m) continue;
+      const b = i * AIR_INST_STRIDE, c = projectFrameClip(this.frame, glidedX(inst, b, dtSec), glidedY(inst, b, dtSec), inst[b + 2] * this.altScale, _pickClip);
+      if (!(c[2] > 0)) continue;
+      const x = c[0] / c[2], y = c[1] / c[2];
+      const el = this.map.getCanvas(), px = metresPerPx(zoom, this.map.getCenter().lat);
+      if (Math.abs(x) > viewMargin(m.lengthM, px, el.clientWidth) || Math.abs(y) > viewMargin(m.lengthM, px, el.clientHeight)) continue;
+      cands.push({ model: m.model, lengthM: m.lengthM, index: i, d2: x * x + y * y, ground: inst[b + 4] === AIR_BAND.GROUND });
+    }
+    cands.sort((p, q) => p.d2 - q.d2);
+    const loaded = cands.filter((c) => requestCraft(c.model, wake));
+    const ready = loaded.length && this.craft.prepare(gl, args, wake) ? loaded : [];
+    const tier = ((globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier) ?? 'full';
+    const plan = planCraft(ready, craftTriangleBudget(tier, isOverloaded()), zoom >= CRAFT_HI_ZOOM, craftTris);
+    const ratio = cssPixelRatio(this.map, bufferW), centre = this.map.getCenter(), ref = lonLatToMercator(centre.lng, centre.lat);
+    const skip = new Uint8Array(this.count), items: CraftItem[] = [], mpp = metresPerPx(zoom, centre.lat);
+    const close = chooseClose(plan, (i) => (this.models[i] as AirModel).lengthM / mpp, (i) => (this.models[i] as AirModel).model, tier === 'minimal' || isOverloaded(), wake);
+    for (const { index: i, hi } of plan) {
+      const b = i * AIR_INST_STRIDE, m = this.models[i] as AirModel, ground = inst[b + 4] === AIR_BAND.GROUND;
+      skip[i] = 1;
+      items.push({ model: m.model, mercX: inst[b], mercY: inst[b + 1], altM: inst[b + 2], headingDeg: inst[b + 3], climb: inst[b + 8], velX: inst[b + 6], velY: inst[b + 7], ground, scaleX: 1, scaleY: 1, floorPx: craftFloorPx(zoom, m.lengthM, ground) * ratio, band: inst[b + 4], paint: m.painted?.paint, hi, close: close.has(i) });
+    }
+    this.craft.setItems(items, ref.x, ref.y);
+    this.craftDrawn = items.length;
+    this.skip = skip;
+    this.skipDirty = true;
   }
 
   getInstances(): Float32Array | null {
@@ -953,6 +1028,14 @@ export class AirLayer implements CustomLayerInterface {
       this.geomUploaded = true;
     }
 
+    this.planModels(gl, args, w, dtSec);
+    if (!this.skipBuffer) { this.skipBuffer = gl.createBuffer(); this.skipDirty = true; }
+    if (this.skipDirty) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.skipBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, this.skip, gl.DYNAMIC_DRAW);
+      this.skipDirty = false;
+    }
+
     if (!this.instBuffer) this.instBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuffer);
     if (this.instDirty && this.inst) {
@@ -986,12 +1069,14 @@ export class AirLayer implements CustomLayerInterface {
     gl.vertexAttribPointer(this.aAltFrac, 1, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(this.aAltFrac, 0);
     this.bindInstPointers(gl, 0);
+    if (this.aSkip >= 0) { gl.disableVertexAttribArray(this.aSkip); gl.vertexAttrib1f(this.aSkip, 0); } // every plane keeps its line
     gl.drawArraysInstanced(gl.LINES, 0, 2, this.count);
 
     // ── pass 2: per-class 3D meshes, one instanced draw per contiguous
     // shape group (a_altFrac held constant at 1 = full altitude, full alpha).
     gl.disableVertexAttribArray(this.aAltFrac);
     gl.vertexAttrib1f(this.aAltFrac, 1);
+    if (this.aSkip >= 0) { gl.enableVertexAttribArray(this.aSkip); gl.vertexAttribDivisor(this.aSkip, 1); }
     for (const g of this.groups) {
       const geom = this.geomBuffers[g.shape] ?? this.geomBuffers[AIR_SHAPE.DEFAULT];
       const verts = (AIR_MESHES[g.shape] ?? AIR_MESHES[AIR_SHAPE.DEFAULT]).length / AIR_MESH_STRIDE;
@@ -1018,6 +1103,14 @@ export class AirLayer implements CustomLayerInterface {
       gl.vertexAttribDivisor(this.aClimb, 0);
       gl.disableVertexAttribArray(this.aClimb);
     }
+
+    if (this.aSkip >= 0) {
+      gl.vertexAttribDivisor(this.aSkip, 0);
+      gl.disableVertexAttribArray(this.aSkip);
+    }
+
+    // ── pass 3: the real models, lit by the sun where the map is looking
+    this.craft.draw(gl, args, this.map, this.frame, { dtSec, altScale: this.altScale, bandColors: BAND_COLORS, dateMs: Date.now() });
 
     // GLIDE self-repaint (satLayer's needsGlide pattern): while a glide is
     // in progress AND one AIR_GLIDE_STEP_MS step would move a worst-case
@@ -1047,6 +1140,10 @@ export class AirLayer implements CustomLayerInterface {
     gl.vertexAttribPointer(this.aBand, 1, gl.FLOAT, false, AIR_INST_STRIDE * 4, base + 16);
     if (this.aVel >= 0) gl.vertexAttribPointer(this.aVel, 2, gl.FLOAT, false, AIR_INST_STRIDE * 4, base + 24);
     if (this.aClimb >= 0) gl.vertexAttribPointer(this.aClimb, 1, gl.FLOAT, false, AIR_INST_STRIDE * 4, base + 32);
+    if (this.aSkip >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.skipBuffer);
+      gl.vertexAttribPointer(this.aSkip, 1, gl.UNSIGNED_BYTE, false, 1, startInstance);
+    }
   }
 
   private compile(gl: WebGL2RenderingContext, prelude: string, define: string, variant: string): void {
@@ -1088,6 +1185,7 @@ export class AirLayer implements CustomLayerInterface {
     this.aBand = gl.getAttribLocation(p, 'a_band');
     this.aVel = gl.getAttribLocation(p, 'a_vel');
     this.aClimb = gl.getAttribLocation(p, 'a_climb');
+    this.aSkip = gl.getAttribLocation(p, 'a_skip');
     this.uAltScale = gl.getUniformLocation(p, 'u_altScale');
     this.uPxPerUnit = gl.getUniformLocation(p, 'u_pxPerUnit');
     this.uMppSeed = gl.getUniformLocation(p, 'u_mppSeed');
@@ -1110,4 +1208,4 @@ export class AirLayer implements CustomLayerInterface {
 // 1440px in the visual harness), so the cap is a runaway guard rather than
 // a working limit. Above it, downsample by importance — never truncate.
 export const maxFeatures = AIR_MAX_FEATURES;
-export const vramBudget = 4; // MB
+export const vramBudget = 4 + AIR_MESH_BUDGET_MB; // MB: instances, then real-model meshes

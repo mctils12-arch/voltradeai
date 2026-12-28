@@ -72,15 +72,18 @@ test("the ranking on a phone: the profile dock and the open card first; buttons 
   // ".vt-site-card:not(.vt-site-card-min)", which also cut the full page short above the dock lying under it.
   assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]",
     ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]", ".vt-nav-viewfab",
-    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-map-statusbar", ".vt-layer-panel", "[data-vt-analyst-panel]",
-    "[data-vt-timescrub-panel]", ".vt-site-card-min", ".vt-sat-tools", "[data-vt-nav]", "[data-vt-legend-float]", ".vt-device-notice"]);
+    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-card-bar", ".vt-map-statusbar", ".vt-layer-panel", "[data-vt-analyst-panel]",
+    "[data-vt-timescrub-panel]", ".vt-site-card-min:not(.vt-card-bar)", ".vt-sat-tools", "[data-vt-nav]", "[data-vt-legend-float]", ".vt-device-notice"]);
   const at = (q: string) => phone.find((p) => p.selector === q)!;
   assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").move, undefined, "a phone's sheet is never moved");
   assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").shrink, true, "it gets shorter and scrolls inside");
   const page = at(".vt-site-card.vt-card-full:not(.vt-site-card-min)");
   assert.deepEqual([page.shrink, page.move, page.hide], [undefined, undefined, undefined], "a phone's full-screen page is never shortened, moved or hidden");
-  assert.equal(at(".vt-site-card-min").move, true, "its folded pill is");
+  assert.equal(at(".vt-site-card-min:not(.vt-card-bar)").move, true, "its folded pill is");
+  assert.equal(at(".vt-card-bar").move, undefined, "a phone's selection bar keeps the bottom edge");
   assert.equal(at("[data-vt-legend-float]").hide, true);
+  // the scale / zoom line stood under the timeline and was hidden while a flight was open: it moves aside now
+  assert.deepEqual([at(".vt-map-statusbar").move, at(".vt-map-statusbar").fit, at(".vt-map-statusbar").hide], [true, true, true]);
   assert.equal(at("[data-vt-nav]").phone, undefined, "the map controls are not moved on phones");
 });
 

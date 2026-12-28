@@ -99,6 +99,9 @@ export interface ArbitratedPanel {
   narrowTo?: number;
   /** with nowhere to go, step aside (hidden) instead of covering */
   hide?: boolean;
+  /** moved by its place alone: its width keeps following its own text (the
+   *  status line's scale changes length with every zoom) */
+  fit?: boolean;
   /** children whose union is the panel's visible box (a transparent
    *  full-height wrapper such as the nav cluster) */
   partsSelector?: string;
@@ -128,7 +131,7 @@ export const SHRINK_MIN_PX = 160;
  * bottom; the open card is what the user is reading (it only ever gets
  * shorter); the layers button, the phone compass, the closed search field and the
  * scale/date status bar stay where they are, and are not drawn while a card
- * sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
+ * sheet lies over them (the status bar first looks for a clear spot); the layers panel is the docked control column; the Time Machine gets shorter
  * or moves; the analyst pane and the satellite tools too; a folded card's pill moves; the map controls, then the Legend,
  * move or step aside when there is no room (the map controls are what the
  * page's self-check requires reachable with the layers panel open).
@@ -156,13 +159,17 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: "[data-vt-nav-fab]", hide: true, phone: true, only: "phone" },
   { selector: ".vt-nav-viewfab", hide: true, phone: true, only: "phone" },
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },
-  { selector: ".vt-map-statusbar", hide: true, phone: true },
+  // a phone's selection bar keeps the bottom edge; the line below finds its clear spot around it
+  { selector: ".vt-card-bar", phone: true, only: "phone" },
+  // the scale / zoom / date line: it stood under the timeline and was hidden for as long as a flight was open
+  // (production, 2026-12-27). It moves to the nearest clear spot now and only hides when there is none.
+  { selector: ".vt-map-statusbar", move: true, fit: true, hide: true, phone: true },
   { selector: ".vt-layer-panel", only: "phone" },
   { selector: "[data-vt-analyst-panel]", shrink: true, move: true, narrowTo: 240, float: true },
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true, narrowTo: 220, float: true },
   { selector: "[data-vt-nav-fab]", move: true, hide: true, only: "wide" },
   { selector: ".vt-nav-viewfab", move: true, hide: true, only: "wide" },
-  { selector: ".vt-site-card-min", move: true, phone: true },
+  { selector: ".vt-site-card-min:not(.vt-card-bar)", move: true, phone: true },
   { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true, offMiddle: true },
@@ -262,9 +269,9 @@ function put(el: HTMLElement, k: Prop, v: string): void {
  *  edges — the phone Legend — would otherwise collapse); its height only for
  *  a panel held by top and bottom (the full-height nav column): a panel sized
  *  by its content must keep growing with it. */
-function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean): void {
+function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean, fit = false): void {
   const ol = el.offsetLeft, ot = el.offsetTop, ow = el.offsetWidth, oh = el.offsetHeight;
-  put(el, "width", `${ow}px`);
+  if (!fit) put(el, "width", `${ow}px`);
   if (freezeHeight) put(el, "height", `${oh}px`);
   put(el, "left", `${ol + dx}px`);
   put(el, "top", `${ot + dy}px`);
@@ -397,7 +404,7 @@ function settle(el: HTMLElement, p: ArbitratedPanel, box: Box, placed: Box[], bo
   if (p.move) {
     const spot = placeClear(with_(box), placed, bounds);
     if (spot) {
-      shiftBy(el, spot.left - box.left, spot.top - box.top, !!p.partsSelector);
+      shiftBy(el, spot.left - box.left, spot.top - box.top, !!p.partsSelector, !!p.fit);
       return take({ ...box, left: spot.left, top: spot.top });
     }
   }
@@ -551,6 +558,9 @@ export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[
   const grab = (e: PointerEvent) => {
     const el = (e.target as Element | null)?.closest?.(`[${DISPLACED}]`) as HTMLElement | null;
     if (!el || !root.contains(el)) return;
+    // a phone's selection bar is pressed, never dragged: let go of, it shrank to its text and its x slid under the
+    // finger, so the press did not open the card (page check `detailcard`, 2026-12-28)
+    if (el.classList.contains("vt-card-bar")) return;
     if (el.hasAttribute(FOLDED)) { raisePanel(el); return; } // pressed: it opens where it belongs (the pass on pointerup)
     handOver(el);
   };

@@ -8,6 +8,11 @@ test("the address carries the file's version", () => {
   assert.equal(versioned("/cables/a.json", T), "/cables/a.json?v=0a1b2c3d");
   assert.equal(versioned("/tiles-r2/power_us.pmtiles", T), "/tiles-r2/power_us.pmtiles?v=11223344");
 });
+test("a folder shipped as one set: every file in it carries the set's version", () => {
+  const S = { files: { "models/": "0a1b2c3d", "cables/a.json": "11111111" } };
+  assert.equal(versioned("/models/fa7x.vtm", S), "/models/fa7x.vtm?v=0a1b2c3d");
+  assert.equal(versioned("/cables/b.json", S), "/cables/b.json", "other folders still need their own line");
+});
 test("unknown file, bad version or no table: the plain address", () => {
   assert.equal(versioned("/cables/b.json", T), "/cables/b.json");
   assert.equal(versioned("/tiles/bad.pmtiles", T), "/tiles/bad.pmtiles");

@@ -60,8 +60,8 @@ export interface UseSpaceJunkArgs {
   /** the open card's kind: the mark and the orbit line end with the card */
   cardKind: string | null;
   registryRef: Ref<Map<string, unknown>>;
-  /** set while a satellite is followed: its open card must survive stray taps */
-  satFollowRef: Ref<unknown>;
+  /** a satellite's lock has the camera (or is handing it back): taps are the lock's */
+  satCameraHeld: () => boolean;
   satcat: { row: (noradId: number) => SatcatRecord | null; state: () => "loading" | "ready" | "error"; ensure: () => Promise<void> };
 }
 
@@ -98,9 +98,8 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       { timeoutMs: 60_000, repollMs: JUNK_TTL_MS, backoff: JUNK_RETRY_MS },
     );
 
-    // a followed satellite keeps its open card from stray taps; once that card is closed, junk is tappable again
-    const followedCardOpen = () => args.current.satFollowRef.current != null && args.current.cardKind === "satellite";
-    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => (followedCardOpen() ? [] : layer.near(p, r, max)) });
+    // a locked satellite keeps its card and its view from stray taps; let go of it and junk is tappable again
+    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => (args.current.satCameraHeld() ? [] : layer.near(p, r, max)) });
     const onClick = (e: MapClick) => {
       const oe = e.originalEvent;
       const index = ownPick(oe, ID);
@@ -108,8 +107,8 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       if (index == null || !r) return; // this tap picked something else
       if (oe) oe.__vtFeatClaim = true;
       layer.select(index);
-      // a click brings what it opened to the middle and holds nothing; a followed satellite keeps its camera
-      const to = args.current.satFollowRef.current ? null : centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
+      // a click brings what it opened to the middle and holds nothing
+      const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
       if (to) map.easeTo({ center: to, duration: 700 });
       const live = { altKm: layer.altMetersOf(index) / 1000, nowMs: Date.now() };
       const show = () => {
