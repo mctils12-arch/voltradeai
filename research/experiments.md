@@ -128371,3 +128371,17 @@ ROLLBACK: revert.
 **All other names and icons** (client/src/lib/nameDraw.ts, new). About 60 layers of names and icons take 450 to 650 draws a frame with every layer on. For each draw MapLibre builds the same matrices again and looks through some 45 settings for one that changed. Now a layer's settings are set once a layer and a tile's once a tile; the second draw of a name (letters over their outline) changes two; and a tile's place on the screen is worked out once a frame instead of once a layer. Test bench (MapLibre's own painter, 60 layers of 9 tiles, tilted, terrain): 10.7 ms a frame before, 5.0 after, 17,944 calls to the graphics card before, 9,904 after. The test compares every draw both ways, its order, program, settings, textures, buffers and blending: the same in 12 styles, globe and flat. Names along lines, shifted layers, moving anchors and icons inside a text go MapLibre's way.
 
 **Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+
+**Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
+
+**Found, by reading and on a test bench, not in his browser yet.** 1: every symbol of a new tile is compared with those of all tiles above and below it, to keep one number for one place. MapLibre makes an object per symbol per compared tile and looks at every symbol even where the other tile covers a corner: 88 ms for one layer of 20,000 points and one zoom level. 2: those numbers only count up. When they are large and few of them in use, the browser keeps every list by number as a slow table: the end of a round of label placement, one piece of work several times a second while the map moves, took 72 to 119 ms for 50,000 labels.
+
+**Built.** The same comparison on plain numbers, passing over what lies outside the other tile: 88 -> 17 to 20 ms. A number is given again once no tile holds it, no fade is left of it and the round under way when it went is over: with small numbers the end of a round takes about 28 ms in the same bench (a copy of that function), against 100.
+
+**The same labels.** Beside MapLibre's own class over 60 random walks (levels skipped, tiles replaced, layers off and on, round the world) exactly the same symbols share a number, and no number came back while anything of it was showing.
+
+**Left in one piece:** the end of a round itself, and writing the visibility of a new tile's symbols.
+
+**Rollback:** revert; or drop the one line `installLabelMatch(map)`.
