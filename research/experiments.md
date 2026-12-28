@@ -128324,4 +128324,6 @@ STARVED: no.
 
 **What is left:** drawing them, and placing them against each other a few times a second.
 
-**Rollback:** revert; or drop the one line `installLineNames(map)`.
+**All other names and icons** (client/src/lib/nameDraw.ts, new). About 60 layers of names and icons take 450 to 650 draws a frame with every layer on. For each draw MapLibre builds the same matrices again and looks through some 45 settings for one that changed. Now a layer's settings are set once a layer and a tile's once a tile; the second draw of a name (letters over their outline) changes two; and a tile's place on the screen is worked out once a frame instead of once a layer. Test bench (MapLibre's own painter, 60 layers of 9 tiles, tilted, terrain): 10.7 ms a frame before, 5.0 after, 17,944 calls to the graphics card before, 9,904 after. The test compares every draw both ways, its order, program, settings, textures, buffers and blending: the same in 12 styles, globe and flat. Names along lines, shifted layers, moving anchors and icons inside a text go MapLibre's way.
+
+**Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
