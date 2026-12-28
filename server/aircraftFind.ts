@@ -173,7 +173,7 @@ export interface FindResult {
   rows: (string | number | null)[][];
   heard: HeardReading | null;
   last_seen: FindLastSeen | null;
-  /** is this tail on the 24/7 tracked list? */
+  /** is this tail on the 24/7 tracked list? (sent as null to everyone but the owner) */
   tracked: boolean;
   answered_from: "snapshot" | "tracked" | "upstream" | "archive" | null;
   upstream: FindUpstream;
@@ -435,9 +435,9 @@ export function registerAircraftFindRoute(app: Express, deps: FindDeps): Aircraf
       return res.status(400).json({ error: "q must be a tail number, a callsign or a 6-digit ICAO hex (2-10 characters: letters, digits, '-')" });
     }
     try {
-      const out = await finder.find(q, isOwnerSession(req));
+      const owner = isOwnerSession(req), out = await finder.find(q, owner);
       res.set("Cache-Control", "no-store");
-      res.json(out);
+      res.json(owner ? out : { ...out, tracked: null }); // what is on the list is the owner's (trackedAccess.ts)
     } catch (e) {
       res.status(500).json({ error: errText(e) || "find failed" });
     }

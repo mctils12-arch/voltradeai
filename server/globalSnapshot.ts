@@ -183,6 +183,24 @@ export class GlobalSnapshot {
     return changed;
   }
 
+  /** Put back rows saved before a restart (livePositionsStore.ts). Each keeps
+   *  its own fix time, so its age is true, it is dimmed as old and it is
+   *  dropped at the same moment as if nothing had happened. A row already
+   *  heard again wins over its saved copy. Returns how many went in. */
+  restore(rows: Iterable<SnapRow>, now: number = Date.now()): number {
+    let n = 0;
+    for (const r of rows) {
+      if (r.seenAt < now - this.evictMs || this.rowsByHex.has(r.hex)) continue;
+      this.rowsByHex.set(r.hex, { ...r, ingestAt: now });
+      n++;
+    }
+    if (n) {
+      this.version++;
+      if (this.rowsByHex.size > this.cap) this.enforceCap();
+    }
+    return n;
+  }
+
   private enforceCap() {
     const over = this.rowsByHex.size - this.cap;
     if (over <= 0) return;

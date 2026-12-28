@@ -412,7 +412,9 @@ test("production wiring: all four paths draw on the process-wide budget, and no 
   assert.match(src("trackedBackup.ts"), /deps\.budget !== undefined \? deps\.budget : \(deps\.fetchImpl \? null : providerBudget\(TRACKED_BACKUP_PROVIDER\)\)/);
   assert.match(src("sweepFailover.ts"), /deps\.budgets \?\? \(deps\.fetchImpl \? \(\) => null : \(key: string\) => providerBudget\(key\)\)/);
   // production builds them with no fetch of its own (so the defaults above give the shared budget)
-  assert.ok(src("trackedPlanes.ts").includes("createTrackedBackup({ fetchImpl: deps.fetchImpl, env: deps.env })"));
+  // (routes.ts hands the tracked poller the real fetch, which must not count as one: until 2026-12-28 it did,
+  // and this line pinned it; trackedBackup.test.ts now runs the real poller and reads the budget's own count)
+  assert.ok(src("trackedPlanes.ts").includes("createTrackedBackup({ fetchImpl: deps.fetchImpl === fetch ? undefined : deps.fetchImpl, env: deps.env })"));
   assert.match(src("globalAircraft.ts"), /createSweepFailover\(\{\s*env, fetchImpl: deps\.fetchImpl,/);
   assert.ok(src("coverageGapFill.ts").includes("if (!shared) shared = createGapFiller();"));
   // the modules that name adsb.fi's or airplanes.live's host are these four, each on the budget

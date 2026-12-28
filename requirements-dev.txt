@@ -30,3 +30,4 @@ pyogrio             # scripts/city3d/nl_*.py (reads 3DBAG files; on the rented s
 orjson              # scripts/city3d/nl_*.py (fast JSON for the same files)
 aep8                # scripts/radiation_belts_build.py (NASA AE-8/AP-8 trapped radiation models; build-time only)
 astropy             # scripts/radiation_belts_build.py (units aep8 takes; installed with it)
+bpy==5.3.1; extra == "blender"  # scripts/city3d/facades.py only (renders the wall pictures). 370 MB and Python 3.13, so never installed from here: pip install bpy==5.3.1 by hand

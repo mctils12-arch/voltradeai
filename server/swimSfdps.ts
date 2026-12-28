@@ -49,7 +49,7 @@
 
 import { lookupFix } from "./navFixes";
 import { expandRouteText, placeDirectFixes, placeDirectFixesWithRadials, placeFixesInCorridor, parseFiledRoute, classifyUnplacedRoute, unresolvedRouteTokens, fewFixesProfile, type UnplacedReason } from "./navAirways";
-import { airportByIdent } from "./airportsIndex";
+import { airportByIdent, haversineKm } from "./airportsIndex";
 import { startSwimProduct, swimProductStatus, type SwimConnectorHandle, type SwimProductOptions } from "./swimConnector";
 import { trackMap } from "./heapDiag";
 
@@ -157,7 +157,8 @@ function deepAttr(n: XNode | null | undefined, names: string[]): string | null {
 }
 
 // ── 1b. FIXM / SFDPS extraction ─────────────────────────────────────────────
-export type SwimRouteKind = "expanded" | "airway" | "direct" | "radial" | "corridor";
+const SWIM_ROUTE_KINDS = ["expanded", "airway", "direct", "radial", "corridor"] as const;
+export type SwimRouteKind = (typeof SWIM_ROUTE_KINDS)[number];
 
 export interface SwimRoutePoint {
   lat: number; lon: number;
@@ -194,6 +195,8 @@ export interface SwimFlightMessage {
   timestamp: number | null;
   /** best departure time known (actual > estimated), ms epoch */
   departureTime: number | null;
+  /** additive (2026-12-28): true when departureTime is the ACTUAL departure */
+  departureTimeActual?: boolean;
   /** additive (2026-12-04): best arrival time known (actual > estimated:
    *  the ETA), ms epoch; absent/null when the message carries none */
   arrivalTime?: number | null;
@@ -491,11 +494,12 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
 
   const timestamp = isoMs(attr(flight, "timestamp")) ?? isoMs(attr(message, "timestamp"));
   let departureTime: number | null = null;
+  let departureTimeActual = false;
   if (dep) {
     for (const k of ["actual", "estimated", "controlled", "target"]) {
       const node = findFirst(dep, k);
       const t = isoMs(attr(node, "time") ?? textOf(node));
-      if (t != null) { departureTime = t; break; }
+      if (t != null) { departureTime = t; departureTimeActual = k === "actual"; break; }
     }
     departureTime = departureTime ?? isoMs(deepAttr(dep, ["time", "timeValue"]));
   }
@@ -526,6 +530,7 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     gufi: gufi ? gufi.trim() : null, callsign, departure, arrival, cruiseAltFt,
     routeText: routeText ? routeText.trim() : null, routePoints, ...(routeKind ? { routeKind } : {}), messageType,
     isAmendment, isCancellation, isCompleted, timestamp, departureTime, position,
+    ...(departureTimeActual ? { departureTimeActual } : {}),
     ...(arrivalTime != null ? { arrivalTime, arrivalTimeActual } : {}),
     flightStatus: flightStatus || null,
   };
@@ -717,6 +722,8 @@ export interface StoredSwimPlan {
   flightStatus: string | null;
   timestamp: number | null;
   departureTime: number | null;
+  /** additive (2026-12-28): true when departureTime is the ACTUAL departure */
+  departureTimeActual?: boolean;
   /** additive (2026-12-04): ETA (or actual arrival), ms epoch */
   arrivalTime?: number | null;
   arrivalTimeActual?: boolean;
@@ -796,6 +803,78 @@ export function droppedPlanOver(p: Pick<StoredSwimPlan, "flightStatus" | "arriva
   return p.arrivalTime != null ? now - p.arrivalTime > SWIM_DROPPED_AFTER_ETA_MS : now - p.updatedAt > SWIM_DROPPED_NO_ETA_MS;
 }
 
+/** no airliner covers the ground faster than this, tailwind included */
+export const SWIM_MAX_GROUND_KT = 700;
+
+/** Could a flight between these airports that leaves at `dep` land at `arr`?
+ *  With an airport we cannot place, only the order of the two is checked. */
+export function etaPossible(from: string | null, to: string | null, dep: number, arr: number): boolean {
+  if (arr <= dep) return false;
+  const a = from ? airportByIdent(from) : null, b = to ? airportByIdent(to) : null;
+  if (!a || !b) return true;
+  return (arr - dep) / 3600_000 >= haversineKm(a.la, a.lo, b.la, b.lo) / 1.852 / SWIM_MAX_GROUND_KT;
+}
+
+type PlanTimes = Pick<StoredSwimPlan, "departureTime" | "departureTimeActual" | "arrivalTime" | "arrivalTimeActual">;
+
+/** One flight's times after a message (seen live 2026-12-28: AAL2486, CLT to STL,
+ *  held an ETA 18 minutes after its departure):
+ *   - a reported departure is final: a later estimate does not replace it;
+ *   - a new departure time that comes without a new ETA moves the old estimate by
+ *     as much, so a flight that leaves an hour late does not keep its first ETA;
+ *   - an estimate the flight could not make is dropped: no ETA is said instead. */
+function mergeTimes(m: SwimFlightMessage, prev: StoredSwimPlan | undefined): PlanTimes {
+  const news = m.departureTime != null && (!!m.departureTimeActual || !prev?.departureTimeActual);
+  const dep = news ? m.departureTime : prev?.departureTime ?? null;
+  const depActual = news ? !!m.departureTimeActual : !!prev?.departureTimeActual;
+  let arr = m.arrivalTime ?? prev?.arrivalTime ?? null;
+  const actual = m.arrivalTime != null ? !!m.arrivalTimeActual : !!prev?.arrivalTimeActual;
+  if (m.arrivalTime == null && arr != null && !actual && news && prev?.departureTime != null && dep !== prev.departureTime) {
+    arr += (dep as number) - prev.departureTime;
+    etaCounters.movedWithDeparture++;
+  }
+  if (arr != null && !actual && dep != null && !etaPossible(m.departure ?? prev?.departure ?? null, m.arrival ?? prev?.arrival ?? null, dep, arr)) {
+    arr = null;
+    etaCounters.impossibleDropped++;
+  }
+  return {
+    departureTime: dep, ...(depActual ? { departureTimeActual: true } : {}),
+    ...(arr != null ? { arrivalTime: arr, arrivalTimeActual: actual } : {}),
+  };
+}
+/** how often each happens, on plan-status (messages, not flights) */
+export const etaCounters = { movedWithDeparture: 0, impossibleDropped: 0 };
+
+/** a plan as written to disk: the route's numbers as base64, left out when there are none */
+export type SavedSwimPlan = Omit<StoredSwimPlan, "route"> & { route?: string };
+
+/** One saved row back into a plan, or null when it does not hold together. */
+function savedPlan(r: unknown): StoredSwimPlan | null {
+  if (!r || typeof r !== "object") return null;
+  const o = r as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const key = text(o.key), firstSeen = num(o.firstSeen), updatedAt = num(o.updatedAt), amendments = num(o.amendments);
+  if (!key || firstSeen == null || updatedAt == null || amendments == null || firstSeen > updatedAt || amendments < 0) return null;
+  const bytes = typeof o.route === "string" ? Buffer.from(o.route, "base64") : null;
+  const fits = !!bytes && bytes.length > 0 && bytes.length % 12 === 0 && bytes.length <= SWIM_ROUTE_MAX_POINTS * 12;
+  const route = fits ? new Float32Array(new Uint8Array(bytes as Buffer).buffer) : EMPTY_ROUTE;
+  const arrivalTime = num(o.arrivalTime), registration = text(o.registration);
+  const kind = SWIM_ROUTE_KINDS.find((k) => k === o.routeKind);
+  return {
+    key, gufi: text(o.gufi), callsign: text(o.callsign), departure: text(o.departure), arrival: text(o.arrival),
+    cruiseAltFt: num(o.cruiseAltFt), routeText: text(o.routeText), route,
+    routeNames: fits && typeof o.routeNames === "string" ? o.routeNames : "",
+    ...(fits && kind ? { routeKind: kind } : {}),
+    messageType: text(o.messageType), flightStatus: text(o.flightStatus),
+    timestamp: num(o.timestamp), departureTime: num(o.departureTime),
+    ...(o.departureTimeActual === true ? { departureTimeActual: true } : {}),
+    ...(arrivalTime != null ? { arrivalTime, arrivalTimeActual: o.arrivalTimeActual === true } : {}),
+    ...(registration ? { registration } : {}),
+    firstSeen, updatedAt, amendments: Math.floor(amendments),
+  };
+}
+
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
   private keysByCallsign = new Map<string, Set<string>>();
@@ -849,6 +928,47 @@ export class SwimPlanStore {
     return n;
   }
 
+  /** The held plans themselves, oldest message first, for the copy kept across a restart.
+   *  `skip` leaves a plan out (a listed private aircraft's plan is never written). */
+  exportPlans(skip?: (p: StoredSwimPlan) => boolean): SavedSwimPlan[] {
+    const out: SavedSwimPlan[] = [];
+    for (const p of this.byKey.values()) {
+      if (skip?.(p)) continue;
+      const { route, ...rest } = p;
+      out.push(route.length ? { ...rest, route: Buffer.from(route.buffer, route.byteOffset, route.byteLength).toString("base64") } : rest);
+    }
+    return out;
+  }
+
+  /** Put saved plans back after a restart. Each keeps its own updatedAt, so it ages and expires
+   *  as if nothing had happened, and its age is shown truthfully. A plan already heard again wins
+   *  over its saved copy. Malformed, expired and impossible rows are dropped. */
+  restorePlans(rows: unknown, now = Date.now()): number {
+    if (!Array.isArray(rows)) return 0;
+    const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
+    const plans = rows.map((r) => savedPlan(r))
+      .filter((p): p is StoredSwimPlan => !!p && now - p.updatedAt <= ttl && p.updatedAt <= now + 60_000 && !this.byKey.has(p.key))
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .slice(-(this.opts.max ?? SWIM_STORE_MAX));
+    // eviction reads the map from its oldest end, so restored plans go in front of any heard since
+    const heard = Array.from(this.byKey);
+    if (heard.length) this.byKey.clear();
+    for (const p of plans) { this.byKey.set(p.key, p); this.index(p); this.seed.delete(p.key); }
+    for (const [k, p] of heard) this.byKey.set(k, p);
+    this.evict(now);
+    return plans.length;
+  }
+
+  private index(p: StoredSwimPlan): void {
+    const add = (m: Map<string, Set<string>>, id: string) => {
+      const set = m.get(id) || new Set<string>();
+      set.add(p.key);
+      m.set(id, set);
+    };
+    if (p.callsign) add(this.keysByCallsign, p.callsign);
+    if (p.registration) add(this.keysByReg, p.registration);
+  }
+
   private keyFor(m: SwimFlightMessage, now: number): string | null {
     if (m.gufi) return `gufi:${m.gufi}`;
     if (!m.callsign) return null;
@@ -891,11 +1011,7 @@ export class SwimPlanStore {
       messageType: keep(m.messageType, prev?.messageType),
       flightStatus: keep(m.flightStatus, prev?.flightStatus),
       timestamp: m.timestamp ?? prev?.timestamp ?? null,
-      departureTime: m.departureTime ?? prev?.departureTime ?? null,
-      ...((m.arrivalTime ?? prev?.arrivalTime) != null
-        ? { arrivalTime: (m.arrivalTime ?? prev?.arrivalTime) as number,
-            arrivalTimeActual: m.arrivalTime != null ? !!m.arrivalTimeActual : !!prev?.arrivalTimeActual }
-        : {}),
+      ...mergeTimes(m, prev),
       ...((m.registration ?? prev?.registration) ? { registration: keep(m.registration ?? null, prev?.registration) as string } : {}),
       firstSeen: prev?.firstSeen ?? restored?.firstSeen ?? now,
       updatedAt: now,
@@ -912,17 +1028,8 @@ export class SwimPlanStore {
     }
     this.byKey.delete(key);
     this.byKey.set(key, merged);
-    if (merged.callsign) {
-      const set = this.keysByCallsign.get(merged.callsign) || new Set<string>();
-      set.add(key);
-      this.keysByCallsign.set(merged.callsign, set);
-    }
     if (prev?.registration && prev.registration !== merged.registration) this.unindexReg(prev.registration, key);
-    if (merged.registration) {
-      const set = this.keysByReg.get(merged.registration) || new Set<string>();
-      set.add(key);
-      this.keysByReg.set(merged.registration, set);
-    }
+    this.index(merged);
     this.evict(now);
     if (amended) {
       try { this.opts.onAmended?.(merged, amended); } catch (e) {
