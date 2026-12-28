@@ -6,6 +6,7 @@
 // Debris keeps the old fragment marker: nobody knows its shape.
 
 import type { ObjectType, RcsSize } from "../orbital/tle.js";
+import { fmtMeters } from "../units.js";
 
 export type SatTier = "exact" | "family" | "class";
 export interface SatDesign { model: string; tier: SatTier; /** what the model is of */ of: string; /** where the shape comes from */ source: string }
@@ -152,8 +153,7 @@ export const satSizeShare = (model: string): number => { const m = SAT_SIZE_M[mo
 /** The real size for the card, or null where the shape is a general one and nobody told us this craft's size. */
 export function satSizeText(x: SatDesign): string | null {
   const m = SAT_SIZE_M[x.model]; if (!m || x.tier === "class" || BOOMS_CUT.has(x.model)) return null;
-  const n = (v: number) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
-  return `${n(m * 3.28084)} ft (${n(m)} m) at its longest${x.tier === "family" ? ", for the sister design" : ""}`;
+  return `${fmtMeters(m, m < 10 ? 1 : 0)} at its longest${x.tier === "family" ? ", for the sister design" : ""}`;
 }
 
 /** One card line saying what the 3D shape is and where it comes from. */
