@@ -775,7 +775,7 @@ test("GET /api/data/aircraft/fleet — flights per tail from the archive, live o
     // a second aircraft known only by the registration on its archived fixes
     writeHour(base, "2026-11-16-10.jsonl", [
       { t: T0 / 1000 - 9000, i: "a5a5a5", la: 30, lo: -90, al: 2000, rg: "N55RG" },
-      { t: T0 / 1000 - 8940, i: "a5a5a5", la: 30.1, lo: -90, al: 2600, rg: "N55RG" },
+      { t: T0 / 1000 - 8940, i: "a5a5a5", la: 30.1, lo: -90, al: 2600, rg: "N55RG", ty: "GLF6" },
       { t: T0 / 1000 - 8880, i: "a5a5a5", la: 30.2, lo: -90, al: 3200, rg: "N55RG" },
     ]);
     live.state.set("ab8c8f", { hex: "ab8c8f", lon: -83.5, lat: 36.5, altFt: 12000, gsKt: 250, trk: 45, callsign: "N843S", type: "FA7X", cat: "A3", gnd: false, reg: "N843S", src: "adsblol", via: "tracked", seenAt: T0 - 20_000 });
@@ -785,6 +785,7 @@ test("GET /api/data/aircraft/fleet — flights per tail from the archive, live o
     const d = (await r.json()) as FleetBody;
     assert.equal(d.count, 5);
     const by = Object.fromEntries(d.aircraft.map((a) => [a.tail ?? a.hex, a]));
+    assert.equal((by.N55RG as unknown as { type: string }).type, "GLF6", "the type its archived fixes carry, for a plane that sends nothing now"); assert.equal((by.N404XX as unknown as { type: null }).type, null);
     // the tracked tail: its learned hex, one complete flight between two named airports, live on top
     const a = by.N843S;
     assert.equal(a.hex, "ab8c8f");

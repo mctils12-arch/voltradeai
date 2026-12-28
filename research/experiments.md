@@ -3,6 +3,29 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner request, Mon 09:27 ET) [REPAIR] — T-CLIENT (client/src/lib/{groundFill,photoTone}.ts + tests, new; client/src/lib/terrainBakeBatcher.ts + test; client/src/pages/datamap.tsx); shared: research/*, package.json — THE GROUND FILLS IN AT ONCE AND READS AS ONE PICTURE
+VERSION: v1.0.1878 (main at v1.0.1875).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+ASK (owner, with a photo of the tilted map following a plane): "It need to render way faster and not show tiles".
+IN THE PHOTO: a staircase of sharp tiles with a flat green sheet behind it, light and dark squares, some blurred ones.
+CAUSES (read in the code and in maplibre-gl 5.24):
+1. The green sheet is the pinned level 5 photo, 5 km a pixel. For a missing tile MapLibre looks for a coarser one only among those on the map: it does not ask for one and does not look in its own cache, so ground that comes into view has nothing else.
+2. A photo tile that had arrived was held back from the 3D ground by our own bake batcher until the camera had been still for 0.3 s, or for 2 s, and then one ground tile every 4 frames. Following a plane the camera never rests.
+3. Tilted 30 to 60 degrees without terrain, full-size tiles were asked for up to the horizon.
+4. From about level 12 on Esri's photo is made of scenes with a tone each; a tilted view shows several levels at once.
+5. MapLibre never asks again for a tile that failed: while testing, the photo server refused a while and whole views stayed green until the camera went elsewhere.
+CHANGED: 1 coarser levels are asked for first, kept, and stand in for whatever is missing; 2 a ground tile whose photo is complete is redrawn on the next frame, two a frame at most, one still filling every 0.4 s, everything else as before; 3 far ground takes larger tiles from 30 degrees on, in windows of a million CSS pixels or more, with half MapLibre's allowance for slant (its own rule left the distance soft); a phone's view stays as it was; 4 each tile from level 12 on takes the broad tone of the coarser one it lies in, one small draw per tile, detail untouched, open water keeps its own blue, and the photo's extra contrast and saturation ease off between zoom 9 and 12; 5 a failed tile in view is asked for again after 1.5, 4, 10, 30 and 60 s, not when the server has none (404).
+SIMULATED (MapLibre's own tile manager and camera, 32 requests at a time, 2560 x 1200, share of the screen with nothing but the level 5 sheet, average over 6 s): 1,500 px/s drag at 400 ms a tile 63% -> 7% (the first 0.4 s only); zoom 11 to 15 17% -> 7%; opening at 55 degrees without terrain 169 -> 91 tiles, all sharp after 2.4 -> 1.2 s. With terrain the coarse tiles add 14% to the load and the last sharp tile comes 0.15 to 0.4 s later.
+LIVE MAP, the owner's computer, 2560 x 1305, this code loaded into the open page, 4 layers on:
+- opening a tilted view (zoom 13, 60 degrees, no terrain), places not seen before, 4 pairs: 272-275 -> 118-128 tiles; green sheet gone never within 6.5 s -> 0.9-1.1 s; all sharp later than 6.5 s -> 4.0-4.4 s; middle frame 73-84 -> 38-50 ms.
+- the same place twice near Charlotte, new code first, so the old one had the browser's cache: all sharp 6.5 -> 3.6 s and 5.9 -> 3.5 s.
+- moving fast (20 times a 200 m/s plane), no terrain: green sheet 20% of the picture on average -> 0; middle frame 108 -> 66 ms.
+- opening with 3D terrain, 3 pairs: sheet gone 5.5-6.2 -> 1.5-2.4 s, all sharp 5.5-6.2 -> 4.6-5.5 s. Moving fast with it: sheet 29% -> 0.3%; middle frame 190 -> 123 ms.
+- phone size (412 x 860, on the computer): 1.0-1.2 s before and 1.2 s after; the far-tile rule was taken out for phones after this, because the distance was softer.
+LOOKED AT: Charleston (sea), Charlotte, Las Vegas, New York, Rocky Mountain National Park, farmland. South of Charlotte and near Atlanta blue, brown and green scenes now read as one ground; a faint line stays where two scenes meet.
+NOT DONE: a real phone; the retry was tested against MapLibre's own tile manager, not against a refusing server.
+ROLLBACK: revert. Every part falls back to MapLibre's own behaviour when a piece it reads is missing.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
@@ -128087,7 +128110,7 @@ AIRPORT CODES: the site's list knew airports by OurAirports' own ident only, and
 PICTURES: 244 types drawn from client/public/models by scripts/planeapp_pictures.ts, about 10 KB each.
 TESTS: client/src/planeapp/planeapp.test.ts, 31 (14 new). The page itself was also run in jsdom with saved real answers, 13 checks, signed in and as a visitor, and its map style passed MapLibre's validator.
 LIMITS: not seen on a phone. The page's own work with 9,000 made-up planes, in Node: one feed answer packed in 6.6 ms (worker), labels 0.2 ms a frame, airport search 1.7 ms a letter; four times that on a phone-speed processor still fits. Drawing is not in those figures. Timed in Chrome on a laptop (Iris Xe, 824 by 1,560 device pixels, 9,000 made-up planes, map moving): 16.7 ms between frames at zooms 3.6, 6 and 9, of which the page's own work is 9 to 12 ms. A processor three to four times slower was not timed; by that share it would give about 20 to 35 frames a second.
-FOUND IN CHROME, FIXED: (1) the owner's planes were placed with the selected plane's track layer, which knows no projection while no plane is open, so neither mark nor tail number showed; they now use the fleet layer's own frame, tested against MapLibre's globe transform. (2) The website's ten-minute speed lines are gone from this page: the approved pictures have none. (3) Names of water wait three zooms longer, so coves and creeks no longer take the room of towns.
+FOUND IN CHROME, FIXED: (1) the owner's planes were placed with the selected plane's track layer, which knows no projection while no plane is open, so neither mark nor tail number showed; they now use the fleet layer's own frame, tested against MapLibre's globe transform. (2) The website's ten-minute speed lines are gone from this page: the approved pictures have none. (4) A parked plane had no picture when neither the live feed nor the bundled registry knows it: GET /api/data/aircraft/fleet now gives the type code of its newest archived fix. (3) Names of water wait three zooms longer, so coves and creeks no longer take the room of towns.
 ROLLBACK: revert.
 STARVED: no.
 
