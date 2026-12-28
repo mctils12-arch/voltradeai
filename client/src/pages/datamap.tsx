@@ -2535,7 +2535,7 @@ const LegendPanel = memo(function LegendPanel({
                   <>
                     <span className="vt-legend-chip"><i style={{ background: "#ff9a4d" }} /> Inner belt: fast protons</span>
                     <span className="vt-legend-chip"><i style={{ background: "#59b8ff" }} /> Outer belt: fast electrons</span>
-                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. Shape and strength: NASA's AE-8/AP-8 average model. How full the outer belt is today: measured by NOAA's GOES satellite. The curls of smoke are decoration.</span>
+                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. How bright each belt is comes from what three NOAA and partner satellites counted: GOES today, MetOp-B and MetOp-C a few days back. NASA's AE-8/AP-8 average model fills in between them. The wisps are for looks.</span>
                   </>
                 )}
                 {enabled.surfacewater && (

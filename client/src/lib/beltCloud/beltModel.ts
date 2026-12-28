@@ -2,17 +2,20 @@
 // half: where it is, how full it is today, how the camera sees it, the words.
 //
 // WHAT IS MEASURED AND WHAT IS A MODEL (said in the panel too)
-//  · Shape and height: a MODEL. NASA's AE-8 (electrons over 2 MeV) and AP-8
-//    (protons over 10 MeV), long-run averages of satellite readings, baked by
-//    scripts/radiation_belts_build.py on a tilted, off-centre magnetic dipole
-//    (IGRF-14). Checked 2026-12-27 against the same model on the full IGRF
-//    field: correlation 0.96 to 1.00 from 3,000 km up. Below about 1,000 km the
-//    simple dipole is rough (0.64), so no reading near the ground is drawn from it.
-//  · How full the outer belt is: MEASURED. NOAA's GOES satellites count the same
-//    electrons at 35,786 km; the outer belt is brightened or dimmed by how far
-//    today's average is from the model's own value there. One place, applied to
-//    the whole belt: that step is an estimate.
-//  · The smoke: decoration. The gas is invisible; the models are smooth.
+//  · How much radiation is in each belt: MEASURED, by three satellites.
+//    NOAA's GOES counts electrons over 2 MeV at 35,786 km, minutes behind, and
+//    the cloud there is set to that count itself. MetOp-B and MetOp-C fly under
+//    every belt 14 times a day; their counts for the inner belt, the gap, the
+//    outer belt and the protons, days behind, are held to their own typical day
+//    and move each belt by as much (server/goesBelts.ts, metopBelts.ts).
+//  · Between and around those places: a MODEL, because no satellite is there to
+//    count. NASA's AE-8 (electrons over 2 MeV) and AP-8 (protons over 10 MeV),
+//    averages of satellite readings, baked by scripts/radiation_belts_build.py
+//    on a tilted, off-centre magnetic dipole (IGRF-14). Checked 2026-12-27
+//    against the same model on the full IGRF field: correlation 0.96 to 1.00
+//    from 3,000 km up. Below about 1,000 km the simple dipole is rough (0.64),
+//    so no reading near the ground is drawn from it.
+//  · The wisps: decoration, and they add nothing: 1 on average.
 //
 // TRUE SCALE: heights are not stretched. Nothing here is a dose or a forecast.
 //
@@ -192,21 +195,37 @@ export function uniformsOf(p: BeltPose): BeltUniforms {
 
 // ── today's reading ─────────────────────────────────────────────────────────
 
-/** GET /api/data/spaceweather/belts (server/goesBelts.ts) */
+/** GET /api/data/spaceweather/belts (server/goesBelts.ts, server/metopBelts.ts) */
 export interface BeltReading {
-  /** mean of the last day, electrons over 2 MeV per cm2 per s per steradian */
+  /** GOES: mean of the last day, electrons over 2 MeV per cm2 per s per steradian */
   electrons: number | null;
   /** newest 5-minute value and its time */
   latest: number | null; at: string | null;
   satellite: number | null;
   error?: string | null;
+  /** MetOp: how many times a typical day's count, by belt */
+  metop?: {
+    day: string | null; satellites: string[];
+    electrons: { inner: number | null; gap: number | null; outer: number | null };
+    protons: number | null; outerRank: number | null; error?: string | null;
+  } | null;
 }
 
-/** How far to move the outer belt's brightness, in field units (0 = the model as published). */
-export function outerShift(electrons: number | null | undefined): number {
-  if (electrons == null || !(electrons > 0)) return 0;
-  const span = FIELD.electron.hi - FIELD.electron.lo;
-  return Math.max(-0.3, Math.min(0.12, Math.log10(electrons / FIELD.geoElectronPerSr) / span));
+/** Today against the field, in field units: electrons in the inner belt, the gap, the outer belt, at GOES height; then the protons. 0 = NASA's average. */
+export interface BeltGains { electrons: readonly [number, number, number, number]; protons: number }
+export const NO_GAINS: BeltGains = { electrons: [0, 0, 0, 0], protons: 0 };
+/** limits: a storm brightens the cloud, never whites it out, and a quiet day never empties it */
+const LIMIT = { lo: -0.3, hi: 0.15 } as const;
+const inUnits = (times: number | null | undefined, c: { lo: number; hi: number }): number | null =>
+  times != null && times > 0 && Number.isFinite(times) ? Math.max(LIMIT.lo, Math.min(LIMIT.hi, Math.log10(times) / (c.hi - c.lo))) : null;
+
+/** Each belt gets its own measurement; the outer belt and its far edge stand in for each other when one is missing. */
+export function gainsOf(r: BeltReading | null): BeltGains {
+  const m = r?.metop?.electrons, geo = inUnits(r?.electrons == null ? null : r.electrons / FIELD.geoElectronPerSr, FIELD.electron), outer = inUnits(m?.outer, FIELD.electron);
+  return {
+    electrons: [inUnits(m?.inner, FIELD.electron) ?? 0, inUnits(m?.gap, FIELD.electron) ?? 0, outer ?? geo ?? 0, geo ?? outer ?? 0],
+    protons: inUnits(r?.metop?.protons, FIELD.proton) ?? 0,
+  };
 }
 
 /** NOAA alerts when these electrons pass 1,000 per cm2 per s per steradian; the other two steps are ours. */
@@ -216,27 +235,39 @@ export function beltLevel(electrons: number | null | undefined): "quiet" | "ordi
 }
 
 const ago = (ms: number): string => { const m = Math.max(0, Math.round(ms / 60_000)); return m < 90 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+/** "2026-12-24" to "Dec 24" (the satellites' own UTC day) */
+const dayText = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+/** 0.77 to "0.8 times a typical day" */
+const timesText = (v: number): string => (v >= 0.9 && v <= 1.1 ? "like a typical day" : `${v < 10 ? v.toFixed(1) : Math.round(v)} times a typical day`);
 
 /** The layer row's line. */
 export function beltStatusNote(r: BeltReading | null, nowMs: number, why: "below" | "flat" | null): string {
-  const at = r?.at ? Date.parse(r.at) : NaN, level = beltLevel(r?.electrons);
-  const today = r && level && Number.isFinite(at)
-    ? nowMs - at > 6 * 3_600_000 ? `outer belt ${level} when last measured, ${ago(nowMs - at)}` : `outer belt ${level} today (NOAA GOES${r.satellite ? `-${r.satellite}` : ""}, ${ago(nowMs - at)})`
-    : "today's reading not available, drawn at NASA's long-run average";
+  const at = r?.at ? Date.parse(r.at) : NaN, level = beltLevel(r?.electrons), m = r?.metop;
+  const far = r && level && Number.isFinite(at) ? `its far edge ${level} ${nowMs - at > 6 * 3_600_000 ? "when last measured" : "today"} (NOAA GOES${r.satellite ? `-${r.satellite}` : ""}, ${ago(nowMs - at)})` : null;
+  const heart = m?.day && m.electrons.outer != null ? `outer belt ${timesText(m.electrons.outer)} on ${dayText(m.day)} (NOAA, ${m.satellites.join(" and ")})` : null;
+  const today = heart && far ? `${heart}, ${far}` : heart ?? far?.replace(/^its far edge/, "outer belt") ?? "satellite counts not available, drawn at NASA's average";
   const seen = why === "below" ? "zoom out to see it" : why === "flat" ? "switch to the globe to see it" : null;
-  return [seen, today, "shape and height from NASA's model, at true scale; the smoke is decoration"].filter(Boolean).join(" · ");
+  return [seen, today, "true scale; NASA's model fills in between the satellites"].filter(Boolean).join(" · ");
+}
+
+/** What the satellites counted, for a height label; null with no reading. */
+export function markReading(m: HeightMark, r: BeltReading | null): string | null {
+  const day = r?.metop?.day, v = m.reads === "inner" ? r?.metop?.protons : m.reads === "outer" ? r?.metop?.electrons.outer : null;
+  if (day && v != null) return `${timesText(v)}, ${dayText(day)}`;
+  const level = m.reads === "goes" ? beltLevel(r?.electrons) : null;
+  return level ? `radiation ${level} today` : null;
 }
 
 // ── the height scale ────────────────────────────────────────────────────────
 
-export interface HeightMark { km: number; label: string; minor?: boolean; about?: boolean }
+export interface HeightMark { km: number; label: string; minor?: boolean; about?: boolean; reads?: "inner" | "outer" | "goes" }
 /** Heights above the equator. The two belt marks are where the model peaks (a test holds them to the field). */
 export const BELT_PEAK_KM = { inner: 4700, outer: 19100 } as const;
 export const HEIGHT_MARKS: readonly HeightMark[] = [
   { km: 420, label: "Space Station", minor: true },
-  { km: BELT_PEAK_KM.inner, label: "Inner belt, fast protons", about: true },
-  { km: BELT_PEAK_KM.outer, label: "Outer belt, fast electrons", about: true },
-  { km: 35786, label: "TV and weather satellites" },
+  { km: BELT_PEAK_KM.inner, label: "Inner belt, fast protons", about: true, reads: "inner" },
+  { km: BELT_PEAK_KM.outer, label: "Outer belt, fast electrons", about: true, reads: "outer" },
+  { km: 35786, label: "TV and weather satellites", reads: "goes" },
 ];
 export const markText = (m: HeightMark, units: UnitSystem, short = false): string => {
   // a belt has no edge: its strongest height is said to the nearest 100

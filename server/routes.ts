@@ -127,6 +127,7 @@ import { registerHurricaneRoutes } from "./nhcStorms";
 import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { createGoesBelts } from "./goesBelts";
+import { createMetopBelts } from "./metopBelts";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
 import { bootCensusPoll, latestImports, censusEnabled } from "./censusImports";
@@ -2180,11 +2181,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       events: snap.events,
     });
   });
-  const readGoesBelts = createGoesBelts(fetch); // today's outer radiation belt; asks NOAA at most every 10 min, only while someone has the layer on
+  // the radiation belts as three satellites count them; asks NOAA at most every 10 min (GOES) and 6 h (MetOp), only while someone has the layer on
+  const readGoesBelts = createGoesBelts(fetch), readMetopBelts = createMetopBelts(fetch);
   app.get("/api/data/spaceweather/belts", async (_req, res) => {
-    const r = await readGoesBelts();
-    res.set("Cache-Control", r.error ? "no-store" : "public, max-age=300");
-    res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov), US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km", ...r });
+    const [r, metop] = await Promise.all([readGoesBelts(), readMetopBelts()]);
+    res.set("Cache-Control", r.error || metop.error ? "no-store" : "public, max-age=300");
+    res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov); NOAA NCEI, POES/MetOp Radiation Belt Indices (data.ngdc.noaa.gov). US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km; metop = that day's counts as times each satellite's own median day over the last year", ...r, metop });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
     const hit = latestSpaceWeather();

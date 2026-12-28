@@ -52,7 +52,7 @@ export function useRadiationBelts(a: UseRadiationBeltsArgs): void {
       const load = (): void => {
         fetch("/api/data/spaceweather/belts", { signal: abort.signal })
           .then((r) => (r.ok ? r.json() : null))
-          .then((d: BeltReading | null) => { if (d) { reading = d; view?.setReading(d.electrons); } report(); })
+          .then((d: BeltReading | null) => { if (d) { reading = d; view?.setReading(d); } report(); })
           .catch(() => report()); // drawn at the model's average, and the row says so
       };
       load();

@@ -4,10 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mat4 } from "gl-matrix";
 import {
-  BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, beltLevel, beltStatusNote, fieldTexels, fluxAt,
-  markText, outerShift, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
+  BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, NO_GAINS, beltLevel, beltStatusNote, fieldTexels, fluxAt,
+  gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
-import { BELT_FRAG, BELT_JOIN, BELT_STEPS } from "./beltShader";
+import { BELT_COVER, BELT_FRAG, BELT_JOIN, BELT_STEPS, SMOKE, SMOKE_MEAN } from "./beltShader";
 
 /** a globe matrix like MapLibre's: x to 90E, y north, z to 0E, looking at (lat, lon) */
 function globeMatrix(lat: number, lon: number, dist: number, aspect: number): Float64Array {
@@ -85,22 +85,67 @@ test("the shader's frame is a turn of the real one, not a stretch", () => {
   assert.ok(u.dense < wide.dense, "thinner close in, so the map stays readable");
 });
 
-test("today's reading moves the outer belt, within limits, and a missing one leaves the model alone", () => {
-  assert.equal(outerShift(null), 0);
-  assert.equal(outerShift(0), 0);
-  near(outerShift(FIELD.geoElectronPerSr), 0, 1e-9, "the model's own level");
-  assert.ok(outerShift(20) < outerShift(300) && outerShift(300) < outerShift(9000));
-  assert.ok(outerShift(1e-6) >= -0.3 && outerShift(1e12) <= 0.12);
+const metop = { day: "2026-12-24", satellites: ["MetOp-B", "MetOp-C"], electrons: { inner: 0.72, gap: 0.27, outer: 0.8 }, protons: 1.01, outerRank: 0.4 };
+const reading = { electrons: 420, latest: 500, at: "2026-12-28T01:50:00Z", satellite: 19, metop };
+
+test("each belt is moved by its own count, within limits; a missing one leaves the model alone", () => {
+  assert.deepEqual(gainsOf(null), NO_GAINS);
+  assert.deepEqual(gainsOf({ ...reading, electrons: 0, metop: null }), NO_GAINS);
+  near(gainsOf({ ...reading, electrons: FIELD.geoElectronPerSr }).electrons[3], 0, 1e-9, "GOES at the model's own level");
+  const g = gainsOf({ ...reading, metop: { ...metop, electrons: { inner: 1, gap: 10 ** 0.4, outer: 0.1 } } });
+  near(g.electrons[0], 0, 1e-9, "typical inner belt"); near(g.electrons[1], 0.1, 1e-9, "0.4 of a decade, of the field's four"); near(g.electrons[2], -0.25, 1e-9, "a tenth");
+  near(gainsOf(reading).protons, Math.log10(1.01) / (FIELD.proton.hi - FIELD.proton.lo), 1e-9, "protons");
+  for (const wild of [1e-9, 1e12]) for (const v of gainsOf({ ...reading, electrons: wild, metop: { ...metop, electrons: { inner: wild, gap: wild, outer: wild } } }).electrons) assert.ok(v >= -0.3 && v <= 0.15);
+});
+
+test("the outer belt and its far edge stand in for each other when one is missing", () => {
+  const goes = gainsOf({ ...reading, metop: null }).electrons, low = gainsOf({ ...reading, electrons: null }).electrons;
+  assert.equal(goes[2], goes[3]); assert.notEqual(goes[3], 0);
+  assert.equal(low[3], low[2]); assert.notEqual(low[2], 0);
   assert.deepEqual([null, 5, 60, 500, 1000].map((v) => beltLevel(v)), [null, "quiet", "ordinary", "raised", "high"]);
 });
 
-test("the row says what is measured, how old it is, and what is decoration", () => {
-  const now = Date.parse("2026-12-28T02:00:00Z"), r = { electrons: 420, latest: 500, at: "2026-12-28T01:50:00Z", satellite: 19 };
-  assert.match(beltStatusNote(r, now, null), /raised today \(NOAA GOES-19, 10 min ago\).*NASA's model.*smoke is decoration/);
-  assert.match(beltStatusNote({ ...r, at: "2026-12-27T10:00:00Z" }, now, null), /when last measured, 16 h ago/);
-  assert.match(beltStatusNote(null, now, null), /not available, drawn at NASA's long-run average/);
-  assert.match(beltStatusNote(r, now, "below"), /^zoom out to see it/);
-  assert.match(beltStatusNote(r, now, "flat"), /^switch to the globe/);
+test("the row says what was counted, by whom and when, and what the model fills in", () => {
+  const now = Date.parse("2026-12-28T02:00:00Z");
+  assert.equal(beltStatusNote(reading, now, null), "outer belt 0.8 times a typical day on Dec 24 (NOAA, MetOp-B and MetOp-C), its far edge raised today (NOAA GOES-19, 10 min ago) · true scale; NASA's model fills in between the satellites");
+  assert.match(beltStatusNote({ ...reading, at: "2026-12-27T10:00:00Z", metop: null }, now, null), /^outer belt raised when last measured \(NOAA GOES-19, 16 h ago\)/);
+  assert.match(beltStatusNote({ ...reading, electrons: null }, now, null), /^outer belt 0\.8 times a typical day on Dec 24 \(NOAA, MetOp-B and MetOp-C\) ·/);
+  assert.match(beltStatusNote(null, now, null), /not available, drawn at NASA's average/);
+  assert.match(beltStatusNote(reading, now, "below"), /^zoom out to see it/);
+  assert.match(beltStatusNote(reading, now, "flat"), /^switch to the globe/);
+});
+
+test("the heights carry the counts made there", () => {
+  assert.deepEqual(HEIGHT_MARKS.map((m) => markReading(m, reading)), [null, "like a typical day, Dec 24", "0.8 times a typical day, Dec 24", "radiation raised today"]);
+  assert.deepEqual(HEIGHT_MARKS.map((m) => markReading(m, null)), [null, null, null, null]);
+});
+
+test("the wisps only move gas around: 1 on average over the outer belt", () => {
+  // the shader's own recipe, read on the shader's own noise
+  const N = 48, n = smokeNoise(N), wrap = (i: number): number => ((i % N) + N) % N;
+  const at = (c: number, p: number[]): number => {
+    const q = p.map((v) => v * N - 0.5), k = q.map(Math.floor), f = q.map((v, i) => v - k[i]);
+    let s = 0;
+    for (let d = 0; d < 8; d++) { const x = [d & 1, (d >> 1) & 1, (d >> 2) & 1]; s += n[(wrap(k[2] + x[2] + c * 17) * N + wrap(k[1] + x[1] + c * 29)) * N + wrap(k[0] + x[0] + c * 11)] * x.reduce((m, b, i) => m * (b ? f[i] : 1 - f[i]), 1); }
+    return s / 255;
+  };
+  const edges = /float n = smoothstep\(([\d.]+), ([\d.]+)/.exec(BELT_FRAG)!.slice(1).map(Number), fold = (v: number): number => 1 - Math.abs(2 * v - 1);
+  let sum = 0, count = 0;
+  for (let L = 3; L <= 6.5; L += 0.25) for (let k = 0; k < 40; k++) for (let z = -1; z <= 1; z += 0.5) {
+    const a = (k * Math.PI) / 20 + L, p = [L * Math.cos(a), L * Math.sin(a), z];
+    const s = [0, 1, 2].map((c) => at(c, p.map((v) => v * 0.13))), push = s.map((v) => (v - 0.5) * 2.6), w = p.map((v, i) => v + push[i]);
+    const strand = at(0, [Math.cos(a) * 0.62 + push[0] * 0.05, Math.sin(a) * 0.62 + push[1] * 0.05, Math.log(L) * 1.1 + push[2] * 0.05]);
+    const m = strand * 0.3 + s[0] * 0.22 + fold(at(0, w.map((v) => v * 0.21 + 0.11))) * 0.3 + fold(at(0, w.map((v) => v * 0.52 + 0.63))) * 0.24;
+    const t = Math.min(1, Math.max(0, (m - edges[0]) / (edges[1] - edges[0]))), nn = t * t * (3 - 2 * t);
+    sum += 1 - SMOKE + (SMOKE / SMOKE_MEAN) * nn; count++;
+  }
+  near(sum / count, 1, 0.06, "mean wisp");
+});
+
+test("see-through: the cloud covers under a quarter of what is behind it, less over the map", () => {
+  assert.ok(BELT_COVER <= 0.25);
+  assert.ok(BELT_JOIN.includes(`c.a * ${BELT_COVER.toFixed(2)}`));
+  assert.ok(uniformsOf(poseFromGlobeMatrix(globeMatrix(0, 0, 6, 1.6)) as BeltPose).ground < 0.5);
 });
 
 test("the smoke is the same every time, and wraps", () => {

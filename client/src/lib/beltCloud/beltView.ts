@@ -21,8 +21,8 @@ import { lodOpacity } from "../lod.ts";
 import { getUnits } from "../units.ts";
 import { BELT_FRAG, BELT_JOIN, BELT_VERT } from "./beltShader.ts";
 import {
-  BELT_LAYER_ID, BELT_LOD, BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, fieldTexels, markText, outerShift, poseFromGlobeMatrix, poseFromSpace, projectPose,
-  scaleAxis, smokeTexels, uniformsOf, type BeltPose, type SpaceEarth, type V3,
+  BELT_LAYER_ID, BELT_LOD, BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, fieldTexels, gainsOf, markReading, markText, NO_GAINS, poseFromGlobeMatrix, poseFromSpace, projectPose,
+  scaleAxis, smokeTexels, uniformsOf, type BeltGains, type BeltPose, type BeltReading, type SpaceEarth, type V3,
 } from "./beltModel.ts";
 
 /** one cloud */
@@ -33,7 +33,7 @@ export const MAX_PIXELS = { wide: 230_000, narrow: 90_000 } as const;
 const NOISE = 48;
 const FADE_HALF_LIFE_MS = 140;
 
-const UNIFORMS = ["cam", "fwd", "right", "up", "earth", "light", "near", "dense", "ground", "rMax", "shift", "alpha", "field", "noise", "front", "back", "part"] as const;
+const UNIFORMS = ["cam", "fwd", "right", "up", "earth", "light", "near", "dense", "ground", "rMax", "gain", "gainP", "alpha", "field", "noise", "front", "back", "part"] as const;
 interface Pass { program: WebGLProgram; at: Record<string, WebGLUniformLocation | null> }
 
 /** While the view moves the gas is worked out with fewer pixels, then once more in full when it stops. */
@@ -110,7 +110,7 @@ export class BeltRenderer {
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
   }
 
-  draw(pose: BeltPose | null, w: number, h: number, alpha: number, shift: number, dpr = 1, share = 1): void {
+  draw(pose: BeltPose | null, w: number, h: number, alpha: number, gains: BeltGains, dpr = 1, share = 1): void {
     const gl = this.gl;
     if (!gl || gl.isContextLost()) return;
     const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
@@ -125,7 +125,7 @@ export class BeltRenderer {
       gl.useProgram(pass.program);
       for (const n of ["cam", "fwd", "right", "up", "earth", "light"] as const) gl.uniform3f(pass.at[n], u[n][0], u[n][1], u[n][2]);
       gl.uniform1f(pass.at.near, u.near); gl.uniform1f(pass.at.dense, u.dense); gl.uniform1f(pass.at.ground, u.ground);
-      gl.uniform1f(pass.at.alpha, alpha); gl.uniform1f(pass.at.shift, shift);
+      gl.uniform1f(pass.at.alpha, alpha); gl.uniform4f(pass.at.gain, ...gains.electrons); gl.uniform1f(pass.at.gainP, gains.protons);
       gl.uniform2f(pass.at.part, pw / this.small.w, ph / this.small.h);
       const first = pass === this.gas;
       gl.bindFramebuffer(gl.FRAMEBUFFER, first ? this.target : null);
@@ -143,7 +143,7 @@ export class BeltRenderer {
 }
 
 /** Heights written beside the cloud, on a line out from the magnetic equator. Canvas 2D, only when the camera moved. */
-export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: number, pose: BeltPose, alpha: number): number {
+export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: number, pose: BeltPose, alpha: number, reading: BeltReading | null = null): number {
   ctx.clearRect(0, 0, w, h);
   const axis = scaleAxis(pose);
   const at = (km: number): { x: number; y: number } | null => {
@@ -171,7 +171,7 @@ export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: num
     if (m.minor && len < 1400) continue; // hard against the ground until close in
     ctx.beginPath(); ctx.moveTo(p.x - nx * 5, p.y - ny * 5); ctx.lineTo(p.x + nx * 5, p.y + ny * 5); ctx.stroke();
     // text starts at its mark and runs outward, clear of the globe, on the first free row
-    const text = markText(m, units, phone), tw = ctx.measureText(text).width, tx = Math.max(6, p.x - tw + 4);
+    const counted = phone ? null : markReading(m, reading), text = markText(m, units, phone) + (counted ? ` · ${counted}` : ""), tw = ctx.measureText(text).width, tx = Math.max(6, p.x - tw + 4);
     const row = Math.max(0, ends.findIndex((e) => e > tx + tw)), side = row % 2 ? 1 : -1;
     ends[row] = tx - 12;
     const ty = p.y + side * step * (row < 2 ? 1 : 2);
@@ -205,11 +205,13 @@ export class BeltView implements CustomLayerInterface {
   private h = 1;
   private alpha = 0;
   private target = 0;
-  private shift = 0;
-  private shiftTarget = 0;
+  private reading: BeltReading | null = null;
+  private gains = [0, 0, 0, 0, 0]; // eased toward the counts
+  private gainsTo = [0, 0, 0, 0, 0];
   private share: number = MOVING.start; // of the still picture's pixels, while moving
   private movedAt = -1e9;
   private sharp = true;
+  private relabel = false;
   private hidden: BeltHidden | undefined;
   private lastKey = "";
   private disposed = false;
@@ -240,12 +242,12 @@ export class BeltView implements CustomLayerInterface {
   }
 
   get error(): string | null { return this.renderer.error; }
-  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; shift: number; share: number; error: string | null } {
-    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: this.renderer.draws, marks: this.marks, drawMs: this.drawMs, shift: this.shift, share: this.sharp ? 1 : this.share, error: this.renderer.error };
+  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; gains: number[]; share: number; error: string | null } {
+    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: this.renderer.draws, marks: this.marks, drawMs: this.drawMs, gains: [...this.gains], share: this.sharp ? 1 : this.share, error: this.renderer.error };
   }
 
-  /** today's outer belt (data tick: sets a target only) */
-  setReading(electrons: number | null): void { this.shiftTarget = outerShift(electrons); }
+  /** today's counts (data tick: sets a target only) */
+  setReading(r: BeltReading | null): void { const g = gainsOf(r); this.reading = r; this.gainsTo = [...g.electrons, g.protons]; this.relabel = true; }
 
   // ── the map's side: the frame's matrix, nothing drawn ─────────────────────
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
@@ -286,7 +288,8 @@ export class BeltView implements CustomLayerInterface {
     let moved = false;
     if (Math.abs(this.alpha - this.target) > 0.004) { this.alpha = lerpTowards(this.alpha, this.target, FADE_HALF_LIFE_MS, dt); moved = true; }
     else if (this.alpha !== this.target) { this.alpha = this.target; moved = true; }
-    if (Math.abs(this.shift - this.shiftTarget) > 0.002) { this.shift = lerpTowards(this.shift, this.shiftTarget, 300, dt); moved = true; }
+    if (this.relabel) { this.relabel = false; moved = true; }
+    for (let i = 0; i < 5; i++) if (Math.abs(this.gains[i] - this.gainsTo[i]) > 0.002) { this.gains[i] = lerpTowards(this.gains[i], this.gainsTo[i], 300, dt); moved = true; }
     if (!this.sharp) {
       // the frame's own length says what this device can spare: give pixels back at once when it runs long
       if (dt > MOVING.slowMs) this.share = Math.max(MOVING.min, this.share * 0.8);
@@ -299,13 +302,13 @@ export class BeltView implements CustomLayerInterface {
   private paint(): void {
     const t0 = performance.now(), on = this.alpha > 0.004 && this.pose;
     const dpr = surfacePixelRatio();
-    this.renderer.draw(on ? this.pose : null, this.w, this.h, this.alpha, this.shift, dpr, this.sharp ? 1 : this.share);
+    this.renderer.draw(on ? this.pose : null, this.w, this.h, this.alpha, on ? { electrons: this.gains.slice(0, 4) as unknown as BeltGains["electrons"], protons: this.gains[4] } : NO_GAINS, dpr, this.sharp ? 1 : this.share);
     const cw = Math.round(this.w * dpr), ch = Math.round(this.h * dpr);
     if (this.scale.width !== cw || this.scale.height !== ch) { this.scale.width = cw; this.scale.height = ch; }
     const ctx = this.scale.getContext("2d");
     if (ctx) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.marks = on ? drawHeightScale(ctx, this.w, this.h, this.pose!, this.alpha) : (ctx.clearRect(0, 0, this.w, this.h), 0);
+      this.marks = on ? drawHeightScale(ctx, this.w, this.h, this.pose!, this.alpha, this.reading) : (ctx.clearRect(0, 0, this.w, this.h), 0);
     }
     this.drawMs = performance.now() - t0;
     setGauge("radiationBelts.drawMs", this.drawMs);

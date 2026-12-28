@@ -6,10 +6,19 @@
 // dipole and adds up a glowing gas. The Earth stops the walk, so the cloud
 // really goes behind the planet and in front of it.
 //
-// WHERE the gas is and how dense comes from the field. The SMOKE in it (u_noise)
-// is decoration on that shape: the models are smooth. The panel says so.
+// WHERE the gas is and how dense comes from the field times today's satellite
+// counts (u_gain, u_gainP). The SMOKE in it (u_noise) only moves gas around: it
+// thins one place by as much as it thickens the next, so on average every shell
+// is as bright as the counts say. The panel says so.
+//
+// SEE-THROUGH: the cloud is light added over the map, hardly any cover (u_cover),
+// so satellites, planes and the map's own layers stay readable under it.
 
 export const BELT_STEPS = 44;
+/** how much of the gas the smoke may move around (0 = perfectly smooth), and what the smoke noise averages (scripts and the test measure it) */
+export const SMOKE = 0.9, SMOKE_MEAN = 0.47;
+/** the most the cloud may cover of what is behind it; the rest is light added on top */
+export const BELT_COVER = 0.22;
 
 export const BELT_VERT = `#version 300 es
 out vec2 v_ndc;
@@ -31,7 +40,8 @@ uniform vec3 u_right;
 uniform vec3 u_up;
 uniform vec3 u_earth;  // the Earth's centre in the same frame
 uniform float u_rMax;
-uniform float u_shift; // how full the outer belt is today, in field units
+uniform vec4 u_gain;   // today against the field, in field units: electrons in the inner belt, the gap, the outer belt, at GOES height
+uniform float u_gainP; // the same for the protons
 uniform float u_near;  // nearer than this the gas is thinned, Earth radii
 uniform float u_dense; // thinner when close, so the planet stays the subject
 uniform vec3 u_light;  // where the light on the smoke comes from (decoration)
@@ -74,9 +84,10 @@ void main() {
     if (f.x + f.y > 0.02) {
       float L = r / max(1.0 - s * s, 0.02);
       float outer = smoothstep(2.3, 3.0, L);
-      float e = clamp(f.x + u_shift * outer, 0.0, 1.0);
+      float gain = mix(mix(u_gain.x, u_gain.y, smoothstep(1.6, 2.2, L)), mix(u_gain.z, u_gain.w, smoothstep(4.5, 6.6, L)), outer);
+      float e = clamp(f.x + gain * step(0.004, f.x), 0.0, 1.0);
       e = pow(smoothstep(0.42, 1.0, e), 1.5) * mix(0.55, 1.0, outer);
-      float q = pow(smoothstep(0.35, 1.0, f.y), 1.4);
+      float q = pow(smoothstep(0.35, 1.0, f.y + u_gainP * step(0.004, f.y)), 1.4);
       // smoke: strands that follow the field lines, torn and curled by a slow
       // swirl (reading the noise at a place another noise has pushed)
       vec3 swirl = texture(u_noise, p * 0.13).rgb; // three unlike noises in one read
@@ -86,17 +97,17 @@ void main() {
       float strand = texture(u_noise, vec3(dir * 0.62, log(L) * 1.1) + (w - p) * 0.05).r;
       float curl = 1.0 - abs(2.0 * texture(u_noise, w * 0.21 + 0.11).r - 1.0); // bright along thin sheets: wisps
       float fine = 1.0 - abs(2.0 * texture(u_noise, w * 0.52 + 0.63).r - 1.0);
-      float n = smoothstep(0.50, 0.92, strand * 0.30 + puff * 0.22 + curl * 0.30 + fine * 0.24);
-      e = max(0.0, e - (1.0 - n) * 0.66 * (1.05 - e)) * (0.07 + 1.5 * n * n);
-      q = max(0.0, q - (1.0 - n) * 0.50 * (1.05 - q)) * (0.18 + 1.25 * n * n);
+      float n = smoothstep(0.54, 0.84, strand * 0.30 + puff * 0.22 + curl * 0.30 + fine * 0.24);
+      float wisp = ${(1 - SMOKE).toFixed(2)} + ${(SMOKE / SMOKE_MEAN).toFixed(3)} * n; // 1 on average
+      e *= wisp; q *= wisp;
       // the gas around the camera itself is thinned, so the view is never fog
       float near = smoothstep(0.0, 1.0, t / u_near);
-      float sigE = 0.50 * e * near * u_dense, sigQ = 1.05 * q * near * u_dense, sig = sigE + sigQ;
+      float sigE = 0.20 * e * (0.6 + 0.4 * outer) * near * u_dense, sigQ = 0.46 * q * near * u_dense, sig = sigE + sigQ;
       if (sig > 0.002) {
         // a little relief: the side of each puff turned to the light is brighter
         float lit = 0.5 + 2.6 * (puff - texture(u_noise, (p + u_light * 0.6) * 0.13).r);
-        vec3 blue = mix(vec3(0.07, 0.17, 0.62), vec3(0.40, 0.84, 1.0), smoothstep(0.05, 0.95, e));
-        vec3 amber = mix(vec3(0.80, 0.24, 0.10), vec3(1.0, 0.76, 0.42), smoothstep(0.10, 1.0, q));
+        vec3 blue = mix(vec3(0.05, 0.16, 0.85), vec3(0.32, 0.86, 1.15), smoothstep(0.05, 1.1, e));
+        vec3 amber = mix(vec3(0.95, 0.22, 0.05), vec3(1.25, 0.70, 0.24), smoothstep(0.10, 1.3, q));
         float a = 1.0 - exp(-sig * min(ds, tEnd - t));
         sum += clear * a * mix(0.62, 1.28, clamp(lit, 0.0, 1.0)) * (blue * sigE + amber * sigQ) / sig;
         clear *= 1.0 - a;
@@ -136,5 +147,5 @@ void main() {
   vec4 front = soft(u_front, uv) * mix(1.0, u_ground, earth);
   vec4 back = soft(u_back, uv) * (1.0 - earth);
   vec4 c = front + back * (1.0 - front.a);
-  o = vec4(c.rgb, c.a * 0.85) * u_alpha; // premultiplied, a little more light than cover: it glows
+  o = vec4(c.rgb, c.a * ${BELT_COVER.toFixed(2)}) * u_alpha; // premultiplied: light over the map, hardly any cover
 }`;
