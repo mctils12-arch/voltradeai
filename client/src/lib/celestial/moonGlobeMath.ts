@@ -49,10 +49,9 @@ const KAGUYA_SCHEME: TrekScheme = {
 export const WHOLE_MOON_LEVEL = 10;
 
 /** Close-ups beyond the Apollo sites, 0.5 to 0.8 m a pixel. NASA Trek serves about 40 such mosaics; most are strips of
- *  different days side by side, with a step in light or place at every join. These were looked at and hold together. */
+ *  different days side by side, with a step in light or place at every join.
+ *  These two hold together on the globe; Tycho and Aristarchus were tried there too and showed their joins. */
 const NAC_AREAS: readonly (readonly [label: string, maxZ: number, lonMin: number, latMin: number, lonMax: number, latMax: number])[] = [
-  ["LRO_NAC_Mosaic_43S349E_50cmp", 14, -12.105, -43.643, -10.301, -42.323],    // Tycho, with its central peak
-  ["LRO_NAC_Mosaic_25N311E_50cmp", 14, -49.041, 24.089, -48.435, 25.290],      // Aristarchus
   ["LRO_NAC_Mosaic_19N005E_50cmp", 14, 5.229, 18.129, 5.505, 19.086],          // Ina
   ["LRO_NAC_Mosaic_0_82mpp_Shioli", 15, 25.060, -14.173, 25.844, -12.587],     // SLIM's landing site
 ];

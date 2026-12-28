@@ -103,7 +103,7 @@ void main(){
   // so a dark sea is not a black hole and the bright massifs beside it are not white paper
   float here=textureLod(uWac,vec2(uUnder.x*.15915494309+.5,.5-uUnder.y*.31830988618),7.).r;
   vLoc=max(textureLod(uWac,g,3.5).r,.03);
-  vExp=clamp(.08/max(pow(here,.7)*pow(vLoc,1.7),.008),.22,1.7);
+  vExp=clamp(.08/max(pow(here,.7)*pow(vLoc,1.7),.008),.22,2.6);
 }`;
 
 const FRAG = `#version 300 es
@@ -149,10 +149,10 @@ void main(){
       if(uGain.x>0.) g=mix(g,s.r*uGain.x,uHas.x);
       else {
         // a close-up strip: its broad brightness is taken from the picture under it, both averaged over the same
-        // ground (the strip's own average leaves out its see-through part), and its edge melts into that picture
+        // ground (see-through ground is black in the file, so every average is divided by how much of it is there), and its edge melts into that picture
         vec4 m=textureLod(uA,p,5.);
         float under=uHas.y>0.?textureLod(uB,tileUv(uUvB),uMatch).r*uGain.y:textureLod(uWac,q,0.).r;
-        g=mix(g,s.r*clamp(under/max(m.r/max(m.a,.02),.06),.3,3.),s.a*smoothstep(.45,.98,m.a)*uHas.x);
+        g=mix(g,s.r/max(s.a,.02)*clamp(under/max(m.r/max(m.a,.02),.06),.3,3.),s.a*smoothstep(.45,.98,m.a)*uHas.x);
       }
     }
     // the mosaics are close to linear light: a sunlit massif reads 200 beside ground at 55. Shown as they are, every
