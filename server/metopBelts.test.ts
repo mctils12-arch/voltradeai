@@ -2,7 +2,7 @@
 // Run: npx tsx --test server/metopBelts.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { METOP_BASE, MIN_DAYS, RETRY_MS, TTL_MS, combine, createMetopBelts, parseBeltFile } from "./metopBelts";
+import { METOP_BASE, METOP_MIN_DAYS, METOP_RETRY_MS, METOP_TTL_MS, combine, createMetopBelts, parseBeltFile } from "./metopBelts";
 
 // NOAA's own lines, bi_M03_2026.txt, 18 March 2026
 const REAL = `:Data_list: bi_M03_2026.txt
@@ -40,7 +40,7 @@ test("each satellite is held to its own typical day, then the two are averaged",
 test("a satellite without the newest day is left out, and too few days is not called typical", () => {
   const c = combine([{ name: "MetOp-B", days: parseBeltFile(year(2026, 150, 8)) }, { name: "MetOp-C", days: parseBeltFile(year(2026, 200, 6)) }]);
   assert.deepEqual(c.satellites, ["MetOp-C"]); assert.equal(c.electrons.outer, 3);
-  const few = combine([{ name: "MetOp-C", days: parseBeltFile(year(2026, MIN_DAYS - 1, 6)) }]);
+  const few = combine([{ name: "MetOp-C", days: parseBeltFile(year(2026, METOP_MIN_DAYS - 1, 6)) }]);
   assert.equal(few.day, null); assert.ok(few.error);
 });
 
@@ -56,11 +56,11 @@ test("in the first days of January last year's file carries it", async () => {
 test("asks once per 6 hours for everybody; a failed read keeps the last good day and says so", async () => {
   let t = Date.UTC(2026, 11, 28), up = true, asked = 0;
   const read = createMetopBelts(async () => { asked++; return up ? reply(year(2026, 300, 4)) : reply("", 503); }, () => t);
-  await Promise.all([read(), read()]); t += TTL_MS - 1; await read();
+  await Promise.all([read(), read()]); t += METOP_TTL_MS - 1; await read();
   assert.equal(asked, 4);
   up = false; t += 2;
   const bad = await read();
   assert.equal(bad.electrons.outer, 2); assert.match(bad.error!, /503/);
-  up = true; t += RETRY_MS + 1;
+  up = true; t += METOP_RETRY_MS + 1;
   assert.equal((await read()).error, null);
 });

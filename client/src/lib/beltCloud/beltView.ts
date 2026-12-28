@@ -142,53 +142,105 @@ export class BeltRenderer {
   }
 }
 
-/** Heights written beside the cloud, on a line out from the magnetic equator. Canvas 2D, only when the camera moved. */
-export function drawHeightScale(ctx: CanvasRenderingContext2D, w: number, h: number, pose: BeltPose, alpha: number, reading: BeltReading | null = null): number {
-  ctx.clearRect(0, 0, w, h);
+const FONT = (phone: boolean): string => `${phone ? 11 : 12}px Inter, system-ui, sans-serif`;
+
+/**
+ * Heights written beside the cloud, on a line out from the magnetic equator.
+ * Page elements that are only moved, never drawn again: a second canvas the
+ * size of the map cost 5 ms a frame on a laptop (measured 2026-12-28), these
+ * do not show in the reading.
+ */
+export class HeightScale {
+  readonly root = document.createElement("div");
+  private readonly line = this.part("height:1px;background:rgba(214,228,246,0.55)");
+  private readonly marks = HEIGHT_MARKS.map(() => ({
+    tick: this.part("width:1px;height:10px;margin-top:-5px;background:rgba(214,228,246,0.7)"),
+    lead: this.part("width:1px;height:1px;background:rgba(214,228,246,0.4)"),
+    text: this.part("white-space:nowrap;line-height:16px;margin-top:-8px;color:rgba(232,240,252,0.95);text-shadow:0 0 3px #04080f,0 0 3px #04080f,0 1px 2px #04080f"),
+  }));
+  private readonly widths = new Map<string, number>();
+  private readonly pen = document.createElement("canvas").getContext("2d");
+
+  constructor() {
+    this.root.className = "vt-belt-scale";
+    this.root.setAttribute("aria-hidden", "true");
+    this.root.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;contain:strict";
+  }
+  private part(css: string): HTMLElement {
+    const e = document.createElement("div");
+    e.style.cssText = `position:absolute;left:0;top:0;width:1px;transform-origin:0 0;display:none;will-change:transform;${css}`;
+    this.root.append(e);
+    return e;
+  }
+  private put(e: HTMLElement, transform: string | null): void {
+    const d = transform === null ? "none" : "block";
+    if (e.style.display !== d) e.style.display = d;
+    if (transform !== null) e.style.transform = transform;
+  }
+  private width(text: string, phone: boolean): number {
+    const key = `${phone}${text}`;
+    let v = this.widths.get(key);
+    if (v === undefined) { if (this.widths.size > 60) this.widths.clear(); if (this.pen) this.pen.font = FONT(phone); this.widths.set(key, (v = this.pen?.measureText(text).width ?? text.length * 7)); }
+    return v;
+  }
+
+  /** moves the labels to where the camera sees them; answers how many show */
+  place(pose: BeltPose | null, w: number, h: number, alpha: number, reading: BeltReading | null): number {
+    const layout = pose ? layoutHeightScale(pose, w, h, reading, (t) => this.width(t, w < 600)) : null;
+    this.root.style.opacity = layout ? String(alpha) : "0";
+    this.put(this.line, layout && `translate(${layout.from.x}px,${layout.from.y}px) rotate(${Math.atan2(layout.to.y - layout.from.y, layout.to.x - layout.from.x)}rad) scaleX(${layout.len})`);
+    const font = FONT(w < 600);
+    this.marks.forEach((m, i) => {
+      const l = layout?.labels[i] ?? null;
+      this.put(m.tick, l && `translate(${l.x}px,${l.y}px)`);
+      this.put(m.lead, l && `translate(${l.x}px,${Math.min(l.y, l.ty)}px) scaleY(${Math.max(1, Math.abs(l.ty - l.y) - 8)})${l.ty < l.y ? " translateY(8px)" : ""}`);
+      this.put(m.text, l && `translate(${l.tx}px,${l.ty}px)`);
+      if (l && m.text.textContent !== l.text) m.text.textContent = l.text;
+      if (m.text.style.font !== font) m.text.style.font = font;
+      m.text.style.lineHeight = "16px"; m.text.style.width = "auto";
+    });
+    return layout ? layout.labels.filter(Boolean).length : 0;
+  }
+}
+
+interface Pt { x: number; y: number }
+export interface ScaleLabel extends Pt { text: string; tx: number; ty: number; width: number }
+/** Where the line, the marks and their text go, in page pixels; null when the line would point nearly at the viewer. */
+export function layoutHeightScale(pose: BeltPose, w: number, h: number, reading: BeltReading | null, widthOf: (text: string) => number): { from: Pt; to: Pt; len: number; labels: Array<ScaleLabel | null> } | null {
   const axis = scaleAxis(pose);
-  const at = (km: number): { x: number; y: number } | null => {
+  const at = (km: number): Pt | null => {
     const r = 1 + km / EARTH_R_KM, p = projectPose(pose, [axis[0] * r, axis[1] * r, axis[2] * r]);
     return p && { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h };
   };
   // starts at the ground, or where it first comes out from behind the globe's edge
-  let from: { x: number; y: number } | null = null;
+  let from: Pt | null = null;
   for (let km = 0; km < BELT_PEAK_KM.inner && !(from = at(km)); km += 50);
   const to = at(HEIGHT_MARKS[HEIGHT_MARKS.length - 1].km);
-  // no line when it would point nearly at the viewer
-  if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 90) return 0;
-  ctx.globalAlpha = alpha;
-  ctx.strokeStyle = "rgba(214,228,246,0.55)"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
-  const len = Math.hypot(to.x - from.x, to.y - from.y), nx = -(to.y - from.y) / len, ny = (to.x - from.x) / len;
-  const phone = w < 600;
-  ctx.font = `${phone ? 11 : 12}px Inter, system-ui, sans-serif`; ctx.textBaseline = "middle";
-  let shown = 0;
-  const ends = Array<number>(6).fill(1e9), step = phone ? 20 : 18; // where each row of text ends: above, below, further above, further below...
-  const units = getUnits();
+  if (!from || !to) return null;
+  const len = Math.hypot(to.x - from.x, to.y - from.y), phone = w < 600, step = phone ? 20 : 18, units = getUnits();
+  if (len < 90) return null;
   // on a nearly level line every row keeps one height, so a gentle tilt can't push one label into the next
   const level = Math.abs(to.y - from.y) < 60, top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y);
-  for (const m of HEIGHT_MARKS) {
+  const placed: ScaleLabel[] = [];
+  const labels = HEIGHT_MARKS.map((m): ScaleLabel | null => {
     const p = at(m.km);
-    if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) continue;
-    if (m.minor && len < 1400) continue; // hard against the ground until close in
-    ctx.beginPath(); ctx.moveTo(p.x - nx * 5, p.y - ny * 5); ctx.lineTo(p.x + nx * 5, p.y + ny * 5); ctx.stroke();
+    if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) return null;
+    if (m.minor && len < 1400) return null; // hard against the ground until close in
     // text starts at its mark and runs outward, clear of the globe, on the first free row
     const counted = phone ? null : markReading(m, reading), name = markText(m, units, phone);
-    const place = (text: string): { text: string; tx: number; tw: number; row: number } => { const tw = ctx.measureText(text).width, tx = Math.max(6, p.x - tw + 4); return { text, tx, tw, row: ends.findIndex((e) => e > tx + tw) }; };
-    let l = place(counted ? `${name} · ${counted}` : name);
-    if (l.row < 0 && counted) l = place(name);
-    if (l.row < 0) continue; // no free row: left out, never written over another
-    const { text, tx, row } = l, side = row % 2 ? 1 : -1;
-    ends[row] = tx - 12;
-    const ty = (!level ? p.y : side < 0 ? top : bottom) + side * step * (1 + (row >> 1));
-    ctx.beginPath(); ctx.moveTo(p.x, p.y + side * 6); ctx.lineTo(p.x, ty - side * 8); ctx.stroke();
-    ctx.lineWidth = 3; ctx.strokeStyle = "rgba(4,8,16,0.8)"; ctx.strokeText(text, tx, ty);
-    ctx.fillStyle = "rgba(232,240,252,0.95)"; ctx.fillText(text, tx, ty);
-    ctx.lineWidth = 1; ctx.strokeStyle = "rgba(214,228,246,0.55)";
-    shown++;
-  }
-  ctx.globalAlpha = 1;
-  return shown;
+    for (const text of counted ? [`${name} · ${counted}`, name] : [name]) {
+      const width = widthOf(text), tx = Math.max(6, p.x - width + 4);
+      for (let row = 0; row < 6; row++) { // above, below, further above, further below...
+        const ty = (!level ? p.y : row % 2 ? bottom : top) + (row % 2 ? 1 : -1) * step * (1 + (row >> 1));
+        if (ty < 10 || ty > h - 10 || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
+        const label = { ...p, text, width, tx, ty };
+        placed.push(label);
+        return label;
+      }
+    }
+    return null; // no free place: left out, never written over another
+  });
+  return { from, to, len, labels };
 }
 
 export type BeltHidden = "below" | "flat" | null;
@@ -201,7 +253,7 @@ export class BeltView implements CustomLayerInterface {
   private readonly map: MapLibreMap;
   private readonly loop: FrameLoop;
   private readonly renderer: BeltRenderer;
-  private readonly scale: HTMLCanvasElement;
+  private readonly scale = new HeightScale();
   private readonly inSpace: () => boolean;
   private readonly spaceState: () => SpaceEarth | null;
   private readonly onHidden: (why: BeltHidden) => void;
@@ -235,10 +287,9 @@ export class BeltView implements CustomLayerInterface {
       return c;
     };
     const cloud = make("vt-belt-cloud");
-    this.scale = make("vt-belt-scale");
     // right above the map's picture, under its markers and every panel
     const mapCanvas = this.map.getCanvas();
-    mapCanvas.insertAdjacentElement("afterend", this.scale);
+    mapCanvas.insertAdjacentElement("afterend", this.scale.root);
     mapCanvas.insertAdjacentElement("afterend", cloud);
     this.renderer = new BeltRenderer(cloud);
     this.unregister.push(
@@ -307,15 +358,10 @@ export class BeltView implements CustomLayerInterface {
 
   private paint(): void {
     const t0 = performance.now(), on = this.alpha > 0.004 && this.pose;
-    const dpr = surfacePixelRatio();
+    // one picture dot per page pixel at most: the gas is soft, and only the Earth's cut edge would gain
+    const dpr = Math.min(1, surfacePixelRatio());
     this.renderer.draw(on ? this.pose : null, this.w, this.h, this.alpha, on ? { electrons: this.gains.slice(0, 4) as unknown as BeltGains["electrons"], protons: this.gains[4] } : NO_GAINS, dpr, this.sharp ? 1 : this.share);
-    const cw = Math.round(this.w * dpr), ch = Math.round(this.h * dpr);
-    if (this.scale.width !== cw || this.scale.height !== ch) { this.scale.width = cw; this.scale.height = ch; }
-    const ctx = this.scale.getContext("2d");
-    if (ctx) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.marks = on ? drawHeightScale(ctx, this.w, this.h, this.pose!, this.alpha, this.reading) : (ctx.clearRect(0, 0, this.w, this.h), 0);
-    }
+    this.marks = this.scale.place(on ? this.pose : null, this.w, this.h, this.alpha, this.reading);
     this.drawMs = performance.now() - t0;
     setGauge("radiationBelts.drawMs", this.drawMs);
   }
@@ -327,7 +373,7 @@ export class BeltView implements CustomLayerInterface {
     for (const u of this.unregister.splice(0)) u();
     try { if (this.map.getLayer(this.id)) this.map.removeLayer(this.id); } catch (e) { void e; /* the map went first */ }
     this.renderer.dispose();
-    this.scale.remove();
+    this.scale.root.remove();
     this.pose = null;
   }
 }

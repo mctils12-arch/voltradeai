@@ -20,11 +20,11 @@
 
 export const METOP_BASE = "https://data.ngdc.noaa.gov/instruments/solar-space-observing/particle-detectors/sem/poes-belt-indices";
 export const SATELLITES = [{ dir: "metop01", code: "M01", name: "MetOp-B" }, { dir: "metop03", code: "M03", name: "MetOp-C" }] as const;
-export const TTL_MS = 6 * 3_600_000;
-export const RETRY_MS = 10 * 60_000;
-const DAY_MS = 86_400_000;
+export const METOP_TTL_MS = 6 * 3_600_000;
+export const METOP_RETRY_MS = 10 * 60_000;
+const ONE_DAY_MS = 86_400_000;
 /** fewer days than this is no basis for "typical" */
-export const MIN_DAYS = 90;
+export const METOP_MIN_DAYS = 90;
 /** NOAA's sensor numbers: electrons over 300 keV (90-degree detector); protons 35 to 70 MeV (all directions) */
 const ELECTRONS = 5, PROTONS = 19;
 
@@ -63,12 +63,12 @@ type Ratios = Record<(typeof KEYS)[number], number | null>;
 
 /** A satellite's day against its own last 365 days. */
 export function againstTypical(days: readonly Day[], at: number): { ratio: Ratios; outerRank: number | null } | null {
-  const now = days.find((d) => d.at === at), past = days.filter((d) => d.at <= at && d.at > at - 365 * DAY_MS);
+  const now = days.find((d) => d.at === at), past = days.filter((d) => d.at <= at && d.at > at - 365 * ONE_DAY_MS);
   if (!now) return null;
   const ratio = {} as Ratios;
   for (const k of KEYS) {
     const v = past.map((d) => d[k]).filter(Number.isFinite).sort((a, b) => a - b);
-    ratio[k] = v.length >= MIN_DAYS && Number.isFinite(now[k]) ? now[k] / v[v.length >> 1] : null;
+    ratio[k] = v.length >= METOP_MIN_DAYS && Number.isFinite(now[k]) ? now[k] / v[v.length >> 1] : null;
   }
   const outer = past.map((d) => d.outer).filter(Number.isFinite);
   return { ratio, outerRank: ratio.outer === null ? null : outer.filter((v) => v < now.outer).length / outer.length };
@@ -109,7 +109,7 @@ export function createMetopBelts(fetchImpl: FetchLike, now: () => number = Date.
   };
   return function read(): Promise<MetopReading> {
     if (inFlight) return inFlight;
-    if (now() - triedAt < (held.error ? RETRY_MS : TTL_MS)) return Promise.resolve(held);
+    if (now() - triedAt < (held.error ? METOP_RETRY_MS : METOP_TTL_MS)) return Promise.resolve(held);
     triedAt = now();
     inFlight = (async () => {
       const got = await Promise.allSettled(SATELLITES.map(satellite));

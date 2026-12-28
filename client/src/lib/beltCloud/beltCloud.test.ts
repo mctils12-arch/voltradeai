@@ -7,6 +7,7 @@ import {
   BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, NO_GAINS, beltLevel, beltStatusNote, fieldTexels, fluxAt,
   gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
+import { layoutHeightScale, type ScaleLabel } from "./beltView";
 import { BELT_COVER, BELT_FRAG, BELT_JOIN, BELT_STEPS, SMOKE, SMOKE_MEAN } from "./beltShader";
 
 /** a globe matrix like MapLibre's: x to 90E, y north, z to 0E, looking at (lat, lon) */
@@ -172,4 +173,15 @@ test("the space view's camera sees the same Earth: right face up front, rolled a
   near((Math.atan2(dx, -dy) * 180) / Math.PI, 20, 1.5, "north leans clockwise by the roll");
   assert.equal(poseFromSpace({ anchor: base, bodies: [{ ...earth[0], behind: true }] }, w, h), null);
   assert.equal(poseFromSpace(null, w, h), null);
+});
+
+test("height labels never sit on each other, at any turn of the globe, computer or phone", () => {
+  let shown = 0;
+  for (const [w, h] of [[1280, 529], [1920, 1000], [390, 844]] as const) for (const dist of [5, 9, 17, 30]) for (let lon = -180; lon < 180; lon += 24) for (const lat of [-50, -20, 0, 22, 55]) {
+    const l = layoutHeightScale(poseFromGlobeMatrix(globeMatrix(lat, lon, dist, w / h))!, w, h, reading, (t) => t.length * 6.6);
+    const boxes = (l?.labels ?? []).filter((b): b is ScaleLabel => b !== null);
+    shown += boxes.length;
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) assert.ok(a.tx + a.width <= b.tx || b.tx + b.width <= a.tx || Math.abs(a.ty - b.ty) >= 12, `${w}x${h} ${dist} ${lat},${lon}: "${a.text}" on "${b.text}"`);
+  }
+  assert.ok(shown > 300, `${shown} labels placed`);
 });
