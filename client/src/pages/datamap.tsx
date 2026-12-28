@@ -229,6 +229,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
+import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
@@ -7108,6 +7109,8 @@ export default function DataMapPage() {
       // skipped every statement after it: GND SPD, VERT SPD, and the whole
       // follow-aircraft recenter block. Same expression as the paint closure.
       const altScale = terrainOn ? terrainExagRef.current : 1;
+      const groundM = terrainOn ? gZ / (altScale > 0 ? altScale : 1) : groundElevationSync(lon, lat);
+      const read = readout({ altM: alt, groundM, vsFpm, onGround: clock.live && flightOnGroundRef.current });
       // floating tag above the craft (screen-projected DOM chip, §4) —
       // display meters straight through (layer altScale is pinned 1)
       if (tag) {
@@ -7119,7 +7122,7 @@ export default function DataMapPage() {
           ? tailEnd.altDisp
           : (Number.isNaN(alt) ? gZ : displayAltReal(map, alt, lon, lat));
         const altEl = tag.querySelector<HTMLElement>(".alt");
-        const altTxt = ground ? "on ground" : Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
+        const altTxt = read.ground ? "On the ground" : Number.isNaN(alt) ? "alt n/a" : fmtMeters(alt);
         if (altEl && altEl.textContent !== altTxt) altEl.textContent = altTxt;
         // placed by the layer while it draws, never here: this runs before the frame, and the camera may still move
         layer.setTag({ mercX: mm.x, mercY: mm.y, altM: tagAlt }, placeFlightTag);
@@ -7134,37 +7137,14 @@ export default function DataMapPage() {
           const html = unit ? `${num} <small>${unit}</small>` : num;
           if (el && el.__vtHtml !== html) { el.innerHTML = html; el.__vtHtml = html; }
         };
-        if (ground) { // its height is the airport's, which the signal does not carry
-          set("alt", "Ground", null);
-          set("agl", "0", splitUnit(fmtMeters(0)).unit);
-        } else if (Number.isNaN(alt)) {
-          set("alt", "—", null);
-          set("agl", "—", null);
-        } else {
-          const fa = splitUnit(fmtMeters(alt));
-          set("alt", fa.num, fa.unit);
-          if (terrainOn) {
-            // AGL = MSL − real terrain under the craft (exaggeration undone)
-            const aglM = Math.max(0, alt - (altScale > 0 ? gZ / altScale : 0));
-            const fg = splitUnit(fmtMeters(aglM));
-            set("agl", fg.num, fg.unit);
-          } else {
-            // TERRAIN TOGGLE OFF (human 2026-07-20: "take the msl and if we
-            // know the ground point … calculate the agl") — the same global
-            // DEM is a plain tile set; decode it directly. null = the tile
-            // is still in flight → "—" this tick, real AGL the next.
-            const gDem = groundElevationSync(lon, lat);
-            if (gDem == null) {
-              set("agl", "—", null);
-            } else {
-              const fg = splitUnit(fmtMeters(Math.max(0, alt - gDem)));
-              set("agl", fg.num, fg.unit);
-            }
-          }
+        // one height of the ground for all of it: the 3D ground's own, else the elevation tiles (null while on the way)
+        for (const [k, m] of [["alt", read.mslM], ["agl", read.aglM]] as const) {
+          const f = m == null || Number.isNaN(m) ? null : splitUnit(fmtMeters(m));
+          set(k, f ? f.num : "—", f ? f.unit : null);
         }
         set("gs", gsKt == null ? "—" : String(Math.round(gsKt)), gsKt == null ? null : "kt");
-        set("vs", vsFpm == null ? "—" : `${vsFpm >= 0 ? "+" : ""}${Math.round(vsFpm)}`,
-          vsFpm == null ? null : "fpm");
+        set("vs", read.vsFpm == null ? "—" : `${read.vsFpm > 0 ? "+" : ""}${Math.round(read.vsFpm)}`,
+          read.vsFpm == null ? null : "fpm");
       }
       // FOLLOW AIRCRAFT is the nav rig's alone (MapNavCluster + lib/
       // planeCamera). The 300ms fallback recenter that lived here was a
