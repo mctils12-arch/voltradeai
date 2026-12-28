@@ -8956,6 +8956,7 @@ export default function DataMapPage() {
     //     tick when paused. The layer's glide runs at the sim rate between
     //     ticks under the same 2.5 sim-second honesty cap.
     const SAT_WARP_TICK_HZ = 4;
+    let satAsleep = false;
     let satWarpTimer: number | null = null;
     const stopSatWarpTimer = () => {
       if (satWarpTimer != null) { window.clearInterval(satWarpTimer); satWarpTimer = null; }
@@ -8966,7 +8967,8 @@ export default function DataMapPage() {
       const st = getSimClock();
       satLayerRef.current?.setTimeScale(st.rate); // 1 at realtime = identity
       stopSatWarpTimer();
-      if (lodPaused) { worker.postMessage({ type: "stop" }); return; }
+      satAsleep = document.hidden; // nobody sees them: no passes, and one at once on the way back
+      if (lodPaused || satAsleep) { worker.postMessage({ type: "stop" }); return; }
       if (isRealtime(st)) {
         worker.postMessage({ type: "start", hz: 1 }); // today's exact drive
         return;
@@ -9207,6 +9209,7 @@ export default function DataMapPage() {
             // coverage can read the whole sky between ticks (satRawPosRef).
             let posBuf = new Float32Array(m.buf);
             satRawPosRef.current = posBuf;
+            if (document.hidden && !satAsleep) applySatDrive(); // the page went to the background
             lastMeta = { shown: m.shown, deepSpaceSkipped: m.deepSpaceSkipped, invalidSkipped: m.invalidSkipped };
             const gmask = satGroupMaskRef.current;
             if (gmask) posBuf = applyGroupSentinel(posBuf, gmask);
@@ -9272,6 +9275,7 @@ export default function DataMapPage() {
 
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
+    const offSatWake = onTabResume(() => { if (satAsleep) applySatDrive(); });
     // [REPAIR 2026-12-08] satellites are COMPUTED movers (render/motionResume):
     // SGP4 gives the position at any instant, so a return after a cut
     // re-asserts the drive, which propagates at now at once (the `start`
@@ -9283,7 +9287,7 @@ export default function DataMapPage() {
       onResume: (ev) => { if (ev.snap) applySatDrive(); },
     });
 
-    return () => { offMover(); stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
+    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
