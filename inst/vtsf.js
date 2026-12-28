@@ -18,9 +18,9 @@ var VTSF = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // e.ts
-  var e_exports = {};
-  __export(e_exports, {
+  // e.tmp.ts
+  var e_tmp_exports = {};
+  __export(e_tmp_exports, {
     LUNAR_SITES: () => LUNAR_SITES,
     mountSpaceFrame: () => mountSpaceFrame
   });
@@ -3439,10 +3439,7 @@ void main(){
         }
         if (spentMs < SEND_MS && spentBytes < SEND_BYTES) {
           spentBytes += bytes;
-          const _t = performance.now();
           send();
-          const _d = performance.now() - _t;
-          if (_d > 25) globalThis.__ev?.push(Math.round(_t) + " send " + Math.round(_d) + " " + bytes);
           spentMs += deps.now() - t;
           return;
         }
@@ -3646,11 +3643,8 @@ void main(){
       const u2 = program();
       if (!u2) return false;
       const t0 = deps.now();
-      globalThis.__mk?.("start");
       const patches = updateFine(v, t0);
-      globalThis.__mk?.("fine");
       const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260, groundM: groundRadii(v, t0) * MOON_RADIUS_M, range: reliefAt && ranges.length ? (t) => rangeOf(ranges, t) : void 0 });
-      globalThis.__mk?.("select");
       const want = /* @__PURE__ */ new Map();
       const ask = (id, screen, dist) => {
         const key = tileKey(id);
@@ -3672,11 +3666,8 @@ void main(){
         if (up.level >= FIRST_TILE_LEVEL) ask(up, t.screen * 0.35, t.dist);
         if (isStrip(id)) ask(ancestor(id, WHOLE_MOON_LEVEL), t.screen * 0.2, t.dist);
       }
-      globalThis.__mk?.("want");
       streamer.select({ wanted: Array.from(want.values()) });
-      globalThis.__mk?.("sselect");
       streamer.pumpUploads();
-      globalThis.__mk?.("pump");
       const W = Math.max(1, Math.round(gl.drawingBufferWidth * scale)), H = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
       gl.viewport(0, 0, W, H);
       gl.clearColor(0, 0, 0, 0);
@@ -3729,9 +3720,7 @@ void main(){
         return [src ? src.gain : 1, f];
       };
       let bound;
-      globalThis.__mk?.("setup");
       tiles.sort((a, b) => a.dist - b.dist);
-      globalThis.__mk?.("sort");
       for (const t of tiles) {
         const f = t.frame;
         const rel = { x: f.c.x - v.eye.x, y: f.c.y - v.eye.y, z: f.c.z - v.eye.z };
@@ -3779,10 +3768,8 @@ void main(){
         gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
         drawn++;
       }
-      globalThis.__mk?.("loop");
       gl.bindVertexArray(null);
       frameMs = deps.now() - t0;
-      globalThis.__mk?.("end");
       return fading || fineLoading || streamer.inflightCount > 0;
     }
     function groundRadii(v, t) {
@@ -6077,11 +6064,9 @@ void main(){
         mapLight: realistic ? approachLitBlend(d.layoutDistM, R) : 1
       }, moonScale);
       const cv = moonGlobe.canvas;
-      globalThis.__mk?.("ret");
       const sw = Math.max(1, Math.round(cv.width * moonScale));
       const sh = Math.max(1, Math.round(cv.height * moonScale));
       ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
-      globalThis.__mk?.("drawImage");
       moonGlobeDrew = true;
       return true;
     }
@@ -7634,5 +7619,5 @@ void main(){
       }
     };
   }
-  return __toCommonJS(e_exports);
+  return __toCommonJS(e_tmp_exports);
 })();
