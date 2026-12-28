@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, groundBehind, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
+  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, FOLLOW_ZOOM_HOLD, groundBehind, rideZoom, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
 import { GlobeTransform, LngLat, type TestTransform } from "./orbital/mapTransformForTests.ts";
 import { FrameProjection, inDoubles, projectFrameToScreen } from "./glElev.ts";
 import { lonLatToMercator } from "./orbital/satBuffer.ts";
@@ -211,12 +211,35 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(nav, /if \(ft\) r\.goal\.zoom = zoomGoalStep\([^;]*closest\(ft, Math\.min\(maxZ, RIG_BUTTON_MAX_ZOOM\)\)/, "a held plane has its own end of the zoom");
   assert.match(page, /drawn: o, id: lv\.id, lengthM: flightModelRef\.current\?\.lengthM \}/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
+  assert.match(nav, /const zoom = rideZoom\(map\.getZoom\(\), /, "level flight is not a zoom on every frame");
   assert.match(nav, /const syncFromMap = \(\) => \{\s*lockRef\.current = null;/, "Follow off and on again glides from the view there is");
   const marker = page.slice(page.indexOf("const updateFlightMarker = "), page.indexOf("const paintFollowedTrail = "));
   assert.ok(marker.length > 500);
   assert.doesNotMatch(marker, /jumpTo\(/, "the 300 ms fallback recenter was a second writer");
   assert.match(nav, /new TwoFingerGesture\(\)/);
   assert.match(page, /dragScheme=\{flightFollow && detail\?\.kind === "aircraft" && !spaceActive\}/);
+});
+
+test("riding with a craft in level flight is not a zoom: the map's own zoom stands, the craft stays put", () => {
+  const at = (sec: number) => planeCamera({ lng: JET.lng, lat: JET.lat + (sec * 250) / 111_320, altM: JET.altM, bearing: 30, pitch: 60, craftZoom: 11, camPx: CAM_PX });
+  let live = at(0).zoom, steps = 0, drifted = 0;
+  for (let f = 1; f <= 600; f++) { // ten seconds north at 60 frames a second
+    const want = at(f / 60);
+    if (want.zoom !== at((f - 1) / 60).zoom) drifted++;
+    const z = rideZoom(live, want.zoom);
+    assert.ok(Math.abs(z - want.zoom) < FOLLOW_ZOOM_HOLD);
+    if (z !== live) { steps++; live = z; }
+  }
+  assert.ok(drifted > 500, "the exact zoom changes on nearly every frame");
+  assert.ok(steps <= 20, `${steps} steps in ten seconds`);
+  // the craft is on the view axis whatever the zoom, and the edge of a 4K view moves by under a tenth of a pixel
+  assert.ok(1920 * (Math.pow(2, FOLLOW_ZOOM_HOLD) - 1) < 0.1);
+});
+
+test("a zoom that is one is passed on exactly", () => {
+  assert.equal(rideZoom(11, 11.0004), 11.0004);
+  assert.equal(rideZoom(11, 10.2), 10.2);
+  assert.equal(rideZoom(11, 11), 11);
 });
 
 test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {

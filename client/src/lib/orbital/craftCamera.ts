@@ -203,7 +203,8 @@ export class CraftCamera {
     this.logFov.snap(Math.log(this.baseFov));
     this.near.set(0); this.near.go(1, nowMs, ENGAGE_MS);
     this.board.set(0);
-    const z = goal?.zoom ?? this.zoomFor("select", craft, now.zoom);
+    // as near as it was: the same zoom number stands for a longer way at the equator than in the north or south
+    const z = goal?.zoom ?? this.zoomFor("select", craft, zoomForRangeKm(r0, 0, this.vp()));
     this.logR.setTarget(this.clampLogR(Math.log(rangeKmForZoom(z, 0, this.vp()))));
     // the Earth stays in the first picture: a grazing tilt left over from the last view would look past it
     this.tilt.setTarget(clamp(goal?.tilt ?? Math.min(now.pitch, craft.altKm >= HIGH_KM ? 20 : 60), 0, TILT_MAX));
