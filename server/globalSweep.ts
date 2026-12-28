@@ -55,7 +55,7 @@
 // BANDWIDTH (politeness, measured sizes): type lane ≈ one full world pass
 // per minute ≈ 1 MB compressed ≈ 1.4 GB/day; disc lane at 0.15 req/s ×
 // ~25 KB ≈ 0.3 GB/day. Comparable to one browser left open on
-// globe.adsb.lol; halve the type lane with GLOBAL_SWEEP_TYPE_REFRESH_S=120.
+// adsb.lol's map; halve the type lane with GLOBAL_SWEEP_TYPE_REFRESH_S=120.
 
 import { mapPointAircraft } from "./aircraftTiling";
 import { ADSB_LOL_UA, adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
