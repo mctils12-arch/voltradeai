@@ -205,3 +205,22 @@ test("the map page installs it before the terrain's pictures, and hands them the
   assert.ok(a > 0 && b > a);
   assert.match(datamap.slice(b, b + 200), /photo\);/);
 });
+
+test("a tile that faded out on the flat map is drawn again when 3D ground wants it", async () => {
+  const run = async (fix: boolean) => {
+    const { tm, answer } = photo();
+    fillCoarseFirst(tm);
+    tm.setRasterFadeDuration(200);
+    const far = view(-80.95, 35.21, 12, 0), near = view(-80.95, 35.21, 14, 0);
+    for (const t of [far, near]) { tm.update(t); await answer(() => true); tm.update(t); }
+    const all: { fadingDirection: number | null; fadingRole: number | null; fadeOpacity: number; resetFadeLogic(): void }[] = tm._inViewTiles.getAllTiles();
+    const gone = all.filter((x) => x.fadeOpacity !== 0 && x.fadingRole === 1 && x.fadingDirection === 0);
+    for (const x of gone) { x.fadeOpacity = 0; if (!fix) x.resetFadeLogic = () => {}; } // drawn for 200 ms: the fade has run out
+    const t = view(-80.95, 35.21, 12, 60);
+    tm.update(t, ground); await answer(() => true); tm.update(t, ground);
+    return { gone: gone.length, holes: drawn(tm, t).filter((z) => z < 0).length, loaded: tm._inViewTiles.getAllTiles().every((x: { state: string }) => x.state === "loaded") };
+  };
+  const before = await run(false), now = await run(true);
+  assert.ok(before.gone > 0 && before.loaded && before.holes > 0, `loaded, and a hole all the same: ${JSON.stringify(before)}`);
+  assert.deepEqual([now.gone, now.holes], [before.gone, 0]);
+});
