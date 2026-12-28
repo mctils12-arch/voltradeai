@@ -23,6 +23,12 @@ async function buildAll() {
   console.log("building client...");
   await viteBuild();
 
+  // The plane app's own page (/planeapp/), built apart from the main site into
+  // dist/public/planeapp so neither one's file names change when the other does.
+  // After the client build, because that one empties dist/public.
+  console.log("building plane app...");
+  await viteBuild({ configFile: "vite.planeapp.config.ts" });
+
   // The on-device map store's worker (client/src/sw.ts): one small file at the
   // site's root, because a worker only covers addresses below its own.
   await esbuild({ entryPoints: ["client/src/sw.ts"], bundle: true, minify: true, format: "iife", platform: "browser", target: "es2020", outfile: "dist/public/sw.js", logLevel: "info" });
