@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { agoWords, landingLines, parseLanding } from "./landing";
-import { byDirection, fieldFit, niceMax, parseBoard, shown, type ArrivalsBoard } from "./airportArrivals";
+import { byDirection, fieldFit, headline, niceMax, parseBoard, shown, type ArrivalsBoard } from "./airportArrivals";
 
 const T = 1_798_480_000_000, clock = (ms: number) => `T${(ms - T) / 60_000 >= 0 ? "+" : ""}${Math.round((ms - T) / 60_000)}`;
 const est = { to: "side", words: "Terminal side", at: T + 7 * 60_000, early: T + 6 * 60_000, late: T + 9 * 60_000, basis: "204 recorded landings on 01L" };
@@ -62,4 +62,12 @@ test("the field is drawn north up, west to the left, in true proportion", () => 
   const f = fieldFit(b, 324, 34), [x1, y1] = f.at(35.2006, -80.9653), [x2, y2] = f.at(35.2253, -80.9674), [x3] = f.at(35.201, -80.9341);
   assert.ok(y2 < y1 && x1 < x3 && x2 < x1); assert.ok(Math.abs(Math.hypot(x2 - x1, y2 - y1) / (x3 - x1) - 2743 / 2835) < 0.02);
   assert.equal(parseBoard({ airport: "KCLT" }), null); assert.equal(parseBoard(b), b);
+});
+test("the airport row stays out of sight until a landing is heard, and a silent feed is not an empty runway", () => {
+  const b = { landings: 0, landings_24h: 0, landing_now: [], recent: [], feed: { enabled: true, off_reason: null, last_ok_at: T } } as unknown as ArrivalsBoard, ago = (ms: number) => `${ms / 60_000} min ago`;
+  assert.equal(headline(b, T, ago), null);
+  const some = { ...b, landings: 5, landings_24h: 2, recent: [{ down_at: T - 70 * 60_000 }] } as unknown as ArrivalsBoard;
+  assert.equal(headline(some, T, ago), "No landing in the last hour");
+  assert.equal(headline(some, T + 11 * 60_000, ago), "Last landing heard 81 min ago");
+  assert.equal(headline({ ...some, landing_now: [{ runway: "01L", n: 2 }, { runway: "36", n: 1 }] }, T, ago), "Landing now on 01L and 36");
 });

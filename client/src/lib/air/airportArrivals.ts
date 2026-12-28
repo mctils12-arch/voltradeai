@@ -52,3 +52,14 @@ export function fieldFit(b: ArrivalsBoard, w: number, pad: number): { h: number;
   return { h: Math.round((y1 - y0) * s + 2 * pad), at: (lat, lon) => [pad + (lon - x0) * k * s, pad + (y1 - lat) * s] };
 }
 export const niceMax = (m: number): number => { for (const t of [4, 6, 8, 10, 15, 20, 30, 45, 60]) if (m <= t) return t; return Math.ceil(m / 30) * 30; };
+
+/** has the airport's feed answered lately? A silent feed must not read as an empty runway. */
+export const FEED_STALE_MS = 10 * 60_000;
+/** The row's first line; null = nothing has been heard yet, so the row stays out of sight. */
+export function headline(b: ArrivalsBoard, now: number, ago: (ms: number) => string): string | null {
+  if (!b.landings && !b.landings_24h && !b.landing_now.length) return null;
+  if (b.landing_now.length) return `Landing now on ${b.landing_now.map((x) => x.runway).join(" and ")}`;
+  const last = b.recent[0]?.down_at ?? null, ok = b.feed?.last_ok_at ?? null;
+  if (b.feed && (ok == null || now - ok > FEED_STALE_MS)) return last ? `Last landing heard ${ago(now - last)}` : "Landings not read just now";
+  return "No landing in the last hour";
+}

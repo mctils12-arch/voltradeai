@@ -278,3 +278,11 @@ test("the routes: a visitor's airport list and plane answer leave out private, c
     assert.equal(board(tr, now, true).recent.length, 4);
   } finally { srv.close(); }
 });
+
+test("a plane heard last on short final keeps its runway until it is heard on the ground, and no longer than a minute past its time", () => {
+  const tr = new ArrivalTracker(KCLT), all = fly("01L", B9); let last = all[0];
+  for (const f of all) { if (f.onGround) break; tr.push(f); last = f; }
+  const fin = tr.onFinal(base.hex, last.t); assert.ok(fin);
+  assert.equal(landingView(tr, base.hex, Math.max(fin.lands_at, last.t) + 55_000)?.runway, "01L");
+  assert.equal(landingView(tr, base.hex, Math.max(fin.lands_at, last.t) + 61_000), null);
+});

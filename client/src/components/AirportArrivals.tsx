@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DIAGRAM_INK, warnDiagram } from "@/components/LandingRunway";
 import { editionWords, loadDiagram, releaseDiagram, runwayInCrop, type Diagram, type DiagramPlace } from "@/lib/air/airportDiagram";
-import { ARRIVALS_REFRESH_MS, ARRIVAL_AIRPORTS, byDirection, fieldFit, niceMax, parseBoard, type ArrivalRow, type ArrivalsBoard } from "@/lib/air/airportArrivals";
+import { ARRIVALS_REFRESH_MS, ARRIVAL_AIRPORTS, byDirection, fieldFit, headline, niceMax, parseBoard, type ArrivalRow, type ArrivalsBoard } from "@/lib/air/airportArrivals";
 import { agoWords } from "@/lib/air/landing";
 import { useCardFull } from "@/lib/detailCard";
 import { pollWhenVisible } from "@/lib/tabResume";
@@ -45,12 +45,12 @@ export function AirportArrivals({ code }: { code: string }) {
     const off = pollWhenVisible(load, ARRIVALS_REFRESH_MS);
     return () => { stopped = true; off(); ac?.abort(); };
   }, [on]);
-  if (!on || (!b && !failed)) return null;
-
   const now = Date.now();
-  const nowOn = b?.landing_now.length ? `Landing now on ${b.landing_now.map((x) => x.runway).join(" and ")}` : "No landing in the last hour";
-  const head = b ? nowOn : "Landings not read just now";
-  const sub = b ? `${b.taxiing.length ? `${b.taxiing.length} taxiing in. ` : ""}${b.landings_24h} landings timed in 24 hours` : null;
+  // nothing is shown until the feed has given a landing
+  const first = b ? headline(b, now, agoWords) : failed ? "Landings not read just now" : null;
+  if (!on || !first) return null;
+
+  const sub = b ? `${b.taxiing.length ? `${b.taxiing.length} taxiing in. ` : ""}${b.landings_24h} ${b.landings_24h === 1 ? "landing" : "landings"} in 24 hours` : null;
   return (
     <div data-testid="airport-arrivals-row" data-open={open ? "true" : undefined} className="vt-arrivals">
       <div className="vt-arrivals-head">
@@ -60,7 +60,7 @@ export function AirportArrivals({ code }: { code: string }) {
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden><path d="M3 20h18M4 6l14 7M4 6v5l14 2" /></svg>
           Landings
         </button>
-        <div className="vt-arrivals-words"><div className="vt-arrivals-first">{head}</div>{sub ? <div>{sub}</div> : null}</div>
+        <div className="vt-arrivals-words"><div className="vt-arrivals-first">{first}</div>{sub ? <div>{sub}</div> : null}</div>
       </div>
       {open && b ? (
         <ArrivalsBody b={b} now={now} sel={sel} onSel={setSel} />
@@ -75,7 +75,7 @@ export function ArrivalsBody({ b, now, sel, onSel }: { b: ArrivalsBoard; now: nu
       <FieldPicture b={b} sel={sel} />
       <TaxiPlot b={b} sel={sel} onSel={onSel} />
       <Landings b={b} now={now} />
-      <p className="vt-arrivals-note">{b.honesty}{b.private_hidden ? ` ${b.private_hidden} private, charter and company landings are counted, not listed.` : ""}</p>
+      <p className="vt-arrivals-note">{b.honesty}{b.private_hidden ? ` Counted but not listed: ${b.private_hidden} private, charter or company ${b.private_hidden === 1 ? "landing" : "landings"}.` : ""}</p>
     </div>
   );
 }
@@ -84,15 +84,16 @@ export function ArrivalsBody({ b, now, sel, onSel }: { b: ArrivalsBoard; now: nu
 function FieldPicture({ b, sel }: { b: ArrivalsBoard; sel: string | null }) {
   const [d, setD] = useState<Diagram | null>(null);
   const [about, setAbout] = useState(false);
-  const host = useRef<HTMLDivElement | null>(null);
+  const host = useRef<HTMLDivElement | null>(null), frame = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const ac = new AbortController();
     let got: Diagram | null = null;
-    loadDiagram(b.airport, DIAGRAM_INK, ac.signal).then((x) => { if (ac.signal.aborted) { releaseDiagram(x); return; } got = x; setD(x); }, warnDiagram);
+    const px = Math.ceil((frame.current?.clientWidth || W) * (window.devicePixelRatio || 1));
+    loadDiagram(b.airport, DIAGRAM_INK, ac.signal, px).then((x) => { if (ac.signal.aborted) { releaseDiagram(x); return; } got = x; setD(x); }, warnDiagram);
     return () => { ac.abort(); releaseDiagram(got); setD(null); };
   }, [b.airport]);
   useEffect(() => { if (d) host.current?.replaceChildren(d.canvas); }, [d]);
-  if (!d) return <Field b={b} sel={sel} />;
+  if (!d) return <div ref={frame}><Field b={b} sel={sel} /></div>;
   const { crop } = d.place;
   return (
     <figure className="vt-arr-plate">

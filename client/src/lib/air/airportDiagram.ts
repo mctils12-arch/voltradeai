@@ -63,13 +63,15 @@ export function editionWords(d: Pick<DiagramPlace, "cycle" | "from" | "to">): st
   return a && b ? `FAA airport diagram, ${a} to ${b}` : `FAA airport diagram, edition ${d.cycle}`;
 }
 
-/** The current chart, placed and recoloured. null = the FAA has none that can be placed. */
-export async function loadDiagram(airport: string, ink: [number, number, number], signal: AbortSignal): Promise<Diagram | null> {
+/** The current chart, placed and recoloured, `maxPx` on its longer side: a small box asks for the
+ *  size it shows, because fine print squeezed by the browser turns to grain. null = the FAA has none
+ *  that can be placed. */
+export async function loadDiagram(airport: string, ink: [number, number, number], signal: AbortSignal, maxPx = DIAGRAM_MAX_PX): Promise<Diagram | null> {
   const r = await fetch(diagramUrl(airport), { signal });
   if (!r.ok) throw new Error(`airport diagram HTTP ${r.status}`);
   const place = parseDiagram(await r.json());
   if (!place) return null;
-  const canvas = await renderPlate(place.url, { crop: place.crop, maxPx: DIAGRAM_MAX_PX, signal });
+  const canvas = await renderPlate(place.url, { crop: place.crop, maxPx: Math.min(DIAGRAM_MAX_PX, maxPx), signal });
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no 2d context");
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);

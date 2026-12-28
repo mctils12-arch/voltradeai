@@ -280,9 +280,11 @@ export class ArrivalTracker {
   /** a plane on final now: its runway and when it should touch down */
   onFinal(hex: string, now: number): { runway: string; lands_at: number } | null {
     const tr = this.planes.get(hex);
-    if (!tr?.final || tr.open || tr.last.onGround || now - tr.final.t > 60_000) return null;
+    if (!tr?.final || tr.open || tr.last.onGround || now - tr.final.t > FINAL_FRESH_MS) return null;
     const v = Math.max(80, tr.final.gsKt ?? 130) * MS_PER_M_KT;
-    return { runway: tr.final.runway, lands_at: Math.round(tr.final.t + ((tr.final.distM + TOUCH_PAST_M) / v) * 1000) };
+    const lands_at = Math.round(tr.final.t + ((tr.final.distM + TOUCH_PAST_M) / v) * 1000);
+    // the last seconds are often not heard: the approach stands until a minute after it should be down
+    return now > Math.max(tr.final.t, lands_at) + 60_000 ? null : { runway: tr.final.runway, lands_at };
   }
 }
 
