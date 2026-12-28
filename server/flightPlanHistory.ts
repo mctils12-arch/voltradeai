@@ -32,9 +32,10 @@ import type { Express } from "express";
 import {
   airportRefFromIdent, DeviationTracker, deviationAssessable, filedCandidate, fillFromLive, getFlightPlanContext,
   parsePlanQuery, planLiveLookup, DEVIATION_OFF_NM, DEVIATION_ON_NM, DEVIATION_CONSECUTIVE,
-  type PlanContext, type PlanRequest,
+  type PlanContext, type PlanRequest, planContextFor,
 } from "./flightPlans";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
 import {
   readArchivedVersions, FPV_READBACK_MAX_FILES, type ArchivedFlight, type FlightVersions, type PlanVersion,
 } from "./flightPlanVersionStore";
@@ -176,7 +177,7 @@ const THRESHOLDS = {
   terminalAreaNm: TERMINAL_AREA_NM, amendmentLinkSec: AMENDMENT_LINK_MS / 1000,
 };
 const PROVENANCE = {
-  plan: "FAA SWIM SFDPS flight-plan messages, as received (US airspace flights only)",
+  plan: "US flight-plan messages, as received (US airspace flights only)",
   positions: "ADS-B positions from community receivers (adsb.lol), from our own archive and live snapshot",
   derived: [
     "the drawable path of a plan sent as route text (our parser over FAA NASR/CIFP data)",
@@ -380,9 +381,14 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
     const r = emptyResponse(q, now, "withheld");
     return {
       ...r, privacy: "LADD", honesty: `${LADD_WITHHELD_NOTE} ${PLAN_HISTORY_HONESTY_NONE}`,
-      label: "WITHHELD — FAA-sourced flight plan data is not shown for this aircraft",
-      offRoute: { ...r.offRoute, reason: "not assessed: the route it would be judged against is FAA-sourced and withheld" },
+      label: "WITHHELD — filed flight plans are not shown for this aircraft",
+      offRoute: { ...r.offRoute, reason: "not assessed: the filed route it would be judged against is withheld" },
     };
+  }
+  if (cs && ctx.holdPlan?.(cs)) {
+    // held until the FAA's own list is in place: the same answer whether or not versions exist
+    const r = emptyResponse(q, now, "withheld");
+    return { ...r, honesty: `${PLAN_HELD_NOTE} ${PLAN_HISTORY_HONESTY_NONE}`, label: "WITHHELD — filed flight plans are shown for scheduled airline flights only for now" };
   }
   if (!cs) return emptyResponse(q, now, "the aircraft broadcasts no callsign, so there is no flight plan to look up");
   const store = ctx.versions ?? null;
@@ -446,8 +452,8 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
 
   if (!versions.length) {
     const reason = live
-      ? `an FAA plan is held for ${cs} but no message carrying its route has been received yet`
-      : `no FAA SWIM flight plan is held for ${cs} (flights outside US airspace have none; a plan leaves memory 6 hours after its last message)`;
+      ? `a filed plan is held for ${cs} but no message carrying its route has been received yet`
+      : `no US flight plan is held for ${cs} (flights outside US airspace have none; a plan leaves memory 6 hours after its last message)`;
     const r = emptyResponse(q, now, reason);
     return { ...r, plan: null, honesty: `${r.honesty} ${archive.note ? `On-disk versions: ${archive.note}.` : ""}`.trim() };
   }
@@ -530,7 +536,7 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
     ? "version 1 came from a flight-plan (FH) message that was the first message we received for this flight, with no amendment seen before it. An FH can be sent again later in a flight, so a plan amended before we first saw the flight would look the same."
     : "version 1 is the plan as we FIRST SAW it, not necessarily as filed: we began receiving this flight after its plan existed (or the server restarted), so earlier versions may exist that we never held.";
   const honesty =
-    `Flight plan versions for ${cs} from FAA SWIM SFDPS, matched to this aircraft by callsign. ` +
+    `Filed flight plan versions for ${cs}, matched to this aircraft by callsign. ` +
     `${outs.length} version${outs.length === 1 ? "" : "s"} returned` +
     (versionsMissing ? `, ${versionsMissing} more no longer held (per-flight memory cap; see versionsMissingBefore)` : "") + ". " +
     `${originalNote} ` +
@@ -539,7 +545,7 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
 
   return {
     hex: q.hex, callsign: cs, kind: "raw", source: "FILED_FAA",
-    label: `FILED — ${outs.length} version${outs.length === 1 ? "" : "s"} of the FAA SWIM flight plan ${current.departure ?? "?"}→${current.arrival ?? "?"}`,
+    label: `FILED — ${outs.length} version${outs.length === 1 ? "" : "s"} of the US flight plan ${current.departure ?? "?"}→${current.arrival ?? "?"}`,
     honesty, provenance: PROVENANCE,
     plan: {
       planFirstSeenMs, originalAsFiled, originalIsFirstSeen: !originalAsFiled, originalNote,
@@ -566,7 +572,8 @@ export function registerFlightPlanHistoryRoutes(app: Express, ctx: PlanContext =
     const q = parsePlanQuery(String(req.params.hex || ""), query);
     if ("error" in q) return res.status(400).json({ error: q.error });
     try {
-      res.json(await resolvePlanHistory(q, ctx, {
+      res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
+      res.json(await resolvePlanHistory(q, planContextFor(req, ctx), {
         allGeometry: String(query.geometry ?? "") === "all",
         searchArchive: String(query.archive ?? "") === "1",
       }));

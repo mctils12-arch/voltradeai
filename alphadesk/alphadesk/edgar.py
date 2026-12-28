@@ -148,8 +148,8 @@ def fetch_filings(
     Resolve CIK, pull recent submissions, and return the latest `limit` material
     filings. When `fetch_text` is set, download and extract plain text for up to
     `text_docs` of the newest documents (so the filing reasoner reads real
-    content); the rest carry metadata only. Raises on hard failure so the caller
-    can fall back to sample data.
+    content); the rest carry metadata only. Raises on hard failure; the caller then
+    reports that filings are not available.
     """
     tickers_json = json.loads(_http_get("https://www.sec.gov/files/company_tickers.json", ua, timeout))
     cik10 = resolve_cik(ticker, tickers_json)

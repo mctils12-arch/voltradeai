@@ -43,6 +43,7 @@ import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CA
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { holdUnlistedPlan } from "./filedPlanPrivacy";
 import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
@@ -79,7 +80,7 @@ import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
@@ -776,7 +777,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           if (lat == null || lon == null) return;
           vesselPositions.set(mmsi, {
             lat, lon,
-            sog: pos.Sog ?? null, cog: pos.Cog ?? null,
+            sog: aisSog(pos.Sog), cog: aisCog(pos.Cog),
             name: String(meta.ShipName || "").trim() || mmsi,
             at: Date.now(), ns: pos.NavigationalStatus ?? null,
           });
@@ -1027,11 +1028,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     tracked: () => trackedPoller.getRegistry().planes,
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
-    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
+    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c), Date.now, holdUnlistedPlan), // a not-live tail's FAA-filed plan + ETA (never LADD)
   });
   // GET /api/data/aircraft/filed/:ident — the FAA-filed route and times of an aircraft with no signal (server/filedRoute.ts)
   registerFiledRoute(app, {
-    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), cifp: () => getFlightPlanContext().cifp?.() ?? null,
+    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), hold: holdUnlistedPlan, cifp: () => getFlightPlanContext().cifp?.() ?? null,
   });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)

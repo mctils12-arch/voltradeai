@@ -12,7 +12,8 @@ structure is risk-defined by construction.
 from __future__ import annotations
 
 import math
-from typing import List, Optional
+import re
+from typing import List, Optional, Tuple
 
 from .models import OptionsSnapshot, OptionsStrategy
 
@@ -40,6 +41,42 @@ def expected_move(vol_annual: float, days: int = 30) -> float:
     return round(vol_annual * math.sqrt(days / 365.0), 4)
 
 
+_OCC = re.compile(r"^[A-Z.]{1,6}\d{6}([CP])\d{8}$")
+
+
+def implied_from_snapshots(snaps: dict) -> Tuple[Optional[float], Optional[float]]:
+    """(at-the-money implied vol, 25-delta put IV minus call IV) from Alpaca
+    option snapshots. Either is None when the quotes don't support it."""
+    quotes = {"C": [], "P": []}
+    for occ, s in (snaps or {}).items():
+        m = _OCC.match(str(occ))
+        iv, delta = (s or {}).get("impliedVolatility"), ((s or {}).get("greeks") or {}).get("delta")
+        if m and isinstance(iv, (int, float)) and isinstance(delta, (int, float)) and 0.03 < iv < 4:
+            quotes[m.group(1)].append((abs(float(delta)), float(iv)))
+
+    def near(side: str, target: float) -> Optional[float]:
+        # The mean of the closest few contracts, none further than 0.1 of delta.
+        close = sorted((abs(d - target), iv) for d, iv in quotes[side])[:3]
+        ivs = [iv for gap, iv in close if gap <= 0.1]
+        return sum(ivs) / len(ivs) if ivs else None
+
+    atm = [v for v in (near("C", 0.5), near("P", 0.5)) if v is not None]
+    put, call = near("P", 0.25), near("C", 0.25)
+    return (round(sum(atm) / len(atm), 4) if atm else None,
+            round(put - call, 4) if put is not None and call is not None else None)
+
+
+def premium_regime(snap: OptionsSnapshot) -> Tuple[Optional[bool], str]:
+    """Is option premium rich? By IV rank where there is one, else implied
+    against realized vol. (None, "") when neither can be read."""
+    if snap.iv_rank is not None:
+        return snap.iv_rank >= 50, f"IV rank {snap.iv_rank:.0f}"
+    if snap.iv_30d is not None and snap.hv_30d:
+        return snap.iv_30d >= snap.hv_30d * 1.1, (
+            f"implied volatility {snap.iv_30d:.0%} against {snap.hv_30d:.0%} realized")
+    return None, ""
+
+
 def _direction(verdict: str) -> str:
     v = verdict.lower()
     if "buy" in v:
@@ -52,15 +89,21 @@ def _direction(verdict: str) -> str:
 def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) -> OptionsStrategy:
     """Map verdict + IV regime + expected move to one defined-risk structure.
 
-    Premium-rich regimes (high IV rank) favor *selling* premium (credit
+    Premium-rich regimes (premium_regime) favor *selling* premium (credit
     spreads); cheap regimes favor *buying* it (debit spreads). Strikes are placed
     ~1 expected move out of the money. Neutral verdicts get an iron condor when
     premium is rich, otherwise a stand-aside.
     """
     direction = _direction(verdict)
-    em = snap.expected_move_30d or 0.05
-    ivr = snap.iv_rank if snap.iv_rank is not None else 50.0
-    rich = ivr >= 50  # elevated implied vol → sell premium
+    em = snap.expected_move_30d
+    rich, basis = premium_regime(snap)  # rich → sell premium
+    if rich is None or not em:
+        return OptionsStrategy(
+            structure="No options idea",
+            direction=direction,
+            rationale=("Implied volatility isn't available for this symbol, so there is no way to "
+                       "tell whether its options are cheap or expensive."),
+        )
 
     def strike(mult: float) -> str:
         if not price:
@@ -72,7 +115,7 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
             return OptionsStrategy(
                 structure="Iron condor",
                 direction="neutral",
-                rationale=(f"No directional edge and IV rank is elevated ({ivr:.0f}); "
+                rationale=(f"No directional edge and options are expensive ({basis}); "
                            "sell a range-bound, defined-risk condor to harvest premium."),
                 legs=[
                     f"Sell call {strike(+1)}, buy call {strike(+2)} (upper wing)",
@@ -83,7 +126,7 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
         return OptionsStrategy(
             structure="No options trade",
             direction="neutral",
-            rationale=(f"Directional edge is unclear and IV rank is low ({ivr:.0f}); neither "
+            rationale=(f"Directional edge is unclear and options are not expensive ({basis}); neither "
                        "buying nor selling premium is attractive. Stand aside."),
             legs=[],
             max_risk_note="No position.",
@@ -110,7 +153,7 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
     return OptionsStrategy(
         structure=structure,
         direction=direction,
-        rationale=(f"Verdict is {direction}; IV rank {ivr:.0f} ({'rich' if rich else 'cheap'}) → "
+        rationale=(f"Verdict is {direction}; options look {'expensive' if rich else 'cheap'} ({basis}), so "
                    f"{verb}. Strikes anchored to a ~{em:.0%} expected move."),
         legs=legs,
         max_risk_note=risk + " Defined-risk; education only.",

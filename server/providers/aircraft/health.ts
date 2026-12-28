@@ -17,6 +17,7 @@ import {
 } from "./index";
 import { aircraftRowsBySource, licenceRefusals } from "./licenceGate";
 import { providerBudgetStats, type BudgetStats } from "./budget";
+import { providerLaneStats, type LaneStats } from "./lane";
 import { providerBackoffStates, viewportOutageState, type BackoffState } from "./providerEvents";
 
 export interface ProviderUsageBlock {
@@ -76,6 +77,9 @@ export interface AircraftProvidersHealth {
   /** the shared request budget of each provider the legacy paths ask: used
    *  vs ceiling in the last minute, turns granted and refused by caller */
   budgets: Record<string, BudgetStats>;
+  /** the one send lane of each of them: requests sent and refusals (429, 503,
+   *  401, 403) by caller, and the backoff all paths keep together */
+  lanes: Record<string, LaneStats>;
   /** each provider's backoff state NOW, per request path (viewport,
    *  sweep-failover, tracked-backup; "governor" for adsb.lol). A path that
    *  has never backed off has no row. Each change also wrote one audit line. */
@@ -138,6 +142,7 @@ export function aircraftProvidersHealth(
   rowsBySource: Record<string, number> | null = aircraftRowsBySource(now),
   backoffStates: BackoffState[] = providerBackoffStates(),
   budgets: Record<string, BudgetStats> = providerBudgetStats(now),
+  lanes: Record<string, LaneStats> = providerLaneStats(now),
 ): AircraftProvidersHealth {
   const m = aircraftMode(env);
   const providers: Record<string, ProviderUsageBlock> = {};
@@ -183,6 +188,7 @@ export function aircraftProvidersHealth(
     legacy_uncleared: legacy,
     commercial_mode: { ...commercialModeReadout(rowsBySource, env, specs), requests_not_sent: licenceRefusals() },
     budgets,
+    lanes,
     backoff,
     viewport_feed: viewport,
     gates_top_level_status: false,
