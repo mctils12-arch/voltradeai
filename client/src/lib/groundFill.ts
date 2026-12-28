@@ -22,7 +22,10 @@
 //      sharpness on the screen: 123. A phone's view stays as it was.
 //   4. GROUND AHEAD. While the camera moves, the tiles it reaches in the next
 //      second and a half are asked for after those in view, not drawn.
-//   5. ASK AGAIN. MapLibre never asks again for a tile that failed, so a short
+//   5. GROUND ABOVE. The coarse ground a zoom out will show is there before the
+//      zoom out: at each of those levels, a view around the centre. 30 to 50
+//      small pictures on a large screen, about 15 on a phone, last in the queue.
+//   6. ASK AGAIN. MapLibre never asks again for a tile that failed, so a short
 //      refusal by the photo server (seen on the live map that day: a whole view
 //      of 267) left the green sheet until the camera went elsewhere.
 //
@@ -101,7 +104,7 @@ const AHEAD_MOST = 48;
 /** A camera that crosses more view widths a second than this has jumped. */
 const JUMP = 6;
 
-interface CameraLike { center?: { lng: number; lat: number }; width?: number; worldSize?: number }
+interface CameraLike { center?: { lng: number; lat: number }; width?: number; height?: number; worldSize?: number }
 /** Where the camera is going: its way over the last half second, as a share of the world per AHEAD_MS. */
 export function createHeading(): { see(tr: CameraLike | null | undefined, now: number): void; ahead(): [number, number] } {
   let seen: { x: number; y: number; t: number }[] = [], way: [number, number] = [0, 0];
@@ -143,6 +146,25 @@ export function tilesAhead(ideal: readonly TileIDLike[], [dx, dy]: readonly [num
   return [...fresh.values(), ...finer.values()].slice(0, AHEAD_MOST);
 }
 
+/** The coarsest level kept for a zoom out; below it the pinned level 5 photo is as good. */
+export const ABOVE_FROM = 6;
+/** What a zoom out will show, before it happens: for every zoom above this one, the coarse
+ *  tiles that stand in for a view of this size around the centre. Nearest zoom first. */
+export function tilesAbove(like: TileIDLike | undefined, cam: CameraLike | null | undefined, minzoom: number, idAt: (like: TileIDLike, x: number, y: number) => TileIDLike | null = neighbour): TileIDLike[] {
+  const c = cam?.center, out: TileIDLike[] = [];
+  if (!like || !c || !cam?.width || !cam.height) return out;
+  const s = Math.sin((c.lat * Math.PI) / 180), mx = c.lng / 360 + 0.5, my = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  for (let a = anchorLevel(like.canonical.z); a >= Math.max(ABOVE_FROM, minzoom); a -= STEP) {
+    // the widest view this level stands in for is two levels finer; a tile there is at least 181 pixels wide
+    const at = like.scaledTo(a), n = 2 ** a, rx = cam.width / (2 * 181 * 4), ry = cam.height / (2 * 181 * 4);
+    for (let y = Math.floor(my * n - ry); y <= Math.floor(my * n + ry); y++) for (let x = Math.floor(mx * n - rx); x <= Math.floor(mx * n + rx); x++) {
+      const id = idAt(at, x, y);
+      if (id) out.push(id);
+    }
+  }
+  return out;
+}
+
 export interface GroundFill {
   /** every tile the view wants of the photo over this ground tile has arrived (or never will) */
   whole(ground: GroundIDLike): boolean;
@@ -156,8 +178,10 @@ export function fillCoarseFirst(tm: PhotoManagerLike | null | undefined, now: ()
     || typeof tm._inViewTiles?.getTileById !== "function" || typeof tm._outOfViewCache?.has !== "function") return null;
   const stock = tm._updateRetainedTiles, stockUpdate = tm.update;
   const heading = createHeading();
+  let cam: CameraLike | null = null;
   const update = function (this: PhotoManagerLike, transform: unknown, terrain?: unknown): void {
-    heading.see(transform as CameraLike, now());
+    cam = transform as CameraLike;
+    heading.see(cam, now());
     stockUpdate.call(this, transform, terrain);
   };
   if (typeof stockUpdate === "function") tm.update = update;
@@ -170,10 +194,13 @@ export function fillCoarseFirst(tm: PhotoManagerLike | null | undefined, now: ()
     free();
     view = ideal;
     const next = tilesAhead(ideal, heading.ahead());
-    const anchors = anchorsFor([...ideal, ...next], this._source.minzoom);
-    for (const id of anchors) this._addTile(id); // asked for first: the queue is first come, first served
+    const first = anchorsFor([...ideal, ...next], this._source.minzoom), have = new Set(first.map((id) => id.key));
+    const finest = ideal.reduce<TileIDLike | undefined>((a, b) => (a && a.canonical.z >= b.canonical.z ? a : b), undefined);
+    const anchors = [...first, ...tilesAbove(finest, cam, this._source.minzoom).filter((id) => !have.has(id.key))];
+    for (const id of first) this._addTile(id); // asked for first: the queue is first come, first served
     const retain = stock.call(this, ideal, zoom);
     for (const id of next) { rule(this._addTile(id), false); retain[id.key] = id; } // after everything in view
+    for (let i = first.length; i < anchors.length; i++) this._addTile(anchors[i]);
 
     const wanted = new Set(ideal.map((id) => id.key));
     const standIn = new Set<string>();

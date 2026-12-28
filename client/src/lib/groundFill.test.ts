@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { anchorLevels, anchorsFor, AHEAD_MS, ASK_AGAIN_MS, askAgain, createHeading, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
+import { anchorLevels, anchorsFor, AHEAD_MS, ASK_AGAIN_MS, askAgain, createHeading, fewerFarTiles, fillCoarseFirst, installGroundFill, tilesAbove, type PhotoManagerLike } from "./groundFill.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -172,6 +172,37 @@ test("while the camera moves, the ground it reaches next is asked for after the 
   assert.ok(asked.length < n + 5); n = asked.length;
   for (; ms <= 2500; ms += 100) tm.update(view(lngAt(1000)), ground);
   assert.equal(asked.length, n, "nothing more once it rests");
+});
+
+test("a fast zoom out: MapLibre alone shows holes all the way up, the ground above leaves none", async () => {
+  const run = async (fill: boolean) => {
+    const { tm, asked, answer } = photo();
+    if (fill) fillCoarseFirst(tm);
+    const at = (z: number) => view(-80.2, 34.7, z, 0);
+    tm.update(at(16), ground); await answer(() => true); tm.update(at(16), ground); await answer(() => true);
+    const n = asked.length, holes: number[] = [];
+    for (let z = 15.5; z >= 7; z -= 0.5) { const t = at(z); tm.update(t, ground); holes.push(drawn(tm, t).filter((l) => l < 0 || Math.round(z + 1) - l > 5).length); } // nothing answers
+    return { n, worst: Math.max(...holes) };
+  };
+  const stock = await run(false), fill = await run(true);
+  assert.ok(stock.worst > 72, `MapLibre alone: ${stock.worst} of 144`);
+  assert.equal(fill.worst, 0);
+  assert.ok(fill.n - stock.n <= 60, `${stock.n} tiles, ${fill.n} with the ground above`);
+});
+
+test("the ground above is small, last in the queue, and stops at the pinned photo", () => {
+  for (const [w, h, most] of [[2560, 1305, 60], [412, 780, 27]]) {
+    const t = view(-80.2, 34.7, 17, 0, w, h), ideal = tiles(t), above = tilesAbove(ideal[0], t, 0);
+    assert.ok(above.length <= most, `${above.length} at ${w}`);
+    assert.deepEqual([...new Set(above.map((i) => i.canonical.z))], [15, 12, 9, 6]);
+    const { tm, asked } = photo();
+    fillCoarseFirst(tm);
+    tm.update(t, ground);
+    const wanted = new Set(ideal.map((i: { key: string }) => i.key)), last = asked.reduce((m, a, i) => (wanted.has(a.tile.tileID.key) ? i : m), 0);
+    const early = asked.slice(0, last).map((a) => a.tile.tileID.key), first = new Set(anchorsFor(ideal, 0).map((i) => i.key));
+    assert.ok(early.every((k) => wanted.has(k) || first.has(k)), "what is in view comes first");
+  }
+  assert.deepEqual(tilesAbove(undefined, null, 0), []);
 });
 
 test("a jump is not a direction, and a direction is never more than most of a view", () => {
