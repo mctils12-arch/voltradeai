@@ -120,7 +120,16 @@ export function detailFor(small: boolean, w: number, h: number): { errorTarget: 
   return small ? { errorTarget: Math.max(10, fit), pixelRatio: 2, maxMB: 512 } : { errorTarget: Math.max(8, fit), pixelRatio: 2, maxMB: 1024 };
 }
 /** The whole view is filled at this many times the final error first, then sharpened. */
-export const FIRST_PASS = 3;
+export const FIRST_PASS = 6;
+/** The camera has to rest this long before only the pieces in view are fetched. */
+export const LEAN_AFTER_MS = 300;
+/** Lean: only the pieces in view are fetched. Not lean: every coarser version and every neighbour too, so
+ *  that a new part of the city shows at once while the camera moves. True when this changed something. */
+export function setLean(tiles: { loadAncestors: boolean; loadSiblings: boolean }, on: boolean): boolean {
+  if (tiles.loadAncestors === !on) return false;
+  tiles.loadAncestors = tiles.loadSiblings = !on;
+  return true;
+}
 
 /** When a costly step runs: only after something changed, not sooner than `gapMs` after the last run;
  *  after a costly run it rests `share` times as long as that run took. */

@@ -12,7 +12,7 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, FIRST_PASS, GOOGLE_ROOT, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, FIRST_PASS, GOOGLE_ROOT, LEAN_AFTER_MS, Pace, detailFor, google3dFetch, rangeForZoom, setLean, zoomForRange } from "@/lib/google3d";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import "./google3dView.css";
@@ -50,7 +50,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
     tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
 
-    const draco = new DRACOLoader().setDecoderPath("/draco/");
+    const draco = new DRACOLoader().setDecoderPath("/draco/").preload(); // while the list of pieces is still on its way
     const copyrights = new Copyrights();
     let creditsDirty = false;
     tiles.registerPlugin({ name: "VOLTRADE_GOOGLE_PROXY", fetchData: google3dFetch(fetch.bind(window), setProblem) });
@@ -138,7 +138,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     };
 
     const seen = new Matrix4(), seenLens = new Matrix4();
-    let resized = true;
+    let resized = true, movedAt = 0;
     const size = () => {
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
       renderer.setSize(w, h);
@@ -156,7 +156,8 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       controls.update(Math.min(dt, 64) / 1000);
       camera.updateMatrixWorld();
       const moved = resized || !seen.equals(camera.matrixWorld) || !seenLens.equals(camera.projectionMatrix);
-      if (moved) { seen.copy(camera.matrixWorld); seenLens.copy(camera.projectionMatrix); choose.dirty = true; resized = false; }
+      if (moved) { seen.copy(camera.matrixWorld); seenLens.copy(camera.projectionMatrix); choose.dirty = true; resized = false; movedAt = now; }
+      if (setLean(tiles, tiles.errorTarget === detail.errorTarget && now - movedAt > LEAN_AFTER_MS)) choose.dirty = true;
       const t0 = performance.now();
       chose = false;
       tiles.update();

@@ -1,14 +1,15 @@
 // The way into Google 3D on the map: shown to the owner, over a city (zoom 13 and in), when the
-// server has a Google key. The viewer (three.js and the tile renderer) is loaded on the tap.
+// server has a Google key. The viewer (three.js and the tile renderer) is loaded once the button shows.
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type maplibregl from "maplibre-gl";
 import { apiRequest } from "@/lib/queryClient";
-import { CITY3D_MIN_ZOOM, pauseMap } from "@/lib/google3d";
+import { CITY3D_MIN_ZOOM, googleRoot, pauseMap } from "@/lib/google3d";
 import type { Place } from "./Google3dView";
 import "./google3dView.css";
 
-const Google3dView = lazy(() => import("./Google3dView"));
+const loadView = () => import("./Google3dView");
+const Google3dView = lazy(loadView);
 
 export default function Google3dButton({ map }: { map: maplibregl.Map }) {
   const me = useQuery({ queryKey: ["/api/auth/me"], queryFn: async () => (await apiRequest("GET", "/api/auth/me")).json(), staleTime: 60_000, retry: false });
@@ -27,11 +28,17 @@ export default function Google3dButton({ map }: { map: maplibregl.Map }) {
   const open = start !== null;
   useEffect(() => (open ? pauseMap(map) : undefined), [open, map]);
 
-  if (!isOwner || !(status.data as { enabled?: boolean } | undefined)?.enabled) return null;
+  const shown = isOwner && !!(status.data as { enabled?: boolean } | undefined)?.enabled;
+  // the viewer's own code is fetched once the button is on screen, so a tap does not wait for it
+  useEffect(() => { if (shown && close) void loadView().catch(() => {}); }, [shown, close]);
+
+  if (!shown) return null;
   return (
     <>
       {close && !start && (
         <button type="button" className="vt-g3d-open" onClick={() => {
+          // asked for together with the view; on a refusal the view asks again and shows the reason
+          void googleRoot(fetch.bind(window), Date.now()).catch(() => {});
           const c = map.getCenter();
           setStart({ lat: c.lat, lng: c.lng, zoom: map.getZoom(), bearing: map.getBearing() });
         }}>See this in Google 3D</button>
