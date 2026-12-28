@@ -128319,3 +128319,16 @@ KNOWN: trees are as they stood in 2014. A tree under a bridge is left out with i
 FALSIFIED BY: Midtown full screen over 10% slower a frame than 37.5 ms on the same laptop, over 510 MB held, or photos that look no sharper side by side.
 ROLLBACK: revert; the old tiles' names are unchanged.
 STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on London's walls: the City, the Barbican, St Paul's and the Shard (v1.0.1911)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2283 (better Midtown).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: photos on our own buildings made Midtown look real; London has the same shapes and only drawn walls. One flight's photos, all from the same summer morning, should fit each other better than Midtown's seven from 2009 to 2023.
+FOUND: Matt Brown's photos from an airship over London on July 8, 2026, on Wikimedia Commons, CC BY 4.0, 4032 x 3024, with place, height and zoom in their details. Current buildings, so nothing on the list of places that have changed since.
+SHIPPED: seven of them as the second set in shared/cityPhotoSets.ts. The site keeps its own copy of each, as for Midtown. Same drawing code, no new files, computers only. The credits page names the maker.
+CHECKED: cameras solved from each photo's own details plus three to ten known corners and tips; the points left over are off by 1 to 8 of the photo's 1,189 screen dots across, up to 17 at the Barbican's middle tower. londonPhotos.test.ts puts the Gherkin, a Barbican tower and the Shard's tip where the photos show them.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: the City's towers are seen from the south only; a north side repeats what is seen of the same building. The Walkie Talkie's outline in the source flares a little differently from the real one, so its edges may not meet the photo exactly.
+FALSIFIED BY: the City full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.

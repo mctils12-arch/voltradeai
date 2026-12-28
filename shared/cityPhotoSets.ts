@@ -40,6 +40,19 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: 675, y: 272, r: 66, photos: [], sign: [186, 216], what: "the owner's name on top of 101 Park Avenue" },
     { x: 150, y: 184, r: 26, photos: ["b09", "n09"], stands: true, what: "400 Fifth Avenue, 2010" },
   ],
+}, {
+  // seven views from one airship flight on 8 July 2026, so nothing in them is out of date and there are no gaps
+  id: "london", lng: -0.0880, lat: 51.5120, reach: 2400,
+  photos: [
+    { id: "lc26", title: "City of London building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/5f/City_of_London_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [575.9975, -389.0394, 340.1262, -15.2338, -11.6444, 0.3569, 5344.9332, -0.0017, -2.4207, -0.4226], haze: 0.00006, veil: 0.6 },
+    { id: "lf26", title: "20 Fenchurch Street and City of London building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/51/20_Fenchurch_Street_and_City_of_London_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [413.6545, -349.4836, 338.9938, -4.1871, -27.7287, -3.0726, 3135.4625, 0.0047, -5.883, 0.031], haze: 0.00006, veil: 0.6 },
+    { id: "lt26", title: "City of London tall building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "e/ee/City_of_London_tall_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [1293.4161, -542.7623, 349.6725, -46.1067, -10.6503, 2.1022, 8956.1337, -0.0014, 0.5406, -0.5709], haze: 0.00006, veil: 0.6 },
+    { id: "lg26", title: "30 St Mary Axe (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "8/8f/30_St_Mary_Axe_2026-07-08.jpg", width: 4032, height: 3024, cam: [141.5809, -273.5917, 334.0204, 31.5192, -16.0334, -6.9999, 5607.0361, -0.0016, -1.5453, 0.2896], haze: 0.00006, veil: 0.6 },
+    { id: "lp26", title: "St. Paul's Cathedral and One New Change (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/0c/St._Paul%27s_Cathedral_and_One_New_Change_2026-07-08.jpg", width: 4032, height: 3024, cam: [-774.4738, -213.7474, 345.3529, 18.2818, -26.1816, -1.2875, 2976.5423, -0.0072, -3.1285, -8.7009], haze: 0.00006, veil: 0.6 },
+    { id: "lb26", title: "Barbican Estate (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "a/a8/Barbican_Estate_2026-07-08.jpg", width: 4032, height: 3024, cam: [-1097.1505, -154.9333, 308.15, 31.25, -10.3995, -1.655, 12301.2074, 0.0025, 4.1428, 1.1477], haze: 0.00006, veil: 0.6 },
+    { id: "ls26", title: "The Shard and London Bridge station (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "c/cd/The_Shard_and_London_Bridge_station_2026-07-08.jpg", width: 4032, height: 3024, cam: [165.3703, -306.357, 335.2135, -176.6936, -19.7016, -4.199, 4063.3217, 0.0348, -12.5754, 2.8143], haze: 0.00006, veil: 0.6 },
+  ],
+  gaps: [],
 }];
 
 /** the file a photo is fetched as: Commons serves a few fixed widths, and the original when it is no larger than that */
