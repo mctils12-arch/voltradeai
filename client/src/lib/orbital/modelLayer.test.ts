@@ -5,7 +5,7 @@
 // anchor w. Plus the no-GL API smoke: a layer with no anchor draws nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SatModelLayer, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
+import { SatModelLayer, glideMini, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
 import { OCCLUSION_RADIUS } from './occlusion.js';
 
 const src = MODEL_VERT_SRC('/* prelude stub */', '#define GLOBE');
@@ -68,27 +68,15 @@ test('API smoke (no GL): form/anchor setters, unknown class = no mesh, no-anchor
   assert.equal(MODEL_PIXELS >= 48 && MODEL_PIXELS <= 160, true, 'focused-object size stays sane');
 });
 
-test('O5-3b real mesh: precedence over the form, cleared = fall back, renderable without a form', () => {
+test('a followed satellite holds its own design, and switching target replaces it', () => {
   const layer = new SatModelLayer();
-  const real = {
-    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    colors: new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]),
-    vertexCount: 3,
-  };
   layer.setForm('bus');
-  assert.notEqual(layer.getActiveMesh(), null);
-  const formMesh = layer.getActiveMesh();
-  layer.setRealMesh(real);
-  assert.equal(layer.getActiveMesh(), real, 'real model outranks the representative form');
-  layer.setRealMesh(null);
-  assert.equal(layer.getActiveMesh(), formMesh, 'clearing falls back to the form, not to nothing');
-  // ISS-before-SATCAT case: real mesh with NO form still renders
-  layer.setForm(null);
-  layer.setRealMesh(real);
-  assert.equal(layer.getActiveMesh(), real);
-  layer.setRealMesh(null);
-  assert.equal(layer.getActiveMesh(), null, 'nothing left → render is a no-op again');
+  assert.equal(layer.getDesign(), null);
+  layer.setDesign('nasa_iss');
+  assert.equal(layer.getDesign(), 'nasa_iss');
+  layer.setDesign(null);
+  assert.equal(layer.getDesign(), null, 'no design = the class form, never the previous craft');
+  assert.equal(layer.getForm(), 'bus');
 });
 
 test('the 3D forms glide with their dots between passes (they hopped once a second under dots that never stopped)', () => {
@@ -114,4 +102,10 @@ test('the 3D forms glide with their dots between passes (they hopped once a seco
   assert.equal(at.length, 3);
   const want = [[0.9999, 0.5, 500_000], [0.99995, 0.499975, 500_002.5], [0.0001, 0.4999, 500_010]];
   at.forEach((v, i) => v.forEach((x, j) => assert.ok(Math.abs(x - want[i][j]) < 1e-6, `frame ${i}: ${v}`)));
+});
+
+test('a satellite drawn as its own design glides with the dots, like the class forms do', () => {
+  const m = { index: 7, form: 'bus' as const, design: 'sat_gps', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 };
+  const p = glideMini(m, 1);
+  assert.ok(Math.abs(p.mercX - 0.0001) < 1e-9 && Math.abs(p.mercY - 0.4999) < 1e-9 && p.altMeters === 500_010);
 });

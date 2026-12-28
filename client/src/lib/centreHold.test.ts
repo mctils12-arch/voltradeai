@@ -53,7 +53,18 @@ test("Follow is a lock: a drag does not end it here", () => {
   assert.equal(r.released, 0);
   assert.equal(r.hold.busy(), false, "and the camera rig keeps the camera under one finger");
   r.touch("pointerdown", 2, 200, 100);
-  assert.equal(r.hold.busy(), true, "two fingers have it");
+  assert.equal(r.hold.busy(), false, "under two as well: it reads them itself, or the plane is lost for the length of a pinch");
+});
+
+test("a centered plane: one finger may be a drag, so the rig waits; two are a pinch the rig reads", () => {
+  const r = rig({ riding: true });
+  r.touch("pointerdown", 1, 100, 100);
+  assert.equal(r.hold.busy(), true);
+  r.touch("pointerdown", 2, 200, 100);
+  assert.equal(r.hold.busy(), false);
+  assert.equal(r.map.transformCameraUpdate, null, "one writer");
+  r.touch("pointermove", 1, 40, 160); r.touch("pointermove", 2, 260, 160);
+  assert.equal(r.released, 0);
 });
 
 test("a pinch keeps the object in the center although it also pans, and the hook goes when it ends", () => {

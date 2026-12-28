@@ -42,6 +42,7 @@ import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
+import { dayTraceSource } from "./dayTraceSource";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
 import { holdUnlistedPlan } from "./filedPlanPrivacy";
@@ -82,7 +83,7 @@ import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
-import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, aisSize, aisHeading, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
@@ -622,10 +623,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // key, a lazy singleton subscriber keeps an in-memory latest-positions map
   // (US coastal boxes, PositionReports only), pruned for staleness and
   // capped in size. The frontend polls this route only (boundary rule).
-  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null }> = new Map();
+  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null; hdg?: number | null }> = new Map();
   // Static data (ship type, destination) arrives in separate AIS messages —
   // kept in a side map and merged into position reads.
-  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null }> = new Map();
+  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null; len?: number | null; beam?: number | null }> = new Map();
   let vesselSocket: WSClient | null = null;
   let vesselSocketUp = 0;
   // frame-visibility diagnostics (repair 2026-08-11): the Aug-5 outage was
@@ -667,10 +668,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // never write an older fix over a newer one (aisstream may hold a newer fix of this ship)
         if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
+          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus, hdg: f.hdg,
         });
         if (f.name || f.shiptype != null || f.destination) {
-          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name });
+          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name, len: f.len, beam: f.beam });
         }
       }
       backoffClear("digitraffic-ais");
@@ -698,6 +699,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         shiptype: s.shiptype ?? held?.shiptype ?? null,
         destination: s.destination ?? held?.destination ?? null,
         name: s.name ?? held?.name ?? null,
+        len: held?.len ?? null, beam: held?.beam ?? null,
       });
       boundVesselMaps();
     },
@@ -763,6 +765,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
               shiptype: s.Type ?? null,
               destination: (s.Destination || "").trim() || null,
               name: (s.Name || meta.ShipName || "").trim() || null,
+              ...aisSize(s.Dimension?.A, s.Dimension?.B, s.Dimension?.C, s.Dimension?.D),
             });
             boundVesselMaps();
             return;
@@ -781,7 +784,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             lat, lon,
             sog: aisSog(pos.Sog), cog: aisCog(pos.Cog),
             name: String(meta.ShipName || "").trim() || mmsi,
-            at: Date.now(), ns: pos.NavigationalStatus ?? null,
+            at: Date.now(), ns: pos.NavigationalStatus ?? null, hdg: aisHeading(pos.TrueHeading),
           });
           boundVesselMaps();
         } catch {}
@@ -986,6 +989,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // 2026-11-19: the same planes are also asked of adsb.fi by hex, in a loop of
       // its own (server/trackedBackup.ts); poll_s / pacing / cycles above are adsb.lol's
       backup: trackedBackup,
+      // 2026-12-28: how adsb.lol last answered for a whole-day track (the 15-minute backfill)
+      day_trace: dayTraceSource.status(),
       source: trackedSourceText(trackedBackup),
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
@@ -1045,7 +1050,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
   // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
-  registerAircraftDayTraceRoute(app, { fetchImpl: fetch, headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } });
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —

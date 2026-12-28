@@ -15,20 +15,20 @@ const fake = (o: { fail?: boolean } = {}) => {
 };
 
 test("the whole day comes back in order, ground fixes without an altitude", async () => {
-  const s = fake(), d = createDayTraces({ fetchImpl: s.f, headers: {} }), a = await d.get("ab8c8e");
+  const s = fake(), d = createDayTraces({ fetchImpl: s.f }), a = await d.get("ab8c8e");
   assert.equal(a.status, "ok");
   assert.deepEqual(a.rows.map((r) => [r[0], r[3], r[4]]), [[1_000_000, null, 1], [1_000_060, 1524, 0], [1_000_120, 2743, 0]]);
   assert.match(s.urls[0], /\/traces\/8e\/trace_full_ab8c8e\.json$/);
 });
 test("one request serves everybody who looks at the same plane", async () => {
-  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, headers: {}, now: () => t });
+  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, now: () => t });
   await Promise.all([d.get("ab8c8e"), d.get("ab8c8e")]); await d.get("ab8c8e");
   assert.equal(s.urls.length, 1);
   t = DAY_TRACE_TTL_MS + 1; await d.get("ab8c8e");
   assert.equal(s.urls.length, 2);
 });
 test("no more than the limit a minute, and a full cache drops the oldest", async () => {
-  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, headers: {}, now: () => t });
+  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, now: () => t });
   const hex = (i: number) => i.toString(16).padStart(6, "0");
   for (let i = 0; i < DAY_TRACE_MAX_PER_MIN; i++) assert.equal((await d.get(hex(i))).status, "ok");
   assert.deepEqual((await d.get(hex(99))).status, "busy");
@@ -37,7 +37,7 @@ test("no more than the limit a minute, and a full cache drops the oldest", async
   assert.equal(d.size(), DAY_TRACE_CACHE);
 });
 test("a failed refresh keeps the day that is already held; a first failure is an empty answer", async () => {
-  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, headers: {}, now: () => t });
+  let t = 0; const s = fake(), d = createDayTraces({ fetchImpl: s.f, now: () => t });
   await d.get("ab8c8e"); s.o.fail = true; t = DAY_TRACE_TTL_MS + 1;
   assert.equal((await d.get("ab8c8e")).rows.length, 3);
   assert.deepEqual(await d.get("ab8c8f"), { status: "empty", at: t, rows: [] });

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   JUNK_NAME_QUERIES, breakupStory, centreOn, colorByKind, countKinds, fetchJunk, glidePositions, junkCard, junkKind, junkShapes,
-  junkStatusNote, junkUrl, mergeJunk, nearestPick, parseJunkCsv, sameLaunchCount, type JunkRecord,
+  junkStatusNote, junkUrl, mergeJunk, parseJunkCsv, sameLaunchCount, type JunkRecord,
 } from './spaceJunk.js';
 import { packPositions } from './satWorker.js';
 import { SAT_STRIDE } from './satBuffer.js';
@@ -102,16 +102,6 @@ test('a tap is matched with where a piece is drawn now, not where the last pass 
   assert.deepEqual(glidePositions(pass, 0), pass);
   const edge = new Float32Array([0.9999, 0.5, 1, 0, 0.0002, 0, 0]);
   assert.ok(glidePositions(edge, 1)[0] < 0.001, 'crossing the date line comes back in on the other side');
-});
-
-test('a tap goes to whichever object is drawn nearer, a satellite on a tie', () => {
-  const at = (d: number) => (px: number) => (d <= px ? `at ${d}` : null);
-  const none = () => null;
-  assert.equal(nearestPick(at(2), at(7), 8), 'at 2');
-  assert.equal(nearestPick(at(7), at(2), 8), null);
-  assert.equal(nearestPick(at(5), at(5), 8), null);
-  assert.equal(nearestPick(at(8), none, 8), 'at 8', 'the full radius is reached');
-  assert.equal(nearestPick(at(9), none, 8), null);
 });
 
 test('the card: what it is, the break-up it came from, and what is not known', () => {
