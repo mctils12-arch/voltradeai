@@ -7,6 +7,7 @@
 // voyageReplay.ts summarizeCardVoyage) — no second read. Until that read
 // lands there is no control; with no voyage it is disabled and says why.
 
+import { Play } from "lucide-react";
 import { openReplay } from "@/lib/replay/openReplay";
 import { voyageReplayAsk, voyageReplayTitle, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
 
@@ -30,7 +31,7 @@ export function VoyageReplayRow(props: {
                   if (!res.ok) { console.warn(`[replay voyage] refused: ${res.error}`); return; }
                   props.onOpened();
                 }}>
-          {ask.ok ? "▶ Replay this voyage" : ask.reason}
+          {ask.ok ? <><Play size={12} aria-hidden className="vt-btn-icon" />Replay this voyage</> : ask.reason}
         </button>
       </div>
     </div>

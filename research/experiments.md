@@ -3,6 +3,42 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
+Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
+
+## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+
+## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — EVERY PLANE FLIES ON THROUGH A SHORT GAP, HEIGHT INCLUDED (client/src/lib/air/gapFlight.ts, fleetMotion.ts new; planeMotion.ts, airLayer.ts, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, live planes. Draft on claude/map-sweep-planes; the card's words go to the owner with a picture first.
+ASK: "if you lose ADS-B data for a short period of time, you already know its altitude and its direction if it was descending or climbing, and you can just sort of calculate off of that".
+WAS: the tapped plane went on for 2 minutes at its last speed and track, with its height standing still. Every other plane was put down where it had been when it was last heard, glided 25 s, froze, and took the next answer in one step; one that dropped out of an answer vanished at once.
+MEASURED on adsb.lol's recorded flights of Dec 22 (ODbL; one 130 MB stretch of the day's file, 3,091 aircraft), 28,091 gaps cut into 2,347 planes. Off the real place, half / 9 in 10:
+  after 30 s  142 m / 1.2 km    after 1 min  562 m / 3.4 km    after 2 min  2.4 / 9.2 km    after 5 min  11.7 / 35 km    (standing still: 2.4, 4.9, 10 and 23 km, half)
+  cruise after 2 min 258 m / 4.8 km, climb 3.1 / 11.9, descent 1.5 / 8.4, low descent 3.1 / 7.4
+Height off, half: a climb after 30 s 144 ft (held 812), after 2 min 940 (3,485); a descent 70 (697) and 525 (2,506). In cruise the rate is noise: under 300 fpm the height holds.
+Landings, off the real place 60 s after touchdown, report 30 s before it, half: flying on 3.3 km, stopping dead at the field 1.5, slowing to a stop over 30 s 0.56 (1,288 landings).
+SO: 2 minutes for every plane at 40 kt or more, 30 s below that; the last climb rate; the height ends at the field and the plane rolls to a stop there. Keeping a turn going was no better in the middle (154 against 142 m after 30 s), so a turn is still not made up.
+CHANGED: 1) gapFlight.ts holds those rules, for the tapped plane and for all others. 2) fleetMotion.ts flies every other plane on from its own report, at that report's own time, closes on a new report over 1.5 to 12 s, and keeps one that drops out until its report is 2 minutes old. The worldwide view from far out is as it was. 3) The tapped plane's height, tag and card show one number, worked out the same way. 4) Past 30 s the card says "Estimated, last heard 48s ago" under its four readouts and the tag says "estimated"; past 2 minutes "Last known position". The long sentence is the tooltip.
+REPLAYED through the page's own code, 1,200 recorded flights, an answer every 15 s with reports 2 to 10 s old: off the real place, half, 1,275 m before and 32 m after; the largest step in 1,000, 2,384 m before and 184 m after. With a minute's gap in every three: planes on the map 67% of the time before, 99% after.
+COST, before and after: the page's own layer code run frame by frame at 60 a second for a minute on real recorded planes, drawing calls left out (this cloud computer, 3 runs each).
+  500 planes: 0.04 / 0.05 ms a frame, the slow one in 20 0.27 / 0.35, a new answer 1.2 / 3.1 ms.    3,000 planes: 0.16 / 0.17 ms a frame, 1.9 / 2.3, a new answer 4.1 / 10.3 ms.
+  So a frame costs the same (16.7 ms to spend at 60 a second); a new answer, every 15 s or every 2 s with a card open, costs 2 to 6 ms more. The models are picked once a step (3.3 a second, 4 before). NOT TIMED YET: the drawing itself, in a real browser.
+HEIGHTS: the field a plane comes down to is compared in heights as planes send them (lib/air/pressure), so a high or low pressure day does not land it early or late.
+NOT COVERED: ships (next); a plane that turns inside the gap; the selected altitude the autopilot sends is not used (it changed the middle error after 2 min from 940 to 807 ft).
+TESTS: fleetMotion 13. ROLLBACK: revert.
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome for issues ... the cards should work ui should look correct as a user should", 15:40 ET) [REPAIR] — Map cards, panels and controls: 63 faults found by reading every card and control (v1.0.1889)
+TERRITORY: T-CLIENT, one line in server/dossier.ts, shared last-and-minimal (package.json, research/*). No bot, account, payment, poller or archive code.
+WHY: three read-only audits of the map page: object cards, the panels around the map, the cards of every other layer.
+WORST: a large ocean quake was called a tsunami advisory (the USGS flag only says to look at tsunami.gov); substations and plants of the power grid layers opened nothing; a burned area could not be opened with Active fires on; satellite and ship height, speed and heading froze at the tap while looking live; a ship opened from search said heading 0 and no destination; Ctrl+F, Ctrl+R and Ctrl +/- moved the map; the full screen button opened a blank strip; one Escape in the search box closed four things behind it.
+CHANGED: (cards) lib/shipCard.ts, lib/liveCard.ts, lib/cardChips.ts, lib/cardText.ts, lib/hazardCards.ts, lib/gemCards.ts, lib/gridAreas.ts, lib/militaryCard.ts, lib/siteCard.ts, lib/pickLabels.ts, lib/orbital/satCard.ts; (controls) lib/escOrder.ts, lib/mapKeys.ts, lib/mapFullscreen.ts, lib/yearBar.ts, lib/navMenu.ts, lib/replay/snapshotRead.ts, lib/panelArbiter.ts; (new, small) a "Find a layer" box in the Layers panel, "Turn on Satellites to find ISS" in the search, an arrow back to a ship that left the view. Words: "As reported" and "Our estimate" for RAW and SIGNAL, and lib/plainWords.ts and lib/layerText.ts rewrite layer notes at display only: datacore/layers.json is untouched and no estimate lost its caution.
+AIRPORT TABLE: MTN is Martin State in Baltimore, not Dobbins; Duluth is DLH, not DUL.
+TESTS: about 20 new files; the visual harness text pins follow the new words. tsc 5 as before.
+NOT CHECKED YET: a real browser, at computer and phone width.
+PRIOR: 80% that no visitor-facing control regresses; the likeliest trouble is a tap on a substation area taking the place of a symbol above it.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (map sweep, 15:42 ET) [REPAIR] — A TRAIL BEHIND A MOUNTAIN IS SEEN TO BE BEHIND IT (client/src/lib/behindGround.ts new; air/flightTrackLayer.ts, air/planCurtainLayer.ts)
 TERRITORY: T-CLIENT, the selected plane's trail and filed route on 3D ground.
 ASK (owner, 15:14 ET, by voice): any plane in any view, "look for any issues with like the track".

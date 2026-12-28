@@ -35,7 +35,7 @@ import type {
 } from 'maplibre-gl';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
-import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
+import { AIR_GLIDE_STEP_MS, MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
 import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
@@ -262,19 +262,21 @@ export const AIR_MESHES: Float32Array[] = AIR_SILHOUETTES.map((sil, shape) => bu
 /** Display pitch exaggeration for the nose attitude. Real flight-path angles
  *  are 3–7°, a few pixels on a 30 px plane, so the attitude is drawn
  *  exaggerated (the terrain-exaggeration precedent), clamped. The DATA
- *  (a_climb, the card's vertical rate) is never altered. */
+ *  (a_climb, the card's vertical rate) is never altered. It eases to the true
+ *  angle from 60 to 180 px, as the 3D craft's does (craftField): a plane that
+ *  fills the view on a 3 degree approach stands at 3 degrees. */
 export const AIR_PITCH_EXAGGERATION = 2.5;
 export const AIR_MAX_PITCH_DISPLAY_DEG = 15;
 
 /** Pure CPU mirror of the shader's attitude frame (east, north, up): heading
  *  is the broadcast TRACK, climb the climbRatio() tangent. No camera input
  *  exists, so the orientation cannot change when the camera moves. */
-export function airAttitudeFrame(headingDeg: number, climb: number): {
+export function airAttitudeFrame(headingDeg: number, climb: number, sizePx = 0): {
   fwd: [number, number, number]; right: [number, number, number]; up: [number, number, number];
 } {
   const h = (headingDeg * Math.PI) / 180;
-  const maxG = (AIR_MAX_PITCH_DISPLAY_DEG * Math.PI) / 180;
-  const g = Math.max(-maxG, Math.min(maxG, Math.atan(climb) * AIR_PITCH_EXAGGERATION));
+  const maxG = (AIR_MAX_PITCH_DISPLAY_DEG * Math.PI) / 180, u = Math.min(1, Math.max(0, (sizePx - 60) / 120));
+  const g = Math.max(-maxG, Math.min(maxG, Math.atan(climb) * (AIR_PITCH_EXAGGERATION + (1 - AIR_PITCH_EXAGGERATION) * u * u * (3 - 2 * u))));
   return {
     fwd: [Math.sin(h) * Math.cos(g), Math.cos(h) * Math.cos(g), Math.sin(g)],
     right: [Math.cos(h), -Math.sin(h), 0],
@@ -306,7 +308,7 @@ vec4 airWorldVertex(vec4 anchor, vec2 d, float altM, float headingDeg, float cli
   }
   float unitM = pxPerM > 0.0 ? min(pxPerUnit / pxPerM, 60000.0) : pxPerUnit * mppSeed;
   float h = radians(headingDeg);
-  float g = clamp(atan(climb) * ${AIR_PITCH_EXAGGERATION.toFixed(2)}, -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}));
+  float g = clamp(atan(climb) * mix(${AIR_PITCH_EXAGGERATION.toFixed(2)}, 1.0, smoothstep(60.0, 180.0, 2.0 * pxPerUnit)), -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}));
   vec3 fwdW = vec3(sin(h) * cos(g), cos(h) * cos(g), sin(g));
   vec3 rightW = vec3(cos(h), -sin(h), 0.0);
   vec3 upW = vec3(-sin(h) * sin(g), -cos(h) * sin(g), cos(g));
@@ -719,6 +721,7 @@ export class AirLayer implements CustomLayerInterface {
   private skip = new Uint8Array(0);
   private skipDirty = false;
   private craftPlanAt = -1e9;
+  private steppedAt = -1e9;
   private craftDrawn = 0;
   private uAltScale: WebGLUniformLocation | null = null;
   private uPxPerUnit: WebGLUniformLocation | null = null;
@@ -870,11 +873,12 @@ export class AirLayer implements CustomLayerInterface {
    *  below the hand-off zoom (layer not drawn), with no planes, past the
    *  honesty cap (frozen — an identical frame), or unwired. At close zooms
    *  renderInner's per-frame self-repaint takes over (shouldGlidePerFrame);
-   *  the extra tick there coalesces harmlessly. */
-  glideRepaintTick(): void {
+   *  the extra tick there coalesces harmlessly. `step` writes each plane's
+   *  place and speed as of now into the buffer first. */
+  glideRepaintTick(step?: (inst: Float32Array) => void): void {
     if (!this.map || this.tickAnchorMs == null || this.count === 0) return;
     if (this.map.getZoom() < this.minZoom) return;
-    if (airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
+    if (!step && airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
     // terrain saturation (probe 2026-07-31, research/experiments.md): an
     // active terrain mesh multiplies every forced frame ~7-10x, and once
     // the governor says the renderer is drowning, parity-halving cannot
@@ -889,6 +893,12 @@ export class AirLayer implements CustomLayerInterface {
     // is paid per frame ∝ loaded tiles; continuous repaints leave weak
     // machines zero recovery time and fragile GPUs eventually reset)
     if (isOverloaded() && (this.overloadParity = !this.overloadParity)) return;
+    if (step && this.inst) { // positions as of now (lib/air/fleetMotion); the shader takes them on to the next step
+      step(this.inst);
+      this.tickAnchorMs = this.steppedAt = this.now();
+      this.instDirty = true;
+      this.craftPlanAt = -1e9; // the 3D models are packed from the same numbers, in the same frame
+    }
     this.map.triggerRepaint();
   }
 
@@ -912,7 +922,8 @@ export class AirLayer implements CustomLayerInterface {
     const t = this.now(), wake = () => { this.craftPlanAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: back to the plain shapes now, not at the next plan
     if (this.craftDrawn && !this.craft.prepare(gl, args, this.map, wake)) this.craftPlanAt = -1e9;
-    if (t - this.craftPlanAt < CRAFT_PLAN_MS) return;
+    // while the planes are stepped, each step asks for its own plan: none in between
+    if (t - this.craftPlanAt < (t - this.steppedAt < 2 * AIR_GLIDE_STEP_MS ? 2 * AIR_GLIDE_STEP_MS : CRAFT_PLAN_MS)) return;
     this.craftPlanAt = t;
     const zoom = this.map.getZoom(), cands: CraftCandidate[] = [];
     for (let i = 0; i < this.count; i++) {
