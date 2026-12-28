@@ -43,6 +43,20 @@ test("one owner-only AI Engine drop-down carries the bot page, dossier, forecast
   assert.match(home, /engine: new Set<TabId>\(\["bot", "dossier", "forecast", "brain"\]\)/, "MENU_TABS highlights the engine menu for its tabs");
 });
 
+test("the drop-downs are buttons a keyboard can work, and claim no menu keys they do not have", () => {
+  const nav = home.slice(home.indexOf("nav-dropdown-menu") - 3000, home.indexOf("nav-dropdown-menu") + 2500);
+  assert.doesNotMatch(nav, /role="menu(item)?"|aria-haspopup/);
+  assert.match(nav, /aria-expanded=\{isOpen\}/);
+  assert.match(nav, /onClick=\{\(\) => pressMenu\(menu\.id\)\}/);
+  assert.match(nav, /e\.key !== "Escape" \|\| !isOpen[\s\S]{0,200}setOpenMenuId\(null\);\s*e\.currentTarget\.querySelector<HTMLElement>\("button"\)\?\.focus\(\);/, "Escape closes it and the focus goes back to its button");
+  assert.match(nav, /onBlur=\{\(e\) => \{ if \(e\.relatedTarget instanceof Node && !e\.currentTarget\.contains\(e\.relatedTarget\)\)/, "leaving with Tab closes it");
+});
+
+test("signing out drops every cached answer before the page changes", () => {
+  const out = home.slice(home.indexOf("const handleLogout"), home.indexOf("const isTradeTab"));
+  assert.match(out, /setQueryData\(\["\/api\/auth\/me"\], \{ authenticated: false \}\);\s*queryClient\.removeQueries\(\{ predicate: \(q\) => q\.queryKey\[0\] !== "\/api\/auth\/me" \}\);/);
+});
+
 test("the four standalone owner buttons are gone from the desktop nav", () => {
   for (const tab of ["forecast", "brain", "dossier", "bot"]) {
     assert.doesNotMatch(home, new RegExp(`className=\\{\`tab-btn \\$\\{activeTab === "${tab}"`), `no direct tab-btn for ${tab}`);
@@ -84,7 +98,8 @@ test("every Trade tab renders the one cockpit page; the old pages are no longer 
 test("#/analyze/<section>/<SYMBOL> is a shareable link to one symbol's view", () => {
   assert.match(home, /function tickerFromHash\(hash: string\): string \| null/);
   assert.match(home, /const sym = tickerFromHash\(window\.location\.hash\);\s*\n\s*if \(sym\) setActiveTicker\(sym\);/, "the initial hash seeds the active symbol");
-  assert.match(home, /sym \? `#\/analyze\/\$\{analyzeSection\}\/\$\{sym\}` : `#\/analyze\/\$\{analyzeSection\}`/, "the hash sync writes the symbol back");
+  // the address itself is built by trade/tradeSections.ts (tested there), for every Trade section since 2026-12-28
+  assert.match(home, /addressStep\(window\.location\.hash, activeTab as TradeTab, analyzeSection, getActiveTicker\(\), why\)/, "the hash sync writes the symbol back");
   assert.match(home, /\}, \[activeTab, analyzeSection, activeTicker\]\);/, "a new symbol updates the URL");
 });
 

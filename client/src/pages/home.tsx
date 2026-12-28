@@ -3,7 +3,8 @@ import { useLocation } from "wouter";
 import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Lock, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { onSessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
-import type { AnalyzeSection } from "./analyze";
+import { addressStep, readTradeAddress, samePlace } from "@/trade/tradeSections";
+import type { AnalyzeSectionId, TradeTab } from "@/trade/zones";
 // The Trade world is one cockpit page (2026-10-29): Options & Volatility,
 // Smart Money, Structure, Research, Scanner, News, Watchlist, Planner, Taxes
 // and the ETF builder are its panels; the old page components stay as the
@@ -22,6 +23,7 @@ import { paneIdFromHash } from "../bot/popout";
 import LoginPage from "./login";
 import { SignInOverMap } from "../components/SignInOverMap";
 import { keepsShellUnderSignIn, tabAfterSignIn } from "../lib/signInReturn";
+import { menuAfterPress } from "../lib/navMenu";
 
 type TabId = "analyze" | "research" | "scanner" | "news" | "watchlist" | "data" | "planner" | "taxes" | "forecast" | "brain" | "dossier" | "bot";
 
@@ -80,12 +82,12 @@ interface HomeProps {
   isOwner?: boolean;
 }
 
-// "#/analyze/<section>/<SYMBOL>" (2026-10-29): a shareable link to one
-// symbol's view. The third segment seeds lib/activeTicker before the Trade
-// page mounts, so it opens loaded; the state→hash sync below writes it back.
+// "#/analyze/<section>/<SYMBOL>" (2026-10-29), "#/news/<SYMBOL>" and so on for
+// every Trade section (2026-12-28): a shareable link to one symbol's view. The
+// symbol seeds lib/activeTicker before the Trade page mounts, so it opens
+// loaded; the state→hash sync below writes it back.
 function tickerFromHash(hash: string): string | null {
-  const parts = hash.replace("#/", "").split("/");
-  return parts[0] === "analyze" && parts[2] ? parts[2] : null;
+  return readTradeAddress(hash)?.sym ?? null;
 }
 
 function getInitialTab(): TabId {
@@ -99,21 +101,13 @@ function getInitialTab(): TabId {
   return "analyze";
 }
 
-function getInitialAnalyzeSection(): AnalyzeSection {
-  const hash = window.location.hash.replace("#/", "");
-  const parts = hash.split("/");
-  if (parts[0] === "analyze" && parts[1]) {
-    const sec = parts[1];
-    if (sec === "options" || sec === "smart-money" || sec === "structure" || sec === "etf-builder") {
-      return sec;
-    }
-  }
-  return "options";
+function getInitialAnalyzeSection(): AnalyzeSectionId {
+  return readTradeAddress(window.location.hash)?.section ?? "options";
 }
 
 // Top-nav dropdown items for the Analyze section. Defined here so the
 // component and the mobile bottom-bar can both reference them.
-const ANALYZE_SECTIONS: { id: AnalyzeSection; label: string; icon: React.ReactNode; description: string; accent: string }[] = [
+const ANALYZE_SECTIONS: { id: AnalyzeSectionId; label: string; icon: React.ReactNode; description: string; accent: string }[] = [
   { id: "options",     label: "Options & Volatility", icon: <BarChart2 size={14} />, description: "IV/HV, VRP, spreads, vol cone", accent: "#4d9fff" },
   { id: "smart-money", label: "Smart Money",          icon: <Eye size={14} />,       description: "Insiders, institutions, flow",   accent: "#fbb24c" },
   { id: "structure",   label: "Structure",            icon: <Layers size={14} />,    description: "Float, short, S/R levels",       accent: "#c084fc" },
@@ -131,7 +125,7 @@ const ANALYZE_SECTIONS: { id: AnalyzeSection; label: string; icon: React.ReactNo
 // app). TABS (below) stays the source of truth for page content, the hash sync,
 // and the flat mobile bottom bar; these menus are a desktop presentation over it.
 type NavAction =
-  | { kind: "tab"; tab: TabId; section?: AnalyzeSection }
+  | { kind: "tab"; tab: TabId; section?: AnalyzeSectionId }
   | { kind: "hash"; hash: string }   // datamap overlay; implies the "data" tab
   | { kind: "route"; route: string }; // wouter route (leaves the /app hash shell)
 
@@ -244,7 +238,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   const [paneId] = useState(() => paneIdFromHash(window.location.hash));
   const { toast } = useToast();
   const [menuPress, setMenuPress] = useState(0); // counts menu choices, so a repeat of the same one still reaches the page
-  const [analyzeSection, setAnalyzeSection] = useState<AnalyzeSection>(getInitialAnalyzeSection);
+  const [analyzeSection, setAnalyzeSection] = useState<AnalyzeSectionId>(getInitialAnalyzeSection);
   const [, navigate] = useLocation(); // wouter route nav (Developers/API page)
   // The Trade world's active symbol (lib/activeTicker): read here, above the
   // hash-sync effect that writes it into the URL.
@@ -254,6 +248,17 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // snapping shut. Only one menu is open at a time.
   const [openMenuId, setOpenMenuId] = useState<null | NavMenuId>(null);
   const menuCloseTimer = useRef<number | null>(null);
+  /** the menu a press has settled: hovering opens a menu, and the press that
+   *  follows must keep it open, not close what the hover just opened */
+  const pressedMenu = useRef<NavMenuId | null>(null);
+  useEffect(() => { if (!openMenuId) pressedMenu.current = null; }, [openMenuId]);
+  // Escape puts away a menu the pointer opened (one that holds the focus answers for itself, below)
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpenMenuId(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openMenuId]);
 
   const openMenu = (id: NavMenuId) => {
     if (menuCloseTimer.current) {
@@ -266,7 +271,11 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     if (menuCloseTimer.current) window.clearTimeout(menuCloseTimer.current);
     menuCloseTimer.current = window.setTimeout(() => setOpenMenuId(null), delay);
   };
-  const toggleMenu = (id: NavMenuId) => setOpenMenuId(cur => (cur === id ? null : id));
+  const pressMenu = (id: NavMenuId) => {
+    const open = menuAfterPress(id, openMenuId, pressedMenu.current);
+    pressedMenu.current = open;
+    if (open) openMenu(open); else setOpenMenuId(null);
+  };
 
   // Execute a nav-menu leaf's action. Tab actions honor auth gating via
   // handleTabClick; hash actions open a datamap overlay (its hashchange listener
@@ -281,8 +290,8 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       return;
     }
     if (action.section) setAnalyzeSection(action.section);
-    // Options, Fundamentals and Earnings share one address, so choosing Options
-    // while another of them is open changes nothing the Trade page can see.
+    // choosing the section that is already open changes nothing the Trade page
+    // can see, so the choice itself is counted
     setMenuPress((n) => n + 1);
     handleTabClick(action.tab);
   };
@@ -295,6 +304,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   const [showLogin, setShowLogin] = useState(false);
   const [pendingTab, setPendingTab] = useState<TabId | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const closeSignIn = () => { setShowLogin(false); setSessionNotice(null); setPendingTab(null); };
 
   // Expired session (field bug 2026-10-28): any app API call answering 401
   // "Not authenticated"/"Session expired" (lib/authExpiry, reported from
@@ -315,11 +325,18 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // Sync hash with active tab (Bug 1)
   // 2026-05-23: when on the analyze tab, also encode the active section so
   // links like /app#/analyze/etf-builder restore the dropdown selection.
+  // 2026-12-28: every Trade section does, with its symbol. The first write and
+  // the completing of an old link replace the entry they stand on, so the
+  // browser's Back button is never spent on them (addressStep says which).
+  const lastPlace = useRef<{ tab: TabId; section: AnalyzeSectionId } | null>(null);
   useEffect(() => {
-    if (activeTab === "analyze") {
-      // Carry the active symbol so the URL is a shareable link to this view.
-      const sym = getActiveTicker();
-      window.location.hash = sym ? `#/analyze/${analyzeSection}/${sym}` : `#/analyze/${analyzeSection}`;
+    const last = lastPlace.current;
+    lastPlace.current = { tab: activeTab, section: analyzeSection };
+    if (MENU_TABS.trade.has(activeTab)) {
+      const why = !last ? "opened" : last.tab !== activeTab || last.section !== analyzeSection ? "moved" : "symbol";
+      const step = addressStep(window.location.hash, activeTab as TradeTab, analyzeSection, getActiveTicker(), why);
+      if (step?.how === "replace") window.history.replaceState(window.history.state, "", step.to);
+      else if (step) window.location.hash = step.to;
     } else {
       // Only rewrite when the hash ROOT disagrees with the tab — tabs may own
       // subpaths (e.g. #/data/filings) that this sync must not stomp.
@@ -362,16 +379,17 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // routes through handleTabClick so auth gating still applies.
   useEffect(() => {
     const onHash = () => {
-      const hash = window.location.hash.replace("#/", "");
-      const [root, sub] = hash.split("/");
-      const sym = tickerFromHash(window.location.hash); // "#/analyze/<section>/<SYMBOL>"
+      closeSignIn(); // Back on the sign-in view leaves it (a tab that needs one opens it again below)
+      const [root] = window.location.hash.replace("#/", "").split("/");
+      const at = readTradeAddress(window.location.hash);
+      const sym = tickerFromHash(window.location.hash); // "#/analyze/<section>/<SYMBOL>", "#/news/<SYMBOL>"
       if (sym) setActiveTicker(sym);
+      // back to before the first look-up: the same section with no symbol
+      else if (samePlace(at, activeTab, analyzeSection)) setActiveTicker(null);
       if (root && root !== activeTab && TABS.some(t => t.id === root)) {
         handleTabClick(root as TabId);
       }
-      if (root === "analyze" && (sub === "options" || sub === "smart-money" || sub === "structure" || sub === "etf-builder") && sub !== analyzeSection) {
-        setAnalyzeSection(sub);
-      }
+      if (at?.section && at.section !== analyzeSection) setAnalyzeSection(at.section);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -383,7 +401,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     if (sessionNotice) void queryClient.invalidateQueries();
     setSessionNotice(null);
     setShowLogin(false);
-    setActiveTab(tabAfterSignIn(pendingTab, activeTab, "bot"));
+    setActiveTab(tabAfterSignIn(pendingTab, activeTab));
     setPendingTab(null);
   };
 
@@ -395,6 +413,9 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       toast({ title: "You are still signed in", description: "The sign-out didn't go through. Try again in a moment.", variant: "destructive" });
       return;
     }
+    // nothing the account could see stays behind for whoever uses this browser next
+    queryClient.setQueryData(["/api/auth/me"], { authenticated: false });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "/api/auth/me" });
     queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     setActiveTab("analyze");
   };
@@ -415,7 +436,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     <>
       <div style={{ position: "fixed", top: 16, left: 16, zIndex: 9990 }}>
         <button
-          onClick={() => { setShowLogin(false); setSessionNotice(null); }}
+          onClick={closeSignIn}
           style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "8px 16px", borderRadius: 3,
@@ -480,13 +501,21 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                 className="analyze-dropdown-wrapper"
                 onMouseEnter={() => openMenu(menu.id)}
                 onMouseLeave={() => closeMenu(120)}
+                onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setOpenMenuId((cur) => (cur === menu.id ? null : cur)); }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || !isOpen) return;
+                  e.stopPropagation(); // the map's own Escape is for its cards
+                  setOpenMenuId(null);
+                  e.currentTarget.querySelector<HTMLElement>("button")?.focus();
+                }}
               >
                 <button
+                  type="button"
                   className={`tab-btn ${menuActive ? "active" : ""}`}
-                  onClick={() => toggleMenu(menu.id)}
+                  onClick={() => pressMenu(menu.id)}
                   aria-current={menuActive ? "page" : undefined}
-                  aria-haspopup="menu"
                   aria-expanded={isOpen}
+                  aria-controls={isOpen ? `nav-menu-${menu.id}` : undefined}
                 >
                   {menu.icon}
                   {menu.label}
@@ -502,8 +531,8 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                 </button>
                 {isOpen && (
                   <div
+                    id={`nav-menu-${menu.id}`}
                     className="analyze-dropdown-menu nav-dropdown-menu"
-                    role="menu"
                     onMouseEnter={() => openMenu(menu.id)}
                     onMouseLeave={() => closeMenu(80)}
                   >
@@ -519,7 +548,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                           return (
                             <button
                               key={item.key}
-                              role="menuitem"
+                              type="button"
                               disabled={item.soon}
                               className={`analyze-dropdown-item ${leafActive ? "active" : ""} ${item.soon ? "soon" : ""}`}
                               onClick={() => { if (!item.soon) runNavAction(item.action); }}

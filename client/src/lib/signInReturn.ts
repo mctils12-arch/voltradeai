@@ -11,10 +11,10 @@
 // The two rules, pure so node --test covers them:
 //   1. the Data tab keeps its shell mounted under the sign-in view (the view
 //      is drawn over the map, the map is never torn down);
-//   2. signing in returns to the tab that asked for it, and from the Data tab
-//      with no tab asked for, to the Data tab.
-// Every other tab behaves exactly as before: the sign-in view replaces the
-// shell and a plain sign-in lands on the bot page.
+//   2. signing in returns to the tab that asked for it, and with no tab asked
+//      for, to the tab the visitor was on. (Until 2026-12-28 every tab but Data
+//      landed on the bot page, which only the owner can open.)
+// On every other tab the sign-in view still replaces the shell.
 
 /** Tabs whose page must survive the sign-in view. */
 const KEEPS_SHELL: ReadonlySet<string> = new Set(["data"]);
@@ -27,9 +27,8 @@ export function keepsShellUnderSignIn(activeTab: string): boolean {
 /** The tab shown after a successful sign-in.
  *  `pendingTab` is the tab that asked for the sign-in (a gated tab, or the tab
  *  open when the session expired); null when the Sign in button was pressed. */
-export function tabAfterSignIn<T extends string>(pendingTab: T | null, activeTab: T, fallback: T): T {
-  if (pendingTab) return pendingTab;
-  return keepsShellUnderSignIn(activeTab) ? activeTab : fallback;
+export function tabAfterSignIn<T extends string>(pendingTab: T | null, activeTab: T): T {
+  return pendingTab ?? activeTab;
 }
 
 /** While the sign-in view is over the map, a key pressed outside the view
