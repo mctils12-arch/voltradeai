@@ -35,7 +35,7 @@ export const OPEN_API_BRANCHES: readonly string[] = [
 /** Folders of client/public that ARE the map's data. */
 export const LOCKED_FILES: ReadonlySet<string> = new Set([
   "tiles", "tiles-r2", "city3d", "space", "cables", "airspace", "models", "datacenters",
-  "platforms", "imagery", "tz", "minerals", "ocean", "refineries", "moon.html",
+  "platforms", "imagery", "tz", "minerals", "ocean", "refineries", "infra", "moon.html",
 ]);
 
 /** Everything else in client/public: pictures and code the open pages use. */
