@@ -57,6 +57,8 @@ export interface DailyDemandAgg {
   peak: number | null;
   strainSum: number;
   strainCount: number;
+  /** hours of the day that have a demand reading */
+  hours?: number;
 }
 
 /** Streaming fold over the griddemand archive for a SET of respondents, in a
@@ -102,9 +104,10 @@ export async function foldRegionsDailyAsync(
       rl.on("close", () => {
         perResp.forEach((pp, resp) => {
           let peak: number | null = null;
-          let strainSum = 0, strainCount = 0;
+          let strainSum = 0, strainCount = 0, hours = 0;
           pp.forEach((e) => {
             if (e.d != null) {
+              hours++;
               if (peak === null || e.d > peak) peak = e.d;
               if (e.df) { strainSum += (e.d - e.df) / e.df; strainCount++; }
             }
@@ -112,7 +115,7 @@ export async function foldRegionsDailyAsync(
           if (peak !== null) {
             let m = result.get(resp);
             if (!m) { m = new Map(); result.set(resp, m); }
-            m.set(day, { peak, strainSum, strainCount });
+            m.set(day, { peak, strainSum, strainCount, hours });
           }
         });
         resolve();
@@ -217,13 +220,23 @@ export interface GridStressReading {
   composite_note: string | null;
 }
 
+/** The hours a day needs before its highest one is called its peak: nine
+ *  tenths of what this region's days usually hold (24, so 22). A day that is
+ *  still filling up lacks its afternoon and reads as a calm day. */
+export function hoursNeeded(daily: Map<string, DailyDemandAgg>): number {
+  const have = Array.from(daily.values(), (v) => v.hours ?? 0).sort((a, b) => a - b);
+  return Math.ceil((have[have.length >> 1] ?? 0) * 0.9);
+}
+
 /** Picks the most recent day with a complete ERCO peak reading, walking
  *  back from "yesterday UTC" (today's file is still accumulating) up to
  *  `lookbackDays` — a short EIA publication gap is normal, not a bug. */
 function pickTargetDay(daily: Map<string, DailyDemandAgg>, nowMs: number, lookbackDays = 5): string | null {
+  const need = hoursNeeded(daily);
   for (let i = 1; i <= lookbackDays; i++) {
     const iso = new Date(nowMs - i * 86400_000).toISOString().slice(0, 10);
-    if (daily.has(iso)) return iso;
+    const day = daily.get(iso);
+    if (day && (day.hours ?? need) >= need) return iso;
   }
   return null;
 }

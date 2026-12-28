@@ -78,7 +78,7 @@ export default function AppStoreRankingsView({ onBack }: { onBack: () => void })
             <HistoryChart unit="day" title="Total US rating count, all watchlist apps"
               points={ratingCountSeries(hist.trend ?? [])}
               format={fmtCompact}
-              footnote="A running total that Apple reports, so it mostly rises." />
+              footnote="A running total that Apple reports, so it mostly rises. A day with any app's count missing is left as a gap." />
           </HistorySection>
           {rows.length > 0 && (<>
           <div className="vt-filings-sub vt-shortvol-topheader">

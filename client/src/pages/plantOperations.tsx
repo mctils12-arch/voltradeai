@@ -4,13 +4,14 @@
 // checks that against the fuel burned), so the sum over a quarter is MWh too.
 import { ArrowLeft, ExternalLink, Gauge } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
+import { quarterPartLine, type QuarterCoverage } from "@/lib/figureWords";
 
 interface FacilityRow {
   facilityId: number;
   facilityName: string | null;
   unitCount: number;
-  sumOpTime: number;
-  sumGrossLoad: number;
+  sumOpTime: number | null;
+  sumGrossLoad: number | null;
   primaryFuelInfo: string | null;
   lat: number | null;
   lon: number | null;
@@ -26,11 +27,12 @@ interface PlantOpsPayload {
   year?: number;
   quarter?: number;
   unit_days?: number;
+  coverage?: QuarterCoverage;
   facilities: FacilityRow[];
 }
 
-const fmtNum = (n: number, digits = 0) =>
-  n.toLocaleString(undefined, { maximumFractionDigits: digits });
+const fmtNum = (n: number | null, digits = 0) =>
+  n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: digits });
 
 export default function PlantOperationsView({ onBack }: { onBack: () => void }) {
   const feed = useFeed<PlantOpsPayload>("/api/data/plant-operations");
@@ -63,7 +65,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
             {facilities.length.toLocaleString()} plants, largest output first. The EPA releases a quarter only after it has
-            ended, so this is never current output.
+            ended, so this is never current output.{quarterPartLine(data.coverage)}
           </div>
 
           <div className="vt-filings-tablewrap">
@@ -96,7 +98,7 @@ export default function PlantOperationsView({ onBack }: { onBack: () => void }) 
           <div className="vt-filings-sub vt-streams-foot">
             Gross output is before the plant's own use, in megawatt-hours, added up over the quarter. Operating hours add up
             the hours of every unit, so a plant with several units can pass the hours in a quarter. Only units the EPA
-            monitors for emissions are included, and only Texas for now. This shows the reported numbers. It is not a forecast.
+            monitors for emissions are included, and only Texas for now. A dash means that no unit of the plant reported that figure. This shows the reported numbers. It is not a forecast.
             Source: {data.attribution ?? "U.S. EPA Clean Air Markets Division (CAMD)"}, public domain.
           </div>
         </div>

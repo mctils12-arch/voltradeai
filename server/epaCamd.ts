@@ -80,8 +80,9 @@ export interface FacilitySummary {
   facilityId: number;
   facilityName: string | null;
   unitCount: number;
-  sumOpTime: number;
-  sumGrossLoad: number;
+  /** null: no unit of the plant reported this figure at all */
+  sumOpTime: number | null;
+  sumGrossLoad: number | null;
   primaryFuelInfo: string | null;
   lat: number | null;
   lon: number | null;
@@ -150,13 +151,13 @@ export function aggregateByFacility(rows: EpaCamdDailyRow[]): FacilitySummary[] 
     if (!s) {
       s = {
         facilityId: r.facilityId, facilityName: r.facilityName, unitCount: 0,
-        sumOpTime: 0, sumGrossLoad: 0, primaryFuelInfo: r.primaryFuelInfo,
+        sumOpTime: null, sumGrossLoad: null, primaryFuelInfo: r.primaryFuelInfo,
         lat: r.lat, lon: r.lon, ownerOperator: r.ownerOperator,
       };
       m.set(r.facilityId, s);
     }
-    if (r.sumOpTime != null) s.sumOpTime += r.sumOpTime;
-    if (r.grossLoad != null) s.sumGrossLoad += r.grossLoad;
+    if (r.sumOpTime != null) s.sumOpTime = (s.sumOpTime ?? 0) + r.sumOpTime;
+    if (r.grossLoad != null) s.sumGrossLoad = (s.sumGrossLoad ?? 0) + r.grossLoad;
     if (s.lat == null && r.lat != null) s.lat = r.lat;
     if (s.lon == null && r.lon != null) s.lon = r.lon;
     if (s.ownerOperator == null && r.ownerOperator != null) s.ownerOperator = r.ownerOperator;
@@ -168,7 +169,35 @@ export function aggregateByFacility(rows: EpaCamdDailyRow[]): FacilitySummary[] 
     units.get(r.facilityId)!.add(r.unitId);
   }
   for (const [id, s] of m) s.unitCount = units.get(id)?.size ?? 0;
-  return [...m.values()].sort((a, b) => b.sumGrossLoad - a.sumGrossLoad);
+  return [...m.values()].sort((a, b) => (b.sumGrossLoad ?? -1) - (a.sumGrossLoad ?? -1));
+}
+
+/** The days a set of rows really covers, against the days of its quarter. */
+export function quarterCoverage(rows: EpaCamdDailyRow[], year: number, quarter: number): { from: string | null; to: string | null; days: number; quarterDays: number } {
+  const days = [...new Set(rows.map((r) => r.date))].sort();
+  const { begin, end } = quarterBounds(year, quarter);
+  return {
+    from: days[0] ?? null, to: days[days.length - 1] ?? null, days: days.length,
+    quarterDays: Math.round((Date.parse(end) - Date.parse(begin)) / 86_400_000) + 1,
+  };
+}
+
+const FINAL_AFTER_DAYS = 45; // the same limit quarterSealed uses
+interface QuarterRows { year: number; quarter: number; rows: EpaCamdDailyRow[] }
+const unitsOf = (rows: EpaCamdDailyRow[]) => new Set(rows.map((r) => `${r.facilityId}|${r.unitId}`)).size;
+
+/** Whether a quarter just read takes the place of the one on the page. Plants
+ *  file over about a month, so a new quarter first arrives in part; it waits
+ *  until it holds 95% of its days and 90% of the units of the quarter shown,
+ *  or until its filing time is over. */
+export function replacesShownQuarter(next: QuarterRows, shown: QuarterRows | null, nowMs: number): boolean {
+  if (!next.rows.length) return false;
+  if (!shown || !shown.rows.length) return true;
+  if (shown.year === next.year && shown.quarter === next.quarter) return true;
+  if (next.year * 4 + next.quarter < shown.year * 4 + shown.quarter) return false;
+  const { days, quarterDays } = quarterCoverage(next.rows, next.year, next.quarter);
+  if (days >= quarterDays * 0.95 && unitsOf(next.rows) >= unitsOf(shown.rows) * 0.9) return true;
+  return (nowMs - Date.parse(quarterBounds(next.year, next.quarter).end)) / 86_400_000 >= FINAL_AFTER_DAYS;
 }
 
 // ── Quarter math ─────────────────────────────────────────────────────────
@@ -329,7 +358,9 @@ export function gzipSealedQuarters(nowMs: number, baseDir?: string): number {
   return n;
 }
 
-/** Reads one archived quarter back (inverse of archiveQuarterRows). Empty
+/** Reads one archived quarter back. The file keeps every version of a
+ *  unit-day; only the last one is returned, so a revision is never added to
+ *  the figure it replaced. Empty
  *  array if the quarter was never archived or the file is unreadable —
  *  never throws, same convention as cftcCot's readArchivedWeek /
  *  occVolume's readArchivedDay. */
@@ -342,12 +373,12 @@ export function readArchivedQuarter(year: number, quarter: number, baseDir?: str
         ? zlib.gunzipSync(fs.readFileSync(fp)).toString("utf8")
         : fs.readFileSync(fp, "utf8");
     } catch { continue; }
-    const out: EpaCamdDailyRow[] = [];
+    const latest = new Map<string, EpaCamdDailyRow>();
     for (const line of text.split("\n")) {
       if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch { continue; }
+      try { const r = JSON.parse(line) as EpaCamdDailyRow; latest.set(rowKey(r), r); } catch { continue; }
     }
-    return out;
+    return [...latest.values()];
   }
   return [];
 }
@@ -405,7 +436,13 @@ export async function refreshEpaCamd(
       const attrs = await getFacilityAttrs(apiKey, new Date(now).getUTCFullYear(), fetchImpl, now);
       const rows = await fetchQuarterDaily(target.year, target.quarter, apiKey, attrs, fetchImpl, now);
       archiveQuarterRows(rows, target.year, target.quarter, baseDir);
-      cache = { at: now, year: target.year, quarter: target.quarter, rows };
+      if (!cache) {
+        // after a restart: the quarter before, so a part-filled one has something to be held against
+        const [, before] = priorQuarters(target, 2);
+        const saved = readArchivedQuarter(before.year, before.quarter, baseDir);
+        if (saved.length) cache = { at: now, year: before.year, quarter: before.quarter, rows: saved };
+      }
+      if (replacesShownQuarter({ ...target, rows }, cache, now)) cache = { at: now, year: target.year, quarter: target.quarter, rows };
     } catch (e: any) {
       console.error("[datacore] epacamd refresh:", e?.message || e);
     }

@@ -11,7 +11,7 @@ import zlib from "node:zlib";
 import {
   foldErcoDailyAsync, loadTxDegreeDays, pctRank, computeGridStressReading,
   gridStressEnabled, foldRegionsDailyAsync, computeAllRegionsStress, REGION_LABEL,
-  STRAIN_WITHHELD_REASON, readingFromDaily,
+  STRAIN_WITHHELD_REASON, readingFromDaily, hoursNeeded,
 } from "./gridStress";
 
 function mkArchive(): string {
@@ -243,6 +243,22 @@ test("composite = demand and weather only, and says so (ERCO with a TX degree-da
   assert.deepEqual(r.composite_ingredients, ["demand", "weather"]);
   assert.equal(r.composite_note, null);
   assert.equal(r.forecast_strain_pct, null);
+});
+
+test("a day that is still filling up is not read: the newest day with about all its hours is", async () => {
+  const base = mkArchive();
+  const hours = (day: string, n: number, peak: number) => Array.from({ length: n }, (_, h) =>
+    row(`${day}T${String(h).padStart(2, "0")}`, "ERCO", "D", h === n - 1 ? peak : peak - 100));
+  for (let d = 1; d <= 8; d++) writeDay(base, `2024-07-0${d}`, hours(`2024-07-0${d}`, 24, 1000 + d));
+  writeDay(base, "2024-07-09", hours("2024-07-09", 10, 500)); // ten hours in: no afternoon yet
+  const daily = await foldErcoDailyAsync(base);
+  assert.equal(daily.get("2024-07-09")!.hours, 10);
+  assert.equal(hoursNeeded(daily), 22);
+  const { reading } = await computeGridStressReading(base, Date.parse("2024-07-10"));
+  assert.equal(reading!.date, "2024-07-08");
+  assert.equal(reading!.demand_peak_mw, 1008);
+  writeDay(base, "2024-07-09", hours("2024-07-09", 23, 1100));
+  assert.equal((await computeGridStressReading(base, Date.parse("2024-07-10"))).reading!.date, "2024-07-09", "one late hour does not hold a day back");
 });
 
 test("REGION_LABEL: every configured respondent has a human label", () => {

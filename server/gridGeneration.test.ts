@@ -134,6 +134,22 @@ test("computeGenerationStats: pure aggregation, reused for both a live sweep and
   assert.equal(stats[0].fuel_mix[0].fueltype, "NG");
 });
 
+test("computeGenerationStats: the total is of the newest hour in which every fuel reported, or there is none", () => {
+  const stat = (rows: unknown[]) => computeGenerationStats(parseGeneration(ENVELOPE(rows as never), "2026-09-09"))[0];
+  // hour 22 has gas only so far: 90 would read as a fall from 150
+  const late = stat([
+    ROW("2026-09-08T22", "ERCO", "NG", "90"),
+    ROW("2026-09-08T21", "ERCO", "NG", "100"), ROW("2026-09-08T21", "ERCO", "COL", "50"),
+  ]);
+  assert.deepEqual([late.latest_period, late.total_mwh, late.hours_in_window], ["2026-09-08T21", 150, 2]);
+  assert.deepEqual(late.fuel_mix.map((f) => f.latest_mwh), [100, 50]);
+  const never = stat([ROW("2026-09-08T22", "ERCO", "NG", "90"), ROW("2026-09-08T21", "ERCO", "COL", "50")]);
+  assert.deepEqual([never.latest_period, never.total_mwh], ["2026-09-08T22", null]);
+  // a fuel without a single reading in the window is listed but not waited for
+  const empty = stat([ROW("2026-09-08T22", "ERCO", "NG", "90"), { ...ROW("2026-09-08T22", "ERCO", "OTH", "0"), value: null }]);
+  assert.deepEqual([empty.latest_period, empty.total_mwh, empty.fuel_mix.length], ["2026-09-08T22", 90, 2]);
+});
+
 test("readArchivedGeneration: returns the most recent archived day's raw obs, not a merged multi-day window", () => {
   _resetGridGenerationForTests();
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "gridgeneration-"));

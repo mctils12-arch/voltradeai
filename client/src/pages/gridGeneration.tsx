@@ -84,7 +84,8 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
           {unread && <div className="vt-filings-sub" role="note">{unread}</div>}
           <div className="vt-filings-sub">
             This shows the reported numbers. It is not a forecast. Generation is net, so storage shows a negative number
-            while it charges. Shares are of the row's total for that hour.
+            while it charges. Each row is the newest hour in which all of its fuels have reported, and shares are of its total for
+            that hour. A dash means that no recent hour has them all yet.
           </div>
 
           {ranked.length > 0 ? (

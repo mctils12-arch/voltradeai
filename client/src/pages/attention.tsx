@@ -14,31 +14,27 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Eye, Search } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
-import { completeDayTotal, throughCompleteDay } from "@/lib/dataPageWords";
+import { completeDayTotal, newestTotalDay, throughCompleteDay } from "@/lib/dataPageWords";
+import { shapeSeries } from "@/lib/historySeries";
 import { scrollToDetails } from "@/lib/scrollToDetails";
 import { dayWords } from "@/lib/dayWords";
 
 interface TickerRow { ticker: string; article: string; views: number; }
 interface Today { date: string; symbols?: number; count?: number; seed_size?: number; tickers?: TickerRow[]; warming_up?: boolean; }
-interface TrendPoint { date: string; tickers: number; total_views: number; }
+interface TrendPoint { date: string; tickers: number; total_views: number | null; }
 interface TickerPoint { date: string; views: number; }
 
 const fmt = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString());
 
-/** Minimal inline sparkline — mirrors shortvol.tsx's, no charting dependency. */
+/** Minimal inline sparkline. A missing value is a gap, never joined across. */
 function Sparkline({ points, width = 240, height = 40 }: { points: Array<number | null>; width?: number; height?: number }) {
-  const vals = points.map((v, i) => (v == null ? null : { i, v })).filter((p): p is { i: number; v: number } => p != null);
-  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">Not enough history yet</div>;
-  const lo = Math.min(...vals.map((p) => p.v));
-  const hi = Math.max(...vals.map((p) => p.v));
-  const span = hi - lo || 1;
-  const x = (i: number) => (i / (points.length - 1)) * (width - 4) + 2;
-  const y = (v: number) => height - 2 - ((v - lo) / span) * (height - 4);
-  const d = vals.map((p, k) => `${k === 0 ? "M" : "L"}${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+  const s = shapeSeries(points.map((value) => ({ label: "", value })), width, height, 2);
+  if (!s) return <div className="vt-shortvol-spark-empty">Not enough history yet</div>;
   return (
     <svg className="vt-shortvol-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img"
-         aria-label={`trend from ${fmt(vals[0].v)} to ${fmt(vals[vals.length - 1].v)}`}>
-      <path d={d} fill="none" stroke="var(--accent-bright)" strokeWidth={1.6} />
+         aria-label={`trend from ${fmt(s.first.value)} to ${fmt(s.last.value)}`}>
+      {s.segments.map((d, i) => <path key={i} d={d} fill="none" stroke="var(--accent-bright)" strokeWidth={1.6} />)}
+      {s.dots.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={1.6} fill="var(--accent-bright)" />)}
     </svg>
   );
 }
@@ -70,6 +66,7 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
   useEffect(() => { if (asked && lookup.data) scrollToDetails(resultRef.current, "nearest"); }, [asked, lookup.data]);
 
   const trendVals = useMemo(() => trend.map((t) => t.total_views), [trend]);
+  const totalDay = newestTotalDay(trend);
   const ranked = useMemo(() => [...(today?.tickers ?? [])].sort((a, b) => b.views - a.views), [today]);
 
   return (
@@ -96,15 +93,15 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day{completeDay ? ` (${dayWords(completeDay)})` : ""}</div>
-              <div className="vt-shortvol-statval">{fmt(completeDayTotal(trend, completeDay))}</div>
+              <div className="vt-shortvol-statlabel">Views of all tracked companies, newest day that has them all{totalDay ? ` (${dayWords(totalDay)})` : ""}</div>
+              <div className="vt-shortvol-statval">{totalDay ? fmt(completeDayTotal(trend, totalDay)) : "—"}</div>
             </div>
             <div className="vt-shortvol-trendblock">
               <div className="vt-shortvol-statlabel">Daily total{trend.length ? `, last ${trend.length} days` : ""}</div>
               <FeedBody feed={hist}>
                 <Sparkline points={trendVals} />
                 <div className="vt-shortvol-trendnote">
-                  {trend.length ? "One point for each day we have saved." : "We have only just started saving this. Check back in a few days."}
+                  {trend.length ? "One point for each day we have saved. A day with a company missing is left as a gap." : "We have only just started saving this. Check back in a few days."}
                 </div>
               </FeedBody>
             </div>
