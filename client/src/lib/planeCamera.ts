@@ -136,7 +136,8 @@ function flatCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
 }
 
 function globeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
-  const { slantM, arcRad } = axisToGround(v.altM, v.pitch);
+  // MapLibre lifts by altitude / 6371008.8 m but zooms on a sphere of 6378137 m: heights in the second one's metres
+  const { slantM, arcRad } = axisToGround(v.altM * (CRAFT_EARTH_R_M / GLOBE_RADIUS_M), v.pitch);
   // the map's bearing is the azimuth AT THE CENTRE; meridians converge, so
   // the azimuth leaving the craft is corrected until the centre sees it
   // straight ahead (each round leaves about a fortieth of the error)

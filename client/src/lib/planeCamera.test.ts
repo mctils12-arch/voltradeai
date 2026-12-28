@@ -3,9 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, groundBehind, stepLock, zoomAtCamMeters,
-} from "./planeCamera.ts";
-import { GlobeTransform, LngLat } from "./orbital/mapTransformForTests.ts";
+  CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, groundBehind, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
+import { GlobeTransform, LngLat, type TestTransform } from "./orbital/mapTransformForTests.ts";
+import { FrameProjection, inDoubles, projectFrameToScreen } from "./glElev.ts";
+import { lonLatToMercator } from "./orbital/satBuffer.ts";
+import { projectionFor } from "./terrainLook.ts";
 import { projectOnGlobe } from "./orbital/globeCenterElevation.ts";
 
 type V3 = [number, number, number];
@@ -38,7 +40,8 @@ function onScreen(cam: { lng: number; lat: number; zoom: number }, bearing: numb
   const eye = add(add([0, 0, 0], c.up, R), back, dist);
   const upv = add(add([0, 0, 0], c.up, Math.sin(p)), fwd, Math.cos(p));
   const at = basis(craft.lng, craft.lat);
-  const rel = add(add([0, 0, 0], at.up, R + craft.altM), eye, -1);
+  // MapLibre's shader lifts by (1 + metres / 6371008.8), whatever sphere the zoom is on
+  const rel = add(add([0, 0, 0], at.up, R * (1 + craft.altM / 6371008.8)), eye, -1);
   const depth = -dot(rel, back);
   return { x: (dot(rel, right) / depth) * camPx, y: (-dot(rel, upv) / depth) * camPx, distM: len(rel) };
 }
@@ -136,6 +139,56 @@ test("on the installed MapLibre's own globe: the plane is in the middle of the v
   }
 });
 
+test("way in on a plane up high: it stays in the middle on the globe, on the flat map and while one turns into the other", () => {
+  const W = 1280, H = 800, camPx = 1.5 * H;
+  for (const [name, type] of [["globe", "globe"], ["3D ground", ["interpolate", ["linear"], ["zoom"], 9, "vertical-perspective", 10, "mercator"]], ["flat", "mercator"]] as const) {
+    const globeAt = globenessOf(type);
+    for (const altM of [600, 3000, 10668]) for (const pitch of [0, 60, 75]) for (const craftZoom of [8, 11, 14, 17.5, 20]) {
+      const cam = planeCamera({ lng: -77.5, lat: 37, altM, bearing: 40, pitch, craftZoom, camPx, globeAt }), t = globeAt(cam.zoom);
+      const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 84, renderWorldCopies: false }) as never as TestTransform & { setTransitionState(t: number, e: number): void; getProjectionDataForCustomLayer(g: boolean): never };
+      tr.resize(W, H); tr.setTransitionState(t, 0); tr.setBearing(40); tr.setPitch(pitch); tr.setZoom(cam.zoom); tr.setCenter(new LngLat(cam.lng, cam.lat));
+      const pd = inDoubles({ transform: tr }, tr.getProjectionDataForCustomLayer(true)), fp = new FrameProjection(), m = lonLatToMercator(-77.5, 37);
+      fp.capture(pd, t);
+      const p = projectFrameToScreen(fp, m.x, m.y, altM, W, H);
+      assert.ok(p, `${name} ${altM} m tilt ${pitch} close ${craftZoom}: in view`);
+      const off = Math.hypot(p!.x - W / 2, p!.y - H / 2);
+      // exact on either map; a tenth of the view at the very closest while they blend
+      assert.ok(off < (t > 0 && t < 1 ? 80 : 1.5), `${name} ${altM} m tilt ${pitch} close ${craftZoom} (globe ${t.toFixed(2)}): ${off.toFixed(1)} px off`);
+    }
+  }
+  // what it did before: aimed as on the globe while the map was flat
+  const cam = planeCamera({ lng: -77.5, lat: 37, altM: 10668, bearing: 40, pitch: 60, craftZoom: 17.5, camPx }), flat = planeCamera({ lng: -77.5, lat: 37, altM: 10668, bearing: 40, pitch: 60, craftZoom: 17.5, camPx, globeAt: () => 0 });
+  assert.ok(Math.hypot((cam.lng - flat.lng) * 88900, (cam.lat - flat.lat) * 111320) > 20, "tens of metres between the two aims");
+});
+
+test("zooming in on a held plane stops where it fills the screen, whatever its size and the screen's", () => {
+  for (const [w, h] of [[1280, 800], [390, 700]]) for (const lengthM of [10, 23, 45, 73]) {
+    const short = Math.min(w, h), camPx = 1.5 * h;
+    const z = closestPlaneZoom({ lat: 35, altM: 10000, pitch: 60, camPx, lengthM, shortSidePx: short, mapMax: 17.5 });
+    const m = camMetersAtZoom(z, 35, camPx);
+    assert.ok(Math.abs((lengthM / m) * camPx - CLOSEST_FILL * short) < 1e-6);
+    assert.ok(m > lengthM, "the camera stays outside the plane");
+    assert.ok(z > 17.5, "and that is far closer than the old end of the zoom");
+  }
+  // near the ground the map ends first: no blank tiles under the plane
+  const low = { lat: 35, pitch: 60, camPx: 1200, lengthM: 30, shortSidePx: 800, mapMax: 17.5 };
+  assert.ok(Math.abs(closestPlaneZoom({ ...low, altM: 0 }) - 17.5) < 1e-9);
+  const z = closestPlaneZoom({ ...low, altM: 80 });
+  assert.ok(z > 17.5 && planeCamera({ lng: 0, lat: 35, altM: 80, bearing: 0, pitch: 60, craftZoom: z, camPx: 1200, globeAt: () => 0 }).zoom < 17.51);
+  assert.ok(closestPlaneZoom({ ...low, altM: 9000, lengthM: undefined }) > 20, "a type we do not know stops somewhere sensible too");
+});
+
+test("globenessOf reads every projection the page sets", () => {
+  assert.equal(globenessOf("mercator")(3), 0);
+  assert.equal(globenessOf(undefined)(3), 0);
+  assert.equal(globenessOf("vertical-perspective")(15), 1);
+  assert.deepEqual([10, 11.25, 13].map(globenessOf("globe")), [1, 0.75, 0]);
+  assert.deepEqual([8, 9.5, 11].map(globenessOf(projectionFor(true, true).type)), [1, 0.5, 0]);
+  assert.deepEqual([8, 9.5, 11].map(globenessOf(projectionFor(false, true).type)), [0, 0, 0]);
+  const preset = readFileSync(new URL("../../../node_modules/maplibre-gl/src/geo/projection/projection_factory.ts", import.meta.url), "utf8");
+  assert.match(preset, /11,\s*'vertical-perspective',\s*12,\s*'mercator'/, "MapLibre's own globe turns flat from 11 to 12");
+});
+
 test("groundBehind: the centre alone, the same at every zoom; the craft's own place when it is on the ground", () => {
   for (const craftZoom of [6, 9, 12]) {
     const c = planeCamera({ ...JET, bearing: 40, pitch: 55, craftZoom, camPx: 710 });
@@ -154,6 +207,9 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(page, /padSlideRef\.current = map\.isEasing\(\);/, "a slide that is cut short does not leave the rig waiting");
   assert.match(page, /yieldRig=\{\(\) => \(centreHoldRef\.current\?\.busy\(\) \? true : padSlideRef\.current && "slide"\)\}/);
   assert.doesNotMatch(nav, /elevation: followElev/);
+  assert.match(nav, /craftZoom: rig\.cur\.zoom, camPx, globeAt: globeness\(\) \}\)/, "aimed for the map as it is drawn");
+  assert.match(nav, /if \(ft\) r\.goal\.zoom = zoomGoalStep\([^;]*closest\(ft, Math\.min\(maxZ, RIG_BUTTON_MAX_ZOOM\)\)/, "a held plane has its own end of the zoom");
+  assert.match(page, /drawn: o, id: lv\.id, lengthM: flightModelRef\.current\?\.lengthM \}/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
   assert.match(nav, /const syncFromMap = \(\) => \{\s*lockRef\.current = null;/, "Follow off and on again glides from the view there is");
   const marker = page.slice(page.indexOf("const updateFlightMarker = "), page.indexOf("const paintFollowedTrail = "));
