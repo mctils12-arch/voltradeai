@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 14:35 ET) [REPAIR] — THE FILED ROUTE ENDS WHEN THE PLANE HAS LANDED (client/src/lib/air/planLanded.ts new; planRouteController.ts, PlannedRoute.tsx, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's planned route. Goes out with the draft for planes on the ground; the owner sees it first.
+FOUND: on the owner's picture (14:33 ET) and in a browser (14:58 ET, AAL3153 at Charlotte) a plane rolling out still had "KOMA → KCLT · FILED" standing over it and its route line drawn. Nothing ever ended the plan: the server goes on answering with it after the landing.
+CHANGED: on the ground (groundReadout's rule) within 10 km of the plan's destination, the line, the label, the arrival time and the fix names go. The card's row keeps the flight and says "Landed, nothing left ahead". A bounce or one stray row does not bring it back (15 s in the air does, so a go-around gets its route again), a silent plane at the gate stays landed, and the next leg is drawn as soon as its plan is there. A flight out and back to one field counts as landed only once it was seen flying.
+NOT COVERED: a card opened after an out-and-back flight has landed (nothing says it flew); a plane that landed somewhere else keeps its plan; the tracker page (/planeapp/) does not say on the ground yet, so it draws as before.
+TESTS: planLanded 5. NOT CHECKED YET: a real landing in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner's thread, 14:35 ET) [REPAIR] — Planes and ships at their real size near the ground, level on the runway; Inspect moves the camera (v1.0.1899)
 ASK (owner, verbatim, three screenshots of a landing at Charlotte): "you see the issue here why so large on the ground and scaling issues and the plane angle whats up".
 FOUND: (1) ANGLE. The card said -3746 fpm at 86 kt and 0 ft, and the nose pointed 23 degrees down. No such rate was sent: trackModel derives a rate from the recorded fixes, a fix on the ground is stored as height 0, and the step from the last height in the air to 0 (Charlotte lies at 748 ft) read as a dive. Neither setMarker call told climbRatio that the plane was on the ground.

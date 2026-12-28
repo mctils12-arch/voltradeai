@@ -6368,6 +6368,8 @@ export default function DataMapPage() {
         lon: lv.fix.lo, lat: lv.fix.la, altM: lv.fix.al,
         trkDeg: lastLiveHeadingRef.current ?? row?.heading ?? null,
         callsign: String(row?.callsign || "").trim() || selectedCallsignOf(selectedHexLc()),
+        // landed at its destination = the route ahead ends (lib/air/planLanded)
+        onGround: readout({ altM: lv.fix.al ?? NaN, groundM: null, vsFpm: null, onGround: lv.motion.fix.onGround || !!row?.on_ground }).ground,
       };
     },
     getCallsign: () => selectedCallsignOf(selectedHexLc()),
