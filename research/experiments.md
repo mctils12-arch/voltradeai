@@ -3,6 +3,30 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
+WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
+FOUND 1 (all day, not only after a restart): the watched-planes backup asked adsb.fi OUTSIDE the shared budget and the one send lane. createTrackedBackup() takes an injected fetch to mean a test and leaves both out; routes.ts passes the real `fetch` through startTrackedPoller, so production looked like a test. Every 30 s its request landed beside the lane's, adsb.fi answered 429 to one of the two, and every path then waited 30 to 36 s. Production, 12:47 to 13:01 UTC: 14 refusals, about one a minute, each within about a second of the backup's own 30 s tick (DNS log: exactly boot + n x 30 s); adsb.fi was paused about half of those 14 minutes. The backup's refusals read "not asked for 30 s" flat, without the lane's random extra, which is how it showed. The wiring test of v1.0.1852 matched the source text and could not see this.
+FOUND 2 (every release): the worldwide snapshot is memory only, so a release drops every position. The map refills one 250 nm disc at a time; 13 minutes after this boot it held 7,709 planes and 202 of 782 discs had been answered. A close-up view opened while a feed makes us wait and nothing is held is answered 502.
+NOT A FAULT: the adsb.lol daily quota was not used up (274 of 500 left at 12:59 UTC). The zoomed-in and worldwide views are kept off it by our own rule (watched planes first) whenever its limit is 500. airplanes.live answers 403 to this server; it is asked once per half hour.
+CHANGED: the poller hands the real fetch on as "not injected", so the backup takes its turn and uses the lane; a test runs the real poller on the global fetch and reads the lane's and the budget's own counters. The snapshot's rows are written to the data volume once a minute while they change and on SIGTERM, and those still under 10 minutes old go back in at boot, each at its own fix time (true age, dimmed after 2 min as always, dropped at 10). Aircraft in the FAA privacy program are never written; in commercial mode neither are rows of a provider that mode may not ask.
+ALSO FOLLOWS: with 1,000 rows or more held at boot the failover orders its first pass by where planes are, not by airports.
+COST: an estimated 1 to 2 MB written once a minute. No rate is raised for any provider; adsb.fi is asked more steadily because it is no longer waited out, still at about half its published limit.
+TESTS: 9 new (one stops a real process and finds both saved copies, planes and filed plans), 2 source pins updated to the corrected line. The poller test fails on the old code.
+PRIOR: 85% that adsb.fi refuses under 2% of requests in the first hour with the zoomed-out map open (was 7%). LIVE CHECK: /api/health aircraft_providers.lanes.adsbfi: `sent` lists tracked-backup, `refused` empty or close to it; after the next release coverage.snapshot.kept.restored_at_boot is in the thousands.
+SWITCH: LIVE_POSITIONS_KEEP=0. ROLLBACK: revert.
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1870)
+TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
+ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
+FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
+CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
+MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
+PICTURE: the tilted Gulf coast is the same to the pixel with and without it, at phone and computer size (repeated 2026-12-28).
+NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
+ROLLBACK: drop the installMapOpening line in datamap.tsx.
+NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
@@ -127886,6 +127910,15 @@ ASK (Mike, his landing page task): "... and show the space junk layer ...". The 
 CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
 ROLLBACK: revert.
+## 2026-12-28 (follow-up to the filed-plan release, Mon) [REPAIR] — FILED PLANS SURVIVE A RESTART WITH THEIR TIMES (server/swimSfdps.ts exportPlans/restorePlans, server/flightPlans.ts startPlanHistoryPersistence, server/planStoreRestart.test.ts new; Shared: package.json, research/experiments.md) (v1.0.1858)
+FOUND: v1.0.1854 checked live as a visitor 14 minutes after its restart. UPS300 (KSDF to MMMY, cruising) had its route and no departure time and no ETA. The feed sends a flight's times when it is filed, amended or departs, and the plan store lived in memory only, so every release emptied it: a plane already in the air came back from the next track message without its times and kept none until it landed. Releases go out many times a day, so most flights in the air met one.
+CHANGE: the held plans are written to the data volume every 5 minutes and on the stop signal (synchronously, like visitHistory.ts), and read back at the next start before the feed connects. Each plan keeps its own last-message time, so it ages, expires (6 h) and shows its age as if nothing had happened; a change made while the site was down is still recorded as an amendment. One file, replaced each time.
+PRIVACY: a listed private aircraft's plan is never written, and every read of a plan still asks the same rules as before (filedPlanPrivacy.ts, laddRegistry.ts).
+COST: 8,000 plans with 45 fixes each are 10.8 MB, 42 ms to write and 101 ms to read here. The live store held 2,188 plans two minutes after a start.
+KNOWN LIMIT: a flight that lands or is cancelled in the two minutes the site is down keeps its plan until its own times or the 6 h limit end it, as with any missed message.
+PRIOR: 85% that after the first restart WITH a saved file, planStoreSize is above 80% of its value before it within a minute, and at least 8 of 10 airline flights in the air show both times.
+TESTS: planStoreRestart.test.ts 6 new; 160 in the plan, find and feed files pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert; the file is ignored and can stay.
 STARVED: no.
 
 ## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
@@ -127911,7 +127944,7 @@ COST: none. Google bills the root request only.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1868)
+## 2026-12-28 (owner, 2026-12-27 21:18 ET) [PRODUCT] — One decision per tap: the nearest thing wins, with a ring, its name and a list (client/src/lib/{tapPick,pickedOutline}.ts, hooks/useTapPick.tsx, pages/datamap.tsx) (v1.0.1872)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "The click and touch with the layer is have on right now it seems hard to tell what ur click on and then it click on the wrong thing".
 FOUND: every layer listened for clicks by itself and every one of them answered, so the last to open a card won. A dot counted only when its painted pixels were hit, a line up to 18 px away took the tap, an area took what was left. Marks faded to nothing still answered. Nothing showed what had been picked, and only planes had a name under the mouse.
