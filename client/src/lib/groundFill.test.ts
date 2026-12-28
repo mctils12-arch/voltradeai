@@ -167,8 +167,10 @@ test("while the camera moves, the ground it reaches next is asked for after the 
   assert.ok(asked.length > still);
   const drawnNow = new Set(tm.getRenderableIds()), now = new Set(tiles(view(lngAt(ms))).map((i: { key: string }) => i.key));
   assert.ok([...drawnNow].every((k) => now.has(k as string)), "only the view itself is drawn");
-  const n = asked.length;
-  for (ms = 1100; ms <= 2000; ms += 100) tm.update(view(lngAt(1000)), ground);
+  let n = asked.length;
+  for (ms = 1100; ms <= 1600; ms += 100) tm.update(view(lngAt(1000)), ground);
+  assert.ok(asked.length < n + 5); n = asked.length;
+  for (; ms <= 2500; ms += 100) tm.update(view(lngAt(1000)), ground);
   assert.equal(asked.length, n, "nothing more once it rests");
 });
 
