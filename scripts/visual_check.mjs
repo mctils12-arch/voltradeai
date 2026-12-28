@@ -10488,7 +10488,7 @@ async function main() {
           const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
           const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
           const now = cut(); ["Watching", "Following", "Stand back"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
-          const long = cut(); t.forEach((e, i) => { e.textContent = was[i]; });
+          const long = cut(); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
           return { was, y, now, long };
         });
         (cmInfo.row ??= {})[w] = row;
