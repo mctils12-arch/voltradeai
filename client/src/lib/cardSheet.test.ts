@@ -44,7 +44,7 @@ test("the page: every new card opens as the part, and the view is fitted to it",
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   const reset = src.slice(src.indexOf("if (detailsOpenKey !== detailOpenKey) {"));
   assert.match(reset.slice(0, 400), /setCardPage\(false\)/);
-  assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown\]\);/);
+  assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay\]\);/);
 });
 
 test("a phone's layers sheet ends where the card begins", () => {
