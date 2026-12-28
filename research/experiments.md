@@ -127868,3 +127868,11 @@ TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratch
 NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1855)
+TERRITORY: landing page only, a new section between the map sections and the stocks section.
+ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
+CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+ROLLBACK: revert.
+STARVED: no.
