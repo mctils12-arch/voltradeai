@@ -38,9 +38,10 @@ export default function PlanesPage() {
 
   // the same object for the page's whole life: the map reads it when it starts
   const host = useMemo<PlanesHost>(() => {
-    let undo: (() => void) | null = null;
+    let undo: (() => void) | null = null, wait: ReturnType<typeof setTimeout> | undefined;
     return {
-      ready(a) { undo?.(); undo = null; api.current = a; if (a) undo = addAirportNames(a.map as MlMap); },
+      // after the site has put its own layers on: the topmost name gets a spot first, and here that is the airport's
+      ready(a) { clearTimeout(wait); undo?.(); undo = null; api.current = a; if (a) wait = setTimeout(() => { undo = addAirportNames(a.map as MlMap); }, 0); },
       depth(n) { open.current.card = n; steps.current?.changed(); },
     };
   }, []);
