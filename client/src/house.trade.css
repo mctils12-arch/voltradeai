@@ -23,6 +23,8 @@
 .vt-t-search input::placeholder { color: var(--h-quiet); font-weight: 400; }
 .vt-t-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 28px; }
 
+.vt-t p.vt-t-problem { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: var(--accent-red); }
+
 /* no symbol yet: the landing page's opening, at this page's size */
 .vt-t-start { padding: clamp(56px, 11vh, 120px) 0 clamp(48px, 8vh, 88px); }
 .vt-t-start h1 { margin: 0; font-size: clamp(42px, 7.2vw, 84px); line-height: 1; letter-spacing: -0.05em; font-weight: 700; text-transform: none; font-family: var(--font-body); }

@@ -265,7 +265,7 @@ export function LookupBox({ value, onChange, onSubmit, busy, inputRef }: { value
   return (
     <form className="vt-lookup-box" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
-      <button type="submit" disabled={busy || !value.trim()} aria-label="Look it up">{busy ? "…" : <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}</button>
+      <button type="submit" disabled={!value.trim()} aria-label="Look it up">{busy ? "…" : <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}</button>
       <Help k="lookup" />
     </form>
   );
