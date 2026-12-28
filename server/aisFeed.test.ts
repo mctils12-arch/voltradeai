@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION } from "./aisFeed";
+import { readFileSync } from "node:fs";
+import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, aisCog, aisHeading, aisSize, aisSog } from "./aisFeed";
 
 // Shapes below are copied from a LIVE probe of the two endpoints on
 // 2026-08-12 (849 locations / 794 vessel records), not invented.
@@ -83,4 +84,34 @@ test("freshAisFixes: stale positions are dropped — a stale fix shown as live i
 
 test("attribution string is exactly what the CC 4.0 BY terms require", () => {
   assert.equal(DIGITRAFFIC_AIS_ATTRIBUTION, "Source: Fintraffic / digitraffic.fi, license CC 4.0 BY");
+});
+
+test("hull size and true heading: sent values pass through, not-available and impossible ones are null", () => {
+  assert.deepEqual(aisSize(200, 99, 20, 28), { len: 299, beam: 48 });
+  assert.deepEqual(aisSize(0, 0, 0, 0), { len: null, beam: null }, "all zero = not available (ITU-R M.1371)");
+  assert.deepEqual(aisSize(511, 511, 63, 63), { len: null, beam: null }, "no ship is 1,022 m long");
+  assert.deepEqual(aisSize(undefined, "9", null, 5), { len: null, beam: 5 });
+  assert.equal(aisHeading(0), 0); assert.equal(aisHeading(359), 359);
+  assert.equal(aisHeading(511), null, "511 = not available"); assert.equal(aisHeading(undefined), null);
+  const [f] = mapDigitrafficAis(
+    { features: [{ mmsi: 230000001, geometry: { coordinates: [24.9, 60.1] }, properties: { sog: 0, cog: 360, heading: 143, timestampExternal: 1_700_000_000_000 } }] },
+    [{ mmsi: 230000001, name: "X", shipType: 60, referencePointA: 150, referencePointB: 53, referencePointC: 15, referencePointD: 16 }], 1_700_000_000);
+  assert.deepEqual([f.hdg, f.len, f.beam, f.cog], [143, 203, 31, null]);
+});
+
+test("aisSog and aisCog turn the AIS not-available codes into null and keep real values", () => {
+  assert.equal(aisSog(102.3), null);
+  assert.equal(aisSog(undefined), null);
+  assert.equal(aisSog(-1), null);
+  assert.equal(aisSog(0), 0);
+  assert.equal(aisSog(41.2), 41.2);
+  assert.equal(aisCog(360), null);
+  assert.equal(aisCog(null), null);
+  assert.equal(aisCog(0), 0);
+  assert.equal(aisCog(359.9), 359.9);
+});
+
+test("the aisstream feed goes through the same rule as the Finnish one", () => {
+  const routes = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
+  assert.match(routes, /sog: aisSog\(pos\.Sog\), cog: aisCog\(pos\.Cog\)/);
 });

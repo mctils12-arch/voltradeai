@@ -2268,7 +2268,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 /* Layer panel — full-height right column, flush to the screen edge (design
    1a/1b: border-left only, square corners, scrollbar on the true edge) */
 .vt-layer-panel {
-  width: min(320px, calc(100vw - 24px));
+  width: min(var(--vt-layers-w, 320px), calc(100vw - 24px)); /* the sheet's left edge drags: lib/panelFrames.ts */
   height: 100%;
   background: rgba(8, 16, 30, 0.94);
   border: none; border-left: 1px solid rgba(77, 159, 255, 0.2);
@@ -2367,7 +2367,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
 .vt-layer-ic { color: var(--text-tertiary); display: inline-flex; }
-.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; gap: 2px; }
+.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.vt-layer-name > .vt-kind-badge { margin-left: 0; } /* on its own line in a row: a pill, not a bar */
 .vt-kind-badge {
   display: inline-block; margin-left: 6px; padding: 1px 5px;
   font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em;
@@ -2433,6 +2434,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    skew note, plus an inline Retry-now pill */
 .vt-registry-note { display: flex; align-items: center; gap: 10px; }
 .vt-registry-note > button { flex: none; }
+/* the list has not arrived yet: said only when it takes a moment, so a normal
+   open never flashes it */
+.vt-registry-loading { animation: vt-registry-wait 0.2s 0.4s both; }
+@keyframes vt-registry-wait { from { opacity: 0; } }
 
 /* Legend v3 — real registry symbols, grouped, collapsible (390px-legible:
    11px+ labels, 44px toggle target; DESIGN.md legend rule) */
@@ -2559,7 +2564,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    the left column with the detail card (the two were stacking). */
 .vt-sat-tools {
   position: absolute; z-index: 12; /* above the detail card — never buried */
-  left: 50%; transform: translateX(-50%); bottom: 84px;
+  left: 50%; transform: translateX(-50%); bottom: 12px; /* under the Legend's own line (64px up), never behind it */
   display: flex; align-items: center; gap: 4px;
   padding: 4px 6px; border-radius: 10px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
@@ -2570,12 +2575,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-sat-tools:active { cursor: grabbing; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
-  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; }
+  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
 }
 .vt-sat-tools-min { padding: 2px; }
-.vt-sat-tools-grip {
-  color: var(--text-tertiary); font-size: 13px; padding: 2px 3px;
-}
 
 /* Round 7: visible drag affordance on the detail card header + minimized pill */
 .vt-card-grip {
@@ -2594,6 +2596,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    their clicks and drives the frame's exponential zoom, so one instrument
    works street→Neptune. The button column is raised above the frame's
    bottom-left scale bar + honesty caption. */
+/* 2026-12-27: MapLibre sets touch-action on its canvas only while its own touch zoom is on, and the frame turns that
+   off. Without this line a phone's browser took every pinch and drag in space for the page: the view stopped at the
+   Earth, or the whole page grew. */
+.vt-space-active, .vt-space-active * { touch-action: none !important; }
 .vt-space-active .maplibregl-ctrl { display: none; }
 .vt-space-active .maplibregl-ctrl.maplibregl-ctrl-group { display: block; }
 .vt-space-active .maplibregl-ctrl-group button.maplibregl-ctrl-compass { display: none; }
@@ -2603,6 +2609,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    bodies from the camera's true position instead. Suspended, not disposed:
    it resumes instantly at the seam. */
 .vt-space-active .vt-celestial-sky { display: none; }
+.vt-map-page:has(.vt-space-active) .vt-device-mark { display: none; } /* it stands where the frame writes its scale */
 /* (the style-preset switch and imagery-date chip are SIBLINGS of the map
    container, not descendants — they hide via !spaceActive in JSX instead) */
 .vt-space-active .maplibregl-canvas { will-change: transform, opacity; }
@@ -2895,7 +2902,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    follow (right: 348px / 508px above). A card the user has DRAGGED has an
    inline left/top and is exempt: their placement wins over ours. */
 .vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card:not([style*="left:"]) {
-  right: 360px;
+  right: calc(var(--vt-layers-w, 320px) + 40px);
 }
 @media (max-width: 1100px) {
   /* not enough room to sit beside the panel: drop below it instead of over it */
@@ -3880,9 +3887,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    cluster's cards slid over it beside the open layers panel.
    While the panel is open, at desktop/tablet widths:
    - the Legend steps to the RIGHT of the panel (64 + 300 + 12 = 376 px),
-     overriding a dragged position for as long as the panel is open (the
-     saved spot returns when it closes; the grip hides meanwhile, since a
-     drag could not take effect);
+     unless the user has put it somewhere themselves (then it stays there,
+     and lib/panelArbiter.ts keeps it off the panel);
    - where that spot would run into the nav cluster (cluster left edge =
      width - right offset - 144 px; legend right edge = 648 px + 12 px gap:
      below 820 px without the layers panel, below 1152 px with it), the
@@ -3894,22 +3900,21 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
      below 868 px), the cluster collapses to the north-lock button, the
      analyst-pane precedent. */
 @media (min-width: 640px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 376px !important; top: auto !important; right: auto !important; bottom: 64px !important;
   }
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float-bar { visibility: hidden; }
 }
 @media (min-width: 640px) and (max-width: 819px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 1151px) {
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 867px) {
   .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-fab { display: flex; }
@@ -4271,20 +4276,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* Phase 3a imagery capture-date chip — bottom-left inside the map page
    (the page already clears the mobile tab bar), left of the compact
    maplibre attribution. Never intercepts map gestures. */
-/* EARTH TWIN E3 follow-up: 3D-aircraft hover tooltip (altitude on hover).
-   position:fixed + cursor clientX/clientY (set inline by the effect) so it
-   tracks the pointer regardless of the map container's own offset;
-   pointer-events:none so it can never intercept the mousemove/click it is
-   reacting to. Desktop-hover-only by construction (mousemove never fires
-   from touch), so it costs nothing on mobile — no separate touch path. */
-.vt-air-hover-tip {
-  position: fixed; z-index: 12; pointer-events: none;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-primary);
-  border: 1px solid rgba(77, 159, 255, 0.3); border-radius: 6px;
-  padding: 4px 8px; font-family: var(--font-mono); font-size: 11px;
-  white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-}
-
 /* COMBINED BOTTOM STATUS BAR (2026-07-22 human directive: "build our own
    [scale] … put that and the capture data in one thing at the bottom …
    less words"): scale bar + distance · zoom · capture date, one element,
@@ -4615,6 +4606,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-field-unit:hover { background: rgba(77, 159, 255, 0.12); }
 .vt-field-note { flex-basis: 100%; font-size: 10px; line-height: 1.4; }
 
+/* what colours a line layer (submarine cables, pipelines): label and two pills on one row under the layer */
+.vt-line-colorby { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px 34px; }
+.vt-line-colorby .vt-field-note { flex-basis: auto; font-size: 11px; color: var(--text-secondary); }
+.vt-line-colorby .vt-preset-pills { box-shadow: none; }
+.vt-line-colorby .vt-preset-pill { padding: 5px 10px; font-size: 0.72rem; }
+@media (max-width: 639px) { .vt-line-colorby .vt-preset-pill { min-height: 44px; } }
+
 /* ── flight-restriction history (the record of the FAA's list, inside the
    Flight restrictions layer row; lib/air/restrictionHistory.ts) ───────── */
 .vt-restriction-history { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -4741,7 +4739,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-nav-cluster > * { pointer-events: auto; flex: none; }
 /* desktop layers panel open (width min(320px,100vw-24)) → slide inboard so
    the panel and the cluster are both fully visible + hit-testable */
-.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: 348px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: calc(var(--vt-layers-w, 320px) + 28px); }
 .vt-nav-card {
   background: var(--flight-panel);
   border: 1px solid var(--flight-panel-border); border-radius: 14px;
@@ -4938,6 +4936,16 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink);
 }
 .vt-flight-grid .val small { font-size: 10px; color: var(--flight-ink-dim); font-weight: 500; }
+/* NO SIGNAL: the filed plan in the live readouts' place (NoSignalPlan.tsx).
+   Dashed and grey like the filed route on the map: it is a plan, not a fix. */
+.vt-nosig { margin: 12px 14px 0; padding: 10px 12px; border: 1px dashed rgba(179, 194, 216, 0.45); border-radius: 10px; }
+.vt-nosig-badge { font: 700 11px/1.3 var(--font-mono); letter-spacing: .08em; color: var(--accent-orange); }
+.vt-nosig-route { margin-top: 4px; font: 600 19px/1.25 var(--font-mono); color: var(--flight-ink); overflow-wrap: anywhere; }
+.vt-nosig-times { margin: 8px 0 0; display: grid; gap: 5px; }
+.vt-nosig-times > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.vt-nosig-times dt { font-size: 12.5px; color: var(--flight-ink-dim); }
+.vt-nosig-times dd { margin: 0; font: 600 13px/1.4 var(--font-mono); color: var(--flight-ink); }
+.vt-nosig-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 .vt-flight-follow {
   margin: 12px 14px 0; display: flex; align-items: center; justify-content: center; gap: 7px;
   background: transparent; border: 1px solid var(--flight-panel-border);
@@ -4975,7 +4983,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.4);
   color: var(--flight-ink); font-family: var(--font-body);
 }
-.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: 508px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: calc(var(--vt-layers-w, 320px) + 188px); }
 .vt-flight-profile-min { padding: 8px 12px; }
 .vt-flight-profile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .vt-flight-play {
@@ -5013,14 +5021,33 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-flight-profile-toggle {
   border: 0; background: none; color: var(--flight-ink-dim); cursor: pointer;
-  font-size: 12px; padding: 2px 6px; flex: none; min-width: 28px; min-height: 28px;
+  padding: 0; flex: none; width: 36px; height: 36px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
 }
-.vt-flight-profile-toggle:hover { color: var(--flight-ink); }
-.vt-flight-chartwrap { position: relative; margin-top: 8px; cursor: crosshair; touch-action: none; }
+.vt-flight-profile-toggle:hover { color: var(--flight-ink); background: rgba(120, 168, 255, 0.12); }
+/* a drag here is a scrub: it never selects the labels under it */
+.vt-flight-chartwrap { position: relative; margin-top: 8px; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.vt-flight-gridlabel, .vt-flight-tzlabel {
+  position: absolute; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 10px; line-height: 1;
+}
+.vt-flight-gridlabel { left: 6px; transform: translateY(-115%); color: #8fa3bf; }
+.vt-flight-tzlabel { top: 4px; transform: translateX(-50%); color: #ffcc66; }
 .vt-flight-chart { display: block; width: 100%; height: 118px; }
 .vt-flight-axis {
   display: flex; justify-content: space-between; font-size: 9px;
   color: var(--flight-ink-dim); margin-top: 4px; font-family: var(--font-mono);
+}
+/* A SHORT WINDOW (a laptop with its browser bars: 529 px on the owner's): the
+   open timeline took 197 px across the full width and left the plane card
+   about 50 px of readings. There the timeline starts beside the card, so the
+   card keeps the map's height. Only while the card is at its own place and
+   size (not dragged, resized, scaled or folded) and the layers panel is closed;
+   elsewhere the dock runs the full width as before. */
+@media (min-width: 1100px) and (max-height: 800px) {
+  .vt-map-page:not([data-vt-panel-open="true"]):has(.vt-site-card:not(.vt-site-card-min):not([style*="left:"]):not([style*="width:"]):not([style*="scale("])) .vt-flight-profile {
+    left: 428px; border-left: 1px solid var(--flight-panel-border); border-top-left-radius: 12px;
+  }
 }
 /* the profile owns the bottom edge while open — bottom-center controls lift
    (the preset switch moved to the top-left 2026-07-21 and no longer lifts) */
@@ -5029,6 +5056,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-flight-profile { left: 0; right: 0; bottom: 0; }
   .vt-flight-legend { display: none; }
   .vt-flight-chart { height: 84px; }
+  .vt-flight-profile-toggle { width: 44px; height: 44px; }
 }
 
 /* ── MOVABLE PANELS: grip / lock / mini chrome (layout memory, human
@@ -5083,25 +5111,32 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-gl-lost-card button:hover { filter: brightness(1.1); }
 
-/* ── device-governor notice chip (2026-07-21): every render-fidelity
-   adaptation is announced — honesty contract in lib/deviceTier.ts ── */
+/* ── the device mark (components/DeviceMark): every render-fidelity adaptation
+   stays visible (lib/deviceTier.ts), as one small mark in the lower left corner. The
+   box it replaces covered the plane card and the Legend (owner 2026-12-27). ── */
 .vt-device-notice {
-  position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%);
-  z-index: 30; display: flex; align-items: center; gap: 10px;
-  max-width: min(92vw, 560px); padding: 9px 12px 9px 14px;
-  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28);
-  border-radius: 10px; color: var(--text-secondary);
-  font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  position: absolute; left: 12px; bottom: 44px; z-index: 18;
+  display: flex; align-items: flex-start;
+  color: var(--text-secondary); font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
 }
-.vt-device-notice button {
-  appearance: none; border: 0; cursor: pointer; flex: 0 0 auto;
-  width: 22px; height: 22px; border-radius: 6px; font-size: 0.7rem;
-  color: var(--text-secondary); background: rgba(120, 168, 255, 0.12);
+.vt-device-notice p { margin: 0; }
+.vt-device-notice p + p { margin-top: 6px; }
+.vt-device-notice > [role="status"] { flex: 1; min-width: 0; padding: 4px 4px 4px 6px; }
+.vt-device-notice[data-open] {
+  width: 320px; max-width: calc(100% - 24px); padding: 6px;
+  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28); border-radius: 10px;
 }
-.vt-device-notice button:hover { background: rgba(120, 168, 255, 0.25); }
-@media (max-width: 720px) {
-  .vt-device-notice { bottom: 132px; }
+.vt-device-mark {
+  appearance: none; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--text-secondary); background: rgba(11, 19, 34, 0.82);
+}
+.vt-device-mark:hover, .vt-device-mark:focus-visible { color: var(--text-primary); background: rgba(120, 168, 255, 0.25); }
+@media (max-width: 767px), (pointer: coarse) {
+  /* a finger's 44 px, with the same small mark drawn in its middle */
+  .vt-device-mark { width: 44px; height: 44px; background: radial-gradient(circle, rgba(11, 19, 34, 0.82) 13px, transparent 14px); }
+}
+@media (max-width: 639px) {
+  .vt-device-notice { left: 4px; bottom: 36px; }
 }
 
 /* iOS Safari zooms the entire page when a focused input's font-size is under
@@ -6837,8 +6872,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
   .vt-map-search-opt-title { font-size: 14px; }
 }
-/* the analyst pane docks in the same top-left slot: the search steps aside while it is open */
-.vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; }
+/* below 1280px the analyst pane needs the room: the search steps aside while it is open */
+@media (max-width: 1279px) { .vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; } } /* wider, the pane stands under it (lib/panelArbiter.ts) */
 /* map search, second slice (2026-12-11): the Replay entry and per-result ship symbols */
 .vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
 @media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }

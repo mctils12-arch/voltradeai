@@ -63,8 +63,8 @@ model, or change the LLM without touching the core.
 1. **SEC filings & fundamentals** — `LiveProvider` targets the free public
    EDGAR endpoints (`company_tickers.json`, `submissions`, XBRL `companyfacts`).
    Set `EDGAR_USER_AGENT="AlphaDesk you@example.com"` (SEC requires it). The
-   adapter outline is in `providers.py`; fields it can't fill fall back to the
-   sample provider so the engine always gets a complete object.
+   adapter outline is in `providers.py`; a field it can't fill stays empty and the
+   report names it as not available.
 
 2. **Market data** (quotes, ownership, history) — pass any market adapter to
    `LiveProvider(market_adapter=...)` that implements `quote` / `price_history`.

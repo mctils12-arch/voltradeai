@@ -5702,6 +5702,7 @@ PROPOSED: "SHARED (any session, serialize + minimize): server/routes.ts, datacor
 PRESERVES: T-CLIENT's ownership of datamap.tsx's own logic, and UI INTEGRATION. DROPS: nothing. RESOLVES: the territory conflict, and moves the unwritten "few wiring lines, last commit" practice into the constitution.
 
 ### P3 (conflict). SESSION BUDGET fall-through vs FINISH WHAT WAS STARTED's open-PR cap
+CLOSED 2026-12-27: the human removed the open-PR cap ("As many as you need get rid of that rule"), so there is no conflict left to settle.
 CURRENT (SESSION BUDGET): "Hard limits: each action is its own PR and log entry; read-before-write rigor never relaxes for later actions; [NO-ACTION] is correct only when the queue is empty AND research would duplicate filed work; the anti-churn rule stands — padding to look busy remains forbidden."
 CURRENT (STANDING BEHAVIORS, FINISH WHAT WAS STARTED): "Total open PRs stay under 10 across the repo; at the cap no new PR is opened until existing ones merge."
 CASE: at the cap, a session with queued work must keep working (fall-through) but may not open a PR, and neither rule says what to do. Tonight a five-branch chain sat pushed and unopened for exactly this reason. Open PRs right now: 5.
@@ -5858,6 +5859,14 @@ Adapters are built and tested; each serves nothing until its key is set in Railw
 - UK National Highways, Netherlands RWS, Ireland TII: no open camera-image feed found in the time box.
 
 UPDATE 2026-12-26 (nightly product run) to the 2026-12-08 CADENCE SCHEDULER entry: the underwater sensors layer went STALE on /api/health (11 days old; it is meant to refresh daily so the Argo floats are where they last surfaced). A session rebuilt it by hand tonight (49 seconds, v1.0.1790). Without a scheduled run it goes stale again around 2027-01-06. Mike, plain words: one scheduled task that runs `python3 scripts/dataset_scheduler.py run --max 1` each night and opens a PR would keep every built map layer fresh (cable faults, cable ships, comm towers and others are past their rebuild dates too, though still inside their stale limits). Your call; no spend.
+
+## 2026-12-27 — MONETIZATION TRIPWIRE additions: Global Energy Monitor on the pipelines layer, and cable status look-ups (cables and pipelines details; no spend)
+
+Built under Mike's 2026-12-15 rule ("it's not commercial yet, so just build it"). No new source joins the list; two already on it are used in one more place.
+- **Global Energy Monitor (`gem`, commercial_ok false)** now gives the pipelines layer its owners, parent companies and most statuses. AT SWITCH: get GEM's commercial exemption, or delete client/public/tiles/pipelines_gem.json and rebuild the tiles without scripts/pipelines_gem.py. Still open from 2026-12-07: how gem-data.zip was downloaded.
+- **TeleGeography 2022 (`telegeography-2022`)**: client/public/cables/cable_status_updates.json holds 37 facts of our own finding, keyed by that release's cable ids. AT SWITCH: re-key them to Wikidata or drop them with the catalogue.
+STILL MISSING, free: UK (NSTA), Australian (Geoscience Australia) and British Columbia (BC Energy Regulator) pipeline registers publish operator and status. This session's machine could not reach their servers; terms are to be read at the source first. 24 cables planned in 2022 have no public page that says what became of them (`not_found` in the file).
+
 ## [FROZEN-PATH PROPOSAL · filed 2026-12-06] Billing's signed-in routes are mounted before the cookie parser: every one answers 401, to everyone
 
 WHAT WAS MEASURED (a scratch express app mounted in the order server/index.ts uses, with a valid session cookie; not committed):
@@ -5874,3 +5883,9 @@ PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH a
 RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.
 
 **UPDATE 2026-12-06 (later the same day): BUILT as option A, awaiting the owner's merge** (draft PR, `manual-review`, v1.0.1599, stacked on the database fix). The four routes read their own cookie; the three that take a body parse it after the session check, capped at 10 kB; the webhook is unchanged. server/billingMountOrder.test.ts mounts the app in index.ts's order: 2 of 7 pass before, 7 of 7 after, and its first test reads index.ts and routes.ts so a reorder there fails it.
+
+## 2026-12-27 — adsb.fi's disc endpoint moves to /v3 [T-DATACORE] [data]
+adsb.fi's README marks `/v2/lat/{lat}/lon/{lon}/dist/{nm}` as deprecated in favour of `/v3/lat/{lat}/lon/{lon}/dist/{nm}`. Our disc requests (server/coverageGapFill.ts `adsbFiDiscUrl`, server/aircraftViewportRoute.ts) still use /v2, which answers today. Before switching: one request to each for the same disc, and compare the list's key (`aircraft` against `ac`), the units of `now` and the row fields that mapPointAircraft reads. Its own PR.
+
+## 2026-12-27 — A backup copy of the space junk orbits (needs Mike's yes: `.github/workflows/` is frozen)
+The space junk layer reads two lists from CelesTrak in the visitor's browser. The 6-hour mirror (`celestial-catalog-mirror.yml`) already keeps a copy of the active satellites for when CelesTrak does not answer; it could keep these too, by adding two downloads: `gp.php?NAME=DEB&FORMAT=csv` and `gp.php?NAME=R/B&FORMAT=csv` (1.9 MB together). Mike, plain words: with it, the layer still fills on a day CelesTrak is down or refuses a visitor. No spend. The layer works without it.

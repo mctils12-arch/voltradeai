@@ -1,10 +1,10 @@
-// The close-ups and the space junk section (owner-asked, 2026-12-27).
+// The landing page's close-ups (owner-asked, 2026-12-27).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLOSE_UPS, SPACE_JUNK, closeUpsHtml, spaceJunkHtml, withObjects, type CloseUp, type Picture } from "./landingObjects";
+import { CLOSE_UPS, closeUpsHtml, withObjects, type CloseUp, type Picture } from "./landingObjects";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(here, "../../public");
@@ -23,14 +23,13 @@ test("one plane, one ship and one satellite, each with what it is", () => {
 
 test("the ship claims nothing its radio does not carry", () => {
   const ship = CLOSE_UPS.find((o) => o.id === "ship")!;
-  assert.ok(!ship.facts.some(([k]) => /length|built|tonnage|owner/i.test(k)));
+  assert.ok(!ship.facts.some(([k]) => /built|tonnage|owner/i.test(k)));
   assert.match(ship.model, /general/);
 });
 
 test("nothing is drawn until every picture is there: no empty frame, no half section", () => {
   assert.equal(closeUpsHtml(CLOSE_UPS.map((o) => ({ ...o, picture: null }))), "");
   assert.equal(closeUpsHtml(filled.map((o, i) => (i ? o : { ...o, picture: null }))), "");
-  assert.equal(spaceJunkHtml(null), "");
 });
 
 test("with pictures, each object shows its name, every fact and a described, lazy picture", () => {
@@ -41,7 +40,6 @@ test("with pictures, each object shows its name, every fact and a described, laz
   }
   assert.equal(html.match(/<img /g)?.length, 3);
   assert.equal(html.match(/loading="lazy"/g)?.length, 3);
-  assert.match(spaceJunkHtml(pic), /loading="lazy"[^>]*alt="A plane over the coast"/);
 });
 
 test("text from a record cannot become markup", () => {
@@ -49,15 +47,13 @@ test("text from a record cannot become markup", () => {
   assert.ok(!html.includes("<img src=x"));
 });
 
-test("both slots are in the page once and are always filled in", () => {
-  for (const slot of ["<!--close-ups-->", "<!--space-junk-->"]) {
-    assert.equal(body.split(slot).length, 2, slot);
-    assert.ok(!withObjects(body).includes(slot));
-  }
+test("the slot is in the page once and is always filled in", () => {
+  assert.equal(body.split("<!--close-ups-->").length, 2);
+  assert.ok(!withObjects(body).includes("<!--close-ups-->"));
 });
 
 test("a picture the page uses is a file we ship, and the page stays light on a phone", () => {
-  const used = [...CLOSE_UPS.map((o) => o.picture), SPACE_JUNK.picture].filter((p): p is Picture => p !== null);
+  const used = CLOSE_UPS.map((o) => o.picture).filter((p): p is Picture => p !== null);
   for (const p of used) {
     const f = path.join(pub, p.src);
     assert.ok(fs.existsSync(f), `missing ${p.src}`);

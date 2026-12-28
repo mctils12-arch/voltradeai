@@ -37,6 +37,10 @@
 // failover it never got a turn, because the failover is always waiting and
 // takes each one the instant it frees. Hence it reserves.)
 //
+// A turn is permission, not the sending: the request then goes through the
+// provider's one lane (lane.ts), which keeps the ARRIVALS apart and holds every
+// path when the provider refuses one (2026-12-27).
+//
 // It sends nothing, reads no secret and holds no provider name of its own:
 // pure, clock-injectable (every method takes `now`), so tests never sleep.
 

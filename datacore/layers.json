@@ -246,6 +246,35 @@
    }
   },
   {
+   "id": "space_junk",
+   "name": "Space junk",
+   "kind": "raw",
+   "status": "live",
+   "group": "live",
+   "countUnit": "pieces",
+   "costTier": "moderate",
+   "source": "CelesTrak GP element sets (T.S. Kelso), name searches DEB and R/B; read by the browser, SGP4 worked out on the device",
+   "description": "Tracked debris and dead rocket stages, each moving on its own last public orbit (12,505 pieces on 2026-12-27: 10,328 debris and 2,177 rocket stages). A piece is debris or a stage by the name the US catalogue gives it. NOT SHOWN, and never drawn as a stand-in: pieces too small to track (ESA's statistics of 2026-11-17 estimate about 1.5 million from 1 to 10 cm and 230 million from 1 mm to 1 cm), catalogued pieces with no current public orbit (about 2,300), and dead satellites, which the catalogue lists as payloads. RAW, no predictive claim; not for collision warnings. Off by default.",
+   "altitudeRef": "orbit",
+   "band": {"id": "orbit", "floorM": 160000, "ceilM": 400000000, "basis": "propagated", "note": "SGP4 positions from CelesTrak element sets, from low Earth orbit out past geostationary"},
+   "time": {
+    "mode": "live"
+   },
+   "lod": {
+    "camMinKm": 100,
+    "fadeBandKm": 150
+   },
+   "renderKind": "custom",
+   "provenance": {
+    "license": "CelesTrak GP: made freely available to all users, no licence text; download limits apply (checked 2026-12-27)",
+    "commercialOk": true,
+    "updateFreq": "orbits every ~2 h at the source, read at most every 12 h; positions every 2 s on the device",
+    "resolution": "one marker per tracked piece, not its shape or size; positions a few km out at a half-day-old orbit",
+    "coverage": "pieces the US network tracks and publishes, roughly 10 cm and larger in low orbit, larger in high orbit",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "flight_restrictions",
    "name": "Flight restrictions (FAA)",
    "kind": "raw",
@@ -2624,8 +2653,8 @@
    "status": "live",
    "group": "facilities",
    "costTier": "light",
-   "source": "US EIA pipeline layers (public domain, via DOE NETL) + Norwegian Offshore Directorate FactMaps transport pipelines (NLOD 2.0) + OpenStreetMap man_made=pipeline with an oil/gas substance tag (© OpenStreetMap contributors, ODbL), compiled by scripts/pipelines_build.py into zoom-gated PMTiles",
-   "description": "145,793 oil and gas pipeline lines (~1,559,874 km mapped): US EIA's pipeline layers (~566,652 km; public domain), the Norwegian Offshore Directorate's transport pipelines (~12,898 km; NLOD 2.0) and OpenStreetMap pipelines with an oil/gas substance tag (~980,324 km; ODbL), an OSM line dropped where it repeats an EIA/Sodir line. Colour = what the source says it carries; line style = status as the source states it (client/src/lib/assetStatus.ts: solid = in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned). Vector tiles: major lines from zoom 0, other trunk lines from z4, local lines from z7, distribution from z9. Live flow is not public for almost every pipeline and is not shown. RAW overlay, no predictive claim, no ladder gating.",
+   "source": "US EIA pipeline layers (public domain, via DOE NETL) + Norwegian Offshore Directorate FactMaps transport pipelines (NLOD 2.0) + OpenStreetMap man_made=pipeline with an oil/gas substance tag (© OpenStreetMap contributors, ODbL), compiled by scripts/pipelines_build.py into zoom-gated PMTiles; owners, parent companies and most statuses from Global Energy Monitor's pipeline trackers (CC BY 4.0), joined by name (scripts/pipelines_gem.py)",
+   "description": "145,793 oil and gas pipeline lines (~1,559,874 km mapped): US EIA's pipeline layers (~566,652 km; public domain), the Norwegian Offshore Directorate's transport pipelines (~12,898 km; NLOD 2.0) and OpenStreetMap pipelines with an oil/gas substance tag (~980,324 km; ODbL), an OSM line dropped where it repeats an EIA/Sodir line. Colour = what the source says it carries; line style = status as the source states it (client/src/lib/assetStatus.ts: solid = in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned); the reader can colour by in service / out of service / planned / not stated instead. Global Energy Monitor names the owner, the status or both for 435 pipelines drawn here (~535,789 km); where no source states one, the card says so. Vector tiles: major lines from zoom 0, other trunk lines from z4, local lines from z7, distribution from z9. Live flow is not public for almost every pipeline and is not shown. RAW overlay, no predictive claim, no ladder gating.",
    "field": false,
    "altitudeRef": "surface",
    "band": {"id": "underground", "floorM": -3000, "ceilM": 0, "basis": "nominal", "note": "mostly buried onshore or laid on the seabed; the routes carry no depth (and some segments run above ground), so they are drawn on the surface for now"},
@@ -2634,9 +2663,41 @@
    },
    "renderKind": "vector",
    "provenance": {
-    "license": "EIA public domain; NLOD 2.0 (attribution); OpenStreetMap ODbL (attribution, share-alike)",
+    "license": "EIA public domain; NLOD 2.0 (attribution); OpenStreetMap ODbL (attribution, share-alike); Global Energy Monitor CC BY 4.0 (owner and status facts; its download form asks for a non-commercial promise, datacore/LICENSING_AUDIT.md)",
     "commercialOk": true,
     "coverage": "EIA trunk routes for the US and Sodir for the Norwegian shelf; OpenStreetMap elsewhere, as complete as OSM mapping",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "infra_events",
+   "name": "Infrastructure events (sabotage, cuts, ruptures)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "Curated record of published reports and official notices, each event citing the pages it was read at (NATO Shipping Centre relaying the Danish and Swedish navigational warnings, Gasgrid Finland, US CENTCOM, TeleGeography, Submarine Networks, RFE/RL, Al Jazeera, RNZ, Maritime Executive, Wikipedia); Wikidata (CC0) points for named areas. Built by scripts/infra_events_build.py from datacore/infra_events.json",
+   "description": "Major reported sabotage, cuts and ruptures of pipelines and undersea cables (map work order Part 5): Nord Stream 1 and 2 (2022), Balticconnector (2023), the Red Sea cable cuts (2024), the Nov 2024 Baltic cable cuts (BCS East-West Interlink, C-Lion1) and Estlink 2 (2024). Symbol = a burst over a severed line; colour = what was hit (gas pipeline, telecom cable, power cable). FILLED = a position an authority published (the three Nord Stream leaks from the Danish and Swedish navigational warnings); OUTLINED = the Wikidata point of the place or sea area the reports name, never the damage position. Each card lists every asset hit with its state after the event (Part 4.2 buckets; Nord Stream 2 line B intact), a dated timeline with a source on every step, and who did it only as reported or alleged (no one is stated as guilty; the one court ruling is quoted as a ruling). Follows the Time Machine: scrub to a date and only events up to it show, the last 30 days' larger. Reported by named sources; not detected by us. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "nominal",
+    "note": "events on seabed pipelines and cables; positions carry no depth, so they are drawn on the sea surface"
+   },
+   "time": {
+    "mode": "archive"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "facts only (each event cites its sources); Wikidata CC0",
+    "commercialOk": true,
+    "coverage": "a curated seed of major reported events since 2022, not a complete list of incidents",
     "confidence": "verified"
    }
   },
@@ -2706,6 +2767,30 @@
     "license": "US public domain (USGS data release; metadata use constraint: None)",
     "commercialOk": true,
     "coverage": "United States: every state with utility-scale turbines, Puerto Rico and Guam, plus federal offshore waters off Massachusetts/Rhode Island, New York and Virginia; no non-US turbines",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "asset_events",
+   "name": "Pipeline incidents (PHMSA)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
+   "group": "facilities",
+   "costTier": "light",
+   "source": "US PHMSA pipeline accident and incident reports since 2010, hazardous liquid and gas transmission & gathering (DOT data portal dataset 27nc-rsge; public domain), compiled by scripts/asset_events_build.py",
+   "description": "7,846 pipeline accidents and incidents that US operators reported to PHMSA from January 2010 to January 2026: 5,850 hazardous liquid and 1,996 gas transmission or gathering. Each shows date and time, place, operator, commodity, cause, the amount released, deaths and injuries, and reported property damage, as filed. Symbol = liquid (drop) or gas (flame). Colour = whether a death or an in-patient injury was reported (77). Below zoom 4 only those 77 are drawn. Personal names on the forms are not read. Three longitudes filed without their minus sign are corrected and say so. The government portal's copy is dated 2026-02-27, so later reports are missing. Raw records, not an interpretation. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "lod": {"camMaxKm": 40000},
+   "provenance": {
+    "license": "US government work, public domain",
+    "commercialOk": true,
+    "coverage": "US pipelines whose operators file PHMSA reports; gas distribution lines and offshore incidents outside PHMSA's remit (BSEE) are not included",
     "confidence": "verified"
    }
   },

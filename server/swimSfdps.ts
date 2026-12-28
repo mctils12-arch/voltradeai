@@ -16,13 +16,26 @@
 //
 // VOLUME: nationwide Flight FIXM runs hundreds of messages/sec at peak, most
 // of them track/handoff updates. Each flight element is sniffed by string ops
-// first; only messages that can change a PLAN (FH plan, AH amendment, HX
-// cancel, or anything carrying route/altitude elements) get the full
+// first; only messages that can change a PLAN (FH plan, AH amendment, DH
+// departure, or anything carrying route/altitude elements) get the full
 // XML-lite parse. Everything else takes a regex light path (identity +
 // aerodromes + status) that refreshes TTL and, for a flight first seen
 // mid-air, records its FILED departure/arrival. The plan store is compact
 // (Float32-packed route) and bounded: 20k entries, 6h since last message,
 // removed on cancel/complete.
+//
+// MESSAGE MEANINGS, from the FAA's SFDPS Data Consumer Reference Manual v2.1.4
+// section 2.1 and the FIXM US extension's NasFlightStatusType (read 2026-12-27):
+//   HX  converted route: the fixes of the route ERAM just converted, sent again
+//       with EVERY FH and AH. NOT a cancellation. Until 2026-12-27 it was read
+//       as one, so a plan was thrown away moments after it was stored and came
+//       back from later messages without its times, tail number or requested
+//       altitude (seen live: DAL338 lost its ETA between two reads).
+//   DH  departure: the actual departure time and the ETA it gives.
+//   DROPPED  "data updates terminated before the flight landed"; whether it is
+//       still airborne is not known. The usual end of a flight leaving US
+//       radar over an ocean, so its plan is KEPT until droppedPlanOver().
+//   CANCELLED / COMPLETED  never flew / landed: removed.
 //
 // HONESTY: a FILED plan is exactly what the message carried. When only route
 // TEXT is present (no expanded point positions), the consumer draws the great
@@ -144,7 +157,8 @@ function deepAttr(n: XNode | null | undefined, names: string[]): string | null {
 }
 
 // ── 1b. FIXM / SFDPS extraction ─────────────────────────────────────────────
-export type SwimRouteKind = "expanded" | "airway" | "direct" | "radial" | "corridor";
+const SWIM_ROUTE_KINDS = ["expanded", "airway", "direct", "radial", "corridor"] as const;
+export type SwimRouteKind = (typeof SWIM_ROUTE_KINDS)[number];
 
 export interface SwimRoutePoint {
   lat: number; lon: number;
@@ -170,10 +184,10 @@ export interface SwimFlightMessage {
    *  "corridor" (1–2 filed fixes placed with the filed airports as context); absent when nothing was placed */
   routeKind?: SwimRouteKind;
   /** SFDPS message source code as carried (e.g. FH flight plan, AH amendment,
-   *  HZ track, HX cancellation — SFDPS 'source' attribute) */
+   *  HZ track, HX converted route — SFDPS 'source' attribute) */
   messageType: string | null;
   isAmendment: boolean;
-  /** cancelled / dropped (HX message or fdpsFlightStatus CANCELLED/DROPPED) */
+  /** cancelled (fdpsFlightStatus CANCELLED). DROPPED is not: see droppedPlanOver */
   isCancellation: boolean;
   /** fdpsFlightStatus COMPLETED — the flight is over; its plan leaves the store */
   isCompleted: boolean;
@@ -189,6 +203,10 @@ export interface SwimFlightMessage {
   /** en-route position report when carried */
   position: { lat: number; lon: number; altFt: number | null } | null;
   flightStatus: string | null;
+  /** additive (2026-12-27): the aircraft's tail number when the message names it
+   *  (<aircraftDescription registration="…">); absent when it does not. A flight
+   *  filed under an operator's flight number can then be found by its tail. */
+  registration?: string | null;
 }
 
 const ALT_M_TO_FT = 3.28084;
@@ -252,6 +270,9 @@ const cleanId = (s: string | null): string | null => {
   const v = (s || "").trim().toUpperCase();
   return /^[A-Z0-9]{2,8}$/.test(v) ? v : null;
 };
+/** a tail number without its dash ("G-EZTL" -> "GEZTL"), null when it is not one */
+export const cleanRegistration = (s: string | null | undefined): string | null =>
+  cleanId((s || "").replace(/-/g, ""));
 
 function aerodrome(n: XNode | null, pointAttr: string): string | null {
   if (!n) return null;
@@ -455,14 +476,17 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     }
   }
 
-  recordRouteShape(flight, agreed, expanded, routePoints.length, routeText);
+  // a departure message carries times, not a route: not a route that failed to place
+  if (routeText || expanded || (attr(flight, "source") ?? attr(message, "source"))?.trim().toUpperCase() !== "DH") {
+    recordRouteShape(flight, agreed, expanded, routePoints.length, routeText);
+  }
   if (routeText && routeKind !== "expanded") recordParserShadow(routeText, departure, arrival, routePoints.length > 0);
 
   const source = attr(flight, "source") ?? attr(message, "source");
   const messageType = source ? source.trim().toUpperCase() : null;
   const statusNode = findFirst(flight, "flightStatus");
   const flightStatus = attr(statusNode, "fdpsFlightStatus") ?? attr(statusNode, "flightStatus") ?? textOf(statusNode);
-  const isCancellation = messageType === "HX" || /CANCEL|DROPPED/i.test(flightStatus || "");
+  const isCancellation = /CANCEL/i.test(flightStatus || "");
   const isCompleted = /COMPLETED/i.test(flightStatus || "");
   const isAmendment = messageType === "AH" || !!findFirst(flight, "amendment");
 
@@ -495,7 +519,11 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     if (p) position = { ...p, altFt: altitudeFeet(findFirst(posNode, "altitude")) };
   }
 
+  const acDesc = findFirst(flight, "aircraftDescription");
+  const registration = cleanRegistration(attr(acDesc, "registration") ?? textOf(findFirst(acDesc, "registration")));
+
   return {
+    ...(registration ? { registration } : {}),
     gufi: gufi ? gufi.trim() : null, callsign, departure, arrival, cruiseAltFt,
     routeText: routeText ? routeText.trim() : null, routePoints, ...(routeKind ? { routeKind } : {}), messageType,
     isAmendment, isCancellation, isCompleted, timestamp, departureTime, position,
@@ -600,6 +628,7 @@ const RX = {
   arrivalPoint: attrRx("arrivalPoint"),
   fdpsFlightStatus: attrRx("fdpsFlightStatus"),
   gufi: /<(?:[\w.\-]+:)?gufi(?:\s[^>]*)?>([^<]+)</,
+  registration: /<(?:[\w.\-]+:)?aircraftDescription\s(?:[^>]*\s)?registration\s*=\s*(?:"([^"]*)"|'([^']*)')/,
   planBearing: /expandedRoute|[Rr]outeText|requestedAltitude|cruisingLevel|<(?:[\w.\-]+:)?amendment[\s>]/,
 };
 const rx1 = (re: RegExp, s: string | null | undefined): string | null => {
@@ -611,9 +640,12 @@ const openTagOf = (chunk: string) => chunk.slice(0, Math.max(0, chunk.indexOf(">
 const sourceOf = (chunk: string, messageTag: string | null) =>
   (rx1(RX.source, openTagOf(chunk)) ?? rx1(RX.source, messageTag))?.toUpperCase() ?? null;
 
-/** Plan-bearing flight messages get the full parse; the rest the light path. */
+/** Plan-bearing flight messages get the full parse; the rest the light path.
+ *  HX repeats the FH/AH it follows as ERAM's converted fixes: the plan keeps
+ *  the route of the FH/AH, so HX only refreshes it (light path). */
 export function needsFullParse(chunk: string, source: string | null): boolean {
-  if (source === "FH" || source === "AH" || source === "HX") return true;
+  if (source === "HX") return false;
+  if (source === "FH" || source === "AH" || source === "DH") return true;
   return RX.planBearing.test(chunk);
 }
 
@@ -625,14 +657,16 @@ export function lightFlight(chunk: string, messageTag: string | null): SwimFligh
   const gufi = rx1(RX.gufi, chunk);
   if (!callsign && !gufi) return null;
   const status = rx1(RX.fdpsFlightStatus, chunk);
+  const registration = cleanRegistration(rx1(RX.registration, chunk));
   return {
+    ...(registration ? { registration } : {}),
     gufi, callsign,
     departure: cleanId(rx1(RX.departurePoint, chunk)),
     arrival: cleanId(rx1(RX.arrivalPoint, chunk)),
     cruiseAltFt: null, routeText: null, routePoints: [],
     messageType: source,
     isAmendment: false,
-    isCancellation: source === "HX" || /CANCEL|DROPPED/i.test(status || ""),
+    isCancellation: /CANCEL/i.test(status || ""),
     isCompleted: /COMPLETED/i.test(status || ""),
     timestamp: isoMs(rx1(RX.timestamp, open) ?? rx1(RX.timestamp, messageTag)),
     departureTime: null, position: null, flightStatus: status,
@@ -687,6 +721,8 @@ export interface StoredSwimPlan {
   /** additive (2026-12-04): ETA (or actual arrival), ms epoch */
   arrivalTime?: number | null;
   arrivalTimeActual?: boolean;
+  /** additive (2026-12-27): the tail number, dash removed, when a message named it */
+  registration?: string;
   firstSeen: number;
   updatedAt: number;
   amendments: number;
@@ -749,9 +785,52 @@ const keep = (next: string | null | undefined, prev: string | null | undefined):
   return next === prev ? prev : detachString(next);
 };
 
+/** a DROPPED flight this long past its ETA is over */
+export const SWIM_DROPPED_AFTER_ETA_MS = 90 * 60_000;
+/** a DROPPED flight with no ETA is given up this long after its last message */
+export const SWIM_DROPPED_NO_ETA_MS = 2 * 3600_000;
+
+/** Is a plan whose updates stopped before landing over by its own times? (A
+ *  DROPPED plan stays on file until then; any other status is never "over" here.) */
+export function droppedPlanOver(p: Pick<StoredSwimPlan, "flightStatus" | "arrivalTime" | "updatedAt">, now: number): boolean {
+  if (!/DROPPED/i.test(p.flightStatus || "")) return false;
+  return p.arrivalTime != null ? now - p.arrivalTime > SWIM_DROPPED_AFTER_ETA_MS : now - p.updatedAt > SWIM_DROPPED_NO_ETA_MS;
+}
+
+/** a plan as written to disk: the route's numbers as base64, left out when there are none */
+export type SavedSwimPlan = Omit<StoredSwimPlan, "route"> & { route?: string };
+
+/** One saved row back into a plan, or null when it does not hold together. */
+function savedPlan(r: unknown): StoredSwimPlan | null {
+  if (!r || typeof r !== "object") return null;
+  const o = r as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v ? v : null);
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const key = text(o.key), firstSeen = num(o.firstSeen), updatedAt = num(o.updatedAt), amendments = num(o.amendments);
+  if (!key || firstSeen == null || updatedAt == null || amendments == null || firstSeen > updatedAt || amendments < 0) return null;
+  const bytes = typeof o.route === "string" ? Buffer.from(o.route, "base64") : null;
+  const fits = !!bytes && bytes.length > 0 && bytes.length % 12 === 0 && bytes.length <= SWIM_ROUTE_MAX_POINTS * 12;
+  const route = fits ? new Float32Array(new Uint8Array(bytes as Buffer).buffer) : EMPTY_ROUTE;
+  const arrivalTime = num(o.arrivalTime), registration = text(o.registration);
+  const kind = SWIM_ROUTE_KINDS.find((k) => k === o.routeKind);
+  return {
+    key, gufi: text(o.gufi), callsign: text(o.callsign), departure: text(o.departure), arrival: text(o.arrival),
+    cruiseAltFt: num(o.cruiseAltFt), routeText: text(o.routeText), route,
+    routeNames: fits && typeof o.routeNames === "string" ? o.routeNames : "",
+    ...(fits && kind ? { routeKind: kind } : {}),
+    messageType: text(o.messageType), flightStatus: text(o.flightStatus),
+    timestamp: num(o.timestamp), departureTime: num(o.departureTime),
+    ...(arrivalTime != null ? { arrivalTime, arrivalTimeActual: o.arrivalTimeActual === true } : {}),
+    ...(registration ? { registration } : {}),
+    firstSeen, updatedAt, amendments: Math.floor(amendments),
+  };
+}
+
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
   private keysByCallsign = new Map<string, Set<string>>();
+  /** tail number (no dash) -> plan keys, for flights filed under a flight number */
+  private keysByReg = new Map<string, Set<string>>();
   /** first-seen/amendment history restored from a previous container's snapshot (see seedHistory);
    *  consumed by the first upsert of a key, so plan age is no longer censored at uptime */
   private seed = new Map<string, { firstSeen: number; amendments: number; updatedAt: number }>();
@@ -798,6 +877,47 @@ export class SwimPlanStore {
       n++;
     }
     return n;
+  }
+
+  /** The held plans themselves, oldest message first, for the copy kept across a restart.
+   *  `skip` leaves a plan out (a listed private aircraft's plan is never written). */
+  exportPlans(skip?: (p: StoredSwimPlan) => boolean): SavedSwimPlan[] {
+    const out: SavedSwimPlan[] = [];
+    for (const p of this.byKey.values()) {
+      if (skip?.(p)) continue;
+      const { route, ...rest } = p;
+      out.push(route.length ? { ...rest, route: Buffer.from(route.buffer, route.byteOffset, route.byteLength).toString("base64") } : rest);
+    }
+    return out;
+  }
+
+  /** Put saved plans back after a restart. Each keeps its own updatedAt, so it ages and expires
+   *  as if nothing had happened, and its age is shown truthfully. A plan already heard again wins
+   *  over its saved copy. Malformed, expired and impossible rows are dropped. */
+  restorePlans(rows: unknown, now = Date.now()): number {
+    if (!Array.isArray(rows)) return 0;
+    const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
+    const plans = rows.map((r) => savedPlan(r))
+      .filter((p): p is StoredSwimPlan => !!p && now - p.updatedAt <= ttl && p.updatedAt <= now + 60_000 && !this.byKey.has(p.key))
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .slice(-(this.opts.max ?? SWIM_STORE_MAX));
+    // eviction reads the map from its oldest end, so restored plans go in front of any heard since
+    const heard = Array.from(this.byKey);
+    if (heard.length) this.byKey.clear();
+    for (const p of plans) { this.byKey.set(p.key, p); this.index(p); this.seed.delete(p.key); }
+    for (const [k, p] of heard) this.byKey.set(k, p);
+    this.evict(now);
+    return plans.length;
+  }
+
+  private index(p: StoredSwimPlan): void {
+    const add = (m: Map<string, Set<string>>, id: string) => {
+      const set = m.get(id) || new Set<string>();
+      set.add(p.key);
+      m.set(id, set);
+    };
+    if (p.callsign) add(this.keysByCallsign, p.callsign);
+    if (p.registration) add(this.keysByReg, p.registration);
   }
 
   private keyFor(m: SwimFlightMessage, now: number): string | null {
@@ -847,6 +967,7 @@ export class SwimPlanStore {
         ? { arrivalTime: (m.arrivalTime ?? prev?.arrivalTime) as number,
             arrivalTimeActual: m.arrivalTime != null ? !!m.arrivalTimeActual : !!prev?.arrivalTimeActual }
         : {}),
+      ...((m.registration ?? prev?.registration) ? { registration: keep(m.registration ?? null, prev?.registration) as string } : {}),
       firstSeen: prev?.firstSeen ?? restored?.firstSeen ?? now,
       updatedAt: now,
       amendments: prev?.amendments ?? restored?.amendments ?? 0,
@@ -862,11 +983,8 @@ export class SwimPlanStore {
     }
     this.byKey.delete(key);
     this.byKey.set(key, merged);
-    if (merged.callsign) {
-      const set = this.keysByCallsign.get(merged.callsign) || new Set<string>();
-      set.add(key);
-      this.keysByCallsign.set(merged.callsign, set);
-    }
+    if (prev?.registration && prev.registration !== merged.registration) this.unindexReg(prev.registration, key);
+    this.index(merged);
     this.evict(now);
     if (amended) {
       try { this.opts.onAmended?.(merged, amended); } catch (e) {
@@ -894,6 +1012,31 @@ export class SwimPlanStore {
       set?.delete(key);
       if (set && !set.size) this.keysByCallsign.delete(p.callsign);
     }
+    if (p?.registration) this.unindexReg(p.registration, key);
+  }
+
+  private unindexReg(reg: string, key: string) {
+    const set = this.keysByReg.get(reg);
+    set?.delete(key);
+    if (set && !set.size) this.keysByReg.delete(reg);
+  }
+
+  /** how many tail numbers the held plans name (plan-status) */
+  get registrationCount(): number { return this.keysByReg.size; }
+
+  /** Every live plan filed under this callsign OR naming this tail number,
+   *  bare entries (no departure and no arrival) left out. Unordered. */
+  plansFor(ident: string, now = Date.now()): StoredSwimPlan[] {
+    const id = ident.trim().toUpperCase();
+    const reg = cleanRegistration(id);
+    const keys = new Set<string>([...(this.keysByCallsign.get(id) ?? []), ...((reg && this.keysByReg.get(reg)) || [])]);
+    const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
+    const out: StoredSwimPlan[] = [];
+    for (const k of keys) {
+      const p = this.byKey.get(k);
+      if (p && now - p.updatedAt <= ttl && (p.departure || p.arrival) && !droppedPlanOver(p, now)) out.push(p);
+    }
+    return out;
   }
 
   /** most recently updated live plan for a callsign. Entries with neither a
@@ -906,7 +1049,7 @@ export class SwimPlanStore {
       const p = this.byKey.get(k);
       if (!p) { set.delete(k); continue; }
       if (now - p.updatedAt > (this.opts.ttlMs ?? SWIM_PLAN_TTL_MS)) { this.remove(k); continue; }
-      if (!includeBare && !p.departure && !p.arrival) continue;
+      if (!includeBare && ((!p.departure && !p.arrival) || droppedPlanOver(p, now))) continue;
       if (!best || p.updatedAt > best.updatedAt) best = p;
     }
     return best;

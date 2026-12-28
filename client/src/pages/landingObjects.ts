@@ -1,17 +1,17 @@
 /**
  * landingObjects.ts: the landing page's close-ups (2026-12-27, owner-asked):
  * one real plane, ship and satellite as the live map draws them, each with what
- * it is, and the space junk layer.
+ * it is.
  *
  * TO ADD OR REPLACE A PICTURE: photograph the live map (never a mock-up), put
  * the .webp in client/public/landing/, then fill `picture` and re-read every
  * fact off that object's own card on the same visit. An entry whose `picture`
- * is null has no real picture yet; the close-ups wait until all three have one,
- * and the space junk section waits for its own, so the page never shows an empty
- * frame or promises a model the map does not have.
+ * is null has no real picture yet, and the section waits until all three have
+ * one, so the page never shows an empty frame.
  *
- * FACTS are only what the site itself holds for that object. A ship's length
- * and build year are not in the AIS feed the site keeps, so none is given.
+ * FACTS are only what the site itself holds for that object. A ship's length is
+ * given only when its card shows the one it broadcasts; its build year and owner
+ * are not in the AIS feed, so never.
  * PLANES: an airliner in public airline service, checked against the FAA
  * privacy list (server/laddRegistry.ts) on the day of the picture.
  */
@@ -69,13 +69,6 @@ export const CLOSE_UPS: CloseUp[] = [
   },
 ];
 
-export const SPACE_JUNK: { picture: Picture | null } = {
-  picture: {
-    src: "/landing/space-junk.webp", width: 1000, height: 1000,
-    alt: "The Earth inside a shell of thousands of red and white marks, each a tracked piece of debris or a dead rocket stage",
-  },
-};
-
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const img = (p: Picture, cls: string) =>
   `<img class="${cls}" src="${esc(p.src)}" width="${p.width}" height="${p.height}" loading="lazy" decoding="async" alt="${esc(p.alt)}" />`;
@@ -104,26 +97,7 @@ export function closeUpsHtml(all: CloseUp[] = CLOSE_UPS): string {
 </section>`;
 }
 
-export function spaceJunkHtml(p: Picture | null = SPACE_JUNK.picture): string {
-  if (!p) return "";
-  return `
-<section class="block junk" id="space-junk">
-  <div class="container junk-grid">
-    <div class="split-text">
-      <h2>The junk up there too</h2>
-      <p>More than 12,000 tracked pieces of broken satellites and spent rockets, each on its real orbit. Tap a piece to see where it came from and the path it takes.</p>
-      <ul class="junk-key">
-        <li><i class="k-debris"></i>Debris</li>
-        <li><i class="k-stage"></i>Dead rocket stages</li>
-      </ul>
-      <p class="credit">Orbits from CelesTrak. Pieces too small to track aren&rsquo;t shown.</p>
-    </div>
-    ${img(p, "junk-globe")}
-  </div>
-</section>`;
-}
-
-/** The body file with the two sections put in their places. */
+/** The body file with the close-ups put in their place. */
 export function withObjects(body: string): string {
-  return body.replace("<!--close-ups-->", () => closeUpsHtml()).replace("<!--space-junk-->", () => spaceJunkHtml());
+  return body.replace("<!--close-ups-->", () => closeUpsHtml());
 }

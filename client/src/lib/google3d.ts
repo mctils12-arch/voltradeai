@@ -72,13 +72,26 @@ export function googleRoot(fetchImpl: typeof fetch, nowMs: number): Promise<Root
   return asking;
 }
 
+// The renderer gives up on a tile for good after one failed answer, and the ground above it then stays
+// the coarse far-away version. A busy answer (ours or Google's) is asked again instead, later each time.
+const RETRY_MS = [1000, 3000, 8000];
+const busy = (status: number) => status === 429 || status === 502 || status === 503 || status === 504;
+const pause = (ms: number, signal?: AbortSignal | null) => new Promise<void>((done, stop) => {
+  const t = setTimeout(done, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); stop(signal.reason); }, { once: true });
+});
+
 /** The renderer's fetch hook: root from memory or our route, every tile through our proxy. */
-export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string) => void) {
+export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string) => void, wait = pause) {
   return async (url: string, options: RequestInit = {}): Promise<Response> => {
     try {
       const root = await googleRoot(fetchImpl, Date.now());
       if (url.startsWith(GOOGLE_ROOT)) return new Response(JSON.stringify(root.json), { headers: { "content-type": "application/json" } });
-      return await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+      for (let i = 0; ; i++) {
+        const r = await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+        if (!busy(r.status) || i === RETRY_MS.length) return r;
+        await wait(RETRY_MS[i], options.signal);
+      }
     } catch (e) {
       if (e instanceof Google3dRefused) onRefused(e.message);
       throw e;
@@ -96,6 +109,44 @@ export class Copyrights {
     }
   }
   toString(): string { return Array.from(this.n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c).join("; "); }
+}
+
+/** How sharp the view is and what it may hold. The renderer measures `errorTarget` in CSS pixels, not
+ *  screen pixels: at 28 a phone was sent towers with no windows and stopped there. The count of pieces
+ *  grows with the window's area: at 8 a 2844x1450 window wanted about 2,500 and was half built after
+ *  100 s, so a bigger window accepts a little more error and stays near 900. */
+export function detailFor(small: boolean, w: number, h: number): { errorTarget: number; pixelRatio: number; maxMB: number } {
+  const fit = Math.sqrt((w * h) / 16_000);
+  return small ? { errorTarget: Math.max(10, fit), pixelRatio: 2, maxMB: 512 } : { errorTarget: Math.max(8, fit), pixelRatio: 2, maxMB: 1024 };
+}
+/** The whole view is filled at this many times the final error first, then sharpened. */
+export const FIRST_PASS = 3;
+
+/** When a costly step runs: only after something changed, not sooner than `gapMs` after the last run;
+ *  after a costly run it rests `share` times as long as that run took. */
+export class Pace {
+  dirty = true;
+  private last = -Infinity;
+  private cost = 0;
+  constructor(private gapMs: number, private share = 0) {}
+  /** Is it time? A yes uses the change up: one that comes while the step runs counts for the next. */
+  take(now: number): boolean {
+    if (!this.dirty || this.since(now) < Math.max(this.gapMs, this.cost * this.share)) return false;
+    this.dirty = false;
+    return true;
+  }
+  ran(start: number, end: number): void { this.last = end; this.cost = end - start; }
+  since(now: number): number { return now - this.last; }
+}
+
+/** The map under the view stops drawing until the returned function is called. MapLibre has no pause:
+ *  every frame it draws is asked for through `triggerRepaint`. */
+export function pauseMap(map: { triggerRepaint(): void }): () => void {
+  map.triggerRepaint = () => {};
+  return () => {
+    delete (map as { triggerRepaint?: () => void }).triggerRepaint; // back to the class's own
+    map.triggerRepaint();
+  };
 }
 
 /** Camera distance (m) that shows about what a map at this zoom shows, inside what 3D is good for. */

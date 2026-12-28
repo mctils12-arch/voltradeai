@@ -43,6 +43,11 @@ export interface AisFix {
   /** AIS navigational status (Digitraffic `navStat`), 0-14; null for 15
    *  ("not defined") or absent */
   navStatus: number | null;
+  /** true heading (where the bow points), degrees; null when not sent */
+  hdg?: number | null;
+  /** hull size from the AIS reference-point distances, metres; null = not sent */
+  len?: number | null;
+  beam?: number | null;
   /** epoch SECONDS of the fix (Digitraffic sends ms) */
   at: number;
 }
@@ -52,6 +57,23 @@ export interface AisFix {
  *  as a real value would be inventing data. */
 const COG_NA = 360;
 const SOG_NA = 102.3;
+
+/** Hull size from the four AIS antenna distances (to bow, stern, port,
+ *  starboard). Zero means "not available"; a size no ship has is dropped. */
+export function aisSize(a: unknown, b: unknown, c: unknown, d: unknown): { len: number | null; beam: number | null } {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+  const len = n(a) + n(b), beam = n(c) + n(d);
+  return { len: len >= 3 && len <= 460 ? len : null, beam: beam >= 1 && beam <= 80 ? beam : null };
+}
+
+/** AIS true heading: 0-359 as sent, 511 (and anything else) = not available. */
+export const aisHeading = (v: unknown): number | null => (typeof v === "number" && v >= 0 && v < 360 ? v : null);
+/** Speed over ground in knots, or null when the ship reports none. */
+export const aisSog = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v < SOG_NA ? v : null;
+/** Course over ground in degrees, or null when the ship reports none. */
+export const aisCog = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v < COG_NA ? v : null;
 
 const cleanStr = (v: unknown): string | null => {
   if (typeof v !== "string") return null;
@@ -74,7 +96,7 @@ export function mapDigitrafficAis(
   vessels: any,
   nowSec: number,
 ): AisFix[] {
-  const meta = new Map<string, { name: string | null; shiptype: number | null; destination: string | null }>();
+  const meta = new Map<string, { name: string | null; shiptype: number | null; destination: string | null; len: number | null; beam: number | null }>();
   if (Array.isArray(vessels)) {
     for (const v of vessels) {
       const mmsi = v?.mmsi;
@@ -86,6 +108,7 @@ export function mapDigitrafficAis(
         shiptype: typeof v.shipType === "number" ? v.shipType
           : typeof v.shiptype === "number" ? v.shiptype : null,
         destination: cleanStr(v.destination),
+        ...aisSize(v.referencePointA, v.referencePointB, v.referencePointC, v.referencePointD),
       });
     }
   }
@@ -105,20 +128,19 @@ export function mapDigitrafficAis(
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
 
-    const sogRaw = typeof p.sog === "number" ? p.sog : null;
-    const cogRaw = typeof p.cog === "number" ? p.cog : null;
     const m = meta.get(String(mmsi));
     // timestampExternal is epoch ms of the fix; fall back to now when absent
     const tMs = typeof p.timestampExternal === "number" ? p.timestampExternal : null;
     out.push({
       mmsi: String(mmsi),
       lat, lon,
-      sog: sogRaw == null || sogRaw >= SOG_NA ? null : sogRaw,
-      cog: cogRaw == null || cogRaw >= COG_NA ? null : cogRaw,
+      sog: aisSog(p.sog),
+      cog: aisCog(p.cog),
       name: m?.name ?? null,
       shiptype: m?.shiptype ?? null,
       destination: m?.destination ?? null,
       navStatus: typeof p.navStat === "number" && Number.isInteger(p.navStat) && p.navStat >= 0 && p.navStat <= 14 ? p.navStat : null,
+      hdg: aisHeading(p.heading), len: m?.len ?? null, beam: m?.beam ?? null,
       at: tMs != null ? Math.floor(tMs / 1000) : nowSec,
     });
   }

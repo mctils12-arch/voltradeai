@@ -1,6 +1,13 @@
 {
  "_doc": "Generated from datacore/dataset_manifests.json by scripts/dataset_manifest.py write_ages(); never hand-edited. The fields shared/datasetFreshness.ts reads, per served dataset.",
  "datasets": {
+  "asset_events": {
+   "dataset_id": "asset_events",
+   "version": "20261228T000427Z-ff4fc468",
+   "built_at": "2026-12-28T00:04:27Z",
+   "source_date": "2026-02-27",
+   "feature_count": 7846
+  },
   "boundaries": {
    "dataset_id": "boundaries",
    "version": "20260704T213214Z-95828f37",
@@ -36,6 +43,13 @@
     }
    ]
   },
+  "cable_status_updates": {
+   "dataset_id": "cable_status_updates",
+   "version": "20261227T195431Z-8768a98a",
+   "built_at": "2026-12-27T19:54:31Z",
+   "source_date": "2026-12-27",
+   "feature_count": 37
+  },
   "cancerrates": {
    "dataset_id": "cancerrates",
    "version": "20260811T132000Z-928c0b19",
@@ -57,20 +71,6 @@
    "source_date": "2026-12-13",
    "feature_count": 160607
   },
-  "dams": {
-   "dataset_id": "dams",
-   "version": "20261216T060518Z-1c0fad86",
-   "built_at": "2026-12-16T06:05:18Z",
-   "source_date": "2026-12-16",
-   "feature_count": 92521
-  },
-  "data_centers": {
-   "dataset_id": "data_centers",
-   "version": "20261216T073147Z-c827d528",
-   "built_at": "2026-12-16T07:31:47Z",
-   "source_date": "2026-12-16T06:03:05Z",
-   "feature_count": 5041
-  },
   "critical_minerals": {
    "dataset_id": "critical_minerals",
    "version": "20261216T092151Z-56086da6",
@@ -84,6 +84,20 @@
      "max_age_h": 17520
     }
    ]
+  },
+  "dams": {
+   "dataset_id": "dams",
+   "version": "20261216T060518Z-1c0fad86",
+   "built_at": "2026-12-16T06:05:18Z",
+   "source_date": "2026-12-16",
+   "feature_count": 92521
+  },
+  "data_centers": {
+   "dataset_id": "data_centers",
+   "version": "20261216T073147Z-c827d528",
+   "built_at": "2026-12-16T07:31:47Z",
+   "source_date": "2026-12-16T06:03:05Z",
+   "feature_count": 5041
   },
   "gem_chemicals": {
    "dataset_id": "gem_chemicals",
@@ -141,6 +155,13 @@
    "source_date": null,
    "feature_count": 252
   },
+  "infra_events": {
+   "dataset_id": "infra_events",
+   "version": "20261228T003636Z-65ca1786",
+   "built_at": "2026-12-28T00:36:36Z",
+   "source_date": "2026-12-28",
+   "feature_count": 5
+  },
   "military_installations": {
    "dataset_id": "military_installations",
    "version": "20260717-694f4558",
@@ -192,10 +213,17 @@
   },
   "pipelines": {
    "dataset_id": "pipelines",
-   "version": "20261208-bcda3c5c",
-   "built_at": "2026-12-08",
+   "version": "20261227T201552Z-6e19e565",
+   "built_at": "2026-12-27T20:15:52Z",
    "source_date": "2026-12-08",
-   "feature_count": 145793
+   "feature_count": 145793,
+   "source_limits": [
+    {
+     "id": "gem",
+     "as_of": "2025-11-01",
+     "max_age_h": 19200
+    }
+   ]
   },
   "places": {
    "dataset_id": "places",
@@ -305,12 +333,12 @@
    "source_date": "2026-07-12",
    "feature_count": 76
   },
-  "roads_us": {
-   "dataset_id": "roads_us",
-   "version": "20261216T081624Z-09ca1fb5",
-   "built_at": "2026-12-16T08:16:24Z",
+  "rail_network": {
+   "dataset_id": "rail_network",
+   "version": "20261216T095758Z-408e71ad",
+   "built_at": "2026-12-16T09:57:58Z",
    "source_date": "2026-12-16",
-   "feature_count": 443184
+   "feature_count": 296411
   },
   "refineries": {
    "dataset_id": "refineries",
@@ -336,12 +364,12 @@
     }
    ]
   },
-  "rail_network": {
-   "dataset_id": "rail_network",
-   "version": "20261216T095758Z-408e71ad",
-   "built_at": "2026-12-16T09:57:58Z",
+  "roads_us": {
+   "dataset_id": "roads_us",
+   "version": "20261216T081624Z-09ca1fb5",
+   "built_at": "2026-12-16T08:16:24Z",
    "source_date": "2026-12-16",
-   "feature_count": 296411
+   "feature_count": 443184
   },
   "seafloor_gebco_mariana": {
    "dataset_id": "seafloor_gebco_mariana",
