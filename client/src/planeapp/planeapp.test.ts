@@ -5,6 +5,8 @@ import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matc
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
 import { ahead, arc, bow, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, noRoute, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
+import { GlobeTransform, LngLat } from "@/lib/orbital/mapTransformForTests";
+import { lonLatToMercator } from "@/lib/orbital/satBuffer";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
@@ -37,6 +39,17 @@ test("a plane is carried only so long without a fix; parked and old ones stand s
   assert.equal(drawnAt(p.inst, 0, FLEET_GLIDE_SEC, 0).x, drawnAt(p.inst, 0, 9e4, 0).x);
   for (const i of [1, 2]) assert.equal(drawnAt(p.inst, i, 0, 0).x, drawnAt(p.inst, i, 60, 0).x);
   assert.deepEqual([0, 1, 2].map((i) => p.inst[i * PLANE_STRIDE + 3]), [2, 0, 4], "cruise, ground, low and dimmed"); assert.equal(p.up, 2);
+});
+test("the owner's planes are placed on the map with no plane open, and not on the far side of the globe", () => {
+  type T = InstanceType<typeof GlobeTransform> & { getProjectionDataForCustomLayer(globe: boolean): unknown; locationToScreenPoint(p: unknown): { x: number; y: number } };
+  for (const [zoom, pitch] of [[3.35, 40], [6.5, 20], [9, 0]]) {
+    const t = new GlobeTransform() as T; t.resize(412, 780); t.setZoom(zoom); t.setPitch(pitch); t.setCenter(new LngLat(-81, 35));
+    const layer = new FleetLayer(() => 0), at = (lon: number, lat: number) => { const m = lonLatToMercator(lon, lat); return layer.spot(m.x, m.y, 412, 780); };
+    assert.equal(at(-81, 35), null, "nothing is drawn yet"); layer.onAdd({} as never, {} as never);
+    layer.render({} as never, { defaultProjectionData: t.getProjectionDataForCustomLayer(true) } as never);
+    for (const [lon, lat] of [[-81, 35], [-80.7, 35.3], [-81.5, 34.6]]) { const want = t.locationToScreenPoint(new LngLat(lon, lat)), got = at(lon, lat)!; assert.ok(Math.hypot(got.x - want.x, got.y - want.y) < 0.6, `${zoom}: ${JSON.stringify([got, want])}`); }
+    assert.equal(at(100, -30), null, "behind the globe");
+  }
 });
 test("sizes and thinning follow the website's map", () => {
   assert.equal(iconPx(2), 40 * 0.32); assert.equal(iconPx(5), 40 * 0.42); assert.equal(iconPx(9), 40 * 0.55);

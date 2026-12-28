@@ -468,7 +468,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       taken.push(b); const e = pool[k++], c = `note ${cls}`; if (e.className !== c) e.className = c; if (e.textContent !== text) e.textContent = text;
       if (e.style.display) e.style.display = ""; e.style.width = `${wd}px`; e.style.transform = `translate(${b[0].toFixed(1)}px,${b[1].toFixed(1)}px)`;
     };
-    const spot = (lon: number, lat: number) => { const m = mercOf(lon, lat); return view.track.projectToScreen(m.x, m.y, 0, w, h); };
+    const spot = (lon: number, lat: number) => { const m = mercOf(lon, lat); return view.spot(m.x, m.y, w, h); };
     if (plane) {
       const m = view.track.getMarker(), ends = [plane.from, plane.to].map((a) => a && { a, s: spot(a.lon, a.lat) });
       const s = m && view.track.projectToScreen(m.mercX, m.mercY, m.altM, w, h);

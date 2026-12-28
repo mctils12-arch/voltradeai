@@ -25,6 +25,8 @@ export interface MapView {
   track: FlightTrackLayer;
   setFleet(f: FleetFrame): void;
   fleetEasing(): boolean;
+  /** where a spot on the ground is on the screen, or null; mercator in, points out */
+  spot(mx: number, my: number, w: number, h: number): { x: number; y: number } | null;
   showZones(on: boolean): void;
   /** place names, state lines, roads and airports */
   showDetails(on: boolean): void;
@@ -110,7 +112,7 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
     details(); zones(); put("gaps", gaps); put("route", route); put("past", past); putPorts(); again.forEach((f) => f());
   });
   return {
-    map, track, onStyle: (fn) => { again.push(fn); }, fleetEasing: () => fleet.easing(),
+    map, track, onStyle: (fn) => { again.push(fn); }, fleetEasing: () => fleet.easing(), spot: (mx, my, w, h) => fleet.spot(mx, my, w, h),
     setFleet(f) { seq = f.seq; fleet.setFrame(f); air.setInstances(f.air, f.airGroups); air.setTickTime(); },
     setGaps(l) { if (!l.length && !gaps.length) return; gaps = l; put("gaps", l); }, setRoute(p) { route = p.length > 1 ? [p] : []; put("route", route); }, focus(on) { fleet.stepBack(on); },
     setPast(l) { if (!l.length && !past.length) return; past = l; put("past", l); }, airports, fields,

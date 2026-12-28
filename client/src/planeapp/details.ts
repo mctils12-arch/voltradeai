@@ -16,6 +16,8 @@ export const LABEL_FONT = ["Open Sans Semibold"];
 const HALO = "rgba(3,7,13,0.95)";
 type Expr = unknown[];
 const shown: Expr = ["<=", ["to-number", ["get", "r"], 9], ["zoom"]];
+/** water waits three zooms longer than on the site's map: around Charlotte its coves and creeks took the room of the towns */
+const wet: Expr = ["<=", ["to-number", ["get", "r"], 9], ["-", ["zoom"], 3]];
 /** towns wait one zoom longer than on the site's map: here the airports come first */
 const town: Expr = ["<=", ["+", 1, ["to-number", ["get", "r"], 9]], ["zoom"]];
 const kind = (...k: string[]): Expr => ["match", ["get", "kind"], k, true, false];
@@ -70,7 +72,7 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
     { id: "places-dot", type: "circle", ...place, filter: ["all", town, kind("city")], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 1, 10, 2], "circle-color": "rgba(226,232,240,0.7)", "circle-stroke-color": "rgba(8,12,20,0.9)", "circle-stroke-width": 0.6 } },
     // the map gives the first claim to a spot to the topmost layer: airports first, then states, towns and roads
     ...roads.filter((d) => d.type === "symbol"),
-    { id: "places-water", type: "symbol", ...place, layout: { ...name, "text-offset": [0, 0] }, filter: waterLabelFilter(shown, water), paint: text("rgba(125,211,252,0.95)") },
+    { id: "places-water", type: "symbol", ...place, layout: { ...name, "text-offset": [0, 0] }, filter: waterLabelFilter(wet, water), paint: text("rgba(125,211,252,0.95)") },
     { id: "places-city", type: "symbol", ...place, layout: name, filter: ["all", town, kind("city", "island"), standing], paint: text("rgba(202,213,228,0.92)") },
     { id: "places-state", type: "symbol", ...place, minzoom: 2.8, filter: ["all", kind("state"), ["!", HOME], shown], maxzoom: 8, layout: { ...stateText, "text-field": ["get", "name"] }, paint: statePaint },
     // two letters from far out, the whole name from closer
@@ -120,7 +122,7 @@ export function showDetails(map: MlMap, on: boolean, base: string, before: strin
     .catch((e) => console.warn("planes: the airport names didn't load", e));
   if (!water) json(tilePath(PLACES_WATER_FILE)).then((d) => {
     water = d as PlacesWaterData;
-    if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(shown, water) as maplibregl.FilterSpecification);
+    if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(wet, water) as maplibregl.FilterSpecification);
   }).catch((e) => console.warn("planes: the check on water names didn't load", e));
 }
 /** the centers of the clear squares that fill these boxes */
