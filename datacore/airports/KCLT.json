@@ -10,7 +10,7 @@
  "source": {
   "runways": "FAA CIFP cycle 2610 (the live cycle replaces these when it is loaded)",
   "gates": "OpenStreetMap contributors (ODbL), read 2026-12-28",
-  "ramps": "OpenStreetMap contributors (ODbL), read 2026-12-28; entrances from recorded landings"
+  "ramps": "traced on the FAA airport diagram AL-78, edition of 24 Dec 2026 (public domain), clear of the taxiways; names are the diagram's where it prints one"
  },
  "runways": [
   {
@@ -108,9 +108,9 @@
    "kind": "ramp",
    "box": [
     35.205,
-    -80.9335,
-    35.2135,
-    -80.9285
+    -80.933,
+    35.2136,
+    -80.9284
    ]
   },
   {
@@ -118,10 +118,10 @@
    "name": "north hangar ramp",
    "kind": "ramp",
    "box": [
-    35.218,
-    -80.9338,
-    35.2225,
-    -80.9288
+    35.2187,
+    -80.9321,
+    35.2218,
+    -80.9286
    ]
   },
   {
@@ -129,10 +129,10 @@
    "name": "Air National Guard ramp",
    "kind": "ramp",
    "box": [
-    35.214,
-    -80.9338,
-    35.218,
-    -80.9285
+    35.2141,
+    -80.9334,
+    35.2178,
+    -80.9286
    ]
   },
   {
@@ -140,10 +140,10 @@
    "name": "cargo ramp",
    "kind": "ramp",
    "box": [
-    35.2015,
-    -80.9402,
-    35.2098,
-    -80.936
+    35.2009,
+    -80.9399,
+    35.2099,
+    -80.9365
    ]
   },
   {
@@ -151,10 +151,21 @@
    "name": "airline maintenance hangars",
    "kind": "ramp",
    "box": [
-    35.203,
-    -80.948,
-    35.2092,
-    -80.9408
+    35.2058,
+    -80.9473,
+    35.2105,
+    -80.9406
+   ]
+  },
+  {
+   "key": "MH",
+   "name": "midfield hangar ramp",
+   "kind": "ramp",
+   "box": [
+    35.2106,
+    -80.9431,
+    35.2135,
+    -80.9374
    ]
   }
  ],

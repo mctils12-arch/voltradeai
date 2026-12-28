@@ -285,7 +285,35 @@ export function tokenize(src: string, maxTokens = CONTENT_MAX_TOKENS): Tok[] {
 
 /** a small painted shape (fix symbol candidate): bbox centre + size, page units */
 export interface Mark { x: number; y: number; w: number; h: number; filled: boolean }
-export interface PageContent { texts: TextItem[]; segments: Segment[]; marks: Mark[] }
+/** a long thin filled shape (a runway on an airport diagram): the middle of each short end, page units */
+export interface Bar { x1: number; y1: number; x2: number; y2: number; width: number }
+export interface PageContent { texts: TextItem[]; segments: Segment[]; marks: Mark[]; bars: Bar[] }
+
+export const BAR_MIN_PT = 40;
+/** an outline with more points than this is a taxiway network or a coast, never a bar */
+export const BAR_MAX_POINTS = 200;
+/** longer than this many widths is a bar, not an apron */
+export const BAR_SLIM = 12;
+/** A filled outline → its long axis, or null when it is not a straight bar. */
+export function barOf(pts: ReadonlyArray<readonly [number, number]>): Bar | null {
+  if (pts.length < 4) return null;
+  let a = pts[0], b = pts[0], far = 0;
+  for (const p of pts) for (const q of pts) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > far) { far = d; a = p; b = q; } }
+  if (far < BAR_MIN_PT) return null;
+  // the farthest pair is a diagonal: the axis is the direction its long side runs, found by turning until the width is least
+  const at0 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const box = (at: number) => {
+    const c = Math.cos(at), s = Math.sin(at);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, y] of pts) { const u = x * c + y * s, v = y * c - x * s; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    return { c, s, u0, u1, v0, v1, w: v1 - v0 };
+  };
+  let best = box(at0);
+  for (let k = -100; k <= 100; k++) { const t = box(at0 + (k * 0.05 * Math.PI) / 180); if (t.w < best.w) best = t; }
+  if (!(best.w > 0) || (best.u1 - best.u0) / best.w < BAR_SLIM) return null;
+  const v = (best.v0 + best.v1) / 2, { c, s, u0, u1 } = best;
+  return { x1: u0 * c - v * s, y1: u0 * s + v * c, x2: u1 * c - v * s, y2: u1 * s + v * c, width: best.w };
+}
 
 export const MARK_MIN_PT = 1.2;
 export const MARK_MAX_PT = 16;
@@ -300,6 +328,7 @@ export function interpretContent(streams: Buffer[]): PageContent {
   const texts: TextItem[] = [];
   const segments: Segment[] = [];
   const marks: Mark[] = [];
+  const bars: Bar[] = [];
   let sub: Array<[number, number]> = [];
   const subs: Array<Array<[number, number]>> = [];
   let ctm: M6 = [1, 0, 0, 1, 0, 0];
@@ -378,6 +407,7 @@ export function interpretContent(streams: Buffer[]): PageContent {
             if (sp.length >= 3 && Math.max(w, h) <= MARK_MAX_PT && Math.min(w, h) >= MARK_MIN_PT) {
               marks.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, w, h, filled });
             }
+            if (filled && sp.length <= BAR_MAX_POINTS && Math.max(w, h) >= BAR_MIN_PT * 0.7) { const bar = barOf(sp); if (bar) bars.push(bar); }
           }
           sub = []; subs.length = 0;
           for (const p of path) {
@@ -395,7 +425,7 @@ export function interpretContent(streams: Buffer[]): PageContent {
       operands.length = 0;
     }
   }
-  return { texts, segments, marks };
+  return { texts, segments, marks, bars };
 }
 
 // ── geodesy helpers (local equirectangular about a centre; the plan view is

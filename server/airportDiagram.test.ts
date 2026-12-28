@@ -27,12 +27,54 @@ test("a chart whose corners fit the runways is placed: ends, crop and ground cor
   const [tl, , br] = d.corners, back = at(tl[1], tl[0]), low = at(br[1], br[0]);
   assert.ok(Math.hypot(back[0] - d.crop.x0, back[1] - d.crop.y1) < 0.1 && Math.hypot(low[0] - d.crop.x1, low[1] - d.crop.y0) < 0.1);
 });
-test("not placed, with the reason: no corners, turned on its page, corners that don't fit, runways off the page", () => {
-  assert.match(placeDiagram(chart({ vp: false }), ends).reason, /no map corners/);
+test("not placed, with the reason: nothing to place it by, turned on its page, corners that don't fit, runways off the page", () => {
+  assert.match(placeDiagram(chart({ vp: false }), ends).reason, /no drawn runway/);
   assert.match(placeDiagram(chart({ page: " /Rotate 90" }), ends).reason, /turned/);
   // stretched east to west: the scale along and across the runways no longer agrees
-  assert.match(placeDiagram(chart({ gpts: [LAT[0], LON[0] - 0.03, LAT[0], LON[1] + 0.03, LAT[1], LON[1] + 0.03, LAT[1], LON[0] - 0.03] }), ends).reason, /do not fit/);
+  assert.match(placeDiagram(chart({ gpts: [LAT[0], LON[0] - 0.03, LAT[0], LON[1] + 0.03, LAT[1], LON[1] + 0.03, LAT[1], LON[0] - 0.03] }), ends).reason, /does not fit/);
   assert.match(placeDiagram(chart({ gpts: [36, -80, 36, -79.95, 36.04, -79.95, 36.04, -80] }), ends).reason, /off the chart/);
   assert.match(placeDiagram(Buffer.from("not a pdf"), ends).reason, /could not be read/);
   for (const f of [placeDiagram(chart({ vp: false }), ends), placeDiagram(chart(), [])]) assert.ok(!f.placed && !f.corners && !f.ends.length);
+});
+
+/** the FAA's own way: no corners, black runway strips, a half minute grid whose labels are not text; `d` moves only the grid */
+function drawn(o: { grid?: boolean; d?: number; tilt?: number; skip?: string } = {}): Buffer {
+  const kx = 134.51, ky = 163.92, X = (lon: number) => 174.34 + (lon + 80.95) * 60 * kx, Y = (lat: number) => 309.5 + (lat - 35 - 13 / 60) * 60 * ky;
+  const t = ((o.tilt ?? 0) * Math.PI) / 180, rot = (x: number, y: number) => [200 + (x - 200) * Math.cos(t) - (y - 300) * Math.sin(t), 300 + (x - 200) * Math.sin(t) + (y - 300) * Math.cos(t)];
+  const q: string[] = [];
+  for (const [a, b] of [["01L", "19R"], ["01R", "19L"], ["36", "18"]]) {
+    if (a === o.skip) continue;
+    const [p, r] = [a, b].map((id) => { const e = ends.find((z) => z.id.endsWith(id)); assert.ok(e); return [X(e.lon), Y(e.lat)]; });
+    const n = Math.hypot(r[0] - p[0], r[1] - p[1]), ux = (2 * (r[1] - p[1])) / n, uy = (-2 * (r[0] - p[0])) / n;
+    q.push([[p[0] + ux, p[1] + uy], [r[0] + ux, r[1] + uy], [r[0] - ux, r[1] - uy], [p[0] - ux, p[1] - uy]].map(([x, y], i) => `${rot(x, y).map((v) => v.toFixed(2)).join(" ")} ${i ? "l" : "m"}`).join(" ") + " h f");
+  }
+  q.push("18 45 351 504 re S 60 200 9 90 re f"); // the chart's frame, and a taxiway that is no runway
+  if (o.grid !== false) {
+    const d = o.d ?? 0;
+    for (const m of [58, 57.5, 57, 56.5, 56]) q.push(`${(X(-80 - m / 60) + d).toFixed(2)} 90 m ${(X(-80 - m / 60) + d).toFixed(2)} 470 l S`);
+    for (const m of [12, 13, 14]) q.push(`40 ${(Y(35 + m / 60) + d).toFixed(2)} m 340 ${(Y(35 + m / 60) + d).toFixed(2)} l S`);
+  }
+  const body = q.join("\n");
+  return Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Type /Page /MediaBox [0 0 387.36 594] /Contents 2 0 R >>\nendobj\n2 0 obj\n<< /Length ${body.length} >>\nstream\n${body}\nendstream\nendobj\n%%EOF\n`, "latin1");
+}
+test("a chart without corners is placed by its drawn runways and printed grid", () => {
+  const d = placeDiagram(drawn(), ends);
+  assert.equal(d.placed, true, d.reason); assert.match(d.reason, /printed latitude and longitude lines/);
+  const e = d.ends.find((q) => q.id.endsWith("19R")); assert.ok(e);
+  assert.ok(Math.hypot(e.x - 33.77, e.y - 394.25) < 0.15, `${e.x}, ${e.y}`); // where the real chart has it
+  assert.ok(d.crop && d.crop.x0 === 19 && d.crop.x1 > 345, "inside the printed frame, wide enough for the ramps");
+  const bare = placeDiagram(drawn({ grid: false }), ends);
+  assert.equal(bare.placed, true, bare.reason); assert.match(bare.reason, /by the chart's drawn runways/);
+});
+test("a drawing that does not agree with the published runways is not placed", () => {
+  assert.match(placeDiagram(drawn({ skip: "36" }), ends).reason, /do not match/);
+  assert.match(placeDiagram(drawn({ tilt: 5 }), ends).reason, /do not match/);
+});
+test("no ramp reaches onto a runway or taxiway C or D, where planes stop and wait", () => {
+  for (const a of KCLT.areas) {
+    if (!a.box) continue;
+    const [s, w, n, e] = a.box; assert.ok(s < n && w < e);
+    // east runway with its taxiways: about -80.9365 to -80.9334 at its south end, further west to the north
+    assert.ok(w >= -80.9335 || e <= -80.9364, `${a.key} is on one side of the east runway`);
+  }
 });

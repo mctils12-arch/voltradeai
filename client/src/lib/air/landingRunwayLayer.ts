@@ -13,7 +13,7 @@ import type { ProcMapLike } from "./procedureLayer.js";
 export const maxFeatures = 1;
 export const vramBudget = 9; // MB: one 1400 px picture and one line
 export const RUNWAY_FADE_MS = 400;
-export const DIAGRAM_OPACITY = 0.62;
+export const DIAGRAM_OPACITY = 0.8;
 export const SRC_RUNWAY = "vt-landing-runway";
 export const LYR_GLOW = "vt-landing-runway-glow";
 export const LYR_CORE = "vt-landing-runway-core";

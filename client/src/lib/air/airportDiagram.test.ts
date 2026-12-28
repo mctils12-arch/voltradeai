@@ -21,7 +21,7 @@ test("a placed chart is read; one that is not placed, or not from this site, is 
 test("ink: black stays solid, gray goes half, paper and clear pixels go away, in the site's colour", () => {
   const px = new Uint8ClampedArray([0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255, 0, 0, 0, 0]);
   inkOnly(px, [179, 194, 216]);
-  assert.deepEqual([px[3], px[7], px[11], px[15]], [255, 127, 0, 0]); assert.deepEqual(Array.from(px.slice(0, 3)), [179, 194, 216]);
+  assert.deepEqual([px[3], px[7], px[11], px[15]], [255, 157, 0, 0]); assert.deepEqual(Array.from(px.slice(0, 3)), [179, 194, 216]);
 });
 
 function fakeMap() {

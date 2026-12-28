@@ -35,12 +35,15 @@ export function parseDiagram(raw: unknown): DiagramPlace | null {
   return { airport: s(o.airport), url: o.url, name: s(o.name), cycle: s(o.cycle), from: s(o.from) || null, to: s(o.to) || null, page: p, crop: c, corners, ends, notForNavigation: s(o.notForNavigation) };
 }
 
+/** pavement is printed in a light grey: this curve lifts it enough to be seen on a dark card, black stays solid */
+export const TONE = 0.7;
+const SOLID = Uint8ClampedArray.from({ length: 256 }, (_, lum) => (lum > 250 ? 0 : Math.round(255 * ((255 - lum) / 255) ** TONE)));
 /** Dark ink on paper → `ink` with the paper clear, in place. Darker = more solid; paper stays empty. */
 export function inkOnly(px: Uint8ClampedArray, ink: [number, number, number]): void {
   for (let i = 0; i < px.length; i += 4) {
     const lum = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) * (px[i + 3] / 255) + 255 - px[i + 3];
     px[i] = ink[0]; px[i + 1] = ink[1]; px[i + 2] = ink[2];
-    px[i + 3] = lum > 250 ? 0 : Math.round(255 - lum);
+    px[i + 3] = SOLID[Math.min(255, Math.ceil(lum))];
   }
 }
 
