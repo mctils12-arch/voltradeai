@@ -127833,3 +127833,13 @@ CHECKED on the same page with the same rules applied: no text under 11 px left i
 NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
 ROLLBACK: revert.
 STARVED: no.
+## 2026-12-28 (owner-directed session, Sunday evening ET, market closed) [REPAIR] — the freshness table called the satellite archive dead while it was being written (v1.0.1853)
+ASK: Mike, 2026-12-27, "all fix them" and "Release them"; this is what the live check after #2185 found.
+TERRITORY: datacore/manifests/satellites.json (one line), server/streamsInventory.test.ts, server/airQuality.ts + test. No bot, strategy or measurement code.
+FOUND, 2026-12-28 00:02-00:07Z: /api/data/satellites served all four groups from the new source (17 / 11,153 / 40 / 556) with no write error in the logs, yet /api/data/freshness still read archive:satellites "dead". The archive keeps one folder per group; the inventory scan looks inside folders only when the manifest says "layout": "per_entity_dirs", and this manifest did not.
+CHANGED: the manifest says so. The test writes a record through archiveGp and reads it back under the real manifest; it fails without the line. satellites is the only other stream kept in folders.
+NOT A FAULT: nrcreactorstatus reads late because NRC itself has posted nothing after 12-23 (its 2026 page, read 00:07Z). The four FAA chart rows wait on the bake settings already on the owner's list.
+ALSO, air quality: Google billing was switched on at about 19:05 ET. The 00:13Z sweep brought readings for 15 of 16 sites and one refusal (cushing_plains), and the page said the API was not enabled, because any one refusal set that note. It is now set only when no site answered; the refused site keeps its own line in `issues`. New test, fails before.
+LIVE CHECK after deploy: archive:satellites leaves not_fresh.
+ROLLBACK: revert.
+STARVED: no.
