@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchJson, feedPhase } from "./feed";
+import React, { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FeedBody, fetchJson, feedPhase, keptAtOf, savedAgo } from "./feed";
+
+(globalThis as { React?: typeof React }).React = React; // tsx compiles JSX to React.createElement
 
 const answer = (status: number, body: string) =>
   (async () => new Response(body, { status, headers: { "Content-Type": "application/json" } })) as unknown as typeof fetch;
@@ -34,4 +38,25 @@ test("what a page shows: loading, error, warm-up, then data", () => {
 
 test("a failed refresh keeps the last good answer on the page", () => {
   assert.equal(feedPhase({ data: { rows: [1] }, error: true, loading: false, warming: false }), "ready");
+});
+
+test("a saved answer says when it was saved, in words", () => {
+  assert.equal(keptAtOf({ rows: [], kept_at: "2026-12-27T20:00:00.000Z" }), "2026-12-27T20:00:00.000Z");
+  for (const d of [null, {}, { kept_at: 5 }, { kept_at: "soon" }]) assert.equal(keptAtOf(d), null);
+  const at = "2026-12-27T20:00:00.000Z"; const t = Date.parse(at); const min = 60_000;
+  assert.equal(savedAgo(at, t + 10_000), "less than a minute ago");
+  assert.equal(savedAgo(at, t + min), "1 minute ago");
+  assert.equal(savedAgo(at, t + 59.6 * min), "1 hour ago");
+  assert.equal(savedAgo(at, t + 3 * 60 * min), "3 hours ago");
+  assert.equal(savedAgo(at, t + 3 * 1440 * min), "3 days ago");
+  assert.equal(savedAgo(at, t - 5 * min), "less than a minute ago", "a clock that runs behind never says a time to come");
+});
+
+test("the page shows a saved answer as data, with its line above", () => {
+  const data = { rows: [1], kept_at: "2026-12-27T20:00:00.000Z" };
+  assert.equal(feedPhase({ data, error: false, loading: false, warming: false }), "ready");
+  const feed = { data, error: false, loading: false, warming: false, retry: () => {} };
+  const html = (f: object) => renderToStaticMarkup(createElement(FeedBody, { feed: f as any, children: "FIGURES" }));
+  assert.match(html({ ...feed, keptAt: data.kept_at }), /Saved \d+ \w+ ago\..*FIGURES/);
+  assert.equal(html({ ...feed, keptAt: null }), "FIGURES");
 });

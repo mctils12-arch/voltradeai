@@ -122,6 +122,7 @@ import { bootForm4Poll, latestForm4Filings } from "./edgarForm4";
 import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
+import { installKeptAnswers } from "./keptAnswers";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { registerStormReportRoutes } from "./spcReports";
 import { registerHurricaneRoutes } from "./nhcStorms";
@@ -287,6 +288,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   registerAuthRoutes(app);
   registerBotRoutes(app);
+
+  // Data pages show their last saved answer, with its age, while the server
+  // reads the data again after a restart (server/keptAnswers.ts). Before the
+  // data routes, after the account and bot routes, which it never touches.
+  installKeptAnswers(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────
   try {

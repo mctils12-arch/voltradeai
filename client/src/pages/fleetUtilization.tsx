@@ -9,7 +9,7 @@
 // (atsSummary.tsx precedent) — no new styles.
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
-import { FeedBody, type Feed } from "@/lib/feed";
+import { FeedBody, keptAtOf, WARMUP_RETRY_MS, type Feed } from "@/lib/feed";
 import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
 import { breakLine, hoursSince, type FleetCoveragePayload } from "@/lib/fleetCoverage";
 
@@ -90,6 +90,8 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
         setWarming(null);
         setError(false);
         setData(d);
+        // the last saved answer, sent while the series is built: asked again until it is new
+        if (keptAtOf(d)) again = setTimeout(() => setAsk((n) => n + 1), WARMUP_RETRY_MS);
       } catch {
         if (!stop) setError(true);
       } finally {
@@ -101,7 +103,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
 
   // the warming answer is a 503 with its own line and wait, so it stays outside FeedBody
   const feed = useMemo<Feed<FleetResponse>>(
-    () => ({ data, error, loading, warming: false, retry: () => setAsk((n) => n + 1) }), [data, error, loading]);
+    () => ({ data, error, loading, warming: false, keptAt: keptAtOf(data), retry: () => setAsk((n) => n + 1) }), [data, error, loading]);
 
   const owners = data?.owners ?? [];
   // Rank by total airborne hours (the utilization the page is about), not

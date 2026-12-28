@@ -241,3 +241,7 @@ html *::-webkit-scrollbar-thumb:hover, html .om-sb::-webkit-scrollbar-thumb:hove
 .vt-filings-page .vt-hist-grid { gap: 28px 48px; }
 .vt-filings-page .vt-sigprod-grid { gap: 28px 56px; }
 .vt-filings-page :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; padding-left: 12px !important; }
+/* the last saved answer after a restart: a quiet line above the figures, with their age */
+.vt-filings-page .vt-feed-kept { flex: 0 0 auto; padding: 16px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+.vt-filings-page > .vt-feed-kept { padding: 20px var(--h-edge) 0; }
+.vt-filings-page .vt-feed-kept strong { font-weight: 600; color: var(--text-primary); }

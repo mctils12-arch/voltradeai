@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (follow-up under the owner's standing ask to keep finding work on the site) [PRODUCT] — Data pages show the last saved answer, with its age, while the server reads its data again after a restart (server/keptAnswers.ts and its test, new; one call in server/routes.ts; client/src/lib/feed.tsx, pages/fleetUtilization.tsx, house.site.css) (v1.0.1831)
+TERRITORY: server/keptAnswers.ts (new) + shared last-and-minimal (server/routes.ts one import and one call, package.json, research/*). Built on #2220 (its shared feed loader). No bot, strategy, order, scoring or measurement code; no feed module changed; no new service, nothing paid.
+WHY: seen live on 2026-12-27: /api/data/fleet-utilization answered 503 "warming up" at 00:07:53Z and its table at 00:10:41Z, because the archive pass starts 7 min after a boot. 36 data pages (38 addresses) answer from memory only and say "warming up" after each restart until their first read. portdwell and shadowstats already kept a copy (derivedSnapshot.ts, 2026-10-11).
+CHANGED: installKeptAnswers(app) wraps the 38 listed handlers. A good answer is saved to the data volume at most once an hour a page (a visitor's request, or an hourly round that asks each handler in the process, 2 s apart, first 15 min after boot). While the handler says warming_up, the copy goes out with `kept_at`, no-store, up to 7 days old. The page says "Saved 3 hours ago. The site restarted and is reading the newest data now." and asks again every 30 s, for about 10 min.
+HONESTY: kept_at is never re-stamped and a kept answer is never saved again. LEFT OUT: warnings and what is true right now (alerts, plants under alerts, fires near facilities, airport status, border waits), pages about the server itself, the graph (its search needs the live graph), and air quality (the provider does not allow keeping readings). /api/v1 is unchanged: 503 until fresh.
+SIDE EFFECT: map rows that read the same addresses also get the saved copy after a restart, dated by the payload's own time, without the new line.
+CHECKED: the built server was started here with a 3-hour-old copy in its data folder: the page's address answered 200 with that copy and its time, alerts and a query string kept their warm-up answers. The page was looked at in a real Chrome with the live site's own answer.
+TESTS: keptAnswers.test.ts (10), feed.test.ts +2. LIMITS: the first restart after the deploy still shows the old wait, because nothing has been saved yet. npm run visual NOT RUN (no Chromium here).
+ROLLBACK: revert; the saved files are ignored and small.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [PRODUCT] — Trade page: one restrained house style, no emoji, no hype wording (client/src/components/house.tsx, house*.css, lib/tradeWords.ts, lib/insightWords.ts, lib/houseStyle.test.ts, new; the Trade page and its panel bodies; DESIGN.md "House style") (v1.0.1825; the numbers before it are taken by open drafts)
 TERRITORY: client only, plus shared last-and-minimal (package.json, research/*, ci/counter_baseline.txt, DESIGN.md). Built on #2196 (Trade page figures). No bot, strategy, order, server or measurement code.
 WHY: the owner, 2026-12-27, on the Trade page's verdict card: "One thing I dont like is the skull and cross it seem out of place cheap get rid of stuff like that everything need to feel premium on the site".
