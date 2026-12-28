@@ -42,6 +42,7 @@ import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
+import { dayTraceSource } from "./dayTraceSource";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
 import { holdUnlistedPlan } from "./filedPlanPrivacy";
@@ -988,6 +989,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // 2026-11-19: the same planes are also asked of adsb.fi by hex, in a loop of
       // its own (server/trackedBackup.ts); poll_s / pacing / cycles above are adsb.lol's
       backup: trackedBackup,
+      // 2026-12-28: how adsb.lol last answered for a whole-day track (the 15-minute backfill)
+      day_trace: dayTraceSource.status(),
       source: trackedSourceText(trackedBackup),
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
@@ -1047,7 +1050,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
   // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
-  registerAircraftDayTraceRoute(app, { fetchImpl: fetch, headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } });
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —

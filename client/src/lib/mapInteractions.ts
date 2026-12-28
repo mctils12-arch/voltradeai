@@ -58,6 +58,9 @@ export function attachLayerInteractions(
   // stand down; unclaimed clicks behave exactly as before.
   const guardedClick = (e: any) => {
     if (e?.originalEvent?.__vtAirClaim) return;
+    // one decision per tap (lib/tapPick.ts): only the chosen thing's own
+    // handler runs, and only when that decision calls it
+    if (e?.originalEvent?.__vtPick && !e.vtChosen) return;
     // symmetric claim (round 16 "click off the plane … it keeps the
     // curtain"): a landed feature click marks the event so the deferred
     // click-off handler clears the plane's trail WITHOUT closing the card
