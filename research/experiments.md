@@ -128003,6 +128003,17 @@ WHEN HE CHARGES: adsb.fi's terms forbid commercial use, so none of this survives
 FILED: adsb.fi's README calls /v2/lat/lon/dist deprecated; the four paths still use it (wishlist).
 REGRESSION TESTS: server/aircraftProviderLane.test.ts, 10 new. server/aircraftProviderRegistry.test.ts: the list of files in the registry folder gains the two new ones.
 ROLLBACK: revert. SWEEP_FAILOVER_ENABLED=0 still stops the failover alone.
+
+## 2026-12-27 (map wish list, owner-asked; ~17:25 ET) [PRODUCT] — New York and London stand in 3D, as solid buildings from open outlines (scripts/city3d/open_buildings.py, client/src/lib/city3d/regions.ts) (v1.0.1809)
+WHY: solid 3D cities beyond Charlotte are on Mike's wish list since July; earlier New York work was splats at 7 MB for one tile, or needed a rented GPU.
+PRIOR (stated before building): 80% that Overture's outlines, parts and heights in the existing VTB2 format look right with no renderer change; 60% that both cities fit under the 60 MB test limit with Charlotte.
+BUILT: one command a city. Overture Maps buildings 2026-12-16 (mostly OpenStreetMap, ODbL) -> "o" tiles on AWS Terrain Tiles ground. New York 215,188 buildings in 316 tiles, 8.0 MB; London 193,149 in 308 tiles, 6.7 MB; the folder is 57.3 MB of the 60 the test allows, so a fourth city belongs in the tiles bucket, not the repo.
+HEIGHTS: New York 96% from the source. London 15% from the source, 38% floors x 3.3 m, 47% neither: the middle height of the eight nearest known buildings of the same size. The settings row says so while London is on screen.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, 1280x529, the live site's own address, this branch's build): Midtown, Lower Manhattan, the City, Westminster. Buildings switched off and on in turn at one place, three times each: London 16.6 ms off, 16.7 on; New York 24.6 to 49.7 off, 22.5 to 54.3 on, so the swing is the laptop's other work, not the buildings. Phone size (390x705): 16.6 ms.
+FOUND THERE AND FIXED: the London Eye was a solid wall 136 m high (its outline filled the gap between its parts). An outline now fills only up to its lowest part, and a tower with an undrawn foot gets a 20 m podium. Old civic and religious buildings no longer get glass walls.
+NOT IN IT: roof photos, trees, gabled roofs where the source does not tag them, real wall colours beyond the few the source gives.
+CHECKED: test_open_buildings.py 8, lib/city3d 23, every tile read back by the page's own reader.
+ROLLBACK: revert; or delete the two cities' tiles from client/public/city3d/index.json.
 STARVED: no.
 ## 2026-12-27 (owner's thread, 15:20 ET) [PRODUCT] — new landing page for the whole site; the old page sold things the site does not do (client/src/pages/_landing_*, landing.tsx, client/public/landing/, client/index.html, landingClaims.test.ts) (v1.0.1815)
 WHY: Mike asked what the site needs before it can be offered to users, "that might be rebuilding the landing page or more" (12-27). Read as a signed-out visitor the same day, the page offered automated trading on a visitor's own brokerage account for $30/month (requireOwner in code; /about says it is not offered), showed an invented NVDA quote and tape, printed "figures shown on this page are placeholders ... replace before launch", linked Privacy, Disclosures and Security to "#", and had no way to open the map.
@@ -128041,6 +128052,7 @@ CHECKS: client 2,734 passed; server 5,157 passed, 1 failed in this container (wa
 LIMITS: "after" was the bundled module installed into the production page, not a deploy. No phone. The visual harness was not run (no browser in the container). The before/after table has fixes 1-5; fix 6 acts on a still map only and was measured on its own.
 ROLLBACK: revert; or drop single install lines in datamap.tsx, each fix stands alone.
 NEXT: 1,014 of 1,317 style layers are the 168 power-grid region files; large GeoJSON files parse on the page's thread.
+
 
 ## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — The map page is kept clear: a banner that hides, boxes that resize and pin, clicks that center without locking, and no more "Render resolution lowered" box (client/src/lib/{topBanner,panelFrames,centreHold,cardSheet,deviceTier,panelLayout,panelArbiter}.ts, client/src/components/{MapBanner,PanelGrip,DeviceMark,MapNavCluster}.tsx, client/src/mapClear.css, client/src/pages/datamap.tsx) (v1.0.1824)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
@@ -128272,6 +128284,16 @@ PRIOR: 85% that within 30 minutes of the deploy at least 8 of 10 airline flights
 TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratchet 5 <= 5.
 NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
 ROLLBACK: revert.
+
+## 2026-12-27 (map wish list, owner-asked; ~19:45 ET) [PRODUCT] — New York and London look like buildings, not blocks: real wall colors, rendered walls, sun and shadow, and the first famous towers (client/src/lib/city3d, scripts/city3d) (v1.0.1840)
+WHY: Mike on the first version: "I want way better renders the shapes look good but they should look like them if you took a Pic in real life", then "there no color and there are so many pic of the building we could built it to be reastic vs using googles". So: our own buildings, no Google.
+BUILT: 23 wall types rendered with a path tracer (own work, 0.75 MB for all), laid on at true size and tinted with each building's color. Sun shadows and dim narrow streets from two small pictures redrawn only when the view moves on. Glass mirrors the towers really standing across from it. Roofs from the map's aerial picture. Streets between buildings read as asphalt. Empire State, Chrysler and Citigroup Center are modelled one by one; about 30 other towers have their known color set.
+COLOR: Overture lists a color for about 13,200 New York shapes. Used as listed they were far too vivid against openly licensed aerial photos, so they are toned down, and guessed bricks are browner than the first try.
+SPEED, MEASURED in Chrome on a 4-core laptop, 1280x490 at 1.5: Midtown 34.7 ms a frame with the city, 11.3 without it (median of 5 pairs). The first, plain version added about 10 ms. So the look costs more than twice as much there; nearly all of it is the wall pass. Tried without gain: less texture filtering, no mirrored skyline, no depth-first pass. Kept: far low houses and roof details are not drawn, tiles are cut in quarters and drawn nearest first. The governor still steps the area down when frames pass 30 ms.
+CHECKED: lib/city3d tests 28 (5 new), test_open_buildings.py 12 (4 new), every tile read back by the page's own reader. No assertion weakened; a flat roof above 14 m now lies 0.9 m below its wall's top and has a test of its own.
+NOT CHECKED: a phone, and all layers on at once. London has the new walls but no famous buildings yet.
+ROLLBACK: revert.
+NEXT: the wall pass's cost, then more famous buildings, street trees.
 STARVED: no.
 
 ## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1855)
@@ -128381,6 +128403,32 @@ MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,39
 CHECKED on the live map in Mike's Chrome, on and off back to back: following an airliner with its filed route, stops of 0.4 to 1.5 s every 2 s became none over 0.3 s (5.0 and 7.6 frames a second became 10.9 and 13.2; phone size 8.2 became 10). One mouse move with 24 layers: 570 to 617 ms became 25 to 28 ms, same hand cursor.
 FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
+
+## 2026-12-28 (map wish list, owner-asked; ~11:20 ET) [PRODUCT] — Midtown Manhattan wears real photos: seven openly licensed pictures thrown back on our own buildings, streets and roofs (lib/city3d/photo.ts, cityRender.ts, cityLayer.ts, buildingShader.ts, worldGrid.ts; shared/cityPhotoSets.ts; server/cityPhotos.ts; scripts/city3d) (v1.0.1889)
+TERRITORY: the 3D city layer only. Computers, not phones. DRAFT until the owner has seen it.
+ASK (the owner on the drawn walls, 2026-12-27): "there are so many pic of the building we could built it to be reastic"; "It need to look real some how"; "Yes, cover Midtown".
+HOW: each photo's camera (place, direction, lens) is solved from building corners. The server keeps one copy of each photo from Wikimedia Commons. In the page every piece of wall, roof and street picks the photo that really saw it; a wall no photo saw borrows rows from the same wall, or keeps its drawn windows. Makers and licenses are named in the layer's settings text.
+MEASURED in Chrome on the owner's laptop (Intel Iris Xe), same view over Bryant Park, back to back, ms a frame, median: whole screen 2560x1305: map alone 39.4, drawn walls 62.8, photo walls 63.7. Window 1280x652: map alone 19.8, drawn 47.1, photo 46.4. The first version cost 101 on the whole screen. Test page: the map and the city only, detail step held still.
+WHAT MADE IT FAST: 1 roofs and streets look their photo up in one top-down picture instead of trying seven. 2 every derivative is taken before the branches and every texture read names its own size, so the driver no longer runs both sides of each branch.
+FOUND ON THE WAY: a low camera that looks along the streets puts the map's middle point miles ahead, so the buildings it stands among were let go, photos included. worldGrid.ts lookedAt() counts from at most twice the camera's height ahead.
+LIMITS, SEEN: the photos are from 2009 to 2023, so towers finished since (270 Park, One Vanderbilt's north side) keep drawn walls or show the building site. Walls facing away from both viewpoints are drawn. A sign or a dish can repeat down a wall. A slow device drops to plain walls as before.
+FALSIFIED BY: a wall that shows sky or another building; a frame that costs over 10% more with photos than with drawn walls in the same view.
+ROLLBACK: revert; or empty CITY_PHOTO_SETS, and the drawn walls stand.
+STARVED: no.
+
+## 2026-12-28 (map wish list, owner-asked; ~12:00 ET) [PRODUCT] — 3D New York and London, odd spots: no cut-up lettering, the Chrysler Building in one stone, One Vanderbilt and 270 Park with their own shape, and London's landmarks (lib/city3d/photo.ts, buildingShader.ts, kits.ts; shared/cityPhotoSets.ts; scripts/city3d) (v1.0.1889)
+TERRITORY: the 3D city layer only. DRAFT until the owner has seen it.
+SEEN in the pictures sent to the owner: the MetLife sign repeated in broken letters down its walls; a flat white patch with hard edges on the Chrysler shaft; One Vanderbilt and 270 Park as plain walls.
+CAUSE: 1 a wall that a photo saw only in part borrows rows from what was seen, so a sign row was borrowed too. 2 The source cuts the Chrysler shaft into 79 upright slivers, and from the Empire State deck only its top two photo rows show, so those two were repeated all the way down. 3 Both new towers were finished after most of the photos.
+FIX: 1 a photo set can name a sign's place and heights; those rows are read as the plain floors below, borrowed columns never take a wall's top three rows, and a tall wall needs three seen rows. 2 One outline per setback, drawn and not photographed. 3 landmarks.py builds both towers, with two new rendered wall types.
+LONDON: the Shard, the Gherkin, 122 Leadenhall Street, the dome of St Paul's, the Elizabeth Tower with its dials, and the Palace of Westminster; two new rendered wall types, classical and gothic stone. Shapes are our own, from published heights and the open footprints; no photo was used.
+ROOFS AND LEANING SIDES: the source marks a lean or a pointed roof only by a name and a height. A part whose lean is 60 m or more is now a real slanted face that falls away from the building's middle (One World Trade Center, Hudson Yards, Bank of America Tower), and a pyramid or dome of 6 m or more is smooth and not a stack of steps. The Woolworth Building and 40 Wall Street have copper roofs. Glass that mappers call pure black is ordinary dark glass.
+COST: two texture layers and about 160 KB more pictures; 50 tiles have a small second file (100 KB in all). 
+SEEN IN CHROME (the owner's laptop, 12:33 ET, whole screen 2560x1305, 52 tiles standing, median of 3 rounds): map alone 22.2 ms a frame, with photo walls 44.1. The drawn-walls figure scattered from 45 to 133 ms and is not used. The number of tiles was not noted in the entry above, so its timings are not compared with these.
+FAULT FOUND THERE: with the seven photos on the graphics card the layer stood over its own 420 MB, asked for nothing more, and 38 of 52 tiles never loaded: no buildings west of Fifth Avenue. Now the photos have a share of their own on a computer (270 MB for at most eight), the depth pictures are half as big, and once memory gets short, buildings load before sharper roofs. A phone's 200 MB does not move and phones load no photos; a phone that asks for the desktop page (980 points wide) used to pass for a computer here, and is now told by its touch pointer.
+SEEN AGAIN after the fix (13:50 ET, same laptop and view): all 52 tiles stand, 507 MB in all, 236 of it photos. Median of 4 rounds: map alone 16.6 ms, photo walls 37.5, drawn walls 39.5; a first run minutes earlier scattered (photos 36 to 84). MetLife's dark machine floor came back every eight rows until its height was set to 212 m.
+MISSING PIECE FOUND (14:45 ET): one Jersey City tile, 9645/12319, could not be built and never showed: its few buildings put more on their roofs than the space set aside. More space now, and a test builds every tile that ships.
+FALSIFIED BY: a sign still cut up in Midtown, or over 10% more time a frame than the numbers in the entry above.
 ROLLBACK: revert.
 STARVED: no.
 
