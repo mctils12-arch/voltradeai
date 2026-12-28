@@ -26,6 +26,6 @@ try {
   });
 } catch (e) {
   console.error(e);
-  root.innerHTML = `<div id="nogl"><div>The 3D map couldn't start on this phone.<br><br>Update Chrome and Android System WebView in the Play Store, then open the app again.</div></div>`;
+  root.innerHTML = `<div id="nogl"><div>The 3D map couldn't start on this device.<br><br>Update your browser, then open the page again.</div></div>`;
 }
 Object.assign(window, { __ready: true });
