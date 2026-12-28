@@ -127624,3 +127624,13 @@ LIMIT: no backup copy. If CelesTrak does not answer and nothing is saved in the 
 ROLLBACK: revert.
 NEXT: the mirror, on Mike's yes. Dead satellites could be told apart in the satellites layer from SATCAT's status codes.
 STARVED: no.
+
+## 2026-12-27 (owner's thread, 21:20 ET) [REPAIR] — Layers panel on phones: labels at 11 px or more, names a finger can hit, the RAW tag a pill again (client/src/phoneLayout.css, index.css, lib/phoneLayout.test.ts) (v1.0.1843)
+TERRITORY: styles of the map's layers panel only.
+ASK: "Keep going see what needs fixed", on the phone version of the site.
+FOUND on the live map in the owner's Chrome with phone size and phone rules imposed on the page (360x780): every row's RAW tag was drawn as a bar across the panel, on desktop too, because the name's column stretches its children; its text was 8.5 px, the group counts and freshness lines 10, status lines 10.5; a layer's name, which opens its description, was 17 px tall.
+CHANGED: 1 a row's tag keeps its own width at every size. 2 on a phone, labels are 11 px or more, names 14.5 px, and a name's press area is 44 px with no added row height beyond 8 px of padding.
+CHECKED on the same page with the same rules applied: no text under 11 px left in the panel.
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone and touch.
+ROLLBACK: revert.
+STARVED: no.
