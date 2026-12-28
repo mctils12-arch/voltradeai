@@ -5702,6 +5702,7 @@ PROPOSED: "SHARED (any session, serialize + minimize): server/routes.ts, datacor
 PRESERVES: T-CLIENT's ownership of datamap.tsx's own logic, and UI INTEGRATION. DROPS: nothing. RESOLVES: the territory conflict, and moves the unwritten "few wiring lines, last commit" practice into the constitution.
 
 ### P3 (conflict). SESSION BUDGET fall-through vs FINISH WHAT WAS STARTED's open-PR cap
+CLOSED 2026-12-27: the human removed the open-PR cap ("As many as you need get rid of that rule"), so there is no conflict left to settle.
 CURRENT (SESSION BUDGET): "Hard limits: each action is its own PR and log entry; read-before-write rigor never relaxes for later actions; [NO-ACTION] is correct only when the queue is empty AND research would duplicate filed work; the anti-churn rule stands — padding to look busy remains forbidden."
 CURRENT (STANDING BEHAVIORS, FINISH WHAT WAS STARTED): "Total open PRs stay under 10 across the repo; at the cap no new PR is opened until existing ones merge."
 CASE: at the cap, a session with queued work must keep working (fall-through) but may not open a PR, and neither rule says what to do. Tonight a five-branch chain sat pushed and unopened for exactly this reason. Open PRs right now: 5.
