@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1913)
+ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
+CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
+MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
+TRIED, LEFT OFF: drawing a close plane's depth first, so hidden parts are never coloured. The same picture, but 690 to 1,260 ms without a graphics chip. `window.__vtDepthFirst = true` turns it on to time it on a real chip.
+PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
+NOT CHECKED: time on the owner's laptop.
+TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint).
+
 ## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
 Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
 
