@@ -41,6 +41,10 @@ export interface RawTrackPoint {
    *  never set on archived fixes). Passed through so downstream consumers
    *  (the profile chart) can mark the reading, never display it as fresh. */
   held?: boolean;
+  /** a past flight's record says it stood on the ground here (al is null) */
+  ground?: boolean;
+  /** the edge of a hole in a past flight's record, not a position (lib/air/pastFlight) */
+  silent?: boolean;
 }
 
 /** One densified sample — everything downstream consumers need. */

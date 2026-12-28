@@ -570,6 +570,8 @@ const _pickClip = new Float64Array(3);
 
 /** Silhouette length on screen in px (the focused-traffic size at z8+). */
 export const AIR_PIXELS = 30;
+/** smaller from far out, where hundreds stand close together: the 2D icons' own curve (12 px at zoom 2, 20 at 5) */
+export const airPixels = (zoom: number): number => AIR_PIXELS * Math.max(0.4, Math.min(1, 0.4 + (zoom - 2) * 0.1));
 /** zoom from which models are drawn in full detail (light mesh below) */
 export const CRAFT_HI_ZOOM = 12;
 /** how often the set of modelled aircraft is chosen again */
@@ -739,8 +741,12 @@ export class AirLayer implements CustomLayerInterface {
   private tickAnchorMs: number | null = null;
   private now: () => number;
 
-  constructor(opts: { id?: string; now?: () => number } = {}) {
+  /** drawn from this zoom on: the live planes hand off from 2D icons at AIR_3D_MIN_ZOOM, the recorded ones have none */
+  private readonly minZoom: number;
+
+  constructor(opts: { id?: string; now?: () => number; minZoom?: number } = {}) {
     this.id = opts.id ?? 'aircraft-3d';
+    this.minZoom = opts.minZoom ?? AIR_3D_MIN_ZOOM;
     this.now = opts.now ?? (() => performance.now());
   }
 
@@ -848,7 +854,7 @@ export class AirLayer implements CustomLayerInterface {
    *  the extra tick there coalesces harmlessly. */
   glideRepaintTick(): void {
     if (!this.map || this.tickAnchorMs == null || this.count === 0) return;
-    if (this.map.getZoom() < AIR_3D_MIN_ZOOM) return;
+    if (this.map.getZoom() < this.minZoom) return;
     if (airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
     // terrain saturation (probe 2026-07-31, research/experiments.md): an
     // active terrain mesh multiplies every forced frame ~7-10x, and once
@@ -868,7 +874,7 @@ export class AirLayer implements CustomLayerInterface {
   }
 
   getCounts(): { total: number; drawn: boolean } {
-    const zoomOk = (this.map?.getZoom() ?? 0) >= AIR_3D_MIN_ZOOM;
+    const zoomOk = (this.map?.getZoom() ?? 0) >= this.minZoom;
     return { total: this.count, drawn: zoomOk && this.count > 0 };
   }
 
@@ -961,7 +967,7 @@ export class AirLayer implements CustomLayerInterface {
     if (this.failStreak >= AirLayer.MAX_FAIL_STREAK) return;
     if (!this.inst || this.count === 0) return;
     // LOD hand-off: the 2D symbol layer owns everything below the split
-    if ((this.map?.getZoom() ?? 0) < AIR_3D_MIN_ZOOM) return;
+    if ((this.map?.getZoom() ?? 0) < this.minZoom) return;
     if (!(gl instanceof WebGL2RenderingContext)) { this.failStreak = AirLayer.MAX_FAIL_STREAK; return; } // instancing needs GL2 (maplibre v5 guarantees it)
     try {
       this.renderInner(gl, args);
@@ -1021,7 +1027,7 @@ export class AirLayer implements CustomLayerInterface {
     if (this.uDtSec) gl.uniform1f(this.uDtSec, dtSec);
     const h = gl.drawingBufferHeight || 1;
     const w = gl.drawingBufferWidth || 1;
-    if (this.uPxPerUnit) gl.uniform1f(this.uPxPerUnit, AIR_PIXELS / LOCAL_EXTENT);
+    if (this.uPxPerUnit) gl.uniform1f(this.uPxPerUnit, airPixels(this.map?.getZoom() ?? AIR_3D_MIN_ZOOM) / LOCAL_EXTENT);
     if (this.uViewportPx) gl.uniform2f(this.uViewportPx, w, h);
     if (this.uMppSeed) gl.uniform1f(this.uMppSeed, seedMetresPerDevicePixel(this.map, w, AIR_3D_MIN_ZOOM));
     if (this.uBandColors) gl.uniform4fv(this.uBandColors, BAND_COLORS.flat());
