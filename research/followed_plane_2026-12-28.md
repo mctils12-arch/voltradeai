@@ -84,6 +84,12 @@ its width and height from 9.2 to 4.3. Triangles in bands of 8 took the seen grou
 Page work over 50 ms, 45 s: the map's drawing up to 552 ms; the name under the mouse (`useTapPick`) 19 times, 2.3 s in
 all, up to 179 ms; MapLibre's mouse move 22 times, 0.8 s. Both of the last wait for the chip: groundRay.ts.
 
+## Third sitting (Dec 28, 2:46 to 2:52 PM ET)
+The PC was slowed (one frame a second on an empty page), so only side-by-side numbers count. groundRay: a mouse move 47 and
+51 ms before, 7 and 5 after; 456 spots of ground 0.5 to 0.8 px from the chip's in the middle, 4 at most. The depth pass at
+half size: 7.7 to 5.5 ms. No gain on the ground seen from smaller copies of its pictures (mipmaps), less anisotropy, no
+blending, or far tiles first: 4.3 to 4.8 ms each time. The chip changes speed by itself: one view 11 ms, then 24.
+
 ## Left (before #2268)
 About 20 ms of page work a frame outside the map's own drawing while a plane is followed (phone size): the
 follow camera's `jumpTo` 6, height questions 4, the route curtain's frame work 3, one read of `clientWidth` that forces a
