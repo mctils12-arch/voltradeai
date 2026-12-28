@@ -67,6 +67,16 @@ test("RATCHET: every space-frame subscription is released in the space-view clea
   }
 });
 
+test("RATCHET: the Sun's weather has a row for each of its four switches and is read only while the space view is open", () => {
+  const src = datamap();
+  for (const k of ["flares", "storms", "radiation", "wind"]) assert.ok(src.includes(`["${k}", "Solar `), `no CELESTIAL row for the ${k} switch`);
+  assert.ok(/toggle: \(\) => setSpaceWeatherLayer\(k, !solarWxOn\[k\]\)/.test(src), "the rows must drive setSpaceWeatherLayer");
+  assert.ok(/subscribeSpaceWeatherLayers\(\(\) => setSolarWxOn/.test(src), "the rows must follow the persisted switches");
+  const eff = src.slice(src.indexOf("if (!spaceActive || !solarWxAny) return;"));
+  assert.ok(eff.length < src.length, "the two reads must be gated on the space view AND a switch being on");
+  assert.match(eff.slice(0, 1600), /ctl\.abort\(\); window\.clearInterval\(iv\)/, "leaving the space view must stop the reads");
+});
+
 test("the realistic-lighting row states it covers the Moon AND planets, and says what OFF means", () => {
   const src = datamap();
   const row = src.slice(src.indexOf('key: "lighting"'), src.indexOf('key: "lighting"') + 1400);

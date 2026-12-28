@@ -241,6 +241,7 @@ import {
   ORBIT_SAMPLES_MOON,
   type OrbitPolyline,
 } from "./orbitPath.js";
+import { createSpaceWeatherLayer, type DrawEnv, type SpaceWeatherData, type SpaceWeatherDrawn } from "./spaceWeather.js";
 // B4 "MOON FOR REAL": real LROC WAC tiles streamed into a perspective surface
 // patch when the camera skims the Moon (the disc sprite caps out at ~448 px of
 // texels; the surface patch shows real 100 m/px imagery where the eye looks).
@@ -1419,6 +1420,8 @@ export interface SpaceFrameOptions {
   /** B6 realistic (physically-lit) mode. Default: the persisted pref (ON).
    *  OFF = even-lit inspection mode (full-bright, no terminator). */
   realisticLighting?: boolean;
+  /** the Sun's weather (lib/celestial/spaceWeather.ts); null until read. */
+  spaceWeather?: SpaceWeatherData | null;
   /** the sim clock's current rate for the footer's "time ×N" (0 = paused).
    *  The frame never owns time — it reads the ONE clock's rate for display. */
   getTimeRate?: () => number;
@@ -1477,6 +1480,8 @@ export interface SpaceFrameHandle {
    *  even-lit inspection mode (full-bright, no terminator). The CELESTIAL-panel
    *  row that drives this is a parent datamap follow-up. */
   setRealisticLighting(on: boolean): void;
+  /** the Sun's weather: new data, or the same data after a switch changed. */
+  setSpaceWeather(d: SpaceWeatherData | null): void;
   /** DEBUG/DRIVE seam: project a sky direction (RA/Dec, J2000 degrees) into
    *  container CSS px using the live camera — the SAME transform stars +
    *  panorama register through. Proves a known star lands at its true place. */
@@ -1552,6 +1557,8 @@ export interface SpaceFrameState {
   /** visual-upgrade render truth (2026-07-18): what the frame actually
    *  drew this frame — the drive asserts against these, never a recompute. */
   milkyWay: { on: boolean; opacity: number; target: number };
+  /** what of the Sun's weather was drawn this frame */
+  spaceWeather: SpaceWeatherDrawn;
   /** real Yale BSC bright-star field render truth (galaxy detail 2026-07-19):
    *  toggle, eased opacity, fade target, whether the catalog is resident, its
    *  star count, how many points were drawn this frame, and the layer cost. */
@@ -1705,6 +1712,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // and only RE-LAID-OUT when the compression slider moves (memoized per c).
   // Resampled only when the sim clock drifts past the staleness window. ──
   let orbitsOn = opts.orbitPaths ?? getOrbitPathsPref();
+  const solarWx = createSpaceWeatherLayer(() => document.createElement("canvas"));
+  solarWx.set(opts.spaceWeather ?? null);
   let apolloSitesOn = opts.apolloSites ?? getApolloSitesPref();
   interface OrbitEntry {
     line: OrbitPolyline;
@@ -3312,7 +3321,25 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // ── project every body; depth-sort far→near for painter's occlusion.
     // Geometry (projection, disc, occlusion, shading) is LAYOUT space;
     // distM carried per body is the TRUE camera distance (label truth). ──
+    // ── the Sun's weather: wind, radiation path, eruptions, magnetosphere —
+    // under the bodies, in the same layout space ──
     const sunPos = pos[sunDef.id];
+    const swEnv = ((): DrawEnv => {
+      const at = (id: string) => {
+        const p = projectPoint(pos[id], camPos, basis, kNow, cx, cy);
+        return { pos: pos[id], x: p.x, y: p.y, discPx: discPxOf(id, len3(sub(pos[id], camPos)), kNow), behind: !(p.depth > 0) };
+      };
+      return {
+        ctx, w, h, timeMs, k: kNow, basis, labels: labelsOn,
+        project: (p) => projTo(sunPos.x + p.x, sunPos.y + p.y, sunPos.z + p.z, camPos, basis, kNow, cx, cy),
+        compress: (r) => compressDistance(r, scaleSt.c),
+        sun: at(sunDef.id), earth: at(anchorDef.id),
+      };
+    })();
+    const swT0 = performance.now();
+    solarWx.drawUnder(swEnv);
+    let swMs = performance.now() - swT0;
+
     const drawn: Array<{
       id: string; p: ProjectedPoint; discPx: number; distM: number;
       layoutDistM: number; lit: number; behind: boolean;
@@ -3529,6 +3556,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       }
     }
 
+    const swT1 = performance.now();
+    solarWx.drawOver(swEnv); // spots and flares, on the Sun's face
+    swMs += performance.now() - swT1;
+
     // ── APOLLO LANDING SITES (2026-08-12: "points like we have on the
     // earth... click them, info + zoom"). Coordinates are published NASA
     // values (apolloSites.ts honesty contract). Drawn over BOTH moon modes:
@@ -3731,6 +3762,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // the label text is a fly-to hit target (reference: click a label)
       labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + ctx.measureText(dim).width, h: 14 });
     });
+
+    solarWx.drawLabels(swEnv, labelRects);
+    ctx.lineWidth = 1;
 
     // ── chrome (x=72 clears the page's left button rail; the bottom-left
     // caption slot is free because the parent hides the map-meta overlays
@@ -3950,6 +3984,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       scaleBar: scaleBarOut,
       orbitPaths: { on: orbitsOn, ready: orbitCache.size, total: orbitTotal },
       milkyWay: { on: milkyOn, opacity: milkyShown, target: milkyTarget },
+      spaceWeather: { ...solarWx.state(), ms: swMs },
       starfield: {
         on: starsOn,
         opacity: starsShown,
@@ -4608,6 +4643,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       lastInputAt = performance.now();
       kick(); // paths appear (sampling streams in) or vanish next frame
     },
+    setSpaceWeather(d: SpaceWeatherData | null): void {
+      solarWx.set(d);
+      lastInputAt = performance.now();
+      kick();
+    },
     setApolloSites(on: boolean): void {
       if (on === apolloSitesOn) return;
       apolloSitesOn = on;
@@ -4692,6 +4732,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       container.removeEventListener("pointercancel", onPointerUp);
       container.removeEventListener("click", onClick);
       container.removeEventListener("contextmenu", onContextMenu);
+      solarWx.dispose();
       spriteCache.clear();
       lutCache.clear();
       upgrade = null;

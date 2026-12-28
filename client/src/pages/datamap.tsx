@@ -329,6 +329,9 @@ import {
 // B3 orbit-ellipse paths preference (persisted; the frame samples/caches
 // the polylines — this is just the toggle store, statically importable).
 import { getOrbitPathsPref, setOrbitPathsPref, subscribeOrbitPathsPref } from "@/lib/celestial/orbitPath";
+import {
+  asSpaceWeather, getSpaceWeatherLayers, setSpaceWeatherLayer, spaceWeatherLines, subscribeSpaceWeatherLayers, type SpaceWeatherData,
+} from "@/lib/celestial/spaceWeather";
 // SPACE VIEW VISUAL UPGRADE (2026-07-18): scene-toggle preference stores +
 // the license credit strings (import-light — manifest/prefs only; textures
 // and the render machinery live in the lazy space-frame chunk and load
@@ -400,6 +403,8 @@ import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addReaderLayer, removeReaderLayer, readerDetail, readerStatusNote, PLATE_READERS_LAYER_ID, PLATE_READERS_TILES, PLATE_READERS_META, PLATE_READERS_ALL_FROM_ZOOM, READER_FACING_ORDER, READER_FACING_ICON, READER_FACING_LABEL, READER_MAKER_ORDER, READER_MAKER_COLOR, READER_MAKER_LABEL, VOLUNTEER_NOTE as READER_VOLUNTEER_NOTE, LOCATION_ONLY_NOTE as READER_LOCATION_ONLY_NOTE, type ReaderProps, type ReaderMeta } from "@/lib/plateReaders";
+import { addCellSitesLayer, removeCellSitesLayer, cellSiteDetail, cellSitesStatusNote, CELL_SITES_ID, CELL_SITES_URL, CELL_CARRIER_ORDER, CELL_CARRIER_COLOR, CELL_CARRIER_LABEL, CELL_SITES_LIMIT_NOTE, type CellDoc } from "@/lib/cellSites";
+import { addWellLayer, removeWellLayer, wellSource, wellDetail, wellAggDetail, wellStatusLine, wellLegendRows, WELL_TILES, WELL_META, WELL_LAYER_ID, WELL_AGG_LEVELS, WELL_AGG_LAYER_PREFIX, WELL_AGG_ICON, WELL_AGG_COLOR, WELL_AGG_LEGEND_LABEL, WELL_NOT_SHOWN_NOTE, type WellProps, type WellTilesetEntry } from "@/lib/wells";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
@@ -443,7 +448,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
-import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
+import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock, fmtDateTime } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
@@ -1239,9 +1244,11 @@ const LAYER_GROUP: Record<string, string> = {
   wind_turbines: "facilities",
   dams: "facilities",
   comm_towers: "facilities",
+  cell_sites: "facilities",
   roads: "base",
   rail_network: "facilities",
   offshore_platforms: "facilities",
+  wells: "facilities",
   data_centers: "facilities",
   refineries: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
@@ -2162,7 +2169,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.asset_events || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.cell_sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.wells || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.asset_events || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2197,6 +2204,14 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip" data-vt-fault-detection="">{FAULT_DETECTION_NOTE}</span>
                     <LegendIcon icon={CABLE_END_ICON} color={CABLE_END_COLOR} label={CABLE_END_LABEL} />
                     <span className="vt-legend-note">Submarine cables: EMODnet charted routes (Europe) first, then OpenStreetMap, then TeleGeography's 2022 schematic only where neither has the cable; one line per cable. Type from each source's own fields. Credits on the Credits page. {CABLE_COVERAGE_NOTE}</span>
+                  </>
+                )}
+                {enabled.wells && (
+                  <>
+                    {wellLegendRows().kinds.map((r) => <LegendIcon key={r.kind} icon={r.icon} color="#e2e8f0" label={r.label} />)}
+                    {wellLegendRows().statuses.map((r) => <LegendIcon key={r.status} icon={r.icon} color={r.color} label={r.label} />)}
+                    <LegendIcon icon={WELL_AGG_ICON} color={WELL_AGG_COLOR} label={WELL_AGG_LEGEND_LABEL} />
+                    <span className="vt-legend-note">Offshore wells: BOEM (US federal waters), Norwegian Offshore Directorate (NLOD), NSTA (Contains information provided by the OGA). Symbol = purpose with a status mark, colour = status as the register states it. Wells being drilled are active per the register, not live rig positions. {WELL_NOT_SHOWN_NOTE}</span>
                   </>
                 )}
                 {enabled.offshore_platforms && (
@@ -2278,6 +2293,15 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={r.k} className="vt-legend-chip" data-vt-tower-height={r.k}><i style={{ background: r.color }} /> {r.label}</span>
                     ))}
                     <span className="vt-legend-note">Communication towers: FCC Antenna Structure Registration (public domain). Symbol = structure type, colour = overall height above ground; faded = granted, not yet reported built. Tallest when zoomed out, all from zoom 9. {TOWER_LIMIT_NOTE} The layer line and each card give the FCC file date.</span>
+                  </>
+                )}
+                {enabled.cell_sites && (
+                  <>
+                    {CELL_CARRIER_ORDER.map((c) => (
+                      <LegendIcon key={c} icon={TOWER_CLASS_ICON.mono} color={CELL_CARRIER_COLOR[c]} label={CELL_CARRIER_LABEL[c]} />
+                    ))}
+                    <LegendIcon icon={TOWER_CLASS_ICON.building} color="#e2e8f0" label="Cell site on a building" />
+                    <span className="vt-legend-note">Cell sites: FCC cellular licences, compiled by HIFLD (public domain). Colour = whose licence, symbol = the structure, as for communication towers. {CELL_SITES_LIMIT_NOTE}</span>
                   </>
                 )}
                 {enabled.rail_network && (
@@ -3419,6 +3443,30 @@ export default function DataMapPage() {
   }, [simIsReal]);
   const [celOrbits, setCelOrbitsView] = useState(getOrbitPathsPref());
   useEffect(() => subscribeOrbitPathsPref(() => setCelOrbitsView(getOrbitPathsPref())), []);
+  // the Sun's weather in the space view (lib/celestial/spaceWeather.ts): read
+  // only while the space view is open and at least one of its switches is on
+  const [solarWxOn, setSolarWxOn] = useState(getSpaceWeatherLayers());
+  useEffect(() => subscribeSpaceWeatherLayers(() => setSolarWxOn(getSpaceWeatherLayers())), []);
+  const [solarWx, setSolarWx] = useState<SpaceWeatherData | null>(null);
+  const solarWxAny = Object.values(solarWxOn).some(Boolean);
+  useEffect(() => {
+    if (!spaceActive || !solarWxAny) return;
+    const ctl = new AbortController();
+    const read = async (): Promise<void> => {
+      const get = async (u: string): Promise<unknown> => {
+        try { const r = await fetch(u, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
+        catch (e) { if (!ctl.signal.aborted) console.warn("[space weather]", u, e); return null; }
+      };
+      const [ev, now] = await Promise.all([get("/api/data/spaceweather/events"), get("/api/data/spaceweather")]);
+      // a read that failed whole keeps what is on screen
+      if (!ctl.signal.aborted && (ev || now)) setSolarWx(asSpaceWeather(ev, now));
+    };
+    void read();
+    const iv = window.setInterval(() => void read(), 10 * 60_000);
+    return () => { ctl.abort(); window.clearInterval(iv); };
+  }, [spaceActive, solarWxAny]);
+  useEffect(() => { try { spaceHandleRef.current?.setSpaceWeather(solarWx); } catch (e) { console.warn("[space weather] draw", e); } }, [solarWx, solarWxOn, spaceActive]);
+  const solarWxLines = spaceWeatherLines(solarWx, simNow(), (t) => fmtDateTime(t));
   const [celApollo, setCelApolloView] = useState(getApolloSitesPref());
   useEffect(() => subscribeApolloSitesPref(() => setCelApolloView(getApolloSitesPref())), []);
   const [celRealistic, setCelRealisticView] = useState(getRealisticLightingPref());
@@ -10049,7 +10097,7 @@ export default function DataMapPage() {
         const d = await r.json();
         if (signal.aborted) return;
         if (!map.getSource("tz-lines")) {
-          map.addSource("tz-lines", { type: "geojson", data: d as any } as any);
+          map.addSource("tz-lines", { type: "geojson", data: d as any, attribution: "Time zones: timezone-boundary-builder, © OpenStreetMap contributors (ODbL 1.0)" } as any);
         }
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         if (!map.getLayer("tz-borders")) {
@@ -10723,6 +10771,73 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.offshore_platforms, mapReady, setStatus]);
+
+  // ── cell sites (RAW; antenna places in FCC cellular licences, compiled by
+  // HIFLD, public domain; scripts/cell_sites_build.py). A static file fetched
+  // only when the layer is on; layer def, legend tables and card in lib/cellSites.ts. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.cell_sites) {
+      removeCellSitesLayer(map);
+      setStatus("cell_sites", "off");
+      return;
+    }
+    setStatus("cell_sites", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(CELL_SITES_URL, { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d: CellDoc = await r.json();
+        if (signal.aborted) return;
+        addCellSitesLayer(map, d);
+        detach.push(attachLayerInteractions(map, CELL_SITES_ID, (e: { features?: Array<{ properties: { i?: number } }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          const c = cellSiteDetail(Number(f.properties.i), d);
+          if (c) setDetail({ kind: "commtower", ...c });
+        }));
+        setStatus("cell_sites", "active", d?.rows?.length, withDatasetAge(cellSitesStatusNote(d), "cell_sites"));
+      },
+      (failures) => setStatus("cell_sites", "error", undefined,
+        failures === 0 ? "load failed, retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.cell_sites, mapReady, setStatus]);
+
+  // ── offshore oil and gas wells (RAW; BOEM, Sodir and NSTA registers, compiled by
+  // scripts/wells_build.py into PMTiles). Counts per area below zoom 6, then every well;
+  // layer defs, legend, cards and status line in lib/wells.ts. Zero cost when off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.wells) {
+      removeWellLayer(map);
+      setStatus("wells", "off");
+      return;
+    }
+    setStatus("wells", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(WELL_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const manifest: WellTilesetEntry["manifest"] & { summary: { count: number } } = await r.json();
+        if (signal.aborted) return;
+        addWellLayer(map, wellSource(`${window.location.origin}${tilePath(WELL_TILES)}`));
+        const card = (id: string, detail: (p: WellProps) => ReturnType<typeof wellDetail>) =>
+          detach.push(attachLayerInteractions(map, id, (e: { features?: Array<{ properties: WellProps }> }) => {
+            const f = e.features?.[0]; if (f) setDetail({ kind: "platform", ...detail(f.properties) });
+          }));
+        card(WELL_LAYER_ID, (p) => wellDetail(p));
+        for (const [zl] of WELL_AGG_LEVELS) card(`${WELL_AGG_LAYER_PREFIX}${zl}`, wellAggDetail);
+        setStatus("wells", "active", manifest.summary.count, withDatasetAge(wellStatusLine({ manifest, held: null }, Date.now()), "wells"));
+      },
+      (failures) => setStatus("wells", "error", undefined,
+        failures === 0 ? "load failed, retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.wells, mapReady, setStatus]);
 
   // ── data centers (RAW; OpenStreetMap telecom= / building= data_center, ODbL,
   // compiled by scripts/data_centers_build.py with the nearest mapped power
@@ -17648,6 +17763,7 @@ export default function DataMapPage() {
     id === "air_monitors" ? <Wind size={15} /> :
     id === "ocean_sensors" ? <Waves size={15} /> :
     id === "comm_towers" ? <RadioTower size={15} /> :
+    id === "cell_sites" ? <Smartphone size={15} /> :
     id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
     id === "plate_readers" ? <ScanLine size={15} /> :
     id === "attention" ? <Eye size={15} /> :
@@ -17686,7 +17802,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "cell_sites" ? "sites" : l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
@@ -19487,7 +19603,7 @@ export default function DataMapPage() {
                   {/* reference "N/7 ON" family: our five SPACE FRAME handle
                       toggles (orbits · trails · galaxy · grid · labels) —
                       rotation + time are the sim clock, sats a separate layer */}
-                  {[celOrbits, celTrails, celGalaxy, celGrid, celLabels, celLock, celApollo, celRealistic].filter(Boolean).length}/8 ON
+                  {[celOrbits, celTrails, celGalaxy, celGrid, celLabels, celLock, celApollo, celRealistic, ...Object.values(solarWxOn)].filter(Boolean).length}/12 ON
                   {" · "}{isTrueScale(celScale) ? "TRUE 1:1" : "compressed"}
                 </span>
               </button>
@@ -19602,6 +19718,17 @@ export default function DataMapPage() {
                       status: celRealistic
                         ? "on — real sun-driven day/night on the Moon and every planet (terminators, phases, eclipse + ring shadows) from the sim-clock ephemeris"
                         : "off — even-lit inspection mode: bodies render full-bright with no terminator, so night-side features (e.g. far-side + unlit landing sites) stay visible. Lighting geometry is hidden, not faked" },
+                    // the Sun's weather (Dec 27): four switches, one drawing
+                    ...([
+                      ["flares", "Solar flares and sunspots", <SunMedium size={15} key="f" />, "raw", "no flares or sunspot regions on the Sun"],
+                      ["storms", "Solar eruptions and magnetic storms", <Zap size={15} key="s" />, "derived", "no eruption clouds, no shield around Earth"],
+                      ["radiation", "Solar radiation", <Activity size={15} key="r" />, "derived", "no particle path"],
+                      ["wind", "Solar wind", <Wind size={15} key="w" />, "derived", "no wind spiral"],
+                    ] as const).map(([k, name, icon, kind, off]) => ({
+                      key: `sun_${k}`, name, icon, kind, on: solarWxOn[k],
+                      toggle: () => setSpaceWeatherLayer(k, !solarWxOn[k]),
+                      status: solarWxOn[k] ? (spaceActive ? solarWxLines[k] : "on, shown past the globe (keep zooming out)") : `off, ${off}`,
+                    })),
                     { key: "trails", name: "Motion trails", icon: <Waypoints size={15} />,
                       on: celTrails, toggle: () => setMotionTrailsPref(!celTrails),
                       status: celTrails
@@ -19632,7 +19759,7 @@ export default function DataMapPage() {
                       <span className="vt-layer-ic">{t.icon}</span>
                       <span className="vt-layer-name">
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {t.name}<span className="vt-kind-badge raw">RAW</span>
+                          {t.name}<span className={`vt-kind-badge ${"kind" in t ? t.kind : "raw"}`}>{"kind" in t && t.kind === "derived" ? "DERIVED" : "RAW"}</span>
                         </span>
                         <span className="vt-layer-status">
                           <i style={{ background: t.on ? "#4ade80" : "#6680a0" }} /> {t.status}
@@ -19733,7 +19860,13 @@ export default function DataMapPage() {
                     <span className="vt-field-note">
                       orbits: full ellipses Mercury–Neptune + the Moon + Io, Europa, Ganymede, Callisto, Titan,
                       Triton, Phobos, Deimos (JPL mean elements), drawn in whatever compression the slider is set to.
-                      Milky Way: 8k panorama aligned to the real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All seven settings persist.
+                      Milky Way: 8k panorama aligned to the real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All of these settings persist.
+                    </span>
+                    <span className="vt-field-note">
+                      The Sun's weather: eruptions and flares from NASA's Space Weather Database, sunspot regions, wind and Kp from NOAA. Each cloud grows from its listed
+                      direction, width and speed, slowed or sped by the solar wind; it shows where the eruption should be now, not a photograph of it. Up to four are clouds, those that may touch Earth first; the others are thin shells. Arrival times are NASA's
+                      where NASA ran a model and our estimate otherwise, and can be off by most of a day. The Sun's own picture is a fixed mosaic: only the ringed, numbered
+                      spots are today's. Earth's magnetic shield is worked out from the wind measured now and drawn at its true size around Earth.
                     </span>
                     <span className="vt-field-note">
                       Imagery: NASA planetary mosaics (credits on the Credits page). Textures load only in the space view (progressive tiers;

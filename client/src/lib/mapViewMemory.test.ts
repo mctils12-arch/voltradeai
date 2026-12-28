@@ -1,7 +1,8 @@
 // mapViewMemory.test.ts — brief A1: the /data map opens with the view it was
-// left in; first visit gets aircraft, ships, imagery, borders.
+// left in; first visit gets aircraft, ships, imagery, borders (country and state) and time zone lines.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   bootMapView, CAMERA_WRITE_DEBOUNCE_MS, FIRST_VISIT_LAYERS, LAYERS_WRITE_DEBOUNCE_MS, layersToSave,
   MAP_VIEW_KEY, MAP_VIEW_VERSION, MapViewWriter, onPageLeave, parseMapView, readCamera, readMapView, reconcileLayers,
@@ -38,13 +39,24 @@ function fakeTimers(): TimerApi & { advance(ms: number): void; pending(): number
 
 const CAM = { lng: 30.5, lat: 50.4, zoom: 6.25, bearing: -20, pitch: 45 };
 
-test("first visit: aircraft, ships, satellite imagery, borders — and nothing else", () => {
+test("first visit: aircraft, ships, satellite imagery, country and state borders, time zone lines — and nothing else", () => {
   const b = bootMapView(null, { allOff: false, safe: false });
-  assert.deepEqual(Object.keys(b.layers).sort(), ["aircraft", "boundaries", "imagery", "vessels"]);
-  assert.deepEqual([...FIRST_VISIT_LAYERS].sort(), ["aircraft", "boundaries", "imagery", "vessels"]);
+  assert.deepEqual(Object.keys(b.layers).sort(), ["aircraft", "boundaries", "boundaries_admin1", "imagery", "timezones", "vessels"]);
+  assert.deepEqual([...FIRST_VISIT_LAYERS].sort(), ["aircraft", "boundaries", "boundaries_admin1", "imagery", "timezones", "vessels"]);
   assert.equal(b.camera, null);
   assert.equal(b.restored, false);
   assert.equal(b.persist, true);
+});
+
+test("every first-visit layer is live in the registry, and the reference lines are light", () => {
+  const reg = JSON.parse(readFileSync(new URL("../../../datacore/layers.json", import.meta.url), "utf8")).layers as { id: string; status: string; costTier: string }[];
+  for (const id of FIRST_VISIT_LAYERS) assert.equal(reg.find((l) => l.id === id)?.status, "live", id);
+  for (const id of ["boundaries", "boundaries_admin1", "timezones"]) assert.equal(reg.find((l) => l.id === id)?.costTier, "light", id);
+});
+
+test("a browser that was here before the state borders became a default keeps its own set", () => {
+  const rec = parseMapView(JSON.stringify({ v: MAP_VIEW_VERSION, layers: ["imagery", "aircraft", "vessels", "boundaries"], camera: null }));
+  assert.deepEqual(Object.keys(bootMapView(rec, { allOff: false, safe: false }).layers).sort(), ["aircraft", "boundaries", "imagery", "vessels"]);
 });
 
 test("a stored record restores exactly its layers and camera", () => {

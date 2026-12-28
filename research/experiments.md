@@ -128133,3 +128133,56 @@ FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followe
 TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 [PRODUCT] Offshore oil and gas wells on the map (`wells` layer), served with the site
+VERSION: v1.0.1808.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, because the 16 MB archive waited for an upload to the bucket. Four tilesets of 9 to 21 MB are already served from client/public/tiles, so this one is too: no keys, no upload.
+DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
+CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
+PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, the live site's address, this branch's build): symbols, legend and counts draw; median frame with the layer on 25 to 34 ms, off 28 to 29 ms, so no cost above the noise. On a small globe the counts crowded each other; now the biggest win.
+CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
+FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
+STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.
+
+## 2026-12-27 (owner-asked map wish list, 17:10 ET) [PRODUCT] — Cell sites from phone companies' FCC licences as a map layer (scripts/cell_sites_build.py + test, client/src/lib/cellSites.ts + test, client/public/cellsites/cell_sites.json, datamap.tsx wiring, registry files) (v1.0.1807)
+TERRITORY: T-CLIENT + T-DATACORE, one new layer. The communication towers layer is unchanged.
+ASK (Mike, 2026-12-08): cell towers, with rooftop ones on the actual buildings. The FCC tower registrations we draw leave out structures too short to need registering, which is most cell sites.
+SOURCE: FCC cellular licence locations as HIFLD compiled them. HIFLD Open has closed; the public feature service still carries the last edition (data edited 2025-08-25). US government work, public domain, fine on a paid site.
+RESULT: 24,148 licence entries at 22,155 places. 9,078 places have no FCC tower registration, so they are new to the map. 431 are on a building.
+WHAT IT DOES NOT DO: show most city rooftops. A licence in this band names the sites that set the edge of its area; Charlotte has one within 5 km of its centre. No public US list has the rest. The panel, legend and every card say so.
+CHOICES: a carrier is named only where the holder's name says so (215 filed names; a partnership whose owner is not in its name stays "another or local company"); two licences at one position are one site; the street address field is never read, because many are a landowner's home.
+COST: 1.75 MB (459 KB compressed) fetched only when the layer is switched on; 22,155 symbols, no overlap below zoom 9.
+REGISTRY PIN: layersRegistry PINNED_GAP 264 -> 265, a new layer without an lod block, as for data_centers.
+LIMITS: positions not checked against imagery; `npm run visual` not run (no browser in this container).
+SPEED, IN A REAL BROWSER (Chrome on a laptop, Dec 27, one drawn frame timed with the layer off, thinned and whole, in turn): tilted at zoom 5.6 the layer cost about 7 ms a frame, because all 22,155 symbols were placed to draw 843. Each site now carries the lowest zoom it can be seen at (first in its 8-pixel square, sites on buildings first): about 2 ms, 809 drawn. Whole US at zoom 3.9: about 1 ms either way, 561 drawn against 762. From zoom 9 every site is there.
+ROLLBACK: revert.
+STARVED: no (next: the ship traffic page and the AT&T Long Lines towers, both waiting on a source's permission).
+
+## 2026-12-27 (owner-asked map wish list, 16:40 ET) [PRODUCT] — A first visit to the map now has state borders and time zone lines on, beside country borders (client/src/lib/mapViewMemory.ts + test, one source credit in datamap.tsx, datacore/attributions.json, scripts/visual_check.mjs) (v1.0.1806)
+TERRITORY: T-CLIENT, the first-visit layer list only. The shape of the border lines belongs to another task open today and is not touched.
+ASK (Mike, Dec 2026): the default view should have state and country borders and time zone lines always on, rather than power plants. The Dec 5 change took the power plants and ten others off; the state borders and time zone lines were never added.
+CHANGED: FIRST_VISIT_LAYERS gains boundaries_admin1 and timezones. A browser that has been here before keeps the layers it was left with, so nobody's saved map changes.
+COST: two static files, once: 116 KB (state borders) and 302 KB (time zones) gzipped, two light line layers. Both load after the map is up and hold nothing back.
+CREDIT: the time zone lines are built from OpenStreetMap (ODbL). They carried no credit on the map; now that they are on by default the source names it, and the builder project is on the Credits page.
+TEST PIN CHANGED ON PURPOSE: the first-visit list in mapViewMemory.test.ts (two lines) and the visual battery's DEFAULTS. Added: every first-visit layer is live in the registry and the lines are light; an older saved set is restored as it was.
+LIMITS: `npm run visual` not run here (no browser).
+ROLLBACK: revert, or remove the two ids.
+STARVED: no (next: cell sites on rooftops).
+
+
+## 2026-12-27 (owner-asked map wish list, 15:50 ET) [PRODUCT] — The Sun's weather among the planets: eruptions, flares, radiation, solar wind and Earth's magnetic shield in the space view (server/solarEvents.ts + test, client/src/lib/celestial/spaceWeather.ts + test, spaceFrame.ts, datamap.tsx, one route) (v1.0.1805)
+TERRITORY: T-CLIENT space view, plus one keyless reader and route. Other tasks open today own the layers, the Moon and terrain, satellites and the plane card; none of their files' subjects are touched.
+ASK (Mike's wish list since July): space weather drawn in the solar system view. Until now it was only aurora and numbers on the Earth map.
+SOURCES: NASA CCMC DONKI (CME, CMEAnalysis, FLR; no key; host moved to ccmc.gsfc.nasa.gov on 2026-09-30) and NOAA SWPC (solar_regions.json, plus the wind, Kp, X-ray and S level spaceWeather.ts already reads). Both US government work, fine on a paid site; both on the Credits page now. Read on demand, shared by every viewer for 15 minutes, nothing stored.
+WHAT IS DRAWN (four switches in the Celestial panel, all on, remembered): each eruption as a cloud in NASA's direction and width; flares at their place on the Sun; NOAA's numbered spot regions; the solar wind spiral from the wind measured now; the path particles take to Earth, bright during an S1+ storm; Earth's magnetic shield at true size, coloured by Kp. Everything follows the simulation clock.
+CHECKED AGAINST THE SOURCES:
+- Longitudes: NOAA gives each region a Stonyhurst place and a Carrington longitude. Over Dec 23 to 27, NOAA's pairs put the central meridian at 267, 254, 240, 227 and 214 degrees; this site's Sun gives 267.2, 254.1, 240.9, 227.7 and 214.5 at the END of the observed day. So west is west, and the places are for 24:00 UTC.
+- Travel time: 17 eruptions since 2026-10-25 that NASA modelled to Earth. Median absolute difference from NASA's arrival: 23.9 h at constant speed, 17.7 h with the published drag model (Vrsnak 2013, gamma 0.2e-7 per km, wind 450 km/s), so the drag model is used. It was not tuned to those 17. Where NASA gives an arrival, NASA's is shown; ours is called an estimate.
+HONESTY: a cloud is where the eruption should be, not a picture of it, and the panel says so; the Sun's surface picture is a fixed mosaic, so only the ringed, numbered spots are real today; regions are hidden more than 2.5 days from the day NOAA mapped them; "not read" is said when a source did not answer.
+COST: no loop. It draws only when the space view draws, all four off draws nothing, and the page reads the two answers only while the space view is open. Clouds are painted at 0.4 scale and thin themselves out on a slow device.
+TESTS: 8 server, 11 client, one panel ratchet.
+LIMITS: looked at through an offline renderer with the real NASA and NOAA records of Dec 27 (desktop 1400x850 and phone 390x780); `npm run visual` needs a browser this container does not have; frame rate on a real phone not measured.
+SEEN IN A REAL BROWSER (same day, before any release; this branch's build run on the live site's own address in Chrome on a laptop, 1280x585 and 390x780, NASA and NOAA records read that minute, 14 eruptions in flight): all 14 as clouds hid the planets and cost 37 ms of a 49 ms frame, which the offline renderer had not shown. So at most MAX_CLOUDS (4) are clouds, those that may touch Earth first, the rest thin shells, and the cloud picture is kept while the view stands still. After: 14 ms a frame while zooming, 7 ms still; 6.6 ms at phone size.
+ROLLBACK: revert; or turn the four switches off.
+STARVED: no (next on the list: state borders and time zone lines on a first visit).

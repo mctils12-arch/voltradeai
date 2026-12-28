@@ -64,6 +64,7 @@ import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
 import { bootChokepointTransits } from "./chokepointTransits";
+import { createSolarEventsReader } from "./solarEvents";
 import { bootDisruptionEvents, registerDisruptionsRoute, disruptionsAnswer } from "./disruptionEvents";
 import { registerReplayTfrRoute } from "./replayTfr";
 import { registerReplayGridRoute } from "./replayGrid";
@@ -2187,6 +2188,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       note: "bolides — large meteors that exploded in the atmosphere, published AFTER the fact (a few dozen/yr worldwide); direction only where NASA publishes the velocity vector" +
         (quiet ? "; newest event is over " + METEORS_QUIET_AFTER_DAYS + " days old — sparse feed, not an outage" : ""),
       events: snap.events,
+    });
+  });
+  // the space view's Sun: eruptions, flares and sunspot regions (server/solarEvents.ts); read on demand, shared by every viewer
+  const solarEvents = createSolarEventsReader();
+  app.get("/api/data/spaceweather/events", async (_req, res) => {
+    const e = await solarEvents.read();
+    res.set("Cache-Control", e.errors.length ? "no-store" : "public, max-age=300");
+    res.json({
+      kind: "raw",
+      source: "NASA CCMC DONKI (ccmc.gsfc.nasa.gov) and NOAA SWPC (services.swpc.noaa.gov), US government work, public domain",
+      note: "eruptions (CMEs) and flares as NASA's Moon to Mars Space Weather Analysis Office lists them, last 8 days; longitudes are Stonyhurst, west positive; nasa = NASA's own model run, null when none was made; regions = NOAA's sunspot regions of the newest day that still have spots",
+      cmes: e.cmes, flares: e.flares, regions: e.regions, at: e.at, error: e.errors.join("; ") || null,
     });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
