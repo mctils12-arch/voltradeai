@@ -34,7 +34,7 @@ export interface ReliefData {
    *  and an incomplete texture reads as a perfectly flat Moon with no error anyone would see). */
   levels: ReliefLevel[];
   /** two bytes a pixel, dh/dEast and dh/dSouth, encoded as slope_4k.webp is. */
-  slope: Uint8Array | null;
+  slope: MapPixels | null;
   /** lowest and highest ground of every tile, one entry a level (global grid only). */
   ranges?: ReliefRange[];
 }
@@ -102,7 +102,7 @@ export function reliefFromPixels(px: Uint8ClampedArray | Uint8Array, spec: Relie
     cur = next; lw = nw; lh = nh;
     levels.push({ w: lw, h: lh, d: pack(cur) });
   }
-  return { grid, levels, slope, ...(spec.ranges ? { ranges: heightRanges(grid, w, h) } : {}) };
+  return { grid, levels, slope: slope && { w, h, data: slope, mips: smallerLevels(slope, w, h) }, ...(spec.ranges ? { ranges: heightRanges(grid, w, h) } : {}) };
 }
 
 // ── the lowest and highest ground of each tile ──────────────────────────────
@@ -149,8 +149,24 @@ export function rangeOf(levels: readonly ReliefRange[], t: { level: number; x: n
 
 /** r = the red channel; rg-stacked = a grey picture whose top half goes in the first channel, bottom half in the second. */
 export type MapForm = "r" | "rgba" | "rg-stacked";
-/** `data` holds data.length / (w * h) bytes a pixel. */
-export interface MapPixels { w: number; h: number; data: Uint8Array }
+/** `data` holds data.length / (w * h) bytes a pixel; `mips` are the smaller levels, down to one pixel. */
+export interface MapPixels { w: number; h: number; data: Uint8Array; mips: Uint8Array[] }
+
+/** Every smaller level, averaged. Made here because the graphics driver makes them on the processor when the picture came
+ *  as plain bytes: four stops of 300 to 700 ms while the Moon loaded, measured on Windows (Intel Iris Xe). */
+export function smallerLevels(data: Uint8Array, w: number, h: number): Uint8Array[] {
+  const ch = data.length / (w * h), out: Uint8Array[] = [];
+  for (let src = data, lw = w, lh = h; lw > 1 || lh > 1;) {
+    const nw = Math.max(1, lw >> 1), nh = Math.max(1, lh >> 1), d = new Uint8Array(nw * nh * ch);
+    const sx = lw > 1 ? ch : 0, sy = lh > 1 ? lw * ch : 0, stepX = lw > 1 ? 2 * ch : ch, stepY = (lh > 1 ? 2 : 1) * lw * ch;
+    for (let y = 0, o = 0; y < nh; y++) for (let x = 0, i = y * stepY; x < nw; x++, i += stepX) for (let c = 0; c < ch; c++, o++) {
+      d[o] = (src[i + c] + src[i + sx + c] + src[i + sy + c] + src[i + sx + sy + c] + 2) >> 2;
+    }
+    out.push(d);
+    src = d; lw = nw; lh = nh;
+  }
+  return out;
+}
 
 /** RGBA rows of a picture, from row `y0`, into the wanted form. `H` = the picture's full height. */
 export function packRows(px: Uint8ClampedArray | Uint8Array, w: number, y0: number, H: number, form: MapForm, out: Uint8Array): void {
@@ -166,7 +182,7 @@ export function packRows(px: Uint8ClampedArray | Uint8Array, w: number, y0: numb
 
 /** Fetch a picture and unpack it, a strip at a time so that a 4096 x 4096 one never needs 64 MB at once. Works in a
  *  worker and on the page. */
-export async function fetchPixels(url: string, form: MapForm): Promise<MapPixels> {
+export async function fetchPixels(url: string, form: MapForm, mips = true): Promise<MapPixels> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
@@ -183,7 +199,7 @@ export async function fetchPixels(url: string, form: MapForm): Promise<MapPixels
     packRows(ctx.getImageData(0, 0, w, n).data, w, y, H, form, data);
   }
   bmp.close();
-  return { w, h, data };
+  return { w, h, data, mips: mips ? smallerLevels(data, w, h) : [] };
 }
 
 // ── patches ─────────────────────────────────────────────────────────────────

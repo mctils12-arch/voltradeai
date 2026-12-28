@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  RELIEF, RELIEF_LIST, RELIEF_PATCHES, inReliefPatch, packRows, reliefFromPixels, samplePatchM, tileInRelief, toHalf, wantedRelief,
+  RELIEF, RELIEF_LIST, RELIEF_PATCHES, inReliefPatch, packRows, reliefFromPixels, samplePatchM, smallerLevels, tileInRelief, toHalf, wantedRelief,
 } from "./moonRelief.ts";
 import { MOON_RADIUS_M } from "./moonGlobeMath.ts";
 
@@ -47,9 +47,15 @@ test("slopes point the right way: east is up when the ground climbs east, and a 
   const r = reliefFromPixels(pixels(n, n, (x, y) => (x * 0.25 - y * 0.09) * mPerPx), { ...spec(n, n), slopeFrom: { latTop: spanDeg / 2, spanDeg } });
   const dec = (b: number): number => { const s = (b / 255 - 0.5) * 2; return s * Math.abs(s); };
   for (const i of [0, 7 * n + 7, n * n - 1]) {
-    assert.ok(Math.abs(dec(r.slope![i * 2]) - 0.25) < 0.02, `east ${dec(r.slope![i * 2])}`);
-    assert.ok(Math.abs(dec(r.slope![i * 2 + 1]) + 0.09) < 0.02, `south ${dec(r.slope![i * 2 + 1])}`);
+    assert.ok(Math.abs(dec(r.slope!.data[i * 2]) - 0.25) < 0.02, `east ${dec(r.slope!.data[i * 2])}`);
+    assert.ok(Math.abs(dec(r.slope!.data[i * 2 + 1]) + 0.09) < 0.02, `south ${dec(r.slope!.data[i * 2 + 1])}`);
   }
+});
+
+test("smaller levels are averages, channel by channel, down to one pixel, in odd shapes too", () => {
+  const m = smallerLevels(new Uint8Array([0, 100, 20, 104, 40, 108, 60, 112]), 4, 1);       // 4 x 1, two channels
+  assert.deepEqual(m.map((x) => Array.from(x)), [[10, 102, 50, 110], [30, 106]]);
+  assert.deepEqual(smallerLevels(new Uint8Array(8 * 4 * 4).fill(77), 8, 4).map((x) => [x.length / 4, x[0]]), [[8, 77], [2, 77], [1, 77]]);
 });
 
 test("a stacked grey picture becomes two channels, whatever strips it arrives in", () => {

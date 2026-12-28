@@ -11,7 +11,7 @@
 
 import {
   FIRST_TILE_LEVEL, HEIGHT, MOON_RADIUS_M, PATCH_SEGS, SPLIT_TEXEL_PX,
-  moonTileUrl, sampleHeightM, selectTiles, sourceForTile, type MoonView,
+  WHOLE_MOON_LEVEL, moonTileUrl, sampleHeightM, selectTiles, sourceForTile, type MoonView,
 } from "./moonGlobeMath.ts";
 import {
   NodeState, TileStreamer, isLowPowerDevice, parentOf, tileKey, uvSubsetIn,
@@ -19,6 +19,7 @@ import {
 } from "../../render/tileCore.ts";
 
 import { surfacePixelRatio } from "../deviceTier";
+import { versioned } from "../fileVersions";
 import {
   RELIEF, fetchPixels, inReliefPatch, rangeOf, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
   type MapForm, type MapPixels, type ReliefData, type ReliefPatch, type ReliefRange, type ReliefSpec,
@@ -111,7 +112,7 @@ in vec2 vD; in vec3 vN; in vec3 vPos; in float vDist; in float vExp; in float vL
 uniform vec4 uPatch; uniform vec3 uSun, uEye, uEarth;   // directions in patch axes
 uniform sampler2D uHeight, uSlope, uHeightG, uSlopeG, uWac, uColor, uTone, uA, uB;
 ${FINE_UV}
-uniform float uFine;
+uniform float uFine, uMatch;   // uMatch: the level of uB that averages the ground one level-5 texel of uA covers
 uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain (0 = match), weight
 uniform float uRelief, uMap, uReal, uSunlit, uPxRad;
 uniform vec2 uNearFar;   // this patch reaches into the near look / the far look (0 or 1)
@@ -124,12 +125,7 @@ float hAt(vec2 q){
   vec2 p=fineUv(q);
   return uFine>=1. && p.x>0. && p.y>0. && p.x<1. && p.y<1. ? textureLod(uHeight,p,0.).r : textureLod(uHeightG,q,0.).r;
 }
-void layer(inout float g, sampler2D t, vec4 uvm, float gain, float w){
-  vec2 uv=vec2(vD.x,-vD.y)/(2.*uPatch.z)+.5; uv=uvm.xy+uv*uvm.z;
-  vec4 s=texture(t,uv);
-  float k=gain>0.?gain:clamp(g/max(textureLod(t,uv,5.).r,.06),.3,3.);
-  g=mix(g,s.r*k,s.a*w);
-}
+vec2 tileUv(vec4 m){ return m.xy+(vec2(vD.x,-vD.y)/(2.*uPatch.z)+.5)*m.z; }
 void main(){
   float lon=uPatch.x+vD.x, lat=uPatch.y+vD.y; vec2 q=guv(lon,lat);
   vec3 N=normalize(vN), axis=vec3(0.,cos(uPatch.y),sin(uPatch.y));
@@ -147,8 +143,18 @@ void main(){
   vec3 alb=vec3(0.);
   if(uNearFar.x>0.){
     float g=.5; bool whole=uHas.x>=1.&&uGain.x>0.;      // the top image is opaque and carries its own tone
-    if(!whole){ g=texture(uWac,q).r; if(uHas.y>0.) layer(g,uB,uUvB,uGain.y,uHas.y); }
-    if(uHas.x>0.) layer(g,uA,uUvA,uGain.x,uHas.x);
+    if(!whole){ g=texture(uWac,q).r; if(uHas.y>0.) g=mix(g,texture(uB,tileUv(uUvB)).r*uGain.y,uHas.y); }
+    if(uHas.x>0.){
+      vec2 p=tileUv(uUvA); vec4 s=texture(uA,p);
+      if(uGain.x>0.) g=mix(g,s.r*uGain.x,uHas.x);
+      else {
+        // a close-up strip: its broad brightness is taken from the picture under it, both averaged over the same
+        // ground (the strip's own average leaves out its see-through part), and its edge melts into that picture
+        vec4 m=textureLod(uA,p,5.);
+        float under=uHas.y>0.?textureLod(uB,tileUv(uUvB),uMatch).r*uGain.y:textureLod(uWac,q,0.).r;
+        g=mix(g,s.r*clamp(under/max(m.r/max(m.a,.02),.06),.3,3.),s.a*smoothstep(.45,.98,m.a)*uHas.x);
+      }
+    }
     // the mosaics are close to linear light: a sunlit massif reads 200 beside ground at 55. Shown as they are, every
     // peak is white paper, so what stands above its surroundings is eased down and keeps its own texture
     g=vLoc*pow(max(g,.004)/vLoc, g>vLoc?.48:.85);
@@ -228,7 +234,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     cam: U("uCam"), axes: U("uAxes"), patch: U("uPatch"), proj: U("uProj"), depth: U("uDepth"), relief: U("uRelief"), hlod: U("uHLod"),
     sun: U("uSun"), eye: U("uEye"), earth: U("uEarth"), uvA: U("uUvA"), uvB: U("uUvB"), gain: U("uGain"), has: U("uHas"),
     map: U("uMap"), real: U("uReal"), sunlit: U("uSunlit"), pxRad: U("uPxRad"), under: U("uUnder"), nearFar: U("uNearFar"),
-    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"),
+    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"), match: U("uMatch"),
   });
   let u: ReturnType<typeof locate> | null = null;
   let broken = false;
@@ -348,21 +354,24 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       await new Promise((r) => setTimeout(r, Math.max(1, turnEnds - t)));
     }
   }
-  async function uploadMap(m: MapPixels): Promise<WebGLTexture | null> {
-    const { w, h, data } = m, ch = data.length / (w * h);
+  async function uploadMap(m: MapPixels, wrapS: number): Promise<WebGLTexture | null> {
+    const ch = m.data.length / (m.w * m.h), all = [m.data, ...m.mips];
     const [internal, format] = ch === 1 ? [gl.R8, gl.RED] : ch === 2 ? [gl.RG8, gl.RG] : [gl.RGBA8, gl.RGBA];
-    const t = makeTex(gl.REPEAT, () => gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, internal, w, h), false);
-    const rows = Math.max(1, Math.floor((1 << 20) / (w * ch)));
-    for (let y = 0; y < h; y += rows) {
-      const n = Math.min(rows, h - y);
-      await paced(w * n * ch, () => {
-        gl.activeTexture(gl.TEXTURE7);
-        gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, n, format, gl.UNSIGNED_BYTE, data.subarray(y * w * ch, (y + n) * w * ch));
-      });
+    const t = makeTex(wrapS, () => gl.texStorage2D(gl.TEXTURE_2D, all.length, internal, m.w, m.h), false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    if (aniso && anisoMax > 1) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, anisoMax);
+    for (let i = 0, w = m.w, h = m.h; i < all.length; i++, w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
+      const rows = Math.max(1, Math.floor((1 << 20) / (w * ch)));
+      for (let y = 0; y < h; y += rows) {
+        const n = Math.min(rows, h - y);
+        await paced(w * n * ch, () => {
+          gl.activeTexture(gl.TEXTURE7);
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          gl.texSubImage2D(gl.TEXTURE_2D, i, 0, y, w, n, format, gl.UNSIGNED_BYTE, all[i].subarray(y * w * ch, (y + n) * w * ch));
+        });
+      }
     }
-    await paced(SEND_BYTES, () => finishMips(t));
     return disposed ? null : t;
   }
   /** Three tries at getting a map, then it counts as failed and the CPU Moon stays. */
@@ -383,7 +392,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     }
   }
   const load = (key: "slope" | "wac" | "color" | "tone", file: string, form: MapForm): Promise<void> => attempt(file, async () => {
-    const t = await uploadMap(await deps.loadMap(base + file, form, abort.signal));
+    const t = await uploadMap(await deps.loadMap(versioned(base + file), form, abort.signal), gl.REPEAT);
     if (t) tex[key] = t;
   });
   async function uploadHeight(r: ReliefData, wrapS: number): Promise<WebGLTexture | null> {
@@ -406,7 +415,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   }
   const loadGlobalHeight = (): Promise<void> => attempt("height_2k.webp", async () => {
     const { W, H, STEP_M, BASE_M } = HEIGHT;
-    const r = await deps.loadRelief(`${base}height_2k.webp`, { ranges: true, w: W, h: H, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M }, abort.signal);
+    const r = await deps.loadRelief(versioned(`${base}height_2k.webp`), { ranges: true, w: W, h: H, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M }, abort.signal);
     const t = await uploadHeight(r, gl.REPEAT);
     if (t) { ranges = r.ranges ?? []; grid = r.grid; tex.height = t; }
   });
@@ -421,12 +430,13 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     fineLoading = true;
     try {
       const { PX, STEP_M, BASE_M, SPAN_DEG } = RELIEF;
-      const r = await deps.loadRelief(`${base}relief/${f.p.id}.webp`,
+      const r = await deps.loadRelief(versioned(`${base}relief/${f.p.id}.webp`),
         { w: PX, h: PX, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M, slopeFrom: { latTop: f.p.latMax, spanDeg: SPAN_DEG } }, abort.signal);
       if (disposed || !r.slope) return;
       const height = await uploadHeight(r, gl.CLAMP_TO_EDGE);
       if (!height) return;
-      const slope = makeTex(gl.CLAMP_TO_EDGE, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, PX, PX, 0, gl.RG, gl.UNSIGNED_BYTE, r.slope));
+      const slope = await uploadMap(r.slope, gl.CLAMP_TO_EDGE);
+      if (!slope) return;
       Object.assign(f, { height, slope, grid: r.grid, at: deps.now() });
     } catch (err) {
       if (!disposed) { f.retryAt = deps.now() + 60_000; console.warn(`[moonGlobe] fine relief ${f.p.id} did not load`, err); }
@@ -521,6 +531,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   let frameMs = 0;
   const onScreen = new Set<string>();
 
+  const isStrip = (id: TileId): boolean => id.level > WHOLE_MOON_LEVEL;
+  const ancestor = (id: TileId, level: number): TileId => ({ level, x: id.x >> (id.level - level), y: id.y >> (id.level - level) });
+
   function bind(unit: number, t: WebGLTexture): void {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -551,6 +564,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       ask(id, t.screen, t.dist);
       const up: TileId = { level: id.level - 2, x: id.x >> 2, y: id.y >> 2 };
       if (up.level >= FIRST_TILE_LEVEL) ask(up, t.screen * 0.35, t.dist);
+      if (isStrip(id)) ask(ancestor(id, WHOLE_MOON_LEVEL), t.screen * 0.2, t.dist);
     }
     streamer.select({ wanted: Array.from(want.values()) });
     streamer.pumpUploads();
@@ -629,7 +643,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       // which of the two looks this patch can show: t.dist is its nearest ground, its far corner a diagonal beyond
       gl.uniform2f(u.nearFar, t.dist * kmPx < 3.2 ? 1 : 0, (t.dist + f.half * 3) * kmPx > 0.8 ? 1 : 0);
       const a = streamer.drawableFor(t.id);
-      const pa = a ? parentOf(a.node.id) : null;
+      // a close-up strip has gaps and edges, so what lies under it is the finest picture that covers the whole Moon
+      const strip = !!a && isStrip(a.node.id);
+      const pa = a ? (strip ? ancestor(a.node.id, WHOLE_MOON_LEVEL) : parentOf(a.node.id)) : null;
       const under = pa ? streamer.drawableFor(pa) : null;
       // the layer under it, re-expressed in this patch's own frame
       const uvB = under ? uvSubsetIn(under.node.id, t.id) : null;
@@ -637,7 +653,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       const [gA, wA] = setLayer(a, 5, u.uvA);
       const [gB, wB] = setLayer(b, 6, u.uvB);
       gl.uniform2f(u.gain, gA, gB);
-      gl.uniform2f(u.has, wA, wB);
+      // strip over strip: the new one would fade in from the far coarser picture, so it takes over at once
+      const from = strip ? parentOf(a!.node.id) : null, over = from ? streamer.drawableFor(from) : null;
+      gl.uniform2f(u.has, over && isStrip(over.node.id) ? 1 : wA, wB);
+      if (strip) gl.uniform1f(u.match, Math.max(0, 5 - (a!.node.id.level - (under?.node.id.level ?? 0))));
       gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
       drawn++;
     }
@@ -689,7 +708,7 @@ function mapLoader(): Pick<MoonGlobeDeps, "loadMap" | "loadRelief"> & { close():
   let worker: Worker | null = null;
   let seq = 0;
   const open = new Map<number, { job: MapJob; ok: (d: unknown) => void; no: (e: Error) => void }>();
-  const onPage = (job: MapJob): Promise<unknown> => fetchPixels(job.url, "form" in job ? job.form : "rgba")
+  const onPage = (job: MapJob): Promise<unknown> => fetchPixels(job.url, "form" in job ? job.form : "rgba", "form" in job)
     .then((m) => ("form" in job ? m : reliefFromPixels(m.data, job.spec)));
   const giveUp = (): void => {      // the worker is gone: what it held is done here instead
     worker?.terminate();

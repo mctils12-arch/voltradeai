@@ -45,6 +45,18 @@ const KAGUYA_SCHEME: TrekScheme = {
   tilePx: 256, maxZ: 10, ext: "png",
 };
 
+/** The finest level whose pictures cover the whole Moon; beyond it there are only strips. */
+export const WHOLE_MOON_LEVEL = 10;
+
+/** Close-ups beyond the Apollo sites, 0.5 to 0.8 m a pixel. NASA Trek serves about 40 such mosaics; most are strips of
+ *  different days side by side, with a step in light or place at every join. These were looked at and hold together. */
+const NAC_AREAS: readonly (readonly [label: string, maxZ: number, lonMin: number, latMin: number, lonMax: number, latMax: number])[] = [
+  ["LRO_NAC_Mosaic_43S349E_50cmp", 14, -12.105, -43.643, -10.301, -42.323],    // Tycho, with its central peak
+  ["LRO_NAC_Mosaic_25N311E_50cmp", 14, -49.041, 24.089, -48.435, 25.290],      // Aristarchus
+  ["LRO_NAC_Mosaic_19N005E_50cmp", 14, 5.229, 18.129, 5.505, 19.086],          // Ina
+  ["LRO_NAC_Mosaic_0_82mpp_Shioli", 15, 25.060, -14.173, 25.844, -12.587],     // SLIM's landing site
+];
+
 /** Coarse to fine. WAC and Kaguya cover the whole Moon; the NAC strips cover the Apollo sites.
  *  Kaguya's gain is measured: 60 Trek tiles spread over the sphere sat at 1/1.13 of the WAC tile under them. */
 export const MOON_SOURCES: readonly MoonSource[] = [
@@ -52,6 +64,10 @@ export const MOON_SOURCES: readonly MoonSource[] = [
   { id: "kaguya", scheme: KAGUYA_SCHEME, minZ: 9, maxZ: 10, bbox: null, gain: 1.13, credit: "JAXA/SELENE Kaguya" },
   ...APOLLO_NAC_SITES.map((s) => ({
     id: s.id, scheme: s.scheme, minZ: 11, maxZ: s.scheme.maxZ, bbox: s.bbox, gain: 0, credit: "NASA LRO NAC",
+  })),
+  ...NAC_AREAS.map(([label, maxZ, lonMin, latMin, lonMax, latMax]) => ({
+    id: label, scheme: { baseUrl: `https://trek.nasa.gov/tiles/Moon/EQ/${label}/1.0.0/default/default028mm`, tilePx: 256, maxZ, ext: "png" as const },
+    minZ: 11, maxZ, bbox: { lonMin, lonMax, latMin, latMax }, gain: 0, credit: "NASA LRO NAC",
   })),
 ];
 
@@ -232,7 +248,7 @@ export function selectTiles(view: MoonView, opts: {
 /** A tile splits while its children are served, or while they still lead to the first served level. */
 export function canSplit(t: TileId): boolean {
   if (t.level + 1 < FIRST_TILE_LEVEL) return true;
-  if (t.level + 1 <= 10) return true;
+  if (t.level + 1 <= WHOLE_MOON_LEVEL) return true;
   const b = tileBbox(t);
   return MOON_SOURCES.some((s) => !!s.bbox && t.level + 1 <= s.maxZ && overlaps(s.bbox, b));
 }
