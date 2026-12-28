@@ -146,10 +146,10 @@ uniform vec3 u_up0;    // the same
 uniform vec3 u_deep0;  // dot(point - cam0, deep0) = 1 on the plane of fwd0
 uniform sampler2D u_front;
 uniform sampler2D u_back;
-vec4 soft(sampler2D s, vec2 uv) { // four neighbours: takes the walk's grain out
-  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = 0.75 * px;
+vec4 soft(sampler2D s, vec2 uv) { // two neighbours, each already a mix of four: takes the walk's grain out
+  vec2 px = 1.0 / vec2(textureSize(s, 0)), d = vec2(0.75, 0.25) * px;
   uv = min(uv * u_part, u_part - 1.5 * px); // never past the part drawn
-  return 0.25 * (texture(s, uv + d) + texture(s, uv - d) + texture(s, uv + vec2(d.x, -d.y)) + texture(s, uv + vec2(-d.x, d.y)));
+  return 0.5 * (texture(s, uv + d) + texture(s, uv - d));
 }
 void main() {
   vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up), ro = u_cam - u_earth;
@@ -160,7 +160,31 @@ void main() {
   vec3 off = v / max(dot(v, u_deep0), 1e-4) - u_fwd0;
   vec2 uv = clamp(vec2(dot(off, u_right0), dot(off, u_up0)) * 0.5 + 0.5, 0.0, 1.0);
   vec4 front = soft(u_front, uv) * mix(1.0, u_ground, earth);
-  vec4 back = soft(u_back, uv) * (1.0 - earth);
+  vec4 back = earth < 1.0 ? soft(u_back, uv) * (1.0 - earth) : vec4(0.0);
   vec4 c = front + back * (1.0 - front.a);
   o = vec4(c.rgb, c.a * ${BELT_COVER.toFixed(2)}) * u_alpha; // premultiplied: light over the map, hardly any cover
+}`;
+
+/** The height scale: one box at a time, a line or a row of the sheet the words were written on. Page pixels, y down. */
+export const BELT_MARK_VERT = `#version 300 es
+uniform vec2 u_page;
+uniform vec2 u_from;
+uniform vec4 u_sides;  // the box's two sides
+uniform vec4 u_words4; // corner and size on the sheet
+out vec2 v_uv;
+void main() {
+  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  vec2 p = u_from + u_sides.xy * c.x + u_sides.zw * c.y;
+  v_uv = u_words4.xy + u_words4.zw * c;
+  gl_Position = vec4(p.x / u_page.x * 2.0 - 1.0, 1.0 - p.y / u_page.y * 2.0, 0.0, 1.0);
+}`;
+export const BELT_MARK_FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 o;
+uniform sampler2D u_words;
+uniform vec2 u_plain; // 1 = a plain line; how strong
+uniform float u_alpha;
+void main() {
+  o = (u_plain.x > 0.5 ? vec4(0.84, 0.89, 0.96, 1.0) * u_plain.y : texture(u_words, v_uv)) * u_alpha;
 }`;

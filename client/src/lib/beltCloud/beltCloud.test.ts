@@ -7,7 +7,8 @@ import {
   BELT_PEAK_KM, EARTH_R_KM, FIELD, HEIGHT_MARKS, MAG_POLE, NO_GAINS, beltLevel, beltStatusNote, fieldTexels, fluxAt,
   gainsOf, markReading, markText, poseFromGlobeMatrix, poseFromSpace, projectPose, scaleAxis, smokeNoise, toMag, uniformsOf, type BeltPose, type V3,
 } from "./beltModel";
-import { fitShare, layoutHeightScale, type ScaleLabel } from "./beltView";
+import { layoutHeightScale, type ScaleLabel } from "./beltRenderer";
+import { fitShare } from "./beltView";
 import { BELT_COVER, BELT_FRAG, BELT_JOIN, BELT_LIT_R, BELT_STEPS, SMOKE, SMOKE_MEAN } from "./beltShader";
 
 /** a globe matrix like MapLibre's: x to 90E, y north, z to 0E, looking at (lat, lon) */
@@ -197,7 +198,7 @@ test("no gas is cut off: even on the fullest day it ends inside the walk", () =>
 });
 
 test("while moving, the pixels worked out follow what the graphics chip took", () => {
-  near(fitShare(0.2, 2.5), 0.2, 1e-9, "on budget");
-  assert.ok(fitShare(0.2, 5) < 0.12 && fitShare(0.2, 1.8) > 0.25);
+  near(fitShare(0.2, 2), 0.2, 1e-9, "on budget");
+  assert.ok(fitShare(0.2, 4) < 0.12 && fitShare(0.2, 1.4) > 0.25);
   assert.ok(fitShare(0.06, 500) >= 0.06 && fitShare(0.6, 0.01) <= 0.6);
 });
