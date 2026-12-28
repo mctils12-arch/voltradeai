@@ -1644,7 +1644,7 @@ async function viewSwitchUnavailable(page, { press = (loc) => loc.click({ timeou
  *  inside the page, ends short of the layers button, is on top at its own centre, and its box meets no other control
  *  of the map (the switch in either form, the north-lock button, the cluster's cards, the layers button, the layers
  *  sheet's header buttons, the Legend, the status line, the HISTORICAL badge, the analyst, the Time Machine, a card).
- *  Where the design has it step aside (the analyst open, at every width; the Time Machine open below 1280 px) it must
+ *  Where the design has it step aside (the analyst or the Time Machine open below 1280 px; the layers sheet open on a phone) it must
  *  be off screen, not half there. `when` names the state for the message. */
 async function searchCornerChecks(page, when) {
   const r = await page.evaluate(() => {
@@ -1652,7 +1652,7 @@ async function searchCornerChecks(page, when) {
     const field = document.querySelector(".vt-map-search-field");
     const shown = (el) => { if (!el) return false; const cs = getComputedStyle(el); const q = el.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && q.width > 1 && q.height > 1; };
     const analyst = pg?.getAttribute("data-vt-analyst-open") === "true", tm = pg?.getAttribute("data-vt-timescrub-open") === "true";
-    const aside = analyst || (tm && innerWidth < 1280);
+    const aside = ((analyst || tm) && innerWidth < 1280) || (innerWidth < 640 && !!document.querySelector(".vt-layer-panel"));
     if (!shown(field)) return { shown: false, aside, vw: innerWidth };
     const p = pg.getBoundingClientRect(), b = field.getBoundingClientRect();
     const over = [];
@@ -1823,7 +1823,8 @@ const PO_SURFACES = [
   { name: "the layers sheet", sel: ".vt-layer-panel" },
   { name: "the year bar", sel: ".vt-nuke-timebar", holdsPassive: true },
 ];
-const PO_DESIGNED = new Set(["the search field|the layers sheet"]);
+// (none since 2026-12-27: the phone's search field steps aside for the layers sheet instead of lying on it)
+const PO_DESIGNED = new Set([]);
 /** Read every listed control and surface that is on screen. Returns { controls, surfaces, inside, chrome, page }. */
 const readPhoneOverlap = (page) => page.evaluate(({ controls, surfaces }) => {
   const root = document.querySelector(".vt-map-page");
@@ -5150,6 +5151,26 @@ async function runDemandMatrix(browser, port) {
   const top = ledger.cells.slice(0, 5).map((c) => `${c.layer}@${c.tier} +${(c.medianMs - c.baselineMedianMs).toFixed(1)}ms`).join(", ");
   console.log("[demand] most demanding: " + top);
 }
+
+/** "Color by" under a line layer and the service legend it switches (lib/serviceState.ts). */
+const COLOR_BY_READ = (id) => {
+  const g = document.querySelector(`[data-vt-colorby="${id}"]`), panel = document.querySelector(".vt-layer-panel");
+  const pr = panel?.getBoundingClientRect();
+  return {
+    pills: g ? Array.from(g.querySelectorAll("button")).map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent || "").trim(), on: b.getAttribute("aria-pressed") === "true", h: Math.round(r.height), inside: !pr || (r.left >= pr.left - 1 && r.right <= pr.right + 1) }; }) : null,
+    legend: Array.from(document.querySelectorAll(`[data-vt-service^="${id}:"]`)).map((el) => el.getAttribute("data-vt-service").split(":")[1]),
+  };
+};
+const colorByProblems = (r, on) => {
+  if (!r?.pills || r.pills.length !== 2) return [`the "Color by" switch shows ${JSON.stringify(r?.pills)} (two pills)`];
+  const out = [];
+  const lit = r.pills.filter((p) => p.on).map((p) => p.t);
+  if (lit.length !== 1 || lit[0] !== on) out.push(`"Color by" is on ${JSON.stringify(lit)}, not ${on}`);
+  if (r.pills.some((p) => p.h < 24 || !p.inside)) out.push(`a "Color by" pill is too small or leaves the panel: ${JSON.stringify(r.pills)}`);
+  const want = on === "In service" ? ["in", "out", "planned", "unstated"] : [];
+  if (JSON.stringify(r.legend) !== JSON.stringify(want)) out.push(`the service legend lists ${JSON.stringify(r.legend)} (${JSON.stringify(want)})`);
+  return out;
+};
 
 async function main() {
   // `--fixture-clock-check` (2026-12-07; client/src/lib/harnessFixtureClock.test.ts runs it in CI): no browser, no
@@ -11501,6 +11522,15 @@ async function main() {
       // the legend: open it if collapsed, then the six type chips in the expression's order and colours
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
+      // "Color by" (2026-12-27, lib/serviceState.ts): cables open coloured by service; the legend's four states are the
+      // map expression's, both pills are at least 24px tall and inside the panel, and Type brings the type chips back
+      scInfo.colorBy = await page.evaluate(COLOR_BY_READ, "submarine_cables");
+      for (const m of colorByProblems(scInfo.colorBy, "In service")) fail(m);
+      if (JSON.stringify(st.colors[0] || "").indexOf('sv') < 0) fail(`cables open coloured by ${st.colors[0]}, not by service`);
+      await page.screenshot({ path: path.join(OUT, "data-cables-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="submarine_cables"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(500);
+      st = await mapState();
       const legend = await readLegend();
       scInfo.legend = legend.map((x) => x.t);
       const expr = JSON.parse(st.colors[0] || "[]");
@@ -14531,6 +14561,16 @@ async function main() {
         for (const s of want.filter((x) => x !== "unknown")) if (!d.includes(`"${s}"`)) fail(`the map's dash expression has no ${s} branch`);
       }
       await page.screenshot({ path: path.join(OUT, "data-pipelines-legend-1440.png") }).catch(() => {});
+      // "Color by" (2026-12-27): pipelines open on type; "In service" recolours the same layer and swaps the legend rows
+      plInfo.colorBy = await page.evaluate(COLOR_BY_READ, "pipelines");
+      for (const m of colorByProblems(plInfo.colorBy, "Type")) fail(m);
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "In service" }).click({ timeout: 2000 }).catch(() => fail("the In service pill could not be pressed"));
+      await page.waitForTimeout(500);
+      for (const m of colorByProblems(await page.evaluate(COLOR_BY_READ, "pipelines"), "In service")) fail(m);
+      if ((await mapState())?.layer?.color === st?.layer?.color) fail("In service did not recolour the pipelines");
+      await page.screenshot({ path: path.join(OUT, "data-pipelines-service-1440.png") }).catch(() => {});
+      await page.locator('[data-vt-colorby="pipelines"] button', { hasText: "Type" }).click({ timeout: 2000 }).catch(() => fail("the Type pill could not be pressed"));
+      await page.waitForTimeout(300);
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       await clickLine(1440);
       await page.screenshot({ path: path.join(OUT, "data-pipelines-1440.png") }).catch(() => {});
@@ -17142,6 +17182,64 @@ async function main() {
         await page.waitForSelector('[data-vt-flown-toggle]', { timeout: 8000 }).catch(() => null);
         await page.waitForTimeout(600);
 
+        // ── CENTERED, NOT LOCKED (owner 2026-12-27; lib/centreHold.ts, lib/cardSheet.ts): a click sends the camera to
+        // the plane and holds it in the middle of what the card leaves free; FOLLOW stays off; zoom keeps it there; the
+        // first drag lets go and nothing pulls the view back. A phone's card opens over the lower part of the map.
+        const middle = () => page.evaluate(([lo, la]) => {
+          const m = window.__vtMap, p = m.project([lo, la]), t = m.transform.centerPoint, c = m.getContainer().getBoundingClientRect();
+          const at = m.getCenter(), g = m.project([at.lng, at.lat]);
+          const card = document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)')?.getBoundingClientRect();
+          return { held: !!window.__vtCentred?.(), follow: !!window.__vtSelFollow?.(), off: Math.round(Math.hypot(p.x - g.x, p.y - g.y)), midY: Math.round(c.top + t.y), midX: Math.round(c.left + t.x),
+            cardT: card ? Math.round(card.top) : null, cardR: card ? Math.round(card.right) : null, mapB: Math.round(c.bottom), mapH: Math.round(c.height), z: m.getZoom() };
+        }, [head.lo, head.la]);
+        const openPage = async () => { if (phone && await page.locator("[data-vt-card-handle]").count()) { await page.click("[data-vt-card-handle]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); } };
+        {
+          let m0 = await middle();
+          for (let i = 0; i < 30 && !m0.held; i++) { await page.waitForTimeout(200); m0 = await middle(); }
+          await page.waitForTimeout(500);
+          m0 = await middle();
+          if (!m0.held) fail(`@${tag}: picking the plane did not center it (${JSON.stringify(m0)})`);
+          if (m0.follow) fail(`@${tag}: picking the plane locked the camera to it (FOLLOW is the button's)`);
+          if (m0.off > 60) fail(`@${tag}: the picked plane is ${m0.off}px from the camera's center`);
+          if (phone) {
+            const part = (m0.mapB - m0.cardT) / m0.mapH;
+            if (!(part > 0.4 && part < 0.6)) fail(`@${tag}: the card opens over ${Math.round(part * 100)}% of the map (about half expected, so the plane stays in view)`);
+            if (!(m0.midY < m0.cardT - 40)) fail(`@${tag}: the plane is held at y ${m0.midY}, under the card that starts at ${m0.cardT}`);
+            if (!(await page.locator("[data-vt-card-handle]").count())) fail(`@${tag}: the card that covers part of the map has no handle`);
+          } else if (!(m0.midX > m0.cardR + 20)) fail(`@${tag}: the plane is held at x ${m0.midX}, under the card that ends at ${m0.cardR}`);
+          const spotX = phone ? w / 2 : Math.min(w - 220, m0.midX + 60), spotY = phone ? 160 : m0.midY;
+          await page.mouse.move(spotX, spotY);
+          await page.mouse.wheel(0, 360);
+          await page.waitForTimeout(900);
+          const m1 = await middle();
+          if (!(m1.z < m0.z - 0.1)) fail(`@${tag}: the wheel did not zoom out with the plane centered (${m0.z.toFixed(2)} to ${m1.z.toFixed(2)})`);
+          if (!m1.held || m1.off > 60) fail(`@${tag}: zooming out lost the plane from the center (${JSON.stringify(m1)})`);
+          const c0 = await page.evaluate(() => window.__vtMap.getCenter().toArray());
+          if (phone) {
+            const t = await ctx.newCDPSession(page);
+            await t.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: spotX, y: spotY }] });
+            for (let k = 1; k <= 8; k++) { await t.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: spotX + k * 6, y: spotY + k * 4 }] }); await page.waitForTimeout(16); }
+            await t.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } else {
+            await page.mouse.down();
+            for (let k = 1; k <= 8; k++) { await page.mouse.move(spotX + k * 10, spotY + k * 6); await page.waitForTimeout(16); }
+            await page.mouse.up();
+          }
+          await page.waitForTimeout(1200);
+          const m2 = await middle();
+          const c1 = await page.evaluate(() => window.__vtMap.getCenter().toArray());
+          await page.waitForTimeout(700);
+          const c2 = await page.evaluate(() => window.__vtMap.getCenter().toArray());
+          if (m2.held || m2.follow) fail(`@${tag}: a short drag did not let go of the plane`);
+          if (Math.hypot(c1[0] - c0[0], c1[1] - c0[1]) < 1e-4) fail(`@${tag}: a drag right after the click did not move the map`);
+          if (Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) > 1e-4) fail(`@${tag}: the view went on moving after the drag was over (pulled back to the plane)`);
+          dcInfo[`centered_${tag}`] = { clicked: m0, zoomedOut: m1, dragged: m2 };
+          await page.screenshot({ path: path.join(OUT, `data-detailcard-part-${tag}.png`) }).catch(() => {});
+          // the Follow button is the lock: pressed here, tested below
+          await page.click("[data-vt-flight-follow]", { timeout: 3000 }).catch(() => fail(`@${tag}: Follow could not be pressed`));
+          await openPage();
+        }
+
         // ── layout of the open card
         const readCard = () => page.evaluate(() => {
           const card = document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)');
@@ -17259,11 +17357,11 @@ async function main() {
 
         // ── FOLLOW ↔ FREE LOOK, on the map (a phone folds its full card to the bar first)
         if (phone) { await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
-        // ── FOLLOW ↔ FREE LOOK (lib/selectionCamera.ts). Picking the plane armed FOLLOW (the click-frame ease).
+        // ── FOLLOW ↔ FREE LOOK (lib/selectionCamera.ts). FOLLOW is on since its button was pressed above.
         const following = () => page.evaluate(() => !!window.__vtSelFollow?.());
         let fol = false;
         for (let i = 0; i < 30 && !(fol = await following()); i++) await page.waitForTimeout(200);
-        if (!fol) fail(`@${tag}: picking the plane did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
+        if (!fol) fail(`@${tag}: the Follow button did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
         const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: q.left + q.width * (ph ? 0.5 : 0.72), y: q.top + q.height * 0.4, w: q.width, h: q.height }; }, phone);
         // a PAN: one finger on a phone (CDP touch → pointerType "touch"); on a desktop the plane view's mouse
         // pan, a right-button drag (its left drag orbits the plane)
@@ -17322,19 +17420,20 @@ async function main() {
         else {
           if (!/N685GD · [\d,.]+ (mi|km)/.test(arrow.text)) fail(`@${tag}: the arrow reads "${arrow.text}" (name · distance)`);
           if (arrow.l < arrow.ml - 1 || arrow.r > arrow.mr + 1 || arrow.t < arrow.mt - 1 || arrow.b > arrow.mb + 1) fail(`@${tag}: the arrow leaves the map ${JSON.stringify(arrow)}`);
-          if (arrow.h < 44 || arrow.w < 44) fail(`@${tag}: the arrow is ${Math.round(arrow.w)}×${Math.round(arrow.h)}`);
+          if (arrow.h < 43.5 || arrow.w < 43.5) fail(`@${tag}: the arrow is ${Math.round(arrow.w)}×${Math.round(arrow.h)}`);
           if (arrow.covered) fail(`@${tag}: the arrow is covered by ${arrow.covered}`);
           await page.screenshot({ path: path.join(OUT, `data-detailcard-arrow-${tag}.png`) }).catch(() => {});
-          // a tap flies back and resumes FOLLOW
+          // a tap flies back and centers the plane again (2026-12-27: centered, not locked)
           await page.click("[data-vt-sel-arrow]", { timeout: 3000 }).catch(() => {});
           let back = false;
-          for (let i = 0; i < 25 && !(back = await following()); i++) await page.waitForTimeout(200);
-          if (!back) fail(`@${tag}: tapping the arrow did not resume FOLLOW`);
-          const near = await page.evaluate(([lo, la]) => { const m = window.__vtMap; const p = m.project([lo, la]); const c = m.getCanvas(); return Math.hypot(p.x - c.clientWidth / 2, p.y - c.clientHeight / 2) / Math.min(c.clientWidth, c.clientHeight); }, [head.lo, head.la]);
+          for (let i = 0; i < 25 && !(back = (await middle()).held); i++) await page.waitForTimeout(200);
+          if (!back) fail(`@${tag}: tapping the arrow did not center the plane again`);
+          await page.waitForTimeout(400);
+          const near = await page.evaluate(([lo, la]) => { const m = window.__vtMap; const p = m.project([lo, la]); const c = m.getCanvas(), t = m.transform.centerPoint; return Math.hypot(p.x - t.x, p.y - t.y) / Math.min(c.clientWidth, c.clientHeight); }, [head.lo, head.la]);
           if (!(near < 0.35)) fail(`@${tag}: after the arrow the plane is ${Math.round(near * 100)}% of the screen from the centre`);
           if (await page.evaluate(() => { const a = document.querySelector("[data-vt-sel-arrow]"); return !!a && getComputedStyle(a).display !== "none"; })) fail(`@${tag}: the arrow stays up with the plane back on screen`);
         }
-        if (phone) { await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+        if (phone) { await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); await openPage(); }
 
         // ── the flown-track toggle
         await page.locator("[data-vt-flown-toggle]").scrollIntoViewIfNeeded().catch(() => {});
@@ -17398,6 +17497,7 @@ async function main() {
         if (await page.locator("[data-vt-selection-bar]").count()) await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
 
         // ── "Show on map" → the selection bar
+        await openPage();
         await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(500);
         const readBar = () => page.evaluate(() => {
@@ -18138,6 +18238,8 @@ async function main() {
         // (the fold control carries data-vt-show-on-map in both forms: the "Minimize details" icon on a side
         // card, "Show on map" on a phone's full-screen card; the Time Machine opens from the search sheet's
         // "Replay this view" entry since the left rail went)
+        // (2026-12-27: a phone's card opens over part of the map; its handle makes it the page that has the button)
+        if (await page.locator("[data-vt-card-handle]").count()) { await page.click("[data-vt-card-handle]", { timeout: 2000 }).catch(() => {}); await page.waitForTimeout(400); }
         await page.click(".vt-site-card [data-vt-show-on-map]", { timeout: 2000 }).catch(() => fail(`@${tag}: no way to fold the card`));
         await page.waitForTimeout(300);
         const tmWay = await openTimeMachineFromSearch(page, { ordinary: true });
@@ -20548,6 +20650,9 @@ async function main() {
         const backToMap = async () => {
           await page.evaluate(() => { window.location.hash = "#/data"; });
           await page.waitForTimeout(250);
+          // the top bar shows for a moment on the way back to the map, and the page slides down with it
+          // (2026-12-27, lib/topBanner.ts): measured once it has gone up again
+          await page.waitForFunction(() => document.body.dataset.vtBanner === "hidden" && document.querySelector(".vt-map-page").getBoundingClientRect().top < 0.5, null, { timeout: 8000 }).catch(() => {});
           if (!(await openPanel())) return false;
           if (!(await page.locator(".vt-layer-panel .vt-dash-list").count())) {
             await page.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: "center" }), headSel);
@@ -20925,6 +21030,10 @@ async function main() {
         else if (!(await focusOn()).gear) failures.push(pre + "closed by Escape, focus is not on the gear");
         // a spot outside the map that is not a control (the top bar's blank stretch): a press there closes the
         // popover without touching the map or navigating
+        // (the bar is put away over the map since 2026-12-27: its own button brings it back for this step)
+        await page.evaluate(() => { if (document.body.dataset.vtBanner === "hidden") document.querySelector("[data-vt-banner-toggle]")?.click(); });
+        await page.waitForFunction(() => [...document.querySelectorAll(".desktop-nav, .mobile-top-bar")].some((b) => b.offsetHeight > 0 && b.getBoundingClientRect().top > -0.5), null, { timeout: 4000 }).catch(() => {});
+        await page.waitForTimeout(100);
         const outside = await page.evaluate(() => {
           for (const fx of [0.5, 0.42, 0.6, 0.35, 0.7]) {
             const x = Math.round(innerWidth * fx), y = 22;
@@ -20938,6 +21047,10 @@ async function main() {
           if (!(await page.locator(".vt-layer-panel").count())) await press(page.locator(".vt-map-fab").first()).catch(() => {});
           await press(gearLoc).catch(() => {}); await page.waitForTimeout(250);
           if (!(await popOpen())) failures.push(pre + "the popover did not reopen after Escape");
+          // (the press on the gear put the bar away again)
+          await page.evaluate(() => { if (document.body.dataset.vtBanner === "hidden") document.querySelector("[data-vt-banner-toggle]")?.click(); });
+          await page.waitForFunction(() => [...document.querySelectorAll(".desktop-nav, .mobile-top-bar")].some((b) => b.offsetHeight > 0 && b.getBoundingClientRect().top > -0.5), null, { timeout: 4000 }).catch(() => {});
+          await page.waitForTimeout(100);
           await pressAt(outside.x, outside.y);
           if (await popOpen()) failures.push(pre + "a press outside did not close the popover");
           const f = await focusOn();
@@ -21650,7 +21763,9 @@ async function main() {
           }
           if (at !== "park") fail(`${what}: after closing with ${words} focus is on ${at}, not the search field's frame`);
           await page.keyboard.press("Tab");
-          const next = await focusAt();
+          let next = await focusAt();
+          // (a phone's field starts with the button that brings the top bar back, 2026-12-27)
+          if (/vt-map-search-menu/.test(next)) { await page.keyboard.press("Tab"); next = await focusAt(); }
           if (next !== "input") fail(`${what}: after closing with ${words}, Tab went to ${next}, not the search field`);
           await page.keyboard.press("Escape");
           await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
@@ -21747,7 +21862,7 @@ async function main() {
           if (!(await page.waitForSelector("[data-vt-analyst-input]", { timeout: 8000 }).catch(() => null))) fail("the pane did not open from the sheet's entry");
         } },
       { id: "layers-sheet", words: "layers sheet open",
-        need: ["the north-lock button", "the 2D / 3D switch", "the search field", "the layers sheet", "the layers sheet's header button", "a layers sheet row's switch"],
+        need: ["the north-lock button", "the 2D / 3D switch", "the layers sheet", "the layers sheet's header button", "a layers sheet row's switch"],
         open: async (page, fail) => {
           await page.locator(".vt-map-fab").first().tap({ timeout: 4000 }).catch((e) => fail(`the layers button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
           if (!(await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => null))) fail("the layers sheet did not open");

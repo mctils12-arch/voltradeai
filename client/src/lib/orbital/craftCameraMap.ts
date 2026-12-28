@@ -12,6 +12,7 @@ interface Tr {
   center: { lng: number; lat: number };
   setCenter(c: unknown): void; setZoom(z: number): void; setBearing(b: number): void; setPitch(p: number): void;
   setElevation(m: number): void; setFov(f: number): void;
+  padding?: { top: number; bottom: number; left: number; right: number };
   setPadding(p: { top: number; bottom: number; left: number; right: number }): void;
   maxPitch?: number;
   setMaxPitch?(p: number): void;
@@ -54,8 +55,11 @@ export function readView(map: CameraMap): View {
   return { widthPx: t.width, heightPx: t.height, fovDeg: t.fov, minZoom: map.getMinZoom() };
 }
 export function readPose(map: CameraMap): MapPose {
-  const t = map.transform;
-  return { lng: t.center.lng, lat: t.center.lat, elevM: 0, zoom: t.zoom, bearing: t.bearing, pitch: t.pitch };
+  const t = map.transform, p = t.padding; // a card can hold the middle of the view off the middle of the map
+  return {
+    lng: t.center.lng, lat: t.center.lat, elevM: 0, zoom: t.zoom, bearing: t.bearing, pitch: t.pitch,
+    shiftX: p ? (p.left - p.right) / 2 : 0, shiftY: p ? (p.top - p.bottom) / 2 : 0,
+  };
 }
 
 /** How often a moving lock tells the map it has "arrived", so layers that load on moveend keep up with the

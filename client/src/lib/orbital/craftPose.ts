@@ -14,7 +14,7 @@ const D2R = Math.PI / 180;
 export type Vec = [number, number, number];
 
 /** What MapLibre is told. elevM = height of the centre; 0 = a point on the ground. */
-export interface MapPose { lng: number; lat: number; elevM: number; zoom: number; bearing: number; pitch: number }
+export interface MapPose { lng: number; lat: number; elevM: number; zoom: number; bearing: number; pitch: number; /** px the middle of the view stands off the middle of the map */ shiftX?: number; shiftY?: number }
 export interface Viewport { heightPx: number; fovDeg: number }
 export interface Craft { lonDeg: number; latDeg: number; altKm: number }
 
