@@ -27,8 +27,8 @@
 // terrain is drawn at half the texture resolution, so fine lines and
 // imagery on the relief look softer. A capable machine keeps MapLibre's 2
 // (no visible change), and an overloaded one gets 2 back when the overload
-// clears. Every switch is surfaced in the device notice (lib/deviceTier.ts
-// honesty contract).
+// clears. Every switch shows on the device mark (lib/deviceTier.ts
+// DEVICE_NOTES, the honesty contract).
 //
 // MapLibre has no option for this. It is `terrain.qualityFactor`, read when
 // MapLibre builds the bake pool (`new RenderToTexture(painter, terrain)` —
@@ -89,11 +89,4 @@ export function applyTerrainBakeQuality(map: BakeMapLike | null | undefined, q: 
   painter.renderToTexture = new Rtt(painter, terrain) as BakeRttLike;
   try { terrain.tileManager?.freeRtt?.(); } catch (e) { void e; /* no tiles yet: nothing baked to free */ }
   return "applied";
-}
-
-/** the device-notice wording for a bake change (null = say nothing) */
-export function bakeNotice(q: number): string | null {
-  return q < TERRAIN_BAKE.full
-    ? "3D terrain draws its draped layers at half resolution on this device to keep the map moving (every layer, the elevation and all data stay on)"
-    : null;
 }
