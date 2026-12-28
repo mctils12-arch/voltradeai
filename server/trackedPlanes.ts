@@ -713,8 +713,12 @@ export function startTrackedPoller(deps: {
   saveRegistry(registry, deps.baseDir); // persist the seed on first boot
   let stopped = false;
   const cycle = createTrackedCycle({ fetchImpl: deps.fetchImpl, headers: deps.headers, governor: deps.governor, env: deps.env });
-  // the same planes asked of adsb.fi by hex, in a loop of its own (trackedBackup.ts)
-  const backup = createTrackedBackup({ fetchImpl: deps.fetchImpl, env: deps.env });
+  // the same planes asked of adsb.fi by hex, in a loop of its own (trackedBackup.ts).
+  // An INJECTED fetch means a test, and gets neither adsb.fi's shared budget nor
+  // its one send lane. routes.ts passes the real `fetch` here, which was taken for
+  // one: until 2026-12-28 this loop asked adsb.fi beside the lane, every 30 s, and
+  // the refusal that followed paused every other path for half a minute.
+  const backup = createTrackedBackup({ fetchImpl: deps.fetchImpl === fetch ? undefined : deps.fetchImpl, env: deps.env });
   let timer: ReturnType<typeof setTimeout> | null = null;
   let backupTimer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
