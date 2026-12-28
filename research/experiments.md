@@ -3,6 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1872)
+TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
+ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
+CHANGE: each kind is a solid plate in its own color with one dark picture cut out of it: round plates drift (float, glider), square ones stay put (tsunami sensor, listening station, sea-floor lab, mooring, Cold War station). Ships stay hulls, buoys stay on their mast, space junk stays points, so a plate only ever means an underwater sensor. Larger than before (float 16 to 29 px, others 21 to 29). From zoom 6.5 the kind's name is written under it and gives way to other symbols; the legend opens with the same name. One symbol layer, one source, as before; each symbol has its own sort key so plates that overlap draw one by one.
+CHECKED: real sensor positions beside stand-in ships and buoys at 1440 and 390. NOT CHECKED: a real phone.
+
+## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1868)
+TERRITORY: T-CLIENT map layers, one new server route. SHARED: datamap.tsx, datacore/layers.json, routes.ts (two lines). mapIcons.ts untouched (#2238), far-out fading of the whole map is #2229's and not repeated here.
+ASK (Mike, verbatim): "You should be able th see the ocean salinity those floating sensors in the ocean i can see them from space need to be a zoom level".
+SALINITY DATA: NASA SMAP sea surface salinity (JPL CAP 8-day running mean, 0.25 degree, GIBS; newest day about 13 days old) and NOAA CFSv2 ocean model (AWS open data, 1 degree, 5 m, four runs a day). Both US public domain, no key. Checked against the top reading of 3,432 Argo dives (8-16 Dec): satellite typically 0.16 off within 30 degrees of the equator, 5.6 off in the Mediterranean, 0.63 above 50 degrees; model 0.17 off everywhere but the Black Sea, where it is 15 too salty. So the satellite counts in warm water where it agrees with the model, the model fills the rest, and the Black Sea and the Caspian are blank. The finished blend against 1,538 floats of 20-25 Dec: typically 0.15 off, 90% within 0.48 (satellite alone 0.22 and 0.95). Legend, card and row say it is an estimate, which source, and its date.
+COST: nothing is read until someone switches the layer on; then one bake at most every 6 h (about 550 KB down, one file of about 300 KB on disk, replaced each time; longest hold of the event loop 25 ms). Tiles are drawn in the visitor's browser by a worker from one 300 KB file and a 135 KB coastline picture.
+GRIB: CFSv2 packs with JPEG 2000, which sharp and browsers do not read; gribJ2k.ts reads the one shape these files have and throws on any other. 20 messages compared with eccodes: every value within 1.5e-5, no blank misplaced.
+MEASURED BY THE FLOATS: a float's card now opens with its newest dive's salinity and temperature at the surface, 100, 300, 1,000 and 2,000 m (only depths it sampled).
+ZOOM: ocean sensors, buoys, tide gauges, air monitors, airport weather, snow stations, radio towers, data centers, dams, wind turbines, offshore platforms and plate readers draw nothing below zoom 3.1 and fade in by 3.8 (sea instruments, that is floats, buoys and tide gauges: 4.1 and 4.6, because a computer screen still shows the round Earth at 3.3); the Layers row says "zoom in to see these". Floats keep a gap that closes by zoom 6.5. LEFT AS THEY ARE, also dense from far out: power plants, reactors and nuclear sites, FAA airports, military bases, strategic sites, methane plumes, mines, steel, chemicals, LNG yards, critical minerals, refineries, river gauges, radiation monitors; events (quakes, volcanoes, fires, storms, lightning, meteors) are meant to show from far out.
+VISUAL: `--page salinity` new (1440, 768, 390). The dams and radio towers batteries now look for symbols at zoom 3.8, not 3, because that is where they start.
+ROLLBACK: revert; the one cached file in ocean_salinity/ can stay or go.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
@@ -127732,7 +127749,7 @@ FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not avai
 CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
 NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
 
-## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1846)
+## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1868)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
 FOUND:
@@ -127909,4 +127926,16 @@ CHECKED by eye: every symbol at 12 to 40 px on satellite-like and dark grounds w
 NOT CHECKED: the live map in a browser, frame rate, a real phone, `npm run visual` (no browser in this container; the owner's Chrome was not connected).
 ROLLBACK: revert.
 NEXT: look at it on the owner's phone after release; the space junk shapes stay with their layer.
+
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
+ROLLBACK: revert.
 STARVED: no.

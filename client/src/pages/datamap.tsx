@@ -389,7 +389,13 @@ import { useTideGauge } from "@/components/TideGauge";
 import { addMonitorLayer, removeMonitorLayer, monitorDetail, monitorStatusNote, AIR_MONITORS_LAYER_ID, AIR_MONITORS_POLL_MS, AIR_MONITOR_ICON, AIR_MONITOR_ICON_NONE, NO_READING_COLOR, PRELIMINARY_NOTE, type MonitorDoc, type TrendPoint as AirTrendPoint } from "@/lib/airMonitors";
 import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
 import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
-import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
+import { useTooFar, zoomedInOnly, AT_SEA, ZOOM_IN_NOTE } from "@/lib/farPoints";
+import SalinityLegend from "@/components/SalinityLegend";
+import { useSalinity } from "@/lib/salinity/useSalinity";
+import type { SalinityCard } from "@/lib/salinity/salinity";
+import type { SalinityHeader } from "@shared/salinityField";
+import { SALINITY_LAYER } from "@/lib/salinity/salinityLayer";
+import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LEGEND, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addAssetEventLayers, removeAssetEventLayers, incidentDetail, changeDetail, assetEventSource, assetEventCount, assetEventStatusLine, assetEventLegendRows, INCIDENT_LAYER_ID, CHANGE_LAYER_ID, ASSET_EVENT_TILES, ASSET_EVENT_META, type AssetEventMeta, type EventProps } from "@/lib/assetEvents";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
@@ -689,7 +695,7 @@ const CLICK_CARD_MS = 4000;
 /** cards whose object has a camera of its own (or no place on the map) */
 const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
   title: string;
   /** the map symbol that was tapped, in its class colour (lib/layerSymbols.ts); setDetail fills it in */
   symbol?: MapSymbol | null;
@@ -1171,6 +1177,7 @@ const LAYER_GROUP: Record<string, string> = {
   vegetation: "environmental",
   soilmoisture: "environmental",
   sst: "environmental",
+  ocean_salinity: "environmental",
   no2: "environmental",
   so2: "environmental",
   firetemp: "environmental",
@@ -1825,6 +1832,7 @@ interface LegendPanelProps {
   vegetationDate: string;
   soilmoistureDate: string;
   sstDate: string;
+  salinity: SalinityHeader | null;
   no2Date: string;
   so2Date: string;
   floodsDate: string;
@@ -1868,7 +1876,7 @@ interface LegendPanelProps {
 const LegendPanel = memo(function LegendPanel({
   aeroLegendTitle, aeroLegendEdition,
   legendOpen, setLegendOpen, enabled, airFilter, setAirFilter,
-  nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, sstDate, no2Date,
+  nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, sstDate, salinity, no2Date,
   so2Date,
   floodsDate,
   firetempScanTime, unitSystem, windArrows, orbitalGpRef, gpVersion,
@@ -2391,6 +2399,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. Round icon = direction not published. Tap a camera: live video where its owner shares it, else the newest photo.</div>
             </div>
           )}
+          {enabled.ocean_salinity && <SalinityLegend header={salinity} />}
           {enabled.plate_readers && (
             <div className="vt-legend-sec" data-vt-legend-platereaders>
               <div className="vt-legend-sec-head">License plate readers</div>
@@ -2500,7 +2509,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.ocean_sensors && (
                   <>
                     {SENSOR_KIND_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={SENSOR_KIND_ICON[k]} color={SENSOR_KIND_COLOR[k]} label={SENSOR_KIND_LABEL[k]} />
+                      <LegendIcon key={k} icon={SENSOR_KIND_ICON[k]} color={SENSOR_KIND_COLOR[k]} label={SENSOR_KIND_LEGEND[k]} />
                     ))}
                     <span className="vt-legend-note">Underwater sensors: Argo, NOAA NDBC (DART), CTBTO, OOI, MBARI, U.S. IOOS, US Navy history; credits on the Credits page. {SENSOR_LIMIT_NOTE}</span>
                   </>
@@ -4373,6 +4382,7 @@ export default function DataMapPage() {
     vegetation: "gibs-vegetation",
     soilmoisture: "gibs-soilmoisture",
     sst: SST_LAYER,
+    ocean_salinity: SALINITY_LAYER,
     no2: "gibs-no2",
     so2: "gibs-so2",
     floods: "gibs-floods",
@@ -4393,7 +4403,8 @@ export default function DataMapPage() {
   // seafloor_confidence defaults high (not the standard 60% "context" fade):
   // the confidence classes ARE the content, not a backdrop — a faint tint
   // would defeat the honesty-display purpose of the layer.
-  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85 };
+  // ocean_salinity covers only open water, and its colours are the reading: 85 too.
+  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85 };
   const [fieldOpacity, setFieldOpacityState] = useState<Record<string, number>>(() => {
     try { return JSON.parse(sessionStorage.getItem("vt-field-opacity") || "{}"); } catch { return {}; }
   });
@@ -4423,7 +4434,7 @@ export default function DataMapPage() {
         for (const r of SEAFLOOR_V2_REGIONS) {
           mapRef.current?.setPaintProperty(`seafloor-confidence-relief-${r.name}`, "color-relief-opacity", v / 100);
         }
-      } else {
+      } else if (id !== "ocean_salinity") { // that one eases off over a coast: useSalinity follows the slider
         mapRef.current?.setPaintProperty(FIELD_MAP_LAYER[id], FIELD_OPACITY_PROP[id] ?? "raster-opacity", v / 100);
       }
     } catch {}
@@ -8459,6 +8470,24 @@ export default function DataMapPage() {
       setStatus("sst", "active", undefined, sstStatus(sstDate, sstDate === sstLatest));
     }
   }, [sstLatest, sstDate, enabled.sst, setStatus]);
+
+  // ── how salty the sea is (Mike, 2026-12-28: "You should be able th see the ocean salinity"): NASA's satellite and
+  // NOAA's ocean model, blended by our server (server/oceanSalinity.ts), drawn from our tiles; everything about the
+  // layer is in lib/salinity. A tap on open water that no feature claimed opens the value there. ──
+  const claimSalinityTap = useCallback((e: MapMouseEvent) => {
+    const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+    if (oe?.__vtAirClaim || oe?.__vtFeatClaim || spaceActiveRef.current) return null;
+    // a selected plane, ship or place keeps its card; open water only folds it
+    if (detailRef.current && detailRef.current.kind !== "salinity") return null;
+    if (oe) oe.__vtFeatClaim = true;
+    return (card: SalinityCard) => setDetail(card);
+  }, [setDetail]);
+  const salinity = useSalinity({
+    map: mapRef.current, maplibre: glRef.current, ready: mapReady, on: !!enabled.ocean_salinity,
+    pct: opacityOf("ocean_salinity"), setStatus, claim: claimSalinityTap,
+  });
+  useEffect(() => { if (!enabled.ocean_salinity && detailRef.current?.kind === "salinity") setDetail(null); }, [enabled.ocean_salinity, setDetail]);
+  const tooFar = useTooFar(mapReady ? mapRef.current : null); // the station layers are hidden: their rows say so
 
   // ── tropospheric NO2 (RAW; worldview_globe.md Phase G2g — NASA GIBS TROPOMI
   // via the shared gibs.ts factory. Daily, PNG at GoogleMapsCompatible_Level6;
@@ -16618,7 +16647,7 @@ export default function DataMapPage() {
           src.setData(fc as any);
         } else {
           map.addSource("buoys", { type: "geojson", data: fc as any });
-          map.addLayer({
+          map.addLayer(zoomedInOnly({
             id: "buoys-sym", type: "symbol", source: "buoys",
             layout: {
               "icon-image": twoToneIcon("vt-buoy", "#22d3ee") as any,
@@ -16627,7 +16656,7 @@ export default function DataMapPage() {
               "icon-ignore-placement": true,
             },
             paint: { "icon-color": "#22d3ee", "icon-halo-color": "rgba(5,10,19,0.95)", "icon-halo-width": 1.3 },
-          });
+          }, AT_SEA) as any);
           detach = attachLayerInteractions(map, "buoys-sym", (e: any) => {
             const f = e.features?.[0];
             if (!f) return;
@@ -17524,6 +17553,7 @@ export default function DataMapPage() {
     id === "vegetation" ? <Leaf size={15} /> :
     id === "soilmoisture" ? <Droplets size={15} /> :
     id === "sst" ? <ThermometerSun size={15} /> :
+    id === "ocean_salinity" ? <Droplets size={15} /> :
     id === "no2" ? <Factory size={15} /> :
     id === "so2" ? <FlaskConical size={15} /> :
     id === "floods" ? <Droplet size={15} /> :
@@ -17650,6 +17680,7 @@ export default function DataMapPage() {
               ) : null;
             })()}
             {unwired && <span className="vt-layer-covnote">site updated — reload the page to enable this new layer</span>}
+            {on && tooFar(l.id) && <span className="vt-layer-covnote" data-testid={`zoom-in-${l.id}`}>{ZOOM_IN_NOTE}</span>}
             {!unwired && st.note && <LayerNote text={st.note} />}
           </span>
           <button
@@ -20002,7 +20033,7 @@ export default function DataMapPage() {
             legendOpen={legendOpen} setLegendOpen={setLegendOpenPersist}
             enabled={enabled} airFilter={airFilter} setAirFilter={setAirFilter}
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
-            vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate} sstDate={sstDate}
+            vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate} sstDate={sstDate} salinity={salinity}
             no2Date={no2Date} so2Date={so2Date} floodsDate={floodsDate} firetempScanTime={firetempScanTime}
             unitSystem={unitSystem} windArrows={windArrows} setEnabled={setEnabled}
             orbitalGpRef={orbitalGpRef} gpVersion={gpVersion}

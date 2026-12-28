@@ -74,6 +74,7 @@ import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
+import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
@@ -1319,6 +1320,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // scrubbed reason, /status reports the last root attempt, and the proxy
   // forwards Google's caching headers. The audit line goes to audit_log.
   registerArgoRoutes(app);
+  registerSalinityRoutes(app);
   registerTiles3dRoutes(app, {
     ownerGate: requireOwner,
     audit: (type, message) => {

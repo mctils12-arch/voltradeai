@@ -3,8 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type maplibregl from "maplibre-gl";
-import { type ArgoFloat, type Quantity, type TrackMap, drawArgoTrack, profileChart, removeArgoTrack, trackBounds, trackKm } from "@/lib/argoFloat";
-import { fmtKm, getUnits, subscribeUnits } from "@/lib/units";
+import { type ArgoFloat, type Quantity, type TrackMap, depthShown, drawArgoTrack, latestReading, profileChart, removeArgoTrack, trackBounds, trackKm } from "@/lib/argoFloat";
+import { fmtCelsius, fmtKm, getUnits, subscribeUnits } from "@/lib/units";
 import "./argoFloatPanel.css";
 
 const W = 250, H = 210;
@@ -37,9 +37,22 @@ export default function ArgoFloatPanel({ wmo, map, onShowTrack }: { wmo: string;
   const { data: f, error, refetch } = useArgoFloat(wmo);
   if (error) return <div className="vt-argo-note" role="alert">Track and readings: {String((error as Error).message || error)}. <button type="button" onClick={() => void refetch()}>Try again</button></div>;
   if (!f) return <div className="vt-argo-note" role="status">Loading its track and readings…</div>;
-  const first = f.track[0], last = f.track[f.track.length - 1], box = trackBounds(f.track);
+  const now = latestReading(f.profiles), first = f.track[0], last = f.track[f.track.length - 1], box = trackBounds(f.track);
   return (
     <section className="vt-argo" data-vt-argo={wmo}>
+      {now && (
+        <table className="vt-argo-now" data-testid="argo-latest">
+          <caption>Measured by this float on {dayYear(now.t)}</caption>
+          <thead><tr><th scope="col">Depth</th><th scope="col">Salinity</th><th scope="col">Water</th></tr></thead>
+          <tbody>{now.rows.map((r) => (
+            <tr key={r.depthDbar}>
+              <th scope="row">{Math.round(depthShown(r.depthDbar, units)).toLocaleString("en-US")} {units === "imperial" ? "ft" : "m"}</th>
+              <td>{r.sal == null ? "no reading" : `${r.sal.toFixed(2)} PSU`}</td>
+              <td>{r.temp == null ? "no reading" : fmtCelsius(r.temp, 1, units)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
       <div className="vt-argo-row">
         <span><b>{f.track.length}</b> {f.track.length === 1 ? "dive" : "dives"} since {dayYear(first.t)}{f.track.length > 1 && <> · about <b>{fmtKm(trackKm(f.track), 0)}</b> drifted</>}</span>
         {box && <button type="button" onClick={() => {
@@ -56,7 +69,7 @@ export default function ArgoFloatPanel({ wmo, map, onShowTrack }: { wmo: string;
       )}
       <Chart f={f} q="temp" title={`Water temperature (${units === "imperial" ? "°F" : "°C"})`} />
       <Chart f={f} q="sal" title="Salinity (PSU)" />
-      <div className="vt-argo-src">Last reading {dayYear(last.t)}. Depth from pressure (about 1% off). Only readings the Argo data centers flag good. Argo Program, CC BY 4.0.</div>
+      <div className="vt-argo-src">Last reading {dayYear(last.t)}. Depth from pressure (about 1% off). PSU is about the grams of salt in a kilogram of seawater. Only readings the Argo data centers flag good. Argo Program, CC BY 4.0.</div>
     </section>
   );
 

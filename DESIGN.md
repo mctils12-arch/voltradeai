@@ -167,6 +167,11 @@ fills it, says what the thing is with one plain picture, and must read at
 two symbols told apart by color alone. Each layer sets a dark
 icon-halo-color, which the distance fields draw as the outline.
 
+Underwater sensors are the one family drawn as badges: a solid plate in the
+kind's color with one dark picture cut out of it. Round plates drift, square
+ones stay in one place. No other point layer uses a plate, so a plate on the
+map always means an underwater sensor.
+
 ## Imagery metadata honesty (human-approved 2026-07-04)
 
 Where capture dates are available (Sentinel-2 scenes when that pipeline
