@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 320 | 5 | 2 | 25 | 11 |
+| HTTP routes | 321 | 5 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 298 in `datacore/layers.json` (297 live). The /data layers panel, the legend and
+Map layers: 300 in `datacore/layers.json` (299 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -129,7 +129,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (364)
+## Surfaced (365)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -236,6 +236,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/research/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/:name` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/city3d/:place/:name` | `server/routes.ts` | a page calls it |
+| route | `GET /city3d-photo/:id.webp` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/tilesets` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |

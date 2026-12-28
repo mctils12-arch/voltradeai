@@ -60,7 +60,7 @@ export interface PlaneFindAnswer {
   upstream?: string | null;
   /** 2026-12-04: a not-live tail's FAA-filed plan (route ends, ETD, ETA) */
   filed_plan?: FindFiledPlan | null;
-  filed?: 'found' | 'none' | 'withheld_ladd' | 'not_needed' | 'unavailable';
+  filed?: 'found' | 'none' | 'withheld_ladd' | 'held_private' | 'not_needed' | 'unavailable';
 }
 
 /** GET /api/data/aircraft/find's filed_plan (FAA SWIM SFDPS, as filed) */
@@ -112,16 +112,17 @@ function relTime(ms: number, nowMs: number): string {
  */
 export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_plan'>, nowMs: number, mode?: TimeMode): string {
   if (ans.filed === 'withheld_ladd') {
-    return 'its FAA flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
+    return 'its filed flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
   }
+  if (ans.filed === 'held_private') return 'filed plans are shown for airline flights only for now, so none is shown for it';
   const p = ans.filed_plan;
-  if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no FAA flight plan is on file for it right now' : '';
+  if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no US flight plan is on file for it right now' : '';
   const route = `${p.departure ?? '?'} → ${p.arrival ?? '?'}`;
-  const parts = [`FAA flight plan on file: ${route}`];
+  const parts = [`Filed flight plan: ${route}`];
   if (finite(p.departure_time)) parts.push(`${p.departure_time > nowMs ? 'departs' : 'departed'} ${fmtFiled(p.departure_time, nowMs, mode)} (${relTime(p.departure_time, nowMs)})`);
   if (finite(p.arrival_time)) parts.push(`${p.arrival_actual ? 'landed' : 'ETA'} ${fmtFiled(p.arrival_time, nowMs, mode)} (${relTime(p.arrival_time, nowMs)})`);
   else parts.push('no ETA filed');
-  return `${parts.join(', ')} — as filed with the FAA, not a tracked position`;
+  return `${parts.join(', ')} — as filed, not a tracked position`;
 }
 
 /** 'invalid' = the server refused the query's shape; null = unreachable. */

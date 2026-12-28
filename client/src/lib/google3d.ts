@@ -72,13 +72,26 @@ export function googleRoot(fetchImpl: typeof fetch, nowMs: number): Promise<Root
   return asking;
 }
 
+// The renderer gives up on a tile for good after one failed answer, and the ground above it then stays
+// the coarse far-away version. A busy answer (ours or Google's) is asked again instead, later each time.
+const RETRY_MS = [1000, 3000, 8000];
+const busy = (status: number) => status === 429 || status === 502 || status === 503 || status === 504;
+const pause = (ms: number, signal?: AbortSignal | null) => new Promise<void>((done, stop) => {
+  const t = setTimeout(done, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); stop(signal.reason); }, { once: true });
+});
+
 /** The renderer's fetch hook: root from memory or our route, every tile through our proxy. */
-export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string) => void) {
+export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string) => void, wait = pause) {
   return async (url: string, options: RequestInit = {}): Promise<Response> => {
     try {
       const root = await googleRoot(fetchImpl, Date.now());
       if (url.startsWith(GOOGLE_ROOT)) return new Response(JSON.stringify(root.json), { headers: { "content-type": "application/json" } });
-      return await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+      for (let i = 0; ; i++) {
+        const r = await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+        if (!busy(r.status) || i === RETRY_MS.length) return r;
+        await wait(RETRY_MS[i], options.signal);
+      }
     } catch (e) {
       if (e instanceof Google3dRefused) onRefused(e.message);
       throw e;
@@ -96,6 +109,12 @@ export class Copyrights {
     }
   }
   toString(): string { return Array.from(this.n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c).join("; "); }
+}
+
+/** How sharp the view is and what it may hold. The renderer measures `errorTarget` in CSS pixels, not
+ *  screen pixels: at 28 a phone was sent towers with no windows and stopped there. */
+export function detailFor(small: boolean): { errorTarget: number; pixelRatio: number; maxMB: number } {
+  return small ? { errorTarget: 10, pixelRatio: 2, maxMB: 512 } : { errorTarget: 8, pixelRatio: 2, maxMB: 1024 };
 }
 
 /** Camera distance (m) that shows about what a map at this zoom shows, inside what 3D is good for. */

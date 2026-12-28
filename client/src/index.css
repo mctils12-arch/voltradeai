@@ -2367,7 +2367,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
 .vt-layer-ic { color: var(--text-tertiary); display: inline-flex; }
-.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; gap: 2px; }
+.vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.vt-layer-name > .vt-kind-badge { margin-left: 0; } /* on its own line in a row: a pill, not a bar */
 .vt-kind-badge {
   display: inline-block; margin-left: 6px; padding: 1px 5px;
   font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em;
@@ -2433,6 +2434,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    skew note, plus an inline Retry-now pill */
 .vt-registry-note { display: flex; align-items: center; gap: 10px; }
 .vt-registry-note > button { flex: none; }
+/* the list has not arrived yet: said only when it takes a moment, so a normal
+   open never flashes it */
+.vt-registry-loading { animation: vt-registry-wait 0.2s 0.4s both; }
+@keyframes vt-registry-wait { from { opacity: 0; } }
 
 /* Legend v3 — real registry symbols, grouped, collapsible (390px-legible:
    11px+ labels, 44px toggle target; DESIGN.md legend rule) */
@@ -2591,6 +2596,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    their clicks and drives the frame's exponential zoom, so one instrument
    works street→Neptune. The button column is raised above the frame's
    bottom-left scale bar + honesty caption. */
+/* 2026-12-27: MapLibre sets touch-action on its canvas only while its own touch zoom is on, and the frame turns that
+   off. Without this line a phone's browser took every pinch and drag in space for the page: the view stopped at the
+   Earth, or the whole page grew. */
+.vt-space-active, .vt-space-active * { touch-action: none !important; }
 .vt-space-active .maplibregl-ctrl { display: none; }
 .vt-space-active .maplibregl-ctrl.maplibregl-ctrl-group { display: block; }
 .vt-space-active .maplibregl-ctrl-group button.maplibregl-ctrl-compass { display: none; }
@@ -2600,6 +2609,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    bodies from the camera's true position instead. Suspended, not disposed:
    it resumes instantly at the seam. */
 .vt-space-active .vt-celestial-sky { display: none; }
+.vt-map-page:has(.vt-space-active) .vt-device-mark { display: none; } /* it stands where the frame writes its scale */
 /* (the style-preset switch and imagery-date chip are SIBLINGS of the map
    container, not descendants — they hide via !spaceActive in JSX instead) */
 .vt-space-active .maplibregl-canvas { will-change: transform, opacity; }
