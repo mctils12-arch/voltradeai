@@ -169,6 +169,19 @@ export function nearestPick<J, S>(
   }
 }
 
+/**
+ * Where to turn the map so a tapped piece sits mid-screen: the ground below it,
+ * at the zoom the reader has. Null leaves the view alone: when the piece flies
+ * near or above the camera (it would end up behind it), or when a tilted view
+ * would push it off the top.
+ */
+export function centreOn(
+  at: { latDeg: number; lonDeg: number; altKm: number } | null, cameraAltKm: number | null, pitchDeg: number,
+): [number, number] | null {
+  if (!at || cameraAltKm == null || at.altKm > cameraAltKm / 2 || pitchDeg > 30) return null;
+  return [at.lonDeg, at.latDeg];
+}
+
 // ── words ──────────────────────────────────────────────────────────────────
 
 /** "1999-025AB" -> "1999-025". */

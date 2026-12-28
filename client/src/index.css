@@ -2268,7 +2268,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 /* Layer panel — full-height right column, flush to the screen edge (design
    1a/1b: border-left only, square corners, scrollbar on the true edge) */
 .vt-layer-panel {
-  width: min(320px, calc(100vw - 24px));
+  width: min(var(--vt-layers-w, 320px), calc(100vw - 24px)); /* the sheet's left edge drags: lib/panelFrames.ts */
   height: 100%;
   background: rgba(8, 16, 30, 0.94);
   border: none; border-left: 1px solid rgba(77, 159, 255, 0.2);
@@ -2545,6 +2545,14 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-legend-item img { display: inline-block; }
 .vt-legend-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .vt-legend-note { font-size: 9.5px; color: var(--text-tertiary); display: inline-flex; align-items: center; }
+/* sea surface temperature colour bar (2026-12-16; lib/seaSurfaceTemp.ts —
+   GIBS's own colour map, ticks in the viewer's unit system) */
+.vt-legend-sst { display: block; width: 100%; padding: 2px 0 14px; position: relative; }
+.vt-legend-sst-bar { display: block; height: 8px; border-radius: 2px; width: 100%; }
+.vt-legend-sst-ticks { position: absolute; left: 0; right: 0; top: 12px; height: 12px; }
+.vt-legend-sst-ticks span:first-child { transform: none; }
+.vt-legend-sst-ticks span:last-child { transform: translateX(-100%); }
+.vt-legend-sst-ticks span { position: absolute; transform: translateX(-50%); font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* O6 follow tools — minimizable cluster shown while a satellite is focused.
    Round 7: whole cluster drags; default spot bottom-CENTER so it never shares
@@ -2565,9 +2573,6 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; }
 }
 .vt-sat-tools-min { padding: 2px; }
-.vt-sat-tools-grip {
-  color: var(--text-tertiary); font-size: 13px; padding: 2px 3px;
-}
 
 /* Round 7: visible drag affordance on the detail card header + minimized pill */
 .vt-card-grip {
@@ -2887,7 +2892,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    follow (right: 348px / 508px above). A card the user has DRAGGED has an
    inline left/top and is exempt: their placement wins over ours. */
 .vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card:not([style*="left:"]) {
-  right: 360px;
+  right: calc(var(--vt-layers-w, 320px) + 40px);
 }
 @media (max-width: 1100px) {
   /* not enough room to sit beside the panel: drop below it instead of over it */
@@ -3872,9 +3877,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    cluster's cards slid over it beside the open layers panel.
    While the panel is open, at desktop/tablet widths:
    - the Legend steps to the RIGHT of the panel (64 + 300 + 12 = 376 px),
-     overriding a dragged position for as long as the panel is open (the
-     saved spot returns when it closes; the grip hides meanwhile, since a
-     drag could not take effect);
+     unless the user has put it somewhere themselves (then it stays there,
+     and lib/panelArbiter.ts keeps it off the panel);
    - where that spot would run into the nav cluster (cluster left edge =
      width - right offset - 144 px; legend right edge = 648 px + 12 px gap:
      below 820 px without the layers panel, below 1152 px with it), the
@@ -3886,22 +3890,21 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
      below 868 px), the cluster collapses to the north-lock button, the
      analyst-pane precedent. */
 @media (min-width: 640px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 376px !important; top: auto !important; right: auto !important; bottom: 64px !important;
   }
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float-bar { visibility: hidden; }
 }
 @media (min-width: 640px) and (max-width: 819px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 1151px) {
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 867px) {
   .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-fab { display: flex; }
@@ -4607,6 +4610,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-field-unit:hover { background: rgba(77, 159, 255, 0.12); }
 .vt-field-note { flex-basis: 100%; font-size: 10px; line-height: 1.4; }
 
+/* what colours a line layer (submarine cables, pipelines): label and two pills on one row under the layer */
+.vt-line-colorby { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px 34px; }
+.vt-line-colorby .vt-field-note { flex-basis: auto; font-size: 11px; color: var(--text-secondary); }
+.vt-line-colorby .vt-preset-pills { box-shadow: none; }
+.vt-line-colorby .vt-preset-pill { padding: 5px 10px; font-size: 0.72rem; }
+@media (max-width: 639px) { .vt-line-colorby .vt-preset-pill { min-height: 44px; } }
+
 /* ── flight-restriction history (the record of the FAA's list, inside the
    Flight restrictions layer row; lib/air/restrictionHistory.ts) ───────── */
 .vt-restriction-history { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -4733,7 +4743,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-nav-cluster > * { pointer-events: auto; flex: none; }
 /* desktop layers panel open (width min(320px,100vw-24)) → slide inboard so
    the panel and the cluster are both fully visible + hit-testable */
-.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: 348px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: calc(var(--vt-layers-w, 320px) + 28px); }
 .vt-nav-card {
   background: var(--flight-panel);
   border: 1px solid var(--flight-panel-border); border-radius: 14px;
@@ -4930,6 +4940,16 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink);
 }
 .vt-flight-grid .val small { font-size: 10px; color: var(--flight-ink-dim); font-weight: 500; }
+/* NO SIGNAL: the filed plan in the live readouts' place (NoSignalPlan.tsx).
+   Dashed and grey like the filed route on the map: it is a plan, not a fix. */
+.vt-nosig { margin: 12px 14px 0; padding: 10px 12px; border: 1px dashed rgba(179, 194, 216, 0.45); border-radius: 10px; }
+.vt-nosig-badge { font: 700 11px/1.3 var(--font-mono); letter-spacing: .08em; color: var(--accent-orange); }
+.vt-nosig-route { margin-top: 4px; font: 600 19px/1.25 var(--font-mono); color: var(--flight-ink); overflow-wrap: anywhere; }
+.vt-nosig-times { margin: 8px 0 0; display: grid; gap: 5px; }
+.vt-nosig-times > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.vt-nosig-times dt { font-size: 12.5px; color: var(--flight-ink-dim); }
+.vt-nosig-times dd { margin: 0; font: 600 13px/1.4 var(--font-mono); color: var(--flight-ink); }
+.vt-nosig-note { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-secondary); }
 .vt-flight-follow {
   margin: 12px 14px 0; display: flex; align-items: center; justify-content: center; gap: 7px;
   background: transparent; border: 1px solid var(--flight-panel-border);
@@ -4967,7 +4987,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.4);
   color: var(--flight-ink); font-family: var(--font-body);
 }
-.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: 508px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: calc(var(--vt-layers-w, 320px) + 188px); }
 .vt-flight-profile-min { padding: 8px 12px; }
 .vt-flight-profile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .vt-flight-play {
@@ -5075,25 +5095,32 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-gl-lost-card button:hover { filter: brightness(1.1); }
 
-/* ── device-governor notice chip (2026-07-21): every render-fidelity
-   adaptation is announced — honesty contract in lib/deviceTier.ts ── */
+/* ── the device mark (components/DeviceMark): every render-fidelity adaptation
+   stays visible (lib/deviceTier.ts), as one small mark in the lower left corner. The
+   box it replaces covered the plane card and the Legend (owner 2026-12-27). ── */
 .vt-device-notice {
-  position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%);
-  z-index: 30; display: flex; align-items: center; gap: 10px;
-  max-width: min(92vw, 560px); padding: 9px 12px 9px 14px;
-  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28);
-  border-radius: 10px; color: var(--text-secondary);
-  font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  position: absolute; left: 12px; bottom: 44px; z-index: 18;
+  display: flex; align-items: flex-start;
+  color: var(--text-secondary); font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
 }
-.vt-device-notice button {
-  appearance: none; border: 0; cursor: pointer; flex: 0 0 auto;
-  width: 22px; height: 22px; border-radius: 6px; font-size: 0.7rem;
-  color: var(--text-secondary); background: rgba(120, 168, 255, 0.12);
+.vt-device-notice p { margin: 0; }
+.vt-device-notice p + p { margin-top: 6px; }
+.vt-device-notice > [role="status"] { flex: 1; min-width: 0; padding: 4px 4px 4px 6px; }
+.vt-device-notice[data-open] {
+  width: 320px; max-width: calc(100% - 24px); padding: 6px;
+  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28); border-radius: 10px;
 }
-.vt-device-notice button:hover { background: rgba(120, 168, 255, 0.25); }
-@media (max-width: 720px) {
-  .vt-device-notice { bottom: 132px; }
+.vt-device-mark {
+  appearance: none; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--text-secondary); background: rgba(11, 19, 34, 0.82);
+}
+.vt-device-mark:hover, .vt-device-mark:focus-visible { color: var(--text-primary); background: rgba(120, 168, 255, 0.25); }
+@media (max-width: 767px), (pointer: coarse) {
+  /* a finger's 44 px, with the same small mark drawn in its middle */
+  .vt-device-mark { width: 44px; height: 44px; background: radial-gradient(circle, rgba(11, 19, 34, 0.82) 13px, transparent 14px); }
+}
+@media (max-width: 639px) {
+  .vt-device-notice { left: 4px; bottom: 36px; }
 }
 
 /* iOS Safari zooms the entire page when a focused input's font-size is under
@@ -6829,8 +6856,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
   .vt-map-search-opt-title { font-size: 14px; }
 }
-/* the analyst pane docks in the same top-left slot: the search steps aside while it is open */
-.vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; }
+/* below 1280px the analyst pane needs the room: the search steps aside while it is open */
+@media (max-width: 1279px) { .vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; } } /* wider, the pane stands under it (lib/panelArbiter.ts) */
 /* map search, second slice (2026-12-11): the Replay entry and per-result ship symbols */
 .vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
 @media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }

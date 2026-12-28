@@ -1013,12 +1013,12 @@
   "submarine_cables": {
    "source": "row",
    "row": "dataset:submarine_cables",
-   "note": "client fetches /cables/submarine_cables.json; also submarine_cables_approx.json and cable_faults.json (rows dataset:submarine_cables_approx, dataset:cable_faults); EMODnet + TeleGeography merge in submarine_cables_extra.json (row dataset:submarine_cables_extra)"
+   "note": "client fetches /cables/submarine_cables.json; also submarine_cables_approx.json and cable_faults.json (rows dataset:submarine_cables_approx, dataset:cable_faults); EMODnet + TeleGeography merge in submarine_cables_extra.json (row dataset:submarine_cables_extra); later news on cables planned in 2022 in cable_status_updates.json (row dataset:cable_status_updates)"
   },
   "pipelines": {
    "source": "row",
    "row": "dataset:pipelines",
-   "note": "/tiles/pipelines.pmtiles + pipelines.meta.json"
+   "note": "/tiles/pipelines.pmtiles + pipelines.meta.json + pipelines_gem.json (owner and status facts the tiles index into)"
   },
   "offshore_platforms": {
    "source": "row",
@@ -1418,6 +1418,67 @@
    "source": "server-live",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "storm_reports": {
+   "source": "server-live",
+   "route": "/api/data/storm-reports",
+   "note": "server/spcReports.ts polls SPC: today's CSV every 10 min, yesterday's CSV + Day 1 outlook hourly; payload carries checked_at, per-day fetched_at, outlook_fetched_at"
+  },
+  "hurricanes": {
+   "source": "server-live",
+   "route": "/api/data/hurricanes",
+   "note": "server/nhcStorms.ts polls NHC CurrentStorms.json every 15 min (+ the NWS tropical ArcGIS service for active bins only); payload carries checked_at and ok"
+  },
+  "fire_perimeters": {
+   "source": "server-live",
+   "route": "/api/data/fire-perimeters",
+   "note": "server/firePerimeters.ts, WFIGS shared 10-min cache; response carries fetched_at/age_s"
+  },
+  "lightning": {
+   "source": "server-live",
+   "route": "/api/data/lightning",
+   "note": "server/glmLightning.ts, demand-driven 60 s poll of noaa-goes19/18; response carries per-satellite newest_age_s"
+  },
+  "airport_wx": {
+   "source": "server-live",
+   "route": "/api/data/airport-wx",
+   "note": "server/airportWx.ts polls the AWC METAR/TAF bulk cache once per server"
+  },
+  "tide_gauges": {
+   "source": "server-live",
+   "route": "/api/data/tide-gauges",
+   "note": "server/coopsTides.ts sweeps NOAA CO-OPS stations once per server"
+  },
+  "air_monitors": {
+   "source": "server-live",
+   "route": "/api/data/air-monitors",
+   "note": "server/airNowMonitors.ts, AirNow HourlyAQObs polled hourly, 24 h in memory"
+  },
+  "snow_depth": {
+   "source": "server-live",
+   "route": "/api/data/snow-depth",
+   "note": "server/snotelStations.ts, NRCS AWDB hourly poll, 30 daily values in memory"
+  },
+  "sst": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440,
+   "note": "GHRSST MUR L4 daily, ~2-day lag"
+  },
+  "refineries": {
+   "source": "row",
+   "row": "dataset:refineries",
+   "note": "/refineries/refineries.json (scripts/refineries_build.py)"
+  },
+  "critical_minerals": {
+   "source": "row",
+   "row": "dataset:critical_minerals",
+   "note": "/minerals/critical_minerals.json (scripts/critical_minerals_build.py)"
+  },
+  "rail_network": {
+   "source": "row",
+   "row": "dataset:rail_network",
+   "note": "/tiles/rail_network.pmtiles (scripts/rail_network_build.py)"
   }
  }
 }

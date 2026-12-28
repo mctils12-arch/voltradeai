@@ -948,6 +948,8 @@ export class PlanCurtainLayer implements CustomLayerInterface {
   private trackSource: (() => number | null) | null = null;
   private seamTerrain: { groundAt: PlanGroundAt; stepM: number; maxSubdiv: number } | null = null;
   private vectoringAllowed = true;
+  /** true = no live aircraft to start from: the whole route is drawn, no seam */
+  private wholeRoute = false;
   private fixes: PlanFixLabels | null = null;
   private lastSeam: PlanSeam | null = null;
   private seamStale = true;
@@ -1050,6 +1052,14 @@ export class PlanCurtainLayer implements CustomLayerInterface {
   }
 
   // ── inputs ───────────────────────────────────────────────────────────────
+
+  /** The filed route of an aircraft with no signal (2026-12-27): drawn whole,
+   *  departure to destination, never joined to an old position. */
+  setWholeRoute(on: boolean): void {
+    if (on === this.wholeRoute) return;
+    this.wholeRoute = on;
+    this.seamStale = true;
+  }
 
   /** Where the live curtain currently ends (read every frame). */
   setSeamSource(fn: (() => PlanSeam | null) | null): void {
@@ -1188,7 +1198,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     const cur = this.cur;
     if (!cur) return;
     let repaint = false;
-    const s = this.seamSource ? this.seamSource() : null;
+    const s = this.seamSource && !this.wholeRoute ? this.seamSource() : null;
     if (this.seamStale || !seamEq(s, this.lastSeam)) {
       this.lastSeam = s ? { ...s } : null;
       this.seamStale = false;
@@ -1217,6 +1227,12 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     }
     this.lastLoc = loc;
     try { this.onLocate?.(loc); } catch (e) { reportPlanError('locate-hook', e); }
+    if (this.wholeRoute) {
+      cur.ahead = 0;
+      this.hint = -1;
+      this.seamVerts = null;
+      return;
+    }
     if (!s || !loc) {
       cur.ahead = -1; // no live end yet → the gray waits for the live curtain
       this.seamVerts = null;

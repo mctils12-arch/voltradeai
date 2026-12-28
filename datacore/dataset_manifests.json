@@ -203,6 +203,48 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cable_status_updates": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_status_updates",
+   "version": "20261227T195431Z-8768a98a",
+   "status": "published",
+   "built_at": "2026-12-27T19:54:31Z",
+   "builder": {
+    "script": null,
+    "git_sha": "95c356dea16e1b99d6c928801bd0a8069863ba99",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Operators', suppliers' and regulators' announcements and trade press (linked per row)",
+     "as_of": "2026-12-27",
+     "licence": "facts only, linked",
+     "id": "announcements"
+    }
+   ],
+   "source_date": "2026-12-27",
+   "licence": "facts from public announcements, in our own words; each row links its source",
+   "attribution": null,
+   "feature_count": 37,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "client/public/cables/cable_status_updates.json",
+     "bytes": 14568,
+     "sha256": "196c5ab4c823030d1247e2c22b407852de35209bda729df3568386c103f290c7"
+    }
+   ],
+   "bytes": 14568,
+   "content_hash": "sha256:8768a98a46868e82aaac2f36e3bd86b519fc4015a7ee7e270b8460b3049f3555",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
   "cancerrates": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cancerrates",
@@ -549,6 +591,59 @@
    ],
    "bytes": 1757158,
    "content_hash": "sha256:c827d528f60ad391eda8124791e53007da067b988ea90ce22bdc4edcb371d0a4",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "critical_minerals": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "critical_minerals",
+   "version": "20261216T092151Z-56086da6",
+   "status": "published",
+   "built_at": "2026-12-16T09:21:51Z",
+   "builder": {
+    "script": "scripts/critical_minerals_build.py",
+    "git_sha": "9e8a7cdd7085fd97f0c87ed1f0783c20c2a39179",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "USGS Critical mineral deposits of the United States",
+     "as_of": "2026-09-09",
+     "licence": "CC0 1.0",
+     "id": "usgs_cm",
+     "url": "https://doi.org/10.5066/P9K1HBNT",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 1271,
+     "max_age_h": 17520,
+     "max_age_note": "a USGS data release revised every one to two years; stale once two years pass without a check"
+    }
+   ],
+   "source_date": null,
+   "licence": "CC0 1.0 (USGS data release)",
+   "attribution": "U.S. Geological Survey",
+   "feature_count": 1271,
+   "coverage": {
+    "by_category.past": 357,
+    "by_category.past_noncm": 18,
+    "by_category.past_res": 433,
+    "by_category.recent": 52,
+    "by_category.resources": 411
+   },
+   "artifacts": [
+    {
+     "path": "client/public/minerals/critical_minerals.json",
+     "bytes": 791902,
+     "sha256": "e4a84d7927455df53f3a0382b92963ed4b9ade3bc076dba3b8ab9d24c855f0f2"
+    }
+   ],
+   "bytes": 791902,
+   "content_hash": "sha256:56086da60955834753c409af9791e934165b25fb201d42ea4b31e8112aa53d45",
    "previous_version": null,
    "guard": {
     "verdict": "first",
@@ -1353,13 +1448,13 @@
   "pipelines": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "pipelines",
-   "version": "20261208-bcda3c5c",
+   "version": "20261227T201552Z-6e19e565",
    "status": "published",
-   "built_at": "2026-12-08",
+   "built_at": "2026-12-27T20:15:52Z",
    "builder": {
     "script": "scripts/pipelines_build.py",
-    "git_sha": "ca1099fe8a96381f1c486f6fac309aeafa7e4f5e",
-    "git_dirty": false
+    "git_sha": "d4fd25d48cbdc6c09a02ca69c65a27871ed4f4c4",
+    "git_dirty": true
    },
    "sources": [
     {
@@ -1390,16 +1485,30 @@
      "commercial_use": true,
      "share_alike": true,
      "feature_count": 133219
+    },
+    {
+     "name": "Global Energy Monitor gas, oil and NGL pipeline trackers (owner and status only)",
+     "as_of": "2025-11-01",
+     "licence": "CC BY 4.0; the download form asks for a non-commercial promise (owner's decision pending)",
+     "id": "gem",
+     "url": "https://globalenergymonitor.org/",
+     "max_age_h": 19200,
+     "max_age_note": "GEM releases each tracker about twice a year and the files are downloaded by hand",
+     "commercial_use": false,
+     "share_alike": false,
+     "feature_count": 9793
     }
    ],
    "source_date": "2026-12-08",
-   "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)",
+   "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap); CC BY 4.0 with a non-commercial download promise (Global Energy Monitor)",
    "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); © OpenStreetMap contributors (ODbL)",
    "feature_count": 145793,
    "coverage": {
     "by_source.eia": 12490,
     "by_source.osm": 133219,
     "by_source.sodir": 84,
+    "gem_km.eia": 318078,
+    "gem_km.osm": 217711,
     "km_by_source.eia": 566652,
     "km_by_source.osm": 980324,
     "km_by_source.sodir": 12898,
@@ -1408,23 +1517,109 @@
    "artifacts": [
     {
      "path": "client/public/tiles/pipelines.pmtiles",
-     "bytes": 20719181,
-     "sha256": "a9d2e663f5f67041a604e47f1f311572242c2367f14106524c03eadaec7a50c4"
+     "bytes": 21005993,
+     "sha256": "fe7766e55fd3a0248719eaa89067041b9a28085c3d003b775cc131e3916b1890"
     },
     {
      "path": "client/public/tiles/pipelines.meta.json",
-     "bytes": 2091,
-     "sha256": "624ed0cbfb0178de7026da4a48272edeaea0c10dcdcca4d9e34f37ef6d7fe300"
+     "bytes": 2883,
+     "sha256": "ab17a9f779a1b76e8cddd27600ce8277c085ba66751a52ab659c18123be40bfa"
+    },
+    {
+     "path": "client/public/tiles/pipelines_gem.json",
+     "bytes": 120607,
+     "sha256": "9da1187eccc2b947721cabee7671b23e46a791faa784e8b1ba43eda84e47f284"
     }
    ],
-   "bytes": 20721272,
-   "content_hash": "sha256:bcda3c5c628ab2d15adf95e8333928ae7689662ed5554575b46db78b0b0bd60e",
-   "previous_version": null,
+   "bytes": 21129483,
+   "content_hash": "sha256:6e19e565058e1cee98782cf4f20b2aad196b7895845fbdce23df7d6d159dd6cd",
+   "previous_version": "20261227T195543Z-47842978",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 145793,
+      "new": 145793,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.eia",
+      "previous": 12490,
+      "new": 12490,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.osm",
+      "previous": 133219,
+      "new": 133219,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "by_source.sodir",
+      "previous": 84,
+      "new": 84,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "gem_km.eia",
+      "previous": 314090,
+      "new": 318078,
+      "drop": -0.0127,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "gem_km.osm",
+      "previous": 157592,
+      "new": 217711,
+      "drop": -0.3815,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.eia",
+      "previous": 566652,
+      "new": 566652,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.osm",
+      "previous": 980324,
+      "new": 980324,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "km_by_source.sodir",
+      "previous": 12898,
+      "new": 12898,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "total_km",
+      "previous": 1559874,
+      "new": 1559874,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "places": {
@@ -7417,6 +7612,219 @@
     "checks": [],
     "override_reason": null,
     "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "refineries": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "refineries",
+   "version": "20261216T090625Z-5c120f0b",
+   "status": "published",
+   "built_at": "2026-12-16T09:06:25Z",
+   "builder": {
+    "script": "scripts/refineries_build.py",
+    "git_sha": "719b3d3008a3b534adbde7210bd662a1e5faf237",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "EIA Refinery Capacity Report (Form EIA-820)",
+     "as_of": "2026-01-01",
+     "licence": "US government public domain (EIA)",
+     "id": "eia820",
+     "url": "https://www.eia.gov/petroleum/refinerycapacity/",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 129,
+     "max_age_h": 13140,
+     "max_age_note": "published once a year (capacity as of 1 January); stale once a newer edition should exist (18 months)"
+    },
+    {
+     "name": "EIA U.S. Energy Atlas petroleum refineries layer (locations, 2021 edition)",
+     "as_of": "2021-01-01",
+     "licence": "US government public domain (EIA)",
+     "id": "eia_atlas",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 124,
+     "max_age_h": 87600,
+     "max_age_note": "locations only; the 2021 edition is the newest EIA point layer readable without a token, checked against imagery"
+    },
+    {
+     "name": "EPA Greenhouse Gas Reporting Program facility locations",
+     "as_of": "2023-12-31",
+     "licence": "US government public domain (EPA)",
+     "id": "epa_ghgrp",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 5,
+     "max_age_h": 87600,
+     "max_age_note": "locations only, for refineries the atlas lacks or misplaces"
+    },
+    {
+     "name": "EIA pipeline layers via DOE NETL (nearest-line distances)",
+     "as_of": "2026-12-16",
+     "licence": "US government public domain (EIA)",
+     "id": "eia_pipelines",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 0
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government public domain (EIA, EPA)",
+   "attribution": "U.S. Energy Information Administration; U.S. EPA GHGRP",
+   "feature_count": 129,
+   "coverage": {
+    "by_location_source.eia_atlas": 124,
+    "by_location_source.epa_ghgrp": 5
+   },
+   "artifacts": [
+    {
+     "path": "client/public/refineries/refineries.json",
+     "bytes": 139238,
+     "sha256": "f83e61af538baf880808b64a6168a32fd2b99f3d078784193a6292f090f1ccbe"
+    }
+   ],
+   "bytes": 139238,
+   "content_hash": "sha256:5c120f0bd1b941312ee8cbf0c46ffdf6102e47309a68dd0c78049bfe170ac121",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "rail_network": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "rail_network",
+   "version": "20261216T095758Z-408e71ad",
+   "status": "published",
+   "built_at": "2026-12-16T09:57:58Z",
+   "builder": {
+    "script": "scripts/rail_network_build.py",
+    "git_sha": "cfdf12fb48edb74c8165a1db9b5e0ecceddff4cc",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "BTS NTAD North American Rail Network Lines (FRA)",
+     "as_of": "2026-12-16",
+     "licence": "US government work (public domain, 17 U.S.C. § 105)",
+     "id": "narn",
+     "url": "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 296411
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government work (public domain)",
+   "attribution": "US DOT BTS NTAD / Federal Railroad Administration, North American Rail Network (public domain)",
+   "feature_count": 296411,
+   "coverage": {
+    "by_country.CA": 63557,
+    "by_country.MX": 2395,
+    "by_country.US": 230459,
+    "by_tier.0": 174141,
+    "by_tier.1": 26323,
+    "by_tier.2": 69381,
+    "by_tier.3": 26566,
+    "total_km": 393994
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/rail_network.pmtiles",
+     "bytes": 43859767,
+     "sha256": "e2190a9458358994a5a4f60cbf0f730f196d8c3e5b66b26bd771d5edc7b26360"
+    },
+    {
+     "path": "client/public/tiles/rail_network.meta.json",
+     "bytes": 1555,
+     "sha256": "b26a77b2f094649e2f94806378a2cb8b0a687d0746f2febcab0f98e5c733fafd"
+    }
+   ],
+   "bytes": 43861322,
+   "content_hash": "sha256:408e71ad13b0c09a75c3ded3abbb114adb0c550e40d0caa0b31d8414fafb6a58",
+   "previous_version": "20261216T091857Z-e78a2dff",
+   "guard": {
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 296411,
+      "new": 296411,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_country.CA",
+      "previous": 63557,
+      "new": 63557,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "by_country.MX",
+      "previous": 2395,
+      "new": 2395,
+      "drop": 0.0,
+      "limit": 0.2,
+      "ok": true
+     },
+     {
+      "metric": "by_country.US",
+      "previous": 230459,
+      "new": 230459,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_tier.0",
+      "previous": 174141,
+      "new": 174141,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_tier.1",
+      "previous": 26323,
+      "new": 26323,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_tier.2",
+      "previous": 69381,
+      "new": 69381,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_tier.3",
+      "previous": 26566,
+      "new": 26566,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "total_km",
+      "previous": 393994,
+      "new": 393994,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     }
+    ],
+    "override_reason": null,
+    "reason": null
    }
   },
   "seafloor_gebco_mariana": {

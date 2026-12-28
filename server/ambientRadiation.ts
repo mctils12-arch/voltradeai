@@ -64,6 +64,7 @@ export function parseBfs(geojson: any): RadiationStation[] {
   for (const f of geojson?.features ?? []) {
     const p = f?.properties ?? {};
     const c = f?.geometry?.coordinates;
+    if (p.value == null || p.value === "") continue; // no reading: Number(null) is 0, a false zero dose rate
     const v = Number(p.value);
     if (!Array.isArray(c) || !coordValid(c[1], c[0]) || !Number.isFinite(v) || v < 0) continue;
     out.push({
@@ -82,6 +83,7 @@ export function parseHealthCanada(geojson: any): RadiationStation[] {
   for (const f of geojson?.features ?? []) {
     const p = f?.properties ?? {};
     const c = f?.geometry?.coordinates;
+    if (p.latest_value_nSvHr == null || p.latest_value_nSvHr === "") continue; // no reading, not a zero
     const nsv = Number(p.latest_value_nSvHr);
     if (!Array.isArray(c) || !coordValid(c[1], c[0]) || !Number.isFinite(nsv) || nsv < 0) continue;
     out.push({

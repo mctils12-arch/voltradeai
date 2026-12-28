@@ -111,6 +111,23 @@ export function fmtMillimeters(mm: number | null | undefined, system: UnitSystem
     : `${Number(mm).toFixed(0)} mm`;
 }
 
+/** Small sizes published in INCHES (hail stones) → "1.75 in" | "44 mm". The source
+ *  unit stays inches; only display converts (2026-12-16, severe storms layer). */
+export function fmtInches(inches: number | null | undefined, digits = 2, system: UnitSystem = current): string {
+  if (bad(inches)) return "no data";
+  return system === "imperial"
+    ? `${Number(inches).toFixed(digits)} in`
+    : `${(Number(inches) * 25.4).toFixed(0)} mm`;
+}
+
+/** Snow depth & similar lengths in centimetres → "81 cm" | "32 in" (2026-12-16, snow_depth layer). */
+export function fmtCentimeters(cm: number | null | undefined, digits = 0, system: UnitSystem = current): string {
+  if (bad(cm)) return "no data";
+  return system === "imperial"
+    ? `${(Number(cm) / 2.54).toFixed(digits)} in`
+    : `${Number(cm).toFixed(digits)} cm`;
+}
+
 /** Speed in m/s → "3.0 m/s" | "6.7 mph". */
 export function fmtMetersPerSec(ms: number | null | undefined, system: UnitSystem = current): string {
   if (bad(ms)) return "no data";
@@ -125,6 +142,15 @@ export function fmtKmh(kmh: number | null | undefined, system: UnitSystem = curr
   return system === "imperial"
     ? `${(Number(kmh) / KM_PER_MI).toFixed(0)} mph`
     : `${Number(kmh).toFixed(0)} km/h`;
+}
+
+/** Area in km² → "450 km²" | "174 mi²" (2026-12-16, GLM lightning flash
+ *  area; storage stays km²). Under 10 shows one decimal. */
+export function fmtKm2(km2: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(km2)) return "no data";
+  const v = system === "imperial" ? Number(km2) / (KM_PER_MI * KM_PER_MI) : Number(km2);
+  const s = Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US");
+  return `${s} ${system === "imperial" ? "mi²" : "km²"}`;
 }
 
 /** Mass in kilograms → "18.2M t" | "20.0M short tons".
@@ -180,4 +206,35 @@ export function fmtSquareMeters(m2: number | null | undefined, system: UnitSyste
   const v = system === "imperial" ? Number(m2) / (M_PER_FT * M_PER_FT) : Number(m2);
   const r = v >= 1000 ? Number(v.toPrecision(3)) : v >= 10 ? Math.round(v) : Number(v.toPrecision(2));
   return `${r.toLocaleString("en-US")} ${system === "imperial" ? "sq ft" : "m²"}`;
+}
+
+// ── area (2026-12-16, fire perimeters) ───────────────────────────────────────
+/** Exact: 1 international acre = 4046.8564224 m² = 0.40468564224 ha. */
+export const HA_PER_ACRE = 0.40468564224;
+
+/** Land area. Takes ACRES, the native unit of US fire reporting (NIFC/IRWIN
+ *  publish acres; archives are never converted) → "102,003 acres" |
+ *  "41,279 ha". Under 10 shows one decimal ("2.7 acres") so a small spot
+ *  fire does not read as zero; grouped thousands for large incidents. */
+export function fmtAcres(acres: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(acres)) return "no data";
+  const v = system === "imperial" ? Number(acres) : Number(acres) * HA_PER_ACRE;
+  const unit = system === "imperial" ? "acres" : "ha";
+  const a = Math.abs(v);
+  const s = a < 10 ? (a === 0 ? "0" : v.toFixed(1)) : Math.round(v).toLocaleString("en-US");
+  return `${s} ${unit}`;
+}
+
+/** Volumetric flow (river discharge) in m³/s → "4,842 m³/s" | "171,000 ft³/s".
+ *  USGS publishes ft³/s natively — callers convert to m³/s (× CFS_TO_M3S) only
+ *  for this call; archives keep the native unit. Added 2026-12-16 for the
+ *  national river-gauge card. */
+export const CFS_TO_M3S = 0.028316846592;
+export function fmtCubicMetersPerSec(m3s: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(m3s)) return "no data";
+  const v = system === "imperial" ? Number(m3s) / CFS_TO_M3S : Number(m3s);
+  const unit = system === "imperial" ? "ft³/s" : "m³/s";
+  const a = Math.abs(v);
+  const s = a >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(a >= 10 ? 1 : 2);
+  return `${s} ${unit}`;
 }

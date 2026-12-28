@@ -6,13 +6,15 @@ import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { SpaceJunkLayer, fetchJunkOffThread, pickInLayer } from "@/lib/orbital/spaceJunkLayer";
 import {
-  JUNK_RETRY_MS, JUNK_TTL_MS, junkCard, junkStatusNote, nearestPick, type JunkCard, type JunkRecord,
+  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, nearestPick, type JunkCard, type JunkRecord,
 } from "@/lib/orbital/spaceJunk";
+import { propagate } from "@/lib/orbital/propagate";
+import { simNow } from "@/lib/celestial/simClock";
 import { catalogPlan, idbGetCatalog, idbSetCatalog } from "@/lib/orbital/gpCache";
 import type { SatLayer } from "@/lib/orbital/satLayer";
 import type { GpRecord, SatcatRecord } from "@/lib/orbital/tle";
 import { runResilientLoad } from "@/lib/resilientLoad";
-import type { LodEnvelope } from "@/lib/lod";
+import { cameraAltitudeKmFromMap, type LodEnvelope } from "@/lib/lod";
 import { fmtKm } from "@/lib/units";
 
 const ID = "space_junk";
@@ -118,6 +120,9 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): Ref<(p: Point) => boolean> {
       if (!hit || !r) return;
       if (oe) oe.__vtFeatClaim = true;
       layer.select(hit.index);
+      // a click brings what it opened to the middle and holds nothing; a followed satellite keeps its camera
+      const to = args.current.satFollowRef.current ? null : centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
+      if (to) map.easeTo({ center: to, duration: 700 });
       const live = { altKm: hit.altMeters / 1000, nowMs: Date.now() };
       const show = () => {
         const { satcat, openCard } = args.current;

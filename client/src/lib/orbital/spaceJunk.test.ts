@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  JUNK_NAME_QUERIES, breakupStory, colorByKind, countKinds, fetchJunk, glidePositions, junkCard, junkKind, junkShapes,
+  JUNK_NAME_QUERIES, breakupStory, centreOn, colorByKind, countKinds, fetchJunk, glidePositions, junkCard, junkKind, junkShapes,
   junkStatusNote, junkUrl, mergeJunk, nearestPick, parseJunkCsv, sameLaunchCount, type JunkRecord,
 } from './spaceJunk.js';
 import { packPositions } from './satWorker.js';
@@ -146,4 +146,13 @@ test('the row says how many, how old, and when the list is a saved one', () => {
   const recs = all();
   assert.equal(junkStatusNote(recs, 7, 3 * 3_600_000, false), '4 debris, 3 dead rocket stages · orbits read 3 h ago');
   assert.match(junkStatusNote(recs, 6, 60_000, true), /1 not drawn .* under an hour ago \(CelesTrak is not answering/);
+});
+
+test("a tapped piece is centred only where that puts it mid-screen", () => {
+  const leo = { latDeg: 10, lonDeg: -60, altKm: 800 };
+  assert.deepEqual(centreOn(leo, 12_000, 0), [-60, 10]);
+  assert.equal(centreOn({ ...leo, altKm: 35_786 }, 12_000, 0), null, "above the camera");
+  assert.equal(centreOn(leo, 900, 0), null, "about level with the camera");
+  assert.equal(centreOn(leo, 12_000, 55), null, "tilted view");
+  assert.equal(centreOn(null, 12_000, 0), null, "no position");
 });
