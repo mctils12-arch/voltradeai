@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found on the live site, 14:20 ET) [REPAIR] — THE MAP STOOD AT HALF ITS BRIGHTNESS, AND THE BOT PAGE'S TRADE CARDS LAY ON TOP OF EACH OTHER (client/src/mapClear.css, hooks/useTapPick.tsx; lib/stylesheetNames.test.ts new)
+TERRITORY: T-CLIENT, two class names. No layer, data source, server file or bot code.
+FOUND: since v1.0.1873 a clear sheet lies over the map to show what a tap will pick. Its class, "vt-pick", was already the bot page's trade card in index.css, and every stylesheet is loaded on every page. So the sheet had the card's background, navy at 50%, over the whole map; and each trade card had the sheet's place (absolute, edge to edge, no presses).
+SEEN: in a browser, the sheet was the only full-size element over the map with a color, rgba(15, 29, 51, 0.5); cleared, the map was bright again at once. The trade cards: read from the two rules, not looked at.
+CHANGED: the sheet is called vt-tap-pick.
+TESTS: 2 new: a stylesheet beside index.css may not style a class index.css already uses (the elements tuned in both on purpose are named), and a sheet over the whole map has no color of its own. The first fails on the old name.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 14:13 ET) [PRODUCT] — A PAST FLIGHT HAS THE MAP TO ITSELF, WITH THE RECORDED PLANES OF THAT DAY AROUND IT (client/src/lib/air/pastFlight.ts, pastSky.ts new; datamap.tsx, PastFlightBar.tsx, airLayer.ts, detailCard.ts, index.css)
 TERRITORY: T-CLIENT, the selected plane and the flight log. Reads the three past flight answers of the server draft (#2270); without them it falls back to our own archive. Draft: the owner sees it before it goes live.
 ASK: "when I click on a past flight it get weird it should just show me the past flight not what it currently doing"; "it shouldn't show other planes that are live as it does this but if we have the past data on the real planes from the past flight we could add those"; "you could access when watched as well".
