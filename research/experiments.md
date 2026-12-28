@@ -3,6 +3,13 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found in the map sweep) [REPAIR] — A FLIGHT OVER THE DATE LINE IS DRAWN ONCE, THE SHORT WAY (client/src/lib/air/trackModel.ts)
+TERRITORY: T-CLIENT, the selected plane's track. No data source or server file.
+FOUND: positions between two recorded ones were taken straight from 180 to -180, the long way around: a flight to Tokyo got a second line around the whole earth, and its replay crossed Africa for that stretch (a made up track of ten positions: 353 of 3,358 samples nowhere near the date line).
+CHANGED: lonBetween goes the short way, for the track and for the replay.
+TESTS: 1 new. NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
 ## 2026-12-28 (found in the map sweep, 14:58 ET) [REPAIR] — A GROUND PHOTO THAT HAD FADED OUT COMES BACK OVER 3D GROUND (client/src/lib/groundFill.ts)
 TERRITORY: T-CLIENT, the photo under the map.
 FOUND: southeast of Charlotte a flat olive square about eight miles wide lay on the 3D ground for at least 30 s while every photo tile read as loaded. It was the pinned level 5 copy. On the flat map a coarser tile fades out once sharper ones cover it and then counts as not drawable. MapLibre lifts that when the tile is wanted again, but only without 3D terrain (tile_manager.ts: updateFadingTiles is skipped with terrain). The coarser tiles are kept in view on purpose since v1.0.1878, so going from close up and flat to far off and 3D met such a tile.

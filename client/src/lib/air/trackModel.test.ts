@@ -344,3 +344,10 @@ test('a landing: the last height in the air and the ground fix after it are no d
   assert.ok(Math.abs(near0(30).vsFpm + 787) < 5, `the last fix in the air keeps its own rate: ${near0(30).vsFpm}`);
   for (const t of [40, 50, 60]) assert.equal(near0(t).vsFpm, 0);
 });
+
+test("over the date line the track goes the short way, and so does the replay", () => {
+  const raw = Array.from({ length: 10 }, (_, i) => { const lo = 177 + i * 0.7; return { t: 1000 + i * 300, la: 55, lo: lo > 180 ? lo - 360 : lo, al: 11_000 }; });
+  const { samples } = buildTrackSamples(raw);
+  assert.ok(samples.every((s) => Math.abs(s.lon) > 176), "no sample anywhere else on earth");
+  assert.ok(Math.abs(sampleAt(samples, 1000 + 300 * 4.5)!.lon) > 179);
+});
