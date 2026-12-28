@@ -12,7 +12,7 @@ NOT A FAULT: the adsb.lol daily quota was not used up (274 of 500 left at 12:59 
 CHANGED: the poller hands the real fetch on as "not injected", so the backup takes its turn and uses the lane; a test runs the real poller on the global fetch and reads the lane's and the budget's own counters. The snapshot's rows are written to the data volume once a minute while they change and on SIGTERM, and those still under 10 minutes old go back in at boot, each at its own fix time (true age, dimmed after 2 min as always, dropped at 10). Aircraft in the FAA privacy program are never written; in commercial mode neither are rows of a provider that mode may not ask.
 ALSO FOLLOWS: with 1,000 rows or more held at boot the failover orders its first pass by where planes are, not by airports.
 COST: an estimated 1 to 2 MB written once a minute. No rate is raised for any provider; adsb.fi is asked more steadily because it is no longer waited out, still at about half its published limit.
-TESTS: 8 new, 2 source pins updated to the corrected line. The poller test fails on the old code.
+TESTS: 9 new (one stops a real process and finds both saved copies, planes and filed plans), 2 source pins updated to the corrected line. The poller test fails on the old code.
 PRIOR: 85% that adsb.fi refuses under 2% of requests in the first hour with the zoomed-out map open (was 7%). LIVE CHECK: /api/health aircraft_providers.lanes.adsbfi: `sent` lists tracked-backup, `refused` empty or close to it; after the next release coverage.snapshot.kept.restored_at_boot is in the thousands.
 SWITCH: LIVE_POSITIONS_KEEP=0. ROLLBACK: revert.
 

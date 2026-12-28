@@ -5,6 +5,8 @@ import express from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { GlobalSnapshot, SNAPSHOT_EVICT_MS, type SnapRow } from "./globalSnapshot";
@@ -181,5 +183,42 @@ test("wired: the worldwide endpoint serves the kept rows on its first answer and
   const none = boot(); // an injected fetch and no folder named: a test never reads or writes the real copy
   assert.equal(none.h.snapshot.size, 0);
   none.h.stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("one stop signal, both copies: a real process that also saves its filed plans writes the two files before it exits the way bot.ts does", async () => {
+  const dir = tmp();
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const from = (f: string) => JSON.stringify(pathToFileURL(path.join(here, f)).href);
+  const script = path.join(dir, "server.mts");
+  fs.writeFileSync(script, `
+    import { GlobalSnapshot } from ${from("globalSnapshot.ts")};
+    import { keepLivePositions } from ${from("livePositionsStore.ts")};
+    import { SwimPlanStore } from ${from("swimSfdps.ts")};
+    import { startPlanHistoryPersistence } from ${from("flightPlans.ts")};
+    // bot.ts listens first and exits only after its own network call
+    process.on("SIGTERM", async () => { await new Promise((r) => setTimeout(r, 20)); process.exit(0); });
+    const dir = ${JSON.stringify(dir)};
+    const s = new GlobalSnapshot();
+    keepLivePositions(s, { dir, env: {} as NodeJS.ProcessEnv, isPrivate: () => false });
+    startPlanHistoryPersistence(new SwimPlanStore(), dir, 3_600_000, () => false);
+    s.restore([{ hex: "a00001", lon: -80, lat: 35, altFt: null, gsKt: null, trk: null, callsign: null, type: null, cat: null, gnd: false, reg: null, src: "adsbfi", via: "viewport", seenAt: Date.now() }]);
+    setInterval(() => {}, 1_000);
+    console.log("READY");
+  `);
+  const p = spawn(process.execPath, ["--import", "tsx", script], { cwd: path.join(here, ".."), stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise<void>((resolve, reject) => {
+    p.stdout.on("data", (b: Buffer) => { if (b.toString().includes("READY")) resolve(); });
+    p.on("exit", (code) => reject(new Error(`stopped early (${code})`)));
+  });
+  const files = () => fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+  assert.deepEqual(files(), [], "nothing written yet: the timers have not come round");
+  p.removeAllListeners("exit");
+  const code = new Promise((resolve) => p.on("exit", resolve));
+  p.kill("SIGTERM");
+  assert.equal(await code, 0);
+  assert.ok(files().includes("voltrade_derived_snapshot_live_positions.json"));
+  assert.ok(files().includes("voltrade_derived_snapshot_swim_plans.json"));
+  assert.equal(bootAt(dir, Date.now()).s.size, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
