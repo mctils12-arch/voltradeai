@@ -127898,3 +127898,9 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
+
+## 2026-12-28 [REPAIR] The pipeline incidents row counts "reports", not "asset_events"
+VERSION: v1.0.1858.
+FOUND: on the live map right after v1.0.1857, the Layers panel read "7,846 asset_events": the layer had no unit word, so the panel fell back to its internal name.
+CHANGE: one word in datamap.tsx's unit list. Nothing else.
+ROLLBACK: revert.
