@@ -14,7 +14,7 @@ NOT CHECKED: this build itself, the phone page's layout, a real phone.
 TESTS: 9 new. In the test of a fast zoom out from 16.5 to 9, more than 72 of 144 points of the view were bare with MapLibre alone, 0 now.
 FALSIFIED BY: refusals from the photo server (429 or 403) in ordinary use, or a hole in a zoom out over ground that stood sharp before.
 
-## 2026-12-28 (owner-asked, by voice 15:17 ET) [REPAIR] — THE 3D GROUND'S UNSEEN DEPTH PICTURE AT HALF SIZE (client/src/lib/groundDepth.ts + test new; loadedMap.ts) (v1.0.1902)
+## 2026-12-28 (owner-asked, by voice 15:17 ET) [REPAIR] — THE 3D GROUND'S UNSEEN DEPTH PICTURE AT HALF SIZE (client/src/lib/groundDepth.ts + test new; loadedMap.ts) (v1.0.1904)
 TERRITORY: T-CLIENT, how the ground is drawn with 3D terrain on. No layer, data source or server file. Takes over #2274 (its groundDepth.ts and measurements).
 ASK: 3D terrain is "a huge issue ... from the beginning ... are we doing the things in the most efficient way". The sharpness stays as it is.
 CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill.
