@@ -66,14 +66,17 @@ def implied_from_snapshots(snaps: dict) -> Tuple[Optional[float], Optional[float
             round(put - call, 4) if put is not None and call is not None else None)
 
 
-def premium_regime(snap: OptionsSnapshot) -> Tuple[Optional[bool], str]:
-    """Is option premium rich? By IV rank where there is one, else implied
-    against realized vol. (None, "") when neither can be read."""
+def premium_regime(snap: OptionsSnapshot) -> Tuple[Optional[str], str]:
+    """Is option premium "expensive", "fairly priced" or "cheap"? By IV rank where
+    there is one, else implied against realized vol: within 10% of each other is
+    fairly priced. (None, "") when neither can be read."""
     if snap.iv_rank is not None:
-        return snap.iv_rank >= 50, f"IV rank {snap.iv_rank:.0f}"
+        level = "expensive" if snap.iv_rank >= 50 else "cheap" if snap.iv_rank <= 30 else "fairly priced"
+        return level, f"IV rank {snap.iv_rank:.0f}"
     if snap.iv_30d is not None and snap.hv_30d:
-        return snap.iv_30d >= snap.hv_30d * 1.1, (
-            f"implied volatility {snap.iv_30d:.0%} against {snap.hv_30d:.0%} realized")
+        level = ("expensive" if snap.iv_30d >= snap.hv_30d * 1.1
+                 else "cheap" if snap.iv_30d <= snap.hv_30d * 0.9 else "fairly priced")
+        return level, f"implied volatility {snap.iv_30d:.0%} against {snap.hv_30d:.0%} realized"
     return None, ""
 
 
@@ -90,14 +93,15 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
     """Map verdict + IV regime + expected move to one defined-risk structure.
 
     Premium-rich regimes (premium_regime) favor *selling* premium (credit
-    spreads); cheap regimes favor *buying* it (debit spreads). Strikes are placed
+    spreads); cheap and fairly priced ones favor *buying* it (debit spreads). Strikes are placed
     ~1 expected move out of the money. Neutral verdicts get an iron condor when
     premium is rich, otherwise a stand-aside.
     """
     direction = _direction(verdict)
     em = snap.expected_move_30d
-    rich, basis = premium_regime(snap)  # rich → sell premium
-    if rich is None or not em:
+    level, basis = premium_regime(snap)
+    rich = level == "expensive"  # rich → sell premium
+    if level is None or not em:
         return OptionsStrategy(
             structure="No options idea",
             direction=direction,
@@ -108,7 +112,8 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
     def strike(mult: float) -> str:
         if not price:
             return f"~{mult:+.0%} from spot"
-        return f"~${price * (1 + mult * em):.0f}"
+        # Whole dollars would put both strikes of a $2 stock at "$2".
+        return f"~${price * (1 + mult * em):.{0 if price >= 100 else 2}f}"
 
     if direction == "neutral":
         if rich:
@@ -132,13 +137,16 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
             max_risk_note="No position.",
         )
 
+    def buying(side: str) -> str:
+        return f"buy cheap {side}" if level == "cheap" else f"buy {side} for a set cost"
+
     bullish = direction == "bullish"
     if bullish and rich:
         structure, verb = "Bull put credit spread", "sell premium below spot"
         legs = [f"Sell put {strike(-1)}", f"Buy put {strike(-2)} (protection)"]
         risk = "Max loss = strike width − net credit; max gain = net credit if price holds above the short put."
     elif bullish and not rich:
-        structure, verb = "Bull call debit spread", "buy cheap upside"
+        structure, verb = "Bull call debit spread", buying("upside")
         legs = [f"Buy call {strike(+0.25)} (near spot)", f"Sell call {strike(+1.5)}"]
         risk = "Max loss = net debit paid; max gain = strike width − net debit."
     elif not bullish and rich:
@@ -146,15 +154,16 @@ def build_strategy(verdict: str, price: Optional[float], snap: OptionsSnapshot) 
         legs = [f"Sell call {strike(+1)}", f"Buy call {strike(+2)} (protection)"]
         risk = "Max loss = strike width − net credit; max gain = net credit if price stays below the short call."
     else:
-        structure, verb = "Bear put debit spread", "buy cheap downside"
+        structure, verb = "Bear put debit spread", buying("downside")
         legs = [f"Buy put {strike(-0.25)} (near spot)", f"Sell put {strike(-1.5)}"]
         risk = "Max loss = net debit paid; max gain = strike width − net debit."
 
     return OptionsStrategy(
         structure=structure,
         direction=direction,
-        rationale=(f"Verdict is {direction}; options look {'expensive' if rich else 'cheap'} ({basis}), so "
-                   f"{verb}. Strikes anchored to a ~{em:.0%} expected move."),
+        rationale=(f"Verdict is {direction}; options look {level} ({basis}), so "
+                   f"{verb}. Strikes anchored to a ~{em:.0%} expected move"
+                   + (", taken from the stock's past moves" if snap.expected_move_basis == "realized" else "") + "."),
         legs=legs,
         max_risk_note=risk + " Defined-risk; education only.",
     )

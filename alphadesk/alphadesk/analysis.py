@@ -223,7 +223,7 @@ def score_options(s: OptionsSnapshot) -> Pillar:
     score = _weighted(factors)
     # The options idea below calls premium expensive or cheap by premium_regime; say the same here.
     from .options import premium_regime
-    rich = premium_regime(s)[0]
+    rich = premium_regime(s)[0] == "expensive"
     note = "" if score is None else "Options pricing in elevated risk." if score < 45 else \
         "No unusual fear in the options, though they cost more than the stock's recent moves." if rich else \
         "Calm options pricing."

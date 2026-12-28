@@ -1,6 +1,8 @@
 // The words Smart money, Structure and Research show for what insights.py and
 // alphadesk answer (2026-12-27). The server's sentences stay as they are; the
 // page says them in its own words here. Figures are carried across as written.
+import { dayWords } from "./dayWords";
+import { priceWords } from "./tradePlan";
 import { stripPictographs } from "./tradeWords";
 
 /** A server sentence without pictographs, dash asides or arrows used as words. */
@@ -44,6 +46,22 @@ export function insightWords(text: string | null | undefined): string {
  *  simply has none; an outage must never read as a fact about the stock. */
 export function missingLine(reason: string | null | undefined, none: string): string {
   return /failed|unavailable/i.test(reason ?? "") ? "This could not be loaded right now. Try again in a few minutes." : none;
+}
+
+/** Research: the price with the day of its trade, in New York. Without a trade time, the price alone. */
+export function priceLine(price: number | null | undefined, asOf: string | null | undefined): string {
+  if (typeof price !== "number" || !Number.isFinite(price)) return "Price not available";
+  return asOf ? `${priceWords(price)}, as of ${dayWords(asOf)}` : priceWords(price);
+}
+
+/** Research: a last trade more than about a week of trading old. */
+export function oldPriceLine(stale: boolean | null | undefined, asOf: string | null | undefined): string | null {
+  return stale ? `The last trade we have is from ${dayWords(asOf)}. The price and everything measured against it may be out of date.` : null;
+}
+
+/** Research: what an expected move rests on when no option quote gave a volatility. */
+export function moveBasis(basis: string | null | undefined): string | undefined {
+  return basis === "realized" ? "From the stock's past moves, not from option prices" : undefined;
 }
 
 /** The filing summary. Without a language model the engine scans for keywords and tells the developer so. */

@@ -4,7 +4,7 @@ import { useQuery, useIsFetching } from "@tanstack/react-query";
 import { apiRequest, retryTransient, transientRetryDelay } from "@/lib/queryClient";
 import { ON_FOCUS } from "@/lib/liveRefresh";
 import { extractErrorMessage } from "@/lib/errorText";
-import { filingWords, tidyText } from "@/lib/insightWords";
+import { filingWords, moveBasis, oldPriceLine, priceLine, tidyText } from "@/lib/insightWords";
 import { dayWords, stripPictographs } from "@/lib/tradeWords";
 import type { VerdictTone } from "@/lib/verdictTone";
 import { Button, Direction, Facts, Figure, Group, Meter, Notice, type Tone } from "@/components/house";
@@ -48,6 +48,7 @@ interface OptionsView {
   snapshot: {
     iv_rank?: number | null;
     expected_move_30d?: number | null;
+    expected_move_basis?: string | null;
     hv_30d?: number | null;
     iv_30d?: number | null;
     put_call_skew?: number | null;
@@ -84,6 +85,7 @@ interface ResearchReport {
   ticker: string;
   as_of: string;
   price: number;
+  price_stale?: boolean;
   verdict: string;
   conviction: number;
   composite_score: number;
@@ -181,6 +183,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
   const news = data.catalyst?.news ?? [];
   const filing = data.filing_read;
   const opts = data.options;
+  const oldPrice = oldPriceLine(data.price_stale, data.as_of);
   // The engine repeats some part notes in its reads: each is shown once, the filing summary under Filings
   const partNotes = data.pillars.map((p) => p.note).filter(Boolean);
   const unlessNoted = (text: string) => (partNotes.includes(text) ? undefined : tidyText(text));
@@ -200,7 +203,8 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
         </Notice>
       )}
 
-      <Group title={data.ticker} meta={<>${data.price?.toFixed(2)}, as of {dayWords(data.as_of)}</>}>
+      <Group title={data.ticker} meta={priceLine(data.price, data.as_of)}>
+        {oldPrice && <Notice tone="warn" title="This price is old">{oldPrice}</Notice>}
         <div className="vt-h-verdict"><Direction tone={wordTone(data.verdict)} size={22}>{sentence(data.verdict)}</Direction></div>
         <p className="vt-h-note" style={{ marginTop: 4 }}>
           Model conviction {data.conviction?.toFixed(0)}/100, overall score {data.composite_score?.toFixed(0)}/100
@@ -235,7 +239,7 @@ export function ResearchBody({ ticker }: { ticker: string | null }) {
         <Group title="Options strategy">
           <Facts items={[
             ...(opts.snapshot.iv_rank != null ? [{ label: "IV rank", value: opts.snapshot.iv_rank.toFixed(0) }] : []),
-            ...(opts.snapshot.expected_move_30d != null ? [{ label: "Expected move, 30 days", value: `~${(opts.snapshot.expected_move_30d * 100).toFixed(1)}%` }] : []),
+            ...(opts.snapshot.expected_move_30d != null ? [{ label: "Expected move, 30 days", value: `~${(opts.snapshot.expected_move_30d * 100).toFixed(1)}%`, sub: moveBasis(opts.snapshot.expected_move_basis) }] : []),
             ...(opts.snapshot.hv_30d != null ? [{ label: "Realized volatility, 30 days", value: `${(opts.snapshot.hv_30d * 100).toFixed(0)}%` }] : []),
           ]} />
           <p className="vt-h-lead">{opts.strategy.structure}, <Direction tone={wordTone(opts.strategy.direction)}>{opts.strategy.direction}</Direction></p>

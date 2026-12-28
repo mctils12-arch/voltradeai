@@ -61,7 +61,9 @@ class MarketAdapter:
                 prev = float(blist[-1]["c"])
         except Exception:
             pass
-        return Quote(ticker=t, price=round(price, 2), prev_close=prev)
+        # A price under $1 is quoted to four decimals: two would read $0.0853 as $0.09.
+        return Quote(ticker=t, price=round(price, 4 if price < 1 else 2), prev_close=prev,
+                     traded_at=latest["trade"].get("t"))
 
     def price_history(self, ticker: str, days: int = 365) -> List[PriceBar]:
         t = ticker.upper()

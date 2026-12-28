@@ -40,6 +40,7 @@ class DataProvider(Protocol):
     def market_context(self) -> MarketContext: ...
     def options(self, ticker: str) -> OptionsSnapshot: ...
     def news(self, ticker: str, days: int = 30) -> List[NewsItem]: ...
+    def company_names(self, ticker: str) -> List[str]: ...
     @property
     def name(self) -> str: ...
 
@@ -159,6 +160,7 @@ class SampleProvider:
             iv_rank=round(_between(t, "ivrank", 8, 92), 1),
             put_call_skew=round(_between(t, "skew", 0.0, 0.06), 3),
             expected_move_30d=expected_move(iv, 30),
+            expected_move_basis="implied",
         )
 
     def news(self, ticker: str, days: int = 30) -> List[NewsItem]:
@@ -173,6 +175,9 @@ class SampleProvider:
                      summary="Mixed analyst commentary on the sector.",
                      source="sample", date="2026-01-01"),
         ]
+
+    def company_names(self, ticker: str) -> List[str]:
+        return []
 
 
 def _sample_filing_text(t: str, form: str) -> str:
@@ -212,6 +217,7 @@ class LiveProvider:
         self._fetch_yahoo = yahoo_info or yahoo.fetch_info
         self._yahoo: dict = {}
         self._yahoo_lock = threading.Lock()
+        self._polygon_name = ""
 
     @staticmethod
     def _read(what: str, fn, *a):
@@ -229,6 +235,12 @@ class LiveProvider:
             if ticker not in self._yahoo:
                 self._yahoo[ticker] = self._read("yahoo", self._fetch_yahoo, ticker) or {}
             return self._yahoo[ticker]
+
+    def company_names(self, ticker: str) -> List[str]:
+        """The company's legal name from the sources a report already reads."""
+        info = self._yahoo_info(ticker)
+        names = [info.get("longName"), info.get("shortName"), self._polygon_name]
+        return [n for n in names if isinstance(n, str) and n.strip()]
 
     def quote(self, ticker: str) -> Quote:
         q = self._read("quote", self.market.quote, ticker) if self.market else None
@@ -258,6 +270,7 @@ class LiveProvider:
             ref = self._read("polygon reference", self.market.polygon_reference, ticker) or {}
             shares = (ref.get("share_class_shares_outstanding")
                       or ref.get("weighted_shares_outstanding"))
+            self._polygon_name = str(ref.get("name") or "")
             if shares:
                 out.shares_outstanding = float(shares)
         if self.market and self.keys.have_finnhub:
@@ -313,6 +326,7 @@ class LiveProvider:
                 print(f"[alphadesk] option quotes: {len(chain)} contracts, no volatility in them", file=sys.stderr)
         vol = out.iv_30d or out.hv_30d
         out.expected_move_30d = opt.expected_move(vol, 30) if vol else None
+        out.expected_move_basis = ("implied" if out.iv_30d else "realized") if vol else None
         return out
 
     def news(self, ticker: str, days: int = 30) -> List[NewsItem]:
