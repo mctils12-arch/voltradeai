@@ -3,6 +3,22 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — EVERY PLANE FLIES ON THROUGH A SHORT GAP, HEIGHT INCLUDED (client/src/lib/air/gapFlight.ts, fleetMotion.ts new; planeMotion.ts, airLayer.ts, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, live planes. Draft on claude/map-sweep-planes; the card's words go to the owner with a picture first.
+ASK: "if you lose ADS-B data for a short period of time, you already know its altitude and its direction if it was descending or climbing, and you can just sort of calculate off of that".
+WAS: the tapped plane went on for 2 minutes at its last speed and track, with its height standing still. Every other plane was put down where it had been when it was last heard, glided 25 s, froze, and took the next answer in one step; one that dropped out of an answer vanished at once.
+MEASURED on adsb.lol's recorded flights of Dec 22 (ODbL; one 130 MB stretch of the day's file, 3,091 aircraft), 28,091 gaps cut into 2,347 planes. Off the real place, half / 9 in 10:
+  after 30 s  142 m / 1.2 km    after 1 min  562 m / 3.4 km    after 2 min  2.4 / 9.2 km    after 5 min  11.7 / 35 km    (standing still: 2.4, 4.9, 10 and 23 km, half)
+  cruise after 2 min 258 m / 4.8 km, climb 3.1 / 11.9, descent 1.5 / 8.4, low descent 3.1 / 7.4
+Height off, half: a climb after 30 s 144 ft (held 812), after 2 min 940 (3,485); a descent 70 (697) and 525 (2,506). In cruise the rate is noise: under 300 fpm the height holds.
+Landings, off the real place 60 s after touchdown, report 30 s before it, half: flying on 3.3 km, stopping dead at the field 1.5, slowing to a stop over 30 s 0.56 (1,288 landings).
+SO: 2 minutes for every plane at 40 kt or more, 30 s below that; the last climb rate; the height ends at the field and the plane rolls to a stop there. Keeping a turn going was no better in the middle (154 against 142 m after 30 s), so a turn is still not made up.
+CHANGED: 1) gapFlight.ts holds those rules, for the tapped plane and for all others. 2) fleetMotion.ts flies every other plane on from its own report, at that report's own time, closes on a new report over 1.5 to 12 s, and keeps one that drops out until its report is 2 minutes old. The worldwide view from far out is as it was. 3) The tapped plane's height, tag and card show one number, worked out the same way. 4) Past 30 s the card says "Estimated, last heard 48s ago" under its four readouts and the tag says "estimated"; past 2 minutes "Last known position". The long sentence is the tooltip.
+REPLAYED through the page's own code, 1,200 recorded flights, an answer every 15 s with reports 2 to 10 s old: off the real place, half, 1,275 m before and 32 m after; the largest step in 1,000, 2,384 m before and 184 m after. With a minute's gap in every three: planes on the map 67% of the time before, 99% after.
+COST (this cloud computer): an answer with 3,000 planes 0.9 ms, a step (every 300 ms) 0.5 ms, nothing per frame. NOT TIMED YET: the map itself, before and after, in the owner's browser.
+NOT COVERED: ships (next); a plane that turns inside the gap; the selected altitude the autopilot sends is not used (it changed the middle error after 2 min from 940 to 807 ft).
+TESTS: fleetMotion 12. ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
 TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
 ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".

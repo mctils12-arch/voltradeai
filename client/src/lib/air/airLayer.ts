@@ -870,11 +870,12 @@ export class AirLayer implements CustomLayerInterface {
    *  below the hand-off zoom (layer not drawn), with no planes, past the
    *  honesty cap (frozen — an identical frame), or unwired. At close zooms
    *  renderInner's per-frame self-repaint takes over (shouldGlidePerFrame);
-   *  the extra tick there coalesces harmlessly. */
-  glideRepaintTick(): void {
+   *  the extra tick there coalesces harmlessly. `step` writes each plane's
+   *  place and speed as of now into the buffer first. */
+  glideRepaintTick(step?: (inst: Float32Array) => void): void {
     if (!this.map || this.tickAnchorMs == null || this.count === 0) return;
     if (this.map.getZoom() < this.minZoom) return;
-    if (airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
+    if (!step && airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
     // terrain saturation (probe 2026-07-31, research/experiments.md): an
     // active terrain mesh multiplies every forced frame ~7-10x, and once
     // the governor says the renderer is drowning, parity-halving cannot
@@ -889,6 +890,12 @@ export class AirLayer implements CustomLayerInterface {
     // is paid per frame ∝ loaded tiles; continuous repaints leave weak
     // machines zero recovery time and fragile GPUs eventually reset)
     if (isOverloaded() && (this.overloadParity = !this.overloadParity)) return;
+    if (step && this.inst) { // positions as of now (lib/air/fleetMotion); the shader takes them on to the next step
+      step(this.inst);
+      this.tickAnchorMs = this.now();
+      this.instDirty = true;
+      this.craftPlanAt = -1e9; // the 3D models are packed from the same numbers, in the same frame
+    }
     this.map.triggerRepaint();
   }
 
