@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1889; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
+TERRITORY: T-CLIENT, the selected plane's trail. Draft: the owner sees it before it goes live.
+FOUND: a jet landing at CLT had a hole of about nine minutes in its trail and its altitude chart, right before the landing. The server holds a plane's day for ten minutes, so a plane picked again got a day that ended up to ten minutes ago; our own fixes begin when it is picked, and the page read the day once and never again.
+CHANGED: when the day ends more than three minutes before our own fixes begin, it is read again once the server would answer afresh, at most three times for one plane, because those reads count against a daily limit. TESTS: wholeFlight 1 new.
+SEEN IN THE OWNER'S BROWSER (14:57 to 15:04 ET, 2560 x 1249 and 360 x 700, live planes), for the two entries below: a jet that had just landed at CLT is level on the 3D ground, "On the ground", 0 ft above it; the far trail fades with the ground; Inspect, Stand back and Follow work on a jet at 34,000 ft.
+STILL OPEN: a trail shows through a mountain in front of it. Real sizes for planes and ships on the ground come from a change that joins this one.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 14:13 ET) [PRODUCT] — A PAST FLIGHT HAS THE MAP TO ITSELF, WITH THE RECORDED PLANES OF THAT DAY AROUND IT (client/src/lib/air/pastFlight.ts, pastSky.ts new; datamap.tsx, PastFlightBar.tsx, airLayer.ts, detailCard.ts, index.css)
 TERRITORY: T-CLIENT, the selected plane and the flight log. Reads the three past flight answers of the server draft (#2270); without them it falls back to our own archive. Draft: the owner sees it before it goes live.
 ASK: "when I click on a past flight it get weird it should just show me the past flight not what it currently doing"; "it shouldn't show other planes that are live as it does this but if we have the past data on the real planes from the past flight we could add those"; "you could access when watched as well".
