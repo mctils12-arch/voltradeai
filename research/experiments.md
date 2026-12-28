@@ -127621,7 +127621,7 @@ FOUND: AIS sends 102.3 kt for "speed not available" and 360 for "course not avai
 CHANGED: 1 aisSog and aisCog hold the rule once, used by both feeds. 2 the map draws a heading line only for a ship with a course and a real speed (vesselDrawsHeadingLine), which also drops the off-scale 102.2. A side effect: the ship card, the cable ships and the port anchorage counts no longer read 102 kt for these ships.
 NOT CHANGED: archived rows written before this keep the raw 102.3; a ship with no course still points north.
 
-## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1831)
+## 2026-12-27 (owner's phone, 19:25 ET) [PRODUCT] — One pinch from the Earth into space and back on a phone, a clear Earth from far out, boxes that resize where they have a scroll bar, and a page that takes a new version by itself (client/src/lib/{farEarth,freshVersion,panelFrames}.ts, client/src/lib/celestial/spaceFrame.ts, client/src/lib/orbital/{farCrowd,satLayer}.ts, client/src/pages/datamap.tsx, client/src/index.css, client/src/mapClear.css) (v1.0.1842)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (owner, verbatim): "it is rendering slow and on mobile I can go to space maxes out on the earth", with three phone screenshots.
 FOUND:
