@@ -5302,7 +5302,7 @@ export default function DataMapPage() {
   useEffect(() => subscribeWatchlist(() => setWlTick((t) => t + 1)), []);
   const [cardTrips, setCardTrips] = useState<{ hex: string; trips: any[]; coverageNote: string; error?: boolean } | null>(null);
   const [tripReplay, setTripReplay] = useState<number | null>(null); // start_t of the replayed trip
-  const tripName = pastFlightName(cardTrips?.trips.find((t: any) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
+  const tripName = pastFlightName(cardTrips?.trips.find((t) => t.start_t === tripReplay), detail?.facts?.find((f) => f.label === "Reg")?.value);
   const tripReplayRef = useRef<number | null>(null);
   tripReplayRef.current = tripReplay;
   /** leaves a past flight (set beside showTrail, whose track it puts back); false when none is on the map */
