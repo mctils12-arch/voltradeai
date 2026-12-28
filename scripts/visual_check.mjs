@@ -5218,6 +5218,18 @@ async function main() {
       args: GL_ARGS,
     });
   }
+  // Where several things sit under one click the page asks which one is meant (hooks/useTapPick.tsx). A battery about
+  // one layer means the nearest, the first in that list; the tap battery sets __vtKeepPickList and reads the list.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (o) => {
+    const ctx = await newContext(o);
+    await ctx.addInitScript(() => {
+      new MutationObserver(() => {
+        if (!window.__vtKeepPickList) document.querySelector(".vt-pick-menu button")?.click();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    return ctx;
+  };
   const srv = await startServer();
   const port = srv.address().port;
   mkdirSync(OUT, { recursive: true });
@@ -17474,7 +17486,7 @@ async function main() {
         let fol = false;
         for (let i = 0; i < 30 && !(fol = await following()); i++) await page.waitForTimeout(200);
         if (!fol) fail(`@${tag}: the Follow button did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
-        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: q.left + q.width * (ph ? 0.5 : 0.72), y: q.top + q.height * 0.4, w: q.width, h: q.height }; }, phone);
+        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(), x = q.left + q.width * (ph ? 0.5 : 0.72); const y = [0.4, 0.2, 0.6].map((f) => q.top + q.height * f).find((y) => document.elementFromPoint(x, y)?.classList.contains("maplibregl-canvas")) ?? q.top + q.height * 0.4; return { x, y, w: q.width, h: q.height }; }, phone); // a spot no panel covers
         // a PAN: one finger on a phone (CDP touch → pointerType "touch"); on a desktop the plane view's mouse
         // pan, a right-button drag (its left drag orbits the plane)
         const cdp = phone ? await ctx.newCDPSession(page) : null;
@@ -18502,6 +18514,101 @@ async function main() {
     } finally { await bars.close(); }
     console.log("\n[SPACE PINCH] " + JSON.stringify(spInfo) + (spFailures.length ? "\n  ✗ " + spFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-spacepinch", width: 412, label: "space pinch", screenshot: path.join(OUT, "data-spacepinch-412.png"), tti: null, perf: {}, failures: spFailures, warnings: [], info: { spacepinch: spInfo } });
+  }
+
+  // ── TAP battery (2026-12-27, owner: "hard to tell what ur click on and then it click on the wrong thing") ──
+  // Two test sites and a test plane over one test alert area: a tap beside the lone one opens it (not the area it stands on) and rings
+  // it; a tap between the two that stand close (two layers) asks which, and the second choice opens the second; a tap on open ground of the
+  // area opens the area and outlines it; closing the card takes the mark away. With a mouse, the name is there before
+  // the click. `--page tappick` alone.
+  if (!only || only === "data" || only === "tappick") {
+    const tkFailures = [], tkInfo = {};
+    for (const w of [412, 1280]) {
+      const fail = (m) => tkFailures.push(`tap ${w}: ` + m);
+      const phone = w < 768;
+      const ctx = await browser.newContext(phone ? { viewport: { width: w, height: 760 }, hasTouch: true, isMobile: true } : { viewport: { width: w, height: 800 } });
+      const page = await ctx.newPage();
+      try {
+        const zoom = phone ? 5 : 6;
+        await page.addInitScript((zoom) => {
+          window.__vtKeepPickList = true;
+          localStorage.setItem("vt-map-globe", "1");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["superfund", "aircraft", "alerts", "boundaries"], camera: { lng: -98, lat: 39, zoom, bearing: 0, pitch: 0 } }));
+        }, zoom);
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        const edit = (re, change) => page.route(re, async (route) => {
+          try { const res = await route.fetch(), body = await res.json();
+            change(body);
+            await route.fulfill({ response: res, json: body });
+          } catch { await route.abort().catch(() => {}); } // a lost read is asked again by the page
+        });
+        await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30], ["Low site", -98, 37.3]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
+        // the row is made here: the harness answers a small view with no row to copy, and a plane without an address is not drawn
+        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
+        await page.route(/\/api\/data\/aircraft\/global/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+        await edit(/\/api\/data\/alerts(\?|$)/, (d) => { d.alerts = [{ id: "fx.area", event: "Flood Watch", severity: "Moderate", area: "Test area", ends: null, rings: [[[-101, 36], [-95, 36], [-95, 42], [-101, 42], [-101, 36]]] }]; d.count = 1; });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        const drawn = () => page.evaluate(() => { const m = window.__vtMap; const n = (id) => (m?.getLayer(id) ? m.queryRenderedFeatures({ layers: [id] }).length : 0); return n("superfund-pts") >= 2 && n("aircraft-sym") >= 1 && m.getPaintProperty("aircraft-sym", "icon-opacity") !== 0 && n("alerts-fill") >= 1 && m.loaded() && !m.isMoving(); }).catch(() => false);
+        let up = false;
+        for (let i = 0; i < 80 && !(up = await drawn()); i++) await page.waitForTimeout(300);
+        if (!up) { fail("the test sites and the test area were not drawn"); continue; }
+        const at = (lng, lat, dx = 0, dy = 0) => page.evaluate(([lng, lat, dx, dy]) => { const m = window.__vtMap, p = m.project([lng, lat]), r = m.getCanvas().getBoundingClientRect(); return { x: r.left + p.x + dx, y: r.top + p.y + dy }; }, [lng, lat, dx, dy]);
+        const tap = async (p) => { if (phone) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); await page.waitForTimeout(700); };
+        const see = () => page.evaluate(() => ({
+          card: document.querySelector('.vt-site-card[role="dialog"]')?.innerText.replace(/\s+/g, " ").slice(0, 60) ?? null,
+          list: [...document.querySelectorAll(".vt-pick-menu button b")].map((b) => b.textContent),
+          ring: document.querySelector(".vt-pick-ring:not([hidden])")?.getAttribute("data-on") ?? null,
+          tip: document.querySelector(".vt-pick-tip:not([hidden])")?.textContent ?? null,
+          outline: !!window.__vtMap.getLayer("vt-picked-area"),
+        }));
+        const back = async () => {
+          await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+          await page.evaluate((zoom) => { const m = window.__vtMap; m.stop(); m.setPadding({ top: 0, right: 0, bottom: 0, left: 0 }); m.jumpTo({ center: [-98, 39], zoom }); }, zoom);
+          await page.waitForTimeout(700);
+        };
+        const info = (tkInfo[w] = {});
+        const beside = await at(-98, 40.5, 0, phone ? 16 : 8);
+        if (!phone) {
+          await page.mouse.move(beside.x - 30, beside.y + 30); await page.mouse.move(beside.x, beside.y); await page.waitForTimeout(300);
+          info.hover = await see();
+          if (!/^Lone site · /.test(info.hover.tip ?? "") || info.hover.ring !== "near") fail(`the mouse beside a site shows ${JSON.stringify(info.hover)}`);
+        }
+        await tap(beside);
+        info.beside = await see();
+        if (!/Lone site/.test(info.beside.card ?? "") || info.beside.ring !== "picked") fail(`a tap beside the lone site gave ${JSON.stringify(info.beside)}`);
+        await page.screenshot({ path: path.join(OUT, `data-tappick-${w}.png`) });
+        const ringAt = await page.evaluate(() => { const b = document.querySelector(".vt-pick-ring:not([hidden])")?.getBoundingClientRect(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+        if (ringAt) await tap(ringAt);
+        info.again = await see();
+        if (info.again.list.join() !== "Lone site,Flood Watch") fail(`a second tap on the picked site gave ${JSON.stringify(info.again)}`);
+        await back();
+        if ((await see()).ring) fail("the ring outlived its card");
+        // after a jump the map finds icons by where they stood before it, until it has placed them again (a few frames)
+        await page.waitForFunction((lng) => { const m = window.__vtMap, p = m.project([lng, 38.5]); return m.queryRenderedFeatures([[p.x - 9, p.y - 9], [p.x + 9, p.y + 9]], { layers: ["aircraft-sym"] }).length; }, phone ? -97.915 : -97.93, { timeout: 8000, polling: 100 }).catch(() => {});
+        await tap(await at(phone ? -97.915 : -97.93, 38.5)); // midway: 9 and 14 px apart
+        info.over = await see();
+        if (!/NEAR1/.test(info.over.card ?? "")) fail(`a tap between a site and the plane above it gave ${JSON.stringify(info.over)}`);
+        await back();
+        await tap(await at(phone ? -97.915 : -97.93, 37.3));
+        info.two = await see();
+        if (info.two.card || !["Low site", "PARK1"].every((n) => info.two.list.slice(0, 2).includes(n)) || info.two.list[2] !== "Flood Watch") fail(`a tap between a site and a parked plane gave ${JSON.stringify(info.two)}`);
+        const second = page.locator(".vt-pick-menu button").nth(1);
+        if (phone && ((await second.boundingBox())?.height ?? 0) < 44) fail("a row of the list is too low for a finger");
+        await second.click({ timeout: 2000 }); await page.waitForTimeout(700);
+        info.chosen = await see();
+        if (!(info.chosen.card ?? "").includes(info.two.list[1]) || info.chosen.list.length) fail(`the second choice gave ${JSON.stringify(info.chosen)}`);
+        await back();
+        await tap(await at(-96.5, 39.6));
+        info.area = await see();
+        if (!/Flood Watch/.test(info.area.card ?? "") || !info.area.outline) fail(`a tap on open ground of the area gave ${JSON.stringify(info.area)}`);
+        await back();
+        if ((await see()).outline) fail("the outline outlived its card");
+      } catch (e) {
+        fail("battery stopped: " + String(e?.message || e).split("\n")[0]);
+      } finally { await ctx.close(); }
+    }
+    console.log("\n[TAP PICK] " + JSON.stringify(tkInfo) + (tkFailures.length ? "\n  ✗ " + tkFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-tappick", width: 412, label: "tap pick", screenshot: path.join(OUT, "data-tappick-412.png"), tti: null, perf: {}, failures: tkFailures, warnings: [], info: { tappick: tkInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
