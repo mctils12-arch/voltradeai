@@ -364,7 +364,7 @@ export function readAppStoreAggregateHistory(days: number, baseDir?: string): Ap
 let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; records: AppStoreRecord[] } | null = null;
 let polling = false;
 
-export function latestAppStoreRankings(): { at: number; records: AppStoreRecord[] } | null {
+export function latestAppStoreRankings(): { at: number; fromSaved?: boolean; records: AppStoreRecord[] } | null {
   return cache;
 }
 

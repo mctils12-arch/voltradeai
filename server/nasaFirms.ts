@@ -381,7 +381,7 @@ export function readFireHistory(days = 7, baseDir?: string, nowMs?: number, maxD
 let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; detections: FireDetection[] } | null = null;
 let polling = false;
 
-export function latestFirms(): { at: number; detections: FireDetection[] } | null {
+export function latestFirms(): { at: number; fromSaved?: boolean; detections: FireDetection[] } | null {
   return cache;
 }
 

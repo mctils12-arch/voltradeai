@@ -334,7 +334,7 @@ export async function runClinicalTrialsOnce(
 let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; tracked: number; events: TrialEvent[] } | null = null;
 let polling = false;
 
-export function latestClinicalTrials(): { at: number; tracked: number; events: TrialEvent[] } | null {
+export function latestClinicalTrials(): { at: number; fromSaved?: boolean; tracked: number; events: TrialEvent[] } | null {
   return cache;
 }
 
