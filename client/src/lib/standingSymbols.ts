@@ -128,6 +128,16 @@ export function parseStanding(id: string): { icon: string; color: number[] } | n
   return color ? { icon, color } : null;
 }
 
+/** How far above its spot the middle of a standing sign is drawn, in pixels (a far one stands a little lower);
+ *  0 for a flat symbol. `layer` is the one maplibre gives with a drawn feature, its values worked out for it. */
+export function standingLift(layer: unknown): number {
+  const layout = (layer as { layout?: Record<string, unknown> } | null | undefined)?.layout;
+  const image = layout?.["icon-image"] as { name?: string } | string | undefined, name = typeof image === "string" ? image : image?.name;
+  if (!name?.includes("^") || name === LEAD_ICON) return 0;
+  const size = layout?.["icon-size"];
+  return ((GROUNDED.test(name) ? 0 : STEM) + 17) * LARGER * (typeof size === "number" ? size : 1);
+}
+
 // ── the layers ──
 type Json = unknown;
 /** the part of a maplibre map this needs */
@@ -171,6 +181,8 @@ export function standingLayout(get: { layout(p: string): Json; paint(p: string):
     "icon-image": typeof facing === "string" && typeof color === "string" ? `${facing}^${color}` : ["concat", facing, "^", color],
     "icon-anchor": "bottom", "icon-offset": [0, (H - GROUND) * LARGER],
     "icon-rotate": 0, "icon-rotation-alignment": "viewport", "icon-pitch-alignment": "viewport",
+    // all shown, ranked: standing, the near one covers the far one
+    ...(get.layout("icon-allow-overlap") === true && get.layout("symbol-sort-key") !== undefined ? { "symbol-z-order": "viewport-y" } : {}),
     // a count beside the symbol goes up with it
     ...(words && get.layout("text-anchor") === "left" ? { "text-offset": [1.2, -2.2] } : {}),
   };
