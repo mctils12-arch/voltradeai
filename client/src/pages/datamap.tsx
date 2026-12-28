@@ -216,6 +216,7 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { installMapOpening } from "@/lib/mapOpening";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -391,6 +392,7 @@ import { EPA_AQI_CATEGORIES } from "@/lib/aqIndex";
 import { Snowflake } from "lucide-react";
 import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
+import { addAssetEventLayers, removeAssetEventLayers, incidentDetail, changeDetail, assetEventSource, assetEventCount, assetEventStatusLine, assetEventLegendRows, INCIDENT_LAYER_ID, CHANGE_LAYER_ID, ASSET_EVENT_TILES, ASSET_EVENT_META, type AssetEventMeta, type EventProps } from "@/lib/assetEvents";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
 import { addRefineryLayer, removeRefineryLayer, refineryDetail, refineryStatusNote, REFINERY_LAYER_ID, REFINERY_DATA_URL, REFINERY_KIND_ORDER, REFINERY_KIND_ICON, REFINERY_KIND_LABEL, REFINERY_CAP_ORDER, REFINERY_CAP_COLOR, REFINERY_CAP_LABEL, REFINERY_NOT_SHOWN_NOTE, type RefineryProps } from "@/lib/refineries";
@@ -1206,6 +1208,7 @@ const LAYER_GROUP: Record<string, string> = {
   powergrid_hifld: "facilities", powergrid_hifld_sub: "facilities", powergrid_hifld_plants: "facilities",
   submarine_cables: "facilities",
   pipelines: "facilities",
+  asset_events: "facilities",
   wind_turbines: "facilities",
   dams: "facilities",
   comm_towers: "facilities",
@@ -1691,6 +1694,7 @@ function TrackedPlanesPanel({ onOpen }: {
   const [rows, setRows] = useState<Array<TrackedSignalRow & { reg: string; last_pos?: { la: number; lo: number; al: number | null } | null }>>([]);
   const [cap, setCap] = useState(20);
   const [err, setErr] = useState<string | null>(null);
+  const [ownerOnly, setOwnerOnly] = useState(false);
   const load = async () => {
     try {
       const r = await fetch("/api/data/aircraft/tracked");
@@ -1700,6 +1704,7 @@ function TrackedPlanesPanel({ onOpen }: {
       // the legend's watchlist chips read the same rows (one poll, two readers)
       publishTrackedSignals(d.planes || []);
       setCap(d.cap ?? 20);
+      setOwnerOnly(d.owner_only === true);
       setErr(null);
     } catch { setErr("tracked list unavailable"); }
   };
@@ -1731,6 +1736,7 @@ function TrackedPlanesPanel({ onOpen }: {
       if (r.ok) setRows(d.planes || []);
     } catch { /* next 30s refresh corrects */ }
   };
+  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. Sign in to see and change them.</span>;
   return (
     <div className="vt-field-controls" role="group" aria-label="Nonstop tracked planes" data-testid="tracked-planes">
       <span className="vt-legend-note">
@@ -2128,7 +2134,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.asset_events || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2174,6 +2180,12 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={st} className="vt-legend-item" data-vt-platform-status={st} data-vt-icon={PLATFORM_STATUS_ICON[st]} data-vt-status-color={PLATFORM_STATUS_COLOR[st]}><img src={iconDataURL(PLATFORM_STATUS_ICON[st], PLATFORM_STATUS_COLOR[st])} width={15} height={15} alt="" aria-hidden /> {PLATFORM_STATUS_LABEL[st]}</span>
                     ))}
                     <span className="vt-legend-note">Offshore platforms: BOEM (US Gulf), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Symbol = structure type, colour = status. {PLATFORM_NOT_SHOWN_NOTE}</span>
+                  </>
+                )}
+                {enabled.asset_events && (
+                  <>
+                    {assetEventLegendRows().map((r) => <LegendIcon key={r.key} icon={r.icon} color={r.color} label={r.label} />)}
+                    <span className="vt-legend-note">Pipeline incidents: US PHMSA operator reports since 2010 (public domain), shown as filed: raw records, nothing inferred. Zoomed far out, only reports with a death or injury are drawn.</span>
                   </>
                 )}
                 {enabled.data_centers && (
@@ -4781,6 +4793,9 @@ export default function DataMapPage() {
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
         installLoadedMap(map);
+        // While layers arrive: their data goes to the map workers in one copy and
+        // the graphics programs are built beside the page (lib/mapOpening.ts).
+        installMapOpening(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -10834,6 +10849,42 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.wind_turbines, mapReady, setStatus]);
+
+  // ── pipeline incidents (RAW; US PHMSA operator reports since 2010, compiled by
+  // scripts/asset_events_build.py into PMTiles; status changes between two of our builds join
+  // when the file carries them). Layer defs, legend, cards and status line in
+  // lib/assetEvents.ts. Zero cost when off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.asset_events) {
+      removeAssetEventLayers(map);
+      setStatus("asset_events", "off");
+      return;
+    }
+    setStatus("asset_events", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(ASSET_EVENT_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const meta: AssetEventMeta = await r.json();
+        if (signal.aborted) return;
+        const withChanges = assetEventCount(meta, "status_changes") > 0;
+        addAssetEventLayers(map, assetEventSource(`${window.location.origin}${tilePath(ASSET_EVENT_TILES)}`), withChanges);
+        const card = (id: string, detail: (p: EventProps) => ReturnType<typeof incidentDetail>) =>
+          detach.push(attachLayerInteractions(map, id, (e: { features?: Array<{ properties: EventProps }> }) => {
+            const f = e.features?.[0]; if (f) setDetail({ kind: "platform", ...detail(f.properties) });
+          }));
+        card(INCIDENT_LAYER_ID, incidentDetail);
+        if (withChanges) card(CHANGE_LAYER_ID, changeDetail);
+        setStatus("asset_events", "active", meta.summary?.count, withDatasetAge(assetEventStatusLine(meta), "asset_events"));
+      },
+      (failures) => setStatus("asset_events", "error", undefined,
+        failures === 0 ? "load failed, retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.asset_events, mapReady, setStatus]);
 
   // ── US dams (RAW; USACE National Inventory of Dams public national file, compiled by
   // scripts/dams_build.py into zoom-gated PMTiles: the biggest dams from z0, every dam

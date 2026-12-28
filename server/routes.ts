@@ -42,6 +42,7 @@ import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
 import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
+import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
 import { holdUnlistedPlan } from "./filedPlanPrivacy";
@@ -54,6 +55,7 @@ import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
@@ -957,7 +959,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // The tracked tails' PERMANENT, capped flight log (owner 2026-11-17; server/trackedPlaneLog.ts):
   // every fix any path receives for a tracked tail, written once, off the fix bus.
   const trackedLog = startTrackedPlaneLog({ tracked: () => trackedPoller.getRegistry().planes });
-  app.get("/api/data/aircraft/tracked", async (_req, res) => {
+  app.get("/api/data/aircraft/tracked", trackedForVisitors, async (_req, res) => {
     const r = trackedPoller.getRegistry();
     const trackedPacing = trackedPoller.pacing();
     const trackedBackup = trackedPoller.backupStatus();
@@ -991,14 +993,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
   });
-  app.post("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.post("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     const ok = trackedPoller.mutate((r) => addTracked(r, reg));
     if (!ok) return res.status(409).json({ error: `tracked list is full (${TRACKED_CAP}) — remove one first` });
     res.json({ ok: true, reg, planes: trackedPoller.getRegistry().planes });
   });
-  app.delete("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.delete("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     trackedPoller.mutate((r) => removeTracked(r, reg));
@@ -1045,6 +1047,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch, headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —

@@ -65,6 +65,7 @@ import { publishFixes, subscribeFixes, type FixBatch } from "./aircraftFixBus";
 import { createFastLane, ICAO_HEX_LC_RE } from "./aircraftFastLane";
 import { GlobalSnapshot, ROW_FIELDS, SNAPSHOT_CAP, encodeRow, toSnapRow, type BBox, type SnapRow } from "./globalSnapshot";
 import { startGlobalSweep, unrefTimer, type SweepHandle } from "./globalSweep";
+import { keepLivePositions } from "./livePositionsStore";
 import { createSweepFailover, FAILOVER_DEMAND_WINDOW_MS, FAILOVER_ORIGIN, type SweepFailover } from "./sweepFailover";
 import { flyItalyConfigured } from "./flyItalyFeed";
 import { FLYITALY_ADSB } from "./providers/aircraft/flyitalyadsb";
@@ -221,6 +222,9 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   readFree?: (dir: string) => number | null;
   /** the FAA LADD privacy registry the fix bus teaches (tests inject; default the process-wide one) */
   ladd?: LaddRegistry;
+  /** where the snapshot's rows are kept through a restart (livePositionsStore.ts);
+   *  null = not kept. Default: the data volume, and null with an injected fetch (tests) */
+  positionsDir?: string | null;
 } = {}): GlobalAircraftHandle {
   const env = deps.env ?? process.env;
   const now = deps.now ?? Date.now;
@@ -231,6 +235,12 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   const archiveOn = sweepArchiveEnabled(env); // off unless set (owner's decision 2026-11-17)
   const snapshot = new GlobalSnapshot();
   registerHeapGauge("globalAircraft.snapshot", () => ({ entries: snapshot.size, cap: SNAPSHOT_CAP })); // memory audit 2026-11-03 A0
+  // a release no longer empties the map: the rows still young enough to show come
+  // back at once, each at its own fix time (2026-12-28)
+  const keepDir = deps.positionsDir === undefined ? (deps.fetchImpl ? null : undefined) : deps.positionsDir;
+  const kept = keepDir === null ? null : keepLivePositions(snapshot, {
+    dir: keepDir, env, now, isPrivate: (hex, callsign) => (deps.ladd ?? laddRegistry()).isLadd(hex, callsign),
+  });
   // AIRCRAFT INTENT A (2026-10-14): mode bits / selected altitude / derived
   // state per aircraft, fed by the same bus — no extra provider calls
   const intent = new IntentStore();
@@ -492,7 +502,11 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
           ...commercialModeReadout(summary.rows_by_source, env),
           requests_not_sent: licenceRefusals(),
         },
-        snapshot: { ...summary, evict_after_s: snapshot.evictMs / 1000, cap: snapshot.cap },
+        snapshot: {
+          ...summary, evict_after_s: snapshot.evictMs / 1000, cap: snapshot.cap,
+          // the copy kept through a restart: what came back at boot, when it was last written
+          kept: kept?.status() ?? null,
+        },
         archive: {
           enabled: archiveOn,
           // plain words first: is the bulk world log on, by whose decision, how to change it
@@ -622,6 +636,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       if (liveLookup === lookup) liveLookup = null;
       clearAircraftSourceReader(sourceReader);
       unsubscribe();
+      kept?.stop();
       clearInterval(evictTimer);
       clearTimeout(foldBoot);
       clearInterval(foldTimer);

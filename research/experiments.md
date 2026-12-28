@@ -3,6 +3,30 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
+WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.
+FOUND 1 (all day, not only after a restart): the watched-planes backup asked adsb.fi OUTSIDE the shared budget and the one send lane. createTrackedBackup() takes an injected fetch to mean a test and leaves both out; routes.ts passes the real `fetch` through startTrackedPoller, so production looked like a test. Every 30 s its request landed beside the lane's, adsb.fi answered 429 to one of the two, and every path then waited 30 to 36 s. Production, 12:47 to 13:01 UTC: 14 refusals, about one a minute, each within about a second of the backup's own 30 s tick (DNS log: exactly boot + n x 30 s); adsb.fi was paused about half of those 14 minutes. The backup's refusals read "not asked for 30 s" flat, without the lane's random extra, which is how it showed. The wiring test of v1.0.1852 matched the source text and could not see this.
+FOUND 2 (every release): the worldwide snapshot is memory only, so a release drops every position. The map refills one 250 nm disc at a time; 13 minutes after this boot it held 7,709 planes and 202 of 782 discs had been answered. A close-up view opened while a feed makes us wait and nothing is held is answered 502.
+NOT A FAULT: the adsb.lol daily quota was not used up (274 of 500 left at 12:59 UTC). The zoomed-in and worldwide views are kept off it by our own rule (watched planes first) whenever its limit is 500. airplanes.live answers 403 to this server; it is asked once per half hour.
+CHANGED: the poller hands the real fetch on as "not injected", so the backup takes its turn and uses the lane; a test runs the real poller on the global fetch and reads the lane's and the budget's own counters. The snapshot's rows are written to the data volume once a minute while they change and on SIGTERM, and those still under 10 minutes old go back in at boot, each at its own fix time (true age, dimmed after 2 min as always, dropped at 10). Aircraft in the FAA privacy program are never written; in commercial mode neither are rows of a provider that mode may not ask.
+ALSO FOLLOWS: with 1,000 rows or more held at boot the failover orders its first pass by where planes are, not by airports.
+COST: an estimated 1 to 2 MB written once a minute. No rate is raised for any provider; adsb.fi is asked more steadily because it is no longer waited out, still at about half its published limit.
+TESTS: 9 new (one stops a real process and finds both saved copies, planes and filed plans), 2 source pins updated to the corrected line. The poller test fails on the old code.
+PRIOR: 85% that adsb.fi refuses under 2% of requests in the first hour with the zoomed-out map open (was 7%). LIVE CHECK: /api/health aircraft_providers.lanes.adsbfi: `sent` lists tracked-backup, `refused` empty or close to it; after the next release coverage.snapshot.kept.restored_at_boot is in the thousands.
+SWITCH: LIVE_POSITIONS_KEEP=0. ROLLBACK: revert.
+## 2026-12-27 (owner-asked, 22:55 ET) [REPAIR] — THE MAP WHILE ITS LAYERS ARRIVE: no long freezes on opening, and none when zooming in past the globe (client/src/lib/mapOpening.ts + .test.ts new; one install line in datamap.tsx) (v1.0.1870)
+TERRITORY: T-CLIENT, the map's boot. No layer, data source or server file. Builds on #2216 (lib/loadedMap.ts, lib/manyLayers.ts) and is released after it.
+ASK: the owner wrote from his phone that the site "seems slow" with layers on; the goal is every layer on without a slowdown, at full sharpness.
+FOUND with 47 layers at phone size, #2216 installed: 1 MapLibre copies each layer's GeoJSON by hand before the browser copies it again, 1.3 to 7.2 s while opening. 2 the first draw of each kind of layer waits for its graphics program, 0.3 to 3.8 s. 3 between zoom 11 and 12 the globe turns flat and 21 programs are built in one frame, 0.4 to 1.4 s. Space junk costs under 1 ms a frame.
+CHANGED: 1 the data is posted as it is. 2 programs are built beside the page; a kind of layer never drawn before appears when its program is ready, kinds drawn before are never held back. 3 the flat map's programs are begun while the globe is up.
+MEASURED: research/map_opening_2026-12-27.md. Worst frame of the zoom 1,377 and 438 ms before, 106 and 149 after. Longest freeze in the first 10 s 0.87 and 0.32 s before, 0.28 and 0.28 after. On a quiet laptop the average of the opening moved little.
+PICTURE: the tilted Gulf coast is the same to the pixel with and without it, at phone and computer size (repeated 2026-12-28).
+NOT CHECKED: a real phone; `npm run visual`; Safari and Firefox (both have the extension; without it MapLibre's own way is used).
+ROLLBACK: drop the installMapOpening line in datamap.tsx.
+NEXT: the page's own work on each layer's file (about 1.4 s of the first 10 s) could move to a worker.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
@@ -127853,6 +127877,17 @@ CHANGED: the manifest says so. The test writes a record through archiveGp and re
 NOT A FAULT: nrcreactorstatus reads late because NRC itself has posted nothing after 12-23 (its 2026 page, read 00:07Z). The four FAA chart rows wait on the bake settings already on the owner's list.
 ALSO, air quality: Google billing was switched on at about 19:05 ET. The 00:13Z sweep brought readings for 15 of 16 sites and one refusal (cushing_plains), and the page said the API was not enabled, because any one refusal set that note. It is now set only when no site answered; the refused site keeps its own line in `issues`. New test, fails before.
 LIVE CHECK after deploy: archive:satellites leaves not_fresh.
+
+## 2026-12-28 (owner-asked site review, 06:40 ET) [REPAIR] — Taxes page: right for gains without other income, for wash sales and for the tax year, on the 2026 tables (alphadesk/alphadesk/tax_engine.py; client/src/pages/taxes.tsx, lib/taxTrades.ts, lib/stateTax.ts, lib/errorText.ts; test_tax_engine_2026.py) (v1.0.1856)
+TERRITORY: alphadesk tax engine and its page. No bot file: the bot's own tax filter (tax_filter.py, server/taxAware.ts) does not use this engine.
+WHY NOW: the page is used for year-end sales, and it was off by thousands. Split from the larger page round so it can go first.
+FOUND by running the engine, single filer: 1 no other income: a $60,000 long-term gain owed $1,582.50, right is $0 (what is left of the standard deduction was thrown away). 2 a loss of $5,000 with a rebuy sold for +$6,000 taxed $6,000, right is $1,000: the loss has to move into the new shares. 3 a closed position, and the rest of one purchase, counted as wash sales. 4 two trades with no symbol counted as one stock. 5 a sale on Dec 30 and one on Jan 5 were netted in one year. 6 the wash-sale list was read against another list's positions, so with an open trade above it the wrong loss could be dropped. 7 self-employment tax ignored wages. 8 the live page still used the 2025 tables.
+CHANGED: the seven above; the 2026 tables come from the waiting #2218, unchanged. The page takes shares still held (symbol, account, buy date), refuses amounts below zero, says when a figure is older than the inputs, and Enter works. State rates are the 2026 ones from #2218.
+CHECKED against Rev. Proc. 2025-32 (brackets, 0% and 15% limits, standard deduction: every number), Pub. 550's rule, 26 CFR 1.1091-1 (30 days each side, earliest purchase first, one purchase for one loss; its example 1 is a test), Rev. Rul. 2008-5 (a rebuy in an IRA loses the loss) and SSA (wage base $184,500).
+LIMITS, said on the page: trades carry no share count, so one rebuy is taken to replace the whole lot; the state part is one flat rate. Not covered: options on the same stock, carried-over losses from earlier years, qualified dividends.
+TESTS: 20 in test_tax_engine_2026.py (15 worked examples new), taxTrades +2; the engine's own selftest 79 pass, its example trades moved from 2025 to 2026 because only the tax year counts now.
+MERGE NOTE: #2218 and #2240 change taxes.tsx too (new look). At their turn keep their layout and this file's logic.
+NOT CHECKED: `npm run visual`.
 ROLLBACK: revert.
 STARVED: no.
 
@@ -127889,4 +127924,74 @@ CHECKED: lib/city3d tests 28 (5 new), test_open_buildings.py 12 (4 new), every t
 NOT CHECKED: a phone, and all layers on at once. London has the new walls but no famous buildings yet.
 ROLLBACK: revert.
 NEXT: the wall pass's cost, then more famous buildings, street trees.
+STARVED: no.
+
+## 2026-12-28 (owner-asked, 01:15 ET) [PRODUCT] — Landing page: a space junk section, with a real screen of the layer (_landing_body.html.txt, _landing_styles.css.txt, landingClaims.test.ts; client/public/landing/space-junk.webp new) (v1.0.1855)
+TERRITORY: landing page only, a new section between the map sections and the stocks section.
+ASK (Mike, his landing page task): "... and show the space junk layer ...". The 3D planes, ships and satellites in the same ask wait for the map's new models.
+CHANGED: one picture of the live map's own space junk layer over satellite imagery, taken 2026-12-27 21:29 ET, 1000 px square, 109 KB, loaded when scrolled to; a key for its two marks; a line on what isn't shown. The count is the layer's own (12,505 that day), written as "more than 12,000".
+NOT CHECKED: `npm run visual` (no browser in this container), a real phone.
+ROLLBACK: revert.
+## 2026-12-28 (follow-up to the filed-plan release, Mon) [REPAIR] — FILED PLANS SURVIVE A RESTART WITH THEIR TIMES (server/swimSfdps.ts exportPlans/restorePlans, server/flightPlans.ts startPlanHistoryPersistence, server/planStoreRestart.test.ts new; Shared: package.json, research/experiments.md) (v1.0.1858)
+FOUND: v1.0.1854 checked live as a visitor 14 minutes after its restart. UPS300 (KSDF to MMMY, cruising) had its route and no departure time and no ETA. The feed sends a flight's times when it is filed, amended or departs, and the plan store lived in memory only, so every release emptied it: a plane already in the air came back from the next track message without its times and kept none until it landed. Releases go out many times a day, so most flights in the air met one.
+CHANGE: the held plans are written to the data volume every 5 minutes and on the stop signal (synchronously, like visitHistory.ts), and read back at the next start before the feed connects. Each plan keeps its own last-message time, so it ages, expires (6 h) and shows its age as if nothing had happened; a change made while the site was down is still recorded as an amendment. One file, replaced each time.
+PRIVACY: a listed private aircraft's plan is never written, and every read of a plan still asks the same rules as before (filedPlanPrivacy.ts, laddRegistry.ts).
+COST: 8,000 plans with 45 fixes each are 10.8 MB, 42 ms to write and 101 ms to read here. The live store held 2,188 plans two minutes after a start.
+KNOWN LIMIT: a flight that lands or is cancelled in the two minutes the site is down keeps its plan until its own times or the 6 h limit end it, as with any missed message.
+PRIOR: 85% that after the first restart WITH a saved file, planStoreSize is above 80% of its value before it within a minute, and at least 8 of 10 airline flights in the air show both times.
+TESTS: planStoreRestart.test.ts 6 new; 160 in the plan, find and feed files pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert; the file is ignored and can stay.
+STARVED: no.
+
+## 2026-12-27 [PRODUCT] Pipeline incidents on the map (`asset_events` layer), served with the site
+VERSION: v1.0.1857.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown: the archive waited for a bucket upload. It is 6.1 MB, so it is served from client/public/tiles like the towers and dams, read one tile at a time, only while the layer is on. Mike allowed the data portal's address for the build the same evening.
+DATA: 7,846 PHMSA operator reports, 2010-01-01 to 2026-01-31: 5,850 hazardous liquid, 1,996 gas transmission or gathering; 77 with a death or an in-patient injury. Every row has a position and a date.
+FOUND AND FIXED: (1) the source date was the download day. It is now the date of PHMSA's file inside the zip, 2026-02-27, so the layer says STALE: the DOT portal's copy is ten months behind. (2) three gas reports carry a positive longitude that puts Louisiana and Alabama pipelines in Asia; the sign is restored, the card says so, confidence "derived". Guam and the Marianas are exempt.
+PAGE: one effect, a legend block, a facilities row. Below zoom 4 only reports with a death or injury are drawn. The "status changed" legend row appears only when the file holds such changes (none yet: that needs two builds of the asset layers).
+CHECKED: every feature through scripts/tileset_bake.py; builder and client tests.
+FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
+STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
+ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 08:20 ET) [REPAIR] — Google 3D fills in fast: whole view first, sharp second; no work on frames where nothing changed (client/src/lib/google3d.ts, Google3dView.tsx, Google3dButton.tsx, google3d.test.ts) (v1.0.1867)
+TERRITORY: the owner-only Google 3D view.
+ASK: the owner on Google 3D, 2026-12-27: "Look like crap"; "Keep going see what needs fixed".
+MEASURED 08:11-08:18 ET on the live site after #2215 and #2231, in the owner's signed-in Chrome (Intel Iris Xe), uptown Charlotte, no request refused in any run. Phone size (360x780): 332 pieces, done in 17.0 s, sharp, no holes. His full window (2844x1450): 28 pieces in place after 18 s, spiky half-built towers, 5 to 10 frames a second; after 101 s 1,206 pieces in and 1,284 still to come.
+CAUSE: 1 the count of pieces grows with the window's area at a fixed error of 8. 2 choosing the pieces (tiles.update) took 45 to 70 ms and ran on every frame. 3 every frame was drawn again, 388 draw calls on the big window, also when nothing had changed: 21 frames a second against 56 without the draw. 4 the map under the view kept drawing: 2.4 s of the first 10 s.
+CHANGED: 1 the error grows with the area above about 1 million CSS pixels (16 on that window, still 8 on a 1366x700 laptop and 10 on a phone). 2 the view fills at three times the error first, then sharpens; "Loading" ends with the first pass. 3 the choice runs only after the camera moved or a piece arrived, at most a quarter of the time. 4 a still picture is drawn only for what changed in it, at most ten times a second. 5 the map stops drawing while the view is open and draws again on the way back.
+TRIED BY HAND in the same page, the same five changes set from the console: big window usable at 12.7 s, done at 37.6 s with 826 pieces; phone size usable at 5.5 s, done at 12.6 s, 27 frames a second while moving.
+NOT CHECKED: this branch's build itself on real tiles, and a real phone.
+COST: none. Google bills the root request only.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1871)
+TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
+WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
+CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
+FIX: feed, merge and search run in a worker; planes are one instanced draw (client/src/planeapp/fleetLayer.ts) with the site's icons, colours, sizes and 35% far-out thinning, moved by the shader and eased onto each new fix; layout is measured once; the track is rebuilt at most every 20 s with the live fixes drawn as its tail; frames are drawn when something would move an eighth of a point. Pixel ratio steps down only if frames stay over 21 ms.
+SAME AS THE SITE: imagery, colour lift, sky, borders, velocity lines, 3D shapes, track, curtain, filed route (its own modules, imported). Tap: zoom 9.2, tilt 55, follow.
+SECOND PASS, same day (owner: "It should show where it came from not just from where I clicked"; "I should be able to pull the card down and then still have the plane in view and the move around"; "With all the map detail"):
+(1) Departure: our archive holds a fix every few minutes and often nothing before somebody looked, so a track began mid-flight. New read-only GET /api/data/aircraft/daytrace/:hex (server/aircraftDayTrace.ts) returns one opened plane's whole current day from globe.adsb.lol, the source trackedPlanes.ts already reads for tracked tails; one request per plane per 3 min, 20 a minute in all, 24 held. The app fills it with our archive where it has nothing within 90 s, and a silence at cruise on both sides, crossed at close to the plane's own speed, no longer cuts the flight. What still isn't recorded is the filed route from the departure airport, dashed, and the card says so. No line when the recording shows a departure from somewhere else.
+(2) Card: a hard pull down used to read as "close" and drop the plane. It now settles as an 82 px strip (route, altitude, speed) with the plane selected; it can be pulled from its body too; a cancelled touch no longer throws it to the top. A button by the card stays with the plane or lets go; moving the map lets go. Found while checking that by hand: following called jumpTo between the finger landing and the drag starting, and jumpTo resets the gesture handlers, so the map could not be dragged off a followed plane. The camera now holds while a finger is down.
+(3) Details: place names, state lines, roads and airport names from the site's own sources (client/src/planeapp/details.ts), one button hides them. airports.json is written at build time from datacore/aircraft/airports_min.json. The site's 3D terrain is not in it.
+BACK (2026-12-28): the page had no back step of its own, so the phone's back button left it with a card open. client/src/planeapp/back.ts makes search and the card one history step each, in a browser and in another app's web view. The page is now built before the text files are compressed, so its script is sent compressed like the site's. A filed route that the server holds back from visitors is said to be held back, not missing.
+SAVED PLANES (2026-12-28, owner-asked): the list of planes tracked 24/7 is the owner's own. server/trackedAccess.ts sends it, and takes changes to it, only from the signed-in owner; everyone else gets an empty list that says why, on the plane page, on the map's panel, from /fleet with no tails named and in /find's tracked mark. The poller, its log and the archive read the registry on the server and are unchanged. Tests: server/trackedAccess.test.ts, 2.
+CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
+TESTS: client/src/planeapp/planeapp.test.ts, 17; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
+LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (map wish list, owner-asked; ~11:20 ET) [PRODUCT] — Midtown Manhattan wears real photos: seven openly licensed pictures thrown back on our own buildings, streets and roofs (lib/city3d/photo.ts, cityRender.ts, cityLayer.ts, buildingShader.ts, worldGrid.ts; shared/cityPhotoSets.ts; server/cityPhotos.ts; scripts/city3d) (v1.0.1881)
+TERRITORY: the 3D city layer only. Computers, not phones. DRAFT until the owner has seen it.
+ASK (the owner on the drawn walls, 2026-12-27): "there are so many pic of the building we could built it to be reastic"; "It need to look real some how"; "Yes, cover Midtown".
+HOW: each photo's camera (place, direction, lens) is solved from building corners. The server keeps one copy of each photo from Wikimedia Commons. In the page every piece of wall, roof and street picks the photo that really saw it; a wall no photo saw borrows rows from the same wall, or keeps its drawn windows. Makers and licenses are named in the layer's settings text.
+MEASURED in Chrome on the owner's laptop (Intel Iris Xe), same view over Bryant Park, back to back, ms a frame, median: whole screen 2560x1305: map alone 39.4, drawn walls 62.8, photo walls 63.7. Window 1280x652: map alone 19.8, drawn 47.1, photo 46.4. The first version cost 101 on the whole screen. Test page: the map and the city only, detail step held still.
+WHAT MADE IT FAST: 1 roofs and streets look their photo up in one top-down picture instead of trying seven. 2 every derivative is taken before the branches and every texture read names its own size, so the driver no longer runs both sides of each branch.
+FOUND ON THE WAY: a low camera that looks along the streets puts the map's middle point miles ahead, so the buildings it stands among were let go, photos included. worldGrid.ts lookedAt() counts from at most twice the camera's height ahead.
+LIMITS, SEEN: the photos are from 2009 to 2023, so towers finished since (270 Park, One Vanderbilt's north side) keep drawn walls or show the building site. Walls facing away from both viewpoints are drawn. A sign or a dish can repeat down a wall. A slow device drops to plain walls as before.
+FALSIFIED BY: a wall that shows sky or another building; a frame that costs over 10% more with photos than with drawn walls in the same view.
+ROLLBACK: revert; or empty CITY_PHOTO_SETS, and the drawn walls stand.
 STARVED: no.
