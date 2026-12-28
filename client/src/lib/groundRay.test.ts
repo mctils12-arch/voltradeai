@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import { FrameProjection, projectFrameToScreen } from "./glElev.ts";
-import { GroundRay, groundWithoutTheChip, KEEP_MS, LANDS_PX, type RayTransform } from "./groundRay.ts";
+import { GroundRay, groundWithoutTheChip, SPOT_MS, LANDS_PX, type RayTransform } from "./groundRay.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -112,12 +112,12 @@ test("installed: MapLibre's kind of answer, no chip, the same pixel once per vie
   tr.setZoom(12.001); // the camera moved
   assert.notEqual(terrain.pointCoordinate(p), a);
   const b = terrain.pointCoordinate(p);
-  clock += KEEP_MS; // ground may have arrived
+  clock += SPOT_MS; // ground may have arrived
   assert.notEqual(terrain.pointCoordinate(p), b);
   assert.equal(terrain.pointCoordinate({ x: 700, y: -200000 }), null);
   // in doubt, or with an internal gone: the chip
   terrain.getElevationForLngLat = () => NaN;
-  clock += KEEP_MS;
+  clock += SPOT_MS;
   assert.equal(terrain.pointCoordinate(p), "chip");
   terrain.painter.transform = {};
   assert.equal(terrain.pointCoordinate(p), "chip");

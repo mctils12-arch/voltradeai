@@ -19,6 +19,9 @@
 //
 // It reads MapLibre internals, pinned by groundRay.test.ts.
 
+import { MAPLIBRE_WORLD_CIRCUMFERENCE_M } from "./glElev.ts";
+import { GLOBE_RADIUS_M } from "./orbital/occlusion.ts";
+
 interface Pt { x: number; y: number }
 interface Coord { x: number; y: number; z: number }
 interface Projection { mainMatrix: ArrayLike<number>; fallbackMatrix: ArrayLike<number>; projectionTransition: number }
@@ -30,7 +33,7 @@ export interface RayTransform {
 }
 type Vec = [number, number, number];
 
-const EARTH_M = 6371008.8, AROUND_M = 2 * Math.PI * EARTH_M, D = Math.PI / 180;
+const D = Math.PI / 180;
 /** no ground is higher, before the height setting */
 const TOP_M = 9000;
 /** a spot this near its pixel is the answer, px */
@@ -78,7 +81,7 @@ export class GroundRay {
     this.main = pd.mainMatrix;
     this.flat = pd.projectionTransition > 0 ? pd.fallbackMatrix : pd.mainMatrix;
     this.back = inverse(this.t > 0 ? this.main : this.flat);
-    this.up = 1 / (AROUND_M * Math.cos(tr.center.lat * D));
+    this.up = 1 / (MAPLIBRE_WORLD_CIRCUMFERENCE_M * Math.cos(tr.center.lat * D));
     this.top = TOP_M * Math.max(1, exaggeration);
   }
 
@@ -86,7 +89,7 @@ export class GroundRay {
   project(x: number, y: number, h: number): Pt | null {
     let c = this.t < 1 ? through(this.flat, x, y, h * this.up) : null;
     if (this.t > 0) {
-      const lng = x * 2 * Math.PI + Math.PI, lat = latOf(y), k = Math.cos(lat), r = 1 + h / EARTH_M;
+      const lng = x * 2 * Math.PI + Math.PI, lat = latOf(y), k = Math.cos(lat), r = 1 + h / GLOBE_RADIUS_M;
       const g = through(this.main, Math.sin(lng) * k * r, Math.sin(lat) * r, Math.cos(lng) * k * r);
       c = c ? (c.map((v, i) => v + (g[i] - v) * this.t) as typeof c) : g;
     }
@@ -99,7 +102,7 @@ export class GroundRay {
     if (this.t <= 0) return [q[0], q[1], q[2] / this.up];
     const r = Math.hypot(q[0], q[1], q[2]);
     // the map's own sphere: x and z around, y north; x 0 to 1 from the date line
-    return [((Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1.5) % 1), yOf(Math.asin(q[1] / r)), (r - 1) * EARTH_M];
+    return [((Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1.5) % 1), yOf(Math.asin(q[1] / r)), (r - 1) * GLOBE_RADIUS_M];
   }
 
   /**
@@ -111,7 +114,7 @@ export class GroundRay {
     const cx = p.x / this.tr.width * 2 - 1, cy = 1 - p.y / this.tr.height * 2;
     const ends = [-1, 1].map((z) => { const v = [0, 1, 2, 3].map((r) => this.back![r] * cx + this.back![4 + r] * cy + this.back![8 + r] * z + this.back![12 + r]); return [v[0] / v[3], v[1] / v[3], v[2] / v[3]] as Vec; });
     // the unit is metres (almost: mercator metres when flat), the way points into the view
-    const metre = this.t > 0 ? 1 / EARTH_M : this.up, way = ends[1].map((v, i) => v - ends[0][i]) as Vec, len = Math.hypot(...way);
+    const metre = this.t > 0 ? 1 / GLOBE_RADIUS_M : this.up, way = ends[1].map((v, i) => v - ends[0][i]) as Vec, len = Math.hypot(...way);
     if (!(len > 0) || !Number.isFinite(len)) return undefined;
     const dir = way.map((v) => v / len * metre) as Vec, from = ends[0];
     const on = (s: number): Vec => this.settle(this.place([from[0] + dir[0] * s, from[1] + dir[1] * s, from[2] + dir[2] * s]), p);
@@ -180,7 +183,7 @@ export class GroundRay {
   /** metres from the eye to the near end of the sight */
   private eyeDistance(from: Vec): number {
     const c = [0, 1, 2, 3].map((r) => this.back![8 + r]); // the eye is where the matrix has no depth to give
-    const eye = [c[0] / c[3], c[1] / c[3], c[2] / c[3]], unit = this.t > 0 ? EARTH_M : 1 / this.up;
+    const eye = [c[0] / c[3], c[1] / c[3], c[2] / c[3]], unit = this.t > 0 ? GLOBE_RADIUS_M : 1 / this.up;
     const d = Math.hypot(eye[0] - from[0], eye[1] - from[1], eye[2] - from[2]) * unit;
     return Number.isFinite(d) ? d : 1;
   }
@@ -195,7 +198,7 @@ export class GroundRay {
     }
     // a ball of the highest ground, and inside it one of the lowest
     const a = dir[0] ** 2 + dir[1] ** 2 + dir[2] ** 2, b = from[0] * dir[0] + from[1] * dir[1] + from[2] * dir[2], rr = from[0] ** 2 + from[1] ** 2 + from[2] ** 2;
-    const meet = (h: number): [number, number] | null => { const c = rr - (1 + h / EARTH_M) ** 2, q = b * b - a * c; return q <= 0 ? null : [(-b - Math.sqrt(q)) / a, (-b + Math.sqrt(q)) / a]; };
+    const meet = (h: number): [number, number] | null => { const c = rr - (1 + h / GLOBE_RADIUS_M) ** 2, q = b * b - a * c; return q <= 0 ? null : [(-b - Math.sqrt(q)) / a, (-b + Math.sqrt(q)) / a]; };
     const outer = meet(this.top);
     if (!outer || outer[1] <= 0) return null;
     const inner = meet(low);
@@ -211,7 +214,7 @@ interface TerrainLike {
 }
 
 /** one question asks about the same few pixels once per map source: hundreds of times */
-export const KEEP_MS = 50;
+export const SPOT_MS = 50;
 
 /** Answer the terrain's question about a pixel from memory. Returns the way back. */
 export function groundWithoutTheChip(terrain: unknown, now: () => number = () => performance.now()): () => void {
@@ -226,7 +229,7 @@ export function groundWithoutTheChip(terrain: unknown, now: () => number = () =>
     if (!m) return false;
     for (let i = 0; i < 16; i++) look[i] = m[i];
     look[16] = tr.width; look[17] = tr.height; look[18] = transition ?? -1; look[19] = terr.exaggeration ?? 1;
-    let is = owner === terr && now() - since < KEEP_MS;
+    let is = owner === terr && now() - since < SPOT_MS;
     for (let i = 0; i < 20; i++) { if (seen[i] !== look[i]) is = false; seen[i] = look[i]; }
     owner = terr;
     return is;
