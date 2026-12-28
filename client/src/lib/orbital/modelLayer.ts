@@ -26,7 +26,8 @@ import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
-import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
+import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
+import { SmoothPass } from '../models/smoothPass.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -173,6 +174,8 @@ export class SatModelLayer implements CustomLayerInterface {
   /** the followed craft's design, null = class form only */
   private design: string | null = null;
   private readonly designs = new SatMeshes(MESH_BUDGET_MB);
+  private readonly smooth = new SmoothPass();
+  private readonly frame = new FrameProjection();
   private readonly wake = (): void => { this.map?.triggerRepaint(); };
   // SELF-HEALING failures (stability audit 2026-07-20; the flightTrackLayer
   // pattern — see satLayer for the full rationale): drop GL objects on a
@@ -215,7 +218,7 @@ export class SatModelLayer implements CustomLayerInterface {
       gl.deleteBuffer(fb.pos); gl.deleteBuffer(fb.nor); gl.deleteBuffer(fb.col);
     }
     this.formBuffers.clear();
-    this.designs.dropGl(gl);
+    this.designs.dropGl(gl); this.smooth.dropGl(gl);
     if (this.ringBuffer) gl.deleteBuffer(this.ringBuffer);
     this.ringBuffer = null;
     this.program = null;
@@ -333,7 +336,7 @@ export class SatModelLayer implements CustomLayerInterface {
     this.bufPos = this.bufNor = this.bufCol = null;
     this.formBuffers.clear();
     this.ringBuffer = null;
-    this.designs.dropGl(gl ?? null);
+    this.designs.dropGl(gl ?? null); this.smooth.dropGl(gl ?? null);
     this.meshDirty = this.mesh != null;
   }
 
@@ -522,14 +525,20 @@ export class SatModelLayer implements CustomLayerInterface {
     if (gl2 && (focusDesign || designed.size)) {
       const ratio = cssPixelRatio(this.map, w), now = Date.now(), dt = this.miniGlideSec();
       const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
-      this.designs.begin(gl2, args, this.map);
+      if (designed.size) this.designs.begin(gl2, args, this.map);
       for (const m of Array.from(designed)) {
         this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * ratio, hi: false }, now);
       }
+      if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
-        this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: px * DESIGN_SPAN, hi: px > LIGHT_MESH_PX * ratio }, now);
+        const size = px * DESIGN_SPAN;
+        this.frame.capture(pd, customLayerTransition(this.map, pd));
+        this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
+          this.designs.begin(gl2, args, this.map);
+          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.end(gl2);
+        });
       }
-      this.designs.end(gl2);
     }
   }
 

@@ -75,7 +75,7 @@ const NIGHT_KEY: readonly [number, number, number] = [-0.35, -0.45, 0.82];
 /** share of the depth range craft are drawn in (nearest slice) */
 const DEPTH_SLICE = 0.02;
 /** in front of it: satellites (satMesh), always above aircraft */
-const DEPTH_SLICE_NEAR = 0.004;
+export const DEPTH_SLICE_NEAR = 0.004;
 /** at or above this size (CSS px) a craft shows its own colours, no tint */
 export const CRAFT_TRUE_COLOUR_PX = 58;
 
@@ -500,7 +500,7 @@ export class CraftField {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.shadowTexture(gl));
     gl.uniform1i(u.u_shadow!, 0);
 
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthRange(DEPTH_SLICE_NEAR, DEPTH_SLICE);
     // shadows on the ground first: each instance has one depth, so LESS paints a pixel once
     if (light[2] > 0.05) {

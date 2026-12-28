@@ -63,7 +63,8 @@ import {
 } from './trackModel.js';
 import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
 import type { TierReading } from '../deviceTier.js';
-import { CLOSE_MIN_PX, closeModel, CraftField, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
+import { SmoothPass } from '../models/smoothPass.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
 import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
@@ -622,6 +623,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
   private marker: TrackMarker | null = null;
   /** the selected plane as its own type's model */
   private readonly craft = new CraftField({ meshBudgetMB: 4 });
+  private readonly smooth = new SmoothPass();
   private craftShown = false;
   private altScale = 1;
   private dirty = false;
@@ -691,6 +693,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       }
     } catch { /* context gone — handles are already invalid */ }
     this.craft.dropGl(gl ? (gl as WebGL2RenderingContext) : null);
+    this.smooth.dropGl(gl ?? null);
     this.program = this.mProgram = null;
     this.buffer = this.indexBuffer = this.tailBuffer = this.tailIndexBuffer = null;
     this.mGlyphBuffer = this.mDotBuffer = this.mLineBuffer = null;
@@ -1046,7 +1049,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
       floorPx: floorCss * cssPixelRatio(this.map, bufferW),
       band: m.onGround || Number.isNaN(m.altM) ? AIR_BAND.GROUND : m.altM < 3000 ? AIR_BAND.LOW : AIR_BAND.CRUISE, paint: m.model.painted?.paint, hi: true, close,
     }], m.mercX, m.mercY);
-    this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() });
+    this.smooth.at(gl, this.frame, { mercX: m.mercX, mercY: m.mercY, altZ: altM * this.altScale }, px * cssPixelRatio(this.map, bufferW) * 0.95, DEPTH_SLICE_NEAR, wake, () =>
+      this.craft.draw(gl, args, this.map, this.frame, { altScale: this.altScale, alpha: m.estimated ? TRACK_ESTIMATED_ALPHA : 1, bandColors: BAND_COLORS, dateMs: Date.now() }));
     this.craftShown = this.craft.size > 0;
     return this.craftShown;
   }

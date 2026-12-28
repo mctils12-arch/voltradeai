@@ -146,7 +146,7 @@ export class SatMeshes {
     if (u.u_projection_transition) gl.uniform1f(u.u_projection_transition, customLayerTransition(map, pd));
     if (u.u_projection_fallback_matrix) gl.uniformMatrix4fv(u.u_projection_fallback_matrix, false, pd.fallbackMatrix);
     gl.uniform1f(u.u_aspect!, (gl.drawingBufferWidth || 1) / (gl.drawingBufferHeight || 1));
-    gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     gl.depthRange(0, 0.004); // in front of planes and ships (craftField DEPTH_SLICE)
     for (const l of Object.values(this.a)) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribDivisor(l, 0); }

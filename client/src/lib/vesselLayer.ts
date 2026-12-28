@@ -16,7 +16,8 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import { FrameProjection, customLayerTransition, projectFrameClip } from "./glElev.js";
 import { isOverloaded, type TierReading } from "./deviceTier.js";
 import { lonLatToMercator } from "./orbital/satBuffer.js";
-import { CLOSE_MIN_PX, CraftField, chooseClose, closeModel, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, freeShortSide, planCraft, requestCraft, selectedPx, type CraftCandidate, type CraftItem, type InspectSize } from "./models/craftField.js";
+import { SmoothPass } from "./models/smoothPass.js";
+import { CLOSE_MIN_PX, CraftField, DEPTH_SLICE_NEAR, chooseClose, closeModel, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, freeShortSide, planCraft, requestCraft, selectedPx, type CraftCandidate, type CraftItem, type InspectSize } from "./models/craftField.js";
 import { shipModelFor, shipScale } from "./models/shipTypes.js";
 import { applyFeatureCap } from "../render/layerContract.js";
 
@@ -84,6 +85,7 @@ export class VesselLayer implements CustomLayerInterface {
   private fails = 0;
   private readonly onCovered?: (all: boolean, selected: string | null) => void;
   private readonly one = new CraftField();
+  private readonly smooth = new SmoothPass();
   private selected: string | null = null;
   private inspect: InspectSize | null = null;
   private shown: string | null = null; // the selected ship, while its own large model is on the map
@@ -91,7 +93,7 @@ export class VesselLayer implements CustomLayerInterface {
   constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; }
 
   onAdd(map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.map = map; this.gl = gl; }
-  onRemove(_m: MapLibreMap | null, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.field.dropGl(gl); this.one.dropGl(gl); this.map = null; }
+  onRemove(_m: MapLibreMap | null, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.map = null; }
   dispose(): void { const gl = this.gl; this.gl = null; if (gl) this.onRemove(null, gl); this.ships = []; }
 
   setVessels(rows: readonly VesselRow[]): void {
@@ -117,8 +119,9 @@ export class VesselLayer implements CustomLayerInterface {
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
 
-  /** the selected ship, large; false = its symbol or ordinary model stays */
-  private drawSelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
+  private paintSelected: (() => void) | null = null;
+  /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
+  private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     const wake = () => { this.map?.triggerRepaint(); };
     if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, wake)) return false;
@@ -127,8 +130,10 @@ export class VesselLayer implements CustomLayerInterface {
     const px = Math.max(floor, s.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
     const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(s.model), wake);
     this.one.setItems([{ ...s, hi: true, close, floorPx: floor * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) }], s.mercX, s.mercY);
-    this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() });
-    return this.one.size > 0;
+    if (!this.one.size) return false;
+    this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
+      this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }));
+    return true;
   }
 
   /** Repeated every frame on purpose: the symbol layer can arrive, or be
@@ -174,14 +179,17 @@ export class VesselLayer implements CustomLayerInterface {
     try {
       const pd = args.defaultProjectionData;
       this.frame.capture(pd, customLayerTransition(this.map, pd));
-      this.shown = this.drawSelected(gl, args) ? this.selected : null;
-      if (far) { this.report(false); this.fails = 0; return; }
+      this.paintSelected = null;
+      this.shown = this.readySelected(gl, args) ? this.selected : null;
+      const selected = this.paintSelected as (() => void) | null;
+      if (far) { this.report(false); selected?.(); this.fails = 0; return; }
       this.plan(gl, args);
       this.report(this.covered);
       this.field.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() });
+      selected?.();
       this.fails = 0;
     } catch (e) {
-      this.fails++; this.field.dropGl(gl); this.one.dropGl(gl); this.shown = null; this.report(false);
+      this.fails++; this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.shown = null; this.report(false);
       // eslint-disable-next-line no-console
       console.error(`VesselLayer: render failure ${this.fails}/5 (symbols stay):`, e);
     }
