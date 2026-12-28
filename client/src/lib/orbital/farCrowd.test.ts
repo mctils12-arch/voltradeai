@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { earthRadiusPx, farCrowd, CROWD_MIN_SIZE } from './farCrowd.js';
+import { GLOBE_RADIUS_M } from './occlusion.js';
 import { VERT_SRC } from './satLayer.js';
 
 const JUNK = 12_500, MARK = 7.8;
@@ -28,7 +29,7 @@ test('a few marks, the picked one included, never change; broken numbers change 
 });
 
 test('the Earth on the screen: one Earth radius up it is 1/sqrt(3) of the focal length', () => {
-  assert.ok(Math.abs(earthRadiusPx(6371.0088, 1000) - 1000 / Math.sqrt(3)) < 1e-9);
+  assert.ok(Math.abs(earthRadiusPx(GLOBE_RADIUS_M / 1000, 1000) - 1000 / Math.sqrt(3)) < 1e-9);
   assert.equal(earthRadiusPx(0, 1000), Infinity);
 });
 

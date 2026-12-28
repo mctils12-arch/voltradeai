@@ -8,7 +8,8 @@
 //
 // A few marks never reach that share, so they never change.
 
-const EARTH_KM = 6371.0088;
+import { GLOBE_RADIUS_M } from './occlusion.js';
+
 /** the share of the Earth's face the marks may cover together */
 const SHARE = 0.35;
 /** the painted part of a mark's square, averaged over the glyphs */
@@ -18,7 +19,7 @@ export const CROWD_MIN_SIZE = 0.45;
 
 /** The Earth's radius on the screen, in the pixels `focalPx` is given in. */
 export function earthRadiusPx(camAltKm: number, focalPx: number): number {
-  const d = 1 + camAltKm / EARTH_KM;
+  const d = 1 + (camAltKm * 1000) / GLOBE_RADIUS_M;
   return d > 1 ? focalPx / Math.sqrt(d * d - 1) : Infinity;
 }
 
