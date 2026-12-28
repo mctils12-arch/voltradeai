@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { anchorLevels, anchorsFor, ASK_AGAIN_MS, askAgain, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
+import { anchorLevels, anchorsFor, AHEAD_MS, ASK_AGAIN_MS, askAgain, createHeading, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -151,6 +151,35 @@ test("tilted without terrain: far ground takes larger tiles", () => {
   assert.equal(tm._source.calculateTileZoom, undefined);
 });
 
+test("while the camera moves, the ground it reaches next is asked for after the ground in view, and not drawn", async () => {
+  const { tm, asked, answer } = photo();
+  let ms = 0;
+  fillCoarseFirst(tm, () => ms);
+  const lngAt = (t: number) => -80.2 + t * 4e-5; // 3.6 km a second
+  tm.update(view(lngAt(0)), ground); await answer(() => true);
+  tm.update(view(lngAt(0)), ground);
+  const still = asked.length;
+  for (ms = 50; ms <= 1000; ms += 50) { tm.update(view(lngAt(ms)), ground); await answer(() => true); }
+  ms = 1000;
+  const have = new Set(asked.map((a) => a.tile.tileID.key)), later = tiles(view(lngAt(ms + 0.8 * AHEAD_MS))) as { key: string; canonical: { z: number } }[];
+  const near = later.filter((i) => i.canonical.z >= 13);
+  assert.ok(near.filter((i) => have.has(i.key)).length > 0.9 * near.length, "the ground of 1.2 s later is there");
+  assert.ok(asked.length > still);
+  const drawnNow = new Set(tm.getRenderableIds()), now = new Set(tiles(view(lngAt(ms))).map((i: { key: string }) => i.key));
+  assert.ok([...drawnNow].every((k) => now.has(k as string)), "only the view itself is drawn");
+  const n = asked.length;
+  for (ms = 1100; ms <= 2000; ms += 100) tm.update(view(lngAt(1000)), ground);
+  assert.equal(asked.length, n, "nothing more once it rests");
+});
+
+test("a jump is not a direction, and a direction is never more than most of a view", () => {
+  const h = createHeading(), at = (lng: number) => ({ center: { lng, lat: 0 }, width: 1000, worldSize: 1_000_000 });
+  h.see(at(0), 0); h.see(at(90), 200); assert.deepEqual(h.ahead(), [0, 0]);
+  h.see(at(90.2), 400); // 0.2 degrees, half a view, in 0.2 s
+  assert.ok(Math.abs(h.ahead()[0] - 0.75e-3) < 1e-9);
+  h.see(at(90.2), 5000); assert.deepEqual(h.ahead(), [0, 0]);
+});
+
 test("a tile that failed is asked for again while it is in view, one the server does not have is not", async () => {
   const { tm } = photo(), t = view(), waits: { f: () => void; ms: number }[] = [];
   const settle = () => new Promise((r) => setImmediate(r));
@@ -181,7 +210,7 @@ test("undo leaves MapLibre's own functions, and a missing piece means stock", ()
   const { tm } = photo(), was = tm._updateRetainedTiles, up = tm.update;
   const a = fillCoarseFirst(tm)!, b = fewerFarTiles(tm)!;
   assert.notEqual(tm._updateRetainedTiles, was);
-  a.undo(); b();
+  b(); a.undo();
   assert.equal(tm._updateRetainedTiles, was); assert.equal(tm.update, up);
   assert.equal(fillCoarseFirst(undefined), null);
   assert.equal(fillCoarseFirst({} as PhotoManagerLike), null);

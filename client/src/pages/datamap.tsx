@@ -217,6 +217,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNot
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installPhotoLoader } from "@/lib/photoLoader";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
@@ -4822,8 +4823,12 @@ export default function DataMapPage() {
         // previous bake stays on screen meanwhile; nothing is dropped.
         // The photo is drawn the moment it is there, also while the camera moves.
         // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
-        const photo = installGroundFill(map, "imagery", (tm) => installPhotoTone(tm,
-          createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context)));
+        // Photos are fetched and unpacked in a worker (lib/photoLoader.ts).
+        const photo = installGroundFill(map, "imagery", (tm) => {
+          installPhotoLoader(maplibregl as unknown as Parameters<typeof installPhotoLoader>[0], tm._source,
+            () => new Worker(new URL("../lib/photoWorker.ts", import.meta.url), { type: "module" }));
+          installPhotoTone(tm, createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context));
+        });
         bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
