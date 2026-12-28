@@ -127898,3 +127898,14 @@ CHECKED: every feature through scripts/tileset_bake.py; builder and client tests
 FALSIFIED BY: a report whose facts differ from PHMSA's file, or one drawn outside the US.
 STARVED: reports after 2026-01-31 (PHMSA's own site refuses scripted downloads); gas distribution incidents (a separate PHMSA file, not read).
 ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 09:24 ET) [REPAIR] — Following a plane over 3D terrain no longer stops the map (client/src/lib/groundLookups.ts new) (v1.0.1869)
+ASK (Mike, with a photo of a followed plane, tilted, curtain and route on): "And everything is very laggy".
+CAUSE: each question for the ground's height walked the whole tree of ground tiles in view. The track asks up to 6,000 times per new position, the planned route up to 1,536 times every 2 s. Separately, every clickable layer asked twice per mouse move what is under the mouse.
+CHANGED: the walk's result is kept until the camera, the terrain or a tile changes; one question per mouse move for all layers. No change to what is drawn, clicked or read.
+MEASURED (Node, MapLibre's own code, made-up ground): 5,857 look-ups 660 to 1,390 ms before, 2 to 5 ms after. research/followed_plane_2026-12-28.md.
+NOT CHECKED: a real browser on the live map (waits its turn in Mike's Chrome).
+FALSIFIED BY: a page freeze of more than 200 ms at a new position of the followed plane with terrain on, or a hand cursor that differs from before.
+TESTS: 7 new, 3,125 of 3,125 client tests; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.
