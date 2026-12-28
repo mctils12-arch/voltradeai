@@ -17,9 +17,12 @@
 //   2. A missing tile shows the closest coarser one there is, on the map or in
 //      the cache, until it arrives. A coarser one nothing needs is not drawn.
 //   3. FAR GROUND, FEWER TILES. A map tilted between 30 and 60 degrees without
-//      3D terrain asked for full-size tiles up to the horizon. It now takes the
-//      sizes MapLibre itself uses above 60 degrees and over terrain: a third as
-//      many tiles for the same sharpness on the screen.
+//      3D terrain asked for full-size tiles up to the horizon, 272 at 60 degrees
+//      in a large window. Ground further away now takes larger ones, at the same
+//      sharpness on the screen: 123. A phone's view stays as it was.
+//   4. ASK AGAIN. MapLibre never asks again for a tile that failed, so a short
+//      refusal by the photo server (seen on the live map that day: a whole view
+//      of 267) left the green sheet until the camera went elsewhere.
 //
 // It reads MapLibre internals, pinned by groundFill.test.ts against the
 // installed source; if one is missing the map behaves as stock.
@@ -34,11 +37,12 @@ type Retained = Record<string, TileIDLike>;
 export interface PhotoManagerLike {
   _inViewTiles: { getTileById(key: string): TileLike | undefined; getAllTiles(): TileLike[] };
   _outOfViewCache: { has(id: TileIDLike): boolean };
-  _source: { minzoom: number };
+  _source: { minzoom: number; calculateTileZoom?: unknown };
   _addTile(id: TileIDLike): TileLike;
   _updateRetainedTiles(ideal: TileIDLike[], zoom: number): Retained;
   update(transform: unknown, terrain?: unknown): void;
   getTile(id: TileIDLike): TileLike | undefined;
+  _reloadTile?(key: string, state: string): Promise<void>;
 }
 
 /** Coarse ground is kept at every third level, from this one on. */
@@ -149,29 +153,71 @@ export function fillCoarseFirst(tm: PhotoManagerLike | null | undefined): Ground
 
 /** Tilt from which far ground takes larger tiles. */
 export const FAR_TILES_FROM_PITCH = 30;
+/** ... in a window of at least this many CSS pixels. A phone asks for 40 tiles as it
+ *  is, and there the softer distance shows more than ten tiles save. */
+export const FAR_TILES_FROM_AREA = 1_000_000;
+
+const log2cos = (a: number) => Math.log2(Math.max(1e-6, Math.cos(a)));
+/** The level for ground at a distance, in MapLibre's terms: as many pixels on the
+ *  screen as in the middle, and half a step less for ground seen at a slant
+ *  (MapLibre's own rule takes a whole one, which left the distance soft). Never
+ *  above the middle's: one level up is often another year's photo. */
+export function farLevel(middle: number, along: number, up: number, toMiddle: number, fovDeg: number): number {
+  const slack = Math.max(0.5, Math.cos((fovDeg * Math.PI) / 360));
+  return middle + Math.min(0, Math.log2(toMiddle / Math.hypot(along, up) / slack) + 0.25 * log2cos(Math.atan(along / up)));
+}
 
 interface ProviderLike { allowVariableZoom(tr: { pitch?: number }, o: unknown): boolean }
-interface TransformLike { pitch?: number; getCoveringTilesDetailsProvider?(): ProviderLike }
+interface TransformLike { pitch?: number; width?: number; height?: number; getCoveringTilesDetailsProvider?(): ProviderLike }
 
-/** While this source works out its tiles, far ground may be larger from 30 degrees on. */
+/** While this source works out its tiles, far ground may be larger from 30 degrees on.
+ *  Where MapLibre does so itself (over terrain, above 60 degrees, on the globe) nothing changes. */
 export function fewerFarTiles(tm: PhotoManagerLike | null | undefined): (() => void) | null {
   if (!tm || typeof tm.update !== "function") return null;
   const stock = tm.update;
   const patched = function (this: PhotoManagerLike, transform: TransformLike, terrain?: unknown): void {
-    const p = transform?.getCoveringTilesDetailsProvider?.();
-    if (!p || typeof p.allowVariableZoom !== "function" || !((transform.pitch ?? 0) >= FAR_TILES_FROM_PITCH)) return stock.call(this, transform, terrain);
-    const own = Object.prototype.hasOwnProperty.call(p, "allowVariableZoom"), was = p.allowVariableZoom;
+    const p = transform?.getCoveringTilesDetailsProvider?.(), src = this._source;
+    if (!p || typeof p.allowVariableZoom !== "function" || !((transform.pitch ?? 0) >= FAR_TILES_FROM_PITCH)
+      || !((transform.width ?? 0) * (transform.height ?? 0) >= FAR_TILES_FROM_AREA) || p.allowVariableZoom(transform, { terrain })) return stock.call(this, transform, terrain);
+    const own = Object.prototype.hasOwnProperty.call(p, "allowVariableZoom"), was = p.allowVariableZoom, level = src.calculateTileZoom;
     p.allowVariableZoom = () => true;
+    src.calculateTileZoom = farLevel;
     try { stock.call(this, transform, terrain); }
-    finally { if (own) p.allowVariableZoom = was; else delete (p as Partial<ProviderLike>).allowVariableZoom; }
+    finally { src.calculateTileZoom = level; if (own) p.allowVariableZoom = was; else delete (p as Partial<ProviderLike>).allowVariableZoom; }
   };
   tm.update = patched as PhotoManagerLike["update"];
   return () => { if (tm.update === patched) { delete (tm as Partial<PhotoManagerLike>).update; if (tm.update !== stock) tm.update = stock; } };
 }
 
+/** How long to wait before a failed tile is asked for again, in ms; after the last one it stays failed. */
+export const ASK_AGAIN_MS = [1500, 4000, 10_000, 30_000, 60_000] as const;
+
+/** Ask again for tiles that failed, as long as they are in view. A tile the server
+ *  does not have (404) is not asked for again. Up to half the wait is added at
+ *  random, so that a whole view does not come back in one burst. */
+export function askAgain(tm: PhotoManagerLike | null | undefined, wait: (f: () => void, ms: number) => void = (f, ms) => { setTimeout(f, ms); }): (() => void) | null {
+  const src = tm?._source as { loadTile?(t: TileLike): Promise<unknown> } | undefined;
+  if (!tm || typeof src?.loadTile !== "function" || typeof tm._reloadTile !== "function") return null;
+  const stock = src.loadTile, own = Object.prototype.hasOwnProperty.call(src, "loadTile");
+  const failed = new WeakMap<TileLike, number>();
+  const patched = async function (this: unknown, tile: TileLike): Promise<unknown> {
+    try { const r = await stock.call(this ?? src, tile); failed.delete(tile); return r; }
+    catch (e) {
+      const n = failed.get(tile) ?? 0, ms = ASK_AGAIN_MS[n];
+      if (ms !== undefined && (e as { status?: number } | undefined)?.status !== 404) {
+        failed.set(tile, n + 1);
+        wait(() => { if (tile.state === "errored" && tm._inViewTiles.getTileById(tile.tileID.key) === tile) void tm._reloadTile!(tile.tileID.key, "loading"); }, ms * (1 + Math.random() / 2));
+      }
+      throw e;
+    }
+  };
+  src.loadTile = patched;
+  return () => { if (src.loadTile !== patched) return; if (own) src.loadTile = stock; else delete src.loadTile; };
+}
+
 interface MapLike { style?: { tileManagers?: Record<string, PhotoManagerLike | undefined> }; on(ev: string, fn: () => void): unknown }
 
-/** Install both, and `also`, on the photo source as soon as the map has it. What comes back
+/** Install all of it, and `also`, on the photo source as soon as the map has it. What comes back
  *  answers the terrain's question "is the photo over this ground complete?". */
 export function installGroundFill(map: unknown, source: string, also?: (tm: PhotoManagerLike) => void): { source: string; whole(ground: GroundIDLike): boolean } {
   const m = map as MapLike;
@@ -182,6 +228,7 @@ export function installGroundFill(map: unknown, source: string, also?: (tm: Phot
     on = tm;
     fill = fillCoarseFirst(tm);
     fewerFarTiles(tm);
+    askAgain(tm);
     also?.(tm);
   };
   m.on("style.load", attach);

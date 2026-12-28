@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { anchorLevels, anchorsFor, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
+import { anchorLevels, anchorsFor, ASK_AGAIN_MS, askAgain, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -142,10 +142,40 @@ test("tilted without terrain: far ground takes larger tiles", () => {
   const load = (patch: boolean, pitch: number) => { const { tm, asked } = photo(); if (patch) fewerFarTiles(tm); tm.update(view(-80.2, 34.7, 13, pitch)); return asked.map((a) => a.tile.tileID); };
   assert.deepEqual(load(true, 20).map((i) => i.key), load(false, 20).map((i) => i.key), "nearly from above: as before");
   const was = load(false, 55), now = load(true, 55);
-  assert.ok(now.length < 0.6 * was.length, `${was.length} to ${now.length}`);
+  assert.ok(now.length < 0.72 * was.length, `${was.length} to ${now.length}`);
+  assert.ok(load(true, 60).length < 0.5 * load(false, 60).length);
   assert.ok(Math.max(...now.map((i) => i.canonical.z)) >= Math.max(...was.map((i) => i.canonical.z)), "the foreground is as sharp or sharper");
-  const flat = { getMinMaxElevation: () => ({ minElevation: 0, maxElevation: 0 }) };
-  assert.deepEqual(now.map((i) => i.key).sort(), tiles(view(-80.2, 34.7, 13, 55), flat).map((i: { key: string }) => i.key).sort(), "the tiles MapLibre takes over terrain");
+  const phone = (patch: boolean) => { const { tm, asked } = photo(); if (patch) fewerFarTiles(tm); tm.update(view(-80.2, 34.7, 13, 60, 412, 860)); return asked.map((a) => a.tile.tileID.key); };
+  assert.deepEqual(phone(true), phone(false), "a phone's view keeps its full distance");
+  const { tm, asked } = photo(); tm._source.calculateTileZoom = undefined; fewerFarTiles(tm); tm.update(view(), ground);
+  assert.deepEqual(asked.map((a) => a.tile.tileID.key).sort(), tiles(view()).map((i: { key: string }) => i.key).sort(), "over terrain MapLibre's own choice stands");
+  assert.equal(tm._source.calculateTileZoom, undefined);
+});
+
+test("a tile that failed is asked for again while it is in view, one the server does not have is not", async () => {
+  const { tm } = photo(), t = view(), waits: { f: () => void; ms: number }[] = [];
+  const settle = () => new Promise((r) => setImmediate(r));
+  let status = 429; const asked: string[] = [];
+  const answer = async (tile: Asked["tile"]) => { asked.push(tile.tileID.key); if (status !== 200) { tile.state = "errored"; throw Object.assign(new Error("no"), { status }); } tile.state = "loaded"; };
+  tm._source.loadTile = answer;
+  const undo = askAgain(tm, (f, ms) => waits.push({ f, ms }))!;
+  tm.update(t, ground); await settle();
+  const all = asked.length;
+  assert.equal(waits.length, all);
+  assert.ok(waits.every((w) => w.ms >= ASK_AGAIN_MS[0] && w.ms <= 1.5 * ASK_AGAIN_MS[0]));
+  waits.splice(0).forEach((w) => w.f()); await settle();
+  assert.equal(asked.length, 2 * all); assert.ok(waits.every((w) => w.ms >= ASK_AGAIN_MS[1]), "it waits longer each time");
+  status = 200; waits.splice(0).forEach((w) => w.f()); await settle();
+  assert.equal(asked.length, 3 * all); assert.equal(waits.length, 0);
+  assert.ok(tm.getRenderableIds().length > 0, "the ground is there");
+
+  status = 429; tm.update(view(20, 50), ground); await settle();
+  const n = asked.length; tm.update(t, ground); await settle();
+  waits.splice(0).forEach((w) => w.f()); await settle();
+  assert.equal(asked.length, n, "ground that left the view is not asked for again");
+  status = 404; tm.update(view(80, 50), ground); await settle();
+  assert.equal(waits.length, 0);
+  undo(); assert.equal(tm._source.loadTile, answer);
 });
 
 test("undo leaves MapLibre's own functions, and a missing piece means stock", () => {
@@ -166,6 +196,8 @@ test("MapLibre still works the way this file leans on", () => {
   assert.match(src, /for \(const id of this\._inViewTiles\.getAllIds\(\)\) \{\s*if \(!retain\[id\]\) \{\s*this\._removeTile\(id\);/);
   assert.match(ml("tile/tile_manager_in_view_tiles.ts"), /return this\.getTileById\(id\)\?\.isRenderable\(symbolLayer\);/);
   assert.match(ml("geo/projection/covering_tiles.ts"), /const allowVariableZoom = detailsProvider\.allowVariableZoom\(transform, options\);/);
+  assert.match(src, /async _reloadTile\(id: string, state: TileState\)/);
+  assert.match(src, /tile\.state = 'errored';\s*if \(err\.status !== 404\) \{/, "a failed tile is never asked for again");
   assert.match(ml("util/image_request.ts"), /imageRequestQueue\.push\(request\);/, "first come, first served");
 });
 

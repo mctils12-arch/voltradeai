@@ -11,7 +11,8 @@
 // the even picture. Broad: averages over a quarter of the tile's width, colour
 // by colour. Both show the same ground there, so where the scenes agree nothing
 // changes. Everything finer (fields, roads, roofs) is the tile's own.
-// It is a power curve, so black stays black and white stays white.
+// It is a power curve, so black stays black and white stays white. Open water
+// keeps its own blue: the far picture shows it green near many coasts.
 //
 // The work is one small draw on the graphics chip when a tile arrives (its
 // mipmaps already hold the averages). A tile whose coarser one is still on its
@@ -25,8 +26,11 @@ import { anchorLevel, FIRST_LEVEL, type PhotoManagerLike, type TileIDLike } from
 
 /** The first level that is matched; up to here the photo is one even picture. */
 export const TONED_FROM = 12;
-/** Limits of the curve: beyond them the two show different ground (snow, a new lake). */
-export const CURVE = [0.6, 1.7] as const;
+/** Limits of the curve: beyond them the two show different ground (snow, a new lake).
+ *  A scene shot through haze needs about 2.4 (Georgia: 123/130/112 against 46/58/19). */
+export const CURVE = [0.6, 2.6] as const;
+/** The far picture has very little blue; matched to it in full, the near ground looks like paint. */
+export const GREYER = 0.15;
 
 /** One channel, as the shader does it: `own` and `want` are the broad averages, 0..1. */
 export function toneCurve(value: number, own: number, want: number): number {
@@ -47,7 +51,10 @@ void main(){
   vec2 m = clamp(uv, 0.125, 0.875);
   vec3 a = clamp(textureLod(own, m, 6.0).rgb, 0.03, 0.97);
   vec3 b = clamp(textureLod(from, m*at.z + at.xy, lod).rgb, 0.03, 0.97);
-  o = vec4(pow(c.rgb, clamp(log(b)/log(a), ${CURVE[0]}, ${CURVE[1]})), c.a);
+  b = mix(b, vec3(dot(b, vec3(0.299, 0.587, 0.114))), at.w);
+  // open water keeps its own blue; land under blue haze has red in it and does not
+  float sea = smoothstep(0.06, 0.16, a.b - a.r) * (1.0 - smoothstep(0.12, 0.22, a.r));
+  o = vec4(pow(c.rgb, mix(clamp(log(b)/log(a), ${CURVE[0]}, ${CURVE[1]}), vec3(1.0), sea)), c.a);
 }`;
 
 interface TextureLike { texture: WebGLTexture; size: [number, number]; useMipmap?: boolean }
@@ -101,7 +108,7 @@ export function createMatcher(context: ContextLike | null | undefined): Matcher 
       gl.bindVertexArray(kit.vao);
       gl.useProgram(kit.program);
       sampled(own.texture, 0); sampled(from.texture, 1);
-      gl.uniform4f(kit.at, (x * s) % 1, (y * s) % 1, s, 0);
+      gl.uniform4f(kit.at, (x * s) % 1, (y * s) % 1, s, coarser.tileID.canonical.z < TONED_FROM ? GREYER : 0); // once, at the first step
       gl.uniform1f(kit.lod, 6 - up);
       gl.bindFramebuffer(gl.FRAMEBUFFER, kit.fbo);
       gl.viewport(0, 0, size, size);
