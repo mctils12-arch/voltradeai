@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (found in the live check of v1.0.1872; goes out inside the 3D models follow-up) [REPAIR] — RESET VIEW IN ONE PRESS WHILE A PLANE IS CENTERED (client/src/components/MapNavCluster.tsx)
+TERRITORY: T-CLIENT, the map's own controls. No layer, data source or server file.
+FOUND LIVE: with a plane's card open and the plane centered, the first press of Reset view only let go of the plane; the second one moved the view.
+WHY: the press set the goal and then let go. The next frame saw the hold was over and took the rig's numbers, goal included, from the live view, so the goal just set was gone. A double click on the map had the same fault, and a pan lost its first step.
+CHANGED: letGo() ends the hold first and does the hand-over at once; Reset view, double click and the pan buttons call it before they set a goal. Follow still keeps its plane, and a locked satellite is not touched.
+TESTS: 1 new wiring test (order of letting go and setting the goal). NOT CHECKED: this build in a browser.
+ROLLBACK: revert the commit.
+
 ## 2026-12-28 (follow-up to v1.0.1852, found in the production logs; market closed) [REPAIR] — PLANES THROUGH A RESTART, AND THE MAIN US PLANE FEED PAUSED ABOUT HALF THE TIME (server/trackedPlanes.ts, server/livePositionsStore.ts + test, new; globalSnapshot.ts, globalAircraft.ts, trackedBackup.test.ts) (v1.0.1859)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: just after a release on 2026-12-28 plane positions were about 7 minutes old and all three feeds were "held". Two faults.

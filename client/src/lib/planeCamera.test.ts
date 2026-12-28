@@ -162,3 +162,22 @@ test("wiring: one follow camera writer, and it never leans on the centre's eleva
   assert.match(nav, /new TwoFingerGesture\(\)/);
   assert.match(page, /dragScheme=\{flightFollow && detail\?\.kind === "aircraft" && !spaceActive\}/);
 });
+
+test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {
+  const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
+  const body = (from: string, to: string) => {
+    const a = nav.indexOf(from), b = nav.indexOf(to, a);
+    assert.ok(a > 0 && b > a, from);
+    return nav.slice(a, b);
+  };
+  const reset = body("const resetView = () => {", "\n  };");
+  const dbl = body("const onDblClick = (", "onRecenter?.(");
+  const pan = body("const panHold = (", "\n  };");
+  for (const [name, src, goal] of [["reset", reset, "r.goal = "], ["double click", dbl, "r.goal.lng = "], ["pan", pan, "r.goal.lng += "]] as const) {
+    assert.ok(src.indexOf("letGo()") > 0 && src.indexOf("letGo()") < src.indexOf(goal), `${name}: let go first`);
+    assert.doesNotMatch(src, /onUserPan/, `${name}: letGo tells the page`);
+  }
+  const letGo = body("const letGo = () => {", "\n  };");
+  assert.ok(letGo.indexOf("onUserPan?.()") < letGo.indexOf("followRef.current?.()"), "the page lets go, then the target is read");
+  assert.match(letGo, /followWasRef\.current = false;\s*groundCamera\(map\);\s*syncRef\.current\?\.\(\);/, "and the frame has nothing left to take over");
+});

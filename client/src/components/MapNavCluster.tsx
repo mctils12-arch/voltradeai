@@ -497,15 +497,24 @@ export default function MapNavCluster({
   // one place per verb, so the satellite camera and the rig can never differ on a button
   const turnBy = (deg: number) => { const c = craft(); if (c) c.rotateBy(deg); else rig().goal.bearing += deg; };
   const tiltBy = (deg: number) => { const c = craft(); if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
+  /** Let go of a centered plane BEFORE a new goal is set. The hand-over takes the rig's numbers from the live view, so
+   *  one that came a frame later wiped the goal just set: Reset view needed two presses (found live, 2026-12-28). */
+  const letGo = () => {
+    onUserPan?.();
+    if (!map || !followWasRef.current || followRef.current?.()) return; // nothing was held, or Follow keeps its plane
+    followWasRef.current = false;
+    groundCamera(map);
+    syncRef.current?.();
+  };
   const panHold = (fx: number, fz: number): HoldFn => (dt) => {
     const c = craft();
     // the camera goes the arrow's way, so the craft slides the other way (and stops at the edge)
     if (c) { c.panBy(-fx * CRAFT_PAN_PX_S * dt, -fz * CRAFT_PAN_PX_S * dt); return; }
+    letGo();
     const r = rig();
     const d = panDelta(r.goal.bearing, fx, fz, r.cur.zoom, r.cur.lat, viewportH(), dt);
     r.goal.lng += d.dLng;
     r.goal.lat = clampLat(r.goal.lat + d.dLat);
-    onUserPan?.();
   };
 
   // hold-button verbs (prototype rates; goals only — the loop damps)
@@ -711,10 +720,10 @@ export default function MapNavCluster({
         const rect = map.getCanvas().getBoundingClientRect();
         const ll = map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
         const r = rig();
+        letGo();
         wake();
         r.goal.lng = ll.lng;
         r.goal.lat = clampLat(ll.lat);
-        onUserPan?.();
         onRecenter?.({ lng: ll.lng, lat: ll.lat });
       } catch {}
       e.stopPropagation();
@@ -780,9 +789,9 @@ export default function MapNavCluster({
     const c = craft();
     if (c) { c.reset(performance.now()); return; } // the plain view OF the satellite, not a flight away from it
     const r = rig();
+    letGo();
     wake();
     r.goal = { ...NAV_HOME } as typeof r.goal;
-    onUserPan?.();
   };
 
   // 30°-tick ring (90° ticks longer) — generated once, prototype geometry
