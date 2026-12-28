@@ -20,9 +20,12 @@
 // terrain or its tiles change, and a quarter of a second while it rides with a
 // plane. B: all layers are asked in one question per mouse
 // move, and one spot's ground is read once. The answers are MapLibre's own.
+// Which ground is under a pixel is worked out in groundRay.ts, without the chip.
 //
 // Numbers: research/followed_plane_2026-12-28.md. It reads MapLibre internals,
 // pinned by groundLookups.test.ts; if one is missing the map behaves as stock.
+
+import { groundWithoutTheChip } from "./groundRay.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -180,9 +183,9 @@ export function installGroundLookups(map: unknown): Restore {
   const m = map as MapLike | null;
   if (!m || typeof m.on !== "function" || typeof m.off !== "function") return none;
   const undoHover = askOncePerMouseMove(map);
-  let heights: ReturnType<typeof heightsWithoutTheWalk> | null = null;
+  let heights: ReturnType<typeof heightsWithoutTheWalk> | null = null, undoSpots = none;
   const onTerrain = () => {
-    if (!heights && m.terrain) heights = heightsWithoutTheWalk(m.terrain);
+    if (!heights && m.terrain) { heights = heightsWithoutTheWalk(m.terrain); undoSpots = groundWithoutTheChip(m.terrain); }
     heights?.forget();
   };
   // tiles of any source: cheap to forget, and the terrain's own are among them
@@ -193,6 +196,7 @@ export function installGroundLookups(map: unknown): Restore {
   return () => {
     m.off!("terrain", onTerrain);
     m.off!("data", onData as (e: never) => void);
+    undoSpots();
     heights?.restore();
     undoHover();
   };

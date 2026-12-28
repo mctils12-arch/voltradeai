@@ -73,6 +73,17 @@ canvas size and the ridden depth of #2268, switched in the open page:
 Page work is now about a fifth of a frame. The graphics chip has the rest: two ground passes of 752,640 triangles each,
 about 158,000 for 117 plane models, 49,000 for the track.
 
+## Second sitting (Dec 28, 2:24 to 2:32 PM ET, v1.0.1878, the tab in front, the chip's own timers)
+A CRJ900, tilt 66, zoom 9.2, terrain on (19 ground tiles), 2560x1305. The screen got 20 to 25 frames a second, middle
+frame 33 ms, longest 385 ms. On the chip, about 27 ms a frame: ground seen 10.8, ground for depths 7.4 to 9.2, other planes
+3.7, photo and hills into the ground pictures 3.5, the followed plane and its track 1.2, sky 0.6 to 1.2.
+
+The ground is bound by pixels, not triangles: a quarter of the triangles in the depth pass took it from 8.2 to 7.6 ms; half
+its width and height from 9.2 to 4.3. Triangles in bands of 8 took the seen ground from 10.8 to 9.2.
+
+Page work over 50 ms, 45 s: the map's drawing up to 552 ms; the name under the mouse (`useTapPick`) 19 times, 2.3 s in
+all, up to 179 ms; MapLibre's mouse move 22 times, 0.8 s. Both of the last wait for the chip: groundRay.ts.
+
 ## Left (before #2268)
 About 20 ms of page work a frame outside the map's own drawing while a plane is followed (phone size): the
 follow camera's `jumpTo` 6, height questions 4, the route curtain's frame work 3, one read of `clientWidth` that forces a
