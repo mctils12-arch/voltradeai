@@ -153,3 +153,24 @@ export function nearestFreeSpot(
   }
   return best;
 }
+
+/** Where a selection with HEIGHT is drawn on the screen. `ground` is the
+ *  projection of the point under it. A plane is drawn at its altitude: close
+ *  and tilted, its shadow is hundreds of px away and may be off screen while
+ *  the plane sits in the middle (the arrow then pointed "back" to a plane in
+ *  plain view, 2026-12-27). `project` returns null when the craft itself is
+ *  outside the view; then a shadow still on screen means it is above the top
+ *  edge, since height only ever moves it up. */
+export function drawnPoint(
+  ground: { x: number; y: number },
+  hasHeight: boolean | null | undefined,
+  project: () => { x: number; y: number } | null,
+  w: number,
+  h: number,
+): { x: number; y: number } {
+  if (!hasHeight) return ground;
+  const p = project();
+  if (p) return p;
+  const shadowInView = ground.x >= 0 && ground.x <= w && ground.y >= 0 && ground.y <= h;
+  return shadowInView ? { x: ground.x, y: -h } : ground;
+}

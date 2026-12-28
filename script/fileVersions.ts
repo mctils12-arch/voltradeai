@@ -17,6 +17,11 @@ import path from "node:path";
  *  client/src/lib/deviceStore/rules.ts name the same folders (test). */
 export const VERSIONED_FOLDERS = ["tiles", "cables", "airspace", "datacenters", "platforms", "ocean", "tz", "space", "space/moon", "space/moon/relief", "models"] as const;
 
+/** Folders of many small files that ship as one set (the 3D craft): every file
+ *  carries the set's one version, and the page lists the folder once, because a
+ *  line per file would put kilobytes into every page load. */
+export const SET_FOLDERS: readonly string[] = ["models"];
+
 export interface FileVersions {
   files: Record<string, string>;
   bucket: Record<string, { v: string; etag: string }>;
@@ -28,11 +33,10 @@ export function computeFileVersions(root: string): FileVersions {
   for (const folder of VERSIONED_FOLDERS) {
     const dir = path.join(pub, folder);
     if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir).sort()) {
-      const f = path.join(dir, name);
-      if (!statSync(f).isFile()) continue;
-      files[`${folder}/${name}`] = createHash("sha256").update(readFileSync(f)).digest("hex").slice(0, 8);
-    }
+    const names = readdirSync(dir).sort().filter((name) => statSync(path.join(dir, name)).isFile());
+    const hashes = names.map((name) => createHash("sha256").update(readFileSync(path.join(dir, name))).digest("hex"));
+    const set = SET_FOLDERS.includes(folder) ? createHash("sha256").update(names.map((n, i) => `${n} ${hashes[i]}\n`).join("")).digest("hex") : null;
+    names.forEach((name, i) => { files[`${folder}/${name}`] = (set ?? hashes[i]).slice(0, 8); });
   }
   const bucket: FileVersions["bucket"] = {};
   const doc = JSON.parse(readFileSync(path.join(root, "datacore", "dataset_manifests.json"), "utf-8")) as {
@@ -46,7 +50,12 @@ export function computeFileVersions(root: string): FileVersions {
   return { files, bucket };
 }
 
-/** the page's copy: hashes only */
+/** the page's copy: hashes only, one "folder/" line for a set */
 export function pageTable(v: FileVersions): string {
-  return JSON.stringify({ files: v.files, bucket: Object.fromEntries(Object.entries(v.bucket).map(([k, b]) => [k, b.v])) });
+  const files: Record<string, string> = {};
+  for (const [name, hash] of Object.entries(v.files)) {
+    const folder = name.slice(0, name.indexOf("/"));
+    files[SET_FOLDERS.includes(folder) ? `${folder}/` : name] = hash;
+  }
+  return JSON.stringify({ files, bucket: Object.fromEntries(Object.entries(v.bucket).map(([k, b]) => [k, b.v])) });
 }
