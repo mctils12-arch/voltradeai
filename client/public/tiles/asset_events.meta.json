@@ -1,0 +1,38 @@
+{
+ "built_at": "2026-12-28T00:04:27Z",
+ "source_date": "2026-02-27",
+ "attribution": "US PHMSA pipeline incident reports (public domain)",
+ "sources": [
+  {
+   "id": "phmsa",
+   "name": "US PHMSA pipeline accident and incident reports (via the DOT data portal, dataset 27nc-rsge)",
+   "url": "https://data.transportation.gov/d/27nc-rsge",
+   "as_of": "2026-02-27",
+   "retrieved": "2026-12-28T00:04:26Z",
+   "licence": "US government work, public domain",
+   "licence_url": "https://data.transportation.gov/d/27nc-rsge",
+   "feature_count": 7846
+  }
+ ],
+ "summary": {
+  "count": 7846,
+  "by_system": {
+   "hl": 5850,
+   "gt": 1996
+  },
+  "serious": 77,
+  "longitude_sign_restored": 3,
+  "oldest": "2010-01-01",
+  "newest": "2026-01-31"
+ },
+ "tileset": {
+  "minzoom": 0,
+  "maxzoom": 10,
+  "sublayers": [
+   {
+    "id": "pipeline_incidents",
+    "feature_count": 7846
+   }
+  ]
+ }
+}

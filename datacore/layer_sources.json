@@ -1324,6 +1324,11 @@
    "row": "dataset:wind_turbines",
    "note": "client reads /tiles/wind_turbines.pmtiles + wind_turbines.meta.json (scripts/wind_turbines_build.py; USWTDB V9.1, 2026-09-28)"
   },
+  "asset_events": {
+   "source": "row",
+   "row": "dataset:asset_events",
+   "note": "client reads /tiles/asset_events.pmtiles + asset_events.meta.json (scripts/asset_events_build.py; US PHMSA incident reports)"
+  },
   "dams": {
    "source": "row",
    "row": "dataset:dams",

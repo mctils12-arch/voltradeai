@@ -83,3 +83,33 @@ def test_spec_and_files(tmp_path):
     assert os.path.exists(tmp_path / "pipeline_incidents.geojsonl") and not os.path.exists(tmp_path / "status_changes.geojsonl")
     ev.write(str(tmp_path / "b"), feats, [], "2026-12-08")
     assert [s["id"] for s in json.load(open(tmp_path / "b" / "spec.json"))["sublayers"]] == ["pipeline_incidents", "status_changes"]
+
+
+def test_a_longitude_filed_without_its_minus_sign_is_restored_and_said():
+    rows = [{**ROW, "REPORT_NUMBER": "1", "LOCATION_LATITUDE": "29.03909", "LOCATION_LONGITUDE": "90.90337"},
+            {**ROW, "REPORT_NUMBER": "2", "LOCATION_LATITUDE": "13.45", "LOCATION_LONGITUDE": "144.7"}, {**ROW, "REPORT_NUMBER": "3"}]
+    feats, meta = ev.incident_features("hl", ev.phmsa_rows(zip_of(rows)))
+    fixed, guam, plain = feats
+    assert fixed["geometry"]["coordinates"] == [-90.90337, 29.03909] and meta["longitude_sign_restored"] == 1
+    assert fixed["properties"]["lonfix"] is True and fixed["properties"]["confidence"] == "derived"
+    assert guam["geometry"]["coordinates"][0] == 144.7
+    assert all("lonfix" not in f["properties"] and f["properties"]["confidence"] == "source" for f in (guam, plain))
+
+
+def test_the_source_date_is_the_files_own_not_the_download_day():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(zipfile.ZipInfo("form.pdf", (2023, 7, 10, 0, 0, 0)), "x")
+        z.writestr(zipfile.ZipInfo("incident_x.txt", (2026, 2, 27, 13, 9, 0)), "x")
+    assert ev.file_date(buf.getvalue()) == "2026-02-27"
+
+
+def test_committed_meta_file_agrees_with_the_served_archive():
+    root = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(root, ev.META_REL)) as f:
+        meta = json.load(f)
+    s = meta["summary"]
+    assert s["count"] == sum(s["by_system"].values()) == meta["sources"][0]["feature_count"]
+    assert {x["id"]: x["feature_count"] for x in meta["tileset"]["sublayers"]}["pipeline_incidents"] == s["count"]
+    assert s["newest"] <= meta["source_date"]
+    assert os.path.getsize(os.path.join(root, ev.TILES_REL)) > 1_000_000
