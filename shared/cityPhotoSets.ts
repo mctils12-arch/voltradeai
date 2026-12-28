@@ -12,7 +12,7 @@ export interface CityPhoto {
   haze?: number; veil?: number; gain?: number; like?: number;
 }
 /** a place that has changed since these photos: x, y, r in metres; `stands`: something stood there already that hid what is behind it */
-export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; what: string }
+export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
 export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[] }
 
 export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
@@ -36,7 +36,8 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: -1000, y: 440, r: 150, photos: ["b09", "n09", "s13"], what: "Hudson Yards and Manhattan West" },
     { x: 817, y: 838, r: 68, photos: ["b09", "n09", "s13", "nw23", "n23", "e23", "c23"], what: "270 Park Avenue, 2025" },
     { x: 869, y: 353, r: 38, photos: ["b09", "n09", "s13", "nw23", "n23", "e23", "c23"], stands: true, what: "the Chrysler Building: modelled whole, and the photos show little more than its crown over the towers in front" },
-    { x: 753, y: 553, r: 62, photos: [], sign: [246, 275], what: "the name on top of the MetLife Building" },
+    { x: 753, y: 553, r: 62, photos: [], sign: [246, 275], plain: 200, what: "the name on top of the MetLife Building" },
+    { x: 675, y: 272, r: 66, photos: [], sign: [186, 216], what: "the owner's name on top of 101 Park Avenue" },
     { x: 150, y: 184, r: 26, photos: ["b09", "n09"], stands: true, what: "400 Fifth Avenue, 2010" },
   ],
 }];

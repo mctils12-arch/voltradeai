@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { originAt } from "./camera.ts";
-import { memoryFor, vramBudget } from "./cityLayer.ts";
+import { handheld, memoryFor, vramBudget } from "./cityLayer.ts";
 import { PLACES, placeAbout, REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
 import type { GridIndex } from "./worldGrid.ts";
 
@@ -53,6 +53,13 @@ test("a country that is not built is quiet and rarely asked about; a real failur
 
 test("the city's graphics memory: a phone gets less than the phone budget of the Rendering Law, a computer the declared one", () => {
   assert.ok(memoryFor(true) <= 256e6 && memoryFor(false) === vramBudget * 1e6 && vramBudget <= 768);
+  assert.equal(memoryFor(true, 250e6), memoryFor(true, 0), "photos never raise a phone's share");
+  assert.equal(memoryFor(false, 236e6) - memoryFor(false, 0), 236e6, "on a computer the photos leave the buildings their whole share");
+});
+
+test("a phone is a phone however wide it says its page is, and a touch laptop is a computer", () => {
+  assert.ok(handheld(412, 915, true) && handheld(980, 2100, true) && handheld(412, 915, false));
+  assert.ok(!handheld(2560, 1305, false) && !handheld(1280, 720, false));
 });
 
 test("New York and London: every tile with only open outlines says so in the settings row, and no other tile does", () => {

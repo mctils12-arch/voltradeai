@@ -134,6 +134,8 @@ export class CityRender {
     this.dropTexture(d); d.plan?.dispose(); d.material.dispose();
   }
 
+  /** what the photos for the walls take, part of `bytes` */
+  get photoBytes(): number { return this.photos?.bytes ?? 0; }
   get bytes(): number { let n = this.light.bytes + this.lookBytes + (this.photos?.bytes ?? 0); for (const d of this.drawn) n += d.bytes + d.roofPx * d.roofPx * 5.4; return n; }
 
   /** One frame, looking at `at` (mercator). True while something is still rising. */

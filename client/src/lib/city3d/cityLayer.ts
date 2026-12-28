@@ -26,15 +26,21 @@ import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx,
 export const CITY_LAYER_ID = "vt-city3d";
 /** hard cap on buildings' parts held (150 tiles at the average of the densest city measured) */
 export const maxFeatures = 400_000;
-export const vramBudget = 420; // MB
+const CITY_MB = 420, PHOTO_MB = 270;
+/** the city's own share, and what eight photos for its walls take on top (computers only) */
+export const vramBudget = CITY_MB + PHOTO_MB; // MB
 const LOOK_EVERY_MS = 160;
 const PARALLEL = 4;
 const RETRY_MS = 30_000;
 const KEEP_AWAY_MS = 45_000;
 const PHOTO_PX = 2048;
 
-/** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it */
-export function memoryFor(phone: boolean): number { return (phone ? 200 : vramBudget) * 1e6; }
+/** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it.
+ * Photos on the walls come on top of a computer's share, never of a phone's: inside it they left no room for half of the buildings */
+export function memoryFor(phone: boolean, photoBytes = PHOTO_MB * 1e6): number { return phone ? 200e6 : CITY_MB * 1e6 + Math.min(photoBytes, PHOTO_MB * 1e6); }
+
+/** A phone or a tablet: a small screen, or a finger as the main pointer. A phone that asks for the desktop page reports a wide one, and its graphics memory is no larger for it. */
+export function handheld(width: number, height: number, finger: boolean): boolean { return finger || Math.min(width, height) < 700; }
 
 export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number; about: string }
 interface Held { want: Want; files: GridIndex["tiles"][string]; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
@@ -46,7 +52,6 @@ export class CityLayer implements CustomLayerInterface {
   private readonly map: MapLibreMap;
   private readonly indexUrl: string;
   private readonly onStatus: (s: CityStatus) => void;
-  private readonly maxBytes: number;
   private readonly off: Array<() => void> = [];
   readonly governor: Governor;
   private index: GridIndex | null = null;
@@ -80,7 +85,6 @@ export class CityLayer implements CustomLayerInterface {
     this.onStatus = opts.onStatus ?? (() => undefined);
     this.phone = opts.phone;
     this.governor = new Governor(opts);
-    this.maxBytes = memoryFor(opts.phone);
     this.off.push(
       (opts.loop ?? frameCore()).register((dt) => this.look(dt), PRIORITY.STREAM, { label: "city3d.look" }),
       registerLayer({ id: CITY_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
@@ -132,7 +136,9 @@ export class CityLayer implements CustomLayerInterface {
     }
     // over the count: let go of what has been out of the picture longest; a tile still wanted always stays
     // over the memory: the same, two at a time, and nothing more is fetched until there is room (the nearest came first)
-    const full = this.draw.bytes > this.maxBytes;
+    const room = memoryFor(this.phone, this.draw.photoBytes), full = this.draw.bytes > room;
+    // walls before sharper roofs once memory gets short: a missing block shows, a soft roof far away does not
+    const wallsFirst = this.draw.bytes > room * 0.6 && list.some((w) => { const h = this.held.get(w.key)!; return !h.ready && !h.failedAt; });
     if (full || this.held.size > q.tiles) {
       const old = [...this.held].filter(([, h]) => h.seen !== this.clock).sort((a, b) => a[1].seen - b[1].seen);
       for (const [k, h] of old.slice(0, Math.max(full ? 2 : 0, this.held.size - q.tiles))) this.drop(k, h);
@@ -145,7 +151,7 @@ export class CityLayer implements CustomLayerInterface {
       if (h.busy || (h.failedAt && this.clock - h.failedAt < RETRY_MS)) continue;
       if (full && (!h.ready || h.roofAsked < w.roofPx)) continue;
       if (!h.ready) { busy++; void this.run(h, () => this.loadBuildings(h)); }
-      else if (h.drawn && h.roofAsked < w.roofPx) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
+      else if (h.drawn && h.roofAsked < w.roofPx && !wallsFirst) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
       else if (w.trees && (!h.treesAsked || (h.trees && Math.abs(h.treeExag - this.exag) > 0.01 && !this.map.isMoving()))) { busy++; h.treesAsked = true; void this.run(h, () => this.loadTrees(h)); }
     }
     for (const h of this.held.values()) if (h.trees) { const show = h.want.trees && h.seen === this.clock; if (h.trees.visible !== show) { h.trees.visible = show; this.repaint(); } }
