@@ -10499,7 +10499,8 @@ async function main() {
       // a plane the camera holds, or is still moving in on, is let go by ONE press of Reset view, and that ends Inspect
       cmInfo.reset = [];
       for (const wait of [2600, 1000, 600]) {
-        await page.waitForTimeout(1500); // the last flight home comes to rest
+        // the last flight home comes to rest: on a slow machine that takes longer, and a camera still moving takes the view back
+        for (let i = 0, was = NaN, still = 0; i < 40 && still < 3; i++) { await page.waitForTimeout(500); const z = (await state()).z; still = z === was ? still + 1 : 0; was = z; }
         await view(12.5, 40); await page.waitForTimeout(700);
         await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
         const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
@@ -17612,7 +17613,7 @@ async function main() {
         if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
         const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
         dcInfo[`firstRow_${tag}`] = firstRow;
-        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        if (!/PHX to LAS/.test(firstRow) || !/1 h 30 min/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected PHX to LAS, 1 h 30 min)`);
         await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
         await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(250);
