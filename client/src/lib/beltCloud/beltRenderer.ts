@@ -6,7 +6,8 @@
 // WHY IN THE MAP'S PICTURE: a second canvas the size of the window over the map,
 // and page elements for the labels, cost 5 to 6 ms a frame at 2560 x 1305 on a
 // laptop (measured 2026-12-28: labels 3, the canvas and its join 3, the gas
-// itself under half a millisecond).
+// itself under half a millisecond). Drawn here the whole cloud costs what one
+// plain see-through colour over the window costs, which is the least it can.
 //
 // It leaves the context's state as it likes; MapLibre resets its own after every
 // custom layer (setDirty, setBaseState).
@@ -30,14 +31,12 @@ const MARGIN = 1.06;
 const SLIDE = { turn: 0.06, zoom: 1.06 } as const;
 
 type Gl = WebGL2RenderingContext;
-export interface GasTiming { ms: number; share: number }
 
 export class BeltRenderer {
   error: string | null = null;
   draws = 0;
-  /** gas worked out so far, and what the last timed one took on the graphics chip */
+  /** times the gas was worked out */
   gasDraws = 0;
-  gasMs: number | null = null;
   private gas!: Pass;
   private smooth!: Pass;
   private join!: Pass;
@@ -49,8 +48,6 @@ export class BeltRenderer {
   private small = { w: 0, h: 0 };
   /** the pose the small pictures were made for, and the share of them in use */
   private made: { pose: BeltPose; u: ReturnType<typeof uniformsOf>; pw: number; ph: number } | null = null;
-  private clock: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
-  private asked: { query: WebGLQuery; share: number } | null = null;
   private words = new Map<string, { row: number; width: number }>();
   private wordsFor: { phone: boolean; dpr: number; units: string; reading: BeltReading | null } | null = null;
   private texts: string[][] = [];
@@ -104,7 +101,6 @@ export class BeltRenderer {
     for (const p of [this.smooth, this.join]) { gl.useProgram(p.program); gl.uniform1i(p.at.front, 0); gl.uniform1i(p.at.back, 1); }
     gl.useProgram(this.mark.program);
     gl.uniform1i(this.mark.at.words, 0);
-    this.clock = gl.getExtension("EXT_disjoint_timer_query_webgl2");
   }
 
   private unpack(gl: Gl): void {
@@ -147,10 +143,10 @@ export class BeltRenderer {
 
   /**
    * Works the gas out for this camera with a share of the pictures' pixels.
-   * Leaves its own framebuffer bound. Answers a finished timing, once.
+   * Leaves its own framebuffer bound.
    */
-  gasPass(pose: BeltPose, w: number, h: number, gains: BeltGains, share: number): GasTiming | null {
-    const gl = this.gl, timing = this.readClock(gl), f = this.fit(w, h), u = uniformsOf(pose);
+  gasPass(pose: BeltPose, w: number, h: number, gains: BeltGains, share: number): void {
+    const gl = this.gl, f = this.fit(w, h), u = uniformsOf(pose);
     const wide = { ...u, right: u.right.map((v) => v * MARGIN) as unknown as V3, up: u.up.map((v) => v * MARGIN) as unknown as V3 };
     this.begin(gl, false);
     this.size(gl, f.w, f.h);
@@ -166,10 +162,7 @@ export class BeltRenderer {
     gl.uniform4f(at.gain, ...gains.electrons); gl.uniform1f(at.gainP, gains.protons);
     this.use(gl, 1, gl.TEXTURE_3D, this.textures[1]); this.use(gl, 0, gl.TEXTURE_2D, this.textures[0]);
     gl.viewport(0, 0, pw, ph);
-    const q = this.clock && !this.asked ? gl.createQuery() : null;
-    if (q) gl.beginQuery(this.clock!.TIME_ELAPSED_EXT, q);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (q) { gl.endQuery(this.clock!.TIME_ELAPSED_EXT); this.asked = { query: q, share }; }
     this.use(gl, 1, gl.TEXTURE_3D, null);
     // the grain out, near over far, still small
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[1]);
@@ -179,7 +172,6 @@ export class BeltRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.use(gl, 1, gl.TEXTURE_2D, null); this.use(gl, 0, gl.TEXTURE_2D, null);
     this.gasDraws++;
-    return timing;
   }
 
   /** Lays the gas, slid to this camera, over what the bound framebuffer holds. vw, vh: its size in dots. */
@@ -275,27 +267,14 @@ export class BeltRenderer {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
 
-  /** the graphics chip's own time for the last asked gas, once it is known; never waits for it */
-  private readClock(gl: Gl): GasTiming | null {
-    const a = this.asked;
-    if (!a || !gl.getQueryParameter(a.query, gl.QUERY_RESULT_AVAILABLE)) return null;
-    const ms = gl.getParameter(this.clock!.GPU_DISJOINT_EXT) ? null : (gl.getQueryParameter(a.query, gl.QUERY_RESULT) as number) / 1e6;
-    gl.deleteQuery(a.query);
-    this.asked = null;
-    if (ms === null) return null;
-    this.gasMs = ms;
-    return { ms, share: a.share };
-  }
-
   /** gives everything back; the context itself is its owner's */
   dispose(): void {
     const gl = this.gl;
     for (const p of [this.gas, this.smooth, this.join, this.mark]) if (p) gl.deleteProgram(p.program);
     for (const t of this.textures.splice(0)) gl.deleteTexture(t);
-    if (this.asked) gl.deleteQuery(this.asked.query);
     for (const t of this.targets.splice(0)) gl.deleteFramebuffer(t);
     gl.deleteVertexArray(this.vao);
-    this.asked = null; this.made = null;
+    this.made = null;
   }
 }
 

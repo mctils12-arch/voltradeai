@@ -19,7 +19,7 @@ import { setGauge } from "../../render/perfMetrics.ts";
 import { customLayerTransition } from "../glElev.ts";
 import { surfacePixelRatio } from "../deviceTier.ts";
 import { lodOpacity } from "../lod.ts";
-import { BeltRenderer, type GasTiming } from "./beltRenderer.ts";
+import { BeltRenderer } from "./beltRenderer.ts";
 import { BELT_LAYER_ID, BELT_LOD, EARTH_R_KM, gainsOf, poseFromGlobeMatrix, poseFromSpace, type BeltGains, type BeltPose, type BeltReading, type SpaceEarth } from "./beltModel.ts";
 
 /** one cloud */
@@ -28,17 +28,11 @@ export const vramBudget = 24; // MB: two small pictures, the noise, the words, a
 const FADE_HALF_LIFE_MS = 140;
 
 /**
- * While the view moves the gas is worked out 20 times a second with fewer
- * pixels, slid with the camera in every frame between, and worked out once in
- * full when the view stops. How many pixels: as many as this device's graphics
- * chip does in gasMs, by its own clock; without that clock, by frame length.
+ * While the view moves the gas is worked out 20 times a second with a quarter
+ * of the pixels, slid with the camera in every frame between, and worked out
+ * once in full when the view stops.
  */
-const MOVING = { everyMs: 50, start: 0.16, min: 0.06, max: 0.6, gasMs: 1.6, slowMs: 22, fastMs: 18, settleMs: 160 } as const;
-
-/** the share of the pixels to work out while moving, from what a share took on the graphics chip */
-export function fitShare(share: number, ms: number): number {
-  return Math.min(MOVING.max, Math.max(MOVING.min, share * Math.min(1.5, Math.max(0.1, MOVING.gasMs / Math.max(0.05, ms)))));
-}
+export const MOVING = { everyMs: 50, share: 0.25, settleMs: 160 } as const;
 
 export type BeltHidden = "below" | "flat" | null;
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -67,7 +61,6 @@ export class BeltView implements CustomLayerInterface {
   private reading: BeltReading | null = null;
   private gains = [0, 0, 0, 0, 0]; // eased toward the counts
   private gainsTo = [0, 0, 0, 0, 0];
-  private share: number = MOVING.start; // of the still picture's pixels, while moving
   private movedAt = -1e9;
   private gasAt = -1e9;
   private sharp = true; // the view rests
@@ -92,9 +85,9 @@ export class BeltView implements CustomLayerInterface {
     );
   }
 
-  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; gains: number[]; share: number; gasDraws: number; gasMs: number | null; own: boolean; error: string | null } {
+  state(): { alpha: number; hidden: BeltHidden; draws: number; marks: number; drawMs: number; gains: number[]; share: number; gasDraws: number; own: boolean; error: string | null } {
     const r = this.own?.renderer ?? this.onMap;
-    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: r?.draws ?? 0, marks: this.marks, drawMs: this.drawMs, gains: [...this.gains], share: this.sharp ? 1 : this.share, gasDraws: r?.gasDraws ?? 0, gasMs: r?.gasMs ?? null, own: this.own !== null, error: this.error };
+    return { alpha: this.alpha, hidden: this.hidden ?? null, draws: r?.draws ?? 0, marks: this.marks, drawMs: this.drawMs, gains: [...this.gains], share: this.sharp ? 1 : MOVING.share, gasDraws: r?.gasDraws ?? 0, own: this.own !== null, error: this.error };
   }
 
   /** today's counts (data tick: sets a target only) */
@@ -146,8 +139,7 @@ export class BeltView implements CustomLayerInterface {
     const now = performance.now(), pose = this.pose!;
     if (this.sharp ? this.fresh && !r.stale(pose, this.w, this.h) : now - this.gasAt < MOVING.everyMs && !r.stale(pose, this.w, this.h)) return;
     const gains: BeltGains = { electrons: [this.gains[0], this.gains[1], this.gains[2], this.gains[3]], protons: this.gains[4] };
-    const timed: GasTiming | null = r.gasPass(pose, this.w, this.h, gains, this.sharp ? 1 : this.share);
-    if (timed) this.share = fitShare(timed.share, timed.ms);
+    r.gasPass(pose, this.w, this.h, gains, this.sharp ? 1 : MOVING.share);
     this.gasAt = now; this.fresh = this.sharp;
   }
 
@@ -165,11 +157,7 @@ export class BeltView implements CustomLayerInterface {
     if (Math.abs(this.alpha - this.target) > 0.004) { this.alpha = lerpTowards(this.alpha, this.target, FADE_HALF_LIFE_MS, dt); changed = true; }
     else if (this.alpha !== this.target) { this.alpha = this.target; changed = true; }
     for (let i = 0; i < 5; i++) if (Math.abs(this.gains[i] - this.gainsTo[i]) > 0.002) { this.gains[i] = lerpTowards(this.gains[i], this.gainsTo[i], 300, dt); this.fresh = false; changed = true; }
-    if (!this.sharp) {
-      // no graphics clock: the frame's own length says what this device can spare
-      if ((this.own?.renderer ?? this.onMap)?.gasMs == null) this.share = dt > MOVING.slowMs ? Math.max(MOVING.min, this.share * 0.8) : dt < MOVING.fastMs ? Math.min(MOVING.max, this.share * 1.02) : this.share;
-      if (performance.now() - this.movedAt > MOVING.settleMs) { this.sharp = true; changed = true; }
-    }
+    if (!this.sharp && performance.now() - this.movedAt > MOVING.settleMs) { this.sharp = true; changed = true; }
     if (space) this.spaceFrame(changed);
     else {
       if (this.own) this.closeOwn();
