@@ -428,6 +428,20 @@ export class UpstreamGovernor {
     return true;
   }
 
+  /** May one whole-day track (dayTraceSource.ts) be asked for now? The quota is
+   *  shared with the watched planes, so `keep` of the limit, for the part of the
+   *  day still to come, is left for the others: with 500 a day and keep 0.65, 175
+   *  are free at the reset and what nobody used is added as the day goes on.
+   *  Judged by adsb.lol's own count, so a restart forgets nothing. Not stated
+   *  yet: yes. */
+  dayTrackAllowed(now: number, keep: number): boolean {
+    if (this.backoffMs(now) > 0) return false; // spent, or adsb.lol is struggling
+    const left = this.currentRemaining(now);
+    if (this.quotaLimit == null || left == null || this.quotaResetAt == null) return true;
+    const dayLeft = Math.min(1, Math.max(0, (this.quotaResetAt - now) / DAY_MS));
+    return left - 1 >= this.quotaLimit * keep * dayLeft;
+  }
+
   /** laneAllowed, and a refusal is counted as `requests` requests NOT sent
    *  (requests_skipped_quota). Call it where a request would otherwise go out. */
   admit(lane: QuotaLane, now: number, requests = 1): boolean {

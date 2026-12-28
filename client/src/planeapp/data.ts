@@ -41,12 +41,12 @@ export function decodeTrack(raw: unknown): RawTrackPoint[] {
   const d = record(raw), f = list(d.fields);
   const ix = (k: string) => f.indexOf(k);
   const I = { t: ix("t"), lat: ix("lat"), lon: ix("lon"), alt: ix("alt_m"), baro: ix("alt_baro_m"), gnd: ix("on_ground") };
-  const out: RawTrackPoint[] = [];
+  const out: (RawTrackPoint & { g?: boolean })[] = [];
   for (const row of list(d.rows)) {
     const r = list(row), t = num(r[I.t]), la = num(r[I.lat]), lo = num(r[I.lon]);
     if (t == null || la == null || lo == null) continue;
     const gnd = r[I.gnd] === true || r[I.gnd] === 1;
-    out.push({ t, la, lo, al: gnd ? null : (I.baro >= 0 ? num(r[I.baro]) : null) ?? num(r[I.alt]) });
+    out.push({ ...(gnd ? { g: true } : {}), t, la, lo, al: gnd ? null : (I.baro >= 0 ? num(r[I.baro]) : null) ?? num(r[I.alt]) });
   }
   return out.sort((a, b) => (a.t as number) - (b.t as number));
 }
@@ -105,6 +105,8 @@ export interface Flight {
   altMin: number; altMax: number;
   crossings: TzCrossing[];
   t0: number; t1: number;
+  /** when it was last heard on the ground before it flew, and first heard there after; null when it wasn't */
+  off: number | null; on: number | null;
 }
 
 /** The website's crossing finder on every few samples, then the exact sample inside
@@ -149,18 +151,35 @@ export function buildFlight(raw: RawTrackPoint[], opts: { trim?: boolean } = {})
   }
   if (samples.length < 2) return null;
   if (!Number.isFinite(altMin)) { altMin = 0; altMax = 0; }
+  const parked = (i: number) => (fixes[i] as { g?: boolean }).g === true, last = fixes.length - 1; let up = 0, down = last;
+  while (up < last && parked(up + 1)) up++; while (down > 0 && parked(down - 1)) down--;
   return {
     samples, breaks, gaps, altMin, altMax, crossings: zoneCrossings(samples),
     t0: samples[0].t, t1: samples[samples.length - 1].t,
+    off: parked(0) && up < last ? fixes[up].t as number : null, on: parked(last) && down > 0 ? fixes[down].t as number : null,
   };
 }
 
+/** Dashes at height across every stretch without signal, so that the pieces read as one
+ *  flight: the straight way from the last fix to the next. Each dash has two ends, with an
+ *  empty place after it. */
+export function gapDashes(f: Flight, most = 600): ({ lat: number; lon: number; altM: number } | null)[] {
+  const each = Math.min(20, Math.floor(most / (3 * Math.max(1, f.breaks.length))));
+  return each < 1 ? [] : f.breaks.flatMap((b) => {
+    const p = f.samples[b - 1], q = f.samples[b]; if (p.gap || q.gap) return []; // no height sent: the line on the ground has to do
+    const way = arc(p, q), n = Math.min(each, Math.max(3, Math.round(distMeters(p.lat, p.lon, q.lat, q.lon) / 8000)));
+    const at = (u: number) => { const x = u * (way.length - 1), i = Math.min(way.length - 2, Math.floor(x)), k = x - i, a = way[i], c = way[i + 1]; return { lon: a[0] + (c[0] - a[0]) * k, lat: a[1] + (c[1] - a[1]) * k, altM: p.altM + (q.altM - p.altM) * u }; };
+    // a space at both ends, and one as long as a dash between each two
+    return Array.from({ length: n }, (_, i) => [at((2 * i + 1) / (2 * n + 1)), at((2 * i + 2) / (2 * n + 1)), null]).flat();
+  });
+}
+
 /** The 3D layer's input. Heights are height above sea level on a smooth globe.
- *  A signal gap becomes one empty vertex, which the layer never draws across. */
+ *  A signal gap becomes one empty vertex, which the layer never draws across; its dashes come after the track. */
 export function trackGeometry(f: Flight, cap = FT_MAX_FEATURES): TrackGeomInput {
-  const starts = [0, ...f.breaks];
+  const starts = [0, ...f.breaks], dashes = gapDashes(f, Math.min(600, cap >> 2));
   const idx: number[] = [];
-  const room = Math.max(2, cap - f.breaks.length);
+  const room = Math.max(2, cap - f.breaks.length - dashes.length - 1);
   starts.forEach((s, k) => {
     const e = starts[k + 1] ?? f.samples.length;
     const part = f.samples.slice(s, e);
@@ -168,10 +187,12 @@ export function trackGeometry(f: Flight, cap = FT_MAX_FEATURES): TrackGeomInput 
     const share = Math.max(2, Math.floor((room * part.length) / f.samples.length));
     for (const j of decimateForCap(part, share)) idx.push(s + j);
   });
-  const n = idx.length;
-  const merc = new Float32Array(n * 2), altM = new Float32Array(n), groundZ = new Float32Array(n);
+  const n = idx.length, all = n + (dashes.length ? dashes.length + 1 : 0);
+  const merc = new Float32Array(all * 2).fill(NaN), altM = new Float32Array(all).fill(NaN), groundZ = new Float32Array(all);
+  // a dash has no wall under it: its foot is as high as its line
+  dashes.forEach((d, i) => { if (!d) return; const m = lonLatToMercator(d.lon, d.lat), k = n + 1 + i; merc[k * 2] = m.x; merc[k * 2 + 1] = m.y; altM[k] = groundZ[k] = d.altM; });
   idx.forEach((si, i) => {
-    if (si < 0) { merc[i * 2] = merc[i * 2 + 1] = altM[i] = NaN; return; }
+    if (si < 0) return;
     const s = f.samples[si], m = lonLatToMercator(s.lon, s.lat);
     merc[i * 2] = m.x; merc[i * 2 + 1] = m.y; altM[i] = s.altM;
   });
@@ -194,6 +215,11 @@ export function arc(p: Spot, q: Spot): Line {
     out.push([lon - Math.round((lon - last) / 360) * 360, Math.atan2(v[2], Math.hypot(v[0], v[1])) / r]);
   }
   return out;
+}
+/** From one airport to the other in one clean curve, bowed to the north: a picture of the trip, not the way flown. */
+export function bow(p: Spot, q: Spot): Line {
+  const my = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)), dx = ((q.lon - p.lon - Math.round((q.lon - p.lon) / 360) * 360) * Math.PI) / 180, a = my(p.lat), dy = my(q.lat) - a, side = dx < 0 ? -0.2 : 0.2, n = 24;
+  return Array.from({ length: n + 1 }, (_, i): [number, number] => { const u = i / n, k = 4 * u * (1 - u) * side, y = a + dy * u + dx * k; return [p.lon + ((dx * u - dy * k) * 180) / Math.PI, (2 * Math.atan(Math.exp(y)) * 180) / Math.PI - 90]; });
 }
 /** Every stretch without signal as a line: the shortest way between its two ends. */
 export const gapLines = (f: Flight): Line[] => f.breaks.map((b) => arc(f.samples[b - 1], f.samples[b]));
@@ -245,11 +271,13 @@ export function readingAt(f: Flight, t: number): TrackSample | null {
 }
 
 /** Altitude profile as SVG paths (0..w by 0..h, altitude up). Breaks at gaps. */
-export function profilePaths(f: Flight, w: number, h: number): { line: string; area: string } {
+export function profilePaths(f: Flight, w: number, h: number): { line: string; area: string; gap: string } {
   const span = Math.max(1, f.t1 - f.t0), top = Math.max(1000, f.altMax * 1.08);
   const step = Math.max(1, Math.floor(f.samples.length / 400));
   const brk = new Set(f.breaks);
-  let line = "", area = "", x0 = 0, lastX = 0, open = false;
+  let line = "", area = "", gap = "", x0 = 0, lastX = 0, lastY = 0, open = false;
+  // on the ground no height is sent: the chart's foot stands for it, and joins the first and the last height
+  const foot = (t: number): string => `${(((t - f.t0) / span) * w).toFixed(1)} ${h}`;
   const close = () => { if (open) area += `L${lastX.toFixed(1)} ${h}L${x0.toFixed(1)} ${h}z`; open = false; };
   for (let i = 0; i < f.samples.length; i++) {
     const s = f.samples[i], edge = brk.has(i) || brk.has(i + 1) || i === f.samples.length - 1;
@@ -258,12 +286,15 @@ export function profilePaths(f: Flight, w: number, h: number): { line: string; a
     if (s.gap) { close(); continue; }
     if (open && i % step && !edge && !gapEdge) continue;
     const x = ((s.t - f.t0) / span) * w, y = h - (s.altM / top) * h;
+    if (!line && f.off != null) gap += `M0 ${h}L${foot(f.off)}L${x.toFixed(1)} ${y.toFixed(1)}`;
+    if (!open && line) gap += `M${lastX.toFixed(1)} ${lastY.toFixed(1)}L${x.toFixed(1)} ${y.toFixed(1)}`;
     if (!open) { x0 = x; line += `M${x.toFixed(1)} ${y.toFixed(1)}`; area += `M${x.toFixed(1)} ${y.toFixed(1)}`; open = true; }
     else { line += `L${x.toFixed(1)} ${y.toFixed(1)}`; area += `L${x.toFixed(1)} ${y.toFixed(1)}`; }
-    lastX = x;
+    lastX = x; lastY = y;
   }
   close();
-  return { line, area };
+  if (line && f.on != null) gap += `M${lastX.toFixed(1)} ${lastY.toFixed(1)}L${foot(f.on)}L${w} ${h}`;
+  return { line, area, gap };
 }
 
 /** Notes drawn along the track in the 3D view, most useful first. */
