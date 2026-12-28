@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1913)
+## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1914)
 TERRITORY: T-CLIENT, the Google 3D view only. No server file, data source or layer; Google's session and its price are as before.
 ASK: Google 3D is "still slow" on the owner's phone.
 FOUND, on the live page: the first pieces are whole states, whose flat faces lie kilometres above the city. The camera controls keep the camera over whatever is under it, so 0.6 s after the tap they lifted it by 4,853 m. Everything loaded for that height; when that was done the view was put back and loaded again.
@@ -13,6 +13,13 @@ LOOKED AT: a drag as soon as it is sharp, and one in the middle of loading: roug
 TRIED AND DROPPED: fetching only what is on screen whenever the camera rests. Sharp in 7 s, but every move after it turned the whole view to mush. Unpacking 12 pieces at a time instead of 5: no gain.
 TESTS: 1 new (the real tile renderer on a made-up city: pieces and time until sharp, bare ground while moving).
 NOT CHECKED: this build in a browser (the numbers are from the live page changed in place), and a real phone.
+## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1914)
+TERRITORY: T-CLIENT, phone styles only. Nothing changes in a desktop window; no page code, server file or data source.
+ASK: look at the live site at phone width as someone on a phone would, and fix what is broken.
+FOUND on voltradeai.com, 500 px wide: with a symbol open, News and Research squeeze the look-up box to 22 px at the end of the panel's bar, its two buttons cut. In the map's Layers list a name on two lines ("Cable ships (AIS, matched by MMSI)") lay on its RAW tag, and the note under Live aircraft ran edge to edge at 9.5 px. The overlap came with v1.0.1851's larger tap area, which was worked out for one line.
+CHANGED: the box has a line to itself at 44 px and 16 px text; the name's tap area is padding with an equal negative margin, right for any number of lines; the note has the list's margin and 11 px.
+ALSO LOOKED AT, fine: the More menu, the look-up of AAPL, the news cards, the map's round buttons. Not looked at: the map itself and pages behind the sign-in.
+TESTS: 1 new, 1 stricter. NOT CHECKED: this build in a browser.
 ROLLBACK: revert.
 STARVED: no.
 
