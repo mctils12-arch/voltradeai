@@ -68,6 +68,7 @@ import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { VT_BEHIND_GLSL, behindUniforms, bindBehind, type BehindUniforms } from '../behindGround.js';
+import { craftShaderKind } from '../models/programCache.js';
 import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
@@ -920,7 +921,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     hasGeom: boolean,
     hasTail: boolean,
   ): void {
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a second one stopped the map while it was built, at about zoom 12
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.dirty = this.verts != null;

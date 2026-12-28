@@ -67,6 +67,7 @@ import {
   mercatorZFromAltitude,
 } from '../orbital/occlusion.js';
 import { VT_BEHIND_GLSL, behindUniforms, bindBehind, type BehindUniforms } from '../behindGround.js';
+import { craftShaderKind } from '../models/programCache.js';
 import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { metersPerPixel } from '../lod.js';
@@ -1279,7 +1280,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       this.garbage = [];
     }
     if (!curOn && !this.prev) { this.hideLabel(); this.hideFixLabels(); return; }
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat, as the flown track
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       for (const s of [this.cur, this.prev]) if (s) s.dirty = true;

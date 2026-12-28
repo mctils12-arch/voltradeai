@@ -3,6 +3,9 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, 18:02 ET) [REPAIR] — No stop of the map at about zoom 12 while a plane is selected
+Measured by the map speed work in Chrome today: a layer that builds its drawing program again when the map crosses between globe and flat stops the map (0.12 s for the 3D planes, 0.20 s for the airspace). The flown track (two programs) and the filed route (one) did the same. Both now use one program for both, as the 3D craft do (`craftShaderKind`). Software render of the real drawing code, five mountain views, flat map, old program against new: the same picture to within 1 of 255 levels. Not timed in Chrome yet.
+
 ## 2026-12-27 (map wish list, owner-asked; ~17:25 ET) [PRODUCT] — New York and London stand in 3D, as solid buildings from open outlines (scripts/city3d/open_buildings.py, client/src/lib/city3d/regions.ts) (v1.0.1809)
 WHY: solid 3D cities beyond Charlotte are on Mike's wish list since July; earlier New York work was splats at 7 MB for one tile, or needed a rented GPU.
 PRIOR (stated before building): 80% that Overture's outlines, parts and heights in the existing VTB2 format look right with no renderer change; 60% that both cities fit under the 60 MB test limit with Charlotte.
