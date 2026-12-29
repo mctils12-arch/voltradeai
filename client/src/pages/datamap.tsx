@@ -254,6 +254,7 @@ import { courseBetween, type Craft } from "@/lib/orbital/craftPose";
 import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
+import { oneShaderKind } from "@/lib/models/programCache";
 import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio, onSurface, AIR_INST_STRIDE } from "@/lib/air/airLayer";
 // DEAD-RECKONING GLIDE (2026-07-18 "planes stopped moving"): between-poll
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
@@ -6860,7 +6861,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         }
         let layer = flightTrackRef.current;
         if (!layer) {
-          layer = new FlightTrackLayer({ id: "flight-track-3d" });
+          layer = oneShaderKind(new FlightTrackLayer({ id: "flight-track-3d" }), map);
           flightTrackRef.current = layer;
         }
         if (!map.getLayer("flight-track-3d")) map.addLayer(layer);
@@ -8225,7 +8226,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !cityShown) return;
-    const layer = new CityLayer({ map, phone: handheld(window.innerWidth, window.innerHeight, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    const layer = new CityLayer({ map, phone: handheld(window.screen.width, window.screen.height, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
@@ -12683,7 +12684,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
 
     // E3: the 3D silhouette layer — draws nothing below the hand-off zoom or
     // before the first payload; instances rebuilt from each fresh snapshot.
-    const airLayer = new AirLayer({ id: "aircraft-3d" });
+    const airLayer = oneShaderKind(new AirLayer({ id: "aircraft-3d" }), map);
     try { map.addLayer(airLayer); } catch {}
     customLayerRegistryRef.current.set("aircraft-3d", airLayer); // context-restore re-add
     (window as any).__vtAir = airLayer; // harness seam (prod-inert, like __vtMap)

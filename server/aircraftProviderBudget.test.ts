@@ -185,6 +185,47 @@ test("the watched planes give way to viewers, but not twice running", async () =
   assert.equal(sent.length, 2);
 });
 
+test("the clicked plane goes to the front of the line and waits for one turn; with none in time, or a refusal by the provider, nothing is sent", async () => {
+  const vt = new VirtualTime(T0), b = fiBudget(), sent: number[] = [];
+  const fetchImpl = (async () => { sent.push(vt.t - T0); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ac: [{ hex: "a1b2c3", lat: 35, lon: -80, alt_baro: 9_000, gs: 300, seen_pos: 1 }], now: vt.t }) }; }) as unknown as typeof fetch;
+  const lane = new ProviderLane(1050, { now: vt.now, sleep: vt.sleep, random: () => 0 });
+  const filler = createGapFiller({ env: {} as NodeJS.ProcessEnv, enabled: true, now: vt.now, sleep: vt.sleep, fetchImpl, budget: b, lane });
+  // the worldwide pass has just taken the turn, and eight areas of a view are in the line
+  assert.equal(b.tryTake(T0, "sweep-failover", "bg"), true);
+  for (let i = 0; i < 8; i++) void b.acquire("viewport", 9_000, vt.sleep, vt.now, { rank: TURN_ORDER.view, asked: T0 });
+  await vt.runTo(T0 + 100);
+  const rows = filler.fetchHex("a1b2c3");
+  await vt.runTo(T0 + 1_500);
+  assert.equal((await rows).length, 1);
+  assert.deepEqual(sent, [1112], "the next turn, not the ninth");
+  // a turn that cannot come in 1.5 s: the page asks again anyway
+  for (let i = 0; i < 3; i++) b.reserve(vt.t, "viewport", 60_000);
+  const late = filler.fetchHex("a1b2c3");
+  await vt.runTo(vt.t + 1_600);
+  assert.deepEqual(await late, []);
+  assert.equal(filler.stats().skipped_rate, 1);
+  // the provider asked us to wait: nobody asks, and no turn is used up
+  await vt.runTo(T0 + 60_000);
+  void lane.send("viewport", async () => ({ ok: false, status: 429, headers: { get: () => "600" } }), 1_000);
+  await vt.runTo(T0 + 61_000);
+  const turns = b.stats(vt.t).granted.selected;
+  assert.deepEqual(await filler.fetchHex("a1b2c3"), []);
+  assert.equal(b.stats(vt.t).granted.selected, turns);
+  assert.equal(sent.length, 1);
+});
+
+test("following a plane, ten minutes on the real paths: its position is renewed about every 3 s, the ceiling holds, and nobody else is shut out", async () => {
+  const plan: PlanDisc[] = Array.from({ length: 60 }, (_, i) => ({ id: i, lat: 26 + (i % 6) * 4, lon: -120 + Math.floor(i / 6) * 6, radiusNm: 250, prior: 5 }));
+  const x = await replayAdsbFi({ start: T0, minutes: 10, seed: 3, plan, countOf: () => 3, ground: true, follow: true, lane: (vt, random) => new ProviderLane(1050, { now: vt.now, sleep: vt.sleep, random }) });
+  const at = x.followed.answeredAt, gaps = at.slice(1).map((t, i) => t - at[i]).sort((a, b) => a - b);
+  assert.ok(gaps[gaps.length >> 1] < 4_000, `median ${gaps[gaps.length >> 1]} ms (8,500 before)`);
+  assert.equal(x.refused, 0);
+  assert.ok(x.minArrivalGapMs >= 1_050);
+  assert.ok(x.arrivals.length <= 540, `at most 54 a minute (${x.arrivals.length} in ten)`);
+  const n = (who: string) => x.arrivals.filter((a) => a.who === who).length;
+  assert.ok(n("backup") >= 17 && n("ground") >= 25 && n("sweep") >= 120, `watched ${n("backup")}, Charlotte ${n("ground")}, worldwide ${n("sweep")}`);
+});
+
 test("the same ten minutes, before and after: a new view has its first planes sooner and is whole, with no more requests", async () => {
   const plan: PlanDisc[] = Array.from({ length: 60 }, (_, i) => ({ id: i, lat: 26 + (i % 6) * 4, lon: -120 + Math.floor(i / 6) * 6, radiusNm: 250, prior: 5 }));
   const us = (d: number): [number, number, number, number] => [25, 50, -125 + d, -65 + d];

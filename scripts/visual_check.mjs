@@ -10458,13 +10458,18 @@ async function main() {
       };
       await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 591 ft; not this ship's own design/, "ship");
       // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
+      // look once the view has landed: without a graphics chip a frame can take most of a second, so the flight ends late (12 s at most)
+      const landed = async (least) => {
+        const t0 = Date.now(); await page.waitForTimeout(least); let s = await state(), ms = Date.now() - t0;
+        for (let same = 0; same < 2 && ms < 12000;) { await page.waitForTimeout(400); const n = await state(); same = Math.abs(n.z - s.z) < 0.01 && n.big === s.big ? same + 1 : 0; if (!same) ms = Date.now() - t0; s = n; }
+        return { ...s, ms };
+      };
       const inspect = async (what, size) => {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
-        await press("Inspect"); await page.waitForTimeout(2600);
-        const near = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
-        await press("Stand back"); await page.waitForTimeout(2200);
-        const back = await state(); cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)) };
+        await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
+        await press("Stand back"); const back = await landed(2200);
+        cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
         if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
         return { tapped, near, back };
       };

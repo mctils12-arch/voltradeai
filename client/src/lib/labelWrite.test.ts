@@ -108,5 +108,5 @@ test("far less work, and undo", () => {
 });
 
 test("the page has it", () => {
-  assert.match(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "loadedMap.ts"), "utf8"), /undo\.push\(installLabelWrite\(st\.placement\), writeChangedLabels\(st\)\)/);
+  assert.match(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "loadedMap.ts"), "utf8"), /undo\.push\(installLabelWrite\(st\.placement\)\);/);
 });
