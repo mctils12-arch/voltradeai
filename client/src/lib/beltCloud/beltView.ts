@@ -16,6 +16,7 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
+import { holdGl, releaseGl } from "../glContexts.ts";
 import { customLayerTransition } from "../glElev.ts";
 import { surfacePixelRatio } from "../deviceTier.ts";
 import { lodOpacity } from "../lod.ts";
@@ -80,6 +81,7 @@ export class BeltView implements CustomLayerInterface {
   private hidden: BeltHidden | undefined;
   private lastKey = "";
   private wasSpace = false;
+  private refused = false; // no canvas of our own to be had on this visit to space: not asked for again every frame
   private keep: Box[] = [];
   private keepAt = -1e9;
   private disposed = false;
@@ -91,7 +93,7 @@ export class BeltView implements CustomLayerInterface {
     this.map = o.map; this.inSpace = o.inSpace; this.spaceState = o.spaceState ?? (() => null); this.onHidden = o.onHidden ?? (() => {});
     this.loop = o.loop ?? frameCore();
     // a lost graphics context takes the programs and textures with it: build them again
-    const canvas = this.map.getCanvas(), again = (): void => { this.onMap = null; this.fresh = false; };
+    const canvas = this.map.getCanvas(), again = (): void => { this.onMap = null; this.fresh = false; this.error = null; if (this.hidden !== undefined) this.onHidden(this.hidden); };
     canvas.addEventListener("webglcontextrestored", again);
     this.unregister.push(
       () => canvas.removeEventListener("webglcontextrestored", again),
@@ -119,7 +121,7 @@ export class BeltView implements CustomLayerInterface {
     let key = globe ? `${el.clientWidth},${el.clientHeight}` : "flat";
     if (globe) for (let i = 0; i < 16; i++) key += `,${m[i]}`;
     if (key !== this.lastKey) { this.lastKey = key; this.look(globe ? poseFromGlobeMatrix(m) : null, el.clientWidth, el.clientHeight, globe ? null : "flat"); }
-    if (!this.visible() || this.error) return;
+    if (!this.visible() || this.error || gl.isContextLost()) return; // lost: not a fault of ours, it comes back
     if (!this.onMap) {
       if ("drawBuffers" in gl) { this.onMap = new BeltRenderer(gl); this.error = this.onMap.error; } else this.error = "no WebGL2";
       if (this.error) { console.warn("[VT] radiation belts:", this.error); this.onHidden(this.hidden ?? null); return; } // the row says so
@@ -183,7 +185,7 @@ export class BeltView implements CustomLayerInterface {
     const space = this.inSpace();
     let changed = false;
     if (space !== this.wasSpace) {
-      this.wasSpace = space;
+      this.wasSpace = space; this.refused = false;
       // near the Earth the space view still shows the map's last picture, with this cloud in it: one more without it
       if (space) this.map.triggerRepaint();
     }
@@ -207,7 +209,8 @@ export class BeltView implements CustomLayerInterface {
     if (key !== this.lastKey) { this.lastKey = key; this.look(poseFromSpace(s, w, h), w, h, null); changed = true; }
     if (!changed) return;
     if (!this.visible()) { if (this.own) this.own.canvas.style.display = "none"; return; }
-    const o = this.own ?? this.openOwn();
+    if (this.own?.gl.isContextLost()) { this.closeOwn(); this.refused = true; }
+    const o = this.own ?? (this.refused ? null : this.openOwn());
     if (!o) return;
     const dpr = Math.min(1.5, surfacePixelRatio()), cw = Math.round(this.w * dpr), ch = Math.round(this.h * dpr);
     if (o.canvas.width !== cw || o.canvas.height !== ch) { o.canvas.width = cw; o.canvas.height = ch; }
@@ -224,9 +227,10 @@ export class BeltView implements CustomLayerInterface {
     canvas.setAttribute("aria-hidden", "true");
     Object.assign(canvas.style, { position: "absolute", left: "0", top: "0", width: "100%", height: "100%", pointerEvents: "none" });
     const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
-    if (!gl) return null;
+    if (!gl) { this.refused = true; return null; }
+    holdGl(gl, "radiation cloud");
     const renderer = new BeltRenderer(gl);
-    if (renderer.error) return null;
+    if (renderer.error) { this.refused = true; console.warn("[VT] radiation belts in space:", renderer.error); releaseGl(gl); return null; }
     // right above the map's picture, under its markers and every panel
     this.map.getCanvas().insertAdjacentElement("afterend", canvas);
     this.fresh = false;
@@ -234,7 +238,7 @@ export class BeltView implements CustomLayerInterface {
   }
   private closeOwn(): void {
     this.own?.renderer.dispose();
-    this.own?.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    releaseGl(this.own?.gl);
     this.own?.canvas.remove();
     this.own = null;
     this.lastKey = ""; this.fresh = false;

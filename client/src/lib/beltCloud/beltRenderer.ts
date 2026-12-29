@@ -56,21 +56,21 @@ export class BeltRenderer {
   private readonly gl: Gl;
   constructor(gl: Gl) {
     this.gl = gl;
-    try { this.setup(gl); } catch (e) { this.error = String(e); }
+    try { this.setup(gl); } catch (e) { this.error = String(e); this.dispose(); } // nothing half made is left behind
   }
 
   private setup(gl: Gl): void {
     const shader = (type: number, src: string): WebGLShader => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`belt shader: ${gl.getShaderInfoLog(s)}`);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const why = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(`belt shader: ${why}`); }
       return s;
     };
     const pass = (vert: string, frag: string): Pass => {
-      const p = gl.createProgram()!;
-      for (const s of [shader(gl.VERTEX_SHADER, vert), shader(gl.FRAGMENT_SHADER, frag)]) { gl.attachShader(p, s); gl.deleteShader(s); }
+      const both = [shader(gl.VERTEX_SHADER, vert), shader(gl.FRAGMENT_SHADER, frag)], p = gl.createProgram()!;
+      for (const s of both) { gl.attachShader(p, s); gl.deleteShader(s); }
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`belt program: ${gl.getProgramInfoLog(p)}`);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const why = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error(`belt program: ${why}`); }
       return { program: p, at: Object.fromEntries(UNIFORMS.map((n) => [n, gl.getUniformLocation(p, `u_${n}`)])) };
     };
     this.gas = pass(BELT_VERT, BELT_FRAG);

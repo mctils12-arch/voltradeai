@@ -10,6 +10,7 @@ import {
 import { BeltView } from "./beltView";
 import { labelTexts, layoutHeightScale, type ScaleLabel } from "./beltRenderer";
 import { seen } from "./beltView";
+import { heldGl } from "../glContexts";
 import { GlobeTransform, LngLat, type TestTransform } from "../orbital/mapTransformForTests";
 import { installGlobeCenterElevation, projectOnGlobe, setGlobeCenterElevationActive } from "../orbital/globeCenterElevation";
 import { orbitPose } from "../orbital/craftPose";
@@ -281,4 +282,75 @@ test("a panel that is faded out or put aside takes no room, whatever holds it", 
   const ask = (e: E) => seen(e as unknown as Element, (x) => x as unknown as CSSStyleDeclaration);
   assert.equal(ask(el("1", "visible", el("1"))), true); assert.equal(ask(el("0.4")), true);
   assert.equal(ask(el("0")), false); assert.equal(ask(el("1", "visible", el("0"))), false); assert.equal(ask(el("1", "hidden")), false);
+});
+
+/** a graphics context that counts what is made and given back */
+function countedGl(builds = true) {
+  const live = { Shader: 0, Program: 0, Texture: 0, Framebuffer: 0, VertexArray: 0 } as Record<string, number>, s = { live, lost: 0, gone: false };
+  const gl = new Proxy({}, { has: () => true, get: (_t, k) => {
+    const name = String(k), made = /^(create|delete)(\w+)$/.exec(name);
+    if (name === "getExtension") return () => ({ loseContext: () => { s.lost++; s.gone = true; } });
+    if (name === "isContextLost") return () => s.gone;
+    if (name === "drawingBufferWidth") return 1280;
+    if (name === "drawingBufferHeight") return 551;
+    if (made) return (o: unknown) => { if (made[1] === "create") { live[made[2]]++; return {}; } if (o) live[made[2]]--; return undefined; };
+    if (name === "getShaderParameter" || name === "getProgramParameter") return () => builds;
+    if (name === "getShaderInfoLog" || name === "getProgramInfoLog") return () => "no";
+    if (/^[A-Z0-9_]+$/.test(name)) return name;
+    return () => ({});
+  } }) as WebGL2RenderingContext;
+  return Object.assign(s, { gl });
+}
+
+test("the cloud gives back every 3D piece: switched off, map closed, out of the space view, and when it can't be built", () => {
+  const opened: Array<ReturnType<typeof countedGl> & { onPage: boolean }> = [];
+  let builds = true, space = false, tick: (dt: number) => void = () => {}, gone = 0;
+  const had = globalThis.document, warn = console.warn;
+  console.warn = () => {};
+  globalThis.document = { createElement: () => {
+    const c: Record<string, unknown> = { style: {}, setAttribute() {}, remove() { if (c.own) (c.own as { onPage: boolean }).onPage = false; } };
+    c.getContext = (kind: string) => { if (kind !== "webgl2") return null; const g = Object.assign(countedGl(builds), { onPage: true }); c.own = g; opened.push(g); return g.gl; };
+    return c;
+  } } as never;
+  try {
+    const canvas = { addEventListener() {}, removeEventListener() { gone++; }, insertAdjacentElement() {} };
+    const map = { getCanvas: () => canvas, getContainer: () => ({ clientWidth: 1280, clientHeight: 551 }), getLayer: () => null, triggerRepaint() {} };
+    let roll = 0;
+    const spaceState = () => ({ anchor: { visible: true, dxPx: 0, dyPx: 0, rollDeg: roll++, subLatDeg: 20, subLonDeg: -75 }, bodies: [{ id: "earth", behind: false, layoutDistM: 10 * EARTH_R_KM * 1000 }] });
+    const make = () => new BeltView({ map: map as never, inSpace: () => space, spaceState: spaceState as never, loop: { register: (f: (dt: number) => void) => { tick = f; return () => { gone++; }; } } as never });
+    const run = (n = 20) => { for (let i = 0; i < n; i++) tick(100); };
+    const empty = (g: (typeof opened)[number]) => { assert.deepEqual(Object.values(g.live), [0, 0, 0, 0, 0], JSON.stringify(g.live)); assert.equal(g.lost, 1); };
+
+    // three visits to the space view: one surface each, given back on the way in
+    let view = make();
+    for (let visit = 1; visit <= 3; visit++) {
+      space = true; run();
+      assert.equal(opened.length, visit); assert.equal(heldGl().length, 1); assert.ok(opened[visit - 1].live.Texture > 3);
+      space = false; run(2);
+      empty(opened[visit - 1]); assert.equal(opened[visit - 1].onPage, false); assert.equal(heldGl().length, 0);
+    }
+    // switched off out there
+    space = true; run(); view.dispose(); view.dispose();
+    assert.equal(opened.length, 4); empty(opened[3]); assert.equal(gone, 2); assert.equal(heldGl().length, 0);
+
+    // a device that can't build it: asked once a visit, and nothing kept
+    builds = false; opened.length = 0; view = make(); run(40);
+    assert.equal(opened.length, 1, "not one more every frame"); empty(opened[0]); assert.equal(heldGl().length, 0);
+    view.dispose(); builds = true;
+
+    // the browser takes it away: let go, and not opened again until the next visit
+    opened.length = 0; view = make(); run(); opened[0].gone = true; run();
+    assert.equal(opened.length, 1); assert.equal(heldGl().length, 0);
+    space = false; run(2); space = true; run(); assert.equal(opened.length, 2);
+    view.dispose(); empty(opened[1]);
+
+    // in the map's own picture: everything but the map's context
+    space = false; view = make();
+    const g = countedGl(), args = { defaultProjectionData: { mainMatrix: globeMatrix(20, -75, 10, 1280 / 551), projectionTransition: 1 } };
+    for (let i = 0; i < 20; i++) { view.prerender(g.gl, args as never); tick(100); }
+    view.prerender(g.gl, args as never); view.render(g.gl);
+    assert.ok(g.live.Program === 4 && g.live.Texture > 3, JSON.stringify(g.live));
+    view.dispose();
+    assert.deepEqual(Object.values(g.live), [0, 0, 0, 0, 0]); assert.equal(g.lost, 0, "the map keeps its own");
+  } finally { globalThis.document = had; console.warn = warn; }
 });
