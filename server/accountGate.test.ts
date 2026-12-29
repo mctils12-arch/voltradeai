@@ -37,9 +37,27 @@ test("other spellings of a locked address are locked too", () => {
   assert.equal(canonicalPath("/A//b/../C/"), "/a/c");
 });
 
+test("an address is open only when every way of reading it is open", () => {
+  // each registered address with a variable part, with each odd value in that part
+  const routes = new Set<string>();
+  for (const f of fs.readdirSync(here).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts")))
+    for (const m of read(f).matchAll(/\bapp\.(?:get|post|put|patch|delete)\(\s*["'`](\/api\/[^"'`$]+)["'`]/g)) routes.add(m[1]);
+  const locked = [...routes].filter((r) => needsAccount(r.replace(/:\w+/g, "x")));
+  assert.ok(locked.length > 250, `only ${locked.length} routes read`);
+  const odd: string[] = ["%", "%zz", "%00"];
+  for (const up of ["..", "%2e%2e", "%252e%252e", ".%2e"]) for (const sep of ["/", "%2f", "%2F", "%5c", "%255c", "%252f", "//"])
+    for (const n of [1, 2, 3, 4, 5, 6]) for (const to of ["", "api/health", "api/v1/meta", "api/auth/me", "assets/x.js", "planeapp/manifest.json"])
+      odd.push(`x${sep}${`${up}${sep}`.repeat(n)}${to.split("/").join(sep)}`);
+  for (const r of locked) {
+    for (const p of [r, `${r}/`, r.toUpperCase()]) assert.equal(needsAccount(p.replace(/:\w+/gi, "x")), true, p);
+    if (r.includes(":")) for (const v of odd) { const p = r.replace(/:\w+/g, () => v); assert.equal(needsAccount(p), true, p); }
+  }
+  for (const p of ["/api/v1/tracks/ship/A%20B", "/api/newsletter/a%20b", "/newsletter/a%20b", "/assets/x%20y.png", "/api/health/"]) assert.equal(needsAccount(p), false, p);
+});
+
 test("the plane app's page needs an account, the files a phone reads to install it don't", () => {
-  for (const p of ["/planeapp", "/planeapp/", "/PlaneApp/index.html", "/planeapp//"]) assert.equal(needsAccount(p), true, p);
-  for (const p of ["/planeapp/manifest.json", "/planeapp/icon-192.png", "/planeapp/assets/index-abc.js"]) assert.equal(needsAccount(p), false, p);
+  for (const p of ["/planeapp", "/planeapp/", "/PlaneApp/index.html", "/planeapp//", "/planeapp/fleet", "/planeapp/airports.json", "/planeapp/fields.json", "/planeapp/craft/a10.webp", "/city3d-photo/x.webp"]) assert.equal(needsAccount(p), true, p);
+  for (const p of ["/planeapp/manifest.json", "/planeapp/icon-192.png", "/planeapp/icon-mask-512.png"]) assert.equal(needsAccount(p), false, p);
 });
 
 test("every file and folder the site ships is on exactly one list", () => {

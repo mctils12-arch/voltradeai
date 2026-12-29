@@ -5,9 +5,10 @@ import { MAP_SETTING_KEYS, NAME_MAX, PASSWORD_MIN } from "../../../shared/accoun
 export { NAME_MAX, PASSWORD_MIN };
 
 /** The sign-in page, coming back to `next` afterwards. */
-export function signInHref(next?: string, create = false): string {
+export function signInHref(next?: string, create = false, ended = false): string {
   const q: string[] = [];
   if (create) q.push("new=1");
+  if (ended) q.push("ended=1");
   if (next) q.push(`next=${encodeURIComponent(next)}`);
   return `/login${q.length ? `?${q.join("&")}` : ""}`;
 }

@@ -1,0 +1,51 @@
+// THE PHOTOS ON THE 3D CITY'S WALLS, and where each one was taken from. Every photo is openly licensed for paid use with
+// credit (no share-alike); `by`, `license` and `page` are that credit. The cameras were found by lining our buildings'
+// corners and outlines up with the photo (scripts/city3d/README.md). Read by the map (which photo goes where) and by
+// server/cityPhotos.ts (which files it may fetch).
+
+export interface CityPhoto {
+  id: string; title: string; by: string; license: string; licenseUrl: string; year: number;
+  /** path under upload.wikimedia.org/wikipedia/commons/, and the picture's size there */
+  file: string; width: number; height: number;
+  /** metres east and north of the set's anchor, height above the sea; yaw, pitch, roll in degrees; focal length in pixels, lens bend, lens middle off the picture's in pixels */
+  cam: readonly [x: number, y: number, z: number, yaw: number, pitch: number, roll: number, f: number, k: number, cx: number, cy: number];
+  haze?: number; veil?: number; gain?: number; like?: number;
+}
+/** a place that has changed since these photos: x, y, r in metres; `stands`: something stood there already that hid what is behind it */
+export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
+export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[] }
+
+export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
+  id: "midtown", lng: -73.98566, lat: 40.74844, reach: 2600,
+  photos: [
+    { id: "b09", title: "Aerial photograph of Midtown Manhattan (2009)", by: "Santi Garcia", license: "CC BY 3.0", licenseUrl: "https://creativecommons.org/licenses/by/3.0/", year: 2009, file: "8/84/Aerial_photograph_of_Midtown_Manhattan%2C_New_York_--_panoramio.com_--_2009%2C10.jpg", width: 4000, height: 3000, cam: [16.6015, 6.1837, 333.795, 19.1036, -34.193, -5.058, 3041.0, -0.0956, 0.0, 0.0], haze: 0.00096, veil: 0.45, gain: 0.7, like: 0.8 },
+    { id: "e23", title: "View from Empire State Building, 1506 1347 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "0/02/View_from_Empire_State_Building%2C_New_York_City%2C_20231001_1506_1347.jpg", width: 3844, height: 4190, cam: [-1.8012, 2.6669, 350.9479, 77.9612, -12.802, 0.5649, 4478.8267, -0.054, -6.7498, -101.3525], haze: 0.00008, veil: 0.85, gain: 1.19 },
+    { id: "nw23", title: "View from Empire State Building, 1512 1371 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "e/e9/View_from_Empire_State_Building%2C_New_York_City%2C_20231001_1512_1371.jpg", width: 5548, height: 3704, cam: [12.1097, 10.8254, 331.6903, 7.0419, -2.5823, -0.1211, 6687.4248, -0.0018, 65.4499, 27.6983], haze: 0.00004, veil: 0.9, gain: 1.04 },
+    { id: "n23", title: "View from Empire State Building, 1513 1375 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "a/a7/View_from_Empire_State_Building%2C_New_York_City%2C_20231001_1513_1375.jpg", width: 5562, height: 3713, cam: [-3.637, 14.3918, 333.2271, 27.0461, -2.5791, 0.3682, 7354.2743, 0.0165, 13.6275, 21.7028], haze: 0.00006, veil: 0.65, gain: 0.8 },
+    { id: "c23", title: "View of Chrysler Building from Empire State Building, 1510 1364 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "d/d6/View_of_Chrysler_Building_from_Empire_State_Building%2C_New_York_City%2C_20231001_1510_1364.jpg", width: 3840, height: 4760, cam: [28.4769, -1.49, 343.889, 70.0797, -6.0596, -0.0101, 11031.4125, 0.0237, 29.4301, 0.8983], haze: 0.00004, veil: 0.9, gain: 1.35 },
+    { id: "s13", title: "New York from the Top of the Rock (2) (2013)", by: "Daniel", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2013, file: "8/83/New_York_from_the_top_of_the_rock_%282%29_%289649846118%29.jpg", width: 4608, height: 3072, cam: [553.7926, 1150.156, 258.3739, 208.6071, -3.5862, 0.0854, 3638.4549, -0.0874, -28.1884, 9.5001], haze: 0.00102, veil: 0.55, gain: 0.81, like: 0.45 },
+    { id: "n09", title: "Rockefeller Center (2009)", by: "Peter Salanki", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2009, file: "8/86/Rockefeller_Center_3877274356_fc73530654.jpg", width: 5616, height: 3744, cam: [559.8152, 1185.755, 282.8152, 22.3964, -2.71, -0.7323, 3688.886, -0.1549, 18.748, -40.9029], haze: 0.00008, veil: 0.85, gain: 1.2 },
+  ],
+  gaps: [
+    { x: 592, y: 495, r: 58, photos: ["b09", "n09", "s13"], what: "One Vanderbilt, 2020" },
+    { x: 438, y: 680, r: 24, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "520 Fifth Avenue, 2025" },
+    { x: -80, y: 363, r: 34, photos: ["b09", "n09", "s13"], what: "a tower at Broadway and 37th Street" },
+    { x: 665, y: 650, r: 48, photos: ["b09", "n09", "s13", "nw23", "n23"], what: "343 Madison Avenue, being built" },
+    { x: 182, y: 497, r: 16, photos: ["b09", "n09", "s13"], what: "The Bryant, 2018" },
+    { x: -171, y: 1208, r: 44, photos: ["b09", "n09", "s13", "e23", "nw23", "n23"], what: "740 Eighth Avenue, being built" },
+    { x: -1000, y: 440, r: 150, photos: ["b09", "n09", "s13"], what: "Hudson Yards and Manhattan West" },
+    { x: 817, y: 838, r: 68, photos: ["b09", "n09", "s13", "nw23", "n23", "e23", "c23"], what: "270 Park Avenue, 2025" },
+    { x: 869, y: 353, r: 38, photos: ["b09", "n09", "s13", "nw23", "n23", "e23", "c23"], stands: true, what: "the Chrysler Building: modelled whole, and the photos show little more than its crown over the towers in front" },
+    { x: 753, y: 553, r: 62, photos: [], sign: [246, 275], plain: 212, what: "the name on top of the MetLife Building" },
+    { x: 675, y: 272, r: 66, photos: [], sign: [186, 216], what: "the owner's name on top of 101 Park Avenue" },
+    { x: 150, y: 184, r: 26, photos: ["b09", "n09"], stands: true, what: "400 Fifth Avenue, 2010" },
+  ],
+}];
+
+/** the file a photo is fetched as: Commons serves a few fixed widths, and the original when it is no larger than that */
+export function commonsUrl(p: Pick<CityPhoto, "file" | "width">, px: 1920 | 3840): string {
+  const at = "https://upload.wikimedia.org/wikipedia/commons/", name = p.file.slice(p.file.lastIndexOf("/") + 1);
+  return p.width > px ? `${at}thumb/${p.file}/${px}px-${name}` : at + p.file;
+}
+/** the page that shows the photo, its maker and its license */
+export function commonsPage(p: Pick<CityPhoto, "file">): string { return `https://commons.wikimedia.org/wiki/File:${p.file.slice(p.file.lastIndexOf("/") + 1)}`; }

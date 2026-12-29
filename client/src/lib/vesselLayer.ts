@@ -17,7 +17,7 @@ import { FrameProjection, customLayerTransition, projectFrameClip } from "./glEl
 import { isOverloaded, type TierReading } from "./deviceTier.js";
 import { lonLatToMercator } from "./orbital/satBuffer.js";
 import { SmoothPass } from "./models/smoothPass.js";
-import { CLOSE_MIN_PX, CraftField, DEPTH_SLICE_NEAR, chooseClose, closeModel, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, freeShortSide, planCraft, requestCraft, selectedPx, type CraftCandidate, type CraftItem, type InspectSize } from "./models/craftField.js";
+import { CLOSE_MIN_PX, CraftField, DEPTH_SLICE_NEAR, chooseClose, closeModel, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, freeShortSide, planCraft, requestCraft, selectedPx, type CraftCandidate, type CraftItem } from "./models/craftField.js";
 import { shipModelFor, shipScale } from "./models/shipTypes.js";
 import { applyFeatureCap } from "../render/layerContract.js";
 
@@ -87,7 +87,6 @@ export class VesselLayer implements CustomLayerInterface {
   private readonly one = new CraftField();
   private readonly smooth = new SmoothPass();
   private selected: string | null = null;
-  private inspect: InspectSize | null = null;
   private shown: string | null = null; // the selected ship, while its own large model is on the map
 
   constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; }
@@ -107,30 +106,36 @@ export class VesselLayer implements CustomLayerInterface {
   getDrawn(): number { return this.field.size; }
 
   /** the ship whose card is open (null = none), and its Inspect size */
-  setSelected(mmsi: string | null, inspect: InspectSize | null = null): void {
-    if (mmsi === this.selected && inspect === this.inspect) return;
-    this.selected = mmsi; this.inspect = inspect; this.planAt = -1e9; this.planKey = "";
+  setSelected(mmsi: string | null): void {
+    if (mmsi === this.selected) return;
+    this.selected = mmsi; this.planAt = -1e9; this.planKey = "";
     this.map?.triggerRepaint();
   }
   getSelectedLonLat(): { lon: number; lat: number } | null {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     return s ? { lon: s.mercX * 360 - 180, lat: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * s.mercY))) * 180) / Math.PI - 90 } : null;
   }
+  /** its length, metres (its broadcast one, or its class's) */
+  getSelectedLengthM(): number | null { return (this.selected && this.ships.find((x) => x.id === this.selected)?.lengthM) || null; }
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
+  /** how long it is on screen, CSS px (0 = its symbol) */
+  getSelectedPx(): number { return this.shown ? this.shownPx : 0; }
 
   private paintSelected: (() => void) | null = null;
+  private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     const wake = () => { this.map?.triggerRepaint(); };
-    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, wake)) return false;
-    const zoom = this.map?.getZoom() ?? 0, floor = selectedPx(zoom, freeShortSide(this.map), true, this.inspect);
+    if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
+    const zoom = this.map?.getZoom() ?? 0, mpp = metresPerPx(zoom, this.map?.getCenter().lat ?? 0), floor = selectedPx(zoom, freeShortSide(this.map), 0, mpp);
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === "minimal";
-    const px = Math.max(floor, s.lengthM / metresPerPx(zoom, this.map?.getCenter().lat ?? 0));
+    const px = Math.max(floor, s.lengthM / mpp);
     const close = !weak && px >= CLOSE_MIN_PX && requestCraft(closeModel(s.model), wake);
     this.one.setItems([{ ...s, hi: true, close, floorPx: floor * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) }], s.mercX, s.mercY);
     if (!this.one.size) return false;
+    this.shownPx = px;
     this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
       this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }));
     return true;
@@ -144,7 +149,7 @@ export class VesselLayer implements CustomLayerInterface {
     const map = this.map as MapLibreMap, t = performance.now(), bufferW = gl.drawingBufferWidth || 1;
     const wake = () => { this.planKey = ""; this.planAt = -1e9; this.map?.triggerRepaint(); };
     // the projection changed and its program is still building: the symbols come back now, not at the next plan
-    if (this.field.size && !this.field.prepare(gl, args, wake)) { this.planKey = ""; this.planAt = -1e9; }
+    if (this.field.size && !this.field.prepare(gl, args, this.map, wake)) { this.planKey = ""; this.planAt = -1e9; }
     if (t - this.planAt < PLAN_MS) return;
     this.planAt = t;
     const zoom = map.getZoom(), c = map.getCenter(), key = `${zoom.toFixed(2)}|${c.lng.toFixed(5)}|${c.lat.toFixed(5)}|${map.getBearing().toFixed(0)}|${map.getPitch().toFixed(0)}|${bufferW}|${isOverloaded()}|${this.shown}`;
@@ -162,13 +167,13 @@ export class VesselLayer implements CustomLayerInterface {
     // does not flip back to symbols while the next one downloads
     this.models.forEach((m) => requestCraft(m, wake));
     const loaded = cands.filter((k) => requestCraft(k.model, wake));
-    const ready = loaded.length && this.field.prepare(gl, args, wake) ? loaded : [];
+    const ready = loaded.length && this.field.prepare(gl, args, this.map, wake) ? loaded : [];
     const tier = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier ?? "full";
     const picked = planShips(ready, craftTriangleBudget(tier, isOverloaded()) / 2, zoom >= VESSEL_HI_ZOOM, craftTris);
     const ratio = cssPixelRatio(map, bufferW), ref = lonLatToMercator(c.lng, c.lat);
     const all = cands.length > 0 && picked.length === cands.length;
     const mpp = metresPerPx(zoom, c.lat), close = all ? chooseClose(picked, (i) => this.ships[i].lengthM / mpp, (i) => this.ships[i].model, tier === "minimal" || isOverloaded(), wake) : new Set<number>();
-    this.field.setItems((all ? picked : []).map(({ index, hi }) => ({ ...this.ships[index], hi, close: close.has(index), floorPx: craftFloorPx(zoom, this.ships[index].lengthM / 3) * ratio })), ref.x, ref.y);
+    this.field.setItems((all ? picked : []).map(({ index, hi }) => ({ ...this.ships[index], hi, close: close.has(index), floorPx: craftFloorPx(zoom, this.ships[index].lengthM / 3, "water", mpp) * ratio })), ref.x, ref.y);
     this.covered = all;
   }
 

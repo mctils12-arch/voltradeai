@@ -21,17 +21,18 @@ export function useMe(watch = false) {
   });
 }
 
-export function RequireAccount({ children }: { children: (me: Me) => ReactNode }) {
+/** leave: a page with no sign-in view of its own goes to the sign-in page when its session ends */
+export function RequireAccount({ children, leave = false }: { children: (me: Me) => ReactNode; leave?: boolean }) {
   const { data, isLoading, isError, refetch } = useMe(true);
   const [, navigate] = useLocation();
   // once in, an ended session is the page's own business: the map keeps its place under the sign-in view
   const wasIn = useRef(false);
   if (data?.authenticated) wasIn.current = true;
-  const sendAway = !!data && !data.authenticated && !wasIn.current;
+  const sendAway = !!data && !data.authenticated && (leave || !wasIn.current);
   useEffect(() => {
     if (!sendAway) return;
     const { pathname, search, hash } = window.location;
-    navigate(signInHref(pathname + search + hash), { replace: true });
+    navigate(signInHref(pathname + search + hash, false, wasIn.current), { replace: true });
   }, [sendAway, navigate]);
 
   if (data && !sendAway) return <>{children(data)}</>;

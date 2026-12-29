@@ -142,6 +142,10 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', only: "wide" },
   // "HISTORICAL" over the map: nothing lies on it, and it makes way only for what is fixed
   { selector: ".vt-time-axis-badge", move: true, only: "wide" },
+  // the simulated clock's chip, when it stands under that badge (alone, it is the badge above)
+  { selector: ".vt-time-axis-badge ~ .vt-sim-clock-chip", move: true, only: "wide" },
+  // the line over the map while a past flight shows, with its way back: it finds a clear spot, and never hides
+  { selector: '[data-vt-past-flight="map"]', move: true, only: "wide" },
   { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, move: true, only: "wide", narrowTo: 280, float: true },
   // A phone's card is a FULL-SCREEN PAGE (owner 2026-12-15; .vt-card-full): it fills the map area and the profile
   // dock lies under it by design ("Show on map" folds the page to show the map and the dock). It is never made
@@ -156,18 +160,28 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },
   // a phone's selection bar keeps the bottom edge; the line below finds its clear spot around it
   { selector: ".vt-card-bar", phone: true, only: "phone" },
+  // a phone's top line: the past flight's bar keeps its place under the search field, a simulated clock goes under it
+  { selector: '[data-vt-past-flight="map"]', only: "phone" },
+  { selector: ".vt-time-axis-badge", move: true, phone: true, only: "phone" },
+  { selector: ".vt-time-axis-badge ~ .vt-sim-clock-chip", move: true, phone: true, only: "phone" },
+  // the year bar: the satellite buttons lay on it, and it lay on the scale line. Both give way to it.
+  { selector: ".vt-nuke-timebar", move: true },
   // the scale / zoom / date line: it stood under the timeline and was hidden for as long as a flight was open
   // (production, 2026-12-27). It moves to the nearest clear spot now and only hides when there is none.
   { selector: ".vt-map-statusbar", move: true, fit: true, hide: true, phone: true },
   { selector: ".vt-layer-panel", only: "phone" },
   { selector: "[data-vt-analyst-panel]", shrink: true, move: true, narrowTo: 240, float: true },
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true, narrowTo: 220, float: true },
+  // the FAA chart's own card (its edition also stands in the Legend, so it may step aside)
+  { selector: "[data-vt-aero-card]", move: true, hide: true, phone: true },
   { selector: "[data-vt-nav-fab]", move: true, hide: true, only: "wide" },
   { selector: ".vt-nav-viewfab", move: true, hide: true, only: "wide" },
   { selector: ".vt-site-card-min:not(.vt-card-bar)", move: true, phone: true },
   { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
+  // "See this in Google 3D" lay on the altitude chart: it stands above the dock while one is open
+  { selector: ".vt-g3d-open", move: true, hide: true, phone: true },
   { selector: ".vt-device-notice", move: true, hide: true, phone: true },
 ];
 

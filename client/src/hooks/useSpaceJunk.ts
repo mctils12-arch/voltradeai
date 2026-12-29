@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { SpaceJunkLayer, fetchJunkOffThread } from "@/lib/orbital/spaceJunkLayer";
 import {
-  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, type JunkCard, type JunkRecord,
+  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, sameLaunchCount, type JunkCard, type JunkRecord,
 } from "@/lib/orbital/spaceJunk";
 import { propagate } from "@/lib/orbital/propagate";
 import { simNow } from "@/lib/celestial/simClock";
@@ -60,7 +60,7 @@ export interface UseSpaceJunkArgs {
   /** the open card's kind: the mark and the orbit line end with the card */
   cardKind: string | null;
   registryRef: Ref<Map<string, unknown>>;
-  /** a satellite's lock has the camera (or is handing it back): taps are the lock's */
+  /** a satellite's lock has the camera (or is handing it back): what a tap opened waits for it */
   satCameraHeld: () => boolean;
   satcat: { row: (noradId: number) => SatcatRecord | null; state: () => "loading" | "ready" | "error"; ensure: () => Promise<void> };
 }
@@ -98,8 +98,9 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       { timeoutMs: 60_000, repollMs: JUNK_TTL_MS, backoff: JUNK_RETRY_MS },
     );
 
-    // a locked satellite keeps its card and its view from stray taps; let go of it and junk is tappable again
-    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => (args.current.satCameraHeld() ? [] : layer.near(p, r, max)) });
+    // while a satellite has the camera only a tap right on a piece opens it (lib/tapPick.ts decideHeld)
+    const unregister = registerOwnPicker(map, ID, { name: "Space junk", near: (p, r, max) => layer.near(p, r, max) });
+    let waiting = 0;
     const onClick = (e: MapClick) => {
       const oe = e.originalEvent;
       const index = ownPick(oe, ID);
@@ -107,26 +108,35 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
       if (index == null || !r) return; // this tap picked something else
       if (oe) oe.__vtFeatClaim = true;
       layer.select(index);
-      // a click brings what it opened to the middle and holds nothing
-      const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
-      if (to) map.easeTo({ center: to, duration: 700 });
-      const live = { altKm: layer.altMetersOf(index) / 1000, nowMs: Date.now() };
-      const show = () => {
-        const { satcat, openCard } = args.current;
-        openCard(junkCard(r, layer.records(), live, satcat.row(r.noradId), satcat.state()));
+      // a click brings what it opened to the middle and holds nothing; the camera of a followed satellite eases back
+      // onto the ordinary map first
+      const centre = () => {
+        const to = centreOn(propagate(r, simNow()), cameraAltitudeKmFromMap(map as never), map.getPitch());
+        if (to) map.easeTo({ center: to, duration: 700 });
       };
-      const { satcat } = args.current;
-      if (satcat.row(r.noradId)) { show(); return; }
-      // launch date, owner and radar size are a separate 7 MB list, read on the first tap
-      const more = satcat.ensure();
-      show();
-      void more.then(() => {
-        if (layerRef.current === layer && args.current.cardKind === ID && layer.selectedId() === r.noradId) show();
-      });
+      window.clearInterval(waiting);
+      if (!args.current.satCameraHeld()) centre();
+      else waiting = window.setInterval(() => {
+        if (layer.selectedId() === r.noradId && args.current.satCameraHeld()) return;
+        window.clearInterval(waiting);
+        if (layer.selectedId() === r.noradId) centre();
+      }, 100);
+      // written now and again every second while the card is open (lib/liveCard.ts): its height and speed as it flies,
+      // and its launch date, owner and radar size once their list (7 MB, read on the first tap) is here
+      const siblings = sameLaunchCount(r, layer.records());
+      const now = () => propagate(r, simNow());
+      const face = () => {
+        const { satcat } = args.current;
+        return junkCard(r, siblings, { altKm: now()?.altKm ?? null, nowMs: Date.now() }, satcat.row(r.noradId), satcat.state());
+      };
+      const where = () => { const p = now(); return p && { lon: p.lonDeg, lat: p.latDeg, altM: p.altKm * 1000 }; };
+      if (!args.current.satcat.row(r.noradId)) void args.current.satcat.ensure();
+      args.current.openCard({ ...face(), refresh: face, where });
     };
     map.on("click", onClick as never);
     return () => {
       map.off("click", onClick as never);
+      window.clearInterval(waiting);
       unregister();
       stop();
       layerRef.current = null;

@@ -72,3 +72,32 @@ export function sharedProgram(gl: WebGL2RenderingContext, key: string, source: (
   e.ready = true;
   return e.program;
 }
+
+export interface ShaderKind { variantName: string; vertexShaderPrelude: string; define: string }
+interface GlobeInside { style?: { projection?: { _verticalPerspectiveProjection?: { shaderVariantName?: unknown; shaderDefine?: unknown; shaderPreludeCode?: { vertexSource?: unknown } } } } }
+const globeKind = new WeakMap<WebGLRenderingContext | WebGL2RenderingContext, ShaderKind>();
+
+/**
+ * Which of MapLibre's two shader kinds the 3D craft are built with: always the
+ * globe's. Drawn with transition 0 and the fallback matrix, which on a flat
+ * frame IS the flat matrix, it gives the flat map's own positions, so one
+ * program does both. With one per kind the second was first asked for when the
+ * map crossed from globe to flat (about zoom 12), and the craft being looked at
+ * was gone for the 10 seconds it took to build (live, 2026-12-28).
+ * The other 3D layers (satellites, airspace, routes, replay) do the same: each
+ * built its program again at every crossing and waited for the result, 0.1 to 0.2
+ * seconds a layer in the middle of a fast zoom (owner's PC, 2026-12-28).
+ * A flat-only map, or a MapLibre that hides its globe, keeps the kind it asks for.
+ */
+export function craftShaderKind(gl: WebGLRenderingContext | WebGL2RenderingContext, map: unknown, sd: ShaderKind): ShaderKind {
+  if (/^#define GLOBE\b/m.test(sd.define)) { if (!globeKind.has(gl)) globeKind.set(gl, sd); return sd; }
+  let k = globeKind.get(gl);
+  if (!k) {
+    const v = (map as GlobeInside | null)?.style?.projection?._verticalPerspectiveProjection, src = v?.shaderPreludeCode?.vertexSource;
+    if (typeof v?.shaderVariantName !== "string" || typeof v.shaderDefine !== "string" || typeof src !== "string") return sd;
+    // the same two lines MapLibre itself puts in front (webgl/draw/draw_custom.ts)
+    k = { variantName: v.shaderVariantName, define: v.shaderDefine, vertexShaderPrelude: `const float PI = 3.141592653589793;\nuniform mat4 u_projection_matrix;\n${src}` };
+    globeKind.set(gl, k);
+  }
+  return k;
+}

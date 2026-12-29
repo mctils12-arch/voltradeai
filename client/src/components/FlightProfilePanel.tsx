@@ -26,6 +26,7 @@ import { M_PER_FT, fmtAltitudeCompact, getUnits, subscribeUnits } from "@/lib/un
 import { fmtClock, fmtZuluClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
+import { mapTakesKey } from "@/lib/mapKeys";
 
 export interface FlightClock {
   /** epoch seconds the marker/card/profile display right now. */
@@ -60,6 +61,10 @@ export interface FlightProfilePanelProps {
    *  "if it passed a time zone display it on the slider") — amber vertical
    *  marks with the offset-change label. */
   tzMarks?: { t: number; label: string }[];
+  /** set while a past flight is shown: LIVE leaves it (it used to jump to that old flight's last position) */
+  onBackToLive?: () => void;
+  /** what that button says: a plane that isn't flying has no live position to go back to */
+  backLabel?: string;
 }
 
 const CW = 1000;
@@ -111,6 +116,8 @@ export default function FlightProfilePanel({
   sourceNote,
   historical,
   tzMarks,
+  onBackToLive,
+  backLabel = "BACK TO LIVE",
 }: FlightProfilePanelProps) {
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
@@ -411,8 +418,7 @@ export default function FlightProfilePanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== " " && e.code !== "Space") return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (!mapTakesKey(e, window.location.hash)) return;
       e.preventDefault();
       togglePlay();
     };
@@ -474,9 +480,10 @@ export default function FlightProfilePanel({
         <div className="vt-flight-profile-title">
           ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src" ref={zuluElRef}>({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
           <span className="vt-flight-profile-src"> · {sourceNote || "ADS-B track (our archive + live)"}</span>
-          {!live && (
-            <button className="vt-flight-live-btn" onClick={backToLive} title="Snap back to the latest position">
-              ● LIVE
+          {(onBackToLive || !live) && (
+            <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
+                    title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
+              {onBackToLive ? backLabel : "● LIVE"}
             </button>
           )}
         </div>

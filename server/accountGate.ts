@@ -35,7 +35,7 @@ export const OPEN_API_BRANCHES: readonly string[] = [
 /** Folders of client/public that ARE the map's data. */
 export const LOCKED_FILES: ReadonlySet<string> = new Set([
   "tiles", "tiles-r2", "city3d", "space", "cables", "airspace", "models", "datacenters",
-  "platforms", "imagery", "tz", "minerals", "ocean", "refineries", "infra", "moon.html",
+  "city3d-photo", "platforms", "imagery", "tz", "minerals", "ocean", "refineries", "infra", "moon.html",
 ]);
 
 /** Everything else in client/public: pictures and code the open pages use. */
@@ -45,10 +45,9 @@ export const OPEN_FILES: ReadonlySet<string> = new Set([
   "newsletter-hero.png", "newsletter-logo.png", "newsletter-mockup.png",
 ]);
 
-/** The plane app's page (/planeapp/), a page of its own beside the site's: the page asks for
- *  an account, while its icons and manifest stay open, because a phone reads those without
- *  cookies when the page is added to the home screen. */
-const LOCKED_PAGES: ReadonlySet<string> = new Set(["/planeapp", "/planeapp/index.html"]);
+/** The plane page and its lists (/planeapp/) ask for an account. Its icons and manifest stay open:
+ *  a phone reads those without cookies when the page is added to the home screen. */
+const OPEN_PLANE_FILES = /^\/planeapp\/(manifest\.json|icon-[a-z0-9-]+\.png)$/;
 
 /** One spelling per address, the way the router (case-insensitive) and the file
  *  server (decodes, joins "." and "//") will read it. null = not decodable. */
@@ -60,14 +59,27 @@ export function canonicalPath(raw: string): string | null {
   return p.length > 1 ? p.replace(/\/+$/, "") : p;
 }
 
+/** Every way an address can be read: as it was sent (the router), and decoded and joined (the
+ *  file server), once and once more. null = not decodable. */
+function readings(raw: string): string[] | null {
+  const sent = raw.toLowerCase(), once = canonicalPath(raw);
+  if (once === null) return null;
+  const again = canonicalPath(once) ?? once; // a name with a real "%" in it stays as it is
+  return [sent.length > 1 ? sent.replace(/\/$/, "") : sent, once, again, canonicalPath(again.replace(/\\/g, "/")) ?? again];
+}
+
 const under = (p: string, branch: string) => p === branch || p.startsWith(`${branch}/`);
 
-/** Does this address need an account? */
+/** Does this address need an account? It is open only when each way of reading it is open. */
 export function needsAccount(rawPath: string): boolean {
-  const p = canonicalPath(rawPath);
-  if (p === null) return true;
+  const all = readings(rawPath);
+  return all === null || all.some(locked);
+}
+
+function locked(p: string): boolean {
   if (under(p, "/api")) return !OPEN_API.has(p) && !OPEN_API_BRANCHES.some((b) => under(p, b));
-  return LOCKED_PAGES.has(p) || LOCKED_FILES.has(p.split("/")[1] ?? "");
+  if (under(p, "/planeapp")) return !OPEN_PLANE_FILES.test(p);
+  return LOCKED_FILES.has(p.split("/")[1] ?? "");
 }
 
 export interface AccountGateDeps {

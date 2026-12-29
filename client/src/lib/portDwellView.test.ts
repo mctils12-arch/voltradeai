@@ -53,3 +53,17 @@ test("totalAnomalies sums anomaly_count across all ports, zero on empty input", 
   assert.equal(totalAnomalies([base({ anomaly_count: 2 }), base({ anomaly_count: 1 })]), 3);
   assert.equal(totalAnomalies([]), 0);
 });
+
+test("the caveat for a reader keeps every fact of the server's note and drops the working words", async () => {
+  const { dwellCaveatText } = await import("./portDwellView");
+  const { computePortDwell } = await import("../../../server/portDwell");
+  const server = computePortDwell([], 168, "/nonexistent-dwell-archive", Date.UTC(2026, 6, 10)).caveat;
+  const shown = dwellCaveatText(server) ?? "";
+  assert.doesNotMatch(shown, /RAW|ladder|gate|research\/|archive|\.md/);
+  assert.match(shown, /since Jul 3, 2026/);
+  assert.match(shown, /longer than shown/);
+  assert.match(shown, /once a port has 10 finished visits/);
+  assert.match(shown, /not a forecast/);
+  assert.equal(dwellCaveatText("Another note."), "Another note.");
+  assert.equal(dwellCaveatText(undefined), undefined);
+});

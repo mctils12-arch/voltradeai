@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { anchorLevels, anchorsFor, ASK_AGAIN_MS, askAgain, fewerFarTiles, fillCoarseFirst, installGroundFill, type PhotoManagerLike } from "./groundFill.ts";
+import { anchorLevels, anchorsFor, AHEAD_MS, ASK_AGAIN_MS, askAgain, createHeading, fewerFarTiles, fillCoarseFirst, installGroundFill, tilesAbove, type PhotoManagerLike } from "./groundFill.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -151,6 +151,82 @@ test("tilted without terrain: far ground takes larger tiles", () => {
   assert.equal(tm._source.calculateTileZoom, undefined);
 });
 
+test("while the camera moves, the ground it reaches next is asked for after the ground in view, and not drawn", async () => {
+  const { tm, asked, answer } = photo();
+  let ms = 0;
+  fillCoarseFirst(tm, () => ms);
+  const lngAt = (t: number) => -80.2 + t * 4e-5; // 3.6 km a second
+  tm.update(view(lngAt(0)), ground); await answer(() => true);
+  tm.update(view(lngAt(0)), ground);
+  const still = asked.length;
+  for (ms = 50; ms <= 1000; ms += 50) { tm.update(view(lngAt(ms)), ground); await answer(() => true); }
+  ms = 1000;
+  const have = new Set(asked.map((a) => a.tile.tileID.key)), later = tiles(view(lngAt(ms + 0.8 * AHEAD_MS))) as { key: string; canonical: { z: number } }[];
+  const near = later.filter((i) => i.canonical.z >= 13);
+  assert.ok(near.filter((i) => have.has(i.key)).length > 0.9 * near.length, "the ground of 1.2 s later is there");
+  assert.ok(asked.length > still);
+  const drawnNow = new Set(tm.getRenderableIds()), now = new Set(tiles(view(lngAt(ms))).map((i: { key: string }) => i.key));
+  assert.ok([...drawnNow].every((k) => now.has(k as string)), "only the view itself is drawn");
+  let n = asked.length;
+  for (ms = 1100; ms <= 1600; ms += 100) tm.update(view(lngAt(1000)), ground);
+  assert.ok(asked.length < n + 5); n = asked.length;
+  for (; ms <= 2500; ms += 100) tm.update(view(lngAt(1000)), ground);
+  assert.equal(asked.length, n, "nothing more once it rests");
+});
+
+test("a fast zoom out: MapLibre alone shows holes all the way up, the ground above leaves none", async () => {
+  const run = async (fill: boolean) => {
+    const { tm, asked, answer } = photo();
+    if (fill) fillCoarseFirst(tm);
+    const at = (z: number) => view(-80.2, 34.7, z, 0);
+    tm.update(at(16), ground); await answer(() => true); tm.update(at(16), ground); await answer(() => true);
+    const n = asked.length, holes: number[] = [];
+    for (let z = 15.5; z >= 7; z -= 0.5) { const t = at(z); tm.update(t, ground); holes.push(drawn(tm, t).filter((l) => l < 0 || Math.round(z + 1) - l > 5).length); } // nothing answers
+    return { n, worst: Math.max(...holes) };
+  };
+  const stock = await run(false), fill = await run(true);
+  assert.ok(stock.worst > 72, `MapLibre alone: ${stock.worst} of 144`);
+  assert.equal(fill.worst, 0);
+  assert.ok(fill.n - stock.n <= 60, `${stock.n} tiles, ${fill.n} with the ground above`);
+});
+
+test("the same tilted, on a large screen and a phone: nowhere bare, and next to nothing far too soft", async () => {
+  for (const [w, h] of [[2560, 1305], [412, 860]]) for (const [pitch, most] of [[45, 0.03], [60, 0.16]]) {
+    const { tm, answer } = photo(), at = (z: number) => view(-78.9, 38.45, z, pitch, w, h);
+    fillCoarseFirst(tm);
+    for (let i = 0; i < 3; i++) { tm.update(at(16.5), ground); await answer(() => true); }
+    for (let z = 16; z >= 9; z -= 0.5) { // nothing answers on the way
+      const t = at(z); tm.update(t, ground);
+      const l = drawn(tm, t);
+      assert.ok(!l.includes(-1), `bare at ${z}, tilt ${pitch}, ${w}`);
+      assert.ok(l.filter((v) => Math.round(z + 1) - v > 5).length <= most * l.length, `too soft at ${z}, tilt ${pitch}, ${w}`);
+    }
+  }
+});
+
+test("the ground above is small, last in the queue, and stops at the pinned photo", () => {
+  for (const [w, h, most] of [[2560, 1305, 60], [412, 780, 27]]) {
+    const t = view(-80.2, 34.7, 17, 0, w, h), ideal = tiles(t), above = tilesAbove(ideal[0], t, 0);
+    assert.ok(above.length <= most, `${above.length} at ${w}`);
+    assert.deepEqual([...new Set(above.map((i) => i.canonical.z))], [15, 12, 9, 6]);
+    const { tm, asked } = photo();
+    fillCoarseFirst(tm);
+    tm.update(t, ground);
+    const wanted = new Set(ideal.map((i: { key: string }) => i.key)), last = asked.reduce((m, a, i) => (wanted.has(a.tile.tileID.key) ? i : m), 0);
+    const early = asked.slice(0, last).map((a) => a.tile.tileID.key), first = new Set(anchorsFor(ideal, 0).map((i) => i.key));
+    assert.ok(early.every((k) => wanted.has(k) || first.has(k)), "what is in view comes first");
+  }
+  assert.deepEqual(tilesAbove(undefined, null, 0), []);
+});
+
+test("a jump is not a direction, and a direction is never more than most of a view", () => {
+  const h = createHeading(), at = (lng: number) => ({ center: { lng, lat: 0 }, width: 1000, worldSize: 1_000_000 });
+  h.see(at(0), 0); h.see(at(90), 200); assert.deepEqual(h.ahead(), [0, 0]);
+  h.see(at(90.2), 400); // 0.2 degrees, half a view, in 0.2 s
+  assert.ok(Math.abs(h.ahead()[0] - 0.75e-3) < 1e-9);
+  h.see(at(90.2), 5000); assert.deepEqual(h.ahead(), [0, 0]);
+});
+
 test("a tile that failed is asked for again while it is in view, one the server does not have is not", async () => {
   const { tm } = photo(), t = view(), waits: { f: () => void; ms: number }[] = [];
   const settle = () => new Promise((r) => setImmediate(r));
@@ -181,7 +257,7 @@ test("undo leaves MapLibre's own functions, and a missing piece means stock", ()
   const { tm } = photo(), was = tm._updateRetainedTiles, up = tm.update;
   const a = fillCoarseFirst(tm)!, b = fewerFarTiles(tm)!;
   assert.notEqual(tm._updateRetainedTiles, was);
-  a.undo(); b();
+  b(); a.undo();
   assert.equal(tm._updateRetainedTiles, was); assert.equal(tm.update, up);
   assert.equal(fillCoarseFirst(undefined), null);
   assert.equal(fillCoarseFirst({} as PhotoManagerLike), null);
@@ -204,4 +280,23 @@ test("the map page installs it before the terrain's pictures, and hands them the
   const a = datamap.indexOf('installGroundFill(map, "imagery"'), b = datamap.indexOf("bakeBatcher = installTerrainBakeBatcher(");
   assert.ok(a > 0 && b > a);
   assert.match(datamap.slice(b, b + 200), /photo\);/);
+});
+
+test("a tile that faded out on the flat map is drawn again when 3D ground wants it", async () => {
+  const run = async (fix: boolean) => {
+    const { tm, answer } = photo();
+    fillCoarseFirst(tm);
+    tm.setRasterFadeDuration(200);
+    const far = view(-80.95, 35.21, 12, 0), near = view(-80.95, 35.21, 14, 0);
+    for (const t of [far, near]) { tm.update(t); await answer(() => true); tm.update(t); }
+    const all: { fadingDirection: number | null; fadingRole: number | null; fadeOpacity: number; resetFadeLogic(): void }[] = tm._inViewTiles.getAllTiles();
+    const gone = all.filter((x) => x.fadeOpacity !== 0 && x.fadingRole === 1 && x.fadingDirection === 0);
+    for (const x of gone) { x.fadeOpacity = 0; if (!fix) x.resetFadeLogic = () => {}; } // drawn for 200 ms: the fade has run out
+    const t = view(-80.95, 35.21, 12, 60);
+    tm.update(t, ground); await answer(() => true); tm.update(t, ground);
+    return { gone: gone.length, holes: drawn(tm, t).filter((z) => z < 0).length, loaded: tm._inViewTiles.getAllTiles().every((x: { state: string }) => x.state === "loaded") };
+  };
+  const before = await run(false), now = await run(true);
+  assert.ok(before.gone > 0 && before.loaded && before.holes > 0, `loaded, and a hole all the same: ${JSON.stringify(before)}`);
+  assert.deepEqual([now.gone, now.holes], [before.gone, 0]);
 });

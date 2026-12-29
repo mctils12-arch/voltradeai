@@ -190,8 +190,8 @@ test("RATCHET: both panels are still mounted from their state, as lazy chunks, a
   assert.match(page, /<TimeScrubber map=\{mapRef\.current\} onClose=\{\(\) => setTimescrubOpen\(false\)\}/);
   // every other way into the Time Machine is untouched: a replay asked for anywhere opens the panel
   assert.match(page, /useEffect\(\(\) => subscribeOpenReplay\(\(\) => setTimescrubOpen\(true\)\), \[\]\)/);
-  // Escape still closes both
-  assert.match(page, /setAnalystOpen\(false\); \/\/ DESIGN\.md: Escape closes panels\/popovers\s+setTimescrubOpen\(false\);/);
+  // Escape still closes both, one press each (lib/escOrder.ts)
+  assert.match(page, /case "analyst": setAnalystOpen\(false\); return; \/\/ DESIGN\.md: Escape closes panels\/popovers\s+case "timeMachine": setTimescrubOpen\(false\); return;/);
   // the search never imports the pane: closed = zero analyst code loaded
   assert.doesNotMatch(sheet, /AnalystPane|TimeScrubber/);
 });

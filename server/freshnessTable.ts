@@ -150,6 +150,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   sentinel2sitechips: { mode: "session", note: "session-run, ad hoc" },
   sentinel2v2: { mode: "session", note: "per usable scene, session-run" },
   settlementstress: { mode: "polled", cadenceH: SECFTD_SPEC.cadenceH, note: "waits for the SEC fails-to-deliver half-month file (secftd's cadence)" },
+  sky: { mode: "session", note: "one file a UTC day in the archive bucket, made only while SKY_NIGHT=1; the nightly job's own row (sky_day_nightly) says whether it ran" },
   spaceweather: { mode: "polled", cadenceH: 1 * H },
   squeeze_gex: { mode: "polled", cadenceH: BUSINESS_DAY },
   tide_gauges: { mode: "polled", cadenceH: 2 * H, note: "latest reading per gauge, rewritten as the rotation goes round; no history kept" },

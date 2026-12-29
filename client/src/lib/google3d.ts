@@ -111,6 +111,8 @@ export class Copyrights {
   toString(): string { return Array.from(this.n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c).join("; "); }
 }
 
+/** A phone: a finger and a short side under 700. A mouse means a computer, however low its window is. */
+export function isPhone(w: number, h: number, finger: boolean): boolean { return finger && Math.min(w, h) < 700; }
 /** How sharp the view is and what it may hold. The renderer measures `errorTarget` in CSS pixels, not
  *  screen pixels: at 28 a phone was sent towers with no windows and stopped there. The count of pieces
  *  grows with the window's area: at 8 a 2844x1450 window wanted about 2,500 and was half built after
@@ -119,8 +121,39 @@ export function detailFor(small: boolean, w: number, h: number): { errorTarget: 
   const fit = Math.sqrt((w * h) / 16_000);
   return small ? { errorTarget: Math.max(10, fit), pixelRatio: 2, maxMB: 512 } : { errorTarget: Math.max(8, fit), pixelRatio: 2, maxMB: 1024 };
 }
-/** The whole view is filled at this many times the final error first, then sharpened. */
-export const FIRST_PASS = 3;
+/** How the view loads, one step after the other, each when the one before is done:
+ *  1. the whole view, rough, with every neighbour: the picture that a move falls back on;
+ *  2. sharp, and only what is on screen;
+ *  3. the sharp neighbours, then 4. the versions in between, so that a move shows no hole and no blur.
+ *  A touch goes straight to the last step. `error` multiplies the final error in pixels. */
+export const LOAD_STEPS = [
+  { error: 3, siblings: true, ancestors: true },
+  { error: 1, siblings: false, ancestors: false },
+  { error: 1, siblings: true, ancestors: false },
+  { error: 1, siblings: true, ancestors: true },
+] as const;
+export class LoadSteps {
+  private step = 0;
+  constructor(private tiles: { errorTarget: number; loadSiblings: boolean; loadAncestors: boolean }, private finalError: number) { this.go(0); }
+  /** The step's pieces are all here. True when there is a next step to choose pieces for. */
+  loaded(): boolean { return this.go(this.step + 1); }
+  touched(): boolean { return this.go(LOAD_STEPS.length - 1); }
+  private go(to: number): boolean {
+    const s = LOAD_STEPS[to];
+    if (!s || (to > 0 && to <= this.step)) return false;
+    this.step = to;
+    this.tiles.errorTarget = this.finalError * s.error;
+    this.tiles.loadSiblings = s.siblings;
+    this.tiles.loadAncestors = s.ancestors;
+    return true;
+  }
+}
+/** The view opens on the map's ground height. It moves to Google's own only when that is this share of the
+ *  camera distance away: a move chooses and fetches the pieces again. */
+export const GROUND_OFF = 0.03;
+/** How far from the middle the ground is looked for, as a share of the camera distance: on a slope of
+ *  30 percent that is still less than GROUND_OFF. */
+export const GROUND_LOOK = 0.08;
 
 /** When a costly step runs: only after something changed, not sooner than `gapMs` after the last run;
  *  after a costly run it rests `share` times as long as that run took. */

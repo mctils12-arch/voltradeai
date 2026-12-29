@@ -51,6 +51,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { craftShaderKind } from "../models/programCache.js";
 import { ARC_GAP } from './orbitArc.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 
@@ -331,7 +332,7 @@ export class ArcLayer implements CustomLayerInterface {
   }
 
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput): void {
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.dirty = true;

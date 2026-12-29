@@ -12,7 +12,9 @@
  *  - vessels: AIS ship-type code ranges (60s passenger, 70s cargo,
  *    80s tanker, 30 fishing, 31/32/52 tug/pilot).
  */
+import { kilotonnesWords } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
+import { surfacePixelRatio } from "./deviceTier.ts";
 import { STATUS_MARK, statusIconName, type StatusMark } from "./assetStatus.ts";
 
 export type AircraftClass = "jet" | "turboprop" | "piston" | "helicopter" | "unknown";
@@ -76,51 +78,192 @@ export const AIRCRAFT_CLASS_LABEL: Record<AircraftClass, string> = {
 // canvas is rasterized in software and a read-back is a memory copy.
 export const ICON_CANVAS_2D: CanvasRenderingContext2DSettings = { willReadFrequently: true };
 
-function draw(size: number, fn: (ctx: CanvasRenderingContext2D, s: number) => void): ImageData {
+// REAL DISTANCE FIELDS (symbols that look like what they are, 2026-12-28): a shape is
+// drawn on the 40-unit grid at ICON_SCALE pixels per unit, then turned into a true signed
+// distance field (toDistanceField). Before, the plain mask was registered as if it were
+// one: maplibre read its antialiased rim as the whole field, so edges came out jagged on
+// phones and the dark outline nearly every layer asks for (icon-halo-width) never drew.
+/** pixels per grid unit; registerIcons passes it as maplibre's pixelRatio, so sizes on the map are unchanged */
+export const ICON_SCALE = 1.5;
+type Painter = (ctx: CanvasRenderingContext2D, s: number) => void;
+function draw(size: number, fn: Painter, scale = ICON_SCALE): ImageData {
   const c = document.createElement("canvas");
-  c.width = c.height = size;
+  c.width = c.height = Math.round(size * scale);
   const ctx = c.getContext("2d", ICON_CANVAS_2D)!;
+  ctx.scale(scale, scale);
   ctx.fillStyle = "#fff";
   ctx.strokeStyle = "#fff";
   fn(ctx, size);
-  return ctx.getImageData(0, 0, size, size);
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+
+// The drawing words every shape below uses. A path is written like an SVG path on the
+// 40-unit grid (absolute commands only): M L H V Q C Z (or z), plus O cx cy r (circle),
+// E cx cy rx ry (ellipse) and R x y w h (rectangle).
+const PATH_ARGS: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, Z: 0, z: 0, O: 3, E: 4, R: 4 };
+export function tracePath(ctx: CanvasRenderingContext2D, d: string): void {
+  let x = 0, y = 0;
+  ctx.beginPath();
+  for (const [, cmd, rest] of d.matchAll(/([A-Zz])([^A-Zz]*)/g)) {
+    const n = (rest.match(/-?\d*\.?\d+/g) || []).map(Number), k = PATH_ARGS[cmd];
+    if (k === undefined || (k ? !n.length || n.length % k : n.length)) throw new Error(`bad icon path: ${cmd}${rest}`);
+    if (!k) ctx.closePath();
+    for (let i = 0; i < n.length; i += k) {
+      const a = n.slice(i, i + k);
+      if (cmd === "M" && i === 0) ctx.moveTo(x = a[0], y = a[1]);
+      else if (cmd === "M" || cmd === "L") ctx.lineTo(x = a[0], y = a[1]);
+      else if (cmd === "H") ctx.lineTo(x = a[0], y);
+      else if (cmd === "V") ctx.lineTo(x, y = a[0]);
+      else if (cmd === "Q") ctx.quadraticCurveTo(a[0], a[1], x = a[2], y = a[3]);
+      else if (cmd === "C") ctx.bezierCurveTo(a[0], a[1], a[2], a[3], x = a[4], y = a[5]);
+      else if (cmd === "R") ctx.rect(a[0], a[1], a[2], a[3]);
+      else { ctx.moveTo(a[0] + a[2], a[1]); ctx.ellipse(a[0], a[1], a[2], a[3] ?? a[2], 0, 0, Math.PI * 2); }
+    }
+  }
+}
+/** fill each path */
+function fill(ctx: CanvasRenderingContext2D, ...paths: string[]): void {
+  for (const d of paths) { tracePath(ctx, d); ctx.fill(); }
+}
+/** stroke each path, round ends and corners */
+function line(ctx: CanvasRenderingContext2D, w: number, ...paths: string[]): void {
+  ctx.lineWidth = w; ctx.lineCap = ctx.lineJoin = "round";
+  for (const d of paths) { tracePath(ctx, d); ctx.stroke(); }
+}
+/** the same two, cutting out of what is drawn: the layer's dark outline fills a cut, so it reads as a drawn detail */
+function erase(ctx: CanvasRenderingContext2D, fn: () => void): void {
+  ctx.globalCompositeOperation = "destination-out"; fn(); ctx.globalCompositeOperation = "source-over";
+}
+function cut(ctx: CanvasRenderingContext2D, ...paths: string[]): void { erase(ctx, () => fill(ctx, ...paths)); }
+function cutLine(ctx: CanvasRenderingContext2D, w: number, ...paths: string[]): void { erase(ctx, () => line(ctx, w, ...paths)); }
+/** the family's water: a rolling line from x0 to x1 (crests every 11 units) */
+function wave(ctx: CanvasRenderingContext2D, y: number, x0 = 3, x1 = 37, w = 3, amp = 2): void {
+  let d = `M${x0} ${y}`;
+  for (let x = x0 + 1; x <= x1; x++) d += `L${x} ${y - Math.sin(((x - x0) * 2 * Math.PI) / 11) * amp}`;
+  line(ctx, w, d);
+}
+
+/** Coverage mask -> signed distance field in maplibre's encoding (alpha 0.75 on the edge,
+ *  1/8 per icon pixel, solid inside), by the exact Euclidean distance transform; the
+ *  antialiased rim places the edge between pixels. */
+const FAR = 1e20;
+export function toDistanceField(img: ImageData, scale = ICON_SCALE): ImageData {
+  const w = img.width, h = img.height, d = img.data, n = w * h, m = Math.max(w, h);
+  const out = new Float64Array(n), inn = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = d[i * 4 + 3] / 255, e = 0.5 - a;
+    out[i] = a >= 1 ? 0 : a <= 0 ? FAR : e > 0 ? e * e : 0;
+    inn[i] = a >= 1 ? FAR : a <= 0 ? 0 : e < 0 ? e * e : 0;
+  }
+  const f = new Float64Array(m), v = new Uint16Array(m), z = new Float64Array(m + 1);
+  const pass = (g: Float64Array, off: number, step: number, len: number) => {
+    let k = 0; v[0] = 0; z[0] = -FAR; z[1] = FAR; f[0] = g[off];
+    for (let q = 1; q < len; q++) {
+      f[q] = g[off + q * step];
+      let s: number;
+      do { const r = v[k]; s = (f[q] - f[r] + q * q - r * r) / (q - r) / 2; } while (s <= z[k] && --k > -1);
+      v[++k] = q; z[k] = s; z[k + 1] = FAR;
+    }
+    for (let q = 0, j = 0; q < len; q++) {
+      while (z[j + 1] < q) j++;
+      const r = v[j]; g[off + q * step] = f[r] + (q - r) * (q - r);
+    }
+  };
+  for (const g of [out, inn]) {
+    for (let x = 0; x < w; x++) pass(g, x, w, h);
+    for (let y = 0; y < h; y++) pass(g, y * w, 1, w);
+  }
+  for (let i = 0; i < n; i++) {
+    const dist = (Math.sqrt(out[i]) - Math.sqrt(inn[i])) / scale; // grid units, + outside
+    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
+    d[i * 4 + 3] = Math.round(255 * Math.max(0, Math.min(1, 0.75 - dist / 8)));
+  }
+  return img;
 }
 
 // ── cameras (2026-12-16, lib/cameras.ts): shared painters so the legend's
 // combined glyph is the map's two shapes, pixel for pixel ──
-function paintCamera(ctx: CanvasRenderingContext2D, s: number): void {
-  const m = s / 2;
-  ctx.fillRect(m - 10, 17, 20, 16);                       // body
-  ctx.beginPath();                                         // lens hood, flaring forward
-  ctx.moveTo(m - 5, 18); ctx.lineTo(m - 8, 8); ctx.lineTo(m + 8, 8); ctx.lineTo(m + 5, 18);
-  ctx.closePath(); ctx.fill();
-  ctx.save();                                              // the lens ring, cut out of the body
-  ctx.globalCompositeOperation = "destination-out";
-  ctx.beginPath(); ctx.arc(m, 25, 4.5, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(m, 25, 2.2, 0, Math.PI * 2); ctx.fill();
+function paintCamera(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "R9 19 22 18", "M14 20L10 8.6L30 8.6L26 20Z");
+  cutLine(ctx, 1.9, "M13.6 17.4L26.4 17.4");
+  cut(ctx, "O20 27.4 5.4");
+  fill(ctx, "O20 27.4 2.8");
 }
-function paintCameraArrow(ctx: CanvasRenderingContext2D, s: number): void {
-  const m = s / 2;
-  ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 5, 6); ctx.lineTo(m - 5, 6); ctx.closePath(); ctx.fill();
+function paintCameraArrow(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "M20 0.4L25.6 6.6L14.4 6.6Z");
 }
 
 // ── license plate readers (2026-12-25, lib/plateReaders.ts): a plate with a line of characters cut out ──
-function paintPlate(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
-  ctx.fillRect(x, y, w, h);
-  ctx.save();
-  ctx.globalCompositeOperation = "destination-out";
-  for (let i = 0; i < 3; i++) ctx.fillRect(x + w * (0.18 + i * 0.24), y + h * 0.3, w * 0.15, h * 0.42);
-  ctx.restore();
+function paintPlate(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "M4.6 14L35.4 14Q38 14 38 16.6L38 32.4Q38 35 35.4 35L4.6 35Q2 35 2 32.4L2 16.6Q2 14 4.6 14Z");
+  cut(ctx, "M10.4 19.6L13 19.6L16.4 31L13.6 31L12.8 28.6L10.6 28.6L9.8 31L7 31Z", "R18 19.6 5.4 11.4", "R25.6 19.6 7 2.6", "M29.6 21L32.6 21L29.2 31L26.2 31Z");
+  fill(ctx, "R20 24 1.6 2.4");
 }
-function paintPlateDisc(ctx: CanvasRenderingContext2D, s: number, r: number): void {
-  const m = s / 2;
-  ctx.beginPath(); ctx.arc(m, m, r, 0, Math.PI * 2); ctx.fill();
-  ctx.save();
-  ctx.globalCompositeOperation = "destination-out";
-  ctx.fillRect(m - r * 0.72, m - r * 0.42, r * 1.44, r * 0.84);
-  ctx.restore();
-  for (let i = -1; i <= 1; i++) ctx.fillRect(m + i * r * 0.42 - r * 0.13, m - r * 0.2, r * 0.26, r * 0.4);
+
+// ── motifs several shapes share, so the family stays one hand ──
+/** draw fn's 40-unit picture scaled by k with its origin at (x, y) */
+function at(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, fn: () => void): void {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k); fn(); ctx.restore();
+}
+/** a flame, tongues leaning, with a hollow core */
+function flame(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "M21 2C21.5 9 32 13.5 32 25C32 32.5 27 37 20 37C13 37 8 32.5 8 25.5C8 19.5 11.5 16.5 12 10.5C15 12.5 16.5 15 16.8 18C20 14 21.8 8 21 2Z");
+  cut(ctx, "M20.5 33.5C17 33.5 14.8 31.2 14.8 28.4C14.8 25 18.6 23.6 19.4 19.5C22.8 21.8 26 25 26 28.6C26 31.6 23.8 33.5 20.5 33.5Z");
+}
+/** a cloud whose flat underside sits at y = 21 */
+function cloud(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "O10.5 14.5 6.5", "O19.5 10.5 8", "O29 14 7", "R10 13 20 8");
+}
+/** the radiation trefoil: three blades round a hub */
+function trefoil(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+  for (let i = 0; i < 3; i++) {
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / 3 + Math.PI / 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a - Math.PI / 6, a + Math.PI / 6);
+    ctx.arc(cx, cy, r * 0.34, a + Math.PI / 6, a - Math.PI / 6, true);
+    ctx.closePath(); ctx.fill();
+  }
+  fill(ctx, `O${cx} ${cy} ${r * 0.2}`);
+}
+/** a wind turbine: tapered tower from the hub (x, y) down to y1, three broad-rooted blades of length r */
+function turbine(ctx: CanvasRenderingContext2D, x: number, y: number, y1: number, r: number, turn = 0.35): void {
+  fill(ctx, `M${x - 1.3} ${y}L${x + 1.3} ${y}L${x + 2.4} ${y1}L${x - 2.4} ${y1}z`);
+  for (let i = 0; i < 3; i++) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(turn + (i * 2 * Math.PI) / 3);
+    cut(ctx, `M-1.6 -3L3.6 -5L2 ${-r - 1}L-1.8 ${-r - 1}z`);
+    fill(ctx, `M-1 0L-1 ${-r}L0.6 ${-r}L2.9 ${-r * 0.32}L1.6 0Z`);
+    ctx.restore();
+  }
+  fill(ctx, `O${x} ${y} 2.6`);
+}
+/** a heap of broken coal or ore standing on y = 36, x from 5 to 35 */
+function heap(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "M4 36L8 28L12 27L14 21L19 19.5L23 21.5L26 20.5L29 26L33 28.5L36 36Z");
+  cutLine(ctx, 1.9, "M12.5 31.5L16 28L15 25.5", "M21 32L23.5 27.5L20.5 24.5", "M27 26.5L29 31");
+}
+/** a hull seen from above, bow up: half-width b, bow at y0, square stern at y1 */
+function hull(ctx: CanvasRenderingContext2D, b: number, y0: number, y1: number, shoulder: number): void {
+  fill(ctx, `M20 ${y0}Q${20 + b * 0.95} ${y0 + shoulder * 0.45} ${20 + b} ${y0 + shoulder}L${20 + b} ${y1 - 2}Q${20 + b} ${y1} ${20 + b - 2} ${y1}L${20 - b + 2} ${y1}Q${20 - b} ${y1} ${20 - b} ${y1 - 2}L${20 - b} ${y0 + shoulder}Q${20 - b * 0.95} ${y0 + shoulder * 0.45} 20 ${y0}z`);
+}
+/** the drilling derrick: a braced tower narrowing to its crown, feet on y1 */
+function derrick(ctx: CanvasRenderingContext2D, y1: number, open = false): void {
+  const h = y1 - 3;
+  if (!open) fill(ctx, `M17.5 3L22.5 3L30 ${y1}L10 ${y1}z`);
+  if (open) { line(ctx, 2.8, `M18.6 4.4L11.5 ${y1 - 1.4}L28.5 ${y1 - 1.4}L21.4 4.4Z`); return; }
+  cut(ctx, `M20 ${3 + h * 0.2}L22 ${3 + h * 0.36}L18 ${3 + h * 0.36}z`, `M18 ${3 + h * 0.47}L22 ${3 + h * 0.47}L20 ${3 + h * 0.62}z`,
+    `M20 ${3 + h * 0.67}L25.2 ${y1}L14.8 ${y1}z`);
+}
+/** radio waves leaving a mast top at (20, y) to both sides */
+function radio(ctx: CanvasRenderingContext2D, y: number, r = 8, x = 20): void {
+  for (const k of [r, r + 5.5]) for (const a of [0, Math.PI]) {
+    ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(x, y, k, a - 0.62, a + 0.62); ctx.stroke();
+  }
+}
+/** the mushroom cloud of a surface burst, stem foot at y = 33 */
+function mushroom(ctx: CanvasRenderingContext2D): void {
+  fill(ctx, "O11 13 6.5", "O20 9.5 7", "O29 13 6.5", "R10 11 20 8.5", "M16 18L24 18Q23 26 28.5 33L11.5 33Q17 26 16 18Z");
+  cutLine(ctx, 1.9, "M13.5 20.8Q20 23.6 26.5 20.8");
 }
 
 // ── historic infrastructure events (2026-12-28, lib/infraEvents.ts) ──
@@ -131,286 +274,175 @@ function paintInfraBurst(ctx: CanvasRenderingContext2D, s: number, filled: boole
   ctx.beginPath(); ctx.moveTo(m + 7, m + 9); ctx.lineTo(s - 2.5, m + 9); ctx.stroke();  // right piece: severed
   ctx.beginPath();                                                                        // the burst above the gap
   for (let i = 0; i < 16; i++) {
-    const r = i % 2 === 0 ? 14 : 6.5, a = -Math.PI / 2 + (i * Math.PI) / 8;
+    const r = i % 2 === 0 ? 15 : 9.4, a = -Math.PI / 2 + (i * Math.PI) / 8;
     const x = m + r * Math.cos(a), y = m - 3 + r * Math.sin(a);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
   if (filled) ctx.fill(); else { ctx.lineWidth = 2.6; ctx.stroke(); }
+  // an exclamation mark: "something happened here", told apart from the nuclear tests' bursts
+  const mark = filled ? cutLine : line;
+  mark(ctx, 3.2, "M20 10.4L20 17"); mark(ctx, 3.6, "M20 23L20 23.1");
 }
 
 const S = 40; // px canvas; rendered ~0.45 scale on map
 
+// ── UNDERWATER SENSORS are badges (Mike, 2026-12-28: "the way they are displayed on the map it hard to distinguish"):
+// a solid plate in the kind's colour with one dark picture cut out of it. Ships are hulls, buoys stand on the water and
+// space junk is points, so a plate can only be a sensor. Round plates drift in the water, square ones stay in one place.
+const ROUND = "O20 20 18", SQUARE = "M8 2L32 2Q38 2 38 8L38 32Q38 38 32 38L8 38Q2 38 2 32L2 8Q2 2 8 2Z";
+function badge(plate: string, picture: (ctx: CanvasRenderingContext2D) => void): ImageData {
+  return draw(S, (ctx) => { fill(ctx, plate); ctx.save(); erase(ctx, () => picture(ctx)); ctx.restore(); });
+}
+
 const shapes: Record<string, () => ImageData> = {
   // swept-wing jet silhouette
-  "vt-jet": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 3);                 // nose
-    ctx.lineTo(m + 3, m - 2);
-    ctx.lineTo(s - 5, m + 6);         // right wing (swept back)
-    ctx.lineTo(m + 3, m + 4);
-    ctx.lineTo(m + 6, s - 7);         // right tail
-    ctx.lineTo(m, s - 10);
-    ctx.lineTo(m - 6, s - 7);         // left tail
-    ctx.lineTo(m - 3, m + 4);
-    ctx.lineTo(5, m + 6);             // left wing
-    ctx.lineTo(m - 3, m - 2);
-    ctx.closePath(); ctx.fill();
+  "vt-jet": () => draw(S, (ctx) => {
+    fill(ctx, "M20 2.5Q22.6 5.5 22.6 10L22.6 14.5L37 24L37 27.2L22.6 22.6L22 31L27 34.8L27 37.2L20 35.4L13 37.2L13 34.8L18 31L17.4 22.6L3 27.2L3 24L17.4 14.5L17.4 10Q17.4 5.5 20 2.5Z",
+          "R27.6 15.6 3.2 5", "R9.2 15.6 3.2 5");
   }),
   // straight-wing prop
-  "vt-prop": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 4);
-    ctx.lineTo(m + 2.5, m - 4);
-    ctx.lineTo(s - 4, m - 3);         // straight right wing
-    ctx.lineTo(s - 4, m + 2);
-    ctx.lineTo(m + 2.5, m + 2);
-    ctx.lineTo(m + 4.5, s - 8);
-    ctx.lineTo(m, s - 10);
-    ctx.lineTo(m - 4.5, s - 8);
-    ctx.lineTo(m - 2.5, m + 2);
-    ctx.lineTo(4, m + 2);
-    ctx.lineTo(4, m - 3);
-    ctx.lineTo(m - 2.5, m - 4);
-    ctx.closePath(); ctx.fill();
+  "vt-prop": () => draw(S, (ctx) => {
+    fill(ctx, "M20 5Q22.8 7 22.8 11L22.8 13.5L37 14.6L37 19.4L22.8 20.6L21.6 30L28 31.4L28 35.2L20 36.6L12 35.2L12 31.4L18.4 30L17.2 20.6L3 19.4L3 14.6L17.2 13.5L17.2 11Q17.2 7 20 5Z");
+    line(ctx, 2.4, "M14 4.2L26 4.2");
   }),
   // helicopter: fuselage + rotor cross
-  "vt-heli": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(6, 6); ctx.lineTo(s - 6, s - 6); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(s - 6, 6); ctx.lineTo(6, s - 6); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(m, m + 2, 5, 9, 0, 0, Math.PI * 2); ctx.fill();
+  "vt-heli": () => draw(S, (ctx) => {
+    line(ctx, 2.6, "M6 5L34 31", "M34 5L6 31");
+    cut(ctx, "E20 18 7 10.5");
+    fill(ctx, "E20 18 5.2 8.6", "M18.6 24L21.4 24L21 36L19 36Z", "R15 33.4 10 3");
   }),
   // generic aircraft (unknown)
-  "vt-plane": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 4);
-    ctx.lineTo(m + 3, m);
-    ctx.lineTo(s - 6, m + 4);
-    ctx.lineTo(m + 3, m + 3);
-    ctx.lineTo(m + 5, s - 8);
-    ctx.lineTo(m, s - 11);
-    ctx.lineTo(m - 5, s - 8);
-    ctx.lineTo(m - 3, m + 3);
-    ctx.lineTo(6, m + 4);
-    ctx.lineTo(m - 3, m);
-    ctx.closePath(); ctx.fill();
+  "vt-plane": () => draw(S, (ctx) => {
+    fill(ctx, "M20 3.5Q23 6.5 23 11L23 14L36 19.5L36 24L23 22L22 30L27 33L27 36L20 34.8L13 36L13 33L18 30L17 22L4 24L4 19.5L17 14L17 11Q17 6.5 20 3.5Z");
   }),
   // vessels: pointed-bow hull silhouettes at different aspect ratios
-  "vt-tanker": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 4);                          // bow
-    ctx.lineTo(m + 6, 12);
-    ctx.lineTo(m + 6, s - 6);
-    ctx.lineTo(m - 6, s - 6);
-    ctx.lineTo(m - 6, 12);
-    ctx.closePath(); ctx.fill();
+  "vt-tanker": () => draw(S, (ctx) => {
+    hull(ctx, 7.2, 2.5, 37.5, 9);
+    cutLine(ctx, 2, "M20 11L20 26", "M16.2 18.5L23.8 18.5");
+    cut(ctx, "R14.6 28.2 10.8 2.2");
   }),
-  "vt-cargo": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 6);
-    ctx.lineTo(m + 5, 14);
-    ctx.lineTo(m + 5, s - 8);
-    ctx.lineTo(m - 5, s - 8);
-    ctx.lineTo(m - 5, 14);
-    ctx.closePath(); ctx.fill();
-    ctx.clearRect(m - 2.5, m - 2, 5, 5);       // hatch notch
+  "vt-cargo": () => draw(S, (ctx) => {
+    hull(ctx, 7.2, 2.5, 37.5, 9);
+    cut(ctx, "R15 12 4.2 4.4", "R20.8 12 4.2 4.4", "R15 18.2 4.2 4.4", "R20.8 18.2 4.2 4.4", "R15 24.4 4.2 4.4", "R20.8 24.4 4.2 4.4");
   }),
-  "vt-boat": () => draw(S, (ctx, s) => {       // small craft (fishing/tug/other)
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 10);
-    ctx.lineTo(m + 5, s - 12);
-    ctx.lineTo(m - 5, s - 12);
-    ctx.closePath(); ctx.fill();
+  "vt-passenger": () => draw(S, (ctx) => {
+    hull(ctx, 8, 2.5, 37.5, 11);
+    cutLine(ctx, 2, "M15.2 33L15.2 15Q16 11.5 20 9.5Q24 11.5 24.8 15L24.8 33Z");
+    cut(ctx, "O20 18 2.2", "O20 26 2.2");
+  }),
+  "vt-boat": () => draw(S, (ctx) => {
+    hull(ctx, 6, 7, 33, 10);
+    cut(ctx, "R16.6 19 6.8 6.6");
   }),
   // ── strategic-site category silhouettes (upright, never rotated) ──
   // port: anchor — ring, shank, stock, curved flukes
-  "vt-port": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.arc(m, 9, 3.5, 0, Math.PI * 2); ctx.stroke();   // ring
-    ctx.beginPath(); ctx.moveTo(m, 12.5); ctx.lineTo(m, s - 8); ctx.stroke(); // shank
-    ctx.beginPath(); ctx.moveTo(m - 8, 18); ctx.lineTo(m + 8, 18); ctx.stroke(); // stock
-    ctx.beginPath(); ctx.arc(m, s - 16, 9.5, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke(); // flukes
+  "vt-port": () => draw(S, (ctx) => {
+    line(ctx, 3.2, "O20 7 3.4", "M20 11L20 35", "M12.5 15.5L27.5 15.5");
+    line(ctx, 4, "M6.5 25Q8 35.6 20 35.6Q32 35.6 33.5 25");
+    fill(ctx, "M3 28.5L6.4 20.5L12 27Z", "M37 28.5L33.6 20.5L28 27Z");
   }),
   // tank farm: cylinder cluster — three tank tops seen from above
-  "vt-tank": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    for (const [cx, cy, r] of [[m - 7, m + 6, 6.5], [m + 7, m + 6, 6.5], [m, m - 7, 6.5]] as const) {
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-      // punch a small hole so clusters read as rings at map scale
-      ctx.save(); ctx.globalCompositeOperation = "destination-out";
-      ctx.beginPath(); ctx.arc(cx, cy, 2.4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    }
+  "vt-tank": () => draw(S, (ctx) => {
+    fill(ctx, "E27.5 9.5 8.5 3.6", "R19 9.5 17 22");
+    cut(ctx, "E14 16.5 12.8 5.8", "R1.2 16.5 25.6 22");
+    fill(ctx, "E14 17 11 4.4", "R3 17 22 18", "R25 31 11 4");
+    cutLine(ctx, 2, "M3.4 18.6Q14 25.4 24.6 18.6");
   }),
   // steel mill: factory — building block, sawtooth roof, chimney
-  "vt-mill": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(m - 12, m + 2, 24, 12);                    // main block
-    ctx.beginPath();                                        // sawtooth roof
-    ctx.moveTo(m - 12, m + 2);
-    ctx.lineTo(m - 12, m - 5); ctx.lineTo(m - 4, m + 2);
-    ctx.lineTo(m - 4, m - 5); ctx.lineTo(m + 4, m + 2);
-    ctx.lineTo(m + 4, m - 5); ctx.lineTo(m + 12, m + 2);
-    ctx.closePath(); ctx.fill();
-    ctx.fillRect(m + 6, m - 14, 4.5, 12);                   // chimney
+  "vt-mill": () => draw(S, (ctx) => {
+    fill(ctx, "M3 36L3 22L11 16L11 22L19 16L19 22L27 16L27 22L37 22L37 36Z", "M29.5 4L35 4L36 23L28.5 23Z");
+    cut(ctx, "M9 26L20 26L20 28.4L16 28.4L16 31L20 31L20 33.4L9 33.4L9 31L13 31L13 28.4L9 28.4Z", "R25 26 3 7.4", "R30.5 26 3 7.4");
+    fill(ctx, "O25.5 6 3", "O20 4.8 2");
   }),
   // ── power-plant fuel silhouettes (upright) ──
   // nuclear: atom — nucleus + two crossed orbital ellipses
-  "vt-nuclear": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(m, m, 3.8, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(m, m, 13, 5.5, Math.PI / 4, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(m, m, 13, 5.5, -Math.PI / 4, 0, Math.PI * 2); ctx.stroke();
+  "vt-nuclear": () => draw(S, (ctx) => {
+    fill(ctx, "M9 14L31 14Q26.5 22.5 31.5 36.5L8.5 36.5Q13.5 22.5 9 14Z", "O14.5 8 4", "O20.5 6 4.4", "O26 8.4 3.4");
+    cut(ctx, "R7 11.4 26 2.6");
+    erase(ctx, () => trefoil(ctx, 20, 26.6, 7));
   }),
   // coal: mound of lumps
-  "vt-coal": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m - 6.5, m + 6, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(m + 6.5, m + 6, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(m, m - 4, 6.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(m - 10, m + 6, 20, 6);
+  "vt-coal": () => draw(S, (ctx) => {
+    fill(ctx, "R3 25 34 11.5", "M8 12L13.6 12L14.6 26L7 26Z", "M20.4 12L26 12L27 26L19.4 26Z");
+    fill(ctx, "O13.5 7 2.8", "O18 5 2.6", "O26.4 7 2.8", "O31.4 5 3.2");
+    cut(ctx, "M7 34L10 29.5L13 31L15.5 28.5L19 31L22 29L25 31.2L28 28.8L33 34Z");
   }),
   // gas: flame
-  "vt-gas": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 5);
-    ctx.bezierCurveTo(m + 12, m - 4, m + 9, s - 8, m, s - 6);
-    ctx.bezierCurveTo(m - 9, s - 8, m - 12, m - 4, m, 5);
-    ctx.closePath(); ctx.fill();
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.ellipse(m, s - 12, 3.5, 5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
+  "vt-gas": () => draw(S, (ctx) => {
+    at(ctx, 4.4, -0.4, 0.78, () => flame(ctx));
+    fill(ctx, "R6 31.4 28 5.6");
+    cut(ctx, "R11 33.2 4 2", "R18 33.2 4 2", "R25 33.2 4 2");
   }),
   // oil: derrick — narrow A-frame tower
-  "vt-oil": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(m - 9, s - 6); ctx.lineTo(m, 6); ctx.lineTo(m + 9, s - 6); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 6, m + 2); ctx.lineTo(m + 6, m + 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 9, s - 6); ctx.lineTo(m + 9, s - 6); ctx.stroke();
+  "vt-oil": () => draw(S, (ctx) => {
+    fill(ctx, "E20 7 12 4", "R8 7 24 26", "E20 33 12 4");
+    cutLine(ctx, 1.9, "M8 9.5Q20 15 32 9.5", "M8 31Q20 36.5 32 31");
+    cut(ctx, "M20 14.5C22 18.5 25.6 20.8 25.6 24.6C25.6 27.8 23.2 30 20 30C16.8 30 14.4 27.8 14.4 24.6C14.4 20.8 18 18.5 20 14.5Z");
   }),
   // hydro: water drop
-  "vt-hydro": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 5);
-    ctx.bezierCurveTo(m + 11, m + 1, m + 9, s - 9, m, s - 7);
-    ctx.bezierCurveTo(m - 9, s - 9, m - 11, m + 1, m, 5);
-    ctx.closePath(); ctx.fill();
+  "vt-hydro": () => draw(S, (ctx) => {
+    fill(ctx, "M20 2.5C23.5 9.5 33 15.5 33 24.6C33 32 27.4 37.2 20 37.2C12.6 37.2 7 32 7 24.6C7 15.5 16.5 9.5 20 2.5Z");
+    cut(ctx, "M23.5 12.5L13.5 25.4L18.8 25.4L16.5 34L26.6 21.4L21.2 21.4Z");
   }),
   // wind: turbine — mast + three blades
-  "vt-wind": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    const hx = m, hy = m - 3;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx, s - 5); ctx.stroke(); // mast
-    for (const a of [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]) {         // blades
-      ctx.beginPath(); ctx.moveTo(hx, hy);
-      ctx.lineTo(hx + 12 * Math.cos(a), hy + 12 * Math.sin(a)); ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(hx, hy, 3, 0, Math.PI * 2); ctx.fill();
+  "vt-wind": () => draw(S, (ctx) => {
+    turbine(ctx, 28.5, 16, 36, 10, 0.9);
+    turbine(ctx, 13, 14, 36.5, 12, 0.2);
+    fill(ctx, "R3 35 34 2.2");
   }),
   // ── individual wind turbines (2026-12-16, lib/windTurbines.ts; USWTDB). Distinct from the
   // wind PLANT glyph above: a slender tapered tower on a foundation pad, long thin blades,
   // hub high in the frame. One glyph per drawn kind. ──
   // onshore turbine, location confirmed in imagery
-  "vt-wind-turbine": () => draw(S, (ctx, s) => {
-    const m = s / 2, hy = 12;
-    ctx.beginPath(); ctx.moveTo(m - 1.2, hy); ctx.lineTo(m + 1.2, hy); ctx.lineTo(m + 2.4, s - 6); ctx.lineTo(m - 2.4, s - 6); ctx.closePath(); ctx.fill(); // tapered tower
-    ctx.fillRect(m - 6, s - 6, 12, 3);                                                         // foundation pad
-    ctx.lineWidth = 2.4; ctx.lineCap = "round";
-    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {      // blades
-      ctx.beginPath(); ctx.moveTo(m, hy); ctx.lineTo(m + 11 * Math.cos(a), hy + 11 * Math.sin(a)); ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(m, hy, 2.6, 0, Math.PI * 2); ctx.fill();
+  "vt-wind-turbine": () => draw(S, (ctx) => {
+    turbine(ctx, 20, 16, 35.5, 13.5, 0.35);
+    fill(ctx, "R13 34.4 14 3");
   }),
   // offshore turbine: the same turbine standing on a monopile above two wave lines
-  "vt-wind-turbine-offshore": () => draw(S, (ctx, s) => {
-    const m = s / 2, hy = 10;
-    ctx.beginPath(); ctx.moveTo(m - 1.2, hy); ctx.lineTo(m + 1.2, hy); ctx.lineTo(m + 2.2, s - 13); ctx.lineTo(m - 2.2, s - 13); ctx.closePath(); ctx.fill();
-    ctx.fillRect(m - 4, s - 14, 8, 3);                                                         // transition piece
-    ctx.lineWidth = 2.2; ctx.lineCap = "round";
-    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {
-      ctx.beginPath(); ctx.moveTo(m, hy); ctx.lineTo(m + 9.5 * Math.cos(a), hy + 9.5 * Math.sin(a)); ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(m, hy, 2.4, 0, Math.PI * 2); ctx.fill();
-    for (const y of [s - 8, s - 3.5]) {                                                         // waves
-      ctx.beginPath(); ctx.moveTo(4, y);
-      for (let x = 4; x + 8 <= s - 4; x += 8) { ctx.quadraticCurveTo(x + 2, y - 3, x + 4, y); ctx.quadraticCurveTo(x + 6, y + 3, x + 8, y); }
-      ctx.stroke();
-    }
+  "vt-wind-turbine-offshore": () => draw(S, (ctx) => {
+    turbine(ctx, 20, 13.5, 30, 11.8, 0.35);
+    fill(ctx, "R14.5 26.5 11 3.2");
+    wave(ctx, 34, 3, 37, 3.2, 2);
   }),
   // location NOT confirmed in imagery (USWTDB t_conf_loc 1-2): the turbine drawn in OUTLINE only,
   // so it never reads as a seen, standing machine
-  "vt-wind-turbine-unconfirmed": () => draw(S, (ctx, s) => {
-    const m = s / 2, hy = 12;
-    ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m - 1.6, hy + 3); ctx.lineTo(m - 3, s - 6); ctx.lineTo(m + 3, s - 6); ctx.lineTo(m + 1.6, hy + 3); ctx.stroke();
-    ctx.setLineDash([3, 2.5]);
-    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {
-      ctx.beginPath(); ctx.moveTo(m + 3.4 * Math.cos(a), hy + 3.4 * Math.sin(a)); ctx.lineTo(m + 11 * Math.cos(a), hy + 11 * Math.sin(a)); ctx.stroke();
-    }
+  "vt-wind-turbine-unconfirmed": () => draw(S, (ctx) => {
+    line(ctx, 1.9, "M18.8 19L16.8 35.4L23.2 35.4L21.2 19");
+    line(ctx, 1.9, "O20 15 2.6");
+    ctx.setLineDash([2.6, 3.4]);
+    for (let i = 0; i < 3; i++) { ctx.save(); ctx.translate(20, 15); ctx.rotate(0.35 + (i * 2 * Math.PI) / 3); line(ctx, 2.6, "M0 -4.5L0 -13"); ctx.restore(); }
     ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(m, hy, 3, 0, Math.PI * 2); ctx.stroke();
   }),
   // solar: sun — disc + rays
-  "vt-solar": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 6.5, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      ctx.beginPath();
-      ctx.moveTo(m + 10 * Math.cos(a), m + 10 * Math.sin(a));
-      ctx.lineTo(m + 15 * Math.cos(a), m + 15 * Math.sin(a));
-      ctx.stroke();
-    }
+  "vt-solar": () => draw(S, (ctx) => {
+    fill(ctx, "O29.5 9 4.6");
+    line(ctx, 2.4, "M29.5 2L29.5 1.8", "M36.6 9L36.8 9", "M22.4 9L22.2 9", "M24.4 3.9L24.2 3.7", "M34.6 3.9L34.8 3.7", "M34.8 14.2L35 14.4");
+    cut(ctx, "M6 12.2L27.6 12.2L37 33.8L-1 33.8Z");
+    fill(ctx, "M9 14.5L26 14.5L33.4 31.5L3 31.5Z", "R16 31 4.4 6", "R11 34.6 14.4 2.6");
+    cutLine(ctx, 1.8, "M6.6 22.6L29.4 22.6", "M15 14.5L12.8 31.5", "M20.4 14.5L23.4 31.5");
   }),
   // other/unknown power: lightning bolt
-  "vt-power": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m + 4, 5); ctx.lineTo(m - 8, m + 4); ctx.lineTo(m - 1, m + 4);
-    ctx.lineTo(m - 4, s - 5); ctx.lineTo(m + 8, m - 2); ctx.lineTo(m + 1, m - 2);
-    ctx.closePath(); ctx.fill();
+  "vt-power": () => draw(S, (ctx) => {
+    fill(ctx, "M24.5 2.5L7.5 22.5L17.5 22.5L14 37.5L32.5 15.5L21.8 15.5Z");
   }),
   // ── lightning (2026-12-16, lib/lightning.ts) ──
   // GLM lightning flash: a cloud with a bolt dropping out of it — reads as
   // weather lightning, distinct from vt-power's bare bolt (a power plant)
-  "vt-lightning": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();                                                     // the cloud
-    ctx.arc(m - 7, 13, 6, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.arc(m - 1, 8, 7, Math.PI, Math.PI * 1.85);
-    ctx.arc(m + 8, 12, 6, Math.PI * 1.3, Math.PI * 0.5);
-    ctx.closePath(); ctx.fill();
-    ctx.beginPath();                                                     // the bolt, below the cloud
-    ctx.moveTo(m + 2, 18); ctx.lineTo(m - 7, s - 13); ctx.lineTo(m - 1, s - 13);
-    ctx.lineTo(m - 5, s - 2); ctx.lineTo(m + 8, s - 17); ctx.lineTo(m + 2, s - 17);
-    ctx.lineTo(m + 6, 18);
-    ctx.closePath(); ctx.fill();
+  "vt-lightning": () => draw(S, (ctx) => {
+    cloud(ctx);
+    cut(ctx, "M20.5 14L10.5 27.6L15.8 27.6L12 39L29.6 21.6L23.6 21.6L27 14Z");
+    fill(ctx, "M22 16L13.6 26.4L18.8 26.4L15 37.6L27.6 22.6L21.8 22.6L25.4 16Z");
   }),
   // cable section end (submarine cables, 2026-12-07): a short cable stub that
   // stops at a bar, then three dots — "the mapped section ends here; the cable
   // continues, its route is not in our source". Deliberately not a terminus or
   // landing glyph: nothing about it says the cable itself ends.
-  "vt-cable-break": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 4; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(4, m); ctx.lineTo(m - 4, m); ctx.stroke();       // the mapped stub
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
-    for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
+  "vt-cable-break": () => draw(S, (ctx) => {
+    fill(ctx, "R2.5 15.6 14 8.8");
+    cutLine(ctx, 1.9, "M6 20L14 20");
+    line(ctx, 3, "M19 10L19 30");
+    fill(ctx, "O25 20 2.5", "O30.8 20 2.1", "O36 20 1.7");
   }),
   // historic infrastructure event (2026-12-28, lib/infraEvents.ts, map work order
   // Part 5): an eight-point burst over a severed line — a thing that was hit, not
@@ -421,172 +453,85 @@ const shapes: Record<string, () => ImageData> = {
   // cable landing station (submarine cables, 2026-12-15): a station house on the
   // shore line with the cable dropping from it into a wave — a place where cables
   // come ashore, never a cable end or a fault
-  "vt-cable-landing": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 4); ctx.lineTo(m + 9, 11); ctx.lineTo(m + 9, m + 2); ctx.lineTo(m - 9, m + 2); ctx.lineTo(m - 9, 11); ctx.closePath(); ctx.fill(); // house
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, m + 2); ctx.lineTo(m, s - 9); ctx.stroke();                    // cable going down
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(4, s - 6);
-    for (let x = 4; x <= s - 4; x += 1) ctx.lineTo(x, s - 6 + Math.sin((x - 4) / 3.2) * 2.2);   // the sea surface
-    ctx.stroke();
+  "vt-cable-landing": () => draw(S, (ctx) => {
+    fill(ctx, "M2.5 15L12.5 5.5L22.5 15L19.8 15L19.8 25.5L5.2 25.5L5.2 15Z");
+    cut(ctx, "R10.3 17.6 4.4 8");
+    line(ctx, 3.2, "M19.8 21.8Q28.5 21.8 28.5 29L28.5 31");
+    wave(ctx, 34, 3, 37, 3.2, 2);
   }),
   // ── ocean sensors (2026-12-15, lib/oceanSensors.ts): one glyph per instrument kind ──
   // Argo float: an upright cylinder with an antenna (the instrument as it surfaces)
-  "vt-argo-float": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.ellipse(m, 9, 5, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(m - 5, 9, 10, s - 18);
-    ctx.beginPath(); ctx.ellipse(m, s - 9, 5, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 2.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, 9); ctx.lineTo(m, 2.5); ctx.stroke();
+  "vt-argo-float": () => badge(ROUND, (ctx) => {            // hangs under the surface, antenna out of the water
+    wave(ctx, 13.4, 4.6, 35.4, 2.6, 1.5);
+    line(ctx, 3, "M20 14L20 6.4");
+    fill(ctx, "M15 20.4L25 20.4L25 29.6Q25 34.4 20 34.4Q15 34.4 15 29.6Z", "R17.6 16 4.8 5");
   }),
-  // glider: a torpedo body with swept wings, seen from above
-  "vt-glider": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.ellipse(m, m, 3.6, m - 3, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(m, m - 2); ctx.lineTo(s - 3, m + 6); ctx.lineTo(s - 3, m + 9); ctx.lineTo(m, m + 4);
-    ctx.lineTo(3, m + 9); ctx.lineTo(3, m + 6); ctx.closePath(); ctx.fill();
+  "vt-glider": () => badge(ROUND, (ctx) => {                // a winged torpedo diving below the surface
+    wave(ctx, 10.4, 6.6, 33.4, 2.6, 1.4);
+    ctx.translate(20, 23.4); ctx.rotate(0.42); ctx.scale(0.92, 0.92);
+    fill(ctx, "M-12 -3.2L8 -3.2Q14 -2.6 14 0Q14 2.6 8 3.2L-12 3.2Z", "M-3 -2L4 -2L-4.4 -9.4L-8.4 -9.4Z", "M-3 2L4 2L-4.4 9.4L-8.4 9.4Z");
   }),
-  // sea-floor pressure recorder: a dome on the sea bed with a pressure wave above it
-  "vt-seafloor-pressure": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(3, s - 6, s - 6, 3);                                                  // sea bed
-    ctx.beginPath(); ctx.arc(m, s - 6, 7, Math.PI, 0); ctx.fill();                     // the recorder
-    ctx.lineWidth = 2.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(4, 10);
-    for (let x = 4; x <= s - 4; x += 1) ctx.lineTo(x, 10 - Math.sin((x - 4) / 3) * 4);   // the wave
-    ctx.stroke();
+  "vt-seafloor-pressure": () => badge(SQUARE, (ctx) => {    // tsunami station: the breaking wave it warns of
+    fill(ctx, "M6 31.6Q10 13.6 23 8.4Q33 6.6 34 15.4Q30.4 12 26.4 14.4Q21.4 18 25.4 24.4Q28.4 28.6 34 28.6L34 31.6Z");
   }),
-  // hydrophone: a microphone capsule with sound arcs
-  "vt-hydrophone": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.ellipse(m - 4, m, 4.5, 7, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 2.5; ctx.lineCap = "round";
-    for (const r of [7, 12]) { ctx.beginPath(); ctx.arc(m - 4, m, r + 2, -Math.PI / 4, Math.PI / 4); ctx.stroke(); }
+  "vt-hydrophone": () => badge(SQUARE, (ctx) => {           // an underwater microphone with sound on both sides
+    fill(ctx, "M17 14.4Q17 11.4 20 11.4Q23 11.4 23 14.4L23 25.6Q23 28.6 20 28.6Q17 28.6 17 25.6Z");
+    for (const r of [8.4, 14]) for (const a of [0, Math.PI]) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(20, 20, r, a - 0.7, a + 0.7); ctx.stroke(); }
   }),
-  // observatory node: a square junction box with cable stubs on two sides
-  "vt-observatory-node": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(m - 6, m - 6, 12, 12);
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(3, m); ctx.lineTo(m - 6, m); ctx.moveTo(m + 6, m); ctx.lineTo(s - 3, m); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m, m + 6); ctx.lineTo(m, s - 3); ctx.stroke();
+  "vt-observatory-node": () => badge(SQUARE, (ctx) => {     // an instrument frame on the sea floor and its cable
+    line(ctx, 3.2, "M12.6 9L27.4 9L27.4 20L12.6 20Z", "M13 20.4L9 31.6", "M27 20.4L31 31.6", "M20 21L20 27.4Q20 31.6 24 31.6");
+    fill(ctx, "O20 14.5 2.8");
   }),
-  // mooring: an anchor line from the sea bed to a sub-surface float
-  "vt-mooring": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, 8, 5, 0, Math.PI * 2); ctx.fill();                     // float
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(m, 13); ctx.lineTo(m, s - 7); ctx.stroke();             // line
-    ctx.fillRect(m - 6, s - 7, 12, 4);                                                  // anchor
-    ctx.beginPath(); ctx.arc(m + 4, m + 2, 2.2, 0, Math.PI * 2); ctx.fill();           // instrument on the line
+  "vt-mooring": () => badge(SQUARE, (ctx) => line(ctx, 3, "O20 9.6 3", "M20 13L20 32", "M14 17.6L26 17.6", "M8.6 23.4Q9.8 32 20 32Q30.2 32 31.4 23.4")), // an anchor
+  "vt-sosus-station": () => badge(SQUARE, (ctx) => {        // a shore house listening
+    fill(ctx, "M6.4 21.4L14.6 13.4L22.8 21.4L20.6 21.4L20.6 31.4L8.6 31.4L8.6 21.4Z");
+    for (const r of [6, 12]) { ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(21, 14, r, -0.75, 0.75); ctx.stroke(); }
   }),
-  // historical SOSUS shore station: a building with a cable running out to sea, drawn hollow (history, not live)
-  "vt-sosus-station": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(4, m); ctx.lineTo(m - 2, 5); ctx.lineTo(m + 8, 5); ctx.lineTo(m + 8, m); ctx.closePath(); ctx.stroke();
-    ctx.strokeRect(4, m, m + 4, m - 5);
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m + 8, s - 6); ctx.lineTo(s - 3, s - 6); ctx.stroke();
-  }),
-  // a REPORTED cable fault (2026-12-08, lib/cableFaults.ts): an outline ring (hollow:
-  // the marker is the place the source names, not the fault position) around a
-  // broken line with a spark gap. Outline only, so it never reads as a measured point.
-  "vt-cable-fault": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(m, m, m - 3, 0, Math.PI * 2); ctx.stroke();          // hollow ring
-    ctx.lineWidth = 3.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(8, m + 3); ctx.lineTo(m - 4, m + 3); ctx.stroke(); // cable, left end
-    ctx.beginPath(); ctx.moveTo(m + 4, m - 3); ctx.lineTo(s - 8, m - 3); ctx.stroke(); // cable, right end (offset: broken)
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(m - 1, m - 8); ctx.lineTo(m + 2, m - 1); ctx.lineTo(m - 2, m + 1); ctx.lineTo(m + 1, m + 8); ctx.stroke(); // spark
+  "vt-cable-fault": () => draw(S, (ctx) => {
+    line(ctx, 2.6, "O20 20 16.4");
+    fill(ctx, "M4.6 17L13 17L15.6 19.4L12.4 21L14.6 23L4.6 23Z", "M35.4 17L27 17L24.4 19.4L27.6 21L25.4 23L35.4 23Z");
+    line(ctx, 2.4, "M21.6 8.6L18 16.4L22 20L18 24L20.6 31.4");
   }),
   // a cable ship (2026-12-08, lib/cableShips.ts): a hull seen from above with a
   // cable drum amidships; points up (icon-rotate = course over ground)
-  "vt-cable-ship": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 3); ctx.lineTo(m + 8, 13); ctx.lineTo(m + 8, s - 5); ctx.lineTo(m - 8, s - 5); ctx.lineTo(m - 8, 13); ctx.closePath(); ctx.fill();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m, m + 3, 5, 0, Math.PI * 2); ctx.fill();           // the drum, cut out
-    ctx.globalCompositeOperation = "source-over";
-    ctx.beginPath(); ctx.arc(m, m + 3, 2, 0, Math.PI * 2); ctx.fill();           // its hub
-  }),
-  // US dams (2026-12-16, lib/dams.ts): one silhouette per DAM TYPE as the NID codes it;
-  // colour carries hazard potential. Each is drawn in cross-section with the reservoir on the left.
-  // embankment (earth / rockfill): a wide trapezoid with gentle slopes
-  "vt-dam-embankment": () => draw(S, (ctx, s) => {
-    ctx.beginPath(); ctx.moveTo(3, s - 8); ctx.lineTo(15, 12); ctx.lineTo(23, 12); ctx.lineTo(s - 3, s - 8); ctx.closePath(); ctx.fill();
-    ctx.fillRect(2, s - 7, s - 4, 3);                                                      // foundation
-  }),
-  // concrete / gravity: a vertical upstream face, a steep straight downstream face, water against it
-  "vt-dam-concrete": () => draw(S, (ctx, s) => {
-    ctx.beginPath(); ctx.moveTo(16, 5); ctx.lineTo(23, 5); ctx.lineTo(s - 6, s - 7); ctx.lineTo(16, s - 7); ctx.closePath(); ctx.fill();
-    ctx.fillRect(2, s - 7, s - 4, 3);
-    ctx.lineWidth = 2.4; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(3, 13); ctx.lineTo(12, 13); ctx.moveTo(5, 18); ctx.lineTo(12, 18); ctx.stroke();   // water level
-  }),
-  // arch: the plan view, a thick arc bowed toward the reservoir, with its two abutments
-  "vt-dam-arch": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 6; ctx.lineCap = "butt";
-    ctx.beginPath(); ctx.arc(m + 10, m, 15, Math.PI * 0.68, Math.PI * 1.32); ctx.stroke();
-    ctx.fillRect(m + 1, 4, 9, 5); ctx.fillRect(m + 1, s - 9, 9, 5);                       // abutments
-  }),
-  // other or type not stated: a plain crest bar on three posts, drawn hollow (type not known)
-  "vt-dam-other": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3;
-    ctx.strokeRect(5, 9, s - 10, 9);
-    ctx.fillRect(8, 18, 4, s - 26); ctx.fillRect(s / 2 - 2, 18, 4, s - 26); ctx.fillRect(s - 12, 18, 4, s - 26);
-    ctx.fillRect(2, s - 8, s - 4, 3);
+  "vt-cable-ship": () => draw(S, (ctx) => {
+    hull(ctx, 8.6, 2.5, 34, 10);
+    cut(ctx, "O20 20.6 6.4");
+    line(ctx, 2.2, "O20 20.6 3.4");
+    line(ctx, 2.6, "M20 31L20 38.4");
   }),
   // offshore oil and gas installations (2026-12-07, lib/offshorePlatforms.ts):
   // one silhouette per STRUCTURE TYPE as the source codes it; colour carries status.
   // fixed platform: a deck on splayed jacket legs with a cross-brace
-  "vt-plat-fixed": () => draw(S, (ctx, s) => {
-    ctx.fillRect(7, 8, s - 14, 6);                               // deck
-    ctx.fillRect(s / 2 - 2, 3, 4, 6);                            // derrick / flare stub
-    ctx.lineWidth = 3.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(12, 14); ctx.lineTo(7, s - 4); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(s - 12, 14); ctx.lineTo(s - 7, s - 4); ctx.stroke();
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(11, 20); ctx.lineTo(s - 9, s - 9); ctx.moveTo(s - 11, 20); ctx.lineTo(9, s - 9); ctx.stroke();
+  "vt-plat-fixed": () => draw(S, (ctx) => {
+    fill(ctx, "R5 14 30 5", "M10.6 3L14.6 3L18 14.4L7.2 14.4Z", "R22 9 10 5.4");
+    line(ctx, 3, "M10 19L6.6 36", "M30 19L33.4 36");
+    line(ctx, 2.2, "M10 21L32.6 33", "M30 21L7.4 33");
+    line(ctx, 2.4, "M32 9L36 4");
+    cut(ctx, "M12.6 6.6L14.2 11.6L11 11.6Z");
   }),
   // floating production unit: a hull riding a wave line, with a deckhouse
-  "vt-plat-floating": () => draw(S, (ctx, s) => {
-    ctx.beginPath(); ctx.moveTo(4, 17); ctx.lineTo(s - 4, 17); ctx.lineTo(s - 9, 27); ctx.lineTo(9, 27); ctx.closePath(); ctx.fill();
-    ctx.fillRect(s / 2 - 6, 8, 12, 8);                           // topsides
-    ctx.lineWidth = 2.6; ctx.lineCap = "round";
-    ctx.beginPath();                                             // the sea surface
-    for (let x = 3; x <= s - 3; x += 1) { const y = s - 7 + Math.sin(x / 3.2) * 2.2; if (x === 3) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke();
+  "vt-plat-floating": () => draw(S, (ctx) => {
+    fill(ctx, "M2.6 18.6L37.4 18.6L33 29.4L8 29.4Z", "R27.4 9 6 10", "M10.4 5L13.6 5L16.4 19L7.6 19Z", "R18.6 13 6.6 6");
+    cut(ctx, "M12 8.6L13.6 15.6L10.4 15.6Z");
+    wave(ctx, 34.4, 3, 37, 3, 1.9);
   }),
   // subsea template: a frame on the seabed line, two wellheads standing up from it
-  "vt-plat-subsea": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(3, s - 6); ctx.lineTo(s - 3, s - 6); ctx.stroke();   // seabed
-    ctx.strokeRect(9, s - 19, s - 18, 13);                       // template frame
-    ctx.fillRect(14, s - 27, 4, 9); ctx.fillRect(s - 18, s - 27, 4, 9);              // wellheads
-    ctx.beginPath(); ctx.arc(16, s - 28, 3.5, 0, Math.PI * 2); ctx.arc(s - 16, s - 28, 3.5, 0, Math.PI * 2); ctx.fill();
+  "vt-plat-subsea": () => draw(S, (ctx) => {
+    wave(ctx, 5.6, 3, 37, 2.6, 1.7);
+    fill(ctx, "R3 33 34 3.6", "R16.8 13.6 6.4 20", "R10 18 20 4.6", "R12.6 26 14.8 4.6", "O10 20.3 3.4", "O30 20.3 3.4", "R14 11.8 12 3.6");
+    cut(ctx, "O20 20.3 1.7", "O20 28.3 1.7");
   }),
   // loading buoy: a round buoy with a mast, on a wave line
-  "vt-plat-loading": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, 22, 9, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(m - 1.5, 5, 3, 10);
-    ctx.lineWidth = 2.6; ctx.lineCap = "round";
-    ctx.beginPath();
-    for (let x = 3; x <= s - 3; x += 1) { const y = s - 6 + Math.sin(x / 3.2) * 2.2; if (x === 3) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.stroke();
+  "vt-plat-loading": () => draw(S, (ctx) => {
+    fill(ctx, "M9 21.6L31 21.6L28 30.4L12 30.4Z", "M17.4 8L22.6 8L25 22L15 22Z", "O20 6 3.4");
+    cutLine(ctx, 1.9, "M16 15.6L24 15.6");
+    wave(ctx, 34.8, 3, 37, 3, 1.9);
   }),
   // platform, structure type not stated: an outlined deck on one column (no legs, no hull claimed)
-  "vt-plat-unstated": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.strokeRect(7, 8, s - 14, 9);
-    ctx.beginPath(); ctx.moveTo(s / 2, 17); ctx.lineTo(s / 2, s - 4); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(s / 2 - 7, s - 4); ctx.lineTo(s / 2 + 7, s - 4); ctx.stroke();
+  "vt-plat-unstated": () => draw(S, (ctx) => {
+    line(ctx, 2.6, "M5.6 9.4L34.4 9.4L34.4 17L5.6 17Z", "M11.6 17L11.6 31", "M28.4 17L28.4 31");
+    wave(ctx, 34.4, 3, 37, 2.8, 1.8);
   }),
   // an AGGREGATE of many points in one grid cell (2026-12-08, wells z0-z5): a dashed square,
   // so it reads as "an area holding N", never as a site; the count is drawn as text over it
@@ -594,203 +539,129 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineWidth = 3; ctx.setLineDash([5, 3]);
     ctx.strokeRect(5, 5, s - 10, s - 10);
     ctx.setLineDash([]);
-    ctx.globalAlpha = 0.35; ctx.fillRect(8, 8, s - 16, s - 16); ctx.globalAlpha = 1;
   }),
   // oil and gas wells (2026-12-08, lib/wells.ts): one mark per PURPOSE as the register
   // codes it, after the usual well-map convention (round marks); colour carries status.
   // exploration / appraisal: a ring with a centre dot
-  "vt-well-exploration": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(m, m, 12, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, m, 4.5, 0, Math.PI * 2); ctx.fill();
+  "vt-well-exploration": () => draw(S, (ctx) => {
+    derrick(ctx, 23);
+    fill(ctx, "R4 23 32 3");
+    line(ctx, 2.4, "M20 26L20 29");
+    fill(ctx, "M14.6 28.6L25.4 28.6L20 37.6Z");
   }),
   // development / production: a solid disc
-  "vt-well-development": () => draw(S, (ctx, s) => {
-    ctx.beginPath(); ctx.arc(s / 2, s / 2, 12, 0, Math.PI * 2); ctx.fill();
+  "vt-well-development": () => draw(S, (ctx) => {
+    derrick(ctx, 23);
+    fill(ctx, "R4 23 32 3", "M20 27.6C21.4 30 24.8 31.6 24.8 34.2C24.8 36.6 22.8 38 20 38C17.2 38 15.2 36.6 15.2 34.2C15.2 31.6 18.6 30 20 27.6Z");
   }),
   // injection: a disc with a downward arrow cut out of it (fluid goes in)
-  "vt-well-injection": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 13, 0, Math.PI * 2); ctx.fill();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.fillRect(m - 2, m - 9, 4, 11);
-    ctx.beginPath(); ctx.moveTo(m - 7, m + 1); ctx.lineTo(m + 7, m + 1); ctx.lineTo(m, m + 9); ctx.closePath(); ctx.fill();
-    ctx.globalCompositeOperation = "source-over";
+  "vt-well-injection": () => draw(S, (ctx) => {
+    fill(ctx, "R4 23 32 3", "R16.6 3 6.8 20", "M10.4 28L29.6 28L20 38Z", "R11 7.4 18 4.4");
   }),
   // other purposes (relief, core / strat test, observation, shallow gas ...): a diamond
-  "vt-well-other": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, m - 13); ctx.lineTo(m + 13, m); ctx.lineTo(m, m + 13); ctx.lineTo(m - 13, m); ctx.closePath(); ctx.fill();
+  "vt-well-other": () => draw(S, (ctx) => {
+    derrick(ctx, 33, true);
+    fill(ctx, "R4 33 32 3.4", "O20 24.4 3.2");
   }),
   // purpose not stated: a plain ring (no purpose claimed)
-  "vt-well-unstated": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s / 2, s / 2, 12, 0, Math.PI * 2); ctx.stroke();
+  "vt-well-unstated": () => draw(S, (ctx) => {
+    derrick(ctx, 33, true);
+    fill(ctx, "R4 33 32 3.4");
   }),
   // events on oil and gas assets (2026-12-08, lib/assetEvents.ts). RAW records, so the marks
   // say "something was reported here", never a severity guess: colour carries the reported consequence.
   // liquid pipeline accident: a drop
-  "vt-incident-liquid": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 4); ctx.bezierCurveTo(m + 4, 13, m + 12, 18, m + 12, 25);
-    ctx.arc(m, 25, 12, 0, Math.PI, false); ctx.bezierCurveTo(m - 12, 18, m - 4, 13, m, 4); ctx.fill();
+  "vt-incident-liquid": () => draw(S, (ctx) => {
+    fill(ctx, "R2.5 7 35 9", "R7 4.6 4.6 13.8", "R28.4 4.6 4.6 13.8");
+    cut(ctx, "M18.6 5L21.8 9.6L18.4 11.6L21.6 18L17 18L14.6 11.6L17 9.6L15.4 5Z");
+    fill(ctx, "M19 18.6C21.2 23 25.8 25.6 25.8 30.2C25.8 34.4 22.9 37.2 19 37.2C15.1 37.2 12.2 34.4 12.2 30.2C12.2 25.6 16.8 23 19 18.6Z", "M31 22C32.2 24.4 34.6 25.8 34.6 28.4C34.6 30.6 33 32 31 32C29 32 27.6 30.6 27.6 28.4C27.6 25.8 29.8 24.4 31 22Z");
   }),
   // gas pipeline incident: a flame
-  "vt-incident-gas": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 3); ctx.bezierCurveTo(m + 15, 14, m + 13, 26, m + 7, s - 4);
-    ctx.quadraticCurveTo(m, s, m - 7, s - 4); ctx.bezierCurveTo(m - 13, 26, m - 9, 18, m - 3, 13);
-    ctx.quadraticCurveTo(m - 2, 21, m + 1, 22); ctx.quadraticCurveTo(m + 3, 12, m, 3); ctx.fill();
+  "vt-incident-gas": () => draw(S, (ctx) => {
+    fill(ctx, "R2.5 27.6 35 9", "R6 25.2 4.6 13", "R29.4 25.2 4.6 13");
+    at(ctx, 6.4, -1, 0.68, () => flame(ctx));
+    cut(ctx, "R17 24.8 6 3");
   }),
   // a status change between two of our builds: two arrows in a cycle
-  "vt-status-change": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 4; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(m, m, 11, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, m, 11, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m + 13, m - 9); ctx.lineTo(m + 11, m - 1); ctx.lineTo(m + 3, m - 5); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(m - 13, m + 9); ctx.lineTo(m - 11, m + 1); ctx.lineTo(m - 3, m + 5); ctx.closePath(); ctx.fill();
+  "vt-status-change": () => draw(S, (ctx) => {
+    ctx.lineWidth = 4.6; ctx.lineCap = "butt";
+    ctx.beginPath(); ctx.arc(20, 20, 12.4, Math.PI * 1.06, Math.PI * 1.82); ctx.stroke();
+    ctx.beginPath(); ctx.arc(20, 20, 12.4, Math.PI * 0.06, Math.PI * 0.82); ctx.stroke();
+    fill(ctx, "M37.4 11L34.6 22L24.8 16.6Z", "M2.6 29L5.4 18L15.2 23.4Z");
   }),
   // ── communication towers (2026-12-16, lib/commTowers.ts): one mast glyph per FCC ASR structure class ──
   // lattice / free-standing tower: a tapering A-frame with cross bracing and an antenna tip
-  "vt-tower-lattice": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(m - 10, s - 3); ctx.lineTo(m, 7); ctx.lineTo(m + 10, s - 3); ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(m - 7, s - 11); ctx.lineTo(m + 5, s - 19); ctx.moveTo(m + 7, s - 11); ctx.lineTo(m - 5, s - 19);
-    ctx.moveTo(m - 6.5, s - 12); ctx.lineTo(m + 6.5, s - 12); ctx.stroke();
-    ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(m, 7); ctx.lineTo(m, 2); ctx.stroke();
+  "vt-tower-lattice": () => draw(S, (ctx) => {
+    fill(ctx, "M18.2 10L21.8 10L29.4 37L10.6 37Z", "R18.9 5 2.2 6");
+    cut(ctx, "M20 13L21.4 17.6L18.6 17.6Z", "M17.6 20.4L22.4 20.4L20 25Z", "M20 27.4L25 37.2L15 37.2Z");
+    radio(ctx, 9, 7.4);
   }),
   // guyed tower: a thin mast held by guy wires to two anchors
-  "vt-tower-guyed": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, 2); ctx.lineTo(m, s - 3); ctx.stroke();
-    ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(m, 8); ctx.lineTo(4, s - 4); ctx.moveTo(m, 8); ctx.lineTo(s - 4, s - 4);
-    ctx.moveTo(m, 19); ctx.lineTo(8, s - 4); ctx.moveTo(m, 19); ctx.lineTo(s - 8, s - 4); ctx.stroke();
-    ctx.fillRect(2, s - 5, 5, 3); ctx.fillRect(s - 7, s - 5, 5, 3);
+  "vt-tower-guyed": () => draw(S, (ctx) => {
+    fill(ctx, "R18.2 4 3.6 33");
+    line(ctx, 1.9, "M20 9L4.4 35", "M20 9L35.6 35", "M20 20L10 35", "M20 20L30 35");
+    fill(ctx, "R2 34.2 7 3", "R31 34.2 7 3", "R14.6 34.2 10.8 3", "O20 4.6 2.8");
   }),
   // monopole / pole / mast: one thick pole with a triangular antenna head
-  "vt-tower-mono": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(m - 2.5, 12, 5, s - 15);
-    ctx.beginPath(); ctx.moveTo(m - 9, 5); ctx.lineTo(m + 9, 5); ctx.lineTo(m, 15); ctx.closePath(); ctx.fill();
-    ctx.fillRect(m - 7, s - 4, 14, 3);
+  "vt-tower-mono": () => draw(S, (ctx) => {
+    fill(ctx, "R18 5 4 32", "R12.6 34.4 14.8 3", "R10.4 4 4.4 11.4", "R25.2 4 4.4 11.4", "R17 3 6 11.4", "R12 7.6 16 3");
   }),
   // building-mounted: a building block with a short mast on its roof
-  "vt-tower-building": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(m - 11, m + 1, 22, s / 2 - 3);
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m + 3, m + 1); ctx.lineTo(m + 3, 4); ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(m - 2, 9); ctx.lineTo(m + 8, 9); ctx.stroke();
+  "vt-tower-building": () => draw(S, (ctx) => {
+    fill(ctx, "R6 19 22 18", "R16 6 2.8 14", "R28 25 7 12");
+    cut(ctx, "R10 22.6 3.6 3.6", "R16 22.6 3.6 3.6", "R22 22.6 3.6 3.6", "R10 29 3.6 3.6", "R16 29 3.6 3.6", "R22 29 3.6 3.6");
+    radio(ctx, 7.4, 5.8, 17.4);
   }),
   // AM antenna array: three masts in a row on one base line
-  "vt-tower-array": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    for (const x of [8, s / 2, s - 8]) { ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, s - 6); ctx.stroke(); }
-    ctx.fillRect(3, s - 6, s - 6, 3);
+  "vt-tower-array": () => draw(S, (ctx) => {
+    for (const x of [7.5, 20, 32.5]) { fill(ctx, `M${x - 1.2} 8L${x + 1.2} 8L${x + 3} 34L${x - 3} 34Z`, `O${x} 6.4 2.8`); cutLine(ctx, 1.6, `M${x - 1.6} 20L${x + 1.6} 20`, `M${x - 2} 27L${x + 2} 27`); }
+    fill(ctx, "R3 33.4 34 3.4");
   }),
   // tank / silo / stack carrying antennas: a tank on legs with a mast on top
-  "vt-tower-tank": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.ellipse(m, m - 2, 10, 7, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 2.5; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m - 7, m + 3); ctx.lineTo(m - 9, s - 3); ctx.moveTo(m + 7, m + 3); ctx.lineTo(m + 9, s - 3);
-    ctx.moveTo(m, m + 4); ctx.lineTo(m, s - 3); ctx.moveTo(m, m - 9); ctx.lineTo(m, 2); ctx.stroke();
+  "vt-tower-tank": () => draw(S, (ctx) => {
+    fill(ctx, "M9 15Q9 9.4 20 9.4Q31 9.4 31 15L31 19Q29 24.6 20 24.6Q11 24.6 9 19Z", "R18.7 2.6 2.6 8");
+    line(ctx, 2.7, "M12.4 23L9 36.4", "M27.6 23L31 36.4", "M20 24L20 36.4", "M10.6 30.6L29.4 30.6");
+    cutLine(ctx, 1.8, "M9 16.6Q20 21 31 16.6");
   }),
   // other or unstated structure carrying antennas: a hollow mast outline (the source says less)
-  "vt-tower-other": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.5; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(m - 9, s - 3); ctx.lineTo(m, 5); ctx.lineTo(m + 9, s - 3); ctx.closePath(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, 5, 2.5, 0, Math.PI * 2); ctx.fill();
+  "vt-tower-other": () => draw(S, (ctx) => {
+    line(ctx, 2.4, "M20 11L28.4 36L11.6 36Z", "M20 11L20 6");
+    radio(ctx, 8, 7);
   }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.
-  "vt-substation": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    const r = 4, x0 = 8, y0 = 8, x1 = s - 8, y1 = s - 8;      // rounded square outline
-    ctx.beginPath();
-    ctx.moveTo(x0 + r, y0);
-    ctx.arcTo(x1, y0, x1, y1, r); ctx.arcTo(x1, y1, x0, y1, r);
-    ctx.arcTo(x0, y1, x0, y0, r); ctx.arcTo(x0, y0, x1, y0, r);
-    ctx.closePath(); ctx.stroke();
-    ctx.beginPath();                                          // enclosed bolt
-    ctx.moveTo(m + 3, m - 7); ctx.lineTo(m - 5, m + 1); ctx.lineTo(m - 1, m + 1);
-    ctx.lineTo(m - 3, m + 7); ctx.lineTo(m + 5, m - 1); ctx.lineTo(m + 1, m - 1);
-    ctx.closePath(); ctx.fill();
+  "vt-substation": () => draw(S, (ctx) => {
+    fill(ctx, "R5 17.6 30 16", "R8 33 5 4", "R27 33 5 4");
+    for (const x of [10.5, 20, 29.5]) fill(ctx, `R${x - 1.2} 4.6 2.4 14`, `R${x - 3.4} 7 6.8 2.4`, `R${x - 3.4} 11 6.8 2.4`, `R${x - 3.4} 15 6.8 3`, `O${x} 4.6 2`);
+    cut(ctx, "M22.6 19L14.6 26.6L19.2 26.6L17 33L25.6 24.6L20.8 24.6Z");
+    cutLine(ctx, 1.7, "M9 21.4L9 30", "M31 21.4L31 30");
   }),
   // data center (2026-12-16, lib/dataCenters.ts): a server rack — a solid
   // cabinet with three server bays cut out, each with a status light; reads
   // apart from the substation's boxed bolt and the building/site glyphs.
-  "vt-data-center": () => draw(S, (ctx, s) => {
-    const x0 = 9, y0 = 5, x1 = s - 9, y1 = s - 5, r = 3;
-    ctx.beginPath();
-    ctx.moveTo(x0 + r, y0);
-    ctx.arcTo(x1, y0, x1, y1, r); ctx.arcTo(x1, y1, x0, y1, r);
-    ctx.arcTo(x0, y1, x0, y0, r); ctx.arcTo(x0, y0, x1, y0, r);
-    ctx.closePath(); ctx.fill();
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    const bayH = 6.5, gap = 3.2;
-    for (let i = 0; i < 3; i++) {
-      const y = y0 + 4.5 + i * (bayH + gap);
-      ctx.fillRect(x0 + 3.5, y, x1 - x0 - 7, bayH);
-    }
-    ctx.restore();
-    for (let i = 0; i < 3; i++) {
-      const y = y0 + 4.5 + i * (bayH + gap) + bayH / 2;
-      ctx.beginPath(); ctx.arc(x1 - 7.5, y, 1.7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillRect(x0 + 6, y - 0.9, 9, 1.8);
-    }
+  "vt-data-center": () => draw(S, (ctx) => {
+    fill(ctx, "R7 3 26 10", "R7 15 26 10", "R7 27 26 10");
+    for (const y of [8, 20, 32]) { cut(ctx, `O12.4 ${y} 1.9`, `O17.6 ${y} 1.9`); cutLine(ctx, 2, `M22.6 ${y}L28.6 ${y}`); }
   }),
   // biomass: leaf — two bezier lobes + midrib
-  "vt-biomass": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 6);
-    ctx.bezierCurveTo(m + 12, m - 6, m + 11, m + 8, m, s - 6);
-    ctx.bezierCurveTo(m - 11, m + 8, m - 12, m - 6, m, 6);
-    ctx.closePath(); ctx.fill();
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.moveTo(m, 10); ctx.lineTo(m, s - 9); ctx.stroke();   // midrib
-    ctx.restore();
+  "vt-biomass": () => draw(S, (ctx) => {
+    fill(ctx, "M35.6 4.4C36.6 20 31 32.4 18.4 32.4C10 32.4 6.4 26.6 7.4 20.4C9 10.4 20 6.4 35.6 4.4Z");
+    cutLine(ctx, 2.1, "M29 11.4Q17.4 18 11 30", "M20.6 17.8L20.8 11.4", "M16.4 21.8L25.4 22");
+    line(ctx, 3, "M11.4 29.6L6 36.6");
   }),
   // active-fire detection: teardrop flame, upright (never rotated) —
   // per-feature icon-color carries the confidence tint (see FIRE_COLOR)
-  "vt-fire": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 3);
-    ctx.bezierCurveTo(m + 10, m - 6, m + 8, m + 4, m + 4, m + 6);
-    ctx.bezierCurveTo(m + 7, m - 2, m + 2, m - 4, m, m - 9);
-    ctx.bezierCurveTo(m - 2, m - 4, m - 7, m - 2, m - 4, m + 6);
-    ctx.bezierCurveTo(m - 8, m + 4, m - 10, m - 6, m, 3);
-    ctx.closePath(); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(m, m + 2);
-    ctx.bezierCurveTo(m + 5, m + 5, m + 4, s - 6, m, s - 5);
-    ctx.bezierCurveTo(m - 4, s - 6, m - 5, m + 5, m, m + 2);
-    ctx.closePath(); ctx.fill();
+  "vt-fire": () => draw(S, (ctx) => {
+    flame(ctx);
   }),
   // ── wildfire perimeters (2026-12-16, lib/firePerimeters.ts) ──
   // fire perimeter: a small flame inside a dashed boundary ring — reads as
   // "mapped fire area", distinct from vt-fire's bare hotspot flame
-  "vt-fire-perimeter": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3; ctx.setLineDash([5, 3.5]);
-    ctx.beginPath(); ctx.arc(m, m, m - 3, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.moveTo(m, m - 9);
-    ctx.bezierCurveTo(m + 7, m - 3, m + 6, m + 6, m, m + 8);
-    ctx.bezierCurveTo(m - 6, m + 6, m - 7, m - 3, m, m - 9);
-    ctx.closePath(); ctx.fill();
+  "vt-fire-perimeter": () => draw(S, (ctx) => {
+    ctx.lineWidth = 2.8; ctx.setLineDash([5.4, 3.8]);
+    ctx.beginPath(); ctx.arc(20, 20, 16.6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    at(ctx, 7.4, 6, 0.64, () => fill(ctx, "M21 2C21.5 9 32 13.5 32 25C32 32.5 27 37 20 37C13 37 8 32.5 8 25.5C8 19.5 11.5 16.5 12 10.5C15 12.5 16.5 15 16.8 18C20 14 21.8 8 21 2Z"));
   }),
   // wind arrow: slim shaft + head, points "up"/north — icon-rotate turns it
   // to the wind bearing (direction wind blows TOWARD, so rotate = deg+180
@@ -807,421 +678,216 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineTo(m - 6, 14);
     ctx.closePath(); ctx.fill();
   }),
-  // river gauge: staff gauge — vertical post with level ticks over a
-  // water wave (upright, never rotated)
-  "vt-gauge": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.moveTo(m, 5); ctx.lineTo(m, s - 12); ctx.stroke();   // staff
-    for (const y of [9, 15, 21]) {                                            // level ticks
-      ctx.beginPath(); ctx.moveTo(m, y); ctx.lineTo(m + 7, y); ctx.stroke();
-    }
-    ctx.lineWidth = 3.4;                                                      // water wave
-    ctx.beginPath();
-    ctx.moveTo(6, s - 9);
-    ctx.quadraticCurveTo(m - 7, s - 15, m, s - 9);
-    ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
-    ctx.stroke();
-  }),
   // ── SPC storm reports (2026-12-16, lib/severeStorms.ts): one glyph per report kind ──
   // tornado: the funnel — wide cloud base narrowing to a touchdown point
-  "vt-svr-tornado": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(4, 7); ctx.lineTo(s - 4, 7);
-    ctx.quadraticCurveTo(m + 6, 16, m + 3, 24);
-    ctx.quadraticCurveTo(m + 1, 30, m + 3, s - 4);
-    ctx.lineTo(m - 1, s - 4);
-    ctx.quadraticCurveTo(m - 3, 30, m - 4, 24);
-    ctx.quadraticCurveTo(m - 7, 16, 4, 7);
-    ctx.closePath(); ctx.fill();
+  "vt-svr-tornado": () => draw(S, (ctx) => {
+    line(ctx, 4.2, "M5.4 5.4L34.6 5.4", "M8.6 12.2L31 12.2", "M13.4 19L29.4 19", "M16.6 25.6L26.6 25.6", "M17.6 31.6L22.6 31.6", "M17 36.4L18.6 36.4");
   }),
   // damaging wind: three gust streaks, the top and bottom curling back
-  "vt-svr-wind": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3.6; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(4, 12); ctx.lineTo(26, 12); ctx.arc(26, 8, 4, Math.PI / 2, -Math.PI * 0.9, true); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(4, 20); ctx.lineTo(s - 5, 20); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(4, 28); ctx.lineTo(22, 28); ctx.arc(22, 32, 4, -Math.PI / 2, Math.PI * 0.9, false); ctx.stroke();
+  "vt-svr-wind": () => draw(S, (ctx) => {
+    line(ctx, 3.8, "M3.6 14.6L22 14.6Q28 14.6 28 9.6Q28 5 23.4 5Q20 5 19.2 8", "M3.6 21.8L31 21.8Q36.4 21.8 36.4 17Q36.4 12.6 32.4 12.6", "M3.6 29L20 29Q25.6 29 25.6 33Q25.6 36.6 21.8 36.6Q19 36.6 18.2 34.4");
   }),
   // hail: a cluster of three stones
-  "vt-svr-hail": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    for (const [x, y, r] of [[m - 7, m + 5, 6], [m + 7, m + 5, 6], [m, m - 7, 6]] as const) {
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    }
+  "vt-svr-hail": () => draw(S, (ctx) => {
+    cloud(ctx);
+    fill(ctx, "O10.4 27.4 3.5", "O20 29.6 3.5", "O29.6 27.4 3.5", "O14.6 35 2.7", "O25.4 35.4 2.7");
   }),
   // ── tropical cyclones (2026-12-16, lib/hurricanes.ts): the weather-map convention, one glyph per class ──
   // hurricane: solid eye with two spiral arms (counter-clockwise, as drawn on NHC maps)
-  "vt-tc-hurricane": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 4; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m - 1, m - 6); ctx.quadraticCurveTo(m + 2, m - 15, m + 13, m - 13); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m + 1, m + 6); ctx.quadraticCurveTo(m - 2, m + 15, m - 13, m + 13); ctx.stroke();
+  "vt-tc-hurricane": () => draw(S, (ctx) => {
+    fill(ctx, "O20 20 10");
+    fill(ctx, "M10 20Q9.4 5 31.6 3Q22 7.6 24 11.6Z", "M30 20Q30.6 35 8.4 37Q18 32.4 16 28.4Z");
+    cut(ctx, "O20 20 3.2");
   }),
   // tropical / subtropical storm: the same arms around an OPEN eye
-  "vt-tc-storm": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3.4; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.arc(m, m, 6, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(m - 1, m - 7); ctx.quadraticCurveTo(m + 2, m - 15, m + 13, m - 13); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m + 1, m + 7); ctx.quadraticCurveTo(m - 2, m + 15, m - 13, m + 13); ctx.stroke();
+  "vt-tc-storm": () => draw(S, (ctx) => {
+    fill(ctx, "O20 20 10");
+    fill(ctx, "M10 20Q9.4 5 31.6 3Q22 7.6 24 11.6Z", "M30 20Q30.6 35 8.4 37Q18 32.4 16 28.4Z");
+    cut(ctx, "O20 20 6.4");
   }),
   // depression: a ring with a centre dot, no arms
-  "vt-tc-depression": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(m, m, 10, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, m, 3.2, 0, Math.PI * 2); ctx.fill();
+  "vt-tc-depression": () => draw(S, (ctx) => {
+    line(ctx, 3.8, "M29.6 11Q24.6 5.4 17.4 6.6Q6.6 8.6 6.6 20Q6.6 32.6 19.4 33.4Q31.6 33.4 32.6 21.6Q32.4 12.6 22.8 12.6Q14 13.2 14 20.6Q14.4 26.4 20.4 26.4Q25.4 26 25 21.2");
   }),
   // post-tropical / potential cyclone / low / disturbance: an open diamond
-  "vt-tc-other": () => draw(S, (ctx, s) => {
-    const m = s / 2, r = 11;
-    ctx.lineWidth = 3.6; ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(m, m - r); ctx.lineTo(m + r, m); ctx.lineTo(m, m + r); ctx.lineTo(m - r, m); ctx.closePath(); ctx.stroke();
+  "vt-tc-other": () => draw(S, (ctx) => {
+    cloud(ctx);
+    line(ctx, 3, "M12 26L9.4 32.6", "M20.4 26L16.4 36", "M28.8 26L26.2 32.6");
   }),
   // ── snow stations (2026-12-16, lib/snotel.ts) ──
   // SNOTEL station: a graduated snow-depth stake standing in a snow mound, a
   // small snowflake beside it (distinct from vt-gauge's staff over a water
   // wave); tinted by snow-depth class
-  "vt-snow-gauge": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.ellipse(m, s - 6, m - 4, 8, 0, Math.PI, 0); ctx.closePath(); ctx.fill();   // snow mound
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m + 3, s - 12); ctx.lineTo(m + 3, 4); ctx.stroke();                 // depth stake
-    for (const y of [8, 13, 18]) { ctx.beginPath(); ctx.moveTo(m + 3, y); ctx.lineTo(m + 9, y); ctx.stroke(); }
-    ctx.lineWidth = 2;                                                                                // snowflake
-    const fx = 9, fy = 11, r = 5;
-    for (let k = 0; k < 3; k++) {
-      const a = (Math.PI / 3) * k;
-      ctx.beginPath(); ctx.moveTo(fx - r * Math.cos(a), fy - r * Math.sin(a)); ctx.lineTo(fx + r * Math.cos(a), fy + r * Math.sin(a)); ctx.stroke();
-    }
+  "vt-snow-gauge": () => draw(S, (ctx) => {
+    fill(ctx, "M3 37Q5 29.4 14 29.4Q21 29.4 25 31.4L25 37Z", "R26 3 10 34");
+    cutLine(ctx, 1.9, "M30.4 8.4L36 8.4", "M28 14L36 14", "M30.4 19.6L36 19.6", "M28 25.2L36 25.2", "M30.4 30.8L36 30.8");
+    for (let i = 0; i < 3; i++) { ctx.save(); ctx.translate(12.8, 14.6); ctx.rotate((i * Math.PI) / 3); line(ctx, 2.6, "M0 -10L0 10"); line(ctx, 1.9, "M-3 -9L0 -6L3 -9", "M-3 9L0 6L3 9"); ctx.restore(); }
   }),
   // the same station drawn hollow: it reports, but has no current snow-depth reading
-  "vt-snow-gauge-none": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.ellipse(m, s - 6, m - 5, 7, 0, Math.PI, 0); ctx.closePath(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m + 3, s - 13); ctx.lineTo(m + 3, 5); ctx.stroke();
-    for (const y of [9, 15]) { ctx.beginPath(); ctx.moveTo(m + 3, y); ctx.lineTo(m + 8, y); ctx.stroke(); }
+  "vt-snow-gauge-none": () => draw(S, (ctx) => {
+    line(ctx, 2.2, "M27.2 4.2L34.8 4.2L34.8 35.8L27.2 35.8Z", "M31.4 12L34.8 12", "M31.4 20L34.8 20", "M31.4 28L34.8 28", "M22 35.8L4.2 35.8Q6 30.4 14 30.4Q19 30.4 22 31.8");
+    for (let i = 0; i < 3; i++) { ctx.save(); ctx.translate(12.8, 15); ctx.rotate((i * Math.PI) / 3); line(ctx, 1.8, "M0 -8.6L0 8.6"); ctx.restore(); }
   }),
   // meteor blast (CNEOS fireball): 4-point starburst — the terminal flash,
   // deliberately distinct from vt-quake's 8-ray epicenter. Upright, never
   // rotated; blast energy drives icon-color, flash energy icon-size; the
   // direction streak is its own line layer (never baked into the symbol).
-  "vt-meteor": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    const rO = 14, rI = 4.2;
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (Math.PI / 4) * i - Math.PI / 2;
-      const r = i % 2 ? rI : rO;
-      const x = m + r * Math.cos(a), y = m + r * Math.sin(a);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.fill();
+  "vt-meteor": () => draw(S, (ctx) => {
+    fill(ctx, "O20 26.6 10.4", "M10 24Q9.4 15 14 8.6Q14.6 13 17.2 14.6Q18.4 7.6 22.4 2.4Q22.4 9 25.6 13Q26.8 10.6 26.6 7.4Q31.6 15 30 24Z");
+    cut(ctx, "O20 27.4 6.4");
+    fill(ctx, "O20 27.4 4.4");
   }),
   // earthquake epicenter: center dot + 8-point radiating burst (upright,
   // never rotated — magnitude drives icon-size/icon-color via feature props)
-  "vt-quake": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    const rInner = 7, rOuter = 15;
-    for (let i = 0; i < 8; i++) {
-      const a = (Math.PI / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(m + rInner * Math.cos(a), m + rInner * Math.sin(a));
-      ctx.lineTo(m + rOuter * Math.cos(a), m + rOuter * Math.sin(a));
-      ctx.stroke();
-    }
+  "vt-quake": () => draw(S, (ctx) => {
+    line(ctx, 3.4, "M3 20L10 20L13.4 13L18 29L22.4 10L26.6 25.4L29.4 20L37 20");
+    for (const a of [Math.PI / 2, -Math.PI / 2]) { ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(20, 20, 16.8, a - 1.02, a + 1.02); ctx.stroke(); }
   }),
   // airport ground facility (FAA NAS status): field-boundary ring + two
   // crossed runway bars — a fixed-facility mark, deliberately distinct from
   // vt-plane (a moving aircraft track).
-  "vt-airport": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.arc(m, m, 15, 0, Math.PI * 2); ctx.stroke();
-    ctx.save();
-    ctx.translate(m, m);
-    ctx.rotate(-Math.PI / 5);
-    ctx.fillRect(-11, -2.4, 22, 4.8);
-    ctx.restore();
-    ctx.save();
-    ctx.translate(m, m);
-    ctx.rotate(Math.PI / 3.2);
-    ctx.fillRect(-8, -2, 16, 4);
-    ctx.restore();
+  "vt-airport": () => draw(S, (ctx) => {
+    fill(ctx, "M9 5.6L31 5.6L27.6 16L12.4 16Z", "R7.4 15.4 25.2 3.4", "M15.6 18L24.4 18L23.4 33L16.6 33Z", "R9 33 22 3.8", "R18.7 1.8 2.6 5");
+    cut(ctx, "M12.6 8L18.8 8L18.8 13.4L14.4 13.4Z", "M21.2 8L27.4 8L25.6 13.4L21.2 13.4Z");
   }),
   // border checkpoint: raised gate arm + post + two hazard-stripe ticks —
   // a fixed land-crossing mark, deliberately distinct from vt-airport
   // (ring + runways) and vt-power (facility glyphs).
-  "vt-bordercrossing": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(9, s - 6); ctx.lineTo(9, 9); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(9, 11); ctx.lineTo(s - 7, 17); ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(16, 12.5); ctx.lineTo(19, 8.5); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(23, 14); ctx.lineTo(26, 10); ctx.stroke();
-    ctx.beginPath(); ctx.arc(9, s - 6, 2.6, 0, Math.PI * 2); ctx.fill();
+  "vt-bordercrossing": () => draw(S, (ctx) => {
+    fill(ctx, "R4.6 15 11.4 21.6", "R3 11.4 14.6 4.4", "R3 34.2 34 2.8");
+    cut(ctx, "R7.6 18.4 5.4 5.4");
+    ctx.save(); ctx.translate(20.4, 28.4); ctx.rotate(-0.86);
+    fill(ctx, "R-3 -3 29 6"); cut(ctx, "R4.4 -3.4 3 7", "R11.4 -3.4 3 7", "R18.4 -3.4 3 7");
+    ctx.restore();
+    fill(ctx, "R18 26 5 9");
   }),
   // flight restriction (FAA notice feed): an octagon outline with a bar
   // across it, the road "no entry" idea drawn as airspace. A notice mark,
   // deliberately distinct from vt-airport (round field + runways) and from
   // every aircraft glyph (nothing here moves).
-  "vt-airspace": () => draw(S, (ctx, s) => {
-    const m = s / 2, r = 15.5;
-    ctx.lineWidth = 3;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = Math.PI / 8 + (i * Math.PI) / 4;
-      const x = m + r * Math.cos(a), y = m + r * Math.sin(a);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath(); ctx.stroke();
-    ctx.fillRect(m - 8.5, m - 2.6, 17, 5.2);
-  }),
-  // ocean buoy: mast + top ball over a diamond hull, floating on a wave
-  // (reuses vt-gauge's wave motif — both are water-observation glyphs)
-  "vt-buoy": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(m, 4); ctx.lineTo(m, 13); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, 5, 2.6, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(m, 12);
-    ctx.lineTo(m + 7, 19);
-    ctx.lineTo(m, 26);
-    ctx.lineTo(m - 7, 19);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 3.4;
-    ctx.beginPath();
-    ctx.moveTo(6, s - 9);
-    ctx.quadraticCurveTo(m - 7, s - 15, m, s - 9);
-    ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
-    ctx.stroke();
+  "vt-airspace": () => draw(S, (ctx) => {
+    line(ctx, 3.4, "O20 20 16");
+    at(ctx, 8.4, 8, 0.58, () => fill(ctx, "M20 2.5Q22.8 5.5 22.8 10L22.8 14.5L37 24L37 28L22.8 23L22 30.6L27 34.4L27 37.4L20 35.4L13 37.4L13 34.4L18 30.6L17.2 23L3 28L3 24L17.2 14.5L17.2 10Q17.2 5.5 20 2.5Z"));
+    cutLine(ctx, 6, "M10.8 10.8L29.2 29.2");
+    line(ctx, 3.2, "M8.8 8.8L31.2 31.2");
   }),
   // ── cameras (2026-12-16, lib/cameras.ts): published public cameras ──
   // camera, LENS POINTING UP (north) so icon-rotate turns it to the source's
   // published heading: a body with its lens ring, the hood flaring forward
-  "vt-camera": () => draw(S, paintCamera),
+  "vt-camera": () => draw(S, (ctx) => {
+    paintCamera(ctx);
+  }),
   // a camera whose source does not say where it points: a disc with a lens,
   // the same from every side, so the icon never suggests a direction
-  "vt-camera-round": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 13, 0, Math.PI * 2); ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m, m, 7.5, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(m, m, 4, 0, Math.PI * 2); ctx.fill();
+  "vt-camera-round": () => draw(S, (ctx) => {
+    fill(ctx, "R5 6 30 7", "M8 15.4L32 15.4Q32 32.6 20 32.6Q8 32.6 8 15.4Z");
+    cut(ctx, "O20 22 5.6");
+    fill(ctx, "O20 22 3");
   }),
   // the direction arrow drawn AHEAD of the lens (top edge of the canvas) —
   // rotated with the camera, it points where the camera faces
-  "vt-camera-arrow": () => draw(S, paintCameraArrow),
+  "vt-camera-arrow": () => draw(S, (ctx) => {
+    paintCameraArrow(ctx);
+  }),
   // LEGEND glyph for "facing a published heading": the two map layers
   // (vt-camera + vt-camera-arrow) drawn as one
-  "vt-camera-facing": () => draw(S, (ctx, s) => { paintCamera(ctx, s); paintCameraArrow(ctx, s); }),
+  "vt-camera-facing": () => draw(S, (ctx) => {
+    paintCamera(ctx); paintCameraArrow(ctx);
+  }),
   // ── license plate readers (lib/plateReaders.ts) ──
   // one mapped facing: a plate with an arrow ahead of it, POINTING UP
   // (north) so icon-rotate turns it to the facing OpenStreetMap gives
-  "vt-plate-reader": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 6.5, 13); ctx.lineTo(m - 6.5, 13); ctx.closePath(); ctx.fill();
-    paintPlate(ctx, m - 16, 18, 32, 15);
+  "vt-plate-reader": () => draw(S, (ctx) => {
+    fill(ctx, "M20 0.8L27 11.4L13 11.4Z");
+    paintPlate(ctx);
   }),
   // several mapped facings or an arc: the round plate with an arrow on every side
-  "vt-plate-reader-several": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    paintPlateDisc(ctx, s, 11.5);
-    for (let i = 0; i < 4; i++) {
-      ctx.save(); ctx.translate(m, m); ctx.rotate((i * Math.PI) / 2);
-      ctx.beginPath(); ctx.moveTo(0, -19.5); ctx.lineTo(5, -13.5); ctx.lineTo(-5, -13.5); ctx.closePath(); ctx.fill();
-      ctx.restore();
-    }
+  "vt-plate-reader-several": () => draw(S, (ctx) => {
+    at(ctx, 5.6, 5.6, 0.72, () => at(ctx, 0, -4.6, 1, () => paintPlate(ctx)));
+    for (let i = 0; i < 4; i++) { ctx.save(); ctx.translate(20, 20); ctx.rotate((i * Math.PI) / 2); const r = i % 2 ? 19.4 : 17.4; fill(ctx, `M0 ${-r}L4.6 ${-r + 6}L-4.6 ${-r + 6}z`); ctx.restore(); }
   }),
   // facing not mapped: the round plate alone, the same from every side
-  "vt-plate-reader-round": () => draw(S, (ctx, s) => paintPlateDisc(ctx, s, 15)),
+  "vt-plate-reader-round": () => draw(S, (ctx) => {
+    at(ctx, 0, -4.6, 1, () => paintPlate(ctx));
+  }),
   // ── air-quality monitors (2026-12-16, lib/airMonitors.ts) ──
   // an air-monitoring shelter: a filled station box with a sampling inlet mast
   // and its rain cap on the roof (the PM inlet every AirNow site photo shows);
   // tinted by EPA AQI category
-  "vt-aq-monitor": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(7, m + 1, s - 14, s - m - 5);                                       // shelter
-    ctx.lineWidth = 3; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, m + 1); ctx.lineTo(m, 9); ctx.stroke();           // inlet mast
-    ctx.beginPath(); ctx.ellipse(m, 7, 7, 3, 0, 0, Math.PI * 2); ctx.fill();         // inlet rain cap
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(m + 7, m + 1); ctx.lineTo(m + 7, m - 5); ctx.stroke(); // second inlet
+  "vt-aq-monitor": () => draw(S, (ctx) => {
+    fill(ctx, "M17.6 11.6Q17 5.6 12.6 7.6Q4.6 13 3.4 26.4Q3 34.6 7.4 34.6Q12 34.6 16 30.6Q17.6 28.6 17.6 25Z", "M22.4 11.6Q23 5.6 27.4 7.6Q35.4 13 36.6 26.4Q37 34.6 32.6 34.6Q28 34.6 24 30.6Q22.4 28.6 22.4 25Z", "R18.6 2.6 2.8 13");
+    cutLine(ctx, 2.6, "M20 14L11.4 21.6", "M20 14L28.6 21.6");
+    line(ctx, 2.4, "M20 13.6L20 14.4");
   }),
   // the same station drawn hollow: it measures, but has no current reading
-  "vt-aq-monitor-none": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(8, m + 2, s - 16, s - m - 7);
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, m + 2); ctx.lineTo(m, 10); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(m, 7.5, 6.5, 2.6, 0, 0, Math.PI * 2); ctx.stroke();
+  "vt-aq-monitor-none": () => draw(S, (ctx) => {
+    line(ctx, 2.2, "M16 12.4Q15.4 7.6 12.4 9Q5.6 14 4.6 26.4Q4.4 33.2 7.6 33.2Q11.6 32.8 14.6 29.6Q16 28 16 25Z", "M24 12.4Q24.6 7.6 27.6 9Q34.4 14 35.4 26.4Q35.6 33.2 32.4 33.2Q28.4 32.8 25.4 29.6Q24 28 24 25Z", "M20 4L20 15");
   }),
   // volcano: mountain triangle with a crater notch at the peak + a filled
   // vent dot and two rising ash puffs — deliberately distinct from
   // vt-mineinfra's flat-roof shed and vt-nukefacility's building+trefoil
   // (no straight roofline, no building silhouette at all).
-  "vt-volcano": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 6);              // peak (left slope start)
-    ctx.lineTo(m - 3.5, 12);        // crater notch, left rim
-    ctx.lineTo(m, 15.5);            // crater notch, floor
-    ctx.lineTo(m + 3.5, 12);        // crater notch, right rim
-    ctx.lineTo(s - 7, s - 8);       // right base
-    ctx.lineTo(7, s - 8);           // left base
-    ctx.closePath();
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.fillRect(9, s - 12, s - 18, 3.4);   // snow/scree seam near the base
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(m, 13, 1.8, 0, Math.PI * 2); ctx.fill(); // vent
-    ctx.beginPath(); ctx.arc(m - 2, 5, 1.6, 0, Math.PI * 2); ctx.fill();  // ash puff
-    ctx.beginPath(); ctx.arc(m + 2.5, 2.5, 1.3, 0, Math.PI * 2); ctx.fill(); // ash puff
+  "vt-volcano": () => draw(S, (ctx) => {
+    fill(ctx, "M14.4 17L25.6 17L38 36.8L2 36.8Z", "O20 6.6 4.6", "O13.4 8.6 3.6", "O26.8 8.4 3.8", "R17.8 8 4.4 7");
+    cut(ctx, "M14 16.4L26 16.4L28.6 21L26 26.6L23.4 22.8L20.6 31L17.4 23.4L14.6 26L11.4 21.4Z");
+    fill(ctx, "M17 17L23 17L24.4 20.4L22.6 20.6L20.4 26.4L18.6 20.8L15.8 21Z");
   }),
   // train: locomotive nose-up — rounded body, cab window notch, nose taper
   // (points "up"/north so icon-rotate can turn it to bearing when known)
-  "vt-train": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 4);                          // nose tip
-    ctx.lineTo(m + 7, 12);
-    ctx.lineTo(m + 7, s - 8);
-    ctx.lineTo(m - 7, s - 8);
-    ctx.lineTo(m - 7, 12);
-    ctx.closePath(); ctx.fill();
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.fillRect(m - 4.5, 14, 9, 4);           // cab window
-    ctx.fillRect(m - 4.5, s - 16, 9, 3);       // body seam
-    ctx.restore();
+  "vt-train": () => draw(S, (ctx) => {
+    line(ctx, 2.6, "M7 9L33 9", "M7 16.6L33 16.6", "M7 24.2L33 24.2", "M7 31.8L33 31.8");
+    cut(ctx, "M20 1Q30 2 30 13L30 39L10 39L10 13Q10 2 20 1Z");
+    fill(ctx, "M20 2.6Q28 3.6 28 13L28 37.4L12 37.4L12 13Q12 3.6 20 2.6Z");
+    cut(ctx, "M14.8 13.4Q15.4 8.4 20 7.6Q24.6 8.4 25.2 13.4Z", "R16 18.6 8 5", "R16 27 8 5");
   }),
   // nuclear fuel-cycle/production facility: industrial building + trefoil
   // over the door — a FACILITY (enrichment/reprocessing/weapons complex),
   // distinct from the monitor (bare trefoil), the accident (triangle) and
   // the power plant (atom)
-  "vt-nukefacility": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(7, m - 4, s - 14, m + 0.5);          // building body
-    ctx.beginPath();                                    // flat industrial roof + stack
-    ctx.moveTo(7, m - 4); ctx.lineTo(m - 3, 8); ctx.lineTo(s - 7, 8); ctx.lineTo(s - 7, m - 4);
-    ctx.stroke();
-    const cy = m + 6;                                   // trefoil on the body
-    for (let i = 0; i < 3; i++) {
-      const a0 = -Math.PI / 2 + i * (2 * Math.PI / 3) - Math.PI / 6;
-      ctx.beginPath();
-      ctx.moveTo(m, cy);
-      ctx.arc(m, cy, 6.5, a0, a0 + Math.PI / 3);
-      ctx.closePath(); ctx.fill();
-    }
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m, cy, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.arc(m, cy, 1.5, 0, Math.PI * 2); ctx.fill();
+  "vt-nukefacility": () => draw(S, (ctx) => {
+    fill(ctx, "M9 17Q9 3.4 20 3.4Q31 3.4 31 17L31 36.6L9 36.6Z", "R2.6 24 8 12.6", "R29.4 24 8 12.6");
+    erase(ctx, () => trefoil(ctx, 20, 17, 8.4));
+    cut(ctx, "R17 29.6 6 7.4");
   }),
   // nuclear accident/incident: hazard triangle enclosing a trefoil — reads
   // instantly as "nuclear event" and distinctly from the plain-trefoil
   // monitor and the atom-symbol power plant (symbol directive 2026-07-12:
   // a meltdown must not look like a test or a plant)
-  "vt-meltdown": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3.2;
-    ctx.lineJoin = "round";
-    ctx.beginPath();                                   // warning triangle
-    ctx.moveTo(m, 4); ctx.lineTo(s - 4, s - 6); ctx.lineTo(4, s - 6);
-    ctx.closePath(); ctx.stroke();
-    const cy = m + 4.5;                                // trefoil inside
-    for (let i = 0; i < 3; i++) {
-      const a0 = -Math.PI / 2 + i * (2 * Math.PI / 3) - Math.PI / 6;
-      ctx.beginPath();
-      ctx.moveTo(m, cy);
-      ctx.arc(m, cy, 8, a0, a0 + Math.PI / 3);
-      ctx.closePath(); ctx.fill();
-    }
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m, cy, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.arc(m, cy, 1.8, 0, Math.PI * 2); ctx.fill();
+  "vt-meltdown": () => draw(S, (ctx) => {
+    line(ctx, 4, "M20 5L36 34L4 34Z");
+    fill(ctx, "M20 5L36 34L4 34Z");
+    erase(ctx, () => trefoil(ctx, 20, 24.6, 9));
   }),
   // radiation monitor: trefoil — three 60° wedges + hub (the international
   // ionizing-radiation symbol; per-feature icon-color carries the dose band)
-  "vt-radiation": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    for (let i = 0; i < 3; i++) {
-      const a0 = -Math.PI / 2 + i * (2 * Math.PI / 3) - Math.PI / 6;
-      ctx.beginPath();
-      ctx.moveTo(m, m);
-      ctx.arc(m, m, 15, a0, a0 + Math.PI / 3);
-      ctx.closePath(); ctx.fill();
-    }
-    ctx.save(); ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m, m, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.arc(m, m, 3.2, 0, Math.PI * 2); ctx.fill();
+  "vt-radiation": () => draw(S, (ctx) => {
+    fill(ctx, "O20 20 17");
+    erase(ctx, () => trefoil(ctx, 20, 20, 13.6));
   }),
   // ── nuclear-test emplacement silhouettes (symbol directive 2026-07-12:
   // symbols not dots, so airburst vs tower/surface vs water vs underground
   // shaft reads at a glance; per-feature icon-color carries the country tint) ──
   // airburst (airdrop/balloon/rocket/space/atmospheric): radiating starburst
-  "vt-nuke-air": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m, 4.5, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const r0 = i % 2 ? 8 : 9, r1 = i % 2 ? 13 : 17;   // alternating ray lengths
-      ctx.beginPath();
-      ctx.moveTo(m + r0 * Math.cos(a), m + r0 * Math.sin(a));
-      ctx.lineTo(m + r1 * Math.cos(a), m + r1 * Math.sin(a));
-      ctx.stroke();
-    }
+  "vt-nuke-air": () => draw(S, (ctx) => {
+    { let d = ""; for (let i = 0; i < 20; i++) { const a = (i * Math.PI) / 10 - Math.PI / 2, r = i % 2 ? 7.4 : i % 4 ? 11 : 13.6; d += `${i ? "L" : "M"}${(20 + r * Math.cos(a)).toFixed(2)} ${(15.6 + r * Math.sin(a)).toFixed(2)}`; } fill(ctx, d + "z"); }
+    line(ctx, 2.6, "M8.4 28.6Q20 34 31.6 28.6");
+    fill(ctx, "R3 34.4 34 3");
   }),
   // land surface / tower burst: mushroom cloud on a baseline
-  "vt-nuke-ground": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, 13, 9, Math.PI, 0); ctx.closePath(); ctx.fill(); // cap
-    ctx.fillRect(m - 3, 13, 6, 13);                                              // stem
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(m - 14, s - 8); ctx.lineTo(m + 14, s - 8); ctx.stroke(); // ground
+  "vt-nuke-ground": () => draw(S, (ctx) => {
+    mushroom(ctx);
+    fill(ctx, "R3 33 34 3.8");
   }),
   // water surface / barge / underwater: burst dome over waves
-  "vt-nuke-water": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.arc(m, m + 2, 7, Math.PI, 0); ctx.closePath(); ctx.fill(); // dome
-    ctx.fillRect(m - 2.5, m - 12, 5, 8);                                            // column
-    ctx.lineWidth = 3;
-    ctx.beginPath();                                                                // waves
-    ctx.moveTo(m - 14, m + 9);
-    ctx.quadraticCurveTo(m - 7, m + 4, m, m + 9);
-    ctx.quadraticCurveTo(m + 7, m + 14, m + 14, m + 9);
-    ctx.stroke();
+  "vt-nuke-water": () => draw(S, (ctx) => {
+    at(ctx, 1.6, 0, 0.92, () => mushroom(ctx));
+    cut(ctx, "M2 28.4Q8 25 14 28.4Q20 31.8 26 28.4Q32 25 38 28.4L38 34L2 34Z");
+    wave(ctx, 31.4, 3, 37, 3, 2); wave(ctx, 36.4, 3, 37, 2.6, 1.6);
   }),
   // underground (shaft/tunnel/gallery/crater): ground line, shaft, contained burst below
-  "vt-nuke-ug": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(m - 14, 10); ctx.lineTo(m + 14, 10); ctx.stroke(); // surface
-    ctx.fillRect(m - 2, 10, 4, 9);                                                  // shaft
-    const by = m + 7;                                                               // burst below ground
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const r = i % 2 ? 4.5 : 7.5;
-      ctx[i ? "lineTo" : "moveTo"](m + r * Math.cos(a), by + r * Math.sin(a));
-    }
-    ctx.closePath(); ctx.fill();
+  "vt-nuke-ug": () => draw(S, (ctx) => {
+    fill(ctx, "R3 8.6 14 4", "R23 8.6 14 4", "R16 3 2.4 16", "R21.6 3 2.4 16");
+    { let d = ""; for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8 - Math.PI / 2, r = i % 2 ? 6.4 : 11.4; d += `${i ? "L" : "M"}${(20 + r * Math.cos(a)).toFixed(2)} ${(26.4 + r * Math.sin(a)).toFixed(2)}`; } fill(ctx, d + "z"); }
   }),
   // military installation (static reference geography, human-specced
   // 2026-07-17): heater shield enclosing crossed swords — reads "military
@@ -1229,53 +895,17 @@ const shapes: Record<string, () => ImageData> = {
   // OPERATOR NATION from the muted palette; no red/threat styling. The
   // polygon fill/outline layers stay unchanged — this replaces only the
   // low-zoom centroid dot.
-  "vt-military": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.lineWidth = 3;
-    ctx.beginPath();                                   // heater shield
-    ctx.moveTo(m - 12, 6);
-    ctx.lineTo(m + 12, 6);
-    ctx.lineTo(m + 12, m + 2);
-    ctx.quadraticCurveTo(m + 12, s - 10, m, s - 4);
-    ctx.quadraticCurveTo(m - 12, s - 10, m - 12, m + 2);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.beginPath();                                   // crossed swords (tips up)
-    ctx.moveTo(m + 6, 11); ctx.lineTo(m - 6, s - 13);
-    ctx.moveTo(m - 6, 11); ctx.lineTo(m + 6, s - 13);
-    ctx.stroke();
-    ctx.lineWidth = 2.6;                               // crossguards near the hilts
-    ctx.beginPath();
-    ctx.moveTo(m - 5.8, m + 0.9); ctx.lineTo(m - 0.2, m + 5.1);
-    ctx.moveTo(m + 0.2, m + 5.1); ctx.lineTo(m + 5.8, m + 0.9);
-    ctx.stroke();
+  "vt-military": () => draw(S, (ctx) => {
+    fill(ctx, "M20 2.4Q27 6.4 35 6.4Q36.4 28.6 20 37.6Q3.6 28.6 5 6.4Q13 6.4 20 2.4Z");
+    { let d = ""; for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 4.4 : 10.6; d += `${i ? "L" : "M"}${(20 + r * Math.cos(a)).toFixed(2)} ${(19 + r * Math.sin(a)).toFixed(2)}`; } cut(ctx, d + "z"); }
   }),
   // PFAS drinking-water detection (Location Context Engine hazard layer):
   // water droplet with a chemical-ring cutout — distinct from the radiation
   // trefoil and nuke-test/accident silhouettes. icon-color carries the
   // detected-analyte-COUNT bucket (a factual count), never a risk tier.
-  "vt-pfas": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, 4);
-    ctx.bezierCurveTo(m + 11, 17, m + 10, s - 6, m, s - 5);
-    ctx.bezierCurveTo(m - 10, s - 6, m - 11, 17, m, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    const hr = 5.5, hy = m + 3;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI / 3) * i - Math.PI / 2;
-      const px = m + hr * Math.cos(a), py = hy + hr * Math.sin(a);
-      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+  "vt-pfas": () => draw(S, (ctx) => {
+    fill(ctx, "R3 9 5 12.6", "M8 11.4L25 11.4Q33.4 11.4 33.4 20L33.4 23L26 23L26 20.4Q26 18.8 24.4 18.8L8 18.8Z", "R15.4 5 3.6 7.4", "R10.6 2.6 13.2 3.6");
+    fill(ctx, "M29.7 25C31.4 28 34 29.8 34 32.8C34 35.4 32.2 37.4 29.7 37.4C27.2 37.4 25.4 35.4 25.4 32.8C25.4 29.8 28 28 29.7 25Z");
   }),
   // satellite-detected methane plume (GEM GMET, symbols-not-dots directive):
   // a rising billow narrowing to a point at its ground source, with wavy
@@ -1283,22 +913,9 @@ const shapes: Record<string, () => ImageData> = {
   // (vt-fire), trefoil (vt-radiation), and water-droplet (vt-pfas) marks.
   // icon-color carries the nearest-asset match kind (oil/gas vs coal vs
   // unmatched), never a risk/severity claim (RAW proximity fact only).
-  "vt-plume": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m, s - 4);
-    ctx.bezierCurveTo(m - 9, s - 12, m - 11, 10, m - 5, 6);
-    ctx.bezierCurveTo(m - 1, 2, m + 1, 2, m + 5, 6);
-    ctx.bezierCurveTo(m + 11, 10, m + 9, s - 12, m, s - 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m - 6, m - 3); ctx.quadraticCurveTo(m, m - 6, m + 6, m - 3); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 5, m + 5); ctx.quadraticCurveTo(m, m + 2, m + 5, m + 5); ctx.stroke();
-    ctx.restore();
+  "vt-plume": () => draw(S, (ctx) => {
+    line(ctx, 3.8, "M11 28Q6.4 23.4 11 18.6Q15.6 13.8 11 9", "M20 28Q15.4 22.4 20 16.4Q24.6 10.4 20 4", "M29 28Q24.4 23.4 29 18.6Q33.6 13.8 29 9");
+    fill(ctx, "R4 33 32 4");
   }),
   // EPA Superfund NPL hazard site (symbols-not-dots debt closed —
   // research/location_context_engine.md's 2026-07-15 REMAINING DEBT note:
@@ -1307,26 +924,13 @@ const shapes: Record<string, () => ImageData> = {
   // — reads as "toxic-waste site", distinct from vt-meltdown's
   // triangle+trefoil and vt-nukefacility's building+trefoil. icon-color
   // carries the NPL status (unchanged from the prior circle-color logic).
-  "vt-superfund": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    const bw = 17, bh = 24, bx = m - bw / 2, by = 6, r = 3;
-    ctx.beginPath();
-    ctx.moveTo(bx + r, by);
-    ctx.lineTo(bx + bw - r, by);
-    ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
-    ctx.lineTo(bx + bw, by + bh - r);
-    ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
-    ctx.lineTo(bx + r, by + bh);
-    ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
-    ctx.lineTo(bx, by + r);
-    ctx.quadraticCurveTo(bx, by, bx + r, by);
-    ctx.closePath();
-    ctx.fill();
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.fillRect(bx - 1, by + bh * 0.32, bw + 2, 2.4); // barrel bands
-    ctx.fillRect(bx - 1, by + bh * 0.68, bw + 2, 2.4);
+  "vt-superfund": () => draw(S, (ctx) => {
+    ctx.save(); ctx.translate(19, 17); ctx.rotate(0.42); ctx.translate(-19, -17);
+    fill(ctx, "R9 3 20 27");
+    cutLine(ctx, 1.9, "M9 11.4L29 11.4", "M9 21.6L29 21.6");
     ctx.restore();
+    cut(ctx, "M16.4 32.4Q26 26.6 33 32.4L33 39L4 39Z");
+    fill(ctx, "M4 37.4Q3 33.6 9 33.6Q12.6 30.4 18 32.6Q26 30 30 33.4Q37.4 33.4 36.6 37.4Z");
   }),
   // EPA ECHO Clean Water Act chronic violator (same symbols-not-dots
   // debt-closing pass as vt-superfund above): an outfall pipe dripping
@@ -1334,23 +938,10 @@ const shapes: Record<string, () => ImageData> = {
   // closed teardrop and vt-plume's rising billow. icon-color carries the
   // violation-kind bucket (effluent/report/schedule/other, unchanged from
   // the prior circle-color logic).
-  "vt-outfall": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(5, m - 5); ctx.lineTo(m + 3, m - 5); ctx.stroke(); // pipe
-    ctx.beginPath(); ctx.arc(m + 3, m - 5, 3.6, 0, Math.PI * 2); ctx.fill();        // outlet ring
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.beginPath(); ctx.arc(m + 3, m - 5, 1.6, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    ctx.beginPath();                                                               // three drip drops
-    for (const [dx, dy0] of [[-4, m + 2], [1, m + 5], [6, m + 2]] as const) {
-      ctx.moveTo(m + dx, dy0 - 2.5);
-      ctx.bezierCurveTo(m + dx + 2, dy0 + 2, m + dx + 2, dy0 + 4.5, m + dx, dy0 + 6);
-      ctx.bezierCurveTo(m + dx - 2, dy0 + 4.5, m + dx - 2, dy0 + 2, m + dx, dy0 - 2.5);
-    }
-    ctx.fill();
+  "vt-outfall": () => draw(S, (ctx) => {
+    fill(ctx, "R2.6 6 15 13", "R16 3.6 5 17.8", "M21 8Q31.6 8.4 32.4 27L24.4 27Q24.4 16.6 21 16.6Z");
+    cutLine(ctx, 1.8, "M23 12.4Q28.2 14.4 28.6 26");
+    wave(ctx, 30.6, 3, 37, 3, 2); wave(ctx, 36, 3, 37, 2.8, 1.8);
   }),
   // ── GEM coal-mine catalogued infrastructure (symbols-not-dots directive):
   // one glyph per GEM "mine feature category" — a boundary/site glyph for
@@ -1361,67 +952,35 @@ const shapes: Record<string, () => ImageData> = {
   // mine boundary (also the low-zoom centroid mark for the boundary polygon
   // layer, same declutter pattern as vt-military): terraced open-pit
   // cross-section — three narrowing benches down to a flat floor.
-  "vt-minepit": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.lineJoin = "round";
-    const widths = [15, 10.5, 6.5];
-    const ys = [10, 17, 24];
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath(); ctx.moveTo(m - widths[i], ys[i]); ctx.lineTo(m + widths[i], ys[i]); ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(m - widths[0], ys[0]); ctx.lineTo(m - widths[1], ys[1]); ctx.lineTo(m - widths[2], ys[2]);
-    ctx.moveTo(m + widths[0], ys[0]); ctx.lineTo(m + widths[1], ys[1]); ctx.lineTo(m + widths[2], ys[2]);
-    ctx.stroke();
+  "vt-minepit": () => draw(S, (ctx) => {
+    fill(ctx, "M7 14L10.4 9L15 8.4L18 4.4L23.4 4.6L26 8.4L30.6 9.4L33 14Z", "M3 16L37 16L33 30L7 30Z", "O12.6 33 4", "O27.4 33 4");
+    cut(ctx, "O12.6 33 1.6", "O27.4 33 1.6");
+    cutLine(ctx, 1.7, "M15.4 13.8L18.4 9.8", "M23 8.6L25 13.6");
   }),
   // ventilation system: fan housing ring + three curved blades around a hub
   // — deliberately distinct from vt-radiation's flat trefoil wedges (open
   // ring + narrow teardrop blades vs. a filled three-sector disc).
-  "vt-minevent": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(m, m, 13, 0, Math.PI * 2); ctx.stroke();
-    for (let i = 0; i < 3; i++) {
-      ctx.save();
-      ctx.translate(m, m);
-      ctx.rotate(-Math.PI / 2 + i * ((2 * Math.PI) / 3));
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(7, -8, 2, -11);
-      ctx.quadraticCurveTo(-2, -7, 0, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.beginPath(); ctx.arc(m, m, 2.4, 0, Math.PI * 2); ctx.fill();
+  "vt-minevent": () => draw(S, (ctx) => {
+    line(ctx, 3, "O20 20 16");
+    for (let i = 0; i < 3; i++) { ctx.save(); ctx.translate(20, 20); ctx.rotate((i * 2 * Math.PI) / 3); fill(ctx, "M0 1.6L-1.6 0Q-4 -11 4 -12.4Q11 -11.6 8.6 -5.4Q5.4 -1.6 1.6 0Z"); ctx.restore(); }
+    cut(ctx, "O20 20 3.4"); fill(ctx, "O20 20 1.9");
   }),
   // degasification system: wellhead (stem + cap valve + side offtake) with a
   // downward drainage arrow — distinct from vt-plume's rising billow and
   // vt-fire's flame.
-  "vt-minegas": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(m, 8); ctx.lineTo(m, s - 10); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 8, 8); ctx.lineTo(m + 8, 8); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m, 14); ctx.lineTo(m + 9, 14); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(m - 4, s - 13); ctx.lineTo(m, s - 6); ctx.lineTo(m + 4, s - 13);
-    ctx.stroke();
+  "vt-minegas": () => draw(S, (ctx) => {
+    fill(ctx, "R16.8 16 6.4 18", "R12 13.6 16 4", "R4 33.4 32 3.6", "R22 22 11 4.6", "R31 19.6 4 9.4");
+    line(ctx, 3, "M13.4 9.4Q10.6 6.6 13.4 3", "M20 9.4Q17.2 6.6 20 3", "M26.6 9.4Q23.8 6.6 26.6 3");
   }),
   // other catalogued mine infrastructure (prep plants, coal storage, CHP):
   // pitched-roof shed + chimney — a generic industrial-building glyph,
   // deliberately roofline-distinct from vt-nukefacility's flat industrial
   // roof + trefoil.
-  "vt-mineinfra": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(7, m - 2, s - 14, m - 4);
-    ctx.beginPath();
-    ctx.moveTo(7, m - 2); ctx.lineTo(m, m - 10); ctx.lineTo(s - 7, m - 2);
-    ctx.stroke();
-    ctx.fillRect(m + 4, m - 16, 3, 8);
+  "vt-mineinfra": () => draw(S, (ctx) => {
+    line(ctx, 3, "O20 9 5.8");
+    fill(ctx, "O20 9 1.8", "R3 33.4 34 3.6");
+    line(ctx, 3, "M17 14L11 34", "M23 14L29 34", "M25.4 12.6L36 34");
+    line(ctx, 2.3, "M14.6 22L25.4 22", "M13 28L27 28");
   }),
   // ── GEM coal terminals (symbols-not-dots directive): icon SHAPE encodes
   // GEM's own "Terminal Type" (exports/imports/domestic/mixed/unstated —
@@ -1429,45 +988,31 @@ const shapes: Record<string, () => ImageData> = {
   // mound is the shared base glyph; a directional arrow (out/in/both) or its
   // absence (domestic, unstated) reads at a glance without a click. ──
   // domestic-only: a plain stockpile, no cross-border arrow at all.
-  "vt-coalpile": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(6, s - 8); ctx.lineTo(m - 7, 11); ctx.lineTo(m + 7, 11); ctx.lineTo(s - 6, s - 8);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(4, s - 8); ctx.lineTo(s - 4, s - 8); ctx.stroke(); // base line
+  "vt-coalpile": () => draw(S, (ctx) => {
+    heap(ctx);
+    line(ctx, 3.2, "M4 17L27 6");
+    fill(ctx, "O4.6 17 2.6", "O27 6.2 3", "O27.6 14 1.9", "O24 12.4 1.6");
   }),
   // exports: pile on the left, arrow loading OUT to the right (toward the ship).
-  "vt-coalexport": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(3, s - 8); ctx.lineTo(10, 15); ctx.lineTo(18, 15); ctx.lineTo(20, s - 8);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 3.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(21, m); ctx.lineTo(s - 7, m); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(s - 13, m - 5.5); ctx.lineTo(s - 5, m); ctx.lineTo(s - 13, m + 5.5); ctx.closePath(); ctx.fill();
+  "vt-coalunstated": () => draw(S, (ctx) => {
+    line(ctx, 2.6, "M5.4 34.6L9 28L13 27L15 19L20 16L25 18.4L27.6 25L32 28L34.6 34.6Z", "M16.4 31L18.6 26.4", "M24 30.4L22.4 26");
+  }),
+  "vt-coalexport": () => draw(S, (ctx) => {
+    heap(ctx);
+    cut(ctx, "M20 1L31 13L25.6 13L25.6 23L14.4 23L14.4 13L9 13Z");
+    fill(ctx, "M20 2.4L28.4 11.6L23.4 11.6L23.4 20.6L16.6 20.6L16.6 11.6L11.6 11.6Z");
   }),
   // imports: pile on the right, arrow arriving IN from the left.
-  "vt-coalimport": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(s - 3, s - 8); ctx.lineTo(s - 10, 15); ctx.lineTo(s - 18, 15); ctx.lineTo(s - 20, s - 8);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 3.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(7, m); ctx.lineTo(s - 21, m); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(13, m - 5.5); ctx.lineTo(5, m); ctx.lineTo(13, m + 5.5); ctx.closePath(); ctx.fill();
+  "vt-coalimport": () => draw(S, (ctx) => {
+    heap(ctx);
+    cut(ctx, "M20 24.4L31 12.4L25.6 12.4L25.6 1.6L14.4 1.6L14.4 12.4L9 12.4Z");
+    fill(ctx, "M20 22L28.4 13L23.4 13L23.4 2.8L16.6 2.8L16.6 13L11.6 13Z");
   }),
   // mixed (both roles at one terminal): centered pile, arrows both ways.
-  "vt-coalmixed": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath();
-    ctx.moveTo(m - 8, s - 8); ctx.lineTo(m - 3.5, 19); ctx.lineTo(m + 3.5, 19); ctx.lineTo(m + 8, s - 8);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 2.6; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(3, 9); ctx.lineTo(m - 10, 9); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 4, 5); ctx.lineTo(3, 9); ctx.lineTo(m - 4, 13); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(m + 10, 9); ctx.lineTo(s - 3, 9); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m + 4, 5); ctx.lineTo(s - 3, 9); ctx.lineTo(m + 4, 13); ctx.closePath(); ctx.fill();
+  "vt-coalmixed": () => draw(S, (ctx) => {
+    heap(ctx);
+    cut(ctx, "R6 1 28 21.6");
+    fill(ctx, "M12 2.4L18.6 10L14.6 10L14.6 18.6L9.4 18.6L9.4 10L5.4 10Z", "M28 18.6L34.6 11L30.6 11L30.6 2.4L25.4 2.4L25.4 11L21.4 11Z");
   }),
   // ── GEM iron ore mines (server/gemIronOreMines.ts): one glyph for the
   // whole layer (a single catalogued "kind" — no per-row role field the
@@ -1477,87 +1022,57 @@ const shapes: Record<string, () => ImageData> = {
   // open-pit mines) but with a filled ore nugget resting in the pit
   // floor — deliberately distinct silhouette so the two GEM mine layers
   // never read as the same dot at a glance. ──
-  "vt-oremine": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.lineJoin = "round";
-    const widths = [15, 10.5, 6.5];
-    const ys = [8, 14.5, 21];
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath(); ctx.moveTo(m - widths[i], ys[i]); ctx.lineTo(m + widths[i], ys[i]); ctx.stroke();
-    }
-    ctx.beginPath();
-    ctx.moveTo(m - widths[0], ys[0]); ctx.lineTo(m - widths[1], ys[1]); ctx.lineTo(m - widths[2], ys[2]);
-    ctx.moveTo(m + widths[0], ys[0]); ctx.lineTo(m + widths[1], ys[1]); ctx.lineTo(m + widths[2], ys[2]);
-    ctx.stroke();
-    ctx.beginPath(); // ore nugget resting on the pit floor
-    ctx.moveTo(m, ys[2] + 2.5); ctx.lineTo(m + 5, ys[2] + 7); ctx.lineTo(m, ys[2] + 11.5); ctx.lineTo(m - 5, ys[2] + 7);
-    ctx.closePath(); ctx.fill();
+  "vt-oremine": () => draw(S, (ctx) => {
+    fill(ctx, "M3.4 11L22.6 11L25 24L6.4 24Z", "M5.4 9.6L9.4 5.4L13.4 6.6L16 3.6L20 5L21.6 9.6Z", "M26.6 12.6L33.4 12.6L37 20.4L37 29L4 29L4 25.6L26.6 25.6Z", "O11 31.4 5.6", "O29.6 31.4 5.6");
+    cut(ctx, "M29 15L32.2 15L34.4 20L29 20Z", "O11 31.4 2.2", "O29.6 31.4 2.2");
   }),
   // ── USGS critical-mineral deposits (2026-12-16, lib/criticalMinerals.ts): one
   // silhouette per COMMODITY CLASS (presence-priority over the release's own
   // critical-mineral list); colour carries the release's production/resources
   // category. Same mine family as vt-oremine, never a bare dot. ──
   // copper / lead / zinc / silver: crossed pick and hammer (the classic mine mark)
-  "vt-cm-base": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 3.2; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(7, s - 6); ctx.lineTo(s - 9, 9); ctx.stroke();      // pick handle
-    ctx.beginPath(); ctx.moveTo(s - 6, s - 6); ctx.lineTo(9, 9); ctx.stroke();      // hammer handle
-    ctx.beginPath(); ctx.moveTo(s - 17, 5); ctx.quadraticCurveTo(s - 7, 6, s - 4, 16); ctx.stroke();   // pick head
-    ctx.save(); ctx.translate(9, 9); ctx.rotate(Math.PI / 4); ctx.fillRect(-7, -3.5, 14, 7); ctx.restore();   // hammer head
+  "vt-cm-base": () => draw(S, (ctx) => {
+    line(ctx, 3.6, "M7 35L27 11", "M33 35L13 11");
+    fill(ctx, "M17.4 5.4Q29.4 1.6 37 16.4Q28.6 9.6 22 10.6Z");
+    ctx.save(); ctx.translate(11.4, 9.2); ctx.rotate(-0.7); fill(ctx, "R-9 -4 17 8.4"); ctx.restore();
   }),
   // battery metals: a battery outline with its terminal and a charge bar
-  "vt-cm-battery": () => draw(S, (ctx, s) => {
-    ctx.lineWidth = 2.8;
-    ctx.strokeRect(9, 7, s - 18, s - 11);
-    ctx.fillRect(s / 2 - 4, 3, 8, 4);
-    ctx.fillRect(13, s / 2 + 1, s - 26, s / 2 - 9);
+  "vt-cm-battery": () => draw(S, (ctx) => {
+    fill(ctx, "R8 6.6 24 30.6", "R14.4 2.6 11.2 5");
+    cut(ctx, "M22.6 11L13 23.4L18.8 23.4L16.6 33L27 19.8L21 19.8Z");
   }),
   // rare earths: a hexagonal crystal with a centre dot
-  "vt-cm-ree": () => draw(S, (ctx, s) => {
-    const m = s / 2; ctx.lineWidth = 3;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; const x = m + 13 * Math.cos(a), y = m + 13 * Math.sin(a); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
-    ctx.closePath(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(m, m, 4, 0, Math.PI * 2); ctx.fill();
+  "vt-cm-ree": () => draw(S, (ctx) => {
+    fill(ctx, "M6.4 4L15.4 4L15.4 20Q15.4 25 20 25Q24.6 25 24.6 20L24.6 4L33.6 4L33.6 20Q33.6 36.6 20 36.6Q6.4 36.6 6.4 20Z");
+    cutLine(ctx, 2.2, "M6 11.4L16 11.4", "M24 11.4L34 11.4");
   }),
   // platinum-group metals: a filled faceted gem (diamond)
-  "vt-cm-pgm": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m - 13, m - 4); ctx.lineTo(m - 7, m - 11); ctx.lineTo(m + 7, m - 11); ctx.lineTo(m + 13, m - 4); ctx.lineTo(m, m + 13); ctx.closePath(); ctx.fill();
+  "vt-cm-pgm": () => draw(S, (ctx) => {
+    fill(ctx, "M13.4 7L26.6 7L29.6 18.4L10.4 18.4Z", "M5.6 22L17 22L19.2 34L2.6 34Z", "M23 22L34.4 22L37.4 34L20.8 34Z");
+    cutLine(ctx, 1.8, "M15.6 11L24.4 11", "M8 26L14.8 26", "M25.2 26L32 26");
   }),
   // uranium: an atom (two crossed orbits and a nucleus); deliberately not the radiation trefoil
-  "vt-cm-uranium": () => draw(S, (ctx, s) => {
-    const m = s / 2; ctx.lineWidth = 2.4;
-    for (const a of [Math.PI / 4, -Math.PI / 4]) { ctx.beginPath(); ctx.ellipse(m, m, 14, 6, a, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.beginPath(); ctx.arc(m, m, 3.6, 0, Math.PI * 2); ctx.fill();
+  "vt-cm-uranium": () => draw(S, (ctx) => {
+    for (const a of [0, Math.PI / 3, -Math.PI / 3]) { ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(20, 20, 16.6, 6.4, a, 0, Math.PI * 2); ctx.stroke(); }
+    cut(ctx, "O20 20 6"); fill(ctx, "O20 20 4");
   }),
   // alloy / tech metals: an anvil
-  "vt-cm-alloy": () => draw(S, (ctx, s) => {
-    ctx.beginPath();
-    ctx.moveTo(4, 9); ctx.lineTo(s - 6, 9); ctx.lineTo(s - 6, 15); ctx.lineTo(s - 11, 17); ctx.lineTo(s - 11, 21);
-    ctx.lineTo(s - 6, s - 5); ctx.lineTo(8, s - 5); ctx.lineTo(13, 21); ctx.lineTo(13, 17); ctx.quadraticCurveTo(6, 16, 4, 9);
-    ctx.closePath(); ctx.fill();
+  "vt-cm-alloy": () => draw(S, (ctx) => {
+    fill(ctx, "M11 8L37 8L37 14Q28.6 15.4 26.6 21L28.4 28L33.4 30.4L33.4 35.6L10.6 35.6L10.6 30.4L15.6 28L17.4 21Q15.4 18.6 11 18Q3.6 16.4 2.6 10.4L11 10.4Z");
   }),
   // industrial minerals: a stockpile cone on a slab
-  "vt-cm-industrial": () => draw(S, (ctx, s) => {
-    ctx.beginPath(); ctx.moveTo(4, s - 8); ctx.lineTo(s / 2, 7); ctx.lineTo(s - 4, s - 8); ctx.closePath(); ctx.fill();
-    ctx.fillRect(3, s - 6, s - 6, 3);
+  "vt-cm-industrial": () => draw(S, (ctx) => {
+    fill(ctx, "M3 36.6L15 17.6Q17.6 14.4 20.4 17.6L33 36.6Z");
+    cutLine(ctx, 6, "M24 26L33 6");
+    line(ctx, 3, "M23 28L32.4 7", "M29.4 4.6L36 7.6");
+    fill(ctx, "M19.4 24L28 28L22.6 35.4Q17.4 32.6 19.4 24Z");
+    cut(ctx, "O12 31.6 1.4", "O16.6 26 1.4");
   }),
   // chemical plant: Erlenmeyer flask — neck, flared body, liquid fill line
-  "vt-flask": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.4;
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(m - 3, m - 15); ctx.lineTo(m - 3, m - 3);
-    ctx.lineTo(m - 11, m + 14); ctx.lineTo(m + 11, m + 14); ctx.lineTo(m + 3, m - 3);
-    ctx.lineTo(m + 3, m - 15);
-    ctx.closePath(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 5.5, m - 15); ctx.lineTo(m + 5.5, m - 15); ctx.stroke(); // neck cap
-    ctx.beginPath(); // liquid fill below the flare line
-    ctx.moveTo(m - 7, m + 5.5); ctx.lineTo(m - 11, m + 14); ctx.lineTo(m + 11, m + 14); ctx.lineTo(m + 7, m + 5.5);
-    ctx.closePath(); ctx.fill();
+  "vt-flask": () => draw(S, (ctx) => {
+    fill(ctx, "R13 2.8 14 4", "M15.4 5L24.6 5L24.6 15L35 32.4Q37 37.2 31.6 37.2L8.4 37.2Q3 37.2 5 32.4L15.4 15Z");
+    cut(ctx, "M18.2 6.8L21.8 6.8L21.8 15.8L25.8 22.4L14.2 22.4L18.2 15.8Z");
+    cut(ctx, "O16 29.4 2", "O23.4 32 1.7", "O22.4 26.4 1.5");
   }),
   // ── US petroleum refineries (2026-12-16, lib/refineries.ts): one silhouette
   // per KIND as read from EIA's published unit list; colour carries the
@@ -1565,49 +1080,31 @@ const shapes: Record<string, () => ImageData> = {
   // (a power plant's fuel) nor vt-flask (a chemical plant). ──
   // refinery with cracking/coking units: a tall distillation column, a second
   // shorter (cracker) column joined by a pipe rack, and a flare stack
-  "vt-refinery": () => draw(S, (ctx, s) => {
-    ctx.fillRect(7, 5, 6, s - 9);                                // main column
-    ctx.fillRect(17, 12, 7, s - 16);                             // cracker / coker drum
-    ctx.fillRect(4, s - 6, s - 8, 3);                            // ground slab
-    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(13, 15); ctx.lineTo(17, 15); ctx.stroke();   // pipe rack
-    ctx.fillRect(s - 7, 4, 2.5, s - 8);                          // flare stack
-    ctx.beginPath(); ctx.moveTo(s - 5.75, 0.5); ctx.lineTo(s - 3.5, 4.5); ctx.lineTo(s - 8, 4.5); ctx.closePath(); ctx.fill();
+  "vt-refinery": () => draw(S, (ctx) => {
+    fill(ctx, "R5 8 7 28", "R15 14.4 8 21.6", "R3 33.6 34 3.4", "R30 14 2.8 21", "E8.5 8 3.5 2.6", "E19 14.4 4 2.8");
+    cut(ctx, "R4.6 14 7.8 1.9", "R4.6 20 7.8 1.9", "R4.6 26 7.8 1.9", "R14.6 21 8.8 1.9", "R14.6 27 8.8 1.9");
+    line(ctx, 2.2, "M12 11L26.6 11L26.6 34");
+    at(ctx, 24.6, 0.4, 0.34, () => fill(ctx, "M21 2C21.5 9 32 13.5 32 25C32 32.5 27 37 20 37C13 37 8 32.5 8 25.5C8 19.5 11.5 16.5 12 10.5C15 12.5 16.5 15 16.8 18C20 14 21.8 8 21 2Z"));
   }),
   // refinery, no cracking/coking published: a single distillation column with trays and a slab
-  "vt-refinery-simple": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(m - 5, 4, 10, s - 9);
-    for (const y of [11, 17, 23]) { ctx.beginPath(); ctx.moveTo(m - 5, y); ctx.lineTo(m + 5, y); ctx.stroke(); }
-    ctx.fillRect(m - 13, s - 6, 26, 3);
+  "vt-refinery-simple": () => draw(S, (ctx) => {
+    fill(ctx, "R7.4 6 9 30", "E11.9 6 4.5 3.2", "R3 33.6 34 3.4", "R21 20 14 15", "E28 20 7 2.8");
+    cut(ctx, "R7 12 9.8 1.9", "R7 18 9.8 1.9", "R7 24 9.8 1.9", "R20.6 25.6 14.8 1.9");
+    line(ctx, 2.2, "M16 9L24 9L24 18");
   }),
   // plant without crude distillation (downstream units only): a squat drum on a slab, no column
-  "vt-refinery-downstream": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(m - 10, 12, 20, s - 18);
-    ctx.beginPath(); ctx.moveTo(m - 10, 18); ctx.lineTo(m + 10, 18); ctx.stroke();
-    ctx.fillRect(m - 1.5, 5, 3, 7);
-    ctx.fillRect(m - 13, s - 6, 26, 3);
+  "vt-refinery-downstream": () => draw(S, (ctx) => {
+    fill(ctx, "O13 16 9.6", "O29.4 21 7", "R3 33.6 34 3.4");
+    line(ctx, 2.5, "M6 21L6 34", "M13 25L13 34", "M20 21L20 34", "M24.6 26L24.6 34", "M34.2 26L34.2 34");
+    cutLine(ctx, 1.9, "M3.4 16L22.6 16", "M22.4 21L36.4 21");
   }),
   // LNG shipyard: gantry crane (two legs + boom, the real silhouette a
   // shipbuilding yard reads as from above) over a hull on the ways below —
   // deliberately NOT vt-tanker/vt-cargo (a BUILD site, not a vessel
   // position; per SYMBOLS NOT DOTS this must read as a different kind)
-  "vt-shipyard": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.lineWidth = 2.8;
-    ctx.lineJoin = "round";
-    ctx.beginPath(); ctx.moveTo(m - 10, s - 11); ctx.lineTo(m - 10, 9); ctx.stroke();  // left leg
-    ctx.beginPath(); ctx.moveTo(m + 10, s - 11); ctx.lineTo(m + 10, 9); ctx.stroke();  // right leg
-    ctx.beginPath();                                                                   // boom + apex
-    ctx.moveTo(m - 13, 9); ctx.lineTo(m - 10, 3); ctx.lineTo(m + 10, 3); ctx.lineTo(m + 13, 9);
-    ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m - 13, 9); ctx.lineTo(m + 13, 9); ctx.stroke();       // boom rail
-    ctx.beginPath();                                                                   // hull on the ways
-    ctx.moveTo(m - 9, s - 11); ctx.lineTo(m + 9, s - 11);
-    ctx.lineTo(m + 6, s - 5); ctx.lineTo(m - 6, s - 5);
-    ctx.closePath(); ctx.fill();
+  "vt-shipyard": () => draw(S, (ctx) => {
+    fill(ctx, "R3.4 3 33.2 5", "R4.6 7 3.8 30", "R31.6 7 3.8 30", "R18.8 7 2.4 6");
+    fill(ctx, "M10.4 24.6L29.6 24.6L27.4 33.4L13.4 33.4Z", "R20.6 17.6 6.4 7.6", "R12.6 20.6 6 4.6", "R10.6 35 18.8 2.2");
   }),
   // ── instrument-procedure fixes (FAA chart symbology, components/
   //    FlightProcedures.tsx): the KIND of fix is the shape ──
@@ -1690,21 +1187,123 @@ shapes["vt-wxbarb-nowind"] = () => draw(S, (ctx, s) => {
   ctx.beginPath(); ctx.arc(m, m, 4.6, 0, Math.PI * 2); ctx.fill();
 });
 
-// ── tide / water-level gauge (2026-12-16, lib/tideGauges.ts): a rise-and-fall arrow over two
-// stacked water lines (high and low water) — deliberately distinct from vt-gauge (the river
-// staff with ticks) and vt-buoy (a floating hull)
-shapes["vt-tide-gauge"] = () => draw(S, (ctx, s) => {
-  const m = s / 2;
-  ctx.lineWidth = 3; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(m, 7); ctx.lineTo(m, 20); ctx.stroke();                                   // arrow shaft
-  ctx.beginPath(); ctx.moveTo(m, 2); ctx.lineTo(m + 5.5, 8.5); ctx.lineTo(m - 5.5, 8.5); ctx.closePath(); ctx.fill(); // up (flood)
-  ctx.beginPath(); ctx.moveTo(m, 25); ctx.lineTo(m + 5.5, 18.5); ctx.lineTo(m - 5.5, 18.5); ctx.closePath(); ctx.fill(); // down (ebb)
-  for (const y of [s - 11, s - 4.5]) {                                                                  // high and low water
-    ctx.beginPath(); ctx.moveTo(3, y);
-    for (let x = 3; x <= s - 3; x += 1) ctx.lineTo(x, y + Math.sin((x - 3) / 3) * 1.8);
-    ctx.stroke();
+// ── TWO-TONE symbols (2026-12-28: "it hard to tell like the dam"): the thing itself in the
+// feature's colour, its WATER always in the family's water blue. One flat colour cannot
+// show a wall holding water back. The map asks for "<name>~<colour>" (twoToneIcon) and
+// answerMissing draws that picture the first time a tile needs it: a handful per layer, since
+// these layers colour by class. The plain name is the same drawing as a one-colour field.
+export const WATER_COLOR = "#86d4ff";
+const twoTone: Record<string, { body: Painter; water: Painter }> = {
+  // US dams (lib/dams.ts): the reservoir stands high on the left, the river runs low on the
+  // right. The wall says which type the NID codes; its colour carries hazard potential.
+  // embankment (earth / rockfill): a broad mound with long slopes
+  "vt-dam-embankment": {
+    body: (ctx) => fill(ctx, "M8 36.6L16.8 7L23 7L33.4 36.6Z"),
+    water: (ctx) => {
+      fill(ctx, "M2.4 12.6Q5 10 8 12.6Q10.4 14.6 12 13.4L5.2 36.6L2.4 36.6Z", "M34.6 33.4Q36 32.6 38 33.4L38 36.6L35.8 36.6Z");
+      cutLine(ctx, 1.8, "M2 20Q4.6 17.6 7.4 20Q9 21 10.6 20.4");
+      line(ctx, 3.4, "M30.6 20.6Q36 21 36 31");
+    },
+  },
+  // concrete / masonry gravity: a vertical face to the water, a steep straight back
+  "vt-dam-concrete": {
+    body: (ctx) => fill(ctx, "M15.8 4.4L23 4.4L23 10.4L29 36.6L15.8 36.6Z"),
+    water: (ctx) => {
+      fill(ctx, "M2.4 11.4Q5 8.8 8 11.4Q11 14 13 11.8L13 36.6L2.4 36.6Z", "M30.6 33Q34 31 38 33L38 36.6L31.6 36.6Z");
+      cutLine(ctx, 1.8, "M2 18.8Q5 16.2 8 18.8Q11 21.4 13.4 19.2");
+      line(ctx, 3.6, "M27.6 17Q34.4 17.4 34.6 31");
+    },
+  },
+  // arch: a thin shell bowed toward the reservoir
+  "vt-dam-arch": {
+    body: (ctx) => fill(ctx, "M18.6 4.4L25 4.4Q18 20.6 25 36.6L18 36.6Q11.6 20.6 18.6 4.4Z"),
+    water: (ctx) => {
+      fill(ctx, "M2.4 11.4Q5 8.8 8 11.4Q11 14 13.4 11.6Q10.4 24 14.8 36.6L2.4 36.6Z", "M27.4 33Q32 31 38 33L38 36.6L28.4 36.6Z");
+      cutLine(ctx, 1.8, "M2 18.8Q5 16.2 8 18.8Q10.6 21 12.4 19.4");
+      line(ctx, 3.6, "M24.4 15.6Q33.6 16 33.8 31");
+    },
+  },
+  // other or type not stated: the wall in outline only
+  "vt-dam-other": {
+    body: (ctx) => line(ctx, 2.6, "M17.4 5.8L23.4 5.8L33 35.2L17.4 35.2Z"),
+    water: (ctx) => {
+      fill(ctx, "M2.4 11.4Q5 8.8 8 11.4Q11 14 13 11.8L13 36.6L2.4 36.6Z");
+      cutLine(ctx, 1.8, "M2 18.8Q5 16.2 8 18.8Q11 21.4 13.4 19.2");
+    },
+  },
+  // river gauge: a staff gauge's painted board standing in the river (never rotated)
+  "vt-gauge": {
+    body: (ctx) => {
+      fill(ctx, "R12.6 2.6 14.8 27.4");
+      cutLine(ctx, 2, "M20.6 7.4L27.4 7.4", "M17 12.6L27.4 12.6", "M20.6 17.8L27.4 17.8", "M17 23L27.4 23");
+      cut(ctx, "M2 27.6Q8 23.6 14 27.6Q20 31.6 26 27.6Q32 23.6 38 27.6L38 31L2 31Z");
+    },
+    water: (ctx) => { wave(ctx, 30.4, 3, 37, 3, 2); wave(ctx, 36, 3, 37, 2.8, 1.8); },
+  },
+  // ocean buoy: a light on a braced mast over a float, leaning in the swell
+  "vt-buoy": {
+    body: (ctx) => {
+      ctx.save(); ctx.translate(20, 30); ctx.rotate(0.14); ctx.translate(-20, -30);
+      fill(ctx, "M7.4 24L32.6 24L29 32L11 32Z", "R17.6 2.4 4.8 6");
+      line(ctx, 2.6, "M18.4 8.6L12 24", "M21.6 8.6L28 24", "M15 17L25 17", "M15.4 9.4L24.6 9.4");
+      ctx.restore();
+      cut(ctx, "M2 29.4Q8 26 14 29.4Q20 32.8 26 29.4Q32 26 38 29.4L38 34L2 34Z");
+    },
+    water: (ctx) => wave(ctx, 33.6, 3, 37, 3.2, 2),
+  },
+  // tide / water-level gauge (lib/tideGauges.ts): a rise-and-fall arrow between two marks over the sea
+  "vt-tide-gauge": {
+    body: (ctx) => {
+      line(ctx, 3.2, "M20 8L20 18");
+      fill(ctx, "M20 1.6L27 9.4L13 9.4Z", "M20 24.4L27 16.6L13 16.6Z");
+      line(ctx, 2.6, "M3.6 5L9 5", "M3.6 21L9 21", "M31 5L36.4 5", "M31 21L36.4 21");
+    },
+    water: (ctx) => { wave(ctx, 29.6, 3, 37, 3.2, 2); wave(ctx, 36, 3, 37, 3, 1.8); },
+  },
+};
+for (const [name, p] of Object.entries(twoTone)) shapes[name] = () => draw(S, (ctx, s) => { p.body(ctx, s); p.water(ctx, s); });
+/** icon-image for a two-tone layer: `icon` and `color` are names/hex strings or expressions giving them. */
+export function twoToneIcon(icon: unknown, color: unknown): unknown[] {
+  return ["concat", icon, "~", color];
+}
+
+const OUTLINE_RGB = [11, 18, 32], OUTLINE_UNITS = 2.2;
+const rgbOf = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** The two-tone picture at `px` pixels: dark outline round everything, water blue, then the thing itself. */
+function twoTonePicture(name: string, color: string, px: number): ImageData | null {
+  const p = twoTone[name];
+  if (!p || !/^#[0-9a-f]{6}$/i.test(color)) return null;
+  const scale = px / S;
+  const body = draw(S, p.body, scale).data, img = draw(S, p.water, scale), water = img.data.slice();
+  for (let i = 3; i < body.length; i += 4) img.data[i] = Math.max(body[i], water[i]);
+  toDistanceField(img, scale);
+  const main = rgbOf(color), wet = rgbOf(WATER_COLOR), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const b = body[i + 3] / 255, w = water[i + 3] / 255;
+    const rim = Math.max(0, Math.min(1, (OUTLINE_UNITS - (0.75 - d[i + 3] / 255) * 8) * scale + 0.5));
+    for (let c = 0; c < 3; c++) d[i + c] = (OUTLINE_RGB[c] * (1 - w) + wet[c] * w) * (1 - b) + main[c] * b;
+    d[i + 3] = 255 * Math.max(rim, w, b);
   }
-});
+  return img;
+}
+
+/** A shape's coverage at any size, for the standing symbols of the tilted map (lib/standingSymbols.ts):
+ *  one-colour shapes are cut from their distance field, two-tone ones are drawn, body and water apart. */
+export interface SymbolCoverage { size: number; body: Uint8ClampedArray; water: Uint8ClampedArray | null }
+export function symbolCoverage(name: string, scale: number): SymbolCoverage | null {
+  const size = Math.round(S * scale), two = twoTone[name];
+  if (two) return { size, body: draw(S, two.body, size / S).data, water: draw(S, two.water, size / S).data };
+  const f = rasterOf(name);
+  if (!f) return null;
+  const body = new Uint8ClampedArray(size * size * 4), n = f.width, k = n / size, slope = 8 * (size / S);
+  const at = (x: number, y: number) => f.data[(Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))) * 4 + 3];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + 0.5) * k - 0.5, v = (y + 0.5) * k - 0.5, i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j;
+    const d = (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q;
+    body[(y * size + x) * 4 + 3] = 255 * Math.max(0, Math.min(1, (d / 255 - 0.75) * slope + 0.5));
+  }
+  return { size, body, water: null };
+}
 
 /** One raster per shape for the whole session: the map registration, the
  *  legend, a second map (the landing globe, the procedures panel) and a
@@ -1717,12 +1316,11 @@ function rasterOf(name: string): ImageData | null {
   if (hit) return hit;
   const make = shapes[name];
   if (!make) return null;
-  const img = make();
+  const img = toDistanceField(make());
   rasterCache.set(name, img);
   return img;
 }
 
-/** Names of every registry shape (tests; the legend/map parity checks). */
 // ── status-marked variants of the asset point symbols (lib/assetStatus.ts STATUS_MARK) ──
 // "<kind icon>--<status>": the kind's silhouette with a small mark in its top-right corner,
 // cut free of the silhouette so it reads on every shape. One mark per status, so two
@@ -1744,54 +1342,123 @@ function paintMark(ctx: CanvasRenderingContext2D, s: number, mark: StatusMark): 
   else if (mark === "cross") { ctx.moveTo(cx - r + 1, cy - r + 1); ctx.lineTo(cx + r - 1, cy + r - 1); ctx.moveTo(cx + r - 1, cy - r + 1); ctx.lineTo(cx - r + 1, cy + r - 1); ctx.stroke(); }
 }
 for (const base of Object.keys(shapes).filter((n) => n.startsWith("vt-plat-") || n.startsWith("vt-well-"))) {
+  let coverage: Uint8ClampedArray | null = null; // the kind's own drawing, kept for its marked variants (the raster cache holds the field)
+  const drawBase = shapes[base];
+  shapes[base] = () => { const img = drawBase(); coverage = img.data.slice(); return img; };
   for (const [status, mark] of Object.entries(STATUS_MARK)) {
     shapes[statusIconName(base, status)] = () => {
-      const img = rasterOf(base)!;
-      const c = document.createElement("canvas");
-      c.width = c.height = img.width;
-      const ctx = c.getContext("2d", ICON_CANVAS_2D)!;
-      ctx.putImageData(img, 0, 0);
-      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#fff";
-      paintMark(ctx, img.width, mark);
-      return ctx.getImageData(0, 0, img.width, img.height);
+      if (!coverage) shapes[base]();
+      return draw(S, (ctx) => {
+        const img = ctx.getImageData(0, 0, S * ICON_SCALE, S * ICON_SCALE);
+        img.data.set(coverage!);
+        ctx.putImageData(img, 0, 0);
+        paintMark(ctx, S, mark);
+      });
     };
   }
 }
 
+/** Names of every registry shape (tests; the legend/map parity checks). */
 export function iconNames(): string[] {
   return Object.keys(shapes);
 }
 
-/** Register all SDF icons on a maplibre map (idempotent). */
-export function registerIcons(map: any) {
-  for (const name of Object.keys(shapes)) {
-    if (!map.hasImage || map.hasImage(name)) continue;
-    map.addImage(name, rasterOf(name)!, { sdf: true });
-  }
+/** the part of a maplibre map the registry needs */
+interface IconMap {
+  hasImage?(id: string): boolean;
+  addImage?(id: string, img: ImageData, o: { sdf?: boolean; pixelRatio: number }): unknown;
+  on?(type: string, fn: (e: { id: string }) => void): unknown;
 }
 
-/** Render a registry shape to a tinted data-URL for the LEGEND (and any
- *  other UI). Draws the SAME ImageData the map registers, then tints it the
- *  way maplibre tints SDF icons (icon-color) — legend and map are the same
- *  source of truth by construction and can never diverge (DESIGN.md legend
- *  rule). Cached per (name,color): the legend re-renders freely. */
+/** Add the image a style asks for by name: a registry shape, or a two-tone picture. */
+function addIcon(map: IconMap, id: string): void {
+  if (!map.hasImage || !map.addImage || map.hasImage(id)) return;
+  const [name, color] = id.split("~");
+  if (color === undefined) {
+    const field = rasterOf(name);
+    if (field) map.addImage(id, field, { sdf: true, pixelRatio: ICON_SCALE });
+    return;
+  }
+  // a plain picture is not redrawn per zoom: enough pixels for size 0.8 on this screen
+  const px = Math.round(Math.max(32, Math.min(96, S * 0.8 * surfacePixelRatio())));
+  const img = twoTonePicture(name, color, px);
+  if (img) map.addImage(id, img, { pixelRatio: px / S });
+}
+
+const answering = new WeakSet<object>();
+/** maplibre asks for an image it lacks while it lays a tile out, and takes one added in the
+ *  handler: each symbol is drawn when the first tile needs it, two-tone ones in their colour. */
+function answerMissing(map: IconMap): void {
+  if (!map.on || answering.has(map)) return;
+  answering.add(map);
+  map.on("styleimagemissing", (e: { id: string }) => {
+    if (e.id.startsWith("vt-") && !e.id.includes("^")) addIcon(map, e.id);   // "^": lib/standingSymbols.ts draws it
+  });
+}
+
+/** Register all SDF icons on a maplibre map (idempotent). */
+export function registerIcons(map: any) {
+  answerMissing(map);
+  for (const name of Object.keys(shapes)) addIcon(map, name);
+}
+
+/** registerIcons for the live map: symbols on demand at once, the rest of the registry in
+ *  short idle slices, so the page never pays for the whole registry in one task. */
+export function serveIcons(map: IconMap): void {
+  answerMissing(map);
+  const names = Object.keys(shapes);
+  const later = (fn: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 300 }) : setTimeout(fn, 50));
+  const slice = () => {
+    const end = performance.now() + 5;
+    try { while (names.length && performance.now() < end) addIcon(map, names.pop()!); } catch { return; /* map removed */ }
+    if (names.length) later(slice);
+  };
+  later(slice);
+}
+
+/** Render a registry shape to a tinted data-URL for the LEGEND, the Layers
+ *  list, the tapped card and any other UI. Reads the SAME distance field the
+ *  map registers, cut at the edge the way maplibre's shader cuts it, in
+ *  icon-color — the page and the map are the same source of truth by
+ *  construction and can never diverge (DESIGN.md legend rule). `out` is the
+ *  size in CSS pixels; the picture carries LEGEND_SCALE times that, so it is
+ *  sharp on a phone. Cached per (name,color): the legend re-renders freely. */
+const LEGEND_SCALE = 3;
 const iconUrlCache = new Map<string, string>();
 export function iconDataURL(name: string, color: string, out = 18): string {
   const key = `${name}|${color}|${out}`;
   const hit = iconUrlCache.get(key);
   if (hit) return hit;
-  const img = rasterOf(name);
-  if (!img) return "";
+  const px = Math.round(out * LEGEND_SCALE);
+  const toned = twoTonePicture(name, color, px);
+  if (toned) {
+    const t = document.createElement("canvas");
+    t.width = t.height = px;
+    t.getContext("2d", ICON_CANVAS_2D)!.putImageData(toned, 0, 0);
+    const url = t.toDataURL();
+    iconUrlCache.set(key, url);
+    return url;
+  }
+  const field = rasterOf(name);
+  if (!field) return "";
+  const size = field.width;
   const c = document.createElement("canvas");
-  c.width = c.height = S;
+  c.width = c.height = size;
   const ctx = c.getContext("2d", ICON_CANVAS_2D)!;
-  ctx.putImageData(img, 0, 0);
-  ctx.globalCompositeOperation = "source-in";
   ctx.fillStyle = color;
-  ctx.fillRect(0, 0, S, S);
+  ctx.fillRect(0, 0, size, size);
+  const img = ctx.getImageData(0, 0, size, size);
+  // one output pixel of ramp across the edge (alpha 0.75; 1/8 per grid unit = ICON_SCALE pixels)
+  const slope = 8 * ICON_SCALE * Math.min(1, px / size);
+  for (let i = 3; i < img.data.length; i += 4) {
+    img.data[i] = Math.round(img.data[i] * Math.max(0, Math.min(1, (field.data[i] / 255 - 0.75) * slope + 0.5)));
+  }
+  ctx.putImageData(img, 0, 0);
   const o = document.createElement("canvas");
-  o.width = o.height = out;
-  o.getContext("2d", ICON_CANVAS_2D)!.drawImage(c, 0, 0, out, out);
+  o.width = o.height = px;
+  const octx = o.getContext("2d", ICON_CANVAS_2D)!;
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(c, 0, 0, px, px);
   const url = o.toDataURL();
   iconUrlCache.set(key, url);
   return url;
@@ -1803,7 +1470,7 @@ export const AIRCRAFT_ICON: Record<AircraftClass, string> = {
 };
 
 export const VESSEL_ICON: Record<VesselClass, string> = {
-  tanker: "vt-tanker", cargo: "vt-cargo", passenger: "vt-cargo",
+  tanker: "vt-tanker", cargo: "vt-cargo", passenger: "vt-passenger",
   fishing: "vt-boat", tug: "vt-boat", other: "vt-boat",
 };
 
@@ -2009,7 +1676,7 @@ export const COAL_TERMINAL_TYPE_ICON: Record<string, string> = {
   imports: "vt-coalimport",
   domestic: "vt-coalpile",
   mixed: "vt-coalmixed",
-  unstated: "vt-mineinfra",
+  unstated: "vt-coalunstated",
 };
 export const COAL_TERMINAL_TYPE_LABEL: Record<string, string> = {
   exports: "Exports",
@@ -2099,8 +1766,8 @@ export const IRON_STEEL_TECH_LABEL: Record<string, string> = {
 // id) -> display label, for the iron_steel_plants detail panel's
 // per-plant furnace-unit summary below.
 export const FURNACE_TYPE_LABEL: Record<string, string> = {
-  eaf: "EAF",
-  bof: "BOF",
+  eaf: "Electric arc furnace",
+  bof: "Basic oxygen furnace",
   induction: "Induction furnace",
   open_hearth: "Open hearth furnace",
 };
@@ -2115,7 +1782,7 @@ export interface SteelFurnaceUnitLike {
  *  SteelFurnaceUnit[]) by furnace type into one summary line per type:
  *  unit count, a status breakdown (GEM's own 8-value catalogued set, as
  *  stated — never collapsed to a single "active" bucket), and the
- *  combined stated capacity (ttpa). The capacity sum is marked "partial"
+ *  combined stated capacity. The capacity sum is marked "partial"
  *  whenever not every unit in that group states a capacity, so it is
  *  never presented as covering the whole group. Returns [] for no units
  *  — never fabricates a summary line for an empty list. */
@@ -2142,7 +1809,7 @@ export function summarizeFurnaceUnits(units: SteelFurnaceUnitLike[] | null | und
     }
     const statusStr = [...statusCounts.entries()].map(([s, n]) => `${n} ${s}`).join(", ");
     const capStr = capKnown > 0
-      ? `, ${capSum.toLocaleString()} ttpa${capKnown < us.length ? ` (capacity known for ${capKnown}/${us.length})` : ""}`
+      ? `, ${kilotonnesWords(capSum)}${capKnown < us.length ? ` (capacity known for ${capKnown}/${us.length})` : ""}`
       : "";
     lines.push(`${us.length}x ${label} (${statusStr})${capStr}`);
   }

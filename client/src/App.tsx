@@ -21,6 +21,7 @@ import ProfilePage from "@/pages/profile";
 import { RequireAccount, useMe, type Me } from "@/components/RequireAccount";
 import { isOwnPage, safeNext } from "@/lib/account";
 import "./account.css";
+import PlanesPage from "@/pages/planes";
 import { Component, ReactNode, useState, useEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -140,11 +141,14 @@ function LoginRoute() {
   return (
     <LoginPage
       create={asked.has("new")}
-      intro={asked.has("next") ? "You need an account for this page. Some features are free." : null}
+      intro={asked.has("ended") ? "Your sign-in ran out. Sign in again to go back to where you were." : asked.has("next") ? "You need an account for this page. Some features are free." : null}
       onLogin={async () => { await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); go(); }}
     />
   );
 }
+
+/** The plane page has no sign-in view of its own, so an ended session goes to the sign-in page and back. */
+const PlanesRoute = () => <RequireAccount leave>{() => <PlanesPage />}</RequireAccount>;
 
 function AppShell() {
   return (
@@ -171,9 +175,11 @@ function AppShell() {
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/profile">{() => <RequireAccount>{(me) => <ProfilePage me={me} />}</RequireAccount>}</Route>
-      <Route path="/cameras">{() => <RequireAccount>{() => <CameraWallPage />}</RequireAccount>}</Route>
+      <Route path="/cameras">{() => <RequireAccount leave>{() => <CameraWallPage />}</RequireAccount>}</Route>
       <Route path="/app" component={AppRoute} />
       <Route path="/app/:rest*" component={AppRoute} />
+      <Route path="/planeapp" component={PlanesRoute} />
+      <Route path="/planeapp/:rest*" component={PlanesRoute} />
       {/* Fallback — anything else returns to landing */}
       <Route component={LandingPage} />
     </Switch>

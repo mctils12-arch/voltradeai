@@ -2,9 +2,10 @@
 // planes and ships share one copy, and a program that does not build says why.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { CustomRenderMethodInput } from "maplibre-gl";
 import { CraftField } from "./craftField.js";
-import { sharedProgram } from "./programCache.js";
+import { craftShaderKind, sharedProgram } from "./programCache.js";
 
 function fakeGl(parallel: boolean) {
   const s = { built: 0, asked: 0, done: false, links: true, lost: null as null | (() => void), gone: false };
@@ -15,7 +16,7 @@ function fakeGl(parallel: boolean) {
     getExtension: () => (parallel ? { COMPLETION_STATUS_KHR: 9 } : null),
     createProgram: () => ({ n: ++s.built }), createShader: () => ({}), shaderSource() {}, compileShader() {}, attachShader() {}, linkProgram() {}, deleteShader() {}, deleteProgram() {},
     getProgramParameter: (_p: unknown, q: number) => { if (q === 9) return s.done; s.asked++; assert.ok(!parallel || s.done, "asked for the result while the driver was still building: that stops the map"); return s.links; },
-    getProgramInfoLog: () => "", getShaderInfoLog: () => "line 3: no such name",
+    getProgramInfoLog: () => "", getUniformLocation: () => null, getAttribLocation: () => -1, getShaderInfoLog: () => "line 3: no such name",
   } as unknown as WebGL2RenderingContext;
   return { gl, s };
 }
@@ -32,7 +33,7 @@ test("a craft program is built in the background, once for every layer that need
   s.done = true;
   const p = sharedProgram(gl, "craft:globe", src, wake);
   assert.ok(p); assert.equal(sharedProgram(gl, "craft:globe", src, wake), p); assert.equal(s.asked, 1);
-  assert.equal(sharedProgram(gl, "craft:mercator", src, wake) !== p, true, "each projection has its own");
+  assert.equal(sharedProgram(gl, "craft:mercator", src, wake) !== p, true, "each kind has its own");
 });
 
 test("without the extension it is ready at once; a lost map starts over", () => {
@@ -58,7 +59,48 @@ test("a program that does not build is reported once and leaves the plain shapes
 test("a craft field says it can not draw yet instead of waiting", () => {
   const { gl, s } = fakeGl(true);
   const args = { shaderData: { variantName: "t", vertexShaderPrelude: "", define: "" } } as unknown as CustomRenderMethodInput;
-  assert.equal(new CraftField().prepare(gl, args, () => {}), false);
-  assert.equal(new CraftField().prepare(gl, args, () => {}), false);
+  assert.equal(new CraftField().prepare(gl, args, null, () => {}), false);
+  assert.equal(new CraftField().prepare(gl, args, null, () => {}), false);
   assert.equal(s.built, 1); assert.equal(s.asked, 0);
+});
+
+test("one craft program serves the globe and the flat map, whichever came first", () => {
+  const globe = { variantName: "globe", define: "#define GLOBE", vertexShaderPrelude: "g" }, flat = { variantName: "mercator", define: "#define PROJECTION_MERCATOR", vertexShaderPrelude: "m" };
+  const zoomedIn = fakeGl(true).gl;
+  assert.equal(craftShaderKind(zoomedIn, null, globe), globe);
+  assert.equal(craftShaderKind(zoomedIn, null, flat), globe, "crossing to the flat map keeps the program that is built");
+  // a map that opens close up asks for the flat kind first
+  const map = { style: { projection: { _verticalPerspectiveProjection: { shaderVariantName: "globe", shaderDefine: "#define GLOBE", shaderPreludeCode: { vertexSource: "vec3 projectToSphere();" } } } } };
+  const k = craftShaderKind(fakeGl(true).gl, map, flat);
+  assert.equal(k.variantName, "globe"); assert.match(k.vertexShaderPrelude, /^const float PI = [\d.]+;\nuniform mat4 u_projection_matrix;\nvec3 projectToSphere/);
+  assert.equal(craftShaderKind(fakeGl(true).gl, { style: { projection: {} } }, flat), flat, "a flat-only map keeps the flat one");
+  const { gl, s } = fakeGl(false), f = new CraftField();
+  assert.ok(f.prepare(gl, { shaderData: globe } as unknown as CustomRenderMethodInput, null, () => {}));
+  assert.ok(f.prepare(gl, { shaderData: flat } as unknown as CustomRenderMethodInput, null, () => {}));
+  assert.equal(s.built, 1);
+});
+
+test("MapLibre still holds its globe where craftShaderKind looks, and a flat frame's fallback matrix is its main one", () => {
+  const src = (f: string) => readFileSync(new URL(`../../../../node_modules/maplibre-gl/src/${f}`, import.meta.url), "utf8");
+  assert.match(src("geo/projection/globe_projection.ts"), /this\._verticalPerspectiveProjection = new VerticalPerspectiveProjection\(\);/);
+  assert.match(src("webgl/draw/draw_custom.ts"), /vertexShaderPrelude: `const float PI = 3\.141592653589793;\\nuniform mat4 u_projection_matrix;\\n\$\{projection\.shaderPreludeCode\.vertexSource\}`/);
+  assert.match(src("geo/projection/mercator_transform.ts"), /projectionData\.fallbackMatrix = projectionMatrixScaled;\s*projectionData\.mainMatrix = projectionMatrixScaled;/);
+});
+
+test("a 3D layer builds its program once for globe and flat: a fast zoom across never waits for the graphics chip", async () => {
+  const globe = { variantName: "globe", define: "#define GLOBE", vertexShaderPrelude: "g" }, flat = { variantName: "mercator", define: "#define PROJECTION_MERCATOR", vertexShaderPrelude: "m" };
+  const { VolumeMesh } = await import("../volume/volumeRenderer.js");
+  let built = 0, drawn = 0;
+  const gl = new Proxy({ canvas: {} } as Record<string, unknown>, { get: (t, k: string) => k in t ? t[k] : k === "createProgram" ? () => ({ n: ++built }) : k === "drawElements" ? () => { drawn++; } : /^[A-Z_0-9]+$/.test(k) ? k : k === "getAttribLocation" ? () => 0 : /^get.*InfoLog/.test(k) ? () => "" : () => ({}) });
+  const map = { getContainer: () => ({ clientWidth: 100, clientHeight: 100 }) } as never, mesh = new VolumeMesh("T", map);
+  mesh.setGeometry(new Float32Array(21), new Uint32Array([0, 1, 2]));
+  const M = Array.from({ length: 16 }, (_, i) => (i % 5 ? 0 : 1)), pd = (t: number) => ({ mainMatrix: M, fallbackMatrix: M, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: t });
+  for (const k of [globe, flat, globe, flat]) mesh.render(gl as never, { shaderData: k, defaultProjectionData: pd(k === globe ? 1 : 0) } as never, 1);
+  assert.equal(mesh.renderErrors, 0); assert.equal(drawn, 4); assert.equal(built, 1);
+  // every other layer of ours that is drawn with MapLibre's shader head does the same (3D planes and flight tracks: their own tasks carry it)
+
+  for (const f of ["orbital/arcLayer.ts", "orbital/satLayer.ts", "orbital/modelLayer.ts", "air/planCurtainLayer.ts", "air/fleetReplayLayer.ts", "volume/volumeRenderer.ts"]) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+    assert.match(src, /craftShaderKind\(gl, this\.map, args\.shaderData\)/, f);
+  }
 });

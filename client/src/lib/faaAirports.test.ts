@@ -4,7 +4,10 @@
 // npx tsx --test client/src/lib/faaAirports.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { AIRPORT_COORDS, FAA_EVENT_COLOR, FAA_EVENT_LABEL, faaEventColor, faaEventLabel, compactDelay, faaCardStats } from "./faaAirports.ts";
+
+const ALASKA_PACIFIC: Record<string, string> = { ANC: "PANC", FAI: "PAFA", JNU: "PAJN", KTN: "PAKT", BET: "PABE", OME: "PAOM", BRW: "PABR", HNL: "PHNL", OGG: "PHOG", KOA: "PHKO", LIH: "PHLI", ITO: "PHTO", GUM: "PGUM" };
 
 test("every airport entry carries a plausible US-region lat/lon (no fabricated/zero coordinates)", () => {
   const codes = Object.keys(AIRPORT_COORDS);
@@ -17,6 +20,21 @@ test("every airport entry carries a plausible US-region lat/lon (no fabricated/z
     assert.ok(c.name && c.name.length > 2, `${code}: missing name`);
     assert.ok(c.city && c.state, `${code}: missing city/state`);
   }
+});
+
+test("every row is where the repo's own airport list puts that code (MTN had stood at Dobbins, Georgia)", () => {
+  const list = JSON.parse(readFileSync(new URL("../../../datacore/aircraft/airports_min.json", import.meta.url), "utf-8")) as { airports: { id: string; la: number; lo: number }[] };
+  const byId = new Map(list.airports.map((a) => [a.id, a]));
+  // the list has these two under their other code
+  const other: Record<string, string> = { FCA: "KGPI", YUM: "KNYL" };
+  const wrong: string[] = [];
+  for (const [code, a] of Object.entries(AIRPORT_COORDS)) {
+    const at = [other[code], `K${code}`, `P${code}`, ...["PA", "PH", "PG"].map((p) => p + code.slice(1)), ALASKA_PACIFIC[code]].map((id) => (id ? byId.get(id) : undefined)).filter((x) => !!x);
+    const km = Math.min(...at.map((x) => Math.hypot((x!.la - a.lat) * 111, (x!.lo - a.lon) * 111 * Math.cos((a.lat * Math.PI) / 180))));
+    if (!(km < 3)) wrong.push(`${code} ${a.name}: ${at.length ? `${Math.round(km)} km off` : "no such code"}`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(AIRPORT_COORDS.MTN.city, "Baltimore");
 });
 
 test("no duplicate airport codes (a duplicate key would silently shadow an earlier entry)", () => {

@@ -12,6 +12,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/dataCenters.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtKm, fmtMeters, fmtSquareMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type DcOperatorClass = "named" | "unnamed";
@@ -91,7 +92,7 @@ export interface DcMap {
 
 export function addDataCenterLayer(map: DcMap, doc: DcDoc): void {
   if (!map.getSource(DATA_CENTER_SOURCE_ID)) map.addSource(DATA_CENTER_SOURCE_ID, { type: "geojson", data: dcFeatures(doc), attribution: DATA_CENTER_ATTRIBUTION });
-  if (!map.getLayer(DATA_CENTER_LAYER_ID)) map.addLayer(dcLayerDef());
+  if (!map.getLayer(DATA_CENTER_LAYER_ID)) map.addLayer(zoomedInOnly(dcLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
@@ -159,10 +160,9 @@ export function dataCenterDetail(i: number, doc: DcDoc | null | undefined, units
     : `${subWords(r.sub)} (${DC_SUBSTATION_NOTE}; often a local distribution substation)`);
   add("Position", `${r.lat.toFixed(5)}, ${r.lon.toFixed(5)} — ${r.k === "outline"
     ? "a point inside the building or site outline mapped in OSM"
-    : "position approximate: a single point mapped in OSM (no outline), placed by the mapper; in a check against imagery 3 of 15 such points sat on no building (research/data_centers_alignment_2026-12-16.md)"}`);
+    : "position approximate: a single point placed by a mapper, with no building outline. When we checked 15 such points against imagery, 3 stood on no building"}`);
   add("Mapped as", (r.tg || []).join(", ") || null);
   if (r.m?.length) add("Merged OSM points", `${r.m.length} point${r.m.length > 1 ? "s" : ""} inside this outline (${r.m.join(", ")}), kept as one facility`);
-  add("OSM element", r.o);
   add("Last edit in OSM", r.ed || null);
   add("Source", `OpenStreetMap (${DATA_CENTER_ATTRIBUTION}); snapshot of ${(doc?.as_of?.osm || doc?.built_at || "").slice(0, 10) || "unknown date"}`);
   const stats: { label: string; value: string }[] = [];
@@ -171,7 +171,7 @@ export function dataCenterDetail(i: number, doc: DcDoc | null | undefined, units
   return {
     title: (r.n || "").trim() || (r.op ? `${r.op} data center` : "Data center (unnamed in OSM)"),
     subtitle: DC_LABEL[dcOperatorClass(r)],
-    body: `RAW: a facility as OpenStreetMap contributors map it. ${DC_COVERAGE_NOTE} Licence: ODbL 1.0 (a produced work; a derived database is share-alike).`,
+    body: `A data center as mapped in OpenStreetMap. ${DC_COVERAGE_NOTE}\n\n© OpenStreetMap contributors, ODbL.`,
     stats, facts,
     sourceTag: "OSM",
     sourceUrl: osmUrl(r.o) || "https://www.openstreetmap.org/copyright",

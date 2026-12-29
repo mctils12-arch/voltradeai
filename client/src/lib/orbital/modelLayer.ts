@@ -22,9 +22,11 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { craftShaderKind } from "../models/programCache.js";
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
+import { DRAW_WHOLE, satSizeShare } from '../models/satDesigns.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
 import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 import { SmoothPass } from '../models/smoothPass.js';
@@ -141,6 +143,13 @@ export function glideMini(m: MiniModel, dt: number): { mercX: number; mercY: num
   return { mercX: x - Math.floor(x), mercY: Math.min(1, Math.max(0, m.mercY + (m.velY ?? 0) * dt)), altMeters: m.altMeters + (m.velAlt ?? 0) * dt };
 }
 
+/** Pure: a followed design's longest side in px. `focusPx` is the focus size the camera gives any craft. From afar the
+ *  real sizes show in how large each is drawn; moving in, that fades, so a CubeSat fills the view as the station does. */
+export function designPixels(focusPx: number, model: string): number {
+  const u = Math.min(1, Math.max(0, Math.log2(focusPx / MODEL_PIXELS) / Math.log2(5))), near = u * u * (3 - 2 * u);
+  return focusPx * DESIGN_SPAN * satSizeShare(model) ** (1 - near);
+}
+
 export class SatModelLayer implements CustomLayerInterface {
   readonly id: string;
   readonly type = 'custom' as const;
@@ -245,10 +254,11 @@ export class SatModelLayer implements CustomLayerInterface {
    *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
    *  when a pass landed, over dots that never stopped. */
   setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
+    const drew = this.minis.length > 0;
     this.minis = minis ?? [];
     if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    this.map?.triggerRepaint();
+    if (drew || this.minis.length) this.map?.triggerRepaint(); // none before, none now: the same picture
   }
 
   getMiniCount(): number {
@@ -314,6 +324,29 @@ export class SatModelLayer implements CustomLayerInterface {
     this.sizeZoom = z;
   }
 
+  /** the followed craft's size in the canvas's own pixels, before a design's wing span */
+  private focusPixels(): number {
+    const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
+    return Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+  }
+
+  /** Half of what is drawn of the followed craft, page px: what a finger can hit. 0 = nothing followed. It never claims
+   *  the whole view: however close the camera is, there is somewhere to tap off it. */
+  focusRadiusPx(): number {
+    const c = this.map?.getCanvas();
+    if (!this.anchor || !c) return 0;
+    if (!this.design && !this.mesh) return RING_PIXELS;
+    const w = c.clientWidth || 1, h = c.clientHeight || 1, ratio = (c.width || w) / w;
+    return Math.min((this.design ? designPixels(this.focusPixels(), this.design) : this.focusPixels()) / 2 / ratio, 0.35 * Math.min(w, h));
+  }
+
+  /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
+  miniRadiusPx(index: number): number | null {
+    const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
+    if (!m) return null;
+    return m.design ? (DESIGN_MINI_PIXELS * satSizeShare(m.design)) / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
+  }
+
   getRenderFailed(): boolean {
     return this.failStreak >= SatModelLayer.MAX_FAIL_STREAK;
   }
@@ -365,12 +398,12 @@ export class SatModelLayer implements CustomLayerInterface {
     // the class form while a model downloads
     const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
     const wanted = !!(this.anchor && this.design) || this.minis.some((m) => m.design);
-    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.wake) ? gl2 : null;
+    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.map, this.wake) ? gl2 : null;
     const focusDesign = lit && this.anchor && this.design && this.designs.ready(this.design, this.wake) ? this.design : null;
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
 
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.meshDirty = true;
@@ -428,8 +461,7 @@ export class SatModelLayer implements CustomLayerInterface {
     const attitude = flown ?? rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7);
     // zoom-to-inspect (human directive: "get really close and see it"):
     // past the focus zoom the model grows with the camera, up to a cap
-    const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
-    const px = Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+    const px = this.focusPixels();
     if (focused && mesh && anchor && !focusDesign) {
       if (this.uAnchor) gl.uniform3f(this.uAnchor, anchor.mercX, anchor.mercY, anchor.altMeters);
       if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, attitude);
@@ -527,15 +559,15 @@ export class SatModelLayer implements CustomLayerInterface {
       const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
       if (designed.size) this.designs.begin(gl2, args, this.map);
       for (const m of Array.from(designed)) {
-        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * ratio, hi: false }, now);
+        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * satSizeShare(m.design as string) * ratio, hi: DRAW_WHOLE.has(m.design as string) }, now);
       }
       if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
-        const size = px * DESIGN_SPAN;
+        const size = designPixels(px, focusDesign);
         this.frame.capture(pd, customLayerTransition(this.map, pd));
         this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
           this.designs.begin(gl2, args, this.map);
-          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio || DRAW_WHOLE.has(focusDesign) }, now);
           this.designs.end(gl2);
         });
       }

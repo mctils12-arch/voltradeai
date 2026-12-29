@@ -34,6 +34,7 @@ import { inCompletenessWindow as inForm4Window } from "../server/edgarForm4Compl
 import { in13FCompletenessWindow } from "../server/edgar13fCompleteness";
 import { inFilings13fClustersWindow } from "../server/filings13fClusters";
 import { inSnapshotRefreshWindow } from "../server/snapshotRefresh";
+import { inSkyNightWindow } from "../server/skyNight";
 import { inNasrRefreshWindow } from "../server/nasrRefresh";
 import { inPlateNightWindow } from "../server/plateRolloverFlags";
 import { inBuildWindow as inPricePanelWindow } from "../server/pricePanel";
@@ -103,6 +104,7 @@ const MODULE_WINDOWS: Readonly<Record<string, { open: (ms: number) => boolean; w
   filings13f_completeness_nightly: { open: in13FCompletenessWindow, where: "edgar13fCompleteness.in13FCompletenessWindow" },
   filings13f_clusters_nightly: { open: inFilings13fClustersWindow, where: "filings13fClusters.inFilings13fClustersWindow" },
   snapshot_refresh_nightly: { open: inSnapshotRefreshWindow, where: "snapshotRefresh.inSnapshotRefreshWindow" },
+  sky_day_nightly: { open: inSkyNightWindow, where: "skyNight.inSkyNightWindow" },
   nasr_refresh_nightly: { open: inNasrRefreshWindow, where: "nasrRefresh.inNasrRefreshWindow" },
   plate_rollover_nightly: { open: inPlateNightWindow, where: "plateRolloverFlags.inPlateNightWindow" },
   price_panel_build: { open: inPricePanelWindow, where: "pricePanel.inBuildWindow" },

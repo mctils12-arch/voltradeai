@@ -37,6 +37,7 @@
   </div>
 </header>
 
+<!--close-ups-->
 <section class="block" id="sky">
   <div class="container">
     <div class="split">

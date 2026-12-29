@@ -5,11 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
-import { candidatesAt, decide, decideAgain, withPicked, type Candidate, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
+import { candidatesAt, decide, decideAgain, decideHeld, withPicked, type Candidate, type Held, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
 import { outlinePicked } from "@/lib/pickedOutline";
 import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
 import { fmtBandHeight } from "@/lib/heightLegend";
 import { getUnits } from "@/lib/units";
+import { airportUnder } from "@/lib/air/airportCode";
+import type { AirportCoord } from "@/lib/faaAirports";
 
 type Ref<T> = { readonly current: T };
 type Event = MouseEvent & PickedEvent & { pointerType?: string };
@@ -21,8 +23,13 @@ export interface TapPickArgs {
   layerName: (layerId: string) => string;
   /** the height the registry gives a layer, in metres */
   layerHeight: (layerId: string) => number | undefined;
+  /** something else has this spot: a satellite has the camera, or the picked craft is drawn large here */
+  held: (p: { x: number; y: number }) => Omit<Held, "coarse"> | null;
   /** a line with no card of its own gets the general one */
   openLine: (c: Candidate, e: MapMouseEvent) => void;
+  /** the airports a tap on bare ground may mean */
+  airports: Readonly<Record<string, AirportCoord>>;
+  openAirport: (code: string) => void;
   /** the open card, as one string; null when none is open: the mark ends with it */
   card: string | null;
 }
@@ -73,7 +80,12 @@ export function useTapPick(a: TapPickArgs) {
     // `picked`: a tap on what is already picked asks what else is there
     const look = (p: { x: number; y: number }, coarse: boolean, picked?: Candidate | null) => {
       try {
-        const all = withPicked(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight), picked, spot(picked), p, coarse);
+        const near = candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight);
+        const field = airportUnder(map as never, p, args.current.airports, args.current.openAirport);
+        if (field) near.push(field);
+        const all = withPicked(near, picked, spot(picked), p, coarse);
+        const held = args.current.held(p);
+        if (held) return decideHeld(all, { ...held, coarse });
         const km = eyeKm(map);
         return decideAgain(decide(all, coarse, km == null ? Infinity : km * 1000), all, picked);
       }
@@ -127,8 +139,8 @@ export function useTapPick(a: TapPickArgs) {
         timer = 0;
         if (!last || map.isMoving() || args.current.spaceActiveRef.current || menuRef.current) return;
         const p = at(last), pick = look(p, false);
-        if (!pick) hover(null); else if (pick.kind === "list") hover(pick.items[0], p, pick.items.length - 1); else hover(pick, p);
-        map.getCanvas().style.cursor = pick ? "pointer" : "";
+        if (!pick) hover(null); else if (pick.kind === "list") hover(pick.items[0] ?? null, p, pick.items.length - 1); else hover(pick, p);
+        map.getCanvas().style.cursor = pick && !(pick.kind === "list" && !pick.items.length) ? "pointer" : "";
       }, HOVER_MS);
     };
     const onLeave = () => { last = null; hover(null); };
@@ -204,7 +216,7 @@ export function useTapPick(a: TapPickArgs) {
   const H = Math.min(42 + rows * 46, Math.max(130, bottom - top)), y = menu?.y ?? 0;
   const listTop = y + 18 + H <= bottom ? y + 18 : y - 18 - H >= top ? y - 18 - H : Math.max(top, bottom - H);
   return createPortal(
-    <div className="vt-pick" data-vt-pick-layer="">
+    <div className="vt-tap-pick" data-vt-pick-layer="">
       <div ref={ring} className="vt-pick-ring" hidden />
       <div ref={tip} className="vt-pick-tip" role="tooltip" hidden />
       {menu && (
