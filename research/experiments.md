@@ -128474,3 +128474,14 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [REPAIR] — the DTCC swap ID set lives in its database only; the 145 MB second copy in memory is no longer built (v1.0.1940)
+TERRITORY: T-DATACORE, one constant (server/dtccIdsStore.ts DTCC_IDS_DEFAULT_MODE dual -> sqlite), its comments and its test. No trading code, no frozen path.
+WHY: 77% of this service's Railway bill is memory. The dual run (since 2026-11-03) kept every seen ID both in memory and in SQLite to prove they agree.
+MEASURED (production /api/health, 2026-12-27 19:33Z): memoryCount 12,688,703 = dbCount 12,688,703 = totalArchived; mismatches 0 since the 06:02Z boot; backfill done; disk guard off; in-memory table 145,013,752 bytes; database 322.8 MB on the volume (already there, unchanged). NOT READ: the audit log's older DTCC-IDS-MISMATCH rows (needs the diagnostic token); equal counts on both sides after 54 days say none is outstanding.
+EFFECT: about 145 MB less memory, about $1.45 a month at $10 per GB-month; the table's next doubling (another 145 MB) never happens. The database lookup already ran on every poll in dual mode, so no new blocking work; the per-poll COUNT(*) walk and the boot-time load of the set stop.
+RISK: none to the archive's order of writes. If the database cannot open, the call builds the in-memory set as before and logs DTCC-IDS-DB-ERROR.
+TESTS: the default is pinned as sqlite; the existing three-mode tests (same rows, byte-identical day files and index) pass, 167 of 167 across dtcc*, heap* and durability.
+CHECK AFTER DEPLOY: health `dtcc.seenIds` mode "sqlite", memoryCount null, dbCount rising with the next vendor day; no DTCC-IDS-DB-ERROR.
+ROLLBACK: VOLTRADE_DTCC_IDS_STORE=memory (or dual), or revert.
+STARVED: no.
