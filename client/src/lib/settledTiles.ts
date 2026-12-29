@@ -11,7 +11,10 @@
 // updates (one camera). Sources cut the same way (tile size, first and last level)
 // share one walk. And where the tiles in view are exactly the ones the source has,
 // all of them loaded and none fading out, MapLibre's own work would change nothing:
-// it is skipped. In every other case MapLibre does what it always did.
+// it is skipped. So is the work of a source that still waits for tiles, when nothing
+// has come or gone since MapLibre last went through it: what it keeps follows from
+// the tiles in view, the tiles it has and whether each has loaded, and those are the
+// same. In every other case MapLibre does what it always did.
 //
 // It reads MapLibre internals, pinned by settledTiles.test.ts; if one is missing the
 // map behaves as stock.
@@ -20,13 +23,14 @@ type Restore = () => void;
 const none: Restore = () => undefined;
 
 interface Id { key: string }
-interface Tile { hasData(): boolean; holdingForSymbolFade(): boolean }
+interface Tile { state?: string; hasData(): boolean; holdingForSymbolFade(): boolean }
 interface Source { type: string; tileID?: unknown; hasTile?: (id: Id) => boolean; tileSize: number; minzoom: number; maxzoom: number; roundZoom?: boolean; reparseOverscaled?: boolean; calculateTileZoom?: unknown }
 export interface Manager {
   used?: boolean; usedForTerrain?: boolean; _sourceLoaded?: boolean; _paused?: boolean; _updated?: boolean;
   transform?: unknown; terrain?: unknown; map?: { _zoomLevelsToOverscale?: number; } | null;
   _source: Source;
   _inViewTiles: { getTileById(key: string): Tile | undefined; getAllIds(): string[] };
+  _outOfViewCache?: { order?: string[] };
   update(transform: unknown, terrain?: unknown): void;
   updateCacheSize(transform: unknown): void;
   handleWrapJump(lng: number): void;
@@ -53,13 +57,52 @@ function settled(tm: Manager, ideal: readonly Id[]): boolean {
   return view.getAllIds().length === n;
 }
 
+/** What a source had when MapLibre last went through it, still waiting for tiles. */
+interface Wait { ideal: readonly Id[]; wanted: string; levels: string; cache: string; source: Source; ids: string[]; tiles: Tile[]; states: (string | undefined)[] }
+
+/** the map's level for a source, rounded both ways (which one counts is the source's own affair) */
+function levels(transform: unknown, s: Source): string {
+  const t = transform as { zoom: number; tileSize: number }, z = t.zoom + Math.log2(t.tileSize / s.tileSize);
+  return `${Math.floor(z)},${Math.round(z)}`;
+}
+/** which of the tiles in view the source says it has: a region's file, or wideTiles.ts passing a level over for now */
+const wants = (s: Source, ideal: readonly Id[]) => { let w = ""; if (s.hasTile) for (const id of ideal) w += s.hasTile(id) ? "1" : "0"; return w; };
+const sameIds = (a: readonly Id[], b: readonly Id[]) => a === b || (a.length === b.length && a.every((x, i) => x.key === b[i].key));
+
+/** what waits in the source's cache may stand in for a missing tile (wideTiles.ts) */
+const cached = (tm: Manager) => { const o = tm._outOfViewCache?.order; return o ? `${o.length},${o[0]},${o[o.length - 1]}` : ""; };
+
+/** null when one wasn't asked for yet (wideTiles.ts: on the way out) */
+function waitOf(tm: Manager, ideal: readonly Id[], at: string): Wait | null {
+  const ids = tm._inViewTiles.getAllIds(), tiles: Tile[] = [], states: (string | undefined)[] = [];
+  for (const id of ids) {
+    const t = tm._inViewTiles.getTileById(id);
+    if (!t || t.state === undefined) return null;
+    tiles.push(t); states.push(t.state);
+  }
+  const wanted = wants(tm._source, ideal);
+  if (ideal.some((id, i) => wanted[i] !== "0" && !tm._inViewTiles.getTileById(id.key))) return null;
+  return { ideal, wanted, levels: at, cache: cached(tm), source: tm._source, ids, tiles, states };
+}
+function stillWaiting(tm: Manager, w: Wait, ideal: readonly Id[], at: string): boolean {
+  if (w.source !== tm._source || w.levels !== at || w.cache !== cached(tm) || !sameIds(w.ideal, ideal) || w.wanted !== wants(tm._source, ideal)) return false;
+  const ids = tm._inViewTiles.getAllIds();
+  if (ids.length !== w.ids.length) return false;
+  for (let i = 0; i < ids.length; i++) {
+    const t = w.tiles[i];
+    if (ids[i] !== w.ids[i] || tm._inViewTiles.getTileById(ids[i]) !== t || t.state !== w.states[i] || t.holdingForSymbolFade()) return false; // a fade ends by the clock
+  }
+  return true;
+}
+
 /** Call after the other changes to `style._updateSources`. Returns undo and a count. */
-export function installSettledTiles(map: unknown): { stats(): { skipped: number; walked: number }; undo: Restore } {
+export function installSettledTiles(map: unknown): { stats(): { skipped: number; waited: number; walked: number }; undo: Restore } {
   const style = (map as { style?: Style } | null)?.style, before = style?._updateSources;
-  let skipped = 0, walked = 0;
-  const stats = () => ({ skipped, walked });
+  let skipped = 0, waited = 0, walked = 0;
+  const stats = () => ({ skipped, waited, walked });
   if (!style || typeof before !== "function") return { stats, undo: none };
   let walks: Map<string, Id[]> | null = null, ids = new Map<unknown, number>(), undoClass: Restore | null = null;
+  const waits = new WeakMap<Manager, Wait>();
 
   const patch = (one: Manager): Restore => {
     const proto = Object.getPrototypeOf(one) as Manager, stock = proto.update;
@@ -75,13 +118,17 @@ export function installSettledTiles(map: unknown): { stats(): { skipped: number;
         this.updateCacheSize(transform);
         this.handleWrapJump((transform as { center: { lng: number } }).center.lng);
         if (settled(this, known)) { skipped++; return; }
+        const w = waits.get(this);
+        if (w && stillWaiting(this, w, known, levels(transform, s))) { waited++; return; }
       }
       walked++;
-      if (known) return stock.call(this, transform, terrain);
+      const after = (ideal: readonly Id[]) => { const w = waitOf(this, ideal, levels(transform, s)); if (w) waits.set(this, w); else waits.delete(this); };
+      if (known) { stock.call(this, transform, terrain); return after(known); }
       // MapLibre shows each tile of the walk to `hasTile`, in order
       const seen: Id[] = [], own = Object.prototype.hasOwnProperty.call(s, "hasTile"), has = s.hasTile;
       s.hasTile = (id) => { seen.push(id); return has ? has.call(s, id) : true; };
       try { stock.call(this, transform, terrain); walks.set(key, seen); } finally { if (own) s.hasTile = has; else delete s.hasTile; }
+      after(seen);
     };
     proto.update = update;
     return () => { if (proto.update === update) proto.update = stock; };
