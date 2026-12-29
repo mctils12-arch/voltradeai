@@ -14,7 +14,7 @@ const D2R = Math.PI / 180;
 export type Vec = [number, number, number];
 
 /** What MapLibre is told. elevM = height of the centre; 0 = a point on the ground. */
-export interface MapPose { lng: number; lat: number; elevM: number; zoom: number; bearing: number; pitch: number; /** px the middle of the view stands off the middle of the map */ shiftX?: number; shiftY?: number }
+export interface MapPose { lng: number; lat: number; elevM: number; zoom: number; bearing: number; pitch: number; /** degrees the picture is turned about the view's own axis (MapLibre's roll): 180 = past straight up or down, heels over head */ roll?: number; /** px the middle of the view stands off the middle of the map */ shiftX?: number; shiftY?: number }
 export interface Viewport { heightPx: number; fovDeg: number }
 export interface Craft { lonDeg: number; latDeg: number; altKm: number }
 
@@ -24,6 +24,16 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
 const len = (a: Vec): number => Math.hypot(a[0], a[1], a[2]);
 const wrap180 = (d: number): number => ((d + 540) % 360 + 360) % 360 - 180;
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/**
+ * One turn of tilt goes all the way round: 0 straight down, 90 the horizon, 180 straight up, 270 the horizon behind,
+ * 360 straight down again. MapLibre knows 0 to 180. Past either end the same view is the other compass way at the
+ * tilt counted back, upside down: the two agree exactly at the end itself, so nothing jumps on the way through.
+ */
+export function foldTilt(tiltDeg: number): { tilt: number; over: boolean } {
+  const t = ((tiltDeg % 360) + 360) % 360;
+  return t <= 180 ? { tilt: t, over: false } : { tilt: 360 - t, over: true };
+}
 
 /** Up, east and north at a longitude/latitude. */
 export function frameAt(lonDeg: number, latDeg: number): { up: Vec; east: Vec; north: Vec } {
@@ -109,11 +119,12 @@ const EASE_FROM = 50, PLANE_FROM = 115;
  * (model +y away from the Earth, +z forward) and the camera looks at it from
  * wherever it is, so its underside is what shows from below. Column-major.
  */
-export function modelRotation(view: { lng: number; lat: number; bearing: number; pitch: number }, craft: { lonDeg: number; latDeg: number }, courseDeg: number): Float32Array {
+export function modelRotation(view: { lng: number; lat: number; bearing: number; pitch: number; roll?: number }, craft: { lonDeg: number; latDeg: number }, courseDeg: number): Float32Array {
   const at = { lonDeg: view.lng, latDeg: view.lat, altKm: 0 };
   const look = lookVec(at, view.bearing, view.pitch), up = lookVec(at, view.bearing, view.pitch + 90), right = cross(look, up);
   const y = frameAt(craft.lonDeg, craft.latDeg).up, z = lookVec({ ...craft, altKm: 0 }, courseDeg, 90), x = cross(y, z);
-  const col = (a: Vec) => [dot(right, a), dot(up, a), -dot(look, a)];
+  const c = Math.cos((view.roll ?? 0) * D2R), s = Math.sin((view.roll ?? 0) * D2R);
+  const col = (a: Vec) => { const r = dot(right, a), u = dot(up, a); return [r * c - u * s, r * s + u * c, -dot(look, a)]; };
   return new Float32Array([...col(x), ...col(y), ...col(z)]);
 }
 
