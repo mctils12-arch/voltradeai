@@ -65,7 +65,7 @@ export default function ChartOptions({ sym, c, change, daily, history, reactors,
     ...(reactors ? [["plant", "Reactor shutdowns", "Days one of its reactors made no power", history] as [MarkKind, string, string, boolean]] : []),
   ];
   const counts: Record<Tool, number> = { Compare: c.compare.length, Style: 0, Indicators: c.lines.length + Number(c.rsi) + Number(c.macd), Marks: marks.filter(([k, , , ok]) => ok && c.marks.includes(k)).length };
-  const later = !history && "Only today\u2019s prices are connected so far. What is grey turns on with the next server update.";
+  const later = !history && "Only today\u2019s prices are connected so far. What is grey turns on with the next update.";
   const foot = open === "Compare" ? (notFound.length ? `No prices for ${notFound.join(" or ")}. Check the symbol.` : why || "Percent change from the left edge, without dividends.")
     : open === "Indicators" ? [later, c.lines.some((k) => k !== "vwap") && !daily && "Averages show on 3M and longer.", c.lines.includes("vwap") && daily && "VWAP shows on 1D, 5D and 1M.", c.compare.length > 0 && c.lines.length > 0 && "Averages are put away while you compare.", "All of these describe past prices, not what comes next."].filter(Boolean).join(" ")
       : open === "Marks" ? later || "Point at a mark, or tap it, to read it." : "Drag to go back in time. Pinch, or click and scroll, to zoom.";

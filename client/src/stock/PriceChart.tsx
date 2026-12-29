@@ -21,6 +21,8 @@ const BENCH = 2;
 const EMPTY: Series = { set: "day", bars: [], days: [] };
 const LINE_WORDS: Record<LineKey, string> = { a20: "20-day", a50: "50-day", a200: "200-day", vwap: "VWAP" };
 const HOLD_MS = 280, PHONE = 620;
+/** the screen's height on a phone held sideways, else null */
+const sideways = (): number | null => (matchMedia("(orientation: landscape) and (max-height: 500px)").matches ? window.innerHeight : null);
 
 export default function PriceChart({ sym, insiders, sites, prevClose, nowMs, head }: { sym: string; insiders: readonly InsiderRow[]; sites: readonly Site[]; prevClose: number | null; nowMs: number; head: (r: Reading) => ReactNode }) {
   const [c, change] = useChoices();
@@ -28,7 +30,7 @@ export default function PriceChart({ sym, insiders, sites, prevClose, nowMs, hea
   const [moved, setMoved] = useState<{ key: string; vp: Viewport; sliding?: boolean } | null>(null);
   const [pin, setPin] = useState<number | null>(null);
   const [cross, setCross] = useState<number | null>(null), [onRail, setOnRail] = useState(false);
-    const [w, setW] = useState(0);
+    const [w, setW] = useState(0), [screen, setScreen] = useState(sideways);
   const [theme, setTheme] = useState<Theme | null>(null), [hues, setHues] = useState<string[]>([]), [ink, setInk] = useState<Ink>({ up: "white", down: "white" });
   const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), legend = useRef<HTMLUListElement>(null), slots = useRef(new Map<string, number>()), canvas = useRef<HTMLCanvasElement>(null);
 
@@ -94,11 +96,13 @@ export default function PriceChart({ sym, insiders, sites, prevClose, nowMs, hea
     setTheme({ ...t, surface: css.getPropertyValue("--bg-primary").trim() || t.surface, font: css.fontFamily, textFaint: css.getPropertyValue("--sp-quiet").trim() || t.textFaint, grid: css.getPropertyValue("--sp-line").trim() || t.grid, gridStrong: css.getPropertyValue("--sp-line2").trim() || t.gridStrong });
     setHues([1, 2, 3, 4].map((i) => css.getPropertyValue(`--sp-c${i}`).trim()));
     setInk({ up: css.getPropertyValue("--sp-up").trim(), down: css.getPropertyValue("--sp-down").trim() });
-    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    const ro = new ResizeObserver(() => { setW(el.clientWidth); setScreen(sideways()); });
     ro.observe(el); setW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const phone = w < PHONE, h = (phone ? 296 : 430) + (rsiV ? PANE : 0) + (macdV ? PANE : 0);
+  const panes = (rsiV ? PANE : 0) + (macdV ? PANE : 0);
+  // on a phone held sideways the whole chart fits the screen
+  const phone = w < PHONE, h = (screen !== null ? Math.max(200, screen - 76 - panes) : phone ? 296 : 430) + panes;
   const L = layout({ w, h, rsi: rsiV, macd: macdV, marks });
   const at = cross !== null && cross < n ? cross : null;
   const refPrice = range === "1D" && !mine && prevClose && prevClose > 0 ? prevClose : null;
@@ -299,9 +303,9 @@ export default function PriceChart({ sym, insiders, sites, prevClose, nowMs, hea
           {RANGE_KEYS.map((r) => <button key={r} type="button" aria-pressed={range === r} disabled={r !== "1D" && !history} onClick={() => pick(r)}>{r}</button>)}
         </div>
         <ChartOptions sym={sym} c={c} change={change} daily={set === "day"} history={history} reactors={units.length > 0} notFound={notFound}
-          onOpen={() => { if (phone) box.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }} />
+          onOpen={() => { if (phone || screen !== null) box.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }} />
       </div>
-      {vp && <p className="sp-from">{key2(marks)}<span>{history ? `Prices from Alpaca since ${dayWord(day.data!.days[0], nowMs, true)}, adjusted for splits.` : "Today\u2019s trades on the IEX exchange, from Alpaca."}{set !== "day" && history ? " This range counts trades on the IEX exchange only." : ""}{shut.data?.from && marks.some((m) => m.kind === "plant") ? ` Reactor reports since ${dayWord(shut.data.from, nowMs, true)}.` : ""}</span></p>}
+      {vp && <p className="sp-from">{key2(marks)}<span>{history ? `Prices from Alpaca since ${dayWord(day.data!.days[0], nowMs, true)}, adjusted for splits.` : "Today\u2019s trades on the IEX exchange, from Alpaca. The longer ranges are coming with the next update."}{set !== "day" && history ? " This range counts trades on the IEX exchange only." : ""}{shut.data?.from && marks.some((m) => m.kind === "plant") ? ` Reactor reports since ${dayWord(shut.data.from, nowMs, true)}.` : ""}</span></p>}
     </div>
   );
 }

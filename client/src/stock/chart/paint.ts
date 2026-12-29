@@ -54,7 +54,7 @@ export function paint(ctx: CanvasRenderingContext2D, f: Frame): void {
 
   // a few faint lines and their prices
   ctx.lineWidth = 1; ctx.textBaseline = "middle"; ctx.font = font(12);
-  const step = niceStep(hi - lo, Math.max(2, Math.floor((bottom - top) / (f.phone ? 58 : 84)))), dec = comparing ? decimalsFor(step) : Math.max(decimalsFor(step), step < 1 ? 2 : 0);
+  const step = niceStep(hi - lo, Math.max(2, Math.floor((bottom - top) / (f.phone || f.h < 400 ? 58 : 84)))), dec = comparing ? decimalsFor(step) : Math.max(decimalsFor(step), step < 1 ? 2 : 0);
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
     const y = Math.round(Y(v)) + 0.5, zero = comparing && Math.abs(v) < step * 1e-6;
     ctx.strokeStyle = zero ? t.gridStrong : t.grid; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(L.plotW, y); ctx.stroke();

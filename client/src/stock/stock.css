@@ -169,4 +169,10 @@ body:has(.sp-page)::after, body:has(.sp-page)::before { background: none; }
   .sp-table th, .sp-table td { padding-left: 12px; }
   .sp-sitelist button { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; } .sp-sitelist span:nth-child(2) { grid-row: 2; font-size: 13px; } .sp-sitelist span:nth-child(3) { grid-row: 2; font-size: 13px; } .sp-sitelist span:nth-child(4) { grid-row: 1; grid-column: 2; }
 }
+/* a phone held sideways: the list stands at the left, so the newest prices stay in view */
+@media (orientation: landscape) and (max-height: 500px) {
+  .sp-chart { scroll-margin-top: 6px; } .sp-tabs { scroll-margin-top: 0; }
+  .sp-sheet { position: fixed; z-index: 60; inset: 8px auto 8px calc(80px + env(safe-area-inset-left)); width: 300px; padding: 0 0 8px; overflow-y: auto; overscroll-behavior: contain; }
+  .sp-sheethead { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 4px 20px 0; background: #0c1626; font-weight: 500; }
+}
 @media (prefers-reduced-motion: reduce) { .sp-page *, .sp-page *::after { animation: none !important; transition: none !important; } }
