@@ -186,9 +186,30 @@ export function tideCard(d: TideDetail, now: number = Date.now(), units: UnitSys
     stats, facts,
     links: [{ label: "CO-OPS station page", href: `https://tidesandcurrents.noaa.gov/waterlevels.html?id=${encodeURIComponent(s.id)}` }],
     sourceTag: "NOAA CO-OPS",
-    sourceUrl: "https://tidesandcurrents.noaa.gov/api/",
+    sourceUrl: "https://tidesandcurrents.noaa.gov/",
   };
 }
+
+/** The card a tap opens at once, from the row the layer already holds: the station's name and its latest reading.
+ *  The station's own page of data then replaces it, or tideCardUnavailable() says that it could not be read. */
+export function tideOpeningCard(id: string, d: TidePayload | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits()): (TideCard & { lat: number; lon: number }) | null {
+  const f = d?.fields || [], row = (d?.rows || []).find((r) => String(r[f.indexOf("id")]) === id);
+  if (!row) return null;
+  const at = (k: string) => (f.indexOf(k) < 0 ? null : row[f.indexOf(k)]);
+  const num = (k: string): number | null => { const v = at(k); return v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v); };
+  const lat = num("lat"), lon = num("lon"), t = num("t"), v = num("v"), gl = !!num("gl");
+  if (lat == null || lon == null) return null;
+  const card = tideCard({
+    station: { id, name: String(at("name") || `Tide gauge ${id}`), lat, lon, state: at("state") == null ? null : String(at("state")), tidal: !gl, greatlakes: gl },
+    datum: String(at("datum") || (gl ? "IGLD" : "MLLW")),
+    latest: t != null && v != null ? { t, v, q: null, pred: num("pred"), resid: num("resid"), readAt: now, err: null } : null,
+    obs: [], pred: [], resid: [], preliminary: true, traceAt: null, traceError: null, predictions: gl ? "none-great-lakes" : "available",
+  }, now, units);
+  // what this row does not hold is still being read, so nothing is called unpublished yet
+  return { ...card, facts: card.facts.filter((x) => x.value !== NOT_PUBLISHED), lat, lon };
+}
+export const TIDE_LOADING_NOTE = "Reading the station's last 48 hours…";
+export const TIDE_UNAVAILABLE_NOTE = "The station's last 48 hours are unavailable right now.";
 
 /** SVG polyline points for a series in a w×h box with a shared y range. */
 export function tracePath(pts: Array<[number, number]>, w: number, h: number, t0: number, t1: number, lo: number, hi: number): string {

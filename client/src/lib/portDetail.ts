@@ -32,21 +32,21 @@ export function formatPortDetail(p: Record<string, any>): PortCardText {
   const part = anch ? anchorageCardPart(anch, p.anchorage_rule || undefined, p.anchorage_caveat || undefined, p.anchorage_at || undefined) : null;
   return {
     title: p.name || "Port",
-    subtitle: `${p.in_port_now ?? 0} vessels in port now` +
-      (anch ? ` · ${anch.waiting_now} waiting at anchor` : "") + (days ? ` · ${days}d window` : ""),
+    subtitle: `${p.in_port_now ?? 0} ships in port now` +
+      (anch ? ` · ${anch.waiting_now} waiting at anchor` : "") + (days ? ` · past ${days} days` : ""),
     body: [
-      `Completed calls: ${p.visits_completed ?? 0}` +
-        (p.unique_vessels != null ? ` (${p.unique_vessels} unique vessels)` : ""),
+      `Finished visits: ${p.visits_completed ?? 0}` +
+        (p.unique_vessels != null ? ` (${p.unique_vessels} different ships)` : ""),
       p.dwell_median_h != null
-        ? `Dwell: median ${p.dwell_median_h}h` +
-          (p.dwell_p90_h != null ? ` · p90 ${p.dwell_p90_h}h` : "") +
-          (p.dwell_max_h != null ? ` · max ${p.dwell_max_h}h` : "")
-        : "Dwell: not enough completed calls yet for a median",
+        ? `Time in port: usually ${p.dwell_median_h} h` +
+          (p.dwell_p90_h != null ? ` · 9 in 10 leave within ${p.dwell_p90_h} h` : "") +
+          (p.dwell_max_h != null ? ` · longest ${p.dwell_max_h} h` : "")
+        : "Time in port: not enough finished visits yet to say",
       anomalyCount > 0
-        ? `${anomalyCount} anomaly flag${anomalyCount === 1 ? "" : "s"} (dwell ≥ 3× this port's own median):\n` +
+        ? `${anomalyCount} ship${anomalyCount === 1 ? "" : "s"} stayed at least 3 times as long as usual here:\n` +
           anomalies.slice(0, 2).map((a) =>
-            `  ${a.name || `MMSI ${a.mmsi}`}: ${a.dwell_h}h vs ${a.median_h}h median`).join("\n")
-        : "No dwell anomalies flagged in the window",
+            `  ${a.name || `MMSI ${a.mmsi}`}: ${a.dwell_h} h, usually ${a.median_h} h`).join("\n")
+        : "No unusually long stays",
       part ? `\n${part.lines.join("\n")}` : null,
       p.caveat ? `\n${p.caveat}` : null,
     ].filter(Boolean).join("\n"),

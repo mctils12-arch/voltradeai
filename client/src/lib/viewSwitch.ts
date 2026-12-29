@@ -21,6 +21,8 @@ export interface ViewSwitchState {
   globeOn: boolean;
   /** whether the loaded map runtime can draw one */
   support: GlobeSupport;
+  /** the view is out in space: the Earth there is a globe whatever is saved */
+  inSpace?: boolean;
 }
 
 export const VIEW_2D = "2D";
@@ -31,6 +33,8 @@ export const VIEW_SWITCH_OPTIONS: readonly ViewName[] = [VIEW_2D, VIEW_3D];
 
 export const VIEW_SWITCH_UNAVAILABLE_TITLE =
   "3D globe unavailable on this device (the map runtime lacks globe projection support) — flat map shown";
+
+export const VIEW_SWITCH_SPACE_TITLE = "In the space view the Earth is always a globe. Fly home to choose 2D or 3D.";
 
 export interface ViewSwitchView {
   /** the view the map is drawn in: the lit label */
@@ -44,6 +48,7 @@ export interface ViewSwitchView {
 }
 
 export function viewSwitchView(s: ViewSwitchState): ViewSwitchView {
+  if (s.inSpace) return { view: VIEW_3D, pressed: true, disabled: true, ariaLabel: "2D or 3D map", title: VIEW_SWITCH_SPACE_TITLE };
   const unavailable = s.support === "unavailable";
   const globe = s.globeOn && !unavailable;
   return {

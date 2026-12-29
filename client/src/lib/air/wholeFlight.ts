@@ -47,10 +47,32 @@ export function dayPoints(body: unknown): RawTrackPoint[] {
   return out;
 }
 
-export async function loadDayTrace(hex: string, f: typeof fetch = fetch): Promise<RawTrackPoint[]> {
+/** the server answers from memory this long (DAY_TRACE_TTL_MS in server/aircraftDayTrace.ts) */
+export const DAY_HELD_MS = 10 * 60_000;
+/** a hole this long between the day's last fix and our first one after it is worth a second read */
+const HOLE_SEC = 180;
+/** reads of one plane's day per selection: they count against a daily limit */
+export const DAY_READS_MAX = 3;
+
+/** One plane's day: its fixes, and when the server read them (ms). */
+export interface DayTrace { pts: RawTrackPoint[]; at: number }
+
+export async function loadDayTrace(hex: string, f: typeof fetch = fetch): Promise<DayTrace> {
   const r = await f(`/api/data/aircraft/daytrace/${encodeURIComponent(hex.toLowerCase())}`);
   if (!r.ok) throw new Error(`daytrace ${r.status}`);
-  return dayPoints(await r.json());
+  const body = await r.json(), at = Number((body as { at?: unknown })?.at);
+  return { pts: dayPoints(body), at: Number.isFinite(at) ? at : Date.now() };
+}
+
+/** True when the day is worth reading again: it ends before our own fixes begin,
+ *  as one the server read some minutes before the plane was picked does, and the
+ *  server would read it afresh by now. Without this the trail kept that hole. */
+export function dayTraceDue(own: readonly RawTrackPoint[], day: DayTrace, reads: number, nowMs = Date.now()): boolean {
+  const end = day.pts[day.pts.length - 1]?.t as number | undefined;
+  if (end == null || reads >= DAY_READS_MAX || nowMs - day.at < DAY_HELD_MS) return false;
+  let before = -Infinity, after = Infinity;
+  for (const p of own) { const t = p.t as number; if (t <= end) before = Math.max(before, t); else after = Math.min(after, t); }
+  return after < Infinity && after - Math.max(before, end) > HOLE_SEC;
 }
 
 /** Our fixes, plus the other recording's where ours has nothing near. */
