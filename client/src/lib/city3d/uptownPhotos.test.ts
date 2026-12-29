@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CITY_PHOTO_SETS, photoSetFor } from "@shared/cityPhotoSets";
-import { SHORE_M, WATER_M, photoCams, photoUniforms, photoVectors } from "./photo.ts";
+import { PLAN_FRAG, SHORE_M, WATER_M, photoCams, photoUniforms, photoVectors } from "./photo.ts";
 
 const set = CITY_PHOTO_SETS.find((s) => s.id === "uptown")!, { cams, not, more } = photoCams(set, 2048);
 /** a place in metres from the anchor, height above the sea, in parts of the photo's width and height from the top left */
@@ -26,6 +26,13 @@ test("the stadium's drone photo: the upper deck's front edge and the field's wal
   // read off the photo, in dots of a 1084 wide view of it, against the same edges of our own laser-measured bowl
   for (const [x, y, z, u, v] of STADIUM) near(at(1, x, y, z), [u, v]);
   const c = cams[1]; assert.ok(c.z > more.ground! + WATER_M, "taken from the air: walls and roofs near the ground wear it too");
+});
+
+test("the stadium's photo stays on the stadium: its big screens never fall on the street behind", () => {
+  const [x, y, r] = cams[1].within!; for (const [px, py] of STADIUM) assert.ok(Math.hypot(px - x, py - y) < r);
+  assert.ok(Math.hypot(-1090 - x, 60 - y) > r, "the lots across the tracks"); assert.equal(cams[0].within, undefined);
+  assert.match(PLAN_FRAG, /float worth\(int i, vec3 p, vec3 n\) \{ if \(uWithin\[i\]\.z > 0\.0 && distance\(p\.xy, uWithin\[i\]\.xy\) > uWithin\[i\]\.z\) return 0\.0;/);
+  for (const s of CITY_PHOTO_SETS) if (s !== set) for (const c of photoCams(s, 2048).cams) assert.ok(c.within === undefined && c.color === undefined, "nothing changes elsewhere");
 });
 
 test("a city on high ground: low and near the ground are counted from its own ground, not from the sea", () => {

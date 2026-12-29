@@ -16,6 +16,10 @@ export interface PhotoCam {
   haze?: number; veil?: number; gain?: number; like?: number; tint?: [number, number, number];
   /** right of this part of its width the photo is not used */
   right?: number;
+  /** how much of the photo's own color stays, 1 all of it: a print can come out far bluer than the glass is */
+  color?: number;
+  /** x, y, r, metres from the anchor: the photo is used inside this circle only. Signs and masts our model lacks would fall on what lies behind them */
+  within?: readonly [x: number, y: number, r: number];
 }
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
@@ -30,7 +34,7 @@ export { COL_M, PLAN_W, ROW_M };
 export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[]; more: PhotoMore } {
   return {
     more: { ...set.rules },
-    cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like, right: p.right }; }),
+    cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like, right: p.right, color: p.color, within: p.within }; }),
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign, plain: g.plain })),
   };
 }
@@ -53,7 +57,7 @@ export function photoUniforms() {
   return {
     uPhotos: { value: null as unknown }, uSeen: { value: null as unknown }, uPhotoN: { value: 0 }, uLay: { value: new Vector3(0, 0, 1) }, uLayMap: { value: null as unknown }, uNot: { value: many(NOT_MAX, () => new Vector4()) }, uNotFor: { value: many(NOT_MAX, () => new Vector4()) },
     uCamAt: { value: many(PHOTO_MAX, () => new Vector4()) }, uCamR: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamU: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamF: { value: many(PHOTO_MAX, () => new Vector3()) },
-    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) }, uSharp: { value: new Vector2(0.7, 2) }, uShare: { value: new Vector3(0, 0, 0) },
+    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) }, uSharp: { value: new Vector2(0.7, 2) }, uWithin: { value: many(PHOTO_MAX, () => new Vector3()) }, uShare: { value: new Vector3(0, 0, 0) },
   };
 }
 export type PhotoUniforms = ReturnType<typeof photoUniforms>;
@@ -79,7 +83,7 @@ export class PhotoSet {
     const w = 2048, h = 1536; this.seen = new WebGLArrayRenderTarget(w, h, n, { type: HalfFloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     this.cams = photos.slice(0, n).map((p, i) => {
       const v = photoVectors(p), c = new PerspectiveCamera(), A = new Vector3(x + p.x, y + p.y, p.z), tan = [OVER / v.lens.x, OVER / v.lens.y], mid = [p.cx / p.f, -p.cy / p.f];
-      u.uCamAt.value[i].set(A.x, A.y, A.z, p.like ?? 1); u.uCamR.value[i].copy(v.r); u.uCamU.value[i].copy(v.u); u.uCamF.value[i].copy(v.f); u.uLens.value[i].copy(v.lens); u.uMid.value[i].set((2 * p.cx) / p.width, (-2 * p.cy) / p.height, p.f, p.right ?? 1); u.uTone.value[i].set(p.haze ?? 0, p.veil ?? 0.7, p.gain ?? 1, 0);
+      u.uCamAt.value[i].set(A.x, A.y, A.z, p.like ?? 1); u.uCamR.value[i].copy(v.r); u.uCamU.value[i].copy(v.u); u.uCamF.value[i].copy(v.f); u.uLens.value[i].copy(v.lens); u.uMid.value[i].set((2 * p.cx) / p.width, (-2 * p.cy) / p.height, p.f, p.right ?? 1); u.uTone.value[i].set(p.haze ?? 0, p.veil ?? 0.7, p.gain ?? 1, p.color ?? 1); const [ox, oy, or] = p.within ?? [0, 0, 0]; u.uWithin.value[i].set(x + ox, y + oy, or);
       c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false; c.matrix.set(v.r.x, v.u.x, -v.f.x, A.x, v.r.y, v.u.y, -v.f.y, A.y, v.r.z, v.u.z, -v.f.z, A.z, 0, 0, 0, 1); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert();
       c.projectionMatrix.set(1 / tan[0], 0, -mid[0] / tan[0], 0, 0, 1 / tan[1], -mid[1] / tan[1], 0, 0, 0, (FAR + NEAR) / (NEAR - FAR), (2 * FAR * NEAR) / (NEAR - FAR), 0, 0, -1, 0); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       return c;
@@ -123,7 +127,7 @@ const NOT = `uniform vec4 uNot[${NOT_MAX}], uNotFor[${NOT_MAX}];
 int newer(vec2 p, int i) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (distance(p, uNot[j].xy) < uNot[j].z && ((int(uNotFor[j].x) >> i) & 1) == 1) return uNot[j].w > 0.5 ? 2 : 1; } return 0; }
 `;
 const COMMON = `
-uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN; uniform vec2 uSharp; uniform vec3 uShare;
+uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uWithin[${PHOTO_MAX}], uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN; uniform vec2 uSharp; uniform vec3 uShare;
 ${NOT}
 const float ROW = ${ROW_M.toFixed(1)};
 const float WATER = ${WATER_M.toFixed(1)}, SHORE = ${SHORE_M.toFixed(1)};
@@ -145,7 +149,7 @@ float inSight(int i, vec3 p, vec3 n, bool soft) {
 /** does something of ours stand between photo i and p? p may hang in the air beside a wall */
 bool behind(int i, vec3 p) { vec3 d = p - uCamAt[i].xyz; float w = max(dot(d, uCamF[i]), 1.0); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w, s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float z = textureLod(uSeen, vec3(s, float(i)), 0.0).r; return z > 0.0 && w > z + (3.0 + w * 0.008); }
 /** how good photo i is for a face there: how large, how square on, how much liked */
-float worth(int i, vec3 p, vec3 n) { vec3 d = p - uCamAt[i].xyz; float l = length(d), face = max(dot(n, -d) / l, 0.0); return uCamAt[i].w * smoothstep(0.02, 0.35, face) * smoothstep(uSharp.x, uSharp.y, uMid[i].z * face / l) * (0.35 + 0.65 * min(1.0, uMid[i].z * face / l / 6.0)); }
+float worth(int i, vec3 p, vec3 n) { if (uWithin[i].z > 0.0 && distance(p.xy, uWithin[i].xy) > uWithin[i].z) return 0.0; vec3 d = p - uCamAt[i].xyz; float l = length(d), face = max(dot(n, -d) / l, 0.0); return uCamAt[i].w * smoothstep(0.02, 0.35, face) * smoothstep(uSharp.x, uSharp.y, uMid[i].z * face / l) * (0.35 + 0.65 * min(1.0, uMid[i].z * face / l / 6.0)); }
 /** the face of the block a wall borrows from: 0 itself, 1 the one across, 2 and 3 round its corners. k, f: its column and how far into it, 0 to 1 */
 vec3 borrowed(int face, vec3 p, vec3 n, vec4 mate, float k, float f, out vec3 m) {
   m = n; if (face == 0) return p; vec2 s = along(n), r = p.xy - mate.xy; float a = dot(r, s), h = abs(dot(r, n.xy));
@@ -214,7 +218,7 @@ uniform highp sampler2D uPlan, uLayMap; uniform vec3 uLay;
 ${COMMON}
 ${SKY}
 /** the haze between that camera and the wall taken out, then all photos to one brightness */
-vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); c = max((c - t.y * (1.0 - k)) / k * t.z, 0.0); float l = max(c.r, max(c.g, c.b)), top = l < 0.68 ? l : 0.68 + 0.24 * (1.0 - exp((0.68 - l) / 0.24)); return c * (top / max(l, 0.001)); } // sunlit stone keeps its marks: no flat white
+vec3 clear_(int i, vec3 c, float w) { vec4 t = uTone[i]; float k = max(exp(-w * t.x), 0.25); c = max((c - t.y * (1.0 - k)) / k * t.z, 0.0); c = max(mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, t.w), 0.0); float l = max(c.r, max(c.g, c.b)), top = l < 0.68 ? l : 0.68 + 0.24 * (1.0 - exp((0.68 - l) / 0.24)); return c * (top / max(l, 0.001)); } // sunlit stone keeps its marks: no flat white
 vec3 shot(int i, vec3 p, vec3 dx, vec3 dy) { vec3 d = p - uCamAt[i].xyz; vec2 c = inPhoto(i, d), a = inPhoto(i, d + dx) - c, b = inPhoto(i, d + dy) - c; return clear_(i, textureGrad(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), vec2(a.x, -a.y), vec2(b.x, -b.y)).rgb, length(d)); }
 /** roofs and streets: the photo picked for this place from above. How p changes from pixel to pixel (dx, dy) is worked out by the caller, before any branch: a driver that finds it inside one runs both sides of it for every pixel */
 vec4 photoAt(vec3 p, vec3 dx, vec3 dy) {
