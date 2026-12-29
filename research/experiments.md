@@ -129180,3 +129180,18 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, relayed: "work on speed fixes for all the layers"; 2026-12-28 on following a plane: "It need to run smoothly") [REPAIR] — Riding with a plane, the layers no longer look for their tiles on every frame (client/src/lib/manyLayers.ts) (v1.0.2016)
+
+**Found.** A camera that rides with a plane moves the picture half a pixel to a pixel a frame. On each of those frames every source (302 layers on) walked the tile tree for the tiles in view and compared them with what it had: the same answer, time after time.
+
+**Changed.** installSourceUpdateBudget: when nothing but the camera asked for an update, and the picture has moved less than 3 pixels since all sources were last asked, for at most a quarter of a second, they are not asked again. A tile that lands, new data, a changed layer, a zoom, another window or a new piece of 3D ground has all of them look in that same frame. A camera that stops has them look once more.
+
+**What can differ.** A tile whose edge comes into view is found up to 3 pixels, or a quarter of a second, later; before, a source could wait several frames for its turn too.
+
+**Timed.** The site's own page without a screen, stand-in data, all 302 layers, 1,200 frames of a ride of 0.6 pixels a frame, two runs each, one after the other; page time a frame, mean. On the live map, 1280 x 551: 18.5 and 19.3 ms before, 15.7 and 15.9 after. With the other waiting speed drafts, 2560 x 1440: 15.5 and 17.0 before, 12.8 and 13.3 after; the slowest one in 20 frames 23.1 and 24.7, now 19.1 and 20.0.
+
+**Not measured yet:** the owner's PC.
+
+**Rollback:** revert, or SMALL_STEP_PX = 0.
+STARVED: no.

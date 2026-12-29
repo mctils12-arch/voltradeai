@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   SOURCE_UPDATE_BUDGET_MS, SOURCE_UPDATE_MIN,
   createFastTileZoom, endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, placementSliceMs,
-  type TileZoomFn,
+  SMALL_STEP_MS, SMALL_STEP_PX, stepPx, type TileZoomFn,
 } from "./manyLayers.ts";
 
 const require = createRequire(import.meta.url);
@@ -199,6 +199,110 @@ test("a new source is updated at once; the terrain's source is in every frame; a
   assert.equal(r.b.stats().owed, 0);
 });
 
+// a map whose camera rides with a plane: MapLibre's own 'move' listener asks, then ours counts
+function riding(o: { ground?: boolean } = {}) {
+  let clock = 0, on: (() => void) | null = null;
+  const calls: string[] = [], tm = (id: string) => ({ update() { calls.push(id); clock += 0.01; } });
+  const camera = { center: { lng: -80.8, lat: 35.2 }, zoom: 12, pitch: 60, bearing: 10, elevation: 200, width: 1280, height: 800 };
+  const keys: string[] = ["a", "b"], tiles = { _renderableTilesKeys: [] as string[], update(_t: unknown, _terrain: unknown) { this._renderableTilesKeys = [...keys]; } };
+  const map = {
+    terrain: o.ground ? { tileManager: tiles } : null, _sourcesDirty: false, _update() { map._sourcesDirty = true; return map; },
+    style: { tileManagers: { imagery: tm("imagery"), a: tm("a"), b: tm("b") } as Record<string, ReturnType<typeof tm>>, _updateSources: (_t: unknown): void => undefined },
+    on(type: string, f: () => void) { assert.equal(type, "move"); on = f; }, off(_: string, f: () => void) { if (on === f) on = null; },
+  };
+  const b = installSourceUpdateBudget(map, { first: ["imagery"], now: () => clock });
+  const px = 360 / 512 / 2 ** 12;
+  const frame = (ms = 16) => {
+    calls.length = 0; clock += ms;
+    if (map._sourcesDirty) { map._sourcesDirty = false; map.style._updateSources(camera); }
+    if (map.terrain) map.terrain.tileManager.update(camera, map.terrain);
+    return calls.length;
+  };
+  return { map, b, camera, keys, tiles, frame, calls, tm, heard: () => on, move: (by = 0.6) => { camera.center.lng += by * px; map._update(); on?.(); } };
+}
+
+test("riding with a plane: the sources look again after three pixels, not on every frame", () => {
+  const r = riding();
+  r.move(); assert.equal(r.frame(), 3);
+  const looks: number[] = [];
+  for (let i = 0; i < 30; i++) { r.move(0.6); looks.push(r.frame()); assert.equal(r.map._sourcesDirty, false); }
+  assert.equal(looks.filter((n) => n === 3).length, 6, "18 pixels, six looks");
+  assert.equal(looks.filter((n) => n === 0).length, 24);
+  assert.equal(r.b.stats().steps, 24);
+  r.b.dispose();
+});
+
+test("... never later than a quarter of a second, however slow the ride", () => {
+  const r = riding();
+  r.move(); r.frame();
+  let t = 0;
+  for (;;) { r.move(0.01); t += 16; if (r.frame(16)) break; assert.ok(t < SMALL_STEP_MS + 32); }
+  assert.ok(t >= SMALL_STEP_MS - 16);
+  r.b.dispose();
+});
+
+test("... and in the same frame when anything but the camera asks, when it zooms or turns, or a source is new", () => {
+  const r = riding();
+  const small = () => { r.move(0.1); assert.equal(r.frame(), 0); };
+  r.move(); r.frame(); small();
+  r.move(0.1); r.map._update(); assert.equal(r.frame(), 3, "a tile landed");
+  small();
+  r.map._update(); assert.equal(r.frame(), 3, "... with the camera still");
+  small();
+  r.camera.zoom += 0.01; r.move(0); assert.equal(r.frame(), 3, "zoom");
+  small();
+  r.camera.bearing += 1; r.move(0); assert.equal(r.frame(), 3, "turn");
+  small();
+  r.camera.width = 1400; r.move(0); assert.equal(r.frame(), 3, "another window");
+  r.map.style.tileManagers.fresh = r.tm("fresh");
+  r.move(0.1); r.frame(); assert.deepEqual(r.calls, ["fresh"], "a new source alone");
+  r.b.dispose();
+});
+
+test("... and when new ground comes in, before it is drawn", () => {
+  const r = riding({ ground: true });
+  r.move(); r.frame(); r.move(0.1); assert.equal(r.frame(), 0);
+  r.move(0.1); assert.equal(r.frame(), 0);
+  r.keys.push("c"); r.move(0.1);
+  assert.equal(r.frame(), 3);
+  r.move(0.1); assert.equal(r.frame(), 0);
+  const patched = r.tiles.update;
+  r.b.dispose();
+  assert.notEqual(r.tiles.update, patched, "undone");
+  assert.equal(r.heard(), null);
+});
+
+test("... and once more when the camera stops", async () => {
+  const r = riding();
+  r.move(); r.frame(); r.move(0.1); assert.equal(r.frame(), 0);
+  await new Promise((done) => setTimeout(done, SMALL_STEP_MS + 60));
+  assert.equal(r.map._sourcesDirty, true, "asked by itself");
+  assert.equal(r.frame(), 3);
+  r.move(0.1); r.frame(); r.b.dispose();
+  await new Promise((done) => setTimeout(done, SMALL_STEP_MS + 60));
+  assert.equal(r.map._sourcesDirty, false, "nothing left behind");
+});
+
+test("stepPx: pixels on the screen, for a shift, a rise, a turn and a zoom; another window is a jump", () => {
+  const a = { center: { lng: 10, lat: 60 }, zoom: 10, pitch: 0, bearing: 0, elevation: 0, width: 1600, height: 1200 };
+  const px = 360 / 512 / 2 ** 10, near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 0.01 * y, `${x} ${y}`);
+  near(stepPx(a, { ...a, center: { lng: 10 + 2 * px, lat: 60 } }), 2);
+  near(stepPx(a, { ...a, center: { lng: 10, lat: 60 + 2 * px * Math.cos(Math.PI / 3) } }), 2);
+  near(stepPx(a, { ...a, elevation: 2 * 40075017 * Math.cos(Math.PI / 3) / 512 / 1024 }), 2);
+  near(stepPx(a, { ...a, bearing: 0.1 }), 1000 * 0.1 * Math.PI / 180);
+  near(stepPx(a, { ...a, zoom: 10.002 }), 1000 * 0.002 * Math.LN2);
+  assert.equal(stepPx(a, { ...a, width: 1601 }), Infinity);
+  assert.equal(stepPx(null, a), Infinity);
+  assert.ok(SMALL_STEP_PX <= 4);
+});
+
+test("contract: the map's own 'move' listener asks once and comes first; ground tiles are listed anew after the sources", () => {
+  const map = ml("ui/map.ts");
+  assert.match(map, /this\.on\('move', \(\) => this\._update\(false\)\);\s*this\.on\('moveend', \(\) => this\._update\(false\)\);\s*this\.on\('zoom', \(\) => this\._update\(true\)\);/);
+  assert.ok(map.indexOf("this.style._updateSources(this.transform)") < map.indexOf("this.terrain.tileManager.update(this.transform, this.terrain)"));
+  assert.match(ml("tile/terrain_tile_manager.ts"), /this\._renderableTilesKeys = \[\];/);
+});
+
 test("dispose puts MapLibre's own functions back; a map without the internals is left alone", () => {
   const r = rig(3, 1);
   r.b.dispose();
@@ -207,7 +311,7 @@ test("dispose puts MapLibre's own functions back; a map without the internals is
   const bare = { style: {} };
   const b = installSourceUpdateBudget(bare);
   assert.deepEqual(bare, { style: {} });
-  assert.deepEqual(b.stats(), { passes: 0, partial: 0, owed: 0 });
+  assert.deepEqual(b.stats(), { passes: 0, partial: 0, owed: 0, steps: 0 });
   b.dispose();
 });
 

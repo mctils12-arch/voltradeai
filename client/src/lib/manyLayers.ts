@@ -56,6 +56,11 @@
 //     camera moves the 2 ms stay (a quarter and a tenth of the frame were
 //     tried: placement then took 40-110 ms of each frame).
 //
+//  7. RIDING WITH A PLANE, EVERY SOURCE LOOKED FOR ITS TILES ON EVERY FRAME,
+//     though the picture moves half a pixel to a pixel between two. They look
+//     again after three pixels, or a quarter of a second, or at once when
+//     anything else asks (see SMALL STEPS at installSourceUpdateBudget).
+//
 // NOTHING IS THINNED: every layer, feature and label is still there. What
 // changes is when work happens. A label can appear a few frames later than
 // before while the map moves, and a layer asks for a newly visible tile a few
@@ -183,13 +188,15 @@ interface BudgetStyle {
 }
 interface BudgetMap {
   style?: BudgetStyle;
-  terrain?: unknown;
+  terrain?: { tileManager?: GroundTiles } | null;
+  on?(type: string, f: () => void): unknown;
+  off?(type: string, f: () => void): unknown;
   _sourcesDirty?: boolean;
   _update?: (updateStyle?: boolean) => unknown;
 }
 export interface SourceUpdateBudget {
-  /** whole passes finished, frames that stopped early, sources still owed */
-  stats(): { passes: number; partial: number; owed: number };
+  /** whole passes finished, frames that stopped early, sources still owed, camera steps too small to look again */
+  stats(): { passes: number; partial: number; owed: number; steps: number };
   dispose(): void;
 }
 
@@ -201,6 +208,26 @@ const cameraKey = (t: unknown): string => {
   const c = (t ?? {}) as CameraLike;
   return `${c.center?.lng},${c.center?.lat},${c.zoom},${c.pitch},${c.bearing},${c.roll},${c.elevation},${c.width},${c.height}`;
 };
+
+/** A camera that has moved less than this since the sources were last gone through is where it was, in pixels ... */
+export const SMALL_STEP_PX = 3;
+/** ... and for this long. */
+export const SMALL_STEP_MS = 250;
+
+/** How far the picture moved between two cameras, in pixels at most, near the middle of the view. */
+export function stepPx(a: CameraLike | null, b: CameraLike): number {
+  if (!a?.center || !b.center || a.zoom === undefined || b.zoom === undefined || a.width !== b.width || a.height !== b.height) return Infinity;
+  const perDeg = (512 / 360) * 2 ** b.zoom, reach = Math.hypot(b.width ?? 0, b.height ?? 0) / 2, r = Math.PI / 180;
+  const lng = (b.center.lng - a.center.lng) * perDeg, lat = ((b.center.lat - a.center.lat) * perDeg) / Math.max(0.05, Math.cos(b.center.lat * r));
+  const up = ((b.elevation ?? 0) - (a.elevation ?? 0)) * (perDeg * 360) / (40075017 * Math.max(0.05, Math.cos(b.center.lat * r)));
+  const turn = ((b.bearing ?? 0) - (a.bearing ?? 0)) * r, tilt = ((b.pitch ?? 0) - (a.pitch ?? 0)) * r, roll = ((b.roll ?? 0) - (a.roll ?? 0)) * r;
+  return Math.hypot(lng, lat) + Math.abs(up) + reach * (Math.abs(turn) + Math.abs(tilt) + Math.abs(roll) + Math.abs(b.zoom - a.zoom) * Math.LN2);
+}
+const cameraOf = (t: unknown): CameraLike => {
+  const c = (t ?? {}) as CameraLike;
+  return { center: c.center && { lng: c.center.lng, lat: c.center.lat }, zoom: c.zoom, pitch: c.pitch, bearing: c.bearing, roll: c.roll, elevation: c.elevation, width: c.width, height: c.height };
+};
+interface GroundTiles { _renderableTilesKeys?: string[]; update?(transform: unknown, terrain: unknown): void }
 
 /**
  * Replace style._updateSources with one that stops after `budgetMs` and goes on
@@ -217,13 +244,20 @@ const cameraKey = (t: unknown): string => {
  *    version kept the budget at rest: live layers asked again before the walk
  *    was over, and the map never reached idle).
  *  · With few layers the budget is never reached and nothing changes.
+ *  · SMALL STEPS (2026-12-29). A camera riding with a plane moves half a pixel to
+ *    a pixel a frame, and on every frame all sources worked out their tiles anew,
+ *    with the same answer. When nothing but the camera asked, and it has moved
+ *    less than SMALL_STEP_PX since they last did, for at most SMALL_STEP_MS, they
+ *    don't. Anything else (a tile that lands, new data, a layer, a zoom) and a new
+ *    piece of 3D ground has them all look in that same frame, and so does a camera
+ *    that stops.
  */
 export function installSourceUpdateBudget(map: unknown, opts: {
   first?: readonly string[]; budgetMs?: number; min?: number; now?: () => number;
 } = {}): SourceUpdateBudget {
   const m = map as BudgetMap;
   const style = m.style;
-  const none: SourceUpdateBudget = { stats: () => ({ passes: 0, partial: 0, owed: 0 }), dispose: () => undefined };
+  const none: SourceUpdateBudget = { stats: () => ({ passes: 0, partial: 0, owed: 0, steps: 0 }), dispose: () => undefined };
   if (!style || typeof style._updateSources !== "function" || typeof m._update !== "function") return none;
 
   const first = new Set(opts.first ?? []);
@@ -235,21 +269,55 @@ export function installSourceUpdateBudget(map: unknown, opts: {
   let asked = true; // something outside asked for an update since the last call
   let after = ""; // the last source served
   let camera = "";
-  let passes = 0, partial = 0;
+  let passes = 0, partial = 0, steps = 0;
+  let asks = 0, moves = 0; // how often an update was asked for, and how often only because the camera moved
+  let from: CameraLike | null = null, since = -Infinity; // the camera all sources were last asked to look from
+  let small = false, rest: ReturnType<typeof setTimeout> | null = null;
 
   const stockUpdate = m._update;
   const stockSources = style._updateSources;
   const askUpdate = function (this: unknown, updateStyle?: boolean): unknown {
-    asked = true;
+    asked = true; asks++;
     return stockUpdate.call(this ?? m, updateStyle);
+  };
+  // MapLibre's own listener, first in the row, has asked by now
+  const onMove = () => { moves++; };
+  // new ground gets its layers in the same frame, also between two looks
+  const ground = new WeakSet<object>(), undoGround: (() => void)[] = [];
+  const watchGround = (g: GroundTiles | undefined) => {
+    if (!g || ground.has(g) || typeof g.update !== "function") return;
+    ground.add(g);
+    const stock = g.update, own = Object.prototype.hasOwnProperty.call(g, "update");
+    let keys = g._renderableTilesKeys?.join();
+    const update = function (this: GroundTiles, transform: unknown, terrain: unknown): void {
+      stock.call(this, transform, terrain);
+      const is = this._renderableTilesKeys?.join();
+      if (is !== keys && small) { from = null; asked = true; camera = ""; style._updateSources!(transform); }
+      keys = is;
+    };
+    g.update = update;
+    undoGround.push(() => { if (g.update === update) { if (own) g.update = stock; else delete g.update; } });
   };
   const updateSources = function (this: BudgetStyle, transform: unknown): void {
     const tms = this.tileManagers ?? {};
     const ids = Object.keys(tms);
-    if (asked) { asked = false; for (const id of ids) owed.add(id); }
+    small = asked && moves > 0 && asks === moves && now() - since < SMALL_STEP_MS && stepPx(from, transform as CameraLike) < SMALL_STEP_PX;
+    asks = moves = 0;
+    if (small) {
+      steps++;
+      asked = false;
+      watchGround(m.terrain?.tileManager);
+      // the camera may stop here: then they look once more
+      if (rest) clearTimeout(rest);
+      rest = setTimeout(() => { rest = null; from = null; askUpdate.call(m); }, SMALL_STEP_MS);
+    } else if (asked) {
+      asked = false; from = cameraOf(transform); since = now();
+      if (rest) { clearTimeout(rest); rest = null; }
+      for (const id of ids) owed.add(id);
+    }
     for (const id of ids) {
       const tm = tms[id];
-      if (!first.has(id) && !tm.usedForTerrain && seen.has(tm)) continue;
+      if (small ? seen.has(tm) : !first.has(id) && !tm.usedForTerrain && seen.has(tm)) continue;
       tm.update(transform, m.terrain);
       seen.add(tm);
       owed.delete(id);
@@ -274,9 +342,13 @@ export function installSourceUpdateBudget(map: unknown, opts: {
   };
   m._update = askUpdate;
   style._updateSources = updateSources;
+  m.on?.("move", onMove);
   return {
-    stats: () => ({ passes, partial, owed: owed.size }),
+    stats: () => ({ passes, partial, owed: owed.size, steps }),
     dispose: () => {
+      m.off?.("move", onMove);
+      if (rest) clearTimeout(rest);
+      for (const undo of undoGround) undo();
       if (m._update === askUpdate) m._update = stockUpdate;
       if (style._updateSources === updateSources) style._updateSources = stockSources;
     },
