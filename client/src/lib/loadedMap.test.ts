@@ -658,6 +658,6 @@ test("contract with the installed maplibre-gl: the pieces these stand on", () =>
 
 test("datamap installs it after the many-layers fixes, on the same map", () => {
   const at = (s: string) => { const i = datamap.indexOf(s); assert.ok(i > 0, s); return i; };
-  assert.ok(at("installLoadedMap(map)") > at("installPlacementPace(map)"));
+  assert.ok(at("installLoadedMap(map)") > at("installPlacementPace(map, undefined, { movingMs"));
   assert.ok(at("installLoadedMap(map)") > at("installSourceUpdateBudget(map"));
 });

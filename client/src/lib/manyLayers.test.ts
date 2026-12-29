@@ -463,7 +463,7 @@ test("datamap uses all seven, in the order they need", () => {
   assert.ok(at("maplibregl.setWorkerCount?.(") < created, "the worker count is read when the map is created");
   assert.ok(at("installFastValidation(map)") > created);
   assert.ok(at("installLabelUpdateFilter(map)") > created);
-  assert.ok(at("installPlacementPace(map)") > created);
+  assert.ok(at("installPlacementPace(map, undefined, { movingMs") > created);
   assert.ok(at("installFastTileZoom(map") > created);
   assert.ok(at("installSourceUpdateBudget(map") > created);
   assert.match(datamap, /endFirstPaintPlacement\(map\);\s*setMapSettled\(true\);\s*\}, 4000\);/, "ended before the settled layers mount");
