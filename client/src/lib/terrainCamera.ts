@@ -140,6 +140,30 @@ function patchRecalculate(tr: TransformLike): void {
   proto[PATCHED] = true;
 }
 
+type FarPlane = (seaPx: number, pitchRad: number, offset: { x: number; y: number }) => void;
+const FAR = Symbol.for("vt.farPlane");
+
+/**
+ * How far the flat map is drawn, when the middle of the view stands above the middle of the window (the time bar is
+ * open). MapLibre 5.24 scales the angle up to the horizon by that shift (_calculateNearFarZIfNeeded), so at a steep tilt
+ * the far plane stood 3 to 9 times nearer than with the bar closed: the ground was cut short of the horizon, and the
+ * haze, which is measured on the far plane, painted it white or in stripes of black, blue and white (the owner's Chrome,
+ * Charlotte and Denver, tilt 70 to 84, 2026-12-28). A shift upward now counts as none: the far plane is where it is with the bar closed. A shift
+ * down is MapLibre's own.
+ */
+export function patchFarPlane(tr: unknown): boolean {
+  const flat = (tr as TransformLike | null)?._mercatorTransform ?? tr;
+  const proto = flat ? (Object.getPrototypeOf(flat) as { _calculateNearFarZIfNeeded?: FarPlane; [FAR]?: boolean }) : null;
+  if (!proto || typeof proto._calculateNearFarZIfNeeded !== "function") return false;
+  if (proto[FAR]) return true;
+  const stock = proto._calculateNearFarZIfNeeded;
+  proto._calculateNearFarZIfNeeded = function (this: unknown, seaPx, pitchRad, offset) {
+    stock.call(this, seaPx, pitchRad, offset.y < 0 ? { x: offset.x, y: 0 } : offset);
+  };
+  proto[FAR] = true;
+  return true;
+}
+
 function poseOf(tr: TransformLike): CameraPose {
   return { center: tr.center, zoom: tr.zoom, pitch: tr.pitch, bearing: tr.bearing, distPx: tr.cameraToCenterDistance, tileSize: tr.tileSize };
 }
@@ -148,6 +172,8 @@ function poseOf(tr: TransformLike): CameraPose {
  *  not have the internals (the map then behaves as stock). */
 export function installTerrainCamera(map: CameraMapLike, settleMs = 120): (() => void) | null {
   if (typeof map._elevateCameraIfInsideTerrain !== "function" || !map.transform) return null;
+
+  patchFarPlane(map.transform);
 
   const lift = (tr: TransformLike): { pitch?: number; zoom?: number } => {
     const terrain = map.terrain;

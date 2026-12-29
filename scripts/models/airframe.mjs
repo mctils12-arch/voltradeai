@@ -286,7 +286,7 @@ export function buildAircraft(sp0, hi = 1) {
     const big = f.H > 3, k = Math.min(1, f.H / 3.4), S0 = f.start ?? 0;
     if (L > 11) { blade(Math.max(L * 0.2, ...panes.flat().map(([q, z]) => sAt(z) + q + 0.9)), true, 0.34 * k, 0.4 * k); blade(L * 0.46, true, 0.34 * k, 0.4 * k); blade(L * 0.27, false, 0.3 * k, 0.36 * k); if (big) blade(L * 0.66, false, 0.3 * k, 0.36 * k); }
     // red beacons above and below
-    const bs = L * 0.4; b.with({ c: hex("#c4252b"), mat: MAT.GLASS }, () => { b.lathe([0, Y(bs), P.top(bs) - 0.01], [0, 0, 1], [[0, 0.09 * k], [0.06 * k, 0.085 * k], [0.12 * k, 0.045 * k], [0.13 * k, 0]], 14); if (L > 11) b.lathe([0, Y(bs), P.bot(bs) + 0.01], [0, 0, -1], [[0, 0.09 * k], [0.06 * k, 0.085 * k], [0.12 * k, 0.045 * k], [0.13 * k, 0]], 14); });
+    const bs = sp.beacon ?? L * 0.4; if (bs) b.with({ c: hex("#c4252b"), mat: MAT.GLASS }, () => { b.lathe([0, Y(bs), P.top(bs) - 0.01], [0, 0, 1], [[0, 0.09 * k], [0.06 * k, 0.085 * k], [0.12 * k, 0.045 * k], [0.13 * k, 0]], 14); if (L > 11) b.lathe([0, Y(bs), P.bot(bs) + 0.01], [0, 0, -1], [[0, 0.09 * k], [0.06 * k, 0.085 * k], [0.12 * k, 0.045 * k], [0.13 * k, 0]], 14); });
     // pitot probes either side of the nose
     if (L > 11 && !sp.engines?.some((e) => e.prop && !e.x)) b.mirror(() => { const s = S0 + f.H * 0.62, th = 1.62, p = skin(s, th, 0), o = skin(s, th, 0.11 * k + 0.03); b.with({ c: hex("#8d949c"), mat: MAT.METAL }, () => { b.cyl(p, o, 0.014, 6, false); b.cyl(o, add(o, [0, 0.2 * k, 0]), 0.011, 6); }); });
     // auxiliary power unit exhaust in the tail cone
