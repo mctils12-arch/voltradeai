@@ -128855,7 +128855,7 @@ STARVED: yes. Queued: the first zoom out's last second, and one set of pieces fo
 
 **Second run in his browser, 19:24 ET.** The silhouettes cost nothing at the change any more, the caps 0.06 s. One frame of 1.08 s was left, 0.89 of it the air's glow round the globe: MapLibre draws it on the globe alone, so nothing on the flat map told of its program. It, the globe's depth and its measuring of the chip are now built ahead by name, once with 3D ground and once without. Standing still 59 frames a second.
 
-**Not measured yet:** the glow in his browser.
+**The glow, 23:08 ET:** no stop left at the change; see the entry on label placement below.
 
 **Rollback:** revert.
 
@@ -128897,7 +128897,7 @@ STARVED: no.
 
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
-**Not measured yet:** his browser.
+**His browser, 23:01 to 23:10 ET Dec 28, live v1.0.1954 and this (with v1.0.1957 and #2310 under it) a few minutes apart, 1280 x 529 at 1.5.** The first fast zoom out of a visit with 43 layers: the longest frame 1,918 ms live, 156 ms with this; names and borders back after 5.9 and 3.3 s; 30 programs ready before the zoom live, 76 with this. All 296 layers on 3D ground, map turning: 42 and 43 frames a second live, 48 and 51 with this; the page's work 22.7 and 17.9 ms a frame. One run each. The PC ran two to three times faster than at 21:00, when live gave 8 in the same view, so figures of different hours don't compare.
 
 **Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
 
