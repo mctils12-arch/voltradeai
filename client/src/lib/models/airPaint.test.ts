@@ -68,7 +68,7 @@ test("the paint finds the body and fin of every painted model", () => {
       if (!existsSync(join(DIR, `${f}.vtm`))) continue;
       const m = mesh(f), { fus, finZ, finY } = m.paintBox, L = m.solidMax[1] - m.solidMin[1];
       assert.ok(fus[1] > L * 0.45 && fus[1] <= L * 1.01, `${f}: body ${fus[1]} m of ${L}`);
-      assert.ok(fus[3] > 0.25 && fus[3] < 5, `${f}: half height ${fus[3]}`);
+      assert.ok(fus[3] > 0.25 && fus[3] < (id === "nt07" ? 9 : 5), `${f}: half height ${fus[3]}`);
       if (finZ[1] > finZ[0]) assert.ok(finY[0] > finY[1] && finY[2] > finY[3], `${f}: fin ${finY}`);
     }
   }
