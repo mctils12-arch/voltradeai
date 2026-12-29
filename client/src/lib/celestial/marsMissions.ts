@@ -46,7 +46,7 @@ export const MARS_SITES: readonly MarsSite[] = [
   {
     id: "perseverance", mission: "Perseverance", agency: "NASA", country: "USA", lat: 18.43556365, lon: 77.23274418, date_utc: "2021-02-18T20:43:49Z",
     outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Jezero crater", active: true, asOf: { sol: 2072, date: "2026-12-18" },
-    status: "Working. 45.3 km driven, the most on any other world",
+    status: "Working. 28.1 miles (45.3 km) driven, the most on any other world",
     source_url: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/M20_waypoints_current.json", second_source_url: "https://pds-geosciences.wustl.edu/m2020/urn-nasa-pds-mars2020_rover_places/document/Mars2020_Rover_PLACES_PDS_SIS.pdf",
     note: "Looks for signs of ancient life in an old river delta and fills tubes with rock for a later mission to bring home. It carried the Ingenuity helicopter.",
     hardware: [{ label: "Landed at", lat: 18.444627, lon: 77.450886 }],
@@ -54,7 +54,7 @@ export const MARS_SITES: readonly MarsSite[] = [
   {
     id: "curiosity", mission: "Curiosity", agency: "NASA", country: "USA", lat: -4.82914945, lon: 137.3896942, date_utc: "2012-08-06T05:17:57Z",
     outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Mount Sharp, Gale crater", active: true, asOf: { sol: 5109, date: "2026-12-20" },
-    status: "Working. 38.6 km driven", source_url: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints_current.json", second_source_url: "https://www.lpi.usra.edu/meetings/lpsc2013/pdf/2534.pdf",
+    status: "Working. 24 miles (38.6 km) driven", source_url: "https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints_current.json", second_source_url: "https://www.lpi.usra.edu/meetings/lpsc2013/pdf/2534.pdf",
     note: "Lowered to the ground on ropes from a hovering rocket stage. It climbs Mount Sharp layer by layer, reading how a wet world dried out. Since December 23, 2026 it is the longest working mission on the ground of Mars.",
     hardware: [{ label: "Landed at", lat: -4.589467, lon: 137.441633 }],
   },
@@ -62,7 +62,7 @@ export const MARS_SITES: readonly MarsSite[] = [
     id: "ingenuity", mission: "Ingenuity", agency: "NASA", country: "USA", lat: 18.49726866, lon: 77.32253449, date_utc: "2021-04-19T00:00:00Z", date_is_day_only: true,
     outcome: "landed", kind: "helicopter", coord_confidence: "surveyed_lro", region: "Valinor Hills, Jezero crater", status: "Grounded since January 18, 2024: its blades broke on the last landing",
     source_url: "https://mars.nasa.gov/mmgis-maps/M20/Layers/json/m20_heli_waypoints.json", second_source_url: "https://science.nasa.gov/mission/mars-2020-perseverance/ingenuity-mars-helicopter/",
-    note: "The first aircraft to fly on another planet. Built for five flights, it made 72 and covered 17 km.",
+    note: "The first aircraft to fly on another planet. Built for five flights, it made 72 and covered 10.5 miles (17 km).",
   },
   {
     id: "insight", mission: "InSight", agency: "NASA", country: "USA", lat: 4.50238417, lon: 135.6234469, date_utc: "2018-11-26T19:52:59Z",
@@ -72,20 +72,20 @@ export const MARS_SITES: readonly MarsSite[] = [
   },
   {
     id: "zhurong", mission: "Tianwen-1 and Zhurong", agency: "CNSA", country: "China", lat: 25.066, lon: 109.925, date_utc: "2021-05-14T23:18:00Z",
-    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Utopia Planitia", status: "Asleep since May 18, 2022 after 1.9 km",
+    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Utopia Planitia", status: "Asleep since May 18, 2022 after 1.2 miles (1.9 km)",
     source_url: "https://www.mdpi.com/2072-4292/13/17/3439", second_source_url: "https://www.uahirise.org/ESP_069665_2055",
-    note: "China's first landing on Mars. The symbol stands at the lander. The Zhurong rover stopped about 1.4 km south of it and did not wake after its winter; its exact last place is not published.",
+    note: "China's first landing on Mars. The symbol stands at the lander. The Zhurong rover stopped 0.9 miles (1.4 km) south of it and did not wake after its winter; its exact last place is not published.",
   },
   {
     id: "opportunity", mission: "Opportunity", agency: "NASA", country: "USA", lat: -2.33153, lon: east(354.6509), date_utc: "2004-01-25T04:55:00Z",
-    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Perseverance Valley, Endeavour crater", status: "Ended June 10, 2018 in a planet-wide dust storm. 45.2 km driven",
+    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Perseverance Valley, Endeavour crater", status: "Ended June 10, 2018 in a planet-wide dust storm. 28.1 miles (45.2 km) driven",
     source_url: "https://science.nasa.gov/mission/mer-opportunity/", second_source_url: PSJ,
     note: "Planned for 90 days and one kilometer, it worked for 14 years.",
     hardware: [{ label: "Landed at", lat: -1.9462, lon: east(354.4734) }],
   },
   {
     id: "spirit", mission: "Spirit", agency: "NASA", country: "USA", lat: -14.60037, lon: 175.52538, date_utc: "2004-01-04T04:26:00Z",
-    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Columbia Hills, Gusev crater", status: "Ended March 22, 2010, stuck in soft sand. 7.7 km driven",
+    outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Columbia Hills, Gusev crater", status: "Ended March 22, 2010, stuck in soft sand. 4.8 miles (7.7 km) driven",
     source_url: "https://science.nasa.gov/mission/mer-spirit/", second_source_url: "https://www.lpi.usra.edu/meetings/lpsc2004/pdf/2189.pdf",
     note: "Opportunity's twin. It climbed the hills beside its landing site and found the traces of hot springs with a wheel that no longer turned.",
     hardware: [{ label: "Landed at", lat: -14.5692, lon: 175.4729 }],
@@ -124,7 +124,7 @@ export const MARS_SITES: readonly MarsSite[] = [
     id: "schiaparelli", mission: "Schiaparelli", agency: "ESA / Roscosmos", country: "Europe", lat: -2.0524, lon: east(353.7924), date_utc: "2016-10-19T14:46:45Z",
     outcome: "crashed", kind: "robotic_lander", coord_confidence: "surveyed_lro", region: "Meridiani Planum", status: "Let go of its parachute too soon and fell",
     source_url: "https://oro.open.ac.uk/56790/1/56790.pdf", second_source_url: "https://www.uahirise.org/ESP_048041_1780",
-    note: "Hit the ground at more than 300 km an hour. From orbit there is a dark spot 2.4 m across; the parachute lies about a kilometer south.",
+    note: "Hit the ground at more than 190 mph (300 km an hour). From orbit there is a dark spot 8 ft (2.4 m) across; the parachute lies about half a mile (1 km) south.",
   },
   {
     id: "mpl", mission: "Mars Polar Lander", agency: "NASA", country: "USA", lat: -76.57, lon: 165.2, date_utc: "1999-12-03T20:01:00Z", date_is_day_only: true,
@@ -142,7 +142,7 @@ export const MARS_SITES: readonly MarsSite[] = [
     id: "mars3", mission: "Mars 3", agency: "Soviet space program", country: "USSR", lat: -45, lon: east(202), date_utc: "1971-12-02T13:50:35Z",
     outcome: "landed", kind: "robotic_lander", coord_confidence: "estimated", about_km: 60, region: "Terra Sirenum", status: "Went silent within 20 seconds",
     source_url: "https://www.jpl.nasa.gov/news/nasa-mars-orbiter-images-may-show-1971-soviet-lander", second_source_url: "https://www.uahirise.org/ESP_031036_1345",
-    note: "The first soft landing on Mars. An object 2.8 km from here in pictures from orbit may be it; that is not confirmed.",
+    note: "The first soft landing on Mars. An object 1.7 miles (2.8 km) from here in pictures from orbit may be it; that is not confirmed.",
   },
   {
     id: "mars2", mission: "Mars 2", agency: "Soviet space program", country: "USSR", lat: -45, lon: 47, date_utc: "1971-11-27T00:00:00Z", date_is_day_only: true,

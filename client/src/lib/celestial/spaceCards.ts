@@ -95,7 +95,7 @@ const dayOf = (iso: string): string => siteDate({ date_utc: iso });
 export function marsCertainty(s: MarsSite): string {
   if (s.coord_confidence === "estimated") return `Only the area is known${s.about_km ? `, give or take ${fmtKm(s.about_km)}` : ""}. It has never been found for certain.`;
   const at = s.asOf ? `This is where NASA last reported it, on ${dayOf(s.asOf.date)}, its Martian day ${s.asOf.sol.toLocaleString("en-US")}. It may have driven on since.` : "The craft itself was found in pictures from orbit.";
-  return `${at} A place on Mars fits a map to within ${fmtMeters(100)} to ${fmtMeters(300)}, so the craft in the picture may stand a little way from the symbol.`;
+  return `${at} Places on Mars are known to within about 1,000 ft (300 m), so the ground around it may be that far off.`;
 }
 
 export function marsSiteCard(id: string): SpaceCard | null {
