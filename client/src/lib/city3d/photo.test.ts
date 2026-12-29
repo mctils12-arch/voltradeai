@@ -75,8 +75,8 @@ test("a lens never folds back into its own picture, and slanted faces pick their
 
 test("a wall wears a photo as a whole or not at all: every piece asks the same columns before it looks for its own place", () => {
   const at = (t: string) => { const i = PLAN_FRAG.indexOf(t); assert.ok(i > 0, t); return i; };
-  assert.ok(at("floor((float(g) + 0.5) / 9.0 * cols)") < at("if (most <= 0.0 || most < least) continue;") && at("if (most <= 0.0 || most < least) continue;") < at("pick = vec4("), "the wall's answer comes before any piece of it is filled");
-  assert.equal(PLAN_FRAG.split("pick = vec4(").length - 1, 2 + 1, "two ways to fill a piece, both after that answer (and the empty start)");
+  assert.ok(at("floor((float(g) + 0.5) / 9.0 * cols)") < at("if (most <= 0.0 || most < least) continue;") && at("if (most <= 0.0 || most < least) continue;") < at("pick = vec4(float("), "the wall's answer comes before any piece of it is filled");
+  assert.equal(PLAN_FRAG.split("pick = vec4(float(").length - 1, 2, "two ways to fill a piece, both after that answer");
   // a wall of more than 26 rows is looked at only so far down: the part that has to be seen counts from there, or no tower of 200 m would ever pass
   assert.match(PLAN_FRAG, /min\(rows, 26\.0\) \* \(face > 0 \? uShare\.y : uShare\.x\)/);
   for (const set of CITY_PHOTO_SETS) { const { more } = photoCams(set, 2048); assert.ok((more.own ?? 0) <= 0.3 && (more.across ?? 0) <= 0.3, `${set.id}: a wall seen by a third is never refused`); }

@@ -129104,7 +129104,7 @@ WHY: each 4 by 7 m piece of a wall decided for itself. Where a photo saw too lit
 SHIPPED: nine columns spread over the wall say first whether enough rows are in sight from under the roof down. All pieces ask the same nine, so the whole wall is filled or the whole wall stays drawn. A piece keeps its own place on the photo when it is in sight all the way down from the roof, or when the four around it are in sight too. Uptown now asks for an eighth of a wall, not a third.
 COUNTED on the tiles that ship, all five photo cities, walls of four rows and more, without the photos' own pixels (what counts as sky is not in it), old rule and new:
 patchy walls Midtown 1,571, London 2,505, Canary Wharf 571, Lower Manhattan 707, Uptown 457; now none. Walls all in photo Midtown 2,734 to 2,969, London 1,859 to 2,108, Canary Wharf 1,112 to 1,246, Lower Manhattan 704 to 844, Uptown 133 to 332. Of the walls that were more than half photo, 23 of 57,493 are drawn now.
-With one place in 20 failing at random as sky, still no patchy wall, and 2 to 5 of 100 fewer walls in photo.
+With one place in 20 failing at random as sky, still no patchy wall, and 1 to 4 of 100 fewer walls in photo.
 NOT CHECKED: seen in a browser, and the time it takes.
 FALSIFIED BY: a wall with photo on one part and our drawing on another, other than where a newer building stands (`gaps`).
 ROLLBACK: revert.
