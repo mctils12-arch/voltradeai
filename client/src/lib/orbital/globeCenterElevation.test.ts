@@ -150,9 +150,9 @@ test("tiles: whichever way the camera looks from under a craft, all the ground i
   tr.resize(DESK.w, DESK.h); installGlobeCenterElevation(tr); setGlobeCenterElevationActive(true);
   type Id = { canonical: { x: number; y: number; z: number } };
   const flat = { terrain: { getMinMaxElevation: () => ({ minElevation: null, maxElevation: null }) } }; // 3D ground on, no heights yet
-  for (const ground3d of [{}, flat]) for (const c of [ISS, HUBBLE, GPS]) for (const tilt of [60, 85, 90, 95, 105, 120, 150, 180]) {
+  for (const ground3d of [{}, flat]) for (const roll of [0, 180]) for (const c of [ISS, HUBBLE, GPS]) for (const tilt of [20, 60, 85, 90, 95, 105, 120, 150, 180]) {
     const range = rangeUnderKm(900, c.altKm, tilt);
-    put(tr, orbitPose(c, range, 30, tilt, vp(tr)));
+    put(tr, orbitPose(c, range, 30, tilt, vp(tr))); (tr as TestTransform & { setRoll(r: number): void }).setRoll(roll);
     const ids = coveringTiles(tr, { tileSize: 256, roundZoom: true, maxzoom: 19, ...ground3d }) as unknown as Id[];
     assert.ok(ids.length < 160, `${ids.length} tiles at ${tilt}`);
     const { at } = orbitCamera(c, range, 30, tilt), inv = globeHalf(tr)!._globeViewProjMatrixNoCorrectionInverted;
