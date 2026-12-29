@@ -60,14 +60,15 @@ export function quietTiles(manager: object | null | undefined): () => void {
     let sent = calm.get(list); // the parts each tile had when nothing of it was left to send
     if (any(state.stateChanges) || any(state.deletedStates)) { state.coalesceChanges(this._inViewTiles, this.map?.painter ?? null); sent = undefined; }
     if (!sent) calm.set(list, sent = []);
+    let changed = any(images.updatedImages);
     for (let i = 0; i < list.length; i++) {
       const t = list[i], atlas = t.imageAtlas;
-      if (!atlas && !t.glyphAtlasImage && t.buckets && t.buckets === sent[i]) continue;
+      if (t.buckets && t.buckets === sent[i] && !t.glyphAtlasImage && (!atlas || (atlas.uploaded && !changed && atlas.haveRenderCallbacks && !atlas.haveRenderCallbacks.length))) continue;
       let send = !!t.glyphAtlasImage || (!!atlas && !atlas.uploaded);
       if (!send && t.buckets) for (const b of parts(t)) if (waits(b)) { send = true; break; }
       if (send) t.upload(context); else if (t.buckets && parts(t).length) sent[i] = t.buckets;
       // a moving picture among its icons, or one that was changed
-      if (atlas && (!atlas.haveRenderCallbacks || atlas.haveRenderCallbacks.length || any(images.updatedImages))) t.prepare(images);
+      if (atlas && (!atlas.haveRenderCallbacks || atlas.haveRenderCallbacks.length || any(images.updatedImages))) { t.prepare(images); changed = any(images.updatedImages); }
     }
   };
   proto.prepare = quiet;
