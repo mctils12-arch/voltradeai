@@ -2959,6 +2959,35 @@ const C340 = traced({
     mouth(2.28, 1.76, 0.04, 0.09, 0.055), mouth(1.72, 1.76, 0.04, 0.09, 0.055)],
   gear: { z: -1.16, nose: [0.52, 0.21, 1], main: [[3.69, 1.97, 0.26, 1]] },
 });
+const jetstream = (d, x, D) => [ // the engine pods and their exhausts, d metres along from the 41's
+  tube(x, [[6.52 + d, 0.42, 0.28, 0.3], [6.72 + d, 0.36, 0.34, 0.38], [7.0 + d, 0.27, 0.4, 0.49], [7.6 + d, 0.18, 0.43, 0.6], [8.6 + d, 0.08, 0.44, 0.62], [9.5 + d, 0.05, 0.38, 0.48], [10.2 + d, 0.1, 0.24, 0.26], [10.5 + d, 0.13, 0.15, 0.15]], 0.72),
+  mouth(x, 6.8 + d, 0.03, 0.2, 0.07),
+  ({ b, Y, hi }) => b.mirror(() => b.with({ c: hex("#8f857a"), mat: MAT.METAL }, () => b.cyl([x, Y(10.3 + d), 0.13], [x, Y(10.8 + d), 0.15], 0.13, hi ? 14 : 5)))];
+const JS41 = traced({
+  id: "js41", name: "BAe Jetstream 41", L: 19.25, span: 18.42, x0: 30, y0: 352, k: 77.9, nose: "jet", ref: "the Jetstream three-view on doc8643.com, all three views traced (its proportions are the 41's); maker's figures: length 63 ft 2 in, span 60 ft 5 in",
+  top: [[30, 350], [36, 341], [48, 333], [80, 319], [130, 301], [165, 289], [210, 275], [246, 240], [265, 228], [290, 220], [340, 217], [600, 215], [1060, 208], [1180, 212], [1290, 226], [1380, 243], [1440, 259], [1466, 266]],
+  bot: [[30, 354], [38, 362], [52, 368], [80, 371], [130, 374], [350, 376], [480, 373], [540, 376], [600, 388], [650, 397], [860, 399], [960, 391], [1060, 366], [1230, 333], [1350, 300], [1440, 281], [1466, 272]],
+  wid: [[0, 0.03], [0.1, 0.18], [0.3, 0.32], [0.53, 0.42], [1.2, 0.58], [1.78, 0.7], [2.96, 0.92], [4.3, 0.99], [13.1, 0.99], [14.6, 0.89], [16.7, 0.5], [18.1, 0.2], [18.43, 0.08]], n: 0.96,
+  panes: [[[null, 273], [257, 277], [271, 244], [null, 241]], [[265, 277], [292, 277], [296, 243], [277, 243]], [[299, 277], [327, 277], [327, 243], [303, 243]]],
+  windows: [490, 560, 603, 647, 690, 737, 787, 833, 880, 925].map((x) => ({ s0: (x - 30) / 77.9, s1: (x - 30) / 77.9, n: 1, z: 1.12, w: 0.34, h: 0.46, e: 0.85 })),
+  doors: [{ s: 4.67, w: 0.7, z0: -0.14, z1: 1.42, side: -1 }, { s: 14.7, w: 1.25, z0: 0.24, z1: 1.4, side: -1 }], stripe: [{ s0: 1.4, s1: 16.0, z0: 0.3, z1: 0.95, w: 0.16, taper: true }],
+  wing: [[0, 8.1, 2.5, -0.5], [1.0, 8.16, 2.4, -0.42], [3.1, 8.26, 2.0, -0.15], [8.9, 8.47, 0.9, 0.58]], tip: [[9.1, 8.6, 0.72, 0.61], [9.21, 8.76, 0.48, 0.63]],
+  flaps: [{ x0: 1.15, x1: 2.55, c: 0.76 }, { x0: 3.6, x1: 6.1, c: 0.76 }, { x0: 6.2, x1: 8.8, c: 0.76 }],
+  tailSlot: SLOT.TAIL, htail: [[0.05, 16.55, 1.76, 2.44], [3.18, 17.18, 0.82, 2.5], [3.34, 17.32, 0.6, 2.5]],
+  le: [[1308, 235], [1308, 151], [1330, 138], [1362, 113], [1440, 34], [1458, 20]], te: [[1446, 266], [1469, 230], [1500, 130], [1526, 24]], dorsal: [[1060, 207], [1310, 150]], hinge: 0.62,
+  engines: [{ prop: true, x: 3.05, s: 6.5, z: 0.42, D: 2.9, blades: 5, chord: 0.2, spin: { r: 0.29, len: 0.62 } }],
+  extra: jetstream(0, 3.05),
+  gear: { z: -1.41, nose: [2.1, 0.23, 2], main: [[9.4, 3.05, 0.34, 2]] },
+});
+// the 31 is the 41 with 2.51 m less body ahead of the wing and 2.36 m less behind it, and a shorter wing
+const JS32 = splice(JS41, "js32", "BAe Jetstream 31 / Super 31", 14.38, [[5.2, -2.51], [12.2, -2.36]], { ref: "the Jetstream 41's traced nose, tail and engines with the 31's shorter body and wing; maker's figures: length 47 ft 2 in, span 52 ft", span: 15.85, extra: jetstream(-2.51, 2.75) });
+for (const w of JS32.wing.secs) if (w.x > 3) w.x = 3 + (w.x - 3) * 0.78; // the wing drawn in from 9.21 m to 7.92
+for (const w of JS32.wing.tip) w.x -= 1.29;
+Object.assign(JS32.engines[0], { x: 2.75, D: 2.69, blades: 4 }); JS32.gear.main[0][1] = 2.75;
+JS32.wing.flaps = [{ x0: 1.15, x1: 2.3, c: 0.76 }, { x0: 3.25, x1: 5.3, c: 0.76 }, { x0: 5.4, x1: 7.55, c: 0.76 }];
+JS32.fus.bot = [...JS32.fus.bot.filter(([s]) => s < 4.05), [4.1, -0.31], [4.9, -0.36], [5.5, -0.46], [7.6, -0.47], [8.6, -0.32], ...JS32.fus.bot.filter(([s]) => s > 10)]; // no lowered wing box under the 31
+JS32.fus.top = JS32.fus.top.filter(([s], i, q) => i < 11 || (s > 8 && s >= q[i - 1][0]));
+JS32.doors = [{ s: 9.75, w: 0.84, z0: 0.02, z1: 1.42, side: -1 }]; JS32.windows = Array.from({ length: 8 }, (_, i) => ({ ...JS41.windows[0], s0: 3.75 + i * 0.72, s1: 3.75 + i * 0.72 }));
 const PAY2 = traced({
   id: "pay2", name: "Piper Cheyenne II", L: 10.57, span: 13.01, x0: -1385, y0: 365, k: 128.7, nose: "jet", ref: "the Cheyenne II three-view on doc8643.com, all three views traced; Piper figures: length 34 ft 8 in, span 42 ft 8 in over the tip tanks",
   top: flip([[1385, 363], [1378, 349], [1345, 335], [1250, 312], [1150, 290], [1062, 277], [1030, 257], [1000, 241], [960, 225], [920, 218], [600, 218], [500, 222], [370, 237], [200, 253], [105, 266]]),
@@ -2992,4 +3021,4 @@ const C441 = traced({
   extra: [tube(2.5, [[2.37, 0.16, 0.22, 0.23], [2.44, 0.14, 0.27, 0.3], [2.7, 0.09, 0.33, 0.39], [3.4, 0.03, 0.36, 0.44], [4.3, 0, 0.34, 0.41], [5.0, -0.05, 0.28, 0.33], [5.6, -0.09, 0.2, 0.21], [5.95, -0.11, 0.1, 0.1]], 0.85), mouth(2.5, 2.4, -0.09, 0.13, 0.05)],
   gear: { z: -1.22, nose: [1.2, 0.21, 1], main: [[4.98, 2.12, 0.27, 1]] },
 });
-export const LIGHT = [PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+export const LIGHT = [JS41, JS32, PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
