@@ -6,7 +6,7 @@
  * reader, and memory is three quarters of the hosting bill. V8's sampling heap
  * profiler answers it without a heap snapshot (which would stop the trading
  * loop for seconds): it notes the call stack of about one allocation per
- * SAMPLE_BYTES and forgets the note when that memory is freed, so what is left
+ * HEAP_SAMPLE_BYTES and forgets the note when that memory is freed, so what is left
  * is an estimate of the live heap by the function that allocated it.
  *
  * COST. Sampling itself: no slowdown outside run-to-run noise (3 million
@@ -27,7 +27,7 @@
 import inspector from "node:inspector";
 import { heapDiagEnabled } from "./heapDiag";
 
-export const SAMPLE_BYTES = 1024 * 1024;
+export const HEAP_SAMPLE_BYTES = 1024 * 1024;
 /** the hour in New York in which the day's one reading is taken */
 export const READ_HOUR_ET = 3;
 export const CHECK_EVERY_MS = 10 * 60_000;
@@ -72,7 +72,7 @@ export function startLiveHeap(env: NodeJS.ProcessEnv = process.env): boolean {
   try {
     const s = new inspector.Session();
     s.connect();
-    s.post("HeapProfiler.startSampling", { samplingInterval: SAMPLE_BYTES }, (err) => {
+    s.post("HeapProfiler.startSampling", { samplingInterval: HEAP_SAMPLE_BYTES }, (err) => {
       if (err) console.error("[live-heap] sampling did not start:", err.message);
     });
     session = s;
@@ -114,7 +114,7 @@ function readNow(now: number): void {
   session?.post("HeapProfiler.getSamplingProfile", (err, res) => {
     if (err) { console.error("[live-heap] reading failed:", err.message); return; }
     const s = summarize(res.profile.head as ProfileNode, (u) => u !== "" && !u.startsWith("node:") && !u.includes("/node_modules/"));
-    last = { read_at: new Date(now).toISOString(), total_mb: s.total, sample_kb: SAMPLE_BYTES / 1024, read_ms: Math.round(performance.now() - t0), rows: s.rows };
+    last = { read_at: new Date(now).toISOString(), total_mb: s.total, sample_kb: HEAP_SAMPLE_BYTES / 1024, read_ms: Math.round(performance.now() - t0), rows: s.rows };
   });
 }
 
