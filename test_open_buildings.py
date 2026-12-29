@@ -33,10 +33,40 @@ def test_height_then_floors_then_a_guess():
     assert B.height_of({"height": 0, "num_floors": 0}) == (None, "guess")
 
 
+def test_floors_somebody_counted_beat_a_height_a_program_guessed():
+    by = lambda d: {"sources": [{"property": "", "dataset": "OpenStreetMap"}, {"property": "/properties/height", "dataset": d}]}  # noqa: E731
+    assert B.height_of({"height": 26.7, "num_floors": 75, **by("Microsoft ML Buildings")}) == (75 * B.FLOOR_M + 1, "floors")
+    assert B.height_of({"height": 6.4, "num_floors": 2, **by("Microsoft ML Buildings")}) == (6.4, "height"), "a house: the two agree well enough"
+    assert B.height_of({"height": 26.7, "num_floors": None, **by("Microsoft ML Buildings")}) == (26.7, "height"), "nothing better is known"
+    assert B.height_of({"height": 5.9, "num_floors": 10, **by("USGS Lidar")})[1] == "floors", "built after the scan"
+    assert B.height_of({"height": 142.2, "num_floors": 37, **by("USGS Lidar")}) == (142.2, "height")
+    assert B.height_of({"height": 75.0, "num_floors": 80, "sources": [{"property": "", "dataset": "OpenStreetMap"}]}) == (75.0, "height"), "a mapper's own height stays"
+
+
+def test_a_tower_the_source_has_wrong_gets_its_published_height():
+    pinnacle = "48368bf5-55ba-41c3-a258-75d51b54dc60"
+    assert B.height_of({"id": pinnacle, "height": 26.7, "num_floors": 75}) == (233.2, "height")
+    assert drawn([row(pinnacle, 0, 0, 2, 2, height=26.7)], [])[pinnacle] == [(0, 233.2)]
+    assert all(len(k) == 36 and 15 < v < 330 for k, v in B.HEIGHTS.items())
+
+
 def test_a_guess_is_the_middle_of_the_near_known_ones_of_its_size():
     xy = np.array([[i * 20.0, 0] for i in range(12)] + [[9000.0, 0]])
     h = B.guess_heights(xy, [300] * 13, [10.0] * 5 + [None] + [12.0] * 6 + [None])
     assert 10 <= h[5] <= 12 and h[12] == 12.0, "nothing near: the middle of all of its size"
+
+
+def test_a_guess_never_makes_a_tower_of_its_own():
+    h = B.guess_heights(np.array([[i * 20.0, 0] for i in range(12)]), [300] * 12, [150.0] * 5 + [None] + [180.0] * 6)
+    assert h[5] == B.GUESS_MAX and h[0] == 150
+
+
+def test_a_tower_drawn_as_wide_as_its_block_is_cut_to_the_tower():
+    for id, (at, low) in B.WINGS.items():
+        x, y = np.mean([p[0] for p in at]), np.mean([p[1] for p in at])
+        b = {"id": id, "geometry": mapping(box(x - .0006, y - .0006, x + .0006, y + .0006)), "height": 200.0}
+        (_, _, tower), (_, _, rest) = [(0, 0, d) for d in B.shapes([b], [])[0][0][2]]
+        assert (tower[2], tower[3], rest[3]) == (0, 200, low) and tower[1].area < rest[1].area and tower[1].intersection(rest[1]).area < 1
 
 
 def test_parts_replace_the_outline_when_they_fill_it():

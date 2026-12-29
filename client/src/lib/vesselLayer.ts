@@ -176,7 +176,7 @@ export class VesselLayer implements CustomLayerInterface {
     if (!this.one.size) return false;
     this.shownPx = px;
     this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
-      this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }));
+      this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }), this.one.boxOf(gl, this.map, this.frame, { dateMs: Date.now() }));
     return true;
   }
 
