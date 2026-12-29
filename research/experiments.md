@@ -128714,7 +128714,7 @@ STARVED: no.
 
 **Built.** A picture no tile in view uses is freed after 5 seconds, at once when the pool is over 256 MB; a map at rest looks once more by the clock. A view that needs more than 256 MB (16 tiles or more) gets the nearest in full and the farthest at half the size, and a far one is drawn again in full when it comes nearer. Of spare tile textures 8 MB of each size are kept.
 
-**The picture is the same** in every view of up to 15 ground tiles. Beyond that the tiles on the horizon have 1,024 dots a side, about as many as they cover on the screen (600 to 1,900 in his window).
+**The picture is the same** in every view of up to 15 ground tiles. Beyond that the tiles on the horizon have 1,024 dots a side, about as many as they cover on the screen (800 to 1,600 across at 1920 x 950, 68 degrees).
 
 **Bench** (groundPictures.test.ts, MapLibre's own pool, every byte counted): 200 frames through views of 4 to 18 tiles never pass the limit by more than one picture; back to the earlier view within 5 seconds draws nothing again; no view is ever drawn in two goes.
 
