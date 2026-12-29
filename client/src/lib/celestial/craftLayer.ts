@@ -7,7 +7,8 @@ import { OrbitCurve, type CurveView } from "./orbitCurve";
 import { compressDistance } from "./scaleModel";
 import { craftOffsetM, type CraftDraw } from "./deepSpace";
 import type { CraftHome } from "@shared/deepSpace";
-import type { NamedSpot } from "./spaceTargets";
+import { placeName, type NameSide, type NamedSpot } from "./spaceTargets";
+import { edgedText, spaceFont } from "./spaceText";
 import type { CraftState } from "./craftFacts";
 
 interface V { x: number; y: number; z: number }
@@ -15,7 +16,7 @@ export const CRAFT_HIT_R = 11;
 /** a loop smaller than this on the screen stays in its body's name, px from its middle. */
 export const CRAFT_FOLD_PX = 14;
 const CROWD_PX = 13;
-const FONT = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+const FONT = spaceFont(12);
 /** How hard each body pulls, km³/s² (JPL). */
 const GM: Record<CraftHome, number> = { sun: 1.327e11, mercury: 22_032, earth: 398_600, moon: 4_903, mars: 42_828, jupiter: 1.267e8 };
 
@@ -94,6 +95,7 @@ export function foldCraft(defs: readonly CraftDef[], pos: Record<string, V>, v: 
 }
 
 export class CraftLayer {
+  private sides = new Map<string, NameSide>();
   private curves = new Map<string, { c: OrbitCurve; track: unknown; span: number; squeeze: number }>();
 
   private curve(d: CraftDef, p: CraftPaint): OrbitCurve {
@@ -199,20 +201,19 @@ export class CraftLayer {
     const taken = p.taken.slice();
     for (const n of names) {
       if (!p.names && n.d.id !== p.picked) continue;
-      const box = { x: n.x + CRAFT_HIT_R + 1, y: n.y - 8, w: c.measureText(n.d.name).width, h: 15 };
-      if (taken.some((b) => box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y)) continue;
-      taken.push(box);
-      n.spot.label = box;
-      c.lineWidth = 3; c.strokeStyle = "rgba(4,8,16,0.75)"; c.strokeText(n.d.name, box.x, n.y);
-      c.fillStyle = n.d.draw.state === "working" || n.d.draw.state === "unsure" ? "rgba(196,236,250,0.96)" : "rgba(176,186,202,0.95)";
-      c.fillText(n.d.name, box.x, n.y);
+      const put = placeName(n, CRAFT_HIT_R, c.measureText(n.d.name).width, taken, this.sides.get(n.d.id));
+      if (!put) continue;
+      this.sides.set(n.d.id, put.side);
+      taken.push(put.box);
+      n.spot.label = put.box;
+      edgedText(c, n.d.name, put.box.x, put.box.y + 8, n.d.draw.state === "working" || n.d.draw.state === "unsure" ? "rgba(196,236,250,0.96)" : "rgba(176,186,202,0.95)");
     }
     c.restore();
     return { spots, fastestPxPerS: fastest };
   }
 
   /** Lets go of the kept paths: all this layer holds. */
-  dispose(): void { this.curves.clear(); }
+  dispose(): void { this.curves.clear(); this.sides.clear(); }
 }
 
 // ── Law IV budget: strokes and glyphs on the space view's own 2D canvas, no textures and no buffers of its own. ──
