@@ -29,7 +29,7 @@ import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
 import { ADSB_FI } from "./providers/aircraft/adsbfi";
 import { legacyCallAllowed } from "./providers/aircraft/index";
-import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { TURN_ORDER, providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 import { AREA_NM, localHour, metres } from "./airportArrivals";
 import type { AircraftPoint } from "./datacoreArchive";
@@ -71,7 +71,7 @@ export interface GroundWatch { round(): Promise<"off" | "hours" | "fresh" | "tur
 export function createGroundWatch(deps: {
   center: { lat: number; lon: number }; tz: string;
   fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number; publish?: (b: FixBatch) => void;
-  budget?: Pick<ProviderBudget, "reserve"> | null; lane?: Pick<ProviderLane, "send" | "heldUntil"> | null; sleep?: (ms: number) => Promise<void>;
+  budget?: Pick<ProviderBudget, "acquire"> | null; lane?: Pick<ProviderLane, "send" | "heldUntil"> | null; sleep?: (ms: number) => Promise<void>;
 }): GroundWatch {
   const env = deps.env ?? process.env, now = deps.now ?? Date.now, publish = deps.publish ?? publishFixes, fetchImpl = deps.fetchImpl ?? fetch;
   const budget = deps.budget !== undefined ? deps.budget : providerBudget(GROUND_PROVIDER);
@@ -98,9 +98,8 @@ export function createGroundWatch(deps: {
       if (localHour(t, deps.tz) < FIRST_HOUR) { c.hours++; return "hours"; }
       if (okAt != null && t - okAt < GROUND_POLL_MS) { c.fresh++; return "fresh"; }
       if (!lane || !budget || lane.heldUntil()) { c.turn++; return "turn"; }
-      const wait = budget.reserve(t, GROUND_CALLER, TURN_WAIT_MS);
-      if (wait == null) { c.turn++; return "turn"; }
-      if (wait > 0) await sleep(wait);
+      // last in the line: people looking at a map and the watched planes go first
+      if (!(await budget.acquire(GROUND_CALLER, TURN_WAIT_MS, sleep, now, { rank: TURN_ORDER.ground, asked: t }))) { c.turn++; return "turn"; }
       const ac = new AbortController();
       let limit: ReturnType<typeof setTimeout> | undefined;
       try {
