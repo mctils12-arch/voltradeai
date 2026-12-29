@@ -128550,7 +128550,9 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 **So, added.** The page hands the silhouettes and flight tracks the globe's kind always (oneShaderKind), as the other 3D layers have it: one program, built when the map opens. A program begun early is asked about once in a spare moment, so whoever takes it has the answer. And the caps no longer ask the chip for its limit right after handing it their picture.
 
-**Not measured yet:** these last three in his browser.
+**Second run in his browser, 19:24 ET.** The silhouettes cost nothing at the change any more, the caps 0.06 s. One frame of 1.08 s was left, 0.89 of it the air's glow round the globe: MapLibre draws it on the globe alone, so nothing on the flat map told of its program. It, the globe's depth and its measuring of the chip are now built ahead by name, once with 3D ground and once without. Standing still 59 frames a second.
+
+**Not measured yet:** the glow in his browser.
 
 **Rollback:** revert.
 
@@ -128565,6 +128567,8 @@ STARVED: yes. Queued: the end of a round of label placement in small parts, and 
 **The same labels.** labelStage.test.ts runs MapLibre's own end of a round beside ours for 58 rounds of twelve layers in six kinds, with tiles arriving, leaving and being renumbered in the middle: every corner, hidden mark, flag and state the same, the fades' step being given to both. In a map that draws evenly the hand-over comes within one frame of where it was expected.
 
 **Also: what lies on which piece of 3D ground is kept (loadedMap.ts J).** With 3D ground, MapLibre sorted the tiles of every source into the ground's tiles on every frame and made the text that says whether that changed: 2.7 ms for 130 sources on the test bench. A source whose tiles, data and ground are those of the last frame is passed over: 0.7 ms. drapedSources.test.ts flies MapLibre's own class beside it for 400 frames of changing tiles, data, layers and ground, a moved picture among them: the same tiles on the same ground, drawn again in the same frames.
+
+**Also: a layer's styling is worked out when something it goes by has changed (loadedMap.ts C).** In the owner's browser with 294 layers a moving frame spent 4.6 ms on it: one layer's new colour made MapLibre work out all of them. At the same zoom, with nothing of its own changed, no fade and no crossfade under way, a layer keeps what it has. styledLayers.test.ts runs MapLibre's own style beside it for 1,500 frames of zooms, colours, layouts, images, map variables and swapped layers: every value the same, for less than half the work. And the list of a source's tiles in view, asked for four times a frame, is made once.
 
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 

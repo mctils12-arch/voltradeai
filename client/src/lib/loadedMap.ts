@@ -17,7 +17,9 @@
 //     frame. It is given the layers that have a tile in view.
 //  C. styleActiveLayersOnly(): every zoom step evaluated the paint and layout
 //     of every layer. A layer with no tile in view is evaluated when it gets
-//     one, before anything reads it.
+//     one, before anything reads it. And at a zoom it was evaluated at, with
+//     nothing of its own changed and nothing fading, a layer is left as it is:
+//     one layer's new colour made all of them be worked out again.
 //  D. uploadHeightsOnce(): the seafloor relief sent the same height picture to
 //     the graphics chip on every draw. It is sent when it has changed.
 //  E. rememberTileOrder(): five times a frame each source listed and sorted
@@ -72,6 +74,7 @@ interface StyleLike {
   _layers?: Record<string, LayerLike>;
   tileManagers?: Record<string, ManagerLike>;
   _updatedPaintProps?: Record<string, unknown>;
+  _updatedLayers?: Record<string, unknown>; _updatedSources?: Record<string, unknown>; _changed?: boolean; _globalState?: object; _availableImages?: unknown;
   update?(...args: unknown[]): unknown;
   _updateSources?(...args: unknown[]): unknown;
 }
@@ -199,6 +202,8 @@ export function drawActiveLayersOnly(map: unknown): Restore {
 
 // ── C. evaluate the styling of the layers that have a tile in view ──────────
 
+interface Params { zoom: number; fadeDuration?: number; zoomHistory?: { lastIntegerZoom?: number }; crossFadingFactor?(): number }
+
 export function styleActiveLayersOnly(map: unknown): Restore {
   const style = (map as MapLike | null)?.style;
   const stockUpdate = style?.update, stockSources = style?._updateSources;
@@ -210,6 +215,23 @@ export function styleActiveLayersOnly(map: unknown): Restore {
   const fading = new Set<string>();
   // while style.update runs, a layer without a tile only notes that it is behind
   const later = function (this: LayerLike, ...args: unknown[]): void { last = args; behind.add(this.id); };
+  // What a layer's styling was last worked out from. The zoom, the crossfade of patterns
+  // after a whole zoom level, the images there are and the map's own variables are all
+  // it goes by; a fade of its own goes by the clock and is worked out to its end.
+  interface From { layer: LayerLike; key: string; images: unknown }
+  const done = new Map<string, From>();
+  const nothing = (): void => undefined;
+  const basis = (s: StyleLike, p: Params): string | null => {
+    if (typeof p?.crossFadingFactor !== "function" || !p.zoomHistory) return null;
+    const f = p.crossFadingFactor();
+    return f === 1 ? `${p.zoom} ${p.zoomHistory.lastIntegerZoom} ${p.fadeDuration} ${s._globalState ? JSON.stringify(s._globalState) : ""}` : null;
+  };
+  const note = (s: StyleLike, l: LayerLike, key: string | null) => {
+    if (key === null || l.hasTransition?.()) done.delete(l.id); else done.set(l.id, { layer: l, key, images: s._availableImages });
+  };
+  /** whatever changed in the style says which layers it is about */
+  const named = (s: StyleLike) => { const any = (o?: object) => { for (const _ in o) return true; return false; };
+    return !s._changed || ((any(s._updatedPaintProps) || any(s._updatedLayers)) && !any(s._updatedSources)); };
   const catchUp = (s: StyleLike) => {
     if (!behind.size || !last) return;
     const inView = sourcesInView(s);
@@ -217,7 +239,7 @@ export function styleActiveLayersOnly(map: unknown): Restore {
       const l = s._layers?.[id];
       if (l && !isActive(l, inView)) continue;
       behind.delete(id);
-      if (l) (l.recalculate as (...a: unknown[]) => void)(...last);
+      if (l) { (l.recalculate as (...a: unknown[]) => void)(...last); note(s, l, basis(s, last[0] as Params)); }
     }
   };
   const update = function (this: StyleLike, ...args: unknown[]): unknown {
@@ -225,17 +247,27 @@ export function styleActiveLayersOnly(map: unknown): Restore {
     const inView = sourcesInView(this);
     const skipped: LayerLike[] = [];
     for (const id in this._updatedPaintProps) fading.add(id);
+    const key = basis(this, args[0] as Params), some = key !== null && named(this), worked: LayerLike[] = [];
     for (const id in layers) {
       const l = layers[id] as LayerLike & { paint?: unknown };
       // never evaluated yet (no paint): evaluate it once, other code may read it
-      if (isActive(l, inView) || fading.has(id) || l.paint === undefined || typeof l.recalculate !== "function") { behind.delete(id); continue; }
+      if (isActive(l, inView) || fading.has(id) || l.paint === undefined || typeof l.recalculate !== "function") {
+        const from = some && !behind.has(id) && !fading.has(id) && !this._updatedLayers?.[id] && !l.hasTransition?.() ? done.get(id) : undefined;
+        if (from && from.layer === l && from.key === key && from.images === this._availableImages && l.paint !== undefined && typeof l.recalculate === "function") { l.recalculate = nothing; skipped.push(l); }
+        else { behind.delete(id); worked.push(l); }
+        continue;
+      }
       l.recalculate = later;
       skipped.push(l);
     }
+    let whole = false;
     try {
-      return stockUpdate.apply(this, args);
+      const r = stockUpdate.apply(this, args);
+      whole = true;
+      return r;
     } finally {
       for (const l of skipped) delete l.recalculate; // back to the class's own
+      if (whole) { for (const l of worked) if (layers[l.id] === l) note(this, l, key); } else done.clear();
       for (const id of fading) if (!layers[id]?.hasTransition?.()) fading.delete(id);
     }
   };
@@ -309,8 +341,9 @@ interface OrderedView {
   deleteTileById?(...a: unknown[]): unknown;
   handleWrapJump?(...a: unknown[]): unknown;
 }
-interface OrderMemo { tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
+interface OrderMemo { coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
 interface OrderedManager {
+  transform?: { bearingInRadians?: number };
   _inViewTiles?: OrderedView;
   getRenderableIds?(symbolLayer?: boolean): string[];
   getVisibleCoordinates?(symbolLayer?: boolean): object[];
@@ -334,7 +367,7 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   const mgr = Object.getPrototypeOf(manager) as OrderedManager;
   const proto = Object.getPrototypeOf(view) as OrderedView & { __vtOrder?: true };
   const { getRenderableIds: stock, setTile, deleteTileById, handleWrapJump } = proto;
-  const stockCoords = mgr.getVisibleCoordinates;
+  const stockCoords = mgr.getVisibleCoordinates, stockIds = mgr.getRenderableIds;
   if (proto.__vtOrder || typeof stock !== "function" || typeof stockCoords !== "function" || typeof setTile !== "function"
     || typeof deleteTileById !== "function" || typeof handleWrapJump !== "function") return noOrder;
   // the tiles as an array, until one is added or removed: walking the object
@@ -374,7 +407,10 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   mgr.getVisibleCoordinates = function (this: OrderedManager, symbolLayer?: boolean): object[] {
     const v = this._inViewTiles, tiles = v?._tiles;
     if (!tiles || typeof this.getRenderableIds !== "function") return stockCoords.call(this, symbolLayer);
-    return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
+    if (this.getRenderableIds !== stockIds) return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
+    // asked four times a frame for every source; the list handed out is the caller's own to turn round
+    const m = order(v, this.transform?.bearingInRadians ?? 0, symbolLayer);
+    return (m.coords ??= m.keys.map((id) => tiles[id].tileID)).slice();
   };
   proto.__vtOrder = true;
   return {

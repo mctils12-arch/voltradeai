@@ -267,8 +267,10 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
   const stock = InViewTiles.prototype.getRenderableIds;
   class Manager {
     _inViewTiles = new InViewTiles();
-    bearing = 0;
-    getRenderableIds(s?: boolean): string[] { return this._inViewTiles.getRenderableIds(this.bearing, s); }
+    // as MapLibre's: the bearing is the camera's
+    transform = { bearingInRadians: 0 };
+    get bearing() { return this.transform.bearingInRadians; } set bearing(b: number) { this.transform.bearingInRadians = b; }
+    getRenderableIds(s?: boolean): string[] { return this._inViewTiles.getRenderableIds(this.transform?.bearingInRadians, s); }
     getVisibleCoordinates(s?: boolean): object[] { return this.getRenderableIds(s).map((id) => this._inViewTiles.getTileById(id).tileID); }
   }
   const m = new Manager();
@@ -296,6 +298,9 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
     }
     m._inViewTiles.getRenderableIds().length = 0;
     assert.ok(m._inViewTiles.getRenderableIds(0, true).length > 0, "callers get a copy");
+    const list = m.getVisibleCoordinates(true); list.reverse(); list.length = 1;
+    assert.ok(m.getVisibleCoordinates(true).length > 1, "of the places too");
+    assert.match(ml("tile/tile_manager.ts"), /getRenderableIds\(symbolLayer\?: boolean\): string\[\] \{\s*return this\._inViewTiles\.getRenderableIds\(this\.transform\?\.bearingInRadians, symbolLayer\);/);
   } finally { order.restore(); }
   assert.equal(InViewTiles.prototype.getRenderableIds, stock);
 });

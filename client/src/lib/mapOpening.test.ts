@@ -317,6 +317,29 @@ test("shaders: in spare moments the other half is built, taken and put where the
   }
 });
 
+test("shaders: what only the globe draws is built ahead on the flat map, once with 3D ground and once without", async () => {
+  const r = await shaderRig(), idle = moments();
+  r.painter.style.projection.useGlobeRendering = false;
+  buildShadersInBackground(r.map, { spare: idle.spare });
+  const finish = () => { for (let i = 0; i < 40; i++) { for (const p of r.gl.made) r.gl.done.add(p.id); idle.run(); r.painter.render(); } };
+  r.painter.render(); finish();
+  const bare = ["atmosphere/globe", "depth/globe", "line/flat", "line/globe", "projectionErrorMeasurement/globe"];
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), bare);
+  r.painter.style.map.terrain = {}; r.painter.terrain = "/terrain";
+  r.painter.render(); finish();
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), [...bare, "atmosphere/globe/terrain", "line/flat/terrain", "line/globe/terrain", "projectionErrorMeasurement/globe/terrain"].sort());
+  // the change: nothing is built, nothing is asked
+  const made = r.gl.made.length; r.gl.waits.length = 0;
+  r.painter.style.projection.useGlobeRendering = true; r.painter.layers = ["line", "atmosphere", "projectionErrorMeasurement"];
+  r.painter.render();
+  assert.deepEqual([r.gl.made.length, r.gl.waits.length], [made, 0]);
+  // these are the ones MapLibre draws there and not on the flat map, by these names and nothing else
+  assert.match(ml("render/painter.ts"), /if \(renderOptions\.isRenderingGlobe\) \{\s*this\.drawFunctions\.atmosphere\(/);
+  assert.match(ml("render/painter.ts"), /if \(renderOptions\.isRenderingGlobe && !this\.style\.map\.terrain\) \{\s*this\._renderTilesDepthBuffer\(\);/);
+  assert.match(ml("webgl/draw/draw_sky.ts"), /painter\.useProgram\('atmosphere'\);/);
+  assert.match(ml("geo/projection/globe_projection_error_measurement.ts"), /useProgram\('projectionErrorMeasurement'\);/);
+});
+
 test("shaders: ground switched on after the start: the programs with ground are built ahead as well", async () => {
   const r = await shaderRig(), idle = moments();
   buildShadersInBackground(r.map, { spare: idle.spare });

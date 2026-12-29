@@ -101,13 +101,16 @@ export const inSpareTime: Spare = (work, ms) => {
   if (typeof window === "undefined") return none;
   let idle = 0;
   const idleWait = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
-  const timer = window.setTimeout(() => { if (idleWait) idle = window.requestIdleCallback(work, { timeout: 500 }); else work(); }, ms);
+  const timer = window.setTimeout(() => { if (idleWait) idle = window.requestIdleCallback(work, { timeout: 150 }); else work(); }, ms);
   return () => { window.clearTimeout(timer); if (idle) window.cancelIdleCallback(idle); };
 };
 /** layers that waited are given their finished programs a few a frame: taking one costs a few ms */
 const TAKEN_A_FRAME = 4;
 /** how often the finished ones are looked for, and how long after the last one that still goes on */
 const LOOK_MS = 120, LOOKS = 100;
+/** What MapLibre draws on the globe alone, so that nothing on the flat map tells of it: the air's glow (0.9 s in the
+ *  frame of the change, owner's PC, 2026-12-28), how far off the chip's globe is, and the globe's depth without 3D ground. */
+const GLOBE_ONLY = ["atmosphere", "projectionErrorMeasurement"], GLOBE_BARE = "depth";
 
 /**
  * MapLibre's constructor of a program compiles, links and asks at once whether
@@ -141,6 +144,14 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
   /** kinds of layer that have been drawn, and those whose other half is to come */
   const drawn = new Set<string>(), ahead: [string, unknown[]][] = [];
   let coming: Ahead[] = [];
+  /** once with 3D ground and once without: that makes other programs of them */
+  const globeDone = new Set<boolean>();
+  const globeOnly = () => {
+    const ground = !!(painter.style?.map as { terrain?: unknown } | undefined)?.terrain, p = painter.style?.projection;
+    if (!p?._verticalPerspectiveProjection || p.useGlobeRendering || globeDone.has(ground)) return;
+    globeDone.add(ground);
+    for (const which of ground ? GLOBE_ONLY : [...GLOBE_ONLY, GLOBE_BARE]) ahead.push([which, []]);
+  };
   /** the build is taken or done with: whoever was given an unfinished one asks again */
   const settle = (b: Build) => {
     if (!b.stubs.length) return;
@@ -195,7 +206,7 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
           program.failedToCreate = true;
           if (!b.stubs.length) waiting++;
           b.stubs.push(program);
-        } else { drawn.add(kind); ahead.push([which, more]); lookLater(); }
+        } else { drawn.add(kind); ahead.push([which, more]); globeOnly(); lookLater(); }
       }
       return program;
     } finally { this.context = given; }
