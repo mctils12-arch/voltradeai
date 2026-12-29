@@ -286,7 +286,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
           )}
         </div>
         <div className="vt-cam-age" data-vt-camera-age>
-          {live && canHls ? "Live stream (source-published)" : img ? (
+          {live && canHls ? "Live video" : img ? (
             <>
               <b>Photo · {fmtAge(ageMs)}</b>
               {img.basis === "source" ? " · source time" : img.basis === "fetched" ? " · our fetch time" : ""}
@@ -295,20 +295,19 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
           ) : null}
           {err && img ? <span className="vt-cam-err"> · {err}</span> : null}
           {canHls && (
-            <button type="button" className="vt-cam-link" onClick={() => setLive((x) => !x)}>{live ? "Show still" : "Live video"}</button>
+            <button type="button" className="vt-cam-link" onClick={() => setLive((x) => !x)}>{live ? "Show photo" : "Play live video"}</button>
           )}
         </div>
         <dl className="vt-cam-facts">
           {!cam.stream_url && (<><dt>Live video</dt><dd>not shared by this source, so this is its newest photo</dd></>)}
           <dt>Camera direction</dt>
-          <dd>{cam.heading_deg == null ? "not published by the source" : `faces ${Math.round(cam.heading_deg)}° (${compass(cam.heading_deg)})`}</dd>
+          <dd>{cam.heading_deg == null ? "not given" : `faces ${Math.round(cam.heading_deg)}° (${compass(cam.heading_deg)})`}</dd>
           {cam.road && (cam.road.ref || cam.road.travel_direction) ? (<>
             <dt>Road</dt>
             <dd>{roadLabel(cam)}{cam.road.travel_direction ? " (direction of travel)" : ""}{cam.road.locality ? ` · near ${cam.road.locality}` : ""}</dd>
           </>) : null}
-          <dt>Placement</dt>
-          <dd>{cam.snapped ? `snapped ${cam.snap_m} m to the road it watches` : "where the source put it (not snapped)"}</dd>
-          {!cam.in_service && (<><dt>Status</dt><dd>out of service per the source</dd></>)}
+          {cam.snapped && (<><dt>Position</dt><dd>{`moved ${fmtMeters(cam.snap_m)} onto the road it watches`}</dd></>)}
+          {!cam.in_service && (<><dt>Status</dt><dd>out of service</dd></>)}
           {cam.sensors.map((s, i) => (
             <span key={i} style={{ display: "contents" }}>
               <dt>{s.label}</dt>

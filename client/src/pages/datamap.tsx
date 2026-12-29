@@ -164,6 +164,8 @@ import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
 import { countText, layerUnit } from "@/lib/layerUnit";
+import { graphicsNow } from "@/lib/graphicsState";
+import { GraphicsLost } from "@/components/GraphicsLost";
 import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
 import { KindBadge } from "@/components/KindBadge";
 import { YearBar } from "@/components/YearBar";
@@ -1157,8 +1159,8 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
   return snap;
 }
 
-const WEBGL_BLOCKED_MSG =
-  "The browser blocked 3D graphics for this page (usually after a graphics driver hiccup, or because hardware acceleration is off). Reload the page to recover; if it keeps happening, enable hardware acceleration in your browser settings (chrome://settings → System) and check chrome://gpu.";
+/** stands for "no 3D"; components/GraphicsLost writes the words */
+const WEBGL_BLOCKED_MSG = "no 3D graphics";
 const GLOBE_PREF_KEY = "vt-map-globe";
 const readGlobePref = (): boolean => {
   try {
@@ -5632,7 +5634,7 @@ export default function DataMapPage() {
             .filter((t) => Date.now() - t < 10 * 60_000);
         } catch {}
         const sinceLoad = performance.now();
-        if (recent.length < 1 && sinceLoad > 30_000) {
+        if (recent.length < 1 && sinceLoad > 30_000 && graphicsNow() === "ok") { // a reload into a browser with 3D off is a dead page
           try {
             window.sessionStorage.setItem(GUARD, JSON.stringify([...recent, Date.now()]));
             // shed the heaviest GPU load so the reload can't re-crash
@@ -15882,7 +15884,7 @@ export default function DataMapPage() {
             const spdF = p.speed != null && p.speed !== "null" ? splitUnit(fmtKmh(Number(p.speed))) : { num: "—", unit: null as string | null };
             setDetail({
               kind: "train",
-              title: `${p.label}`,
+              title: `Train ${p.label}`,
               subtitle: `${p.country === "FI" ? "Finland · Digitraffic (CC BY 4.0)" : "Norway · Entur (NLOD)"}`,
               stats: [
                 { label: `Speed${spdF.unit ? ` ${spdF.unit}` : ""}`, value: spdF.num },
@@ -16697,7 +16699,7 @@ export default function DataMapPage() {
       const verdict = meteorCoverageVerdict(tSec, Number(p.la), Number(p.lo));
       setDetail({
         kind: "meteor",
-        title: `Meteor blast · ${String(p.date).slice(0, 10)}`,
+        title: `Meteor blast, ${plainDate(String(p.date).slice(0, 10))}`,
         subtitle: `Your time: ${yourTime} (${String(p.date).slice(11, 16)} UTC` +
                   `${site ? ` · ${site} at the site` : ""})`,
         // short labels + compact values (2026-08-13: the long forms
@@ -19430,15 +19432,7 @@ export default function DataMapPage() {
       )}
       {/* GL context died and never came back — honest recovery path
           instead of a silent blank canvas (2026-07-21) */}
-      {glLost && (
-        <div className="vt-gl-lost" role="alert">
-          <div className="vt-gl-lost-card">
-            <strong>3D rendering lost</strong>
-            <p>The browser's graphics context died twice in a short window (GPU reset or driver failure) — the map already tried one automatic recovery. Reloading rebuilds it; your layers and view are remembered.</p>
-            <button onClick={() => window.location.reload()}>Reload the map</button>
-          </div>
-        </div>
-      )}
+      {glLost && <div className="vt-gl-lost"><GraphicsLost /></div>}
       {/* every fidelity adaptation stays visible (deviceTier honesty contract,
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
@@ -19541,27 +19535,9 @@ export default function DataMapPage() {
           layers panel beside the version-skew banner. */}
       {mapError && (
         <div className="vt-map-skeleton">
-          <div className="vt-gl-lost-card" role="alert">
-            <strong>{mapError === WEBGL_BLOCKED_MSG ? "3D map unavailable" : "Map error"}</strong>
-            <p>{mapError}</p>
-            {mapError === WEBGL_BLOCKED_MSG && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <button onClick={() => window.location.reload()}>Reload the page</button>
-                {/* the crash is not reproducible on a software renderer, so the
-                    only way to root-cause it is the real machine's own record */}
-                <button
-                  style={{ background: "transparent", border: "1px solid rgba(148,163,184,.4)", color: "#cbd5e1" }}
-                  onClick={() => {
-                    let text = "";
-                    try { text = window.localStorage.getItem("vt-gl-loss-log") ?? "[]"; } catch { text = "[]"; }
-                    try { void navigator.clipboard?.writeText(text); } catch { /* fall through */ }
-                    // eslint-disable-next-line no-console
-                    console.error("[VT GL-LOSS LOG]", text);
-                  }}
-                >Copy diagnostics</button>
-              </div>
-            )}
-          </div>
+          {mapError === WEBGL_BLOCKED_MSG ? <GraphicsLost /> : (
+            <div className="vt-gl-lost-card" role="alert"><strong>Map error</strong><p>{mapError}</p></div>
+          )}
         </div>
       )}
 

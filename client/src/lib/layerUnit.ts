@@ -7,7 +7,7 @@ const UNIT: Readonly<Record<string, string>> = {
   military_installations: "installations", superfund: "sites", nucleartests: "tests", quakehistory: "quakes", waterviolators: "facilities",
   pfas: "water systems", cancerrates: "counties", radiation: "monitors", nukeaccidents: "events", floodzones: "zones", submarine_cables: "cables",
   pipelines: "pipelines", offshore_platforms: "platforms", refineries: "refineries", critical_minerals: "sites", steel_raw_materials: "countries",
-  rivergauges: "gauges", alerts: "alerts", tide_gauges: "gauges", places: "places", roads: "roads", gnss_cloud: "layers",
+  rivergauges: "gauges", alerts: "alerts", tide_gauges: "gauges", boundaries: "countries", boundaries_admin1: "states and provinces", timezones: "zones", places: "places", roads: "roads", gnss_cloud: "layers",
 };
 /** What one count of this layer counts; a layer with no word here says "shown". */
 export function layerUnit(id: string): string {

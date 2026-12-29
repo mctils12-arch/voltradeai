@@ -128782,3 +128782,11 @@ FOUND, SHIPS: the worldwide ship source is up (99,414 frames since the restart) 
 FOUND BY READING: a tap on the edge of a storm outlook area opened nothing (the tap was handed over, then the card looked again at the exact spot and found no area there) and the area was named "TSTM"; it now uses what the tap found, and its name in words.
 STILL OPEN: cameras, base maps and grid regions not run yet.
 FALSIFIED BY: a layer row that shows a code or a key's name. ROLLBACK: revert.
+
+## 2026-12-28 (same request, 20:14 to 20:19 ET, second round in Chrome) [REPAIR] — Every camera and base layer tested; what the site says when the browser has switched 3D off (v1.0.1922)
+WHAT HAPPENED: with one full map open and a second window running our pages beside it, the graphics of the owner's Chrome failed. Chrome then reported "GL_VENDOR = Disabled" on every site, also on example.com; a reload, a new tab and four minutes did not bring 3D back. The map had reloaded itself into that state and told the reader to reload the page.
+NOW (lib/graphicsState.ts, components/GraphicsLost.tsx): the browser is asked why. 3D off for the whole browser: "Close and reopen your browser", no reload button. Held back for the site only: the card asks again every 10 s and draws the map when it may. The one automatic reload after a loss only runs when the browser can draw.
+ALSO FIXED: 2D/3D and Reset view had lost their dark panel and could not be read over light ground; train and meteor cards' titles; the camera viewer's wording; countries, states and zones counted in words.
+SEEN GOOD: 13 camera and base rows and the fixes of the first round; two cameras open at once with live video.
+NOT KNOWN: whether the two windows alone caused the failure or the evening's tests added up. The card itself has not been seen in a browser with 3D off, only its parts tested.
+RULE for tests from now on: one map at a time, never a second window beside it. ROLLBACK: revert.
