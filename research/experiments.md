@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1936)
+TERRITORY: T-CLIENT, the 3D map's camera.
+FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
+WHY: MapLibre 5.24 works out how far the map is drawn (the far plane) from the angle up to the horizon, and scales that angle by how far the middle of the view is moved up. An open time bar moves it up. On the installed MapLibre, 1280 x 551, bar 199 px: 3 times nearer at 70 degrees, 5.6 at 80, 8.6 at 84 than with the bar closed. The haze is measured on that plane, so it covered everything.
+CHANGED: a middle moved up counts as not moved for this one number. Bar closed, or a middle moved down: as before. Nothing else in the picture's geometry changes.
+CHECKED: the same line put into the running map in Chrome: whole ground to the mountains at Denver and Charlotte, tilt 84, pictures of both kept with the test notes. The built version has the unit test on MapLibre's own transform; the build itself hasn't been looked at in Chrome yet.
+COST: one comparison per camera change. More ground is now drawn toward the horizon at these tilts, the same as with the bar closed.
+ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1915)
 TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
 ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
