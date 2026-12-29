@@ -129135,6 +129135,22 @@ NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
+
+**Found.** Every release restarts the server. Railway's log for 2026-12-27 to 29: 48 gaps between restarts, median 28 minutes, 26 of them under 30. Fifteen scheduled jobs looked at their window for the first time one whole interval after a boot (10, 15, 20 or 30 minutes), so on an evening of releases most never started, and a one-hour window (earnings_qoq, github_gate2) was usually gone before the new process looked. The rest of (jw-1): five weekly jobs kept "attempted this week" in memory only.
+
+**Built.** 1: each job looks 110 to 260 seconds after boot, then every interval as before. A few seconds apart, in an order the jobs need: the walk-forward before the event study, which waits for it; the jobs of 00:00 to 03:00 ET before the sky night, which waits for them; the DTCC test last. 2: a finished weekly test is not run a second time after a release. Its saved result carries the older code version, so until now a release on the same weekend made it "not fresh"; now a result from this weekend settles the week, which is what "once per ISO week" says. 3: the Form 4 and 13F passes read their own saved state and leave a finished night alone; a pass cut between its two halves starts again. 4: an XBRL read cut by a release no longer counts as one of the night's two tries.
+
+**After a crash the early look is left out.** If a job is what ran the container out of memory, starting it two minutes after every boot would restart the server every few minutes, and Railway stops after ten failures in a row. The exit recorder knows how the process before ended; after anything but SIGTERM or SIGINT the job waits its interval, as before. Railway's log for 12-28 has 38 restarts, all SIGTERM, none unclean.
+
+**Not changed.** No window, budget, memory limit, threshold or registered statistic. No weekday rerun of earnings_qoq (the held half of jw-1). The bot, its loop and its orders are not touched; a run that is cut starts from the beginning, except the panel build and the backfills, which resume.
+
+**Not measured yet:** a live evening of releases. Look at the job view after the first weekend.
+
+**Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
+
+STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
 ## 2026-12-29 [RULE-REVIEW] — The forecast is scored on the consolidated tape, and the older scores are computed again beside the originals (forecast.py, shadow_portfolio.py, the forecast page)
 VERSION: set at release (main read v1.0.1973).
 TERRITORY: T-BOT (forecast.py, measurement) + T-CLIENT (forecast page). Nothing trades on these files; no order, size, threshold or trading price source changes.
