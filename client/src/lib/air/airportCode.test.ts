@@ -83,3 +83,9 @@ test("WIRING: the landing stands above the flight log", () => {
   const landing = page.indexOf("runwayStatus.landingRow"), log = page.indexOf("aria-label=\"Flight log\""), state = page.indexOf("runwayStatus.row}");
   assert.ok(landing > 0 && landing < log && log < state);
 });
+
+test("WIRING: a card that opens before the plane's first live fix asks again at once, a limited number of times", () => {
+  const hook = read("../../components/RunwayStatus.tsx");
+  assert.match(hook, /if \(!f\) \{ if \(!stop && tries\+\+ < FIRST_TRIES\) first = window\.setTimeout\(load, RUNWAY_FIRST_MS\); return; \}/);
+  assert.match(hook, /return \(\) => \{ stop = true; window\.clearTimeout\(first\); iv\(\); \};/);
+});

@@ -20,6 +20,9 @@ import { AtcFrequencyRows, type AtcContextData } from "@/components/AtcFrequenci
 
 /** Re-check cadence while a card is open: runway states change in seconds. */
 export const RUNWAY_POLL_MS = 8_000;
+/** a card opened from search is there before the plane's first live fix: ask again this soon, this many times */
+export const RUNWAY_FIRST_MS = 400;
+const FIRST_TRIES = 20;
 
 export interface RunwayLiveFix {
   lat: number;
@@ -91,10 +94,12 @@ export function useRunwayStatus(opts: {
   useEffect(() => {
     setData(null);
     if (!hex) return;
-    let stop = false;
+    let stop = false, tries = 0, first = 0;
     const load = async () => {
+      window.clearTimeout(first);
       const f = getLiveRef();
-      if (!f) return;
+      if (!f) { if (!stop && tries++ < FIRST_TRIES) first = window.setTimeout(load, RUNWAY_FIRST_MS); return; }
+      tries = FIRST_TRIES;
       try {
         const r = await fetch(runwayStatusUrl(hex, f), { signal: timeoutSignal(10_000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -107,7 +112,7 @@ export function useRunwayStatus(opts: {
     };
     void load();
     const iv = pollWhenVisible(load, RUNWAY_POLL_MS);
-    return () => { stop = true; iv(); };
+    return () => { stop = true; window.clearTimeout(first); iv(); };
     // getLive reads refs; re-subscribing on every render would refetch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hex]);
