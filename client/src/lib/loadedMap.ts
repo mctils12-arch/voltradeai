@@ -35,6 +35,8 @@
 //  G. writeChangedLabels(): after each round of placement (about three a
 //     second) the visibility of every label of every layer was written and
 //     uploaded again. Now a tile's labels are, when one of them changed.
+//     installLabelStage() (./labelStage.ts) does the same and makes it ready
+//     over a few frames; G stands in where that can't be installed.
 //  L. installGroundPictures() (./groundPictures.ts): the ground pictures still
 //     in view are kept, however many a tilted view needs.
 //  M. installIconsTogether() (./iconsTogether.ts): icons with a draw order are
@@ -46,6 +48,7 @@
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
 
+import { installLabelStage } from "./labelStage.ts";
 import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
 import { installGroundPictures } from "./groundPictures.ts";
@@ -681,7 +684,12 @@ export function installLoadedMap(map: unknown): Restore {
     }
     if (!labels) {
       const st = m.style as LabelStyle | undefined;
-      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) { labels = true; undo.push(installLabelWrite(st.placement), writeChangedLabels(st)); }
+      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) {
+        labels = true;
+        undo.push(installLabelWrite(st.placement));
+        const stage = installLabelStage(st); // it compares each tile's lists itself, so G is not needed beside it
+        undo.push(stage.on ? stage.undo : writeChangedLabels(st));
+      }
     }
     if (!heights) for (const id in m.style?.tileManagers) {
       const tm = m.style!.tileManagers![id] as ManagerLike & { _source?: { type?: string } };

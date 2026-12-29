@@ -128544,3 +128544,19 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 **Rollback:** revert.
 
 STARVED: yes. Queued: the end of a round of label placement in small parts, and one set of pieces for the layers that never move.
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts)
+
+**Measured, the owner's PC, 43 and 294 layers, 1280 x 551 at 1.5.** MapLibre places labels a few ms at a time but ends each round in one frame: it works out how visible every label is, then writes that for every corner of every letter in every layer. In a fast zoom out 24 ms and 54 ms of one frame, two or three times a second; with every layer on it is 1.7 of the 9.5 ms that placement takes from the average frame, all of it in the round's last one.
+
+**Built.** The same work goes into lists of its own, 3 to 10 ms a frame over about four frames, while the map goes on with the labels of the round before. When all is ready one frame copies and sends the lists and the round counts as ended then. How far the fades will have come by that frame is worked out from the last rounds. A layer that changed meanwhile, layers whose labels change sides or direction, a round that must be done at once and collision drawing go MapLibre's own way.
+
+**The same labels.** labelStage.test.ts runs MapLibre's own end of a round beside ours for 58 rounds of twelve layers in six kinds, with tiles arriving, leaving and being renumbered in the middle: every corner, hidden mark, flag and state the same, the fades' step being given to both. In a map that draws evenly the hand-over comes within one frame of where it was expected.
+
+**On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
+
+**Not measured yet:** his browser.
+
+**Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
+
+STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.

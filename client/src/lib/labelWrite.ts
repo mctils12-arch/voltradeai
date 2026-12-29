@@ -16,16 +16,16 @@
 // behaves as stock.
 
 interface Words { length: number; uint32: Uint32Array; resize(n: number): void }
-interface Placed { length: number; bytesPerElement: number; uint8: Uint8Array }
-interface Letters { opacityVertexArray: Words; layoutVertexArray: { length: number }; placedSymbolArray: Placed; hasVisibleVertices: boolean; opacityVertexBuffer?: { updateData(a: Words): void } }
+export interface Placed { length: number; bytesPerElement: number; uint8: Uint8Array }
+export interface Letters { opacityVertexArray: Words; layoutVertexArray: { length: number }; placedSymbolArray: Placed; hasVisibleVertices: boolean; opacityVertexBuffer?: { updateData(a: Words): void } }
 interface Symbols { length: number; bytesPerElement: number; int16: Int16Array; uint16: Uint16Array; uint32: Uint32Array }
-interface Bucket {
+export interface Bucket {
   bucketInstanceId: number; allowVerticalPlacement?: boolean; symbolInstances: Symbols; text: Letters; icon: Letters; featureSortOrder?: unknown;
   layers: { layout: { get(name: string): unknown }; _unevaluatedLayout: { hasValue(name: string): boolean } }[];
   hasTextData(): boolean; hasIconData(): boolean; hasIconCollisionBoxData(): boolean; hasTextCollisionBoxData(): boolean; sortFeatures(angle: number): void;
 }
-interface State { opacity: number; placed: boolean }
-interface Joint { text: State; icon: State }
+export interface State { opacity: number; placed: boolean }
+export interface Joint { text: State; icon: State }
 interface Placement {
   opacities: Record<number, Joint>; transform: { bearingInRadians: number };
   retainedQueryData: Record<number, { featureSortOrder?: unknown }>; collisionCircleArrays: Record<number, unknown>;
@@ -36,7 +36,7 @@ type Write = (this: Placement, bucket: Bucket, tileID: unknown, seen: Record<num
 /** bytes of one symbol and of one placed text or icon, and where the latter says it is hidden */
 const SYMBOL = 64, PLACED = 48, HIDDEN_AT = 38;
 
-const hidden = (s: State): boolean => s.opacity === 0 && !s.placed;
+export const hidden = (s: State): boolean => s.opacity === 0 && !s.placed;
 /** MapLibre's packOpacity: 7 bits of opacity and one for shown or not, four times */
 const pack = (s: State): number => {
   if (hidden(s)) return 0;
@@ -47,63 +47,97 @@ const pack = (s: State): number => {
 const plain = (l: Letters | undefined): boolean => !!l && l.opacityVertexArray?.uint32 instanceof Uint32Array && typeof l.opacityVertexArray.resize === "function"
   && l.placedSymbolArray?.bytesPerElement === PLACED && l.placedSymbolArray.uint8 instanceof Uint8Array;
 
+/** MapLibre's class for the state of a label with its icon */
+export type MakeState = new (prev: Joint | null, step: number, text: boolean, icon: boolean, skipFade?: boolean) => Joint;
+
+/** Can this tile's labels be written here? Not where they change sides or direction, or with MapLibre's collision drawing on. */
+export function plainLabels(b: Bucket): boolean {
+  const values = b.layers[0]._unevaluatedLayout;
+  return !b.allowVerticalPlacement && !b.hasIconCollisionBoxData() && !b.hasTextCollisionBoxData() && b.symbolInstances.bytesPerElement === SYMBOL && plain(b.text) && plain(b.icon)
+    && !values.hasValue("text-variable-anchor") && !values.hasValue("text-variable-anchor-offset");
+}
+
+/** Where the numbers go: one visibility per corner group, and per placed text or icon a mark that it is hidden. */
+export interface Side { to: Uint32Array; marks: Uint8Array; step: number; at: number }
+export interface Written { textChanged: boolean; iconChanged: boolean; textSeen: boolean; iconSeen: boolean }
+/** The bucket's own lists, sized for its letters. `fresh`: they were not, so nothing in them counts. */
+export function ownLists(b: Bucket): { text: Side; icon: Side; textFresh: boolean; iconFresh: boolean } {
+  const side = (l: Letters) => { const n = l.layoutVertexArray.length / 4, fresh = l.opacityVertexArray.length !== n; l.opacityVertexArray.resize(n); return { fresh, side: { to: l.opacityVertexArray.uint32, marks: l.placedSymbolArray.uint8, step: PLACED, at: HIDDEN_AT } }; };
+  const t = side(b.text), k = side(b.icon);
+  return { text: t.side, icon: k.side, textFresh: t.fresh, iconFresh: k.fresh };
+}
+
+/** Every visibility of one tile's labels, in MapLibre's order. "changed" is against `textWas` and `iconWas`, which may be the lists written to. */
+export function fillLabels(bucket: Bucket, opacities: Record<number, Joint>, make: MakeState, seen: Record<number, boolean>, text: Side, icon: Side, textWas: Uint32Array, iconWas: Uint32Array): Written {
+  const hasText = bucket.hasTextData(), hasIcon = bucket.hasIconData(), layer = bucket.layers[0], get = (n: string) => layer.layout.get(n);
+  const tn = bucket.text.layoutVertexArray.length / 4, kn = bucket.icon.layoutVertexArray.length / 4;
+  const T = text.to, K = icon.to, TP = text.marks, KP = icon.marks, tStep = text.step, tAt = text.at, kStep = icon.step, kAt = icon.at, S = bucket.symbolInstances;
+  const { int16: I, uint16: U, uint32: L } = S;
+  let first: Joint | null = null, t = 0, k = 0, tSent = false, kSent = false, tSeen = false, kSeen = false;
+  for (let s = 0, n = S.length; s < n; s++) {
+    const at = s * (SYMBOL / 2), id = L[s * (SYMBOL / 4) + 12], twice = seen[id];
+    let state: Joint | undefined = opacities[id];
+    if (!twice && !state) { // not placed yet: shown at once where nothing can be in its way
+      if (!first) {
+        const textOver = !!get("text-allow-overlap"), iconOver = !!get("icon-allow-overlap");
+        first = new make(null, 0, textOver && (iconOver || !hasIcon || !!get("icon-optional")), iconOver && (textOver || !hasText || !!get("text-optional")), true);
+      }
+      state = opacities[id] = first;
+    }
+    seen[id] = true;
+    const letters = U[at + 18] + U[at + 19];
+    if (letters > 0) {
+      const v = twice ? 0 : pack(state!.text), gone = twice || hidden(state!.text) ? 1 : 0;
+      for (const end = t + letters / 4; t < end; t++) { if (textWas[t] !== v) tSent = true; T[t] = v; }
+      if (v !== 0) tSeen = true;
+      for (let j = 2; j < 6; j++) if (I[at + j] >= 0) TP[I[at + j] * tStep + tAt] = gone;
+    }
+    if (U[at + 20] > 0) {
+      const v = twice ? 0 : pack(state!.icon), gone = twice || hidden(state!.icon) ? 1 : 0;
+      if (I[at + 6] >= 0) {
+        for (const end = k + U[at + 20] / 4; k < end; k++) { if (iconWas[k] !== v) kSent = true; K[k] = v; }
+        if (v !== 0) kSeen = true;
+        KP[I[at + 6] * kStep + kAt] = gone;
+      }
+      if (I[at + 7] >= 0) { // the one for text from top to bottom, never shown here
+        for (const end = k + U[at + 21] / 4; k < end; k++) { if (iconWas[k] !== 0) kSent = true; K[k] = 0; }
+        KP[I[at + 7] * kStep + kAt] = gone;
+      }
+    }
+  }
+  if (t !== tn || k !== kn) throw new Error(`labels do not add up: ${t} of ${tn}, ${k} of ${kn}`); // as MapLibre does
+  return { textChanged: tSent, iconChanged: kSent, textSeen: tSeen, iconSeen: kSeen };
+}
+
+/** What MapLibre does once a tile's lists hold the new numbers; a list that came out as it was is not sent again. */
+export function sendLabels(p: Pick<Placement, "transform" | "retainedQueryData">, bucket: Bucket, w: Written): void {
+  const hasText = bucket.hasTextData(), hasIcon = bucket.hasIconData();
+  if (hasText) bucket.text.hasVisibleVertices = w.textSeen;
+  if (hasIcon) bucket.icon.hasVisibleVertices = w.iconSeen;
+  bucket.sortFeatures(-p.transform.bearingInRadians);
+  const q = p.retainedQueryData[bucket.bucketInstanceId];
+  if (q) q.featureSortOrder = bucket.featureSortOrder;
+  if (hasText && w.textChanged) bucket.text.opacityVertexBuffer?.updateData(bucket.text.opacityVertexArray);
+  if (hasIcon && w.iconChanged) bucket.icon.opacityVertexBuffer?.updateData(bucket.icon.opacityVertexArray);
+}
+
+/** the class, from the first state in the list */
+export function stateClass(opacities: Record<number, Joint>): MakeState | null {
+  for (const id in opacities) return opacities[id].constructor as unknown as MakeState;
+  return null;
+}
+
 /** Replaces the method on the class of `placement`. Returns undo. */
 export function installLabelWrite(placement: unknown): () => void {
   const proto = placement ? (Object.getPrototypeOf(placement) as Placement) : null, stock = proto?.updateBucketOpacities;
   if (!proto || typeof stock !== "function") return () => undefined;
-  /** MapLibre's class for the state of a label with its icon, from the first one seen */
-  let make: (new (prev: null, step: number, text: boolean, icon: boolean, skipFade: boolean) => Joint) | null = null;
+  let make: MakeState | null = null;
   const write: Write = function (bucket, tileID, seen, boxes) {
-    const { symbolInstances: S, text, icon } = bucket, layer = bucket.layers[0], values = layer._unevaluatedLayout;
-    if (!make) for (const id in this.opacities) { make = this.opacities[id].constructor as unknown as typeof make; break; }
-    if (!make || bucket.allowVerticalPlacement || bucket.hasIconCollisionBoxData() || bucket.hasTextCollisionBoxData() || S.bytesPerElement !== SYMBOL || !plain(text) || !plain(icon)
-      || values.hasValue("text-variable-anchor") || values.hasValue("text-variable-anchor-offset") || bucket.bucketInstanceId in this.collisionCircleArrays) return stock.call(this, bucket, tileID, seen, boxes);
-    const hasText = bucket.hasTextData(), hasIcon = bucket.hasIconData(), get = (n: string) => layer.layout.get(n);
-    const tn = text.layoutVertexArray.length / 4, kn = icon.layoutVertexArray.length / 4;
-    const tNew = text.opacityVertexArray.length !== tn, kNew = icon.opacityVertexArray.length !== kn;
-    text.opacityVertexArray.resize(tn); icon.opacityVertexArray.resize(kn);
-    const T = text.opacityVertexArray.uint32, K = icon.opacityVertexArray.uint32, TP = text.placedSymbolArray.uint8, KP = icon.placedSymbolArray.uint8;
-    const { int16: I, uint16: U, uint32: L } = S, opacities = this.opacities;
-    let first: Joint | null = null, t = 0, k = 0, tSent = tNew, kSent = kNew, tSeen = false, kSeen = false;
-    for (let s = 0, n = S.length; s < n; s++) {
-      const at = s * (SYMBOL / 2), id = L[s * (SYMBOL / 4) + 12], twice = seen[id];
-      let state: Joint | undefined = opacities[id];
-      if (!twice && !state) { // not placed yet: shown at once where nothing can be in its way
-        if (!first) {
-          const textOver = !!get("text-allow-overlap"), iconOver = !!get("icon-allow-overlap");
-          first = new make(null, 0, textOver && (iconOver || !hasIcon || !!get("icon-optional")), iconOver && (textOver || !hasText || !!get("text-optional")), true);
-        }
-        state = opacities[id] = first;
-      }
-      seen[id] = true;
-      const letters = U[at + 18] + U[at + 19];
-      if (letters > 0) {
-        const v = twice ? 0 : pack(state!.text), gone = twice || hidden(state!.text) ? 1 : 0;
-        for (const end = t + letters / 4; t < end; t++) if (T[t] !== v) { T[t] = v; tSent = true; }
-        if (v !== 0) tSeen = true;
-        for (let j = 2; j < 6; j++) if (I[at + j] >= 0) TP[I[at + j] * PLACED + HIDDEN_AT] = gone;
-      }
-      if (U[at + 20] > 0) {
-        const v = twice ? 0 : pack(state!.icon), gone = twice || hidden(state!.icon) ? 1 : 0;
-        if (I[at + 6] >= 0) {
-          for (const end = k + U[at + 20] / 4; k < end; k++) if (K[k] !== v) { K[k] = v; kSent = true; }
-          if (v !== 0) kSeen = true;
-          KP[I[at + 6] * PLACED + HIDDEN_AT] = gone;
-        }
-        if (I[at + 7] >= 0) { // the one for text from top to bottom, never shown here
-          for (const end = k + U[at + 21] / 4; k < end; k++) if (K[k] !== 0) { K[k] = 0; kSent = true; }
-          KP[I[at + 7] * PLACED + HIDDEN_AT] = gone;
-        }
-      }
-    }
-    if (t !== tn || k !== kn) throw new Error(`labels do not add up: ${t} of ${tn}, ${k} of ${kn}`); // as MapLibre does
-    if (hasText) text.hasVisibleVertices = tSeen;
-    if (hasIcon) icon.hasVisibleVertices = kSeen;
-    bucket.sortFeatures(-this.transform.bearingInRadians);
-    const q = this.retainedQueryData[bucket.bucketInstanceId];
-    if (q) q.featureSortOrder = bucket.featureSortOrder;
-    if (hasText && tSent) text.opacityVertexBuffer?.updateData(text.opacityVertexArray);
-    if (hasIcon && kSent) icon.opacityVertexBuffer?.updateData(icon.opacityVertexArray);
+    make ??= stateClass(this.opacities);
+    if (!make || !plainLabels(bucket) || bucket.bucketInstanceId in this.collisionCircleArrays) return stock.call(this, bucket, tileID, seen, boxes);
+    const own = ownLists(bucket), w = fillLabels(bucket, this.opacities, make, seen, own.text, own.icon, own.text.to, own.icon.to);
+    w.textChanged ||= own.textFresh; w.iconChanged ||= own.iconFresh;
+    sendLabels(this, bucket, w);
   };
   proto.updateBucketOpacities = write;
   return () => { if (proto.updateBucketOpacities === write) proto.updateBucketOpacities = stock; };
