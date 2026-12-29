@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { FRAG } from "./buildingShader.ts";
 import { buildMesh } from "./meshTile.ts";
 import { COL_M, NOT_MAX, photoCams, photoVectors, PLAN_FRAG, waterMesh, PLAN_W, PHOTO_GLSL, LAY_FRAG, ROW_M, SEEN_FRAG, type PhotoCam } from "./photo.ts";
+import { PHOTO_WATER } from "./photoWater.ts";
 import { CITY_PHOTO_SETS } from "@shared/cityPhotoSets";
 
 const cam = (o: Partial<PhotoCam>): PhotoCam => ({ url: "", width: 4000, height: 3000, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, f: 3000, k: 0, cx: 0, cy: 0, ...o });
@@ -54,12 +55,12 @@ test("lettering is told to the shaders by its heights, and never covers for a mi
 test("photos stop at open water: every place but Midtown has its outlines, and they turn into triangles of the same area", () => {
   const ring = (r: readonly number[]) => { let a = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return Math.abs(a / 2); };
   for (const set of CITY_PHOTO_SETS) {
-    const { more } = photoCams(set, 2048); if (set.id === "midtown") { assert.equal(more.water, undefined); assert.equal(more.sharp, undefined, "Midtown stays as it was"); continue; }
-    const { at, index } = waterMesh(more.water!); let tri = 0; for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => index[i + k] * 3); tri += Math.abs((at[b] - at[a]) * (at[c + 1] - at[a + 1]) - (at[c] - at[a]) * (at[b + 1] - at[a + 1])) / 2; }
-    const want = more.water!.reduce((n, [out, ...holes]) => n + ring(out) - holes.reduce((m, h) => m + ring(h), 0), 0);
+    const { more } = photoCams(set, 2048); assert.equal(more.water, undefined, "the outlines come in a file of their own, with the photos only"); if (set.id === "midtown") { assert.equal(PHOTO_WATER[set.id], undefined); assert.equal(more.sharp, undefined, "Midtown stays as it was"); continue; }
+    const { at, index } = waterMesh(PHOTO_WATER[set.id]); let tri = 0; for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => index[i + k] * 3); tri += Math.abs((at[b] - at[a]) * (at[c + 1] - at[a + 1]) - (at[c] - at[a]) * (at[b + 1] - at[a + 1])) / 2; }
+    const want = PHOTO_WATER[set.id].reduce((n, [out, ...holes]) => n + ring(out) - holes.reduce((m, h) => m + ring(h), 0), 0);
     assert.ok(want > 5e5 && Math.abs(tri - want) < want * 0.01, `${set.id}: ${Math.round(tri)} of ${Math.round(want)} square metres`);
   }
-  const wet = (id: string, x: number, y: number) => { const { at, index } = waterMesh(photoCams(CITY_PHOTO_SETS.find((s) => s.id === id)!, 2048).more.water!); for (let i = 0; i < index.length; i += 3) { const s = [0, 1, 2].map((k) => { const a = index[i + k] * 3, b = index[i + ((k + 1) % 3)] * 3; return Math.sign((at[b] - at[a]) * (y - at[a + 1]) - (at[b + 1] - at[a + 1]) * (x - at[a])); }); if (s[0] === s[1] && s[1] === s[2]) return true; } return false; };
+  const wet = (id: string, x: number, y: number) => { const { at, index } = waterMesh(PHOTO_WATER[id]); for (let i = 0; i < index.length; i += 3) { const s = [0, 1, 2].map((k) => { const a = index[i + k] * 3, b = index[i + ((k + 1) % 3)] * 3; return Math.sign((at[b] - at[a]) * (y - at[a + 1]) - (at[b + 1] - at[a + 1]) * (x - at[a])); }); if (s[0] === s[1] && s[1] === s[2]) return true; } return false; };
   assert.ok(wet("downtown", 0, -1500) && !wet("downtown", 0, 0) && wet("canary", -800, 0) && !wet("canary", 0, 100) && wet("london", 0, -500) && !wet("london", 0, 100), "the harbor, the Thames twice, and the streets beside them");
 });
 
