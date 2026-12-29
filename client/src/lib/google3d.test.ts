@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Copyrights, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
+import { Copyrights, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, isPhone, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
 import { is3dTilesUrl } from "../../../server/tiles3dProxy";
 
 const ROOT = { root: { children: [{ children: [{ content: { uri: "/v1/3dtiles/datasets/CgA/files/x.json?session=S1" } }] }] } };
@@ -68,6 +68,13 @@ test("a phone is asked for detail that shows windows; a very big window accepts 
   const big = detailFor(false, 2844, 1450).errorTarget;
   assert.ok(big > 15 && big < 17, String(big));
   assert.ok(detailFor(true, 360, 780).maxMB < detailFor(false, 1366, 700).maxMB);
+});
+
+test("a low window on a computer gets the computer's picture; a phone is a phone both ways up", () => {
+  assert.equal(isPhone(1280, 551, false), false);
+  assert.equal(isPhone(360, 780, true), true);
+  assert.equal(isPhone(780, 360, true), true);
+  assert.equal(isPhone(820, 1180, true), false, "a tablet");
 });
 
 test("a costly step runs only after a change, and rests in step with what it cost", () => {

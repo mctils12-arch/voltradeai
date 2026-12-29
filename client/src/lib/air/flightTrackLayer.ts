@@ -5,16 +5,15 @@
 // One MapLibre CustomLayerInterface (satLayer/airLayer/arcLayer are the
 // template: same projection prelude, variant caching, failure latch) that
 // draws, in order:
-//   1. GROUND TRACE — the track draped on the topography (terrain +16 m),
+//   1. GROUND TRACE — the track draped on the topography,
 //      a screen-space extruded ribbon ~3 px, #1e5fd6. Drawn through
 //      altitude gaps (position history is real even when altitude wasn't
 //      broadcast).
 //   2. THE CURTAIN — one vertical world-space strip: top edge = the flight
 //      path at its REAL recorded altitude, bottom edge = the terrain under
-//      the track MINUS 40 m (drape rule: overlap into the ground so ridges
-//      never open gaps — the old builder clamped bottoms TO the ground and
-//      relied on sea-level fallbacks, which is exactly what broke over
-//      relief). Vertex colors: the altitude ramp at 34% opacity on top,
+//      the track (it went 40 m into it until 2026-12-28, a wall under every
+//      plane on a runway; the ground hides nothing of a track, so there is
+//      no gap to seal). Vertex colors: the altitude ramp at 34% opacity on top,
 //      the same color × [0.25, 0.28, 0.45] at the bottom.
 //   3. ALTITUDE LINE — the track at altitude, ~4 px ribbon, vertex-colored
 //      by the ramp (teal→blue→violet, min→max across the visible track).
@@ -64,10 +63,11 @@ import {
 import { AIR_BAND, AIR_MESHES, AIR_MESH_STRIDE, BAND_COLORS, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
 import type { TierReading } from '../deviceTier.js';
 import { SmoothPass } from '../models/smoothPass.js';
-import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, requestCraft, selectedPx, type InspectSize } from '../models/craftField.js';
+import { CLOSE_MIN_PX, closeModel, CraftField, DEPTH_SLICE_NEAR, cssPixelRatio, freeShortSide, metresPerPx, requestCraft, selectedPx } from '../models/craftField.js';
 import type { AirModel } from '../models/airTypes.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
+import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
 
@@ -409,6 +409,7 @@ uniform vec2 u_viewport;
 uniform float u_minWidthPx; // ribbon floor, drawing-buffer px (TRACK_MIN_LINE_CSS_PX × DPR)
 uniform vec4 u_way;         // from a vertex's own x, y to its way from the near point: - xy, + zw
 uniform float u_nearW;      // nothing nearer to the camera than this is drawn
+uniform float u_farW;       // farther off than this a line thins out, to half (0 = never): it reads as distance
 out vec4 v_color;
 out float v_cull;
 out float v_edge;
@@ -446,6 +447,7 @@ void main() {
   dirPx = len < 1e-6 ? vec2(1.0, 0.0) : dirPx / len;
   vec2 normalPx = vec2(-dirPx.y, dirPx.x) * a_ext.x;
   float widthPx = max(a_ext.z, u_minWidthPx);
+  if (u_farW > 0.0) widthPx *= clamp(u_farW / max(self.w, 1e-9), 0.5, 1.0);
   vec2 offs = normalPx * (widthPx * 0.5) * 2.0 / u_viewport;
   gl_Position = self + vec4(offs * self.w, 0.0, 0.0);
   // MapLibre's own near plane stands 1/50 of the view's height in map pixels off: 150 m for a jet up high,
@@ -459,14 +461,15 @@ void main() {
  *  (side 0 wall vertices have v_edge 0, so the rim never eats the
  *  curtain's 34% alpha). */
 export const FT_FRAG_SRC = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec4 v_color;
 in float v_cull;
 in float v_edge;
 out vec4 o;
+${VT_HAZE_GLSL}
 void main() {
   if (v_cull > 0.01) discard;
-  o = v_color;
+  o = vtHaze(v_color);
   o.a *= mix(1.0, 0.55, abs(v_edge));
 }`;
 
@@ -658,6 +661,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** this frame's projection as drawn (band-blended), for the tag */
   private readonly frame = new FrameProjection();
   private lastTransition = 0;
+  private uHaze: HazeUniforms | null = null;
+  private uFarW: WebGLUniformLocation | null = null;
   /** the point everything here is drawn from: the plane, else the live end of its line, else the middle of the view */
   private readonly near = new NearFrame();
   private uNear: NearUniforms | null = null;
@@ -948,6 +953,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
       gl.useProgram(this.program);
       this.bindProjection(gl, args, this.geomProj);
       if (this.uNear) bindNear(gl, this.uNear, this.near);
+      bindHaze(gl, this.uHaze, hazeOf(this.map, this.lastTransition, args.farZ));
+      if (this.uFarW) gl.uniform1f(this.uFarW, farWidth(this.map, this.lastTransition));
       const n = this.near, w = n.flat[3] + (n.globe[3] - n.flat[3]) * this.lastTransition;
       if (this.uNearW) gl.uniform1f(this.uNearW, Math.max(1e-6, Math.abs(w) * 0.02));
       if (this.uViewport) {
@@ -1022,7 +1029,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const hasAlt = !Number.isNaN(m.altM);
     const altZ = hasAlt ? m.altM * this.altScale : m.groundZ + TRACE_ABOVE_TERRAIN_M * this.altScale;
     if (this.mU.altZ) gl.uniform1f(this.mU.altZ, altZ);
-    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ + 14 * this.altScale);
+    if (this.mU.groundZ) gl.uniform1f(this.mU.groundZ, m.groundZ);
     const bearing = this.map?.getBearing() ?? 0;
     if (this.mU.rot) gl.uniform1f(this.mU.rot, ((m.headingDeg - bearing) * Math.PI) / 180);
     if (this.mU.heading) gl.uniform1f(this.mU.heading, (m.headingDeg * Math.PI) / 180);
@@ -1099,7 +1106,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.craftShown = false;
     const wake = () => { this.map?.triggerRepaint(); };
     if (!m.model || !requestCraft(m.model.model, wake) || !this.craft.prepare(gl, args, this.map, wake)) return false;
-    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), !!m.onGround, this.inspect);
+    const zoom = this.map?.getZoom() ?? 0, floorCss = selectedPx(zoom, freeShortSide(this.map), m.onGround ? 0 : Math.max(0, altM - m.groundZ), metresPerPx(zoom, this.map?.getCenter?.().lat ?? 0));
     const px = Math.max(floorCss, m.model.lengthM * this.pxPerMetre(m.mercX, m.mercY, altM * this.altScale));
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === 'minimal';
     this.craftPx = px;
@@ -1129,9 +1136,6 @@ export class FlightTrackLayer implements CustomLayerInterface {
   }
 
   private craftPx = 0;
-  private inspect: InspectSize | null = null;
-  /** Inspect: the selected plane fills the view and grows with the zoom; null = back to its tapped size */
-  setInspect(size: InspectSize | null): void { this.inspect = size; this.repaint(); }
   /** how long the selected plane's model is on screen, CSS px (0 = the plain shape) */
   getMarkerPx(): number { return this.craftShown ? this.craftPx : 0; }
 
@@ -1206,6 +1210,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.uMinWidth = gl.getUniformLocation(gp, 'u_minWidthPx');
     this.geomProj = proj(gp);
     this.uNear = nearUniforms(gl, gp);
+    this.uHaze = hazeUniforms(gl, gp);
+    this.uFarW = gl.getUniformLocation(gp, 'u_farW');
     this.uWay = gl.getUniformLocation(gp, 'u_way');
     this.uNearW = gl.getUniformLocation(gp, 'u_nearW');
 

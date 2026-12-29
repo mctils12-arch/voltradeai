@@ -181,6 +181,26 @@ export function closestPlaneZoom(v: { lat: number; altM: number; pitch: number; 
   return above > 0 ? Math.min(stop, zoomAtCamMeters(above, v.lat, v.camPx)) : stop;
 }
 
+/** The craft zoom where a craft this long is `px` long on screen: how close Inspect goes. */
+export function zoomAtLength(lengthM: number, px: number, latDeg: number, camPx: number): number {
+  return zoomAtCamMeters((lengthM * camPx) / Math.max(1, px), latDeg, camPx);
+}
+
+/** A glide of the held craft's camera to a new distance and tilt: Inspect, and standing back from it. The rig carries
+ *  it out, so the craft stays in the middle all the way, however fast it flies. */
+export interface HeldGlide {
+  /** this much of the view's shorter side for the craft at the end, or the craft zoom to go to */
+  fill?: number;
+  zoom?: number;
+  pitch?: number;
+  ms: number;
+  /** set by the rig: when it began, and from where */
+  t0?: number;
+  from?: { zoom: number; pitch: number };
+  done?: (g: HeldGlide) => void;
+}
+export const glideEase = (k: number): number => { const t = Math.min(1, Math.max(0, k)); return t * t * (3 - 2 * t); };
+
 /** The map's centre with the craft in the middle of the view: the ground point
  *  behind it. Height, tilt and heading decide it; the zoom does not. For
  *  whatever moves the camera to a plane without the rig. */

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  pickLine, lineLayerIds, clickTargetCandidates, describeLine, formatOsmVoltage,
+  pickLine, lineLayerIds, isNotAPick, clickTargetCandidates, describeLine, formatOsmVoltage,
   humanizeLayerId, tzSidesAt, PICK_RADII_FINE, type LinePickMap, type LinePickFeature,
 } from "./linePick.ts";
 import { attachLayerInteractions, clickTargetFor, type InteractiveMap } from "./mapInteractions.ts";
@@ -116,4 +116,26 @@ test("a line with no card of its own still says what it is", () => {
   assert.equal(card.subtitle, "Radiation area line");
   assert.ok(!card.facts!.some((f) => /color|rank/i.test(f.label)), "styling fields are hidden");
   assert.equal(humanizeLayerId("coalmine-outline"), "Coalmine outline");
+});
+
+test("lines that mark an edge or an estimate have their own card; no card prints the source's field names", () => {
+  const anch = describeLine("portdwell-anchorage-line", [{ properties: { id: "a1", port_id: "port_lb", name: "ANCHORAGE GROUND D", source_date: "20230801" } }])!;
+  assert.equal(anch.title, "Anchorage Ground D");
+  assert.equal(anch.subtitle, "Charted anchorage area");
+  assert.deepEqual(anch.facts, [{ label: "Chart date", value: "Aug 1, 2023" }]);
+  const ring = describeLine("nuke-ring-year", [{ properties: { y: 1954, kt: 15000 } }])!;
+  assert.equal(ring.title, "Estimated blast ring");
+  assert.equal(ring.subtitle, "Nuclear test, 1954 · 15,000 kilotons");
+  const fov = describeLine("lightning-fov-line", [{ properties: { sat: 19 } }])!;
+  assert.equal(fov.title, "Edge of GOES-19 (GOES-East)'s lightning view");
+  assert.equal(describeLine("seafloor-confidence-relief-mariana-extent", [{ properties: { region: "mariana" } }])!.subtitle, "Mariana");
+  const other = describeLine("some-new-line", [{ properties: { port_id: "x", fid_2: 9, lod: 3 } }], { layerName: "Some layer" })!;
+  assert.equal(other.title, "Some layer");
+  for (const c of [anch, ring, fov, other]) assert.doesNotMatch(JSON.stringify(c), /port_id|Port id|fid|"lod|Portdwell|Nuke|fov/i);
+});
+
+test("a halo, an open float's track, a procedure or the Time Machine's drawing is not picked by itself", () => {
+  for (const id of ["pipelines-halo", "argo-track-line", "vt-proc-legs", "replay-straits-line", "replay-tfr-line", "roads-oneway", "trail-line"]) assert.equal(isNotAPick(id), true, id);
+  for (const id of ["roads-line", "pipelines", "powergrid_us-hv", "nuke-ring-year"]) assert.equal(isNotAPick(id), false, id);
+  assert.deepEqual(lineLayerIds(fakeMap([{ id: "pipelines-halo", x: 1 }, { id: "pipelines", x: 1 }])), ["pipelines"]);
 });

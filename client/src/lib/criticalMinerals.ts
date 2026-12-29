@@ -152,7 +152,7 @@ export function mineralDetail(p: MineralProps, release: { release_version?: stri
   const ver = release?.release_version ? `ver. ${release.release_version}${release.version_date ? `, ${release.version_date}` : ""}` : null;
 
   add("Critical minerals", mins.length ? mins.join(", ") : NOT_IN_RELEASE);
-  add("Status (USGS category)", `${str(p.catx) || MINERAL_CATEGORY_LABEL[cat]}${str(p.rk) ? ` (rank ${str(p.rk)} of 5)` : ""}`);
+  add("Status", MINERAL_CATEGORY_LABEL[cat]);
   if (cat === "recent") add("What \"recent\" means", "critical-mineral production reported since 2015; not a statement that the mine runs today");
   add("Operator", NOT_IN_RELEASE);
   add("State", str(p.st));

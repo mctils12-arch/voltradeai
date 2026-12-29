@@ -363,11 +363,11 @@ test("contract: when MapLibre rewrites label visibility, and from what", () => {
 
 // ── 6. placement pace ───────────────────────────────────────────────────────
 
-test("placementSliceMs: nothing extra while moving, half a frame at rest, capped", () => {
+test("placementSliceMs: nothing extra while moving, two fifths of a frame at rest, capped", () => {
   assert.equal(placementSliceMs(16, true), 0);
   assert.equal(placementSliceMs(300, true), 0);
-  assert.equal(placementSliceMs(16, false), 8);
-  assert.equal(placementSliceMs(100, false), 50);
+  assert.equal(Math.round(placementSliceMs(15, false)), 10);
+  assert.equal(Math.round(placementSliceMs(45, false)), 30, "30 of 75");
   assert.equal(placementSliceMs(300, false), 120);
   assert.equal(placementSliceMs(60_000, false), 120, "a sleeping tab");
   assert.equal(placementSliceMs(-5, false), 0);
@@ -405,6 +405,18 @@ test("pace: at rest long frames finish a round in a few of them; moving frames a
   assert.equal(framesToDone(r, true), 100, "undone");
 });
 
+test("pace: placement does not feed on itself: long frames that are long because of it don't make it longer", () => {
+  // 40 ms of other work, then placement: a frame is their sum
+  let clock = 0, left = 400; const slices: number[] = [];
+  class Pauseable { isDone() { return left <= 0; } continuePlacement() { left--; clock += 2; } }
+  const style = { pauseablePlacement: new Pauseable(), _updatePlacement() { if (!this.pauseablePlacement.isDone()) this.pauseablePlacement.continuePlacement(); return !this.pauseablePlacement.isDone(); } };
+  const undo = installPlacementPace({ style }, () => clock), cam = { center: { lng: 0, lat: 0 }, zoom: 4 };
+  (style._updatePlacement as (t: unknown) => boolean)(cam);
+  for (let i = 0; i < 20 && left > 0; i++) { clock += 40; const t = clock; (style._updatePlacement as (t: unknown) => boolean)(cam); slices.push(clock - t); }
+  undo();
+  assert.ok(Math.max(...slices) <= 30 && slices[6] >= 20, slices.join(" "));
+});
+
 test("pace: once the labels have caught up, a still map drawn for moving satellites gets no longer frames", () => {
   const r = pacingRig(100, 40);
   let changed = false;
@@ -412,11 +424,11 @@ test("pace: once the labels have caught up, a still map drawn for moving satelli
   const style = Object.assign(r.style, { crossTileSymbolIndex: index });
   const undo = installPlacementPace({ style }, r.now);
   framesToDone(r, true); // moving
-  for (const round of ["one that began before the stop", "one with this view"]) { r.again(); assert.ok(framesToDone(r, false) < 12, round); }
+  for (const round of ["one that began before the stop", "one with this view"]) { r.again(); assert.ok(framesToDone(r, false) < 15, round); }
   for (let i = 0; i < 3; i++) { r.again(); assert.equal(framesToDone(r, false), 100, "2 ms a frame, as MapLibre has it"); }
   changed = true; style.crossTileSymbolIndex.addLayer(); changed = false; // a tile lands
   r.again();
-  assert.ok(framesToDone(r, false) < 12, "hurried again");
+  assert.ok(framesToDone(r, false) < 15, "hurried again");
   undo();
   assert.equal(style.crossTileSymbolIndex.addLayer(), false);
   r.again();

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { VIEW_SWITCH_OPTIONS, VIEW_SWITCH_UNAVAILABLE_TITLE, viewSwitchView, type GlobeSupport } from "./viewSwitch.ts";
+import { VIEW_SWITCH_OPTIONS, VIEW_SWITCH_SPACE_TITLE, VIEW_SWITCH_UNAVAILABLE_TITLE, viewSwitchView, type GlobeSupport } from "./viewSwitch.ts";
 import { CHROME_FADE_SELECTOR } from "./chromeAutoHide.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +45,18 @@ test("no globe on this device: disabled, 2D lit whatever the saved preference, a
   // the wording the rail button carried, kept to the letter
   assert.equal(VIEW_SWITCH_UNAVAILABLE_TITLE,
     "3D globe unavailable on this device (the map runtime lacks globe projection support) — flat map shown");
+});
+
+test("out in space the Earth is drawn as a globe: 3D is lit whatever is saved, and the switch rests with the reason", () => {
+  for (const globeOn of [true, false]) {
+    const v = viewSwitchView({ globeOn, support: "ok", inSpace: true });
+    assert.deepEqual([v.view, v.pressed, v.disabled, v.title], ["3D", true, true, VIEW_SWITCH_SPACE_TITLE]);
+    assert.match(v.title, /Fly home/);
+  }
+  assert.match(cluster, /\{ \.\.\.viewSwitchState, inSpace: !!suspended \}/);
+  // and the way home draws the saved view again: a globe stayed on the map with 2D lit
+  assert.match(page, /globeSupport !== "ok" \|\| spaceActive\) return;/);
+  assert.match(page, /\}, \[globeOn, mapReady, globeSupport, enabled\.terrain, spaceActive\]\);/);
 });
 
 test("both views are written on the control, 2D first, and exactly one is lit", () => {

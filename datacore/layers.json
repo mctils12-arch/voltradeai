@@ -2634,7 +2634,7 @@
    "description": "8,764 submarine cable segments worldwide (~290,351 km mapped) from OpenStreetMap's seamark:type=cable_submarine tag, each coloured by a cable type decoded from its catalogued tags only (scripts/submarine_cables_build.py decode table): fibre-optic telecom 428, telephone/telegraph telecom 751, telecom (medium not tagged) 230, power 1,679, mooring or ferry guide cable 35, type not tagged 5,641. Power interconnectors are their own class; 'type not tagged' is drawn, never hidden or guessed. Disused segments are dashed, planned (proposed / under construction) dotted. 1,128 segments carry a name (their own or their OSM system relation's); 295 link to a Wikidata item through an explicit wikidata/wikipedia tag (CC0: length, in-service year, owners, ends where the item states them; never matched by name). SECTION ENDS: 279 segments (21% of mapped km) stop in open water because the source maps only the charted section (often one coastal state's notice); those ends carry a 'mapped section ends here, cable continues' symbol and no route is drawn past them. HONEST COVERAGE CAVEAT: OSM's cable mapping is heavily skewed to Europe/NE-Atlantic; sparse elsewhere is mapping completeness, not an absence of cables (TeleGeography's public map cites over 1.5 million km in service). RAW overlay, no predictive claim, no ladder gating.",
    "field": false,
    "altitudeRef": "surface",
-   "band": {"id": "underground", "floorM": -8000, "ceilM": 0, "basis": "nominal", "note": "cables lie on or under the seabed; the routes carry no depth, so they are drawn on the sea surface for now"},
+   "band": {"id": "underground", "floorM": -8000, "ceilM": 0, "basis": "nominal", "note": "cables lie on or under the seabed; the routes carry no depth, so they are drawn on the sea surface for now; with the ocean drained and the map tilted, each charted cable is also drawn on the 3D sea floor, whose depth there (NOAA ETOPO1) is written beside it (lib/cableDepth/, 2026-12-27)"},
    "time": {
     "mode": "static"
    },
@@ -3235,6 +3235,41 @@
    }
   },
   {
+   "id": "ocean_salinity",
+   "name": "Ocean salinity (NASA satellite, NOAA model)",
+   "kind": "raw",
+   "status": "live",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "modelled",
+    "note": "the satellite reads the top centimetres of the sea, the model gives 5 m down; drawn at the surface"
+   },
+   "group": "environmental",
+   "costTier": "light",
+   "source": "NASA SMAP sea surface salinity, JPL CAP 8-day running mean (PO.DAAC, via GIBS), and NOAA NCEP CFSv2 ocean model (AWS Open Data); both US public domain",
+   "description": "How salty the sea is at its surface, in grams of salt per kilogram of seawater (the ocean averages about 35), as a color over open water. An estimate, not a reading at each place: NASA's SMAP satellite (an 8-day average, published about two weeks later) in warm open water, NOAA's ocean model near the poles, in enclosed seas and where the two disagree by more than 1 to 2. The Black Sea and the Caspian are left blank because neither source reads them. Tap the water for its value, which source it comes from and the date. Values measured in the water are on the cards of the Argo floats (Underwater sensors). As-is display, no predictive claim.",
+   "field": true,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "dated-daily",
+    "latencyDays": 13
+   },
+   "renderKind": "raster-field",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (NASA open data, NOAA)",
+    "commercialOk": true,
+    "updateFreq": "model every 6 h; satellite daily, about 13 days behind",
+    "resolution": "0.25 degree grid (satellite); 1 degree model",
+    "coverage": "global ocean, no Black Sea or Caspian",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "sst",
    "name": "Sea surface temperature (GHRSST MUR, GIBS)",
    "kind": "raw",
@@ -3593,6 +3628,28 @@
    "description": "Aurora oval (OVATION Prime MODEL FORECAST, labeled as forecast) drawn as a translucent shell 100-300 km up, where auroral emission sits (a modelled height; NOAA publishes a 2D map), read from space and fading out as the camera comes down from 2,000 to 800 km, + observed planetary Kp, R/S/G storm scales, solar-wind summary, and GOES X-ray flare class (NOAA's own A/B/C/M/X formula), ~10-min refresh. Observed vs forecast carried per row, never blended; the grid/utility hypothesis is validation-gated.",
    "renderKind": "volume",
    "lod": {"camMinKm": 800, "fadeBandKm": 1200}
+  },
+  {
+   "id": "radiation_belts",
+   "name": "Space radiation (Van Allen belts)",
+   "kind": "raw",
+   "status": "live",
+   "altitudeRef": "orbit",
+   "band": {"id": "orbit", "floorM": 1000000, "ceilM": 50000000, "basis": "modelled", "note": "fast protons and electrons trapped by Earth's magnetic field, drawn as a see-through gas cloud at true height; how much is in each belt is measured by three satellites (GOES at 35,786 km, MetOp-B and MetOp-C crossing under every belt at about 820 km), the shape between them is NASA's AE-8/AP-8 average model (inner belt strongest near 4,700 km up, outer near 19,100 km)"},
+   "group": "environmental",
+   "costTier": "moderate",
+   "source": "NASA AE-8 MAX / AP-8 MAX trapped radiation models; IGRF-14 magnetic field; NOAA SWPC GOES electrons over 2 MeV; NOAA NCEI POES/MetOp Radiation Belt Indices (all public domain or free to use)",
+   "description": "The two belts of radiation around the Earth, drawn as a soft cloud of gas that comes in as you zoom out, at true height and size. How bright each belt is comes from satellite counts: NOAA's GOES at the outer belt's far edge, at most 10 minutes behind, and MetOp-B and MetOp-C for the inner belt, the gap and the outer belt, usually 1 to 4 days behind and compared with their own typical day over the last year. Where no satellite counts, NASA's long-run average model (electrons over 2 MeV, protons over 10 MeV) around the Earth's real tilted, off-centre magnetic field fills in the shape. The cloud is see-through, so satellites and map layers show under it. The wisps are decoration and add nothing to the amounts. Not a radiation dose forecast and not for mission planning. Off by default.",
+   "renderKind": "volume",
+   "lod": {"camMinKm": 6000, "fadeBandKm": 12000},
+   "provenance": {
+    "license": "NASA NSSDC AE-8/AP-8, NOAA SWPC and NOAA NCEI: US government works, public domain; IGRF-14 (IAGA): free to use with credit",
+    "commercialOk": true,
+    "updateFreq": "model fixed; outer belt reading every 5 min at NOAA, read at most every 10 min",
+    "resolution": "model on 96 distances by 48 magnetic latitudes, 1 to 9 Earth radii; one satellite reading for the whole outer belt",
+    "coverage": "the whole Earth, from about 1,000 km up; below that the simple dipole field is only rough, so it isn't shown there",
+    "confidence": "estimated"
+   }
   },
   {
    "id": "meteors",

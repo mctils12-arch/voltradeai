@@ -2,7 +2,9 @@
 // ambiguity, empty, and "in view" labelling.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flatResults, isSearchHotkey, matchScore, moveActive, searchMap, type SearchSources } from "./mapSearch.js";
+import { bestSat, enterPick, flatResults, isSearchHotkey, matchScore, moveActive, searchMap, type SearchSources } from "./mapSearch.js";
+import { readFileSync } from "node:fs";
+import { airlineOnlyLabel } from "../air/airFilter.js";
 import { AIRPORT_COORDS } from "../faaAirports.js";
 import type { GpRecord } from "../orbital/tle.js";
 
@@ -60,9 +62,28 @@ test("satellite: the catalogue's own search; absent and said so when the catalog
   const b = searchMap("starlink", SRC).groups.find((g) => g.kind === "satellite");
   assert.equal(b?.count, 2);
   assert.equal(searchMap("25544", SRC).groups.find((g) => g.kind === "satellite")?.results[0].subtitle, "NORAD 25544");
+  // layer off: no satellite is claimed, and the way to find it is the first result
   const off = searchMap("ISS", { ...SRC, satCatalog: null });
-  assert.equal(off.groups.find((g) => g.kind === "satellite"), undefined);
-  assert.ok(off.unavailable.some((u) => /^satellites \(turn on the Satellites layer/.test(u)));
+  assert.deepEqual(flatResults(off)[0].action, { type: "satLayer", q: "ISS" });
+  assert.equal(flatResults(off)[0].title, "Turn on Satellites to find ISS");
+  assert.ok(!flatResults(off).some((r) => r.action.type === "satellite"));
+  assert.ok(searchMap("DAL", { ...SRC, satCatalog: null }).unavailable.some((u) => /^satellites \(turn on the Satellites layer/.test(u)));
+});
+
+test("satellites off: the offer is for a satellite's name, or when nothing else matched, and never jumps ahead of a ship", () => {
+  const OFF: SearchSources = { ...SRC, satCatalog: null };
+  const offered = (q: string, src = OFF) => flatResults(searchMap(q, src)).some((r) => r.action.type === "satLayer");
+  for (const q of ["iss", "hubble", "starlink 1007", "GPS"]) assert.equal(offered(q), true, q);
+  for (const q of ["delta", "chicago", "zz"]) assert.equal(offered(q), false, q);
+  assert.equal(offered("tropomi"), true, "nothing else matches: it may be a satellite");
+  assert.equal(offered("ever given", { ...OFF, shipsPending: true }), false, "the ship lookup has not answered");
+  assert.equal(offered("iss", SRC), false, "the catalogue is here: real results");
+});
+
+test("the names people use find the satellite", () => {
+  assert.equal(bestSat(SRC.satCatalog!, "Hubble"), 3);
+  assert.equal(bestSat(SRC.satCatalog!, "iss"), 0);
+  assert.equal(bestSat(SRC.satCatalog!, "no such thing"), null);
 });
 
 test("airport: by code, by name and by city, flying to the reference point", () => {
@@ -74,6 +95,26 @@ test("airport: by code, by name and by city, flying to the reference point", () 
   assert.equal(ap.icon, "vt-airport");
   assert.ok(searchMap("o'hare", SRC).groups.some((g) => g.kind === "airport"));
   assert.ok((searchMap("chicago", SRC).groups.find((g) => g.kind === "airport")?.count ?? 0) >= 2);
+});
+
+test("Enter opens a match for the text as typed, not for the list the typing has left behind", () => {
+  const now = (q: string) => flatResults(searchMap(q, SRC));
+  const list = now("delta");
+  assert.equal(enterPick({ typed: "JFK", listed: "delta", list, active: 0 }, now)?.key, "airport:JFK");
+  assert.equal(enterPick({ typed: "zzz", listed: "delta", list, active: 0 }, now), null, "no match opens nothing, least of all the old one");
+  const two = now("DAL");
+  assert.equal(enterPick({ typed: "DAL ", listed: "DAL", list: two, active: 1 }, () => assert.fail("the list is current")), two[1], "the arrow-key choice stands");
+  const sheet = readFileSync(new URL("../../components/MapSearch.tsx", import.meta.url), "utf-8");
+  assert.match(sheet, /enterPick\(\{ typed, listed: query, list: flat, active \}/);
+});
+
+test("the field says what can be searched, ships too, and shows an airline filter with its way out", () => {
+  const sheet = readFileSync(new URL("../../components/MapSearch.tsx", import.meta.url), "utf-8");
+  assert.match(sheet, /placeholder="Search planes, ships, airports, satellites"/);
+  assert.match(sheet, /\{p\.airFilter && \(\s*<button[^]*?p\.setAirFilter\(null\)[^]*?<X /);
+  assert.doesNotMatch(sheet.replace(/^\s*\/\/.*$/gm, ""), /[▶✕✈]/, "drawn icons, no typed ones");
+  assert.equal(airlineOnlyLabel("DAL"), "Delta only");
+  assert.equal(airlineOnlyLabel("XYZ"), "XYZ flights only");
 });
 
 test("ambiguity: 'DAL' is Delta, Dallas Love Field and DAL400 in view — all three, exact matches first, kind order on ties", () => {

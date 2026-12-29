@@ -84,10 +84,10 @@ test('flown-track tail: interior points put the trace + curtain bottom on the sa
   const mid = lonLatToMercator(-105.9, 39);
   const bent = buildTailVertices({ ...base, inner: [{ mercX: mid.x, mercY: mid.y, altM: 11000, groundZ: 3900 }] }, 1);
   assert.equal(bent.length / (FT_VERT_STRIDE * FT_VERTS_PER_SEG), 6, 'two pieces');
-  // the ground trace's shared vertex carries the ridge height (+ the 16 m lift)
+  // the ground trace's shared vertex carries the ridge height 
   const zs: number[] = [];
   for (let v = 0; v < 8; v++) zs.push(bent[v * FT_VERT_STRIDE + 2]);
-  assert.ok(zs.some((z) => Math.abs(z - 3916) < 1), `ridge vertex on the sampled ground (${zs})`);
+  assert.ok(zs.some((z) => Math.abs(z - 3900) < 1), `ridge vertex on the sampled ground (${zs})`);
 });
 
 test('plan seam/vectoring connector: subdivided onto the rendered ground with terrain on; one piece without', () => {
@@ -110,8 +110,8 @@ test('plan seam/vectoring connector: subdivided onto the rendered ground with te
   assert.ok(quadsMany <= SEAM_MAX_QUADS, 'fits the preallocated seam buffer');
   assert.ok(calls > 0 && calls <= 8, 'ground sampled at interior points, bounded by the budget');
   let onRidge = false;
-  for (let v = 0; v < many.length / PC_VERT_STRIDE; v++) if (Math.abs(many[v * PC_VERT_STRIDE + 2] - 2516) < 1) onRidge = true;
-  assert.ok(onRidge, 'an interior trace vertex sits on the sampled ground (+16 m)');
+  for (let v = 0; v < many.length / PC_VERT_STRIDE; v++) if (Math.abs(many[v * PC_VERT_STRIDE + 2] - 2500) < 1) onRidge = true;
+  assert.ok(onRidge, 'an interior trace vertex sits on the sampled ground');
   const unknown = buildSeamVertices(seam, geom, loc, { groundAt: () => null, stepM: 2000, maxSubdiv: 8 });
   assert.ok(unknown.length >= one.length, 'unknown ground keeps the straight interpolation, never NaN');
   for (const x of unknown) assert.ok(Number.isFinite(x));

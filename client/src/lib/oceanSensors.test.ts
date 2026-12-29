@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import {
-  SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, OCEAN_SENSORS_MAX_FEATURES, OCEAN_SENSORS_LAYER_ID,
+  SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_KIND_LEGEND, SENSOR_KIND_NAME, SENSOR_NAMES_FROM, OCEAN_SENSORS_MAX_FEATURES, OCEAN_SENSORS_LAYER_ID,
   OCEAN_SENSORS_SOURCE_ID, OCEAN_SENSORS_ATTRIBUTION, sensorFeatures, sensorLayerDef, addSensorLayer, removeSensorLayer, sensorDetail,
   sensorStatusNote, ageWords, type SensorDoc,
 } from "./oceanSensors.ts";
@@ -71,6 +71,15 @@ test("layer def is style-spec valid, one symbol layer driven by kind", () => {
   const l = sensorLayerDef() as { type: string; layout: Record<string, unknown> };
   assert.equal(l.type, "symbol");
   assert.match(JSON.stringify(l.layout["icon-image"]), /vt-argo-float/);
+  // the name is written from zoom 6.5 and gives way to the symbols, and the legend opens with that same name
+  assert.deepEqual((l.layout["text-field"] as unknown[]).slice(0, 4), ["step", ["zoom"], "", SENSOR_NAMES_FROM]);
+  assert.equal(l.layout["text-optional"], true);
+  assert.ok(OCEAN_SENSORS_MAX_FEATURES / 10000 < 1, "a station's sort key stays below every float's");
+  for (const k of SENSOR_KIND_ORDER) {
+    assert.ok(JSON.stringify(l.layout["text-field"]).includes(SENSOR_KIND_NAME[k]), k);
+    assert.ok(SENSOR_KIND_LEGEND[k].startsWith(SENSOR_KIND_NAME[k]), k);
+  }
+  assert.equal(new Set(Object.values(SENSOR_KIND_NAME)).size, SENSOR_KIND_ORDER.length);
 });
 
 test("added and torn down (Law IV), and the attribution is registered", () => {
@@ -133,4 +142,11 @@ test("cards: a short source tag per source, and names without stray spaces", () 
     seen.add(c.sourceTag);
   }
   assert.ok(seen.size >= 6);
+});
+
+test("an Argo float's depths follow the units setting", async () => {
+  const { whatItIs } = await import("./oceanSensors.ts");
+  assert.match(whatItIs("float", "metric"), /about 1,000 m deep, dives to 2,000 m,/);
+  assert.match(whatItIs("float", "imperial"), /about 3,300 ft deep, dives to 6,600 ft,/);
+  assert.doesNotMatch(whatItIs("float", "imperial"), /\d m\b/);
 });
