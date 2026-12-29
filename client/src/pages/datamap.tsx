@@ -268,6 +268,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLabelMatch } from "@/lib/labelMatch";
+import { installLabelRounds } from "@/lib/labelRounds";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
 import { installWideTiles } from "@/lib/wideTiles";
@@ -4877,6 +4878,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
+        installLabelRounds(map); // no frame places every label of the map at once (lib/labelRounds.ts)
         installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
         // A source that has all the view needs is passed over (lib/settledTiles.ts),
