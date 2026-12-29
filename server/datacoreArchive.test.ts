@@ -902,7 +902,7 @@ test("archiveStats counts a kind kept one directory per entity (aircraft_tracked
   fs.writeFileSync(path.join(base, "fredmacro", "scratch", "big.jsonl"), "x".repeat(500));
   const s = archiveStats(base);
   const want = ["AB8C8E/2026-10.jsonl.gz", "AB8C8E/2026-11.jsonl", "A42DEE/2026-09.jsonl.gz"].reduce((n, f) => n + fs.statSync(path.join(base, "aircraft_tracked", f)).size, 0);
-  assert.deepStrictEqual(s.kinds.aircraft_tracked, { files: 3, bytes: want, oldest: "A42DEE/2026-09.jsonl.gz", newest: "AB8C8E/2026-11.jsonl" });
+  assert.deepStrictEqual(s.kinds.aircraft_tracked, { files: 3, bytes: want, oldest: "2026-09.jsonl.gz", newest: "2026-11.jsonl" }, "first and last month; the aircraft they belong to are left out");
   assert.deepStrictEqual({ files: s.kinds.fredmacro.files, bytes: s.kinds.fredmacro.bytes }, { files: 1, bytes: 8 }, "a kind with top-level files is counted as before");
   assert.strictEqual(s.totalBytes, want + 8, "the permanent log's bytes are in the volume total");
   fs.rmSync(base, { recursive: true, force: true });

@@ -36,5 +36,7 @@
  "sentiment": null,
  "started": "2026-07-03",
  "cadence": "adaptive thinning: 30s near sites / 1-5min otherwise",
+ "peek": false,
+ "peek_reason": "each record is about one aircraft; the list shows counts and age",
  "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest; datum-level fields where information varies per record. Append-only JSONL unless stated; readers pick field_map from here."
 }
