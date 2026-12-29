@@ -2366,7 +2366,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
-.vt-layer-ic { color: var(--text-tertiary); display: inline-flex; }
+.vt-layer-ic { color: var(--text-tertiary); display: inline-flex; flex: none; width: 20px; justify-content: center; }
 .vt-layer-name { flex: 1; font-size: 13px; line-height: 1.3; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .vt-layer-name > .vt-kind-badge { margin-left: 0; } /* on its own line in a row: a pill, not a bar */
 .vt-kind-badge {
@@ -2559,6 +2559,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-legend-sst-ticks span:last-child { transform: translateX(-100%); }
 .vt-legend-sst-ticks span { position: absolute; transform: translateX(-50%); font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+/* ocean salinity colour bar (components/SalinityLegend.tsx) */
+.vt-sal-legend { display: grid; gap: 3px; width: 100%; }
+.vt-sal-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
+.vt-sal-bar { height: 8px; border-radius: 2px; }
+.vt-sal-ticks { position: relative; height: 16px; }
+.vt-sal-ticks span { position: absolute; top: 2px; transform: translateX(-50%); font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.vt-sal-ticks span:first-child { transform: none; }
+.vt-sal-ticks span:last-child { transform: translateX(-100%); }
+
 /* O6 follow tools — minimizable cluster shown while a satellite is focused.
    Round 7: whole cluster drags; default spot bottom-CENTER so it never shares
    the left column with the detail card (the two were stacking). */
@@ -2692,6 +2701,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    phone the control is a full 44px tap target */
 .vt-satfinder-chip:disabled { cursor: default; opacity: 0.7; }
 @media (max-width: 767px) { .vt-replay-flight-chip { min-height: 44px; } }
+/* a line icon in front of a button's or link's words */
+.vt-btn-icon { display: inline-block; vertical-align: -1.5px; margin-right: 5px; }
+.vt-link-icon { display: inline-block; vertical-align: -1px; margin-left: 4px; }
 /* "Take me there" on an airline: the cluster readout and its Next control
    under the airline chips (AirlineGroupNav.tsx); 44px tap target on a phone */
 .vt-fleet-nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
@@ -2802,10 +2814,18 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-site-card-body { font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); margin: 10px 0 0; }
 /* stat-chip row (design 1a: ALT · SPEED · INCL · PERIOD family) */
 .vt-card-stats {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  display: flex; flex-wrap: wrap;
   gap: 6px; padding: 12px 14px 0; flex: 0 0 auto;
 }
+/* a box is as wide as its own words (lib/cardChips.ts gives both widths; --vt-chip-k is the phone's larger type).
+   Side by side while the row fits; the moment it does not, the middle value jumps and every box takes half a line.
+   Values wrap, they are never cut. */
 .vt-card-stat {
+  flex: 1 1 clamp(
+    var(--vt-chip-w, 0px) * var(--vt-chip-k, 1),
+    (var(--vt-chip-row, 0px) * var(--vt-chip-k, 1) - 100%) * 999,
+    50% - 3px);
+  max-width: 100%;
   background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
   border-radius: 8px; padding: 7px 8px 8px;
   display: flex; flex-direction: column; gap: 3px; min-width: 0;
@@ -2813,11 +2833,11 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-card-stat-l {
   font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.1em;
   color: #6d87b8; text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .vt-card-stat-v {
   font-family: var(--font-mono); font-size: 12.5px; color: #dbe7ff;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 /* live-trail freshness line — compact-card honesty (amber caveat family
    from the design doc's provenance lines) */
@@ -2871,6 +2891,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   color: #6d87b8; text-transform: uppercase; margin-bottom: 3px;
 }
 .vt-card-fact-v { font-family: var(--font-mono); font-size: 12.5px; color: #d6e4ff; overflow-wrap: anywhere; }
+/* the figures only a specialist needs, folded at the end of the facts */
+.vt-card-technical { margin-top: 12px; }
+.vt-card-technical > summary {
+  display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; list-style: none;
+  font-size: 12px; font-weight: 600; color: #7f9cc9;
+}
+.vt-card-technical > summary::-webkit-details-marker { display: none; }
+.vt-card-technical[open] > summary .vt-link-icon { transform: rotate(180deg); }
+.vt-card-technical > .vt-card-facts { margin-top: 8px; }
 /* bottom-sheet drag handle — phone only (design 1c/1d) */
 .vt-card-handle { display: none; }
 @media (max-width: 767px) {
@@ -4953,6 +4982,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink);
 }
 .vt-flight-grid .val small { font-size: 10px; color: var(--flight-ink-dim); font-weight: 500; }
+.vt-flight-est { grid-column: 1 / -1; font-size: 11.5px; line-height: 1.35; color: var(--flight-ink-dim); }
+.vt-bar-est { color: var(--flight-ink-dim); }
 /* NO SIGNAL: the filed plan in the live readouts' place (NoSignalPlan.tsx).
    Dashed and grey like the filed route on the map: it is a plan, not a fix. */
 .vt-nosig { margin: 12px 14px 0; padding: 10px 12px; border: 1px dashed rgba(179, 194, 216, 0.45); border-radius: 10px; }
@@ -5043,7 +5074,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* where it is narrow the time goes under the flight */
 .vt-past-flight-card .vt-past-flight-line { display: flex; flex-direction: column; line-height: 1.35; }
 .vt-past-flight-card .vt-past-flight-when { margin-left: 0; }
-.vt-past-flight-card { flex: none; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
+/* what its record holds, small, under the line and its button */
+.vt-past-flight-more { flex: 1 0 100%; display: flex; flex-direction: column; gap: 2px; padding-right: 6px; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); }
+.vt-past-flight-about { font-size: 12.5px; color: var(--text-primary); }
+.vt-past-flight-more a { color: var(--text-tertiary); text-decoration: underline; text-underline-offset: 2px; }
+.vt-past-flight-card { flex: none; flex-wrap: wrap; margin: 8px 14px 0; padding: 8px 8px 8px 12px; border-radius: 10px; background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.3); }
 @media (max-width: 767px) {
   /* under the search field, which keeps the phone's top edge */
   .vt-past-flight-map { top: 66px; width: max-content; }
@@ -5210,6 +5245,50 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary);
 }
 .vt-runway-row-active .vt-runway-label { color: var(--accent); font-weight: 700; }
+/* landings at a timed airport (components/AirportArrivals.tsx): one hue, theme tokens only */
+.vt-arrivals { padding: 8px 14px 0; flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; font-family: var(--font-mono); font-size: 11px; line-height: 1.45; color: var(--text-secondary); }
+.vt-arrivals-head { display: flex; gap: 10px; align-items: flex-start; }
+.vt-arrivals-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.vt-arrivals-first { color: var(--text-primary); }
+.vt-arrivals-body { display: flex; flex-direction: column; gap: 14px; }
+.vt-arrivals-note { margin: 0; font-size: 10.5px; color: var(--text-tertiary); }
+.vt-arr-title { color: var(--text-primary); font-weight: 700; font-size: 12px; }
+.vt-arr-field { width: 100%; height: auto; display: block; background: var(--bg-secondary); border: 1px solid rgba(77, 159, 255, 0.16); border-radius: 10px; }
+.vt-arr-rwy line { stroke: #35507a; stroke-width: 9; stroke-linecap: butt; }
+.vt-arr-rwy line.mid { stroke: rgba(238, 243, 251, 0.55); stroke-width: 1; stroke-dasharray: 5 5; }
+.vt-arr-rwy.hot line:not(.mid), .vt-arr-rwy.picked line:not(.mid) { stroke: var(--accent); }
+.vt-arr-rwy text { fill: var(--text-secondary); font: 600 12px var(--font-mono); }
+.vt-arr-rwy text.now { fill: var(--text-primary); }
+.vt-arr-term polyline { fill: none; stroke: #8fa6c6; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.vt-arr-place { fill: var(--text-tertiary); font: 11px var(--font-mono); }
+.vt-arr-plot { display: flex; flex-direction: column; gap: 6px; }
+.vt-arr-dir { margin-top: 4px; color: var(--text-tertiary); font-size: 11px; }
+.vt-arr-row { appearance: none; width: 100%; min-height: 44px; padding: 5px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: 34px 1fr 62px; align-items: center; column-gap: 8px; border-radius: 6px; }
+.vt-arr-row:hover, .vt-arr-row.on, .vt-arr-row:focus-visible { background: rgba(77, 159, 255, 0.08); }
+.vt-arr-id { grid-area: 1 / 1; color: var(--text-primary); font-weight: 700; font-size: 12px; }
+.vt-arr-val { grid-area: 1 / 3; text-align: right; white-space: nowrap; } .vt-arr-val b { color: var(--text-primary); font-size: 13px; }
+.vt-arr-sub { grid-area: 2 / 2 / 3 / 4; font-size: 10.5px; color: var(--text-tertiary); }
+.vt-arr-track { grid-area: 1 / 2; position: relative; height: 12px; border-bottom: 1px solid rgba(102, 128, 160, 0.28); }
+.vt-arr-track i { position: absolute; display: block; }
+.vt-arr-track .bar { top: 3px; height: 6px; min-width: 6px; border-radius: 4px; background: rgba(77, 159, 255, 0.42); }
+.vt-arr-track .dot { top: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-primary); }
+.vt-arr-axis { display: flex; justify-content: space-between; margin: 0 70px 0 42px; font-size: 10px; color: var(--text-tertiary); }
+.vt-arr-list { display: flex; flex-direction: column; gap: 4px; }
+.vt-arr-item { display: grid; grid-template-columns: 78px 32px 1fr; gap: 8px; } .vt-arr-item .who { color: var(--text-primary); } .vt-arr-item .when { text-align: right; overflow-wrap: anywhere; }
+.vt-arr-plate { margin: 0; }
+.vt-arr-plate-box { position: relative; width: 100%; overflow: hidden; background: var(--bg-secondary); border: 1px solid rgba(77, 159, 255, 0.16); border-radius: 10px; }
+.vt-arr-plate-ink, .vt-arr-plate-ink canvas, .vt-arr-plate-lit { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vt-arr-plate-lit line { stroke: var(--accent); stroke-opacity: 0.85; } .vt-arr-plate-lit line.picked { stroke-opacity: 1; }
+.vt-arr-plate figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; font-size: 10.5px; color: var(--text-tertiary); }
+.vt-arr-plate figcaption span { flex: 1 1 0; min-width: 0; } .vt-arr-plate figcaption p { flex: 1 0 100%; margin: 0; } .vt-arr-plate figcaption a { color: var(--accent); }
+.vt-arr-i { flex: 0 0 auto; width: 44px; min-height: 44px; margin-right: -10px; border: 0; background: transparent; color: var(--accent); font: 700 13px var(--font-mono); cursor: pointer; }
+/* the landing at a timed airport (RunwayStatus.tsx, lib/air/landing.ts) */
+.vt-landing { margin: 6px 0 2px; padding: 0 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+.vt-landing p { margin: 0; overflow-wrap: anywhere; }
+.vt-landing b { color: var(--text-primary); font-weight: 700; }
+.vt-landing .vt-runway-tag { margin-left: 8px; }
+.vt-landing-live { color: var(--accent); font-weight: 700; }
+.vt-landing-note { font-size: 11px; color: var(--text-tertiary); }
 /* ATC frequencies (components/AtcFrequencies.tsx) */
 .vt-atc { margin: 4px 0 2px; padding: 0 14px; font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
 .vt-atc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 2px; }
@@ -6404,18 +6483,21 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 .vt-card-section-sub { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--text-tertiary); }
 .vt-trip-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
-  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; flex: none;
+  width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px;
   background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
   color: #c4d6f7; text-align: left; cursor: pointer;
-  font-family: var(--font-mono); font-size: 11.5px;
+  font-family: var(--font-body); font-size: 12px;
 }
 .vt-trip-row:hover { background: rgba(120, 168, 255, 0.12); }
 .vt-trip-row:active { background: rgba(120, 168, 255, 0.18); }
 .vt-trip-row.on { border-color: var(--accent, #4d9fff); background: rgba(77, 159, 255, 0.16); color: #fff; }
+/* the route leads; when, and what the record lacks, under it */
+.vt-trip-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 8px; line-height: 1.4; }
+.vt-trip-route { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: #eaf1ff; }
 .vt-trip-when { color: var(--text-secondary); white-space: nowrap; }
-.vt-trip-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dbe7ff; }
-.vt-trip-dur { color: var(--text-tertiary); white-space: nowrap; }
+.vt-trip-missing { color: var(--text-tertiary); }
+.vt-trip-dur { flex: none; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vt-trip-more {
   min-height: 36px; border-radius: 8px; border: 1px dashed rgba(120, 168, 255, 0.28);
   background: transparent; color: var(--accent-bright, #7cc4ff); cursor: pointer;
@@ -6501,6 +6583,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-l { font-size: 11px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-v,
   .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat { --vt-chip-k: 1.16; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-body { font-size: 14px; line-height: 1.6; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
   .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
@@ -6906,6 +6989,13 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 .vt-map-search-opt-on { background: rgba(77, 159, 255, 0.14); }
 .vt-map-search-opt-title { color: var(--text-primary); font-size: 13px; }
 .vt-map-search-opt-sub { color: var(--text-tertiary); font-size: 11px; }
+/* "Delta only": the airline filter in force, inside the field (an open card stands right under it), with its way out */
+.vt-map-search-only {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 7px 0 10px; margin-right: 6px;
+  border-radius: 999px; border: 1px solid var(--accent); background: rgba(77, 159, 255, 0.14);
+  color: var(--text-primary); font-size: 12px; font-weight: 600; font-family: var(--font-body); white-space: nowrap; cursor: pointer;
+}
+@media (max-width: 767px), (pointer: coarse) { .vt-map-search-only { min-height: 40px; } }
 .vt-map-search-status {
   margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.4;
   background: rgba(8, 16, 30, 0.94); color: var(--text-secondary); border: 1px solid rgba(77, 159, 255, 0.15);

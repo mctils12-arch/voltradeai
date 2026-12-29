@@ -11,7 +11,7 @@ import { CraftCamera, carryBearing, PAN_MARGIN_PX, type CraftFrame } from "./cra
 import { CraftCameraWriter, DOUBLE_TAP_MS, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import { CraftCameraHost } from "./craftCameraHost";
 import { globeHalf, projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
-import { fromVec, frameAt, modelRotation, type Craft, type Vec } from "./craftPose";
+import { fromVec, frameAt, modelRotation, rangeKmForZoom, zoomForRangeKm, type Craft, type Vec } from "./craftPose";
 
 import { GlobeTransform, LngLat, type TestTransform } from "./mapTransformForTests";
 
@@ -339,6 +339,18 @@ test("a jump while a closed card is still easing back leaves nothing of the craf
     h.run(90);
     assert.ok(Math.abs(m.transform.center.lat - 61.13) < 1e-6 && m.transform.elevation === 0, "and nothing pulls the view back");
     assert.equal(m.jumpTo, h.jumpTo, "the map's own jump is its own again");
+  }
+});
+
+test("taking hold keeps the distance, wherever on Earth: no small zoom out at 46 north or south", () => {
+  for (const lat of [0, 46, -46, 70]) for (const zoom of [4.7, 5.6]) {
+    const cam = new CraftCamera(), view = { widthPx: 1440, heightPx: 900, fovDeg: 36.87, minZoom: 0 }, craft = { lonDeg: 10, latDeg: lat, altKm: 420 };
+    const vp = { heightPx: 900, fovDeg: 36.87 }, was = rangeKmForZoom(zoom, lat, vp as never);
+    if (zoomForRangeKm(was, 0, vp as never) < 4.3) continue; // too far out to see the craft: it comes closer, on purpose
+    cam.engage({ lng: 10, lat, zoom, bearing: 0, pitch: 45, elevM: 420_000 } as never, craft, "craft", view, 0);
+    for (let t = 0; t < 3000; t += 16) cam.frame(craft, t);
+    const f = cam.frame(craft, 3000)!, now = rangeKmForZoom(f.pose.zoom, f.pose.lat, vp as never);
+    assert.ok(Math.abs(Math.log2(now / was)) < 0.05, `zoom ${zoom} at ${lat}: ${was.toFixed(0)} km became ${now.toFixed(0)}`);
   }
 });
 

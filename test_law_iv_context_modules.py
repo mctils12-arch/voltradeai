@@ -99,6 +99,12 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "celestialSky.ts",
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
+                # 2026-12-28: the lit landing runway and the FAA airport diagram
+                # under it (lib/air/landingRunwayLayer.ts): one line and one
+                # 1400 px picture. Declares maxFeatures / vramBudget, dispose()
+                # frees sources, layers and the frame hook; the caller frees
+                # the picture
+                "landingRunwayLayer.ts",
                 "modelLayer.ts",
                 # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
                 # offscreen WebGL2 canvas spaceFrame.ts composites. Declares

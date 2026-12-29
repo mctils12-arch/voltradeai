@@ -28,6 +28,7 @@ import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { cityTilesHandler } from "./cityTiles";
+import { cityPhotoHandler } from "./cityPhotos";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
@@ -55,8 +56,11 @@ import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { registerPastSkyRoutes } from "./skyRoutes";
+import { bootSkyNight } from "./skyNight";
 import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
+import { registerArrivalRoutes, startArrivalLog } from "./arrivalLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
 import { nearestAirport } from "./airportsIndex";
@@ -71,12 +75,13 @@ import { registerReplayChokepointsRoute } from "./replayChokepoints";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
-import { registerProcedureRoutes } from "./procedures";
+import { cifpAirport, registerProcedureRoutes } from "./procedures";
 import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
+import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { hasPlanePass, passReadsOf } from "./planePass";
 import { isOwnerSession } from "./ownerAccess";
@@ -505,6 +510,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
   app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
+  // The openly licensed photos on the 3D city's walls (server/cityPhotos.ts): fetched once, then ours to serve.
+  app.get("/city3d-photo/:id.webp", cityPhotoHandler());
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
   // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
@@ -1052,6 +1059,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
+  // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
+  registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));
   // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
   registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
@@ -1331,6 +1341,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // scrubbed reason, /status reports the last root attempt, and the proxy
   // forwards Google's caching headers. The audit line goes to audit_log.
   registerArgoRoutes(app);
+  registerSalinityRoutes(app);
   registerTiles3dRoutes(app, {
     ownerGate: requireOwner,
     audit: (type, message) => {
@@ -1797,6 +1808,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
   // disables.
   bootGtrendsArchive();
+  bootSkyNight(); // off unless SKY_NIGHT=1: yesterday's recorded sky, nightly (server/skyNight.ts)
   // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.

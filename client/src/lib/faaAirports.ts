@@ -156,7 +156,7 @@ export const AIRPORT_COORDS: Record<string, AirportCoord> = {
   RFD: { lat: 42.1954, lon: -89.0972, name: "Chicago Rockford Intl", city: "Rockford", state: "IL" },
   SGF: { lat: 37.2457, lon: -93.3886, name: "Springfield-Branson National", city: "Springfield", state: "MO" },
   COU: { lat: 38.8181, lon: -92.2196, name: "Columbia Regional", city: "Columbia", state: "MO" },
-  DUL: { lat: 46.8420, lon: -92.1936, name: "Duluth Intl", city: "Duluth", state: "MN" },
+  DLH: { lat: 46.8420, lon: -92.1936, name: "Duluth Intl", city: "Duluth", state: "MN" },
   RST: { lat: 43.9083, lon: -92.4999, name: "Rochester Intl", city: "Rochester", state: "MN" },
   CWA: { lat: 44.7776, lon: -89.6668, name: "Central Wisconsin", city: "Mosinee", state: "WI" },
   ATW: { lat: 44.2581, lon: -88.5190, name: "Appleton Intl", city: "Appleton", state: "WI" },
@@ -206,7 +206,7 @@ export const AIRPORT_COORDS: Record<string, AirportCoord> = {
   // ── Extra business-jet / GA fields prone to weather delays ──
   VNY: { lat: 34.2098, lon: -118.4899, name: "Van Nuys", city: "Van Nuys", state: "CA" },
   APF: { lat: 26.1526, lon: -81.7752, name: "Naples Municipal", city: "Naples", state: "FL" },
-  MTN: { lat: 33.9151, lon: -84.5188, name: "Dobbins Air Reserve Base", city: "Marietta", state: "GA" },
+  MTN: { lat: 39.3257, lon: -76.4138, name: "Martin State", city: "Baltimore", state: "MD" },
   PDK: { lat: 33.8756, lon: -84.3020, name: "DeKalb-Peachtree", city: "Atlanta", state: "GA" },
   FTY: { lat: 33.7794, lon: -84.5214, name: "Fulton County (Brown Field)", city: "Atlanta", state: "GA" },
 };

@@ -24,8 +24,14 @@ test("the satellite follow never writes MapLibre's camera itself", () => {
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(|setCenterElevation|setCenterClampedToGround|isZooming/.test(follow), "only the host moves the camera");
   assert.ok(/craftCamRef\.current\?\.frame\(c, frameCore\(\)\.now\(\)\)/.test(follow), "the host gets the craft's position every frame, at the frame's own time");
   assert.ok(!/dragstart/.test(follow), "a drag turns the view; it never ends the lock");
-  const focus = between(page, "const focusSat = (", "const aps = apsidesKm(");
+  const focus = between(page, "const focusSat = (", "const face = () => satCardFace(");
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(/.test(focus) && /lockSat\("craft", true\)/.test(focus), "a click hands the glide to the host too");
+});
+
+test("picking the satellite the camera is on already opens its card and leaves the view alone", () => {
+  const focus = between(page, "const focusSat = (", "const face = () => satCardFace(");
+  assert.ok(/const same = satFollowRef\.current\?\.index === index && !!craftCamRef\.current\?\.cam\.mode;/.test(focus));
+  assert.ok(/if \(!same\) satFollowRef\.current = \{/.test(focus) && /if \(!same\) lockSat\("craft", true\);/.test(focus), "neither the lock's mode nor the camera starts over");
 });
 
 test("the camera and the model take the same position in the same frame", () => {

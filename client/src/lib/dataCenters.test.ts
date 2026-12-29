@@ -86,7 +86,8 @@ test("card: provenance, licence, position confidence, nearest-substation caveat,
   const fp = Object.fromEntries(p.facts.map((x) => [x.label, x.value]));
   assert.equal(p.title, "Data center (unnamed in OSM)");
   assert.equal(fp.Operator, "not in OSM");
-  assert.match(fp.Position, /^39\.01800, -77\.48000 — position approximate: a single point mapped in OSM \(no outline\)/);
+  assert.doesNotMatch(JSON.stringify([c, p]), /RAW|research\/|\.md/, "no working notes on the card");
+  assert.match(fp.Position, /^39\.01800, -77\.48000 — position approximate: a single point placed by a mapper, with no building outline/);
   assert.match(fp["Nearest mapped substation (any)"], /^none mapped within 5\.0 km$/);
   assert.match(fp["Nearest mapped high-voltage substation"], /^none mapped within 5\.0 km/);
   assert.equal(dataCenterDetail(9, DOC), null);

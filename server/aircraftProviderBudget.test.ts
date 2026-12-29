@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  TURN_ORDER,
   BACKGROUND_SHARE, BUDGET_FRACTION, ProviderBudget, budgetFromSpec, hasBudgetableCeiling, providerBudget,
   providerBudgetStats, resetProviderBudgets,
 } from "./providers/aircraft/budget";
@@ -26,6 +27,8 @@ import { VIEWPORT_BUDGET_WAIT_MS, fetchDiscs, planDiscs, type DiscProvider } fro
 import { createGapFiller } from "./coverageGapFill";
 import { FAILOVER_PROVIDERS, createSweepFailover } from "./sweepFailover";
 import { createTrackedBackup } from "./trackedBackup";
+import { ProviderLane } from "./providers/aircraft/lane";
+import { VirtualTime, replayAdsbFi, seeded } from "./providerLaneReplay";
 import type { PlanDisc } from "./globalDiscPlan";
 import type { TrackedRegistry } from "./trackedPlanes";
 
@@ -101,6 +104,108 @@ test("a viewer's burst becomes a queue: eight discs at once wait 0 to 7.8 s; one
   assert.equal(st.refused.viewport, 2);
   assert.equal(st.queued_ms, 9 * 1112, "a refusal did not lengthen the queue");
   assert.equal(st.max_wait_ms, 8896);
+});
+
+// ── the line's order (2026-12-28): who is waiting goes first, and no turn is ever added ──
+
+/** a clock the test moves: every caller that waits is let on when its time comes */
+function lineRig() {
+  const vt = new VirtualTime(T0), b = fiBudget(), got: { who: string; at: number }[] = [], no: string[] = [];
+  const ask = (who: string, caller: string, maxWaitMs: number, rank: number, asked = vt.t) =>
+    void b.acquire(caller, maxWaitMs, vt.sleep, vt.now, { rank, asked }).then((ok) => { if (ok) got.push({ who, at: vt.t - T0 }); else no.push(who); });
+  return { vt, b, got, no, ask };
+}
+
+test("the line: a new view goes ahead of the one that was left; its middle first; the watched planes and then Charlotte after it", async () => {
+  const { vt, b, got, no, ask } = lineRig();
+  for (let i = 0; i < 6; i++) ask(`old${i}`, "viewport", 9_000, i ? TURN_ORDER.view : TURN_ORDER.first);
+  await vt.runTo(T0 + 1_500); // two of the old view's turns have come
+  ask("clt", "clt-ground", 60_000, TURN_ORDER.ground);
+  ask("watched", "tracked-backup", 60_000, TURN_ORDER.tracked);
+  for (let i = 0; i < 4; i++) ask(`new${i}`, "viewport", 9_000, i ? TURN_ORDER.view : TURN_ORDER.first);
+  await vt.runTo(T0 + 60_000);
+  assert.deepEqual(got.map((g) => g.who), ["old0", "old1", "new0", "new1", "new2", "new3", "old2", "old3", "old4", "watched", "clt"]);
+  assert.deepEqual(no, ["old5"], "the left view's last one would have waited over 9 s");
+  assert.deepEqual(got.map((g) => g.at), got.map((_, i) => i * 1112), "a turn is taken by the next in line, none is lost and none is added");
+  const st = b.stats(vt.t);
+  assert.deepEqual(st.gave_way, { viewport: 1 });
+  assert.deepEqual(st.refused, {});
+  assert.deepEqual(st.granted, { viewport: 9, "tracked-backup": 1, "clt-ground": 1 });
+});
+
+test("the line: a caller that cannot be served in time is told at once and moves nobody", async () => {
+  const { vt, b, got, no, ask } = lineRig();
+  for (let i = 0; i < 5; i++) ask(`v${i}`, "viewport", 9_000, TURN_ORDER.view);
+  ask("clt", "clt-ground", 3_000, TURN_ORDER.ground);
+  await vt.runTo(T0 + 1);
+  assert.deepEqual(no, ["clt"]);
+  assert.deepEqual(b.stats(vt.t).refused, { "clt-ground": 1 });
+  assert.equal(b.tryTake(T0 + 1, "sweep-failover", "bg"), false, "the worldwide pass waits while anyone is in the line");
+  await vt.runTo(T0 + 5 * 1112);
+  assert.deepEqual(got.map((g) => g.at), [0, 1112, 2224, 3336, 4448]);
+  assert.equal(b.tryTake(vt.t, "sweep-failover", "bg"), true, "and has its turn when the line is empty: the refused place is not held");
+});
+
+test("the line: whatever arrives, turns stay 1,112 ms apart and everybody is answered once", async () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const { vt, b, got, no, ask } = lineRig();
+    const r = seeded(seed), bg: number[] = [];
+    let n = 0;
+    for (let t = 0; t < 90_000; t += Math.round(r() * 900)) {
+      await vt.runTo(T0 + t);
+      const k = r();
+      if (k < 0.4) ask(`${n++}`, "viewport", 9_000, r() < 0.2 ? TURN_ORDER.first : TURN_ORDER.view, vt.t - Math.round(r() * 3_000));
+      else if (k < 0.5) ask(`${n++}`, "tracked-backup", 5_000, TURN_ORDER.tracked);
+      else if (k < 0.6) ask(`${n++}`, "clt-ground", 3_000, TURN_ORDER.ground);
+      else if (k < 0.9) { if (b.tryTake(vt.t, "sweep-failover", "bg")) bg.push(vt.t - T0); }
+      else if (b.tryTake(vt.t, "gapfill", "fg")) bg.push(vt.t - T0);
+    }
+    await vt.runTo(T0 + 200_000);
+    assert.equal(got.length + no.length, n, "nobody is left waiting");
+    const all = [...got.map((g) => g.at), ...bg];
+    assert.ok(minGap(all) >= 1112, `seed ${seed}: ${minGap(all)}`);
+    assert.equal(b.stats(vt.t).queued_ms, 0);
+  }
+});
+
+test("the watched planes give way to viewers, but not twice running", async () => {
+  const vt = new VirtualTime(T0), b = fiBudget(), sent: number[] = [];
+  const fetchImpl = (async () => { sent.push(vt.t - T0); return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ac: [], now: vt.t }) }; }) as unknown as typeof fetch;
+  const backup = createTrackedBackup({ fetchImpl, env: {} as NodeJS.ProcessEnv, now: vt.now, budget: b, sleep: vt.sleep });
+  const registry: TrackedRegistry = { planes: [{ reg: "N1", added_at: 1, hex: "a061d9" }] };
+  // somebody who never stops moving the map: the line is always longer than the backup's 5 s
+  const view = () => { for (let i = 0; i < 8; i++) void b.acquire("viewport", 9_000, vt.sleep, vt.now, { rank: TURN_ORDER.view, asked: vt.t }); };
+  const out: (string | null)[] = [];
+  for (let tick = 0; tick < 4; tick++) {
+    view();
+    void backup.poll(registry, vt.t).then((x) => { out.push(x.skipped); });
+    await vt.runTo(vt.t + 5_000);
+  }
+  assert.deepEqual(out, ["budget", null, "budget", null]);
+  assert.equal(sent.length, 2);
+});
+
+test("the same ten minutes, before and after: a new view has its first planes sooner and is whole, with no more requests", async () => {
+  const plan: PlanDisc[] = Array.from({ length: 60 }, (_, i) => ({ id: i, lat: 26 + (i % 6) * 4, lon: -120 + Math.floor(i / 6) * 6, radiusNm: 250, prior: 5 }));
+  const us = (d: number): [number, number, number, number] => [25, 50, -125 + d, -65 + d];
+  // three times: four wide views, 4 s apart, then the last one is looked at for 45 s
+  const views = [20, 210, 400].flatMap((s) => [0, 1, 2, 3].map((i) => ({ at: s * 1000 + i * 4_000, until: s * 1000 + i * 4_000 + (i === 3 ? 45_000 : 4_000), box: us(i) })));
+  const run = async (viewersFirst: boolean) => {
+    const sum = { first: [] as number[], stayed: 0, sent: 0 };
+    for (const seed of [1, 2, 3, 4]) {
+      const x = await replayAdsbFi({ start: T0, minutes: 10, seed, plan, countOf: () => 3, views, ground: true, viewersFirst, lane: (vt, random) => new ProviderLane(1050, { now: vt.now, sleep: vt.sleep, random }) });
+      assert.equal(x.refused, 0, "the provider refuses nobody");
+      assert.ok(x.minArrivalGapMs >= 1_050);
+      sum.sent += x.arrivals.length;
+      for (const v of x.views) { sum.first.push(v.answeredAfter[0] ?? 30_000); if (v.until - v.at > 10_000) sum.stayed += v.answeredAfter.filter((a) => a < 30_000).length; }
+    }
+    sum.first.sort((a, b) => a - b);
+    return { median: sum.first[sum.first.length >> 1], stayed: sum.stayed, sent: sum.sent };
+  };
+  const before = await run(false), after = await run(true);
+  assert.ok(after.median < 0.75 * before.median, `first planes: ${before.median} -> ${after.median} ms`);
+  assert.ok(before.stayed < 80 && after.stayed >= 94, `of 96 areas of the views looked at: ${before.stayed} -> ${after.stayed}`);
+  assert.ok(after.sent <= before.sent * 1.01, `requests: ${before.sent} -> ${after.sent}`);
 });
 
 test("background callers yield to viewers and keep to half the rate", () => {
@@ -406,7 +511,7 @@ test("tracked backup: it reserves its turn and waits for it; behind a queue long
   assert.equal(slept.length, 1);
 });
 
-test("production wiring: all four paths draw on the process-wide budget, and no fifth caller of adsb.fi exists", () => {
+test("production wiring: all five paths draw on the process-wide budget, and no sixth caller of adsb.fi exists", () => {
   const src = (f: string) => fs.readFileSync(path.join(HERE, f), "utf8");
   assert.match(src("coverageGapFill.ts"), /deps\.budget !== undefined \? deps\.budget : \(deps\.fetchImpl \? null : providerBudget\(GAPFILL_PROVIDER\)\)/);
   assert.match(src("trackedBackup.ts"), /deps\.budget !== undefined \? deps\.budget : \(deps\.fetchImpl \? null : providerBudget\(TRACKED_BACKUP_PROVIDER\)\)/);
@@ -417,14 +522,15 @@ test("production wiring: all four paths draw on the process-wide budget, and no 
   assert.ok(src("trackedPlanes.ts").includes("createTrackedBackup({ fetchImpl: deps.fetchImpl === fetch ? undefined : deps.fetchImpl, env: deps.env })"));
   assert.match(src("globalAircraft.ts"), /createSweepFailover\(\{\s*env, fetchImpl: deps\.fetchImpl,/);
   assert.ok(src("coverageGapFill.ts").includes("if (!shared) shared = createGapFiller();"));
-  // the modules that name adsb.fi's or airplanes.live's host are these four, each on the budget
+  // the modules that name adsb.fi's or airplanes.live's host are these five, each on the budget
+  // CHANGED ASSERTION 2026-12-28: cltGround.ts (one airport, for its landings) is the fifth
   const naming = fs.readdirSync(HERE)
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .filter((f) => /opendata\.adsb\.fi|api\.airplanes\.live/.test(src(f)))
     .sort();
-  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]);
-  for (const f of ["coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]) assert.ok(src(f).includes("providerBudget("), `${f} takes turns from the budget`);
-  assert.ok(src("aircraftTiling.ts").includes('budget.acquire("viewport", budgetWaitMs, sleep, now)'), "the viewport route's chain takes them inside fetchDiscs");
+  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "cltGround.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]);
+  for (const f of ["cltGround.ts", "coverageGapFill.ts", "sweepFailover.ts", "trackedBackup.ts"]) assert.ok(src(f).includes("providerBudget("), `${f} takes turns from the budget`);
+  assert.ok(src("aircraftTiling.ts").includes('budget.acquire("viewport", budgetWaitMs, sleep, now, { rank, asked })'), "the viewport route's chain takes them inside fetchDiscs");
 });
 
 test("health: the budgets of the providers that are asked are in the block, with used vs ceiling for the last minute", () => {

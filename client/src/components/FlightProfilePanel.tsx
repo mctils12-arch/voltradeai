@@ -26,6 +26,7 @@ import { M_PER_FT, fmtAltitudeCompact, getUnits, subscribeUnits } from "@/lib/un
 import { fmtClock, fmtZuluClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
+import { mapTakesKey } from "@/lib/mapKeys";
 
 export interface FlightClock {
   /** epoch seconds the marker/card/profile display right now. */
@@ -62,6 +63,8 @@ export interface FlightProfilePanelProps {
   tzMarks?: { t: number; label: string }[];
   /** set while a past flight is shown: LIVE leaves it (it used to jump to that old flight's last position) */
   onBackToLive?: () => void;
+  /** what that button says: a plane that isn't flying has no live position to go back to */
+  backLabel?: string;
 }
 
 const CW = 1000;
@@ -114,6 +117,7 @@ export default function FlightProfilePanel({
   historical,
   tzMarks,
   onBackToLive,
+  backLabel = "BACK TO LIVE",
 }: FlightProfilePanelProps) {
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
@@ -414,8 +418,7 @@ export default function FlightProfilePanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== " " && e.code !== "Space") return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (!mapTakesKey(e, window.location.hash)) return;
       e.preventDefault();
       togglePlay();
     };
@@ -480,7 +483,7 @@ export default function FlightProfilePanel({
           {(onBackToLive || !live) && (
             <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
                     title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
-              {onBackToLive ? "BACK TO LIVE" : "● LIVE"}
+              {onBackToLive ? backLabel : "● LIVE"}
             </button>
           )}
         </div>

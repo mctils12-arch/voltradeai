@@ -1,0 +1,26 @@
+{
+ "stream": "sky",
+ "storage": "one file per UTC day: <archive>/sky/YYYY-MM-DD.sky (or sky/YYYY-MM-DD.sky in the archive bucket); binary, read by byte range",
+ "written_by": "server/skyNightJob.ts, nightly in a process of its own, only with SKY_NIGHT=1 (off as of 2026-12-28); scripts/sky_day_build.ts by hand",
+ "source": "adsb.lol daily archive (github.com/adsblol/globe_history_YYYY, readsb trace_full files of one UTC day)",
+ "second_source": "where the day fades in that archive, its second copy (tag staging-0) for the thin hours only; the file's header names them",
+ "license": "ODbL 1.0 (credit and share-alike; commercial use allowed)",
+ "attribution": "adsb.lol contributors",
+ "schema_version": 1,
+ "field_map": {
+  "format": "server/skyDay.ts holds the whole layout: header JSON, flight list, place of each aircraft in the source archive, track blocks at two levels",
+  "t": "unix sec UTC: the fix's own time, whole seconds",
+  "la": "lat (4dp)",
+  "lo": "lon (4dp)",
+  "alt": "barometric altitude, 25 ft steps; ground and not-broadcast are codes of their own",
+  "gap": "1 = a silence over 600 s, or a crossing of the 180 degree line, before this position",
+  "flights": "per aircraft: leaving and reaching the stand, takeoff, landing, callsign, airport idents, first and last position in the air (server/pastFlights.ts)"
+ },
+ "confidence_model": "as-broadcast ADS-B and MLAT positions as adsb.lol recorded them; positions are left out by thinning (75 m / 125 ft close up, 900 m / 900 ft wide), never moved or made up",
+ "geo_fields": ["la", "lo"],
+ "entity_key": "icao24 hex; ~ in front = not an ICAO address",
+ "sentiment": null,
+ "started": "2026-12-22 (proof days 2026-12-22, 26 and 27; not on the server)",
+ "cadence": "one file per UTC day, possible from about 03:30 UTC the next day",
+ "_note": "Aircraft marked LADD or PIA in the source keep the mark; server/pastSky.ts decides who is shown what."
+}

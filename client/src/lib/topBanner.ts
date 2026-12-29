@@ -24,6 +24,8 @@
 //
 // Pointer, key and focus events and one timer; no map event (Law I).
 
+import { FULLSCREEN_CLASS } from "./mapFullscreen.ts";
+
 export const BANNER_EDGE_PX = 6;
 /** the pointer may stray this far below the bar before it counts as gone */
 export const BANNER_KEEP_PX = 28;
@@ -99,7 +101,12 @@ function publish(): void {
   subs.forEach((f) => f());
 }
 
-const send = (e: BannerEvent) => { state = bannerNext(state, e, Date.now()); publish(); };
+/** the map is fullscreen: the bars are not drawn, and opening the banner would only push the map down under a blank strip */
+export const bannerFor = (s: BannerState, hidden: boolean): BannerState => (hidden ? BANNER_CLOSED : s);
+const barsHidden = () => document.body.classList.contains(FULLSCREEN_CLASS);
+
+const send = (e: BannerEvent) => { state = bannerFor(bannerNext(state, e, Date.now()), barsHidden()); publish(); };
+export function closeBanner(): void { if (armed) send({ kind: "escape" }); }
 
 export const getBanner = () => snapshot;
 export function subscribeBanner(f: () => void): () => void { subs.add(f); return () => { subs.delete(f); }; }
@@ -108,7 +115,7 @@ export function toggleBanner(): void { if (armed) send({ kind: "toggle" }); }
 /** Put the bar away while the live map is in front. Returns the undo. */
 export function armBanner(): () => void {
   armed = true;
-  state = bannerNext(BANNER_CLOSED, { kind: "intro" }, Date.now());
+  state = bannerFor(bannerNext(BANNER_CLOSED, { kind: "intro" }, Date.now()), barsHidden());
   document.body.setAttribute(BANNER_STILL_ATTR, "");
   publish();
 

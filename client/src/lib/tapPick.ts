@@ -23,7 +23,9 @@
 // Pure: the map and the custom layers come in as small interfaces.
 
 import { clickTargetFor } from "./mapInteractions";
-import { clickTargetCandidates, humanizeLayerId, type LinePickFeature } from "./linePick";
+import { clickTargetCandidates, humanizeLayerId, isNotAPick, type LinePickFeature } from "./linePick";
+import { pickLabel } from "./pickLabels";
+import { LEAD_ICON, standingLift } from "./standingSymbols";
 
 export interface Pt { x: number; y: number }
 export type PickKind = "own" | "point" | "line" | "name" | "area";
@@ -76,7 +78,8 @@ export function registerOwnPicker(map: object, id: string, picker: OwnPicker): (
 
 // ── what is near ──
 export interface PickMap {
-  queryRenderedFeatures(at: Pt | [[number, number], [number, number]]): LinePickFeature[];
+  /** a spot as [x, y] or a box: MapLibre takes a plain { x, y } for options and answers for the whole screen */
+  queryRenderedFeatures(at: [number, number] | [[number, number], [number, number]]): LinePickFeature[];
   getPaintProperty(id: string, name: string): unknown;
   getLayoutProperty(id: string, name: string): unknown;
   project(ll: [number, number]): Pt;
@@ -145,7 +148,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   const near = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]) ?? [];
   // painted at the very spot, the top one first
   const under = new Map<string, number>();
-  if (near.length) for (const f of map.queryRenderedFeatures(p) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
+  if (near.length) for (const f of map.queryRenderedFeatures([p.x, p.y]) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
   const seen = new Map<string, boolean>();
   const drawn = (id: string, type: string) => {
     let v = seen.get(id);
@@ -153,7 +156,8 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     return v;
   };
   const named = (id: string) => !!map.getLayoutProperty(id, "text-field");
-  const onlyName = (id: string) => named(id) && !map.getLayoutProperty(id, "icon-image");
+  // on the tilted map a city's name hangs on a thin line: still only a name
+  const onlyName = (id: string) => { const image = map.getLayoutProperty(id, "icon-image"); return named(id) && (!image || image === LEAD_ICON); };
   const by = new Map<string, Candidate>();
   const add = (c: Candidate) => {
     const was = by.get(c.key);
@@ -161,7 +165,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   };
   for (const f of near) {
     const id = f.layer?.id ?? "", type = f.layer?.type ?? "";
-    if (!id || NOT_THINGS.test(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
+    if (!id || NOT_THINGS.test(id) || isNotAPick(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
     const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
@@ -171,12 +175,14 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     if (kind === "area") { if (!hit) continue; dist = top * 1e-3; }
     else if (kind === "line") dist = hit ? top * 1e-3 : lineDistance(map, p, f.geometry); // on several: the top one first
     else {
-      const q = g && map.project(g);
-      dist = q ? Math.hypot(q.x - p.x, q.y - p.y) : Infinity;
+      // a standing symbol (lib/standingSymbols.ts) is the line from its spot up to the middle of its sign
+      const q = g && map.project(g), lift = q ? standingLift(f.layer) : 0;
+      dist = q ? Math.hypot(q.x - p.x, Math.max(0, p.y - q.y, q.y - lift - p.y)) : Infinity;
+      if (hit && lift) dist = Math.min(dist, R.close);
       if (hit && kind === "name") dist = top * 1e-3; else if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
-    const label = featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
+    const label = pickLabel(id, f.properties) || featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
     add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
   }
   own.get(map)?.forEach((picker, id) => {

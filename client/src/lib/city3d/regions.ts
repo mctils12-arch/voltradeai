@@ -3,6 +3,7 @@
 // then only the pieces around it. A country that is not built yet answers 404: that is not an error, and nothing shows.
 //
 // index_parts.json: { z: 9, parts: { "x_y": [file, tiles, bytes] } }   a piece: { tiles: same as index.json }
+import type { City } from "./kits.ts";
 import type { GridIndex } from "./worldGrid.ts";
 
 /** box: z15 tiles, west, north, east, south, all included */
@@ -11,6 +12,17 @@ export const REGIONS: readonly Region[] = [{
   id: "nl", base: "/tiles-r2/city3d/nl/", box: [16_670, 10_560, 17_052, 11_020],
   about: "The Netherlands. Building shapes, roofs and heights: 3DBAG by tudelft3d and 3DGI. Roof photos: Beeldmateriaal.nl. Trees and ground: AHN laser scan. Wall colors and windows are estimated. Detail adjusts to this device.",
 }];
+
+const OPEN = "Outlines, heights and setbacks: Overture Maps, mostly from OpenStreetMap contributors. Wall colors are the source's where it gives them, else estimated. Windows are estimated. Roof color: the map's own aerial photo. Detail adjusts to this device.";
+/** Places built from open outlines and served with the site (scripts/city3d/open_buildings.py): what the settings row says there. */
+export const PLACES: readonly (Pick<Region, "box" | "about"> & { city: City })[] = [
+  { city: "ny", box: [9645, 12_300, 9657, 12_324], about: `New York. ${OPEN}` },
+  { city: "london", box: [16_364, 10_889, 16_385, 10_902], about: `London. About half the heights are typical ones for the area, not measured. ${OPEN}` },
+];
+const placeAt = (x: number, y: number) => PLACES.find(({ box: [w, n, e, s] }) => x >= w && x <= e && y >= n && y <= s);
+export function placeAbout(x: number, y: number): string { return placeAt(x, y)?.about ?? ""; }
+/** whose building types stand here (kits.ts) */
+export function cityAt(x: number, y: number): City { return placeAt(x, y)?.city ?? ""; }
 
 const CELL = 64, KEEP = 9, RETRY_MS = 30_000, ABSENT_MS = 600_000;
 type Tiles = GridIndex["tiles"];
