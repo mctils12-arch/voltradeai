@@ -7,7 +7,7 @@ import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import type { BaseReport } from "@/lib/clouds3d/bases";
 import type { CloudCard } from "@/lib/clouds3d/cloudCard";
 import type { CloudTimes, CloudView, WorkerLike } from "@/lib/clouds3d/view";
-import { firstUndrapedId } from "@/lib/drapeOrder";
+import { firstUndrapedId, settleOnDrape } from "@/lib/drapeOrder";
 import type { TimeMode } from "@/lib/timeDisplay";
 import type { UnitSystem } from "@/lib/units";
 
@@ -68,6 +68,9 @@ export function useClouds3d(a: UseClouds3dArgs): void {
       seam.__vtClouds = view; // harness seam (prod-inert, like __vtBelts)
       live.current = { view, report };
       try { map.addLayer(view, firstUndrapedId(map as never)); } catch (e) { console.warn("[VT] 3D clouds not added:", e); }
+      // planes, ships and names stay on top, whatever is switched on later
+      const settle = (): void => { if (view) settleOnDrape(map as never, view.id); };
+      map.on("styledata", settle);
       map.triggerRepaint();
       report();
       const onClick = (e: MapMouseEvent): void => {
@@ -77,7 +80,7 @@ export function useClouds3d(a: UseClouds3dArgs): void {
         }, 0);
       };
       map.on("click", onClick);
-      undo = () => { try { map.off("click", onClick); } catch (e) { console.debug("[VT] 3D clouds, map already gone:", e); } };
+      undo = () => { try { map.off("click", onClick); map.off("styledata", settle); } catch (e) { console.debug("[VT] 3D clouds, map already gone:", e); } };
     })().catch((e) => { console.warn("[VT] 3D clouds:", e); if (!off) status(CLOUDS_ID, "error"); });
     return () => {
       off = true;

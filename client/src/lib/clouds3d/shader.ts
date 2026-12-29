@@ -171,7 +171,7 @@ void main() {
     if ((c.y > 0.01 && lo < reach) || dbz > 9.0 || c.a > 0.02) {
       vec3 q = d * (R + p.w), q1 = TURN * q, q2 = q1.yzx * vec3(1.0, 0.94, 1.07);
       // the billows: big ones about 9 km across, small ones 2; gone where a pixel is wider than they are
-      float fine = onSquare(u_closeAt, d).z, big = 1.0 - smoothstep(mix(1.0, 0.7, fine), mix(4.5, 2.6, fine), px), small = 1.0 - smoothstep(0.35, 1.8, px), tiny = 1.0 - smoothstep(0.06, 0.4, px);
+      float fine = onSquare(u_closeAt, d).z, big = 1.0 - smoothstep(mix(0.6, 0.45, fine), mix(2.0, 1.5, fine), px), small = 1.0 - smoothstep(0.35, 1.8, px), tiny = 1.0 - smoothstep(0.06, 0.4, px);
       vec4 n0 = big > 0.0 ? textureLod(u_noise, q2.zxy * 0.0131, 0.0) : vec4(0.5); // bends the pattern, so it is never seen to repeat
       vec4 n1 = big > 0.0 ? textureLod(u_noise, q1 * 0.043 + (n0.gba - 0.5) * 0.9, 0.0) : vec4(0.5), n2 = small > 0.0 ? textureLod(u_noise, q2 * 0.171 + n1.gba * 0.35, 0.0) : vec4(0.5);
       vec4 n3 = tiny > 0.0 ? textureLod(u_noise, q1.zxy * 0.83 + n2.bga * 0.4, 0.0) : vec4(0.5);
@@ -247,7 +247,9 @@ void main() {
   // a little more contrast than a plain sum: veils stay veils, thick cloud is cloud
   float seen = 1.0 - clear, hidden = mix(seen, seen * seen * (3.0 - 2.0 * seen), 0.65);
   o_color = vec4(sum * (hidden / max(seen, 1e-4)), hidden);
-  o_far = vec4(weight > 0.0 ? clamp(log2(far / weight * 16.0 + 1.0) / 20.0, 0.0, 1.0) : 1.0, 0.0, 0.0, 1.0);
+  // in two bytes: one alone is 5% of the distance, and low cloud would be cut up by the ground right behind it
+  float f = (weight > 0.0 ? clamp(log2(far / weight * 16.0 + 1.0) / 20.0, 0.0, 1.0) : 1.0) * 255.0;
+  o_far = vec4(floor(f) / 255.0, fract(f), 0.0, 1.0);
 }`;
 
 /** Second pass, still small: the walk's grain out. */
@@ -265,7 +267,7 @@ void main() {
   for (int i = 0; i < 9; i++) {
     vec2 o = vec2(float(i % 3 - 1), float(i / 3 - 1)); float k = (i % 2 == 0 ? (i == 4 ? 4.0 + 12.0 * u_tight : 1.0) : 2.0); all += k;
     vec2 q = min(max(uv + o * px, vec2(0.0)), u_part - 0.5 * px);
-    vec4 s = texture(u_colorIn, q); c += s * k; f += texture(u_farIn, q).r * s.a * k; w += s.a * k;
+    vec4 s = texture(u_colorIn, q); c += s * k; vec2 e = texture(u_farIn, q).rg; f += (e.r + e.g / 255.0) * s.a * k; w += s.a * k;
   }
   o_color = c / all; o_far = vec4(w > 0.0 ? f / w : 1.0, 0.0, 0.0, 1.0);
 }`;
@@ -302,5 +304,5 @@ void main() {
   float lift = ${flat ? "rd.z" : "dot(rd, u_top)"}, cover = mix(${COVER.toFixed(2)}, mix(0.62, 0.90, smoothstep(-0.12, 0.0, lift)), u_lowDown);
   o = c * (cover * u_alpha);
   gl_FragDepth = 0.0;
-  if (u_hills > 0.0) { vec3 v = rd * km; float w = u_w.x + dot(u_w.yzw, v), z = u_z.x + dot(u_z.yzw, v); gl_FragDepth = clamp(z / max(w, 1e-6) * 0.5 + 0.5, 0.0, 1.0) * u_hills; }
+  if (u_hills > 0.0) { vec3 v = rd * km * 0.985; float w = u_w.x + dot(u_w.yzw, v), z = u_z.x + dot(u_z.yzw, v); gl_FragDepth = clamp(z / max(w, 1e-6) * 0.5 + 0.5, 0.0, 1.0) * u_hills; }
 }`;

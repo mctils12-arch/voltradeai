@@ -112,7 +112,12 @@ export async function readSlices(kms: readonly number[], stamp: string, get: Fet
 }
 
 export async function readSlice(km: number, stamp: string, get: FetchLike): Promise<{ slice: Slice; bytes: number }> {
-  const r = await get(fileOf(km, stamp));
+  let r = await get(fileOf(km, stamp));
+  if (r.status === 404) { // one scan in 25 or so has a height named a second or two apart from the rest
+    const name = heightName(km), there = await listStore(MRMS_HOST, `CONUS/MergedReflectivityQC_${name}/${stamp.slice(0, 8)}/MRMS_MergedReflectivityQC_${name}_${stamp.slice(0, 11)}`, get), far = (s: string): number => Math.abs(stampMs(s) - stampMs(stamp));
+    const beside = there.flatMap((f) => /_(\d{8}-\d{6})\.grib2/.exec(f.key)?.[1] ?? []).filter((s) => far(s) <= 20_000).sort((a, b) => far(a) - far(b))[0];
+    if (beside) r = await get(fileOf(km, beside));
+  }
   if (!r.ok) throw new Error(`radar ${km} km: HTTP ${r.status}`);
   const packed = new Uint8Array(await r.arrayBuffer());
   return { slice: await unpackSlice(km, await inflate(packed, "gzip")), bytes: packed.length };

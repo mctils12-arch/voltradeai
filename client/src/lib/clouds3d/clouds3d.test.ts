@@ -99,7 +99,11 @@ test("radar: an echo is found where it was put, at its strength; the rest is emp
 test("a height that NOAA left out is left out; none at all is an error", async () => {
   const t = "20260704-222841", gz = new Uint8Array(zlib.gzipSync(radarFile(7000, 3500, [[2999, 1399, 45]]))), get = store({ [fileOf(3, t)]: gz });
   assert.deepEqual((await readSlices([1, 3], t, get)).map((s) => s.km), [3]);
-  await assert.rejects(readSlices([1, 2], t, get), /404/);
+  await assert.rejects(readSlices([1, 2], t, async (u, i) => (u.includes("list-type") ? new Response("<L></L>") : get(u, i))), /404/);
+  // the same scan, this height named two seconds later: found by the list; a scan of another time is not taken for it
+  const beside = (late: string): FetchLike => async (u, i) => (u.includes("list-type") ? new Response(`<L><Contents><Key>x/MRMS_MergedReflectivityQC_01.00_${late}.grib2.gz</Key><Size>5</Size></Contents></L>`) : store({ [fileOf(1, late)]: gz })(u, i));
+  assert.deepEqual((await readSlices([1], t, beside("20260704-222843"))).map((s) => s.km), [1]);
+  await assert.rejects(readSlices([1], t, beside("20260704-223041")), /404/);
 });
 test("radar: file names, times, and the newest scan of the store", async () => {
   assert.equal(heightName(0.5), "00.50"); assert.equal(heightName(12), "12.00");
