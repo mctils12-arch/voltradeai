@@ -168,7 +168,7 @@ def load_from_archive_dir(dir_path: str, days: int) -> list[dict]:
 
 
 def load_from_url(url: str) -> list[dict]:
-    req = urllib.request.Request(url, headers={"User-Agent": "voltradeai-research/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "voltradeai-research/1.0", **({"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})})
     with urllib.request.urlopen(req, timeout=30) as r:
         payload = json.loads(r.read())
     return payload.get("filings", [])

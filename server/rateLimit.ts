@@ -51,6 +51,9 @@ export const GLOBAL_LIMITS: Record<string, RouteClassLimit> = {
 };
 
 export function routeClass(path: string): keyof typeof GLOBAL_LIMITS {
+  // "who is signed in" is read by every page now that pages need an account (2026-12-29): in the
+  // sign-in lane, a few people behind one address would use it up and lock everybody out of signing in
+  if (path === "/api/auth/me") return "api";
   if (path.startsWith("/api/auth/")) return "auth";
   if (path.startsWith("/tiles") || path === "/api/data/3dtiles/proxy") return "tiles"; // a 3D city is hundreds of small tiles
   if (path.startsWith("/api")) return "api";

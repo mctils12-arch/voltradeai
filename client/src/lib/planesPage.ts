@@ -6,7 +6,6 @@
 import { MAP_VIEW_KEY, bootMapView, parseMapView, type BootView, type KVStore } from "./mapViewMemory";
 import type { FlightRow } from "./air/pastFlight";
 
-export const PLANES_PATH = "/planeapp/";
 /** what goes with planes: the ground, names and lines, the sky's rules, airports and weather */
 export const PLANES_LAYERS: ReadonlySet<string> = new Set([
   "imagery", "terrain", "boundaries", "boundaries_admin1", "places", "roads", "timezones",
