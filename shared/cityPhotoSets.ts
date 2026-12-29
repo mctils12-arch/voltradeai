@@ -92,6 +92,8 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.12, across: 0.3, ground: 228 },
   photos: [
     { id: "ue16", title: "Skyline of Charlotte (2016)", by: "Brandon Walker", license: "CC0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/", year: 2016, file: "0/0b/Skyline_of_Charlotte_2016.jpg", width: 4217, height: 2433, cam: [1340.6638, -691.028, 237.5084, -67.5999, 0.6403, -1.1842, 7545.0233, -0.0003, -0.3983, 201.6417], haze: 0.00005, veil: 0.6, right: 0.965 },
+    // the stadium from a drone: its whole bowl, the field and the blocks behind it
+    { id: "us25", title: "Aerial view of Bank of America Stadium in Charlotte", by: "Quintin Soloviev", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2025, file: "b/b9/Aerial_view_of_Bank_of_America_Stadium_in_Charlotte.jpg", width: 7950, height: 5963, cam: [-705.1594, -231.2997, 358.2681, -67.1693, -39.8594, -2.334, 5521.1195, 0.0212, -0.5903, 15.1111], haze: 0.00005, veil: 0.6 },
   ],
   gaps: [
     { x: -370, y: -434, r: 36, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },

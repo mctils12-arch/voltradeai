@@ -128571,7 +128571,8 @@ ASK (owner, verbatim): "work on better quality and phase out the Google one over
 FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
 CAMERA: worked out from 24 edges and tops of eight towers of our own laser-measured model; 21 of them fall within 4 dots of a 1409 dots wide view, about 2 m at that distance. The lens found, 7545 dots, is 4% under the one the camera wrote into the picture.
 SHIPPED: a photo place "uptown". What was built since (Duke Energy Plaza, a block on McDowell Street) stays drawn. "Low" and "near the ground" now count from a place's own ground: Uptown lies 228 m above the sea, and a photo from a low roof there was taken for one from the air.
-KNOWN: one view, from the east. Walls facing west stay drawn unless a tower's own other side covers for them.
+ALSO: Bank of America Stadium from a drone (Quintin Soloviev, 2025, CC BY 4.0, 7950 x 5963). The camera was fitted to two edges of our own bowl, the field's wall and the front of the upper deck: 49 points read off the photo, most within 25 dots, about 1 m. The two video boards, the light masts and the domes over the gates are not in our model: what stands behind them wears them.
+KNOWN: one view of the towers, from the east. Walls facing west stay drawn unless a tower's own other side covers for them.
 NOT CHECKED: a browser.
 FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaza.
 ROLLBACK: revert.

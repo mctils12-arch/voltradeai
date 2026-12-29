@@ -12,9 +12,20 @@ const at = (i: number, x: number, y: number, z: number) => {
 };
 const near = (got: number[], want: [number, number]) => assert.ok(Math.hypot(got[0] - want[0], got[1] - want[1]) < 0.01, `${got.map((v) => v.toFixed(3))} is not ${want}`);
 
+/** the field's wall and the upper deck's front edge in our bowl (metres), and where the drone photo shows them */
+const STADIUM: [number, number, number, number, number][] = [
+  [-822.2, -158.8, 213, 0.5789, 0.6119], [-888.8, -77.2, 213, 0.6795, 0.3703], [-947.8, -117.2, 213, 0.5197, 0.3156], [-916.8, -170.8, 213, 0.427, 0.4035],
+  [-943.8, -187.8, 235.5, 0.356, 0.3077], [-970.2, -96.8, 235.5, 0.5394, 0.2088], [-903.8, -46.2, 235.5, 0.7288, 0.2578], [-842.2, -79.2, 235.5, 0.7722, 0.384], [-793.2, -145.8, 235.5, 0.6894, 0.6098], [-802.2, -191.2, 235.5, 0.5, 0.6614],
+];
 test("Uptown Charlotte's photo: the tops of its towers fall where the photo shows them", () => {
   near(at(0, 217, 50, 425.8), [0.8445, 0.1635]); // Truist Center
   near(at(0, -138, -355, 405.5), [0.2, 0.2765]); // One Wells Fargo Center
+});
+
+test("the stadium's drone photo: the upper deck's front edge and the field's wall lie where the photo shows them", () => {
+  // read off the photo, in dots of a 1084 wide view of it, against the same edges of our own laser-measured bowl
+  for (const [x, y, z, u, v] of STADIUM) near(at(1, x, y, z), [u, v]);
+  const c = cams[1]; assert.ok(c.z > more.ground! + WATER_M, "taken from the air: walls and roofs near the ground wear it too");
 });
 
 test("a city on high ground: low and near the ground are counted from its own ground, not from the sea", () => {
