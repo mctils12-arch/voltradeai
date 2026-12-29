@@ -399,6 +399,7 @@ const ROWS: Row[] = [
   ["eufi", "Eurofighter Typhoon", 15.96, "EUFI"],
   ["t38", "Northrop T-38 Talon", 14.13, "T38"],
   ["f5", "Northrop F-5", 14.38, "F5"],
+  ["ajet", "Dassault-Dornier Alpha Jet", 12.2, "AJET"],
   ["hawk", "BAE Hawk / T-45 Goshawk", 11.85, "HAWK"],
   ["a10", "Fairchild A-10 Thunderbolt II", 16.26, "A10"],
   ["b52", "Boeing B-52 Stratofortress", 48.56, "B52"],
