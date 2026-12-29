@@ -3,6 +3,13 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner: "zoom around fast", all layers on) [REPAIR] — Zooming across flat map and globe no longer stops for the planes (v1.0.1955)
+WHY: every zoom across the flat map and the globe (about zoom 12) built the plane layer's drawing program again and stopped the map for 0.12 s, measured in the owner's Chrome with 43 layers on by the map speed thread.
+CHANGED: `airLayer.ts` keeps the globe's one program, as the 3D craft do (`craftShaderKind`, models/programCache.ts); on a flat frame it gives the flat map's own positions.
+MEASURED: 120 planes at eight views on both sides of the crossing, before and after: no pixel differs, one program build fewer per crossing (test browser).
+NOT CHECKED: the time saved on the owner's laptop; the map speed thread measures it.
+PRIOR: 85% that the 0.12 s of this layer is gone there.
+
 ## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
 Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
 
