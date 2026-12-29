@@ -23486,7 +23486,12 @@ async function main() {
       const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
       if (!card) throw new Error("selecting the fixture plane opened no card");
       await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 8000 }).catch(() => {});
-      await page.waitForTimeout(1500);
+      // the last few meters of the way in end after isMoving() does: wait until the camera has stood still for a second
+      await page.waitForFunction(() => {
+        const c = window.__vtMap.getCenter(), at = `${c.lng},${c.lat},${window.__vtMap.getZoom()}`, w = (window.__vtStill ??= { at: "", t: 0 });
+        if (w.at !== at) { w.at = at; w.t = performance.now(); }
+        return performance.now() - w.t > 1000;
+      }, null, { timeout: 15000, polling: 100 });
       await page.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
       const before = await read(page);
       siInfo.before = { card: before.card, follow: before.follow, camera: before.camera };
