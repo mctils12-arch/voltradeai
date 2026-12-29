@@ -111,23 +111,22 @@ export class OwnerPlaneView {
 }
 
 export function registerOwnerPlaneRoutes(app: Express, requireOwner: RequestHandler, view: OwnerPlaneView): void {
-  const at = "/api/account/private-planes";
   const own: RequestHandler = (_req, res, next) => { res.set({ "Cache-Control": "private, no-store", Vary: "Cookie" }); next(); };
-  app.get(`${at}/state`, own, requireOwner, (_req, res) => { res.json(view.state()); });
-  app.post(`${at}/state`, own, requireOwner, (req: Request, res: Response) => {
+  app.get("/api/account/private-planes/state", own, requireOwner, (_req, res) => { res.json(view.state()); });
+  app.post("/api/account/private-planes/state", own, requireOwner, (req: Request, res: Response) => {
     const on = (req.body as { on?: unknown } | undefined)?.on;
     if (typeof on !== "boolean") return res.status(400).json({ error: "on must be true or false" });
     if (!view.set(on)) return res.status(423).json({ error: LOCKED_WHY });
     res.json(view.state());
   });
-  app.get(at, own, requireOwner, (_req, res) => { res.json({ at: Date.now(), fields: ROW_FIELDS, rows: view.live().map(encodeRow) }); });
-  app.get(`${at}/trail`, own, requireOwner, (req, res) => {
+  app.get("/api/account/private-planes", own, requireOwner, (_req, res) => { res.json({ at: Date.now(), fields: ROW_FIELDS, rows: view.live().map(encodeRow) }); });
+  app.get("/api/account/private-planes/trail", own, requireOwner, (req, res) => {
     const hex = String(req.query.hex ?? "").toLowerCase();
     if (!/^[0-9a-f]{6}$/.test(hex)) return res.status(400).json({ error: "hex must be 6 hex digits" });
     res.json({ hex, points: view.one(hex)?.trail ?? [] });
   });
   // The list itself. The body never reaches a log, and an error never quotes it.
-  app.post(`${at}/list`, own, requireOwner, (req, res) => {
+  app.post("/api/account/private-planes/list", own, requireOwner, (req, res) => {
     const b = (req.body ?? {}) as { published?: unknown; list?: unknown; removals?: unknown; confirmSmaller?: unknown };
     if (typeof b.published !== "string" || typeof b.list !== "string") return res.status(400).json({ error: "The day the list is from and the list are both needed." });
     try {

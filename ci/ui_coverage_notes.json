@@ -1,6 +1,14 @@
 {
  "_about": "Hand classification for scripts/ui_coverage.py: backend items the client does not reference directly. [status, note]. status: surfaced | partial | missing | plumbing | legacy. Regenerate UI_COVERAGE.md with: python3 scripts/ui_coverage.py --write",
  "routes": {
+  "GET /api/account/private-planes": [
+   "partial",
+   "The owner's own rows of hidden aircraft (server/ownerPlaneView.ts), empty while the switch on the profile page is locked. Placement: the map's aircraft layer, on the owner's account only, once the FAA has answered."
+  ],
+  "GET /api/account/private-planes/trail": [
+   "partial",
+   "The recorded line of one of those rows, empty while the switch is locked. Placement: the same aircraft's track on the map, on the owner's account only, once the FAA has answered."
+  ],
   "GET /api/data/aircraft/key": [
    "surfaced",
    "The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys)."
