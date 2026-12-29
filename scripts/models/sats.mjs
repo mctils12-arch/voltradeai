@@ -8,9 +8,9 @@ import { Builder, MAT, FLAG, hex, lerp } from "./meshkit.mjs";
 
 const GOLD = hex("#d2a03a"), AMBER = hex("#b9802a"), SILVER = hex("#c3c8ce"), WHITE = hex("#eceef0"), BLACK = hex("#17181b"), GREY = hex("#8b9097"), DARK = hex("#3a3d42"),
   CELL = hex("#22366f"), CELLD = hex("#141c33"), CELLB = hex("#2b55a8"), OSR = hex("#d9dde2"), BLUE = hex("#2f55b8"), COPPER = hex("#a5673a");
-const foil = (c = GOLD) => ({ c, mat: MAT.FOIL }), metal = (c = SILVER) => ({ c, mat: MAT.METAL }), matte = (c = BLACK) => ({ c, mat: MAT.MATTE });
+export const foil = (c = GOLD) => ({ c, mat: MAT.FOIL }), metal = (c = SILVER) => ({ c, mat: MAT.METAL }), matte = (c = BLACK) => ({ c, mat: MAT.MATTE });
 /** solar wings both sides (or one): yoke arms, then panels along x */
-function wings(b, hi, { x0, len, chord, panels = 1, yoke = 0.6, z = 0, y = 0, cols = 8, rows = 8, cell = CELL, back = hex("#c9ccd2"), one = false, tilt = 0, gap = 0.04, spread = 0.36, frame, strut = "v" }) {
+export function wings(b, hi, { x0, len, chord, panels = 1, yoke = 0.6, z = 0, y = 0, cols = 8, rows = 8, cell = CELL, back = hex("#c9ccd2"), one = false, tilt = 0, gap = 0.04, spread = 0.36, frame, strut = "v" }) {
   const side = () => b.rot([1, 0, 0], tilt, [0, y, z], () => {
     b.with(metal(), () => {
       const r = Math.max(0.015, chord * 0.012);
@@ -23,7 +23,7 @@ function wings(b, hi, { x0, len, chord, panels = 1, yoke = 0.6, z = 0, y = 0, co
   });
   if (one) side(); else b.mirror(side);
 }
-const thrusters = (b, hi, w, l, h, r = 0.04) => hi && b.with(metal(DARK), () => { for (const x of [1, -1]) for (const y of [1, -1]) b.lathe([x * w * 0.42, y * l * 0.42, h / 2], [0, 0, 1], [[0, r * 0.5], [r * 2.4, r]], 8); });
+export const thrusters = (b, hi, w, l, h, r = 0.04) => hi && b.with(metal(DARK), () => { for (const x of [1, -1]) for (const y of [1, -1]) b.lathe([x * w * 0.42, y * l * 0.42, h / 2], [0, 0, 1], [[0, r * 0.5], [r * 2.4, r]], 8); });
 /** body box with radiator plates on the +-x faces and a slim edge trim */
 function bus(b, hi, w, l, h, { skin = foil(), rad = OSR, radK = 0.72, z = 0 } = {}) {
   b.with(skin, () => b.box(0, 0, z, w, l, h));
@@ -31,7 +31,7 @@ function bus(b, hi, w, l, h, { skin = foil(), rad = OSR, radK = 0.72, z = 0 } = 
   if (hi) b.with(matte(DARK), () => { for (const s of [1, -1]) for (const k of [1, -1]) b.box(s * w / 2, k * l / 2, z, w * 0.025, w * 0.025, h * 1.005); });
 }
 const helix = (b, hi, x, y, z, h, r = 0.05, c = SILVER) => b.with(metal(c), () => { b.cyl([x, y, z], [x, y, z - h], r * 0.35, hi ? 6 : 4); if (hi) for (let i = 1; i < 6; i++) b.lathe([x, y, z - (h * i) / 6], [0, 0, 1], [[0, r], [r * 0.25, r]], 8); });
-const disc = (b, x, y, z, r, seg, dir = [0, 0, -1], t = 0.05) => b.lathe([x, y, z], dir, [[0, 0.001], [0.001, r], [t, r], [t + 0.001, 0.001]], seg);
+export const disc = (b, x, y, z, r, seg, dir = [0, 0, -1], t = 0.05) => b.lathe([x, y, z], dir, [[0, 0.001], [0.001, r], [t, r], [t + 0.001, 0.001]], seg);
 const rect = (b, x0, x1, y0, y1, z, st) => b.with({ flags: FLAG.DECAL, ...st }, () => b.quad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]));
 const S = {};
 

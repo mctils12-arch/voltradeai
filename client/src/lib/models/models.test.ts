@@ -362,3 +362,12 @@ test("satellites: a small one still has its body: a light version cut to pieces 
     assert.ok(Math.max(...light) > Math.max(...full) * 0.8, `${r.id}: light ${light.map((x) => x.toFixed(1))} against ${full.map((x) => x.toFixed(1))}`);
   }
 });
+
+test("satellites: no NASA model is turned into its mirror image (the station's Japanese lab sits on the left, facing forward)", () => {
+  const list = JSON.parse(readFileSync(join(DIR, "../../../scripts/models/nasa.json"), "utf8")) as Record<string, { axes?: number[] }>;
+  const src = readFileSync(join(DIR, "../../../scripts/models/nasa.mjs"), "utf8"), std = JSON.parse(src.match(/o\.axes \?\? (\[[^\]]+\])/)![1]) as number[];
+  for (const [id, { axes: a = std }] of Object.entries(list)) {
+    const p = a.map(Math.abs), swaps = +(p[0] > p[1]) + +(p[0] > p[2]) + +(p[1] > p[2]);
+    assert.equal((swaps % 2 ? -1 : 1) * Math.sign(a[0] * a[1] * a[2]), 1, `${id}: axes ${a} mirror the craft`);
+  }
+});
