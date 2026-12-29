@@ -9,6 +9,7 @@ import {
 } from "./beltModel";
 import { BeltView } from "./beltView";
 import { labelTexts, layoutHeightScale, type ScaleLabel } from "./beltRenderer";
+import { seen } from "./beltView";
 import { GlobeTransform, LngLat, type TestTransform } from "../orbital/mapTransformForTests";
 import { installGlobeCenterElevation, projectOnGlobe, setGlobeCenterElevationActive } from "../orbital/globeCenterElevation";
 import { orbitPose } from "../orbital/craftPose";
@@ -258,4 +259,26 @@ test("the heights go round what stands on the map, and a line with no words isn'
     if (l) assert.ok(l.labels.some(Boolean)); else none++;
   }
   assert.ok(none > 0);
+});
+
+test("at 1280 x 551 the heights show with the legend faded out, and beside it when it is up", () => {
+  const legend = { left: 18, top: 234, right: 290, bottom: 487 }, others = [{ left: 279, top: 491, right: 307, bottom: 519 }, { left: 12, top: 12, right: 371, bottom: 55 }]; // the tester's boxes
+  const texts = HEIGHT_MARKS.map((m) => labelTexts(m, "imperial", false, reading)), wide = (t: string) => t.length * 6.6;
+  let shown = 0, views = 0;
+  for (const lat of [-40, 0, 20, 37.5, 60]) for (let lon = -180; lon < 180; lon += 15) {
+    const pose = poseFromGlobeMatrix(globeMatrix(lat, lon, 6.45, 1280 / 551))!, free = layoutHeightScale(pose, 1280, 551, texts, wide, others);
+    assert.ok(free?.labels.some(Boolean), `legend out, ${lat} ${lon}`);
+    const l = layoutHeightScale(pose, 1280, 551, texts, wide, [legend, ...others]);
+    views++; if (l) shown++;
+    for (const b of l?.labels ?? []) if (b) for (const k of [legend, ...others]) assert.ok(b.tx >= k.right || b.tx + b.width <= k.left || b.ty - 8 >= k.bottom || b.ty + 8 <= k.top, `"${b.text}" under a panel at ${lat} ${lon}`);
+  }
+  assert.equal(shown, views, "with the legend up");
+});
+
+test("a panel that is faded out or put aside takes no room, whatever holds it", () => {
+  type E = { parentElement: E | null; opacity: string; visibility: string };
+  const el = (opacity: string, visibility = "visible", parentElement: E | null = null): E => ({ opacity, visibility, parentElement });
+  const ask = (e: E) => seen(e as unknown as Element, (x) => x as unknown as CSSStyleDeclaration);
+  assert.equal(ask(el("1", "visible", el("1"))), true); assert.equal(ask(el("0.4")), true);
+  assert.equal(ask(el("0")), false); assert.equal(ask(el("1", "visible", el("0"))), false); assert.equal(ask(el("1", "hidden")), false);
 });

@@ -285,6 +285,7 @@ export function labelTexts(m: (typeof HEIGHT_MARKS)[number], units: ReturnType<t
   return counted ? [`${name} · ${counted}`, name] : [name];
 }
 
+const FAR_ROWS = 24;
 interface Pt { x: number; y: number }
 /** a part of the page that words stay out of, in page pixels */
 export interface Box { left: number; top: number; right: number; bottom: number }
@@ -314,16 +315,29 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: r
     const ya = y(a), yb = y(b);
     return Number.isNaN(ya) ? ty + 7 > top && ty - 7 < bottom : Math.max(ya, yb) > ty - 7 && Math.min(ya, yb) < ty + 7;
   };
+  const mid = projectPose(pose, [0, 0, 0]);
+  const globe = mid ? { x: ((mid.x + 1) / 2) * w, y: ((1 - mid.y) / 2) * h, r: Math.hypot(from.x - ((mid.x + 1) / 2) * w, from.y - ((1 - mid.y) / 2) * h) } : null;
+  const onGlobe = (tx: number, width: number, ty: number): boolean => {
+    if (!globe) return false;
+    return Math.hypot(Math.max(tx, Math.min(globe.x, tx + width)) - globe.x, ty - globe.y) < globe.r + 4;
+  };
   const labels = HEIGHT_MARKS.map((m, i): ScaleLabel | null => {
     const p = at(m.km);
     if (!p || p.x < 4 || p.x > w || p.y < 20 || p.y > h - 20) return null;
     if (m.minor && len < 1400) return null; // hard against the ground until close in
-    // text starts at its mark and runs outward, clear of the globe, on the first free row
-    for (const text of texts[i]) {
-      const width = widthOf(text), tx = Math.max(6, p.x - width + 4);
-      for (let row = 0; row < 6; row++) { // above, below, further above, further below...
+    if (keep.some((k) => p.x > k.left && p.x < k.right && p.y > k.top && p.y < k.bottom)) return null; // its mark is under a panel
+    // Text ends at its mark and runs outward, on the first free row near it: above, below, further above... Beside a
+    // panel it slides toward the mark, still over it. Only when no row near does, one further off, then one over the globe.
+    for (const [first, last, overGlobe] of [[0, 6, false], [6, FAR_ROWS, false], [0, FAR_ROWS, true]] as const) for (const text of texts[i]) {
+      const width = widthOf(text), end = Math.max(6, p.x - width + 4);
+      for (let row = first; row < last; row++) {
         const ty = (!level ? p.y : row % 2 ? bottom : top) + (row % 2 ? 1 : -1) * step * (1 + (row >> 1));
-        if (ty < 10 || ty > h - 10 || crossed(tx, width, ty) || keep.some((k) => tx < k.right + 4 && tx + width > k.left - 4 && ty - 9 < k.bottom && ty + 9 > k.top) || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
+        if (ty < 10 || ty > h - 10) continue;
+        const beside = keep.filter((k) => ty - 9 < k.bottom && ty + 9 > k.top);
+        const tx = beside.reduce((x, k) => (x < k.right + 4 && x + width > k.left - 4 ? k.right + 6 : x), end);
+        if (tx > end && (tx > p.x - 4 || tx + width > w - 6 || (!overGlobe && onGlobe(tx, width, ty)))) continue;
+        if (crossed(tx, width, ty) || beside.some((k) => tx < k.right + 4 && tx + width > k.left - 4) || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
+        if (row >= 6 && placed.some((o) => p.x > o.tx - 6 && p.x < o.tx + o.width + 6 && (o.ty - p.y) * (o.ty - ty) < 0)) continue; // its long stem would run through other words
         const label = { ...p, text, width, tx, ty };
         placed.push(label);
         return label;

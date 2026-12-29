@@ -35,8 +35,16 @@ const FADE_HALF_LIFE_MS = 140;
 export const MOVING = { everyMs: 50, share: 0.25, settleMs: 160 } as const;
 
 /** what stands on the map where the heights are written: they go round it */
-const KEEP_OUT = ".vt-device-mark, .vt-legend-float, .vt-site-card, .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
+const KEEP_OUT = ".vt-device-mark, .vt-map-search, .vt-legend-float, .vt-map-statusbar, .vt-site-card, .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
 const KEEP_EVERY_MS = 500;
+
+/** Can it be seen? The legend fades out and the panels step aside by style alone, and keep their boxes. */
+export function seen(e: Element, style: (e: Element) => Pick<CSSStyleDeclaration, "opacity" | "visibility"> = getComputedStyle): boolean {
+  if (style(e).visibility !== "visible") return false; // handed down by what holds it
+  let o = 1;
+  for (let x: Element | null = e; x && o > 0.05; x = x.parentElement) o *= Number(style(x).opacity);
+  return o > 0.05;
+}
 
 export type BeltHidden = "below" | "flat" | null;
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -163,7 +171,7 @@ export class BeltView implements CustomLayerInterface {
     const el = this.map.getContainer(), page = el.closest?.(".vt-map-page");
     if (!page) return false;
     const m = el.getBoundingClientRect(), was = JSON.stringify(this.keep);
-    this.keep = [...page.querySelectorAll(KEEP_OUT)].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1 && b.height > 1)
+    this.keep = [...page.querySelectorAll(KEEP_OUT)].filter((e) => seen(e)).map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1 && b.height > 1)
       .map((b) => ({ left: Math.round(b.left - m.left), top: Math.round(b.top - m.top), right: Math.round(b.right - m.left), bottom: Math.round(b.bottom - m.top) }));
     return JSON.stringify(this.keep) !== was;
   }
