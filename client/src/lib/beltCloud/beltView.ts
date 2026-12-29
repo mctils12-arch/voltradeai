@@ -19,7 +19,7 @@ import { setGauge } from "../../render/perfMetrics.ts";
 import { customLayerTransition } from "../glElev.ts";
 import { surfacePixelRatio } from "../deviceTier.ts";
 import { lodOpacity } from "../lod.ts";
-import { BeltRenderer } from "./beltRenderer.ts";
+import { BeltRenderer, type Box } from "./beltRenderer.ts";
 import { BELT_LAYER_ID, BELT_LOD, EARTH_R_KM, gainsOf, poseFromGlobeMatrix, poseFromSpace, type BeltGains, type BeltPose, type BeltReading, type SpaceEarth } from "./beltModel.ts";
 
 /** one cloud */
@@ -33,6 +33,10 @@ const FADE_HALF_LIFE_MS = 140;
  * once in full when the view stops.
  */
 export const MOVING = { everyMs: 50, share: 0.25, settleMs: 160 } as const;
+
+/** what stands on the map where the heights are written: they go round it */
+const KEEP_OUT = ".vt-device-mark, .vt-legend-float, .vt-site-card, .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
+const KEEP_EVERY_MS = 500;
 
 export type BeltHidden = "below" | "flat" | null;
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -68,6 +72,8 @@ export class BeltView implements CustomLayerInterface {
   private hidden: BeltHidden | undefined;
   private lastKey = "";
   private wasSpace = false;
+  private keep: Box[] = [];
+  private keepAt = -1e9;
   private disposed = false;
   error: string | null = null;
   marks = 0;
@@ -146,7 +152,20 @@ export class BeltView implements CustomLayerInterface {
 
   private lay(r: BeltRenderer, vw: number, vh: number): void {
     r.joinPass(this.pose!, vw, vh, this.alpha);
-    this.marks = r.scalePass(this.pose!, this.w, this.h, vw, vh, this.alpha, this.reading);
+    this.marks = r.scalePass(this.pose!, this.w, this.h, vw, vh, this.alpha, this.reading, this.keep);
+  }
+
+  /** where the page's own panels and buttons stand, twice a second; true when that changed */
+  private lookAround(): boolean {
+    const now = performance.now();
+    if (now - this.keepAt < KEEP_EVERY_MS) return false;
+    this.keepAt = now;
+    const el = this.map.getContainer(), page = el.closest?.(".vt-map-page");
+    if (!page) return false;
+    const m = el.getBoundingClientRect(), was = JSON.stringify(this.keep);
+    this.keep = [...page.querySelectorAll(KEEP_OUT)].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 1 && b.height > 1)
+      .map((b) => ({ left: Math.round(b.left - m.left), top: Math.round(b.top - m.top), right: Math.round(b.right - m.left), bottom: Math.round(b.bottom - m.top) }));
+    return JSON.stringify(this.keep) !== was;
   }
 
   private repaint(): void { this.fresh = false; if (!this.inSpace()) this.map.triggerRepaint(); }
@@ -164,6 +183,7 @@ export class BeltView implements CustomLayerInterface {
     else if (this.alpha !== this.target) { this.alpha = this.target; changed = true; }
     for (let i = 0; i < 5; i++) if (Math.abs(this.gains[i] - this.gainsTo[i]) > 0.002) { this.gains[i] = lerpTowards(this.gains[i], this.gainsTo[i], 300, dt); this.fresh = false; changed = true; }
     if (!this.sharp && performance.now() - this.movedAt > MOVING.settleMs) { this.sharp = true; changed = true; }
+    if (this.visible() && this.lookAround()) changed = true;
     if (space) this.spaceFrame(changed);
     else {
       if (this.own) this.closeOwn();

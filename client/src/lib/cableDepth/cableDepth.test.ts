@@ -6,6 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_MARKS, chartedCables, depthFade, depthMarks, depthText, kmBetween, parseCables, runsInView, type DepthMark } from "./cableDepthModel";
 import { layoutDepthLabels } from "./cableDepthLabels";
+import { FLOOR_CACHE_CAP, SeaFloor, floorLevel, type FloorAnswer } from "./seaFloor";
+import { ELEV_TILE_Z, tileCoord } from "../elevation";
 
 const line = (coordinates: number[][], properties: Record<string, unknown> = {}) => ({ type: "Feature", properties: { id: 1, n: "Test", t: "fibre", ...properties }, geometry: { type: "LineString", coordinates } });
 const doc = (...features: unknown[]) => ({ features });
@@ -73,4 +75,55 @@ test("depth labels: a cable named once, none over another, none off the page", (
   const got = layoutDepthLabels([mark("A", 300, 1000), mark("A", 310, 1100), mark("A", 500, 1200), mark("B", 700, 1300), mark("B", -1, 1), mark("B", 10, 1), mark("", 900, 1400)], at, (d) => `${d.depthM} down`, 1280, 551, (t) => t.length * 7);
   assert.deepEqual(got.map((l) => l.lines), [["A", "1000 down"], ["1200 down"], ["B", "1300 down"], ["1400 down"]]);
   for (const l of got) assert.ok(l.y >= 0 && l.y + l.lines.length * 14 <= l.top.y - 8, "above its dot on the water");
+});
+
+const served = () => {
+  const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../public/cables"), read = (f: string) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+  return chartedCables(read("submarine_cables.json"), read("submarine_cables_extra.json"));
+};
+/** the points the view asks for, as cableDepthView.build does */
+const asked = (lines: ReturnType<typeof served>, lon: number, lat: number, zoom: number, w: number, h: number) => {
+  const reach = Math.max(w, h) * (40075 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom) * 1.6;
+  return { reach, pts: runsInView(lines, { lon, lat, radiusKm: reach }, Math.max(0.4, reach / 140)).flatMap((r) => Array.from(r.lon, (x, i) => ({ lon: x, lat: r.lat[i] }))) };
+};
+const tilesUnder = (pts: Array<{ lon: number; lat: number }>, z: number) => new Set(pts.map((p) => { const t = tileCoord(p.lon, p.lat, z); return `${Math.floor(t.x)}/${Math.floor(t.y)}`; })).size;
+
+test("the floor under every view fits its store with room for the last view: the busiest seas, phone to a large window", () => {
+  const lines = served();
+  let worst = 0, before = 0;
+  for (const [w, h] of [[390, 844], [1280, 551], [1440, 900], [1920, 1080], [2560, 1249]]) for (const [lon, lat] of [[-13.5, 47.6], [-81.15, 19.1], [2.5, 54], [104.5, 1.8], [121.5, 23.5], [139.8, 34.5], [-73.5, 40], [32.6, 30.5], [18, 68.5], [-157.9, 21.2]]) for (const zoom of [6.45, 6.9, 7.4, 8, 8.6, 9.4, 11]) {
+    const { reach, pts } = asked(lines, lon, lat, zoom, w, h);
+    worst = Math.max(worst, tilesUnder(pts, floorLevel(lat, reach)));
+    if (w === 1920) before = Math.max(before, tilesUnder(pts, ELEV_TILE_Z));
+  }
+  assert.ok(before > FLOOR_CACHE_CAP * 3, `the old way needed ${before} at 1920 x 1080`);
+  assert.ok(worst > 5 && worst <= FLOOR_CACHE_CAP * 0.75, `${worst} tiles of ${FLOOR_CACHE_CAP}`);
+});
+
+test("west of Ireland at 1440 x 900 every point gets its floor, and stays there; a failed tile ends the wait", () => {
+  const { reach, pts } = asked(served(), -13.5, 47.6, 7.4, 1440, 900), level = floorLevel(47.6, reach), center = { lon: -13.5, lat: 47.6 };
+  assert.ok(pts.length > 1500);
+  const run = (fail: (key: string) => boolean) => {
+    const waiting: string[] = [], asks = new Set<string>();
+    let answer: (a: FloorAnswer) => void = () => {}, most = 0, twice = 0;
+    const floor = new SeaFloor((a) => { answer = a; return { ask: (k) => { if (asks.has(k)) twice++; asks.add(k); waiting.push(k); most = Math.max(most, waiting.length); }, dispose() {} }; });
+    const look = () => { floor.want(pts, center, level); return pts.map((p) => floor.at(p.lon, p.lat, level)); };
+    look();
+    for (let i = 0; i < 400 && waiting.length; i++) { const k = waiting.shift()!; answer(fail(k) ? { key: k, error: "HTTP 404" } : { key: k, size: 1, grid: Int16Array.of(-4000) }); if (i % 7 === 0) look(); }
+    return { got: look(), most, twice, landed: floor.landed, again: (look(), waiting.length) };
+  };
+  const all = run(() => false);
+  assert.ok(all.got.every((g) => g.m === -4000 && !g.wait)); assert.equal(all.twice, 0); assert.equal(all.again, 0); assert.ok(all.most <= 8, `${all.most} at once`);
+  let n = 0;
+  const some = run(() => n++ === 3);
+  assert.ok(some.got.every((g) => !g.wait) && some.got.some((g) => g.m === null)); assert.equal(some.again, 0, "not asked for over and over");
+});
+
+test("while a finer or coarser floor is on its way the one held answers", () => {
+  let answer: (a: FloorAnswer) => void = () => {};
+  const floor = new SeaFloor((a) => { answer = a; return { ask() {}, dispose() {} }; }), p = { lon: -13.5, lat: 47.6 }, key = (z: number) => { const t = tileCoord(p.lon, p.lat, z); return `${z}/${Math.floor(t.x)}/${Math.floor(t.y)}`; };
+  assert.deepEqual(floor.at(p.lon, p.lat, 6), { m: null, wait: true });
+  floor.want([p], p, 6); answer({ key: key(6), size: 1, grid: Int16Array.of(-3000) });
+  assert.deepEqual(floor.at(p.lon, p.lat, 6), { m: -3000, wait: false });
+  assert.deepEqual(floor.at(p.lon, p.lat, 7), { m: -3000, wait: true }); assert.deepEqual(floor.at(p.lon, p.lat, 5), { m: -3000, wait: true });
 });

@@ -242,3 +242,20 @@ test("on the way into the space view the map is drawn once more, without this cl
   assert.equal(repaints, before + 1);
   view.dispose();
 });
+
+test("the heights go round what stands on the map, and a line with no words isn't drawn", () => {
+  const texts = (w: number) => HEIGHT_MARKS.map((m) => labelTexts(m, "imperial", w < 600, reading)), wide = (t: string) => t.length * 6.6;
+  const pose = poseFromGlobeMatrix(globeMatrix(0, 0, 14, 1280 / 551))!, free = layoutHeightScale(pose, 1280, 551, texts(1280), wide)!;
+  for (const had of free.labels) {
+    if (!had) continue;
+    const button = { left: had.tx + 40, top: had.ty - 14, right: had.tx + 68, bottom: had.ty + 14 }; // the size of the map's small round one
+    const l = layoutHeightScale(pose, 1280, 551, texts(1280), wide, [button]);
+    for (const b of l?.labels ?? []) if (b) assert.ok(b.tx > button.right || b.tx + b.width < button.left || b.ty - 8 >= button.bottom || b.ty + 8 <= button.top, `"${b.text}" under the button`);
+  }
+  let none = 0;
+  for (let lon = -180; lon < 180; lon += 20) {
+    const l = layoutHeightScale(poseFromGlobeMatrix(globeMatrix(10, lon, 4.4, 390 / 844))!, 390, 844, texts(390), wide); // the globe nearly fills a phone
+    if (l) assert.ok(l.labels.some(Boolean)); else none++;
+  }
+  assert.ok(none > 0);
+});

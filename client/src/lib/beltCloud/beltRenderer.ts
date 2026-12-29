@@ -201,10 +201,10 @@ export class BeltRenderer {
   }
 
   /** The heights beside the cloud: a line, its marks and their words. Answers how many marks show. w, h: page pixels. */
-  scalePass(pose: BeltPose, w: number, h: number, vw: number, vh: number, alpha: number, reading: BeltReading | null): number {
+  scalePass(pose: BeltPose, w: number, h: number, vw: number, vh: number, alpha: number, reading: BeltReading | null, keep: readonly Box[] = []): number {
     const gl = this.gl;
     this.write(gl, w < 600, Math.min(3, vw / w), reading);
-    const l = layoutHeightScale(pose, w, h, this.texts, (t) => this.words.get(t)?.width ?? t.length * 7);
+    const l = layoutHeightScale(pose, w, h, this.texts, (t) => this.words.get(t)?.width ?? t.length * 7, keep);
     if (!l) return 0;
     this.begin(gl, true);
     gl.useProgram(this.mark.program);
@@ -286,9 +286,11 @@ export function labelTexts(m: (typeof HEIGHT_MARKS)[number], units: ReturnType<t
 }
 
 interface Pt { x: number; y: number }
+/** a part of the page that words stay out of, in page pixels */
+export interface Box { left: number; top: number; right: number; bottom: number }
 export interface ScaleLabel extends Pt { text: string; tx: number; ty: number; width: number }
-/** Where the line, the marks and their text go, in page pixels; null when the line would point nearly at the viewer. */
-export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: readonly string[][], widthOf: (text: string) => number): { from: Pt; to: Pt; len: number; labels: Array<ScaleLabel | null> } | null {
+/** Where the line, the marks and their text go, in page pixels; null when the line would point nearly at the viewer, or when none of its marks has a place for its words (a phone with the globe filling it). */
+export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: readonly string[][], widthOf: (text: string) => number, keep: readonly Box[] = []): { from: Pt; to: Pt; len: number; labels: Array<ScaleLabel | null> } | null {
   const axis = scaleAxis(pose);
   const at = (km: number): Pt | null => {
     const r = 1 + km / EARTH_R_KM, p = projectPose(pose, [axis[0] * r, axis[1] * r, axis[2] * r]);
@@ -321,7 +323,7 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: r
       const width = widthOf(text), tx = Math.max(6, p.x - width + 4);
       for (let row = 0; row < 6; row++) { // above, below, further above, further below...
         const ty = (!level ? p.y : row % 2 ? bottom : top) + (row % 2 ? 1 : -1) * step * (1 + (row >> 1));
-        if (ty < 10 || ty > h - 10 || crossed(tx, width, ty) || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
+        if (ty < 10 || ty > h - 10 || crossed(tx, width, ty) || keep.some((k) => tx < k.right + 4 && tx + width > k.left - 4 && ty - 9 < k.bottom && ty + 9 > k.top) || placed.some((o) => Math.abs(o.ty - ty) < 16 && tx < o.tx + o.width + 12 && o.tx < tx + width + 12)) continue;
         const label = { ...p, text, width, tx, ty };
         placed.push(label);
         return label;
@@ -329,5 +331,5 @@ export function layoutHeightScale(pose: BeltPose, w: number, h: number, texts: r
     }
     return null; // no free place: left out, never written over another
   });
-  return { from, to, len, labels };
+  return placed.length ? { from, to, len, labels } : null;
 }

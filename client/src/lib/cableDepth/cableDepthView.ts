@@ -13,10 +13,10 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { frameCore, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
-import { groundElevationPeek, prefetchElevation } from "../elevation.ts";
 import { FrameProjection, VT_PROJECT_3D_GLSL, customLayerTransition, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { getUnits } from "../units.ts";
+import { SeaFloor, floorLevel } from "./seaFloor.ts";
 import { DepthLabels, layoutDepthLabels } from "./cableDepthLabels.ts";
 import { MAX_SAMPLES, MIN_DEPTH_M, depthFade, depthMarks, depthText, runsInView, type CableLine, type DepthMark } from "./cableDepthModel.ts";
 
@@ -24,7 +24,7 @@ export const CABLE_DEPTH_LAYER_ID = "cable-depth-view";
 export const maxFeatures = MAX_SAMPLES;
 export const vramBudget = 8; // MB
 const REBUILD_MS = 250;
-const MISSING_MS = 1000; // while floor tiles are still on their way
+const LANDED_MS = 500; // while floor tiles are still on their way
 const SEA_CELLS = 40;
 const STRIDE = 11; // pos xyz, other xyz, side, rgba
 const CABLE = [0.30, 0.95, 1.0] as const;
@@ -99,7 +99,8 @@ export class CableDepthView implements CustomLayerInterface {
   private marks: DepthMark[] = [];
   private labels: DepthLabels | null = null;
   private exag = 1;
-  private built: { lon: number; lat: number; zoom: number; exag: number; missing: number } | null = null;
+  private built: { lon: number; lat: number; zoom: number; exag: number; missing: number; landed: number } | null = null;
+  private readonly floor = new SeaFloor();
   private builtAt = -1e9;
   private disposed = false;
   samples = 0;
@@ -144,18 +145,19 @@ export class CableDepthView implements CustomLayerInterface {
     const exag = (this.map.getTerrain() as { exaggeration?: number } | null)?.exaggeration ?? 0;
     if (depthFade(zoom) <= 0 || !(exag > 0)) return;
     const moved = !b || b.exag !== exag || Math.abs(b.zoom - zoom) > 0.35 || Math.hypot(b.lon - c.lng, b.lat - c.lat) * 111 > reach * 0.25;
-    if (!moved && (!b.missing || now - this.builtAt < MISSING_MS)) return;
+    if (!moved && (b.landed === this.floor.landed || now - this.builtAt < LANDED_MS)) return;
     this.builtAt = now;
     this.build(c.lng, c.lat, zoom, reach, exag);
-    if (moved || this.built!.missing !== b?.missing) this.map.triggerRepaint();
+    this.map.triggerRepaint();
   }
 
   private build(lon: number, lat: number, zoom: number, reach: number, exag: number): void {
     const runs = runsInView(this.lines, { lon, lat, radiusKm: reach }, Math.max(0.4, reach / 140));
     const pts = runs.flatMap((r) => Array.from(r.lon, (x, i) => ({ lon: x, lat: r.lat[i] })));
-    prefetchElevation(pts, { center: { lon, lat }, max: 40 });
-    let missing = 0;
-    const floors = runs.map((r) => Array.from(r.lon, (x, i) => { const e = groundElevationPeek(x, r.lat[i]); if (e === null) missing++; return e ?? NaN; }));
+    const level = floorLevel(lat, reach), landed = this.floor.landed;
+    this.floor.want(pts, { lon, lat }, level);
+    let missing = 0; // points whose own tile is still to come
+    const floors = runs.map((r) => Array.from(r.lon, (x, i) => { const e = this.floor.at(x, r.lat[i], level); if (e.wait) missing++; return e.m ?? NaN; }));
     const wall: number[] = [], ribbon: number[] = [];
     const vert = (out: number[], p: readonly number[], q: readonly number[], side: number, rgb: readonly number[], a: number): void => { out.push(p[0], p[1], p[2], q[0], q[1], q[2], side, rgb[0], rgb[1], rgb[2], a); };
     const strip = (p: readonly number[], q: readonly number[], rgb: readonly number[], a: number, w: number): void => {
@@ -183,7 +185,7 @@ export class CableDepthView implements CustomLayerInterface {
     this.upload = true;
     this.samples = pts.length;
     this.exag = exag;
-    this.built = { lon, lat, zoom, exag, missing };
+    this.built = { lon, lat, zoom, exag, missing, landed };
   }
 
   private compile(gl: WebGL2RenderingContext, prelude: string, define: string): void {
@@ -296,6 +298,7 @@ export class CableDepthView implements CustomLayerInterface {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.floor.dispose();
     for (const u of this.unregister.splice(0)) u();
     try { if (this.map.getLayer(this.id)) this.map.removeLayer(this.id); } catch (e) { void e; /* the map went first */ }
     const gl = this.gl;
