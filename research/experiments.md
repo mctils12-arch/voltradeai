@@ -128821,7 +128821,25 @@ STARVED: no.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts, poleCapLayer.ts) (v1.0.1962)
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast"; "It need to render way faster and not show tiles") [REPAIR] — New pieces of 3D ground are drawn a few a frame; until then they show what was there (client/src/lib/groundStandIn.ts new; terrainBakeBatcher.ts) (v1.0.1962)
+
+**Measured, the owner's PC, 295 layers, 1280 x 551 at 1.5, map moving.** Each piece of 3D ground shows a picture made of the photo and every area and line on it: 4.8 ms of the page's time per picture. A piece that comes into view has none, so MapLibre draws it in that very frame. At a change of zoom level that is up to ten in one frame, 50 to 60 ms.
+
+**Built.** As many new pieces as fit in 8 ms are drawn at once, by what one costs on this machine (two at least; three times the time when the map stands still). The others get a copy of what covered their place: the pieces they are made of, or their part of a larger one up to three levels up. The chip copies it from one picture to the other. Where nothing covers the place, the piece starts with the photo alone, one layer instead of hundreds. Their own pictures follow in turn, nearest first, photo updates under the same limit. A copied piece waits for its whole photo first (0.8 s at most), so it is not drawn twice. With nothing to stand in it is drawn at once, as before: there is never a hole.
+
+**Bench.** groundStandIn.test.ts runs MapLibre's own render-to-texture class, tile ids and picture pool; the chip is played by arrays in which every dot knows which place on Earth it shows. Six zoom levels in 18 frames, 20 pieces in view, 5 ms a picture: the longest frame goes from 102 to 13 ms, the work in all from 615 to 259 ms, and the last view is complete 6 frames after the zoom ends. In every frame each piece is full and every dot shows its own place, at most three levels coarser. The pool of pictures stays the size it was. With 4 layers on a view is drawn in the frame it comes into view, as before.
+
+**His browser** (own build, all 295 layers, 1280 x 551 at 1.5, map moving): 20.1 frames a second, 13.4 two hours earlier with draft #2294 and 8 live. The page's work is 41.8 ms a frame (55.6), the ground 4.7 (12.7), 0.8 pictures a frame (2.7). No frame over 0.1 s in eight seconds. That build had this step on top of draft #2294, which now also keeps back the pictures it had handed out too early; the two were not timed apart.
+
+**His browser, few layers** (3D ground, five layers, live v1.0.1952 against this with v1.0.1957 under it, 10:36 to 10:49 PM ET Dec 28, two rounds each in swapped order): bare ground in a zoom from 16.5 to 9 in 1.2 s, mean of eight cities, 3.6 % against 3.9 % live (0 to 8 % a city on both); 54 frames a second in those zooms against 51; sharp again within 0.7 s on both. Turning: 43 to 44 on both. The first turn after opening was 34 to 37 against 39 and 41 live, and just as slow in test builds without this change (33 to 37): it is the test build, one large script new to the browser, not the change.
+
+**Not measured yet:** all layers on without draft #2294 under it.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts, poleCapLayer.ts) (v1.0.1966)
 
 **Measured, the owner's PC, 43 layers, 1280 x 551 at 1.5, own build of 1.0.1910.** The FIRST fast zoom out of a visit has one frame of 1.46 s where the flat map turns into the globe, then 0.50 and 0.21 s. In the first: MapLibre's own programs 0.61 s, the 3D planes 0.55, the polar caps 0.17, the hills 0.10. In the second: space junk 0.20, lightning 0.13. A second zoom out in the same visit has none of it. Live is the same. And with all 294 layers on, each look under a moving mouse takes 0.25 to 0.31 s.
 
@@ -128843,7 +128861,7 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 STARVED: yes. Queued: the end of a round of label placement in small parts, and one set of pieces for the layers that never move.
 
-## 2026-12-28 (owner-asked, 11:29 ET) [REPAIR] — A tap asks the map once what is under it, not once per layer (client/src/lib/groundLookups.ts) (v1.0.1962)
+## 2026-12-28 (owner-asked, 11:29 ET) [REPAIR] — A tap asks the map once what is under it, not once per layer (client/src/lib/groundLookups.ts) (v1.0.1966)
 ASK (Mike): the map is still slow; every layer on with no slowdown, same sharpness.
 CAUSE: MapLibre runs one question per clickable layer on every click or tap. With terrain on, each reads the graphics chip back, which waits for the drawing to end. #2254 did this for mouse moves only; a phone sends a mouse move and a click for each tap.
 CHANGED: a click is answered from one question for all layers, asked again after each layer that was hit and whenever a listener moved the view, so what a listener does is seen by the next one. A question about several layers with nothing under it needs no second question.
@@ -128853,7 +128871,7 @@ TESTS: 3 new, 2 sharpened, one of them with the tap decision of #2242 in front (
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts) (v1.0.1962)
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts) (v1.0.1966)
 
 **Measured, the owner's PC, 43 and 294 layers, 1280 x 551 at 1.5.** MapLibre places labels a few ms at a time but ends each round in one frame: it works out how visible every label is, then writes that for every corner of every letter in every layer. In a fast zoom out 24 ms and 54 ms of one frame, two or three times a second; with every layer on it is 1.7 of the 9.5 ms that placement takes from the average frame, all of it in the round's last one.
 
