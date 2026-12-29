@@ -13,14 +13,17 @@
 #   4d13792f, geojson/US/regions): power_lines_ and power_minor_lines_ of southeast,
 #   midwest_s and mid_atlantic, each with
 #     --min-kv=all --tol=40 --min-km=0.1 --within=scripts/grid_fill_tennessee.json
-#   Use the same list for "us" and for "tn" (grid_tn.pmtiles, from power_tn.pmtiles alone).
+#   Use the same list for "us" 9 and for "tn" 11 (grid_tn.pmtiles, from power_tn.pmtiles alone). Tennessee has nearly
+#   every street's lines mapped (20,000 in one z9 tile over Nashville), so its detail file is cut to z11: smaller tiles
+#   up close, positions to 5 m, and the street lines only from the zoom where they are drawn.
 # writes client/public/tiles/grid_<name>.pmtiles and .meta.json
 #
 # Needs: node, tippecanoe (pip install tippecanoe).
 #
 # What is in the file at each zoom, matching the map's own class gates
 # (datamap.tsx addGrid): z0-4 >=230 kV · z5-7 >=100 kV · z8 + voltage untagged
-# · maxzoom: all lines, substations and plants. -r1 -pf -pk = tippecanoe drops nothing:
+# · maxzoom: all lines, substations and plants (a file deeper than z10 has substations and plants from z9 and the
+# other lines under 100 kV from z10, so only the street lines, power=minor_line, wait for the last zoom). -r1 -pf -pk = tippecanoe drops nothing:
 # size is held by WHAT is asked for at a zoom, never by losing pieces of it.
 # -S 4: below the max zoom a line keeps its shape to about half a screen pixel
 # (the points where lines meet are never moved), which halves what the map draws.
@@ -46,10 +49,12 @@ wait $A; wait $B
 # far-out lines from somewhere else (scripts/grid_asia_rough.mjs), already cut to where the regions have none
 if [ -n "${GRID_EXTRA_TRUNK:-}" ]; then cat "$GRID_EXTRA_TRUNK" >> "$W/trunk_all.nd"; fi
 node --max-old-space-size=6000 "$ROOT/scripts/grid_overview_trunk.mjs" "$W/trunk_all.nd" "$W/trunk.nd"
+DEEP=""
+if [ "$MAXZ" -gt 10 ]; then DEEP=',["all",[">=","$zoom",9],["in","power","substation","plant"]],["all",[">=","$zoom",10],["in","power","line","cable"]]'; fi
 # one run over both sets: `t` marks the trunk copy (z0-6), rows without it are the full detail (z7+)
 tippecanoe -o "$OUT/grid_$NAME.pmtiles" -l power -r1 -pf -pk -P -q --force \
   -S 4 --simplify-only-low-zooms --no-simplification-of-shared-nodes -Z0 -z"$MAXZ" \
-  -j '{"*":["any",["all",["has","t"],["<=","$zoom",6],["any",[">=","v",230000],["all",[">=","$zoom",5],[">=","v",100000]]]],["all",["!has","t"],[">=","$zoom",7],["any",[">=","v",100000],["all",[">=","$zoom",8],["<","v",0]],[">=","$zoom",'"$MAXZ"']]]]}' \
+  -j '{"*":["any",["all",["has","t"],["<=","$zoom",6],["any",[">=","v",230000],["all",[">=","$zoom",5],[">=","v",100000]]]],["all",["!has","t"],[">=","$zoom",7],["any",[">=","v",100000],["all",[">=","$zoom",8],["<","v",0]],[">=","$zoom",'"$MAXZ"']'"$DEEP"']]]}' \
   "$W/trunk.nd" "$W/detail.nd" 2> >(grep -v "attribute not found" >&2)
 node -e '
 const fs=require("fs"),path=require("path"),d=process.argv[1],out=process.argv[2],name=process.argv[3],z=+process.argv[4];

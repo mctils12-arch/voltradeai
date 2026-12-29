@@ -1,7 +1,7 @@
 {
  "file": "grid_tn.pmtiles",
- "bytes": 2019759,
- "maxzoom": 9,
+ "bytes": 2688067,
+ "maxzoom": 11,
  "source": "© OpenStreetMap contributors, ODbL",
  "built_from": [
   "power_tn.pmtiles",
@@ -13,10 +13,10 @@
   "power_minor_lines_southeast (only where the region files have no line)"
  ],
  "built_by": "scripts/build_grid_overview.sh",
- "built": "2026-12-27",
- "lines": 118973,
+ "built": "2026-12-29",
+ "lines": 118976,
  "line_km_by_class": {
-  "low": 64061,
+  "low": 64060,
   "mv": 10639,
   "unknown": 506,
   "hv": 3060

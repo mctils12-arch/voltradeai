@@ -128001,6 +128001,8 @@ RESULT, length inside the outline: >=230 kV 1,650 -> 2,648 km, 100-230 kV 5,389 
 TRIED FIRST: filling from HIFLD itself. It worked on the big lines but would have put a second map with its own offsets and vintage into the layer; with the OSM extract HIFLD had 545 km left to add, none of it >=230 kV, so it is not used.
 FILES: grid_us 16.4 -> 17.8 MB. The Tennessee toggle draws grid_tn.pmtiles (2.0 MB) in place of power_tn.pmtiles (8.0 MB, mostly tower points no layer draws), which stays in the bucket as the build's input.
 STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below): next entry.
+2026-12-29, BEFORE RELEASE (still v1.0.2017): nearly every street line in Nashville and Memphis is in the fuller source, 20,000 in one z9 tile, which made those two cities 10 to 100 times heavier to draw at zoom 10 than live. grid_tn is now cut to z11 (positions to 5 m, were 19), and street lines (power=minor_line) draw from zoom 11, as live does; other lines under 100 kV from 10.
+MEASURED 12-29, power grid alone, files read and filtered in node, live file and style against this branch, 2560 x 1440: downloaded per view US z3.6 7,060 to 499 KB, Texas z6.5 9,251 to 453, Germany z7 14,476 to 2,373, Nashville z10.4 (state file) 5,127 to 110; decode and filter (worker) 80 to 13 ms, 138 to 24, 259 to 90, 118 to 13. Drawing calls a frame: the same to zoom 5 and from 6 to 7, 12 to 18 more in between, up to 33 more at zoom 8 to 10 (smaller tiles, one more class). Corners drawn 74 to 73 thousand, 66 to 125, 89 to 315, 4.5 to 22. The national file alone over Nashville from zoom 11: 43 to 367 thousand, all of it lines that were missing. NOT TIMED: a real graphics chip.
 ROLLBACK: revert.
 STARVED: no.
 

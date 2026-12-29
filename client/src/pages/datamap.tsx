@@ -10800,7 +10800,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             minzoom: 8, filter: ["all", isLine, ["<", V, 0]],
             paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW("unknown"), "line-opacity": PO, "line-dasharray": [2, 2] } });
       add({ id: `${src}-low`, type: "line", source: src, "source-layer": "power",
-            minzoom: 10, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000]],
+            // street lines (power=minor_line) wait for z11, as before: Nashville alone has 20,000 of them in one tile
+            minzoom: 10, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000], ["any", ["!=", ["get", "power"], "minor_line"], [">=", ["zoom"], 11]]],
             paint: { "line-color": "rgba(203,213,225,0.8)", "line-width": PW("low"), "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
             minzoom: 5, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],

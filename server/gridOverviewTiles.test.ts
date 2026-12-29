@@ -11,6 +11,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { ASIA_FAR, GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
+import { highestOfTag } from "../client/src/lib/lineHierarchy";
 import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
 import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
 import { roughArea } from "../scripts/grid_asia_rough.mjs";
@@ -125,6 +126,24 @@ test("Tennessee's lost lines are back in the US file and in its own", () => {
     const got = [km(hv), km(mv)];
     assert.ok(got[0] > 2500 && got[1] > 9500, `${file}: ${got.map(Math.round)} km`);
   }
+});
+
+test("Tennessee's street lines wait for zoom 11: nearly every street in Nashville and Memphis has one", () => {
+  const file = path.join(TILES, "grid_tn.pmtiles");
+  const count = (z: number) => {
+    const n = { street: 0, small: 0, areas: 0 };
+    for (const t of tilesAtMaxZoom(file, (q: number) => q === z) as Iterable<{ bytes: Buffer }>) for (const f of tileFeatures(t.bytes) as Iterable<{ props: { power?: string; v?: number; voltage?: string } }>) {
+      if (f.props.power === "substation" || f.props.power === "plant") n.areas++;
+      else if (highestOfTag(f.props.voltage) < 100000 && highestOfTag(f.props.voltage) >= 0) n[f.props.power === "minor_line" ? "street" : "small"]++;
+    }
+    return n;
+  };
+  const at = { 9: count(9), 10: count(10), 11: count(11) };
+  assert.equal(at[10].street, 0, "a smaller tile where the map doesn't draw them");
+  assert.ok(at[10].small > 1000 && at[11].street > 50000, JSON.stringify(at));
+  assert.ok(at[9].areas > 100 && at[10].areas > 100, "substations and plants draw from zoom 9");
+  const src = fs.readFileSync(path.join(import.meta.dirname, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
+  assert.match(src, /\["any", \["!=", \["get", "power"\], "minor_line"\], \[">=", \["zoom"\], 11\]\]/);
 });
 
 test("Asia's far-out file: big lines whole at zooms 3 and 5, and it stops where the main file is whole", () => {
