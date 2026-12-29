@@ -41,8 +41,10 @@ async function listen(h: http.Server | express.Express): Promise<{ base: string;
 async function site(own: ReturnType<typeof dist>, gate?: express.RequestHandler) {
   let page: http.Server | null = null;
   const pages = await listen(http.createServer((q, r) => { if (page) page.emit("request", q, r); else { r.statusCode = 502; r.end(); } }));
-  const lines: string[] = [];
-  const follower = createPageFollower({ base: pages.base, own: own.release, workDir: path.join(tmp, `work${n++}`), log: (l) => lines.push(l) });
+  const lines: string[] = [], workDir = path.join(tmp, `work${n++}`);
+  fs.mkdirSync(path.join(workDir, "left-behind"), { recursive: true });
+  const follower = createPageFollower({ base: pages.base, own: own.release, workDir, log: (l) => lines.push(l) });
+  assert.equal(fs.existsSync(path.join(workDir, "left-behind")), false, "files of a process before this one are cleared");
   const app = express();
   if (gate) app.use(gate);
   serveStatic(app, path.join(own.dir, "public"), follower);

@@ -106,6 +106,7 @@ export interface PageFollower extends PageSource { check(): Promise<"same" | "wa
 export function createPageFollower(o: FollowerOpts): PageFollower {
   const get = o.fetchFn ?? fetch, log = o.log ?? ((l) => console.log(`[page] ${l}`));
   const work = o.workDir ?? path.join(os.tmpdir(), "voltrade-page");
+  fs.rmSync(work, { recursive: true, force: true }); // what a process before this one left
   let current: PageLayer | null = null, seen = o.own.id, said = "", busy = false;
   let earlier: PageLayer[] = [];
   const say = (line: string) => { if (line !== said) { said = line; log(line); } };
