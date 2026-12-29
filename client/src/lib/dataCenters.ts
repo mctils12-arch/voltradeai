@@ -12,6 +12,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/dataCenters.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtKm, fmtMeters, fmtSquareMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type DcOperatorClass = "named" | "unnamed";
@@ -91,7 +92,7 @@ export interface DcMap {
 
 export function addDataCenterLayer(map: DcMap, doc: DcDoc): void {
   if (!map.getSource(DATA_CENTER_SOURCE_ID)) map.addSource(DATA_CENTER_SOURCE_ID, { type: "geojson", data: dcFeatures(doc), attribution: DATA_CENTER_ATTRIBUTION });
-  if (!map.getLayer(DATA_CENTER_LAYER_ID)) map.addLayer(dcLayerDef());
+  if (!map.getLayer(DATA_CENTER_LAYER_ID)) map.addLayer(zoomedInOnly(dcLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
