@@ -50,7 +50,7 @@ test("a quick tap on + or - moves at least half a level, and gets there smoothly
 
 test("wiring: the cluster asks this file, holds keys by place, and its buttons take the keyboard", () => {
   const nav = read("../components/MapNavCluster.tsx"), page = read("../pages/datamap.tsx");
-  assert.match(nav, /if \(suspendedRef\.current \|\| !mapTakesKey\(e, window\.location\.hash\)\)/);
+  assert.match(nav, /if \(\(suspendedRef\.current && !craft\(\)\) \|\| !mapTakesKey\(e, window\.location\.hash\)\)/, "in space the same keys, once its camera is there");
   assert.match(nav, /keysRef\.current\.set\(heldKeyId\(e\), k\)/);
   assert.match(nav, /keysRef\.current\.delete\(heldKeyId\(e\)\)/);
   assert.match(nav, /window\.addEventListener\("blur", stopAllAndKeys\)/);

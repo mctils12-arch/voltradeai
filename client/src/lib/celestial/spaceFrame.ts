@@ -135,7 +135,7 @@ import {
 import { gmstDeg } from "./ephemeris.js";
 import { surfacePixelRatio } from "../deviceTier";
 import { fmtKm, getUnits, type UnitSystem } from "../units.js";
-import { ZOOM_STEP_PER_NOTCH, zoomStepFactor } from "./zoomSeam.js";
+import { ZOOM_BUTTON_DELTAY, ZOOM_STEP_PER_NOTCH, zoomStepFactor } from "./zoomSeam.js";
 import {
   applyDistanceCompression,
   compressDistance,
@@ -513,25 +513,6 @@ export function cursorPullOffset(off: Vec3, target: Vec3, alpha: number, maxMag:
   );
 }
 
-/** Pan the look-at offset across the surface: a screen drag (dxPx,dyPx) at
- *  `metersPerPx` translates the offset in the camera's tangent plane so the
- *  surface point under the pointer follows it (grab-pan, the map's feel).
- *  Drag right ⇒ offset −right (content moves right); drag down ⇒ offset +up. */
-export function panOffset(
-  off: Vec3, dxPx: number, dyPx: number, basis: CamBasis, metersPerPx: number, maxMag: number,
-): Vec3 {
-  const kr = -dxPx * metersPerPx;
-  const ku = dyPx * metersPerPx;
-  return clampOffset(
-    v3(
-      off.x + kr * basis.r.x + ku * basis.u.x,
-      off.y + kr * basis.r.y + ku * basis.u.y,
-      off.z + kr * basis.r.z + ku * basis.u.z,
-    ),
-    maxMag,
-  );
-}
-
 /** One eased zoom step in LOG distance: move `cur` a fraction `alpha` toward
  *  `target`, snapping when within snapFrac (relative). Wheel-zoom momentum
  *  that never lags behind intent — exponential zoom's uniform-feel ease. */
@@ -596,6 +577,9 @@ const SITE_NAME_MIN_DISC_PX = 140;
 const MIDDLE_EASE = 0.18;
 /** close up over a whole body: a low pass, its ground filling the view. */
 const BODY_INSPECT_RADII = 1.25;
+const TURN_DAMPING_PER_S = 7;
+/** below this ceiling there is no lean to speak of: tilting goes over the body instead. */
+const LEAN_WORTH_DEG = 5;
 /** once round in a minute: slow enough to read the ground by. */
 const ROUND_DEG_PER_S = 6;
 /** close up, leaning enough to see what stands there from the side; never nearer than its pictures are sharp. */
@@ -1462,7 +1446,25 @@ export interface SpaceFrameOptions {
    *  the frame; parent just jumpTo's). */
   recenterMap: (latDeg: number, lonDeg: number) => void;
   /** the seam crossed inward: parent restores map control. Fired once. */
-  onExitToMap: () => void;
+  onExitToMap: (bearingDeg: number) => void;
+  /** the map's bearing on the way out: the view keeps it (0 = north up). */
+  bearingDeg?: number;
+  /** the compass: how far the view is turned from the north of the body it is at (degrees, clockwise, as a map's
+   *  bearing), and that body's name. Null where a body has no known axis. */
+  onTurn?: (bearingDeg: number | null, bodyName: string) => void;
+}
+
+/** What the page's control buttons and keys drive, on the map's own terms (components/MapNavCluster.tsx). */
+export interface ButtonCamera {
+  rotateBy(deg: number): void;
+  tiltBy(deg: number): void;
+  /** change in log range, + = out. */
+  zoomBy(dLog: number): void;
+  /** px the view slides this frame. */
+  panBy(dx: number, dy: number): void;
+  faceBearing(deg: number): void;
+  readonly bearingTarget: number;
+  reset(nowMs: number): void;
 }
 
 /** The views a card offers: the whole of it, close up, or going round it. */
@@ -1494,6 +1496,8 @@ export interface SpaceFrameHandle {
   setPadding(pad: { left: number; top: number; right: number; bottom: number }): void;
   /** fly home to the seam and hand the camera back to the map. */
   flyHome(): void;
+  /** the control buttons' and keys' way in: the same verbs as on the map. */
+  readonly buttons: ButtonCamera;
   /** wheel/pinch/button impulse — multiplies camera distance (exponential
    *  zoom; buttons/keys convert to deltaY via zoomSeam.ZOOM_BUTTON_DELTAY). */
   nudgeZoom(deltaY: number): void;
@@ -2134,7 +2138,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // OVER A SOLID BODY (surfaceNav.ts, 2026-12-27) focusOff stays 0: the camera hangs over the ground point `dir`,
   // leaned by tilt/heading (degrees in force, nothing fades them), and a zoom holds the ground under the cursor (zoomHold) instead of sliding the look-at.
   let tiltDeg = 0;
-  let headingDeg = 0;
+  let headingDeg = opts.bearingDeg ?? 0;
+  // a button, a key or the compass sets where the turn and the lean are going; the loop eases there, as the map's does
+  let headGoal: number | null = null;
+  let leanGoal: number | null = null;
+  let lastTurnSaid = "";
   let zoomHold: { g: Vec3; dx: number; dy: number } | null = null;
   // THE MIDDLE OF THE VIEW, px off the canvas's own: a card on the left (or a phone's sheet) must not stand in front of
   // what it is about. At the Earth it is 0: there the live map takes over, with a padding of its own.
@@ -2149,7 +2157,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   }
   /** the view a card's button asked for, until a hand moves the camera (going round survives a zoom). */
   let camView: SpaceView | null = null;
-  let roundLastAt = 0;
+  let roundLastAt = 0, turnLastAt = 0;
   const setView = (v: SpaceView | null): void => { if (v !== camView) { camView = v; roundLastAt = 0; opts.onView?.(v); } };
   let selectedSite: string | null = null;
   let captionKey = "";
@@ -2232,9 +2240,25 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   }
   /** the camera in force (no flight): offset from the focus body's centre, and its axes. */
   function poseNow(): { off: Vec3; basis: CamBasis; tilt: number } {
-    if (!overGround(focusId)) return { off: add(focusOff, scale3(dir, dist)), basis: camBasis(dir, CAMERA_UP_ECL), tilt: 0 };
+    if (!overGround(focusId)) {
+      const basis = Math.abs(headingDeg) < 0.01 ? camBasis(dir, CAMERA_UP_ECL)
+        : surfaceCamera({ n: dir, dist, tiltDeg: 0, headingDeg }, radiusM(focusId), CAMERA_UP_ECL).basis;
+      return { off: add(focusOff, scale3(dir, dist)), basis, tilt: 0 };
+    }
     return poseOffset(focusId, dir, dist, pivotR(focusId, dir), tiltDeg, headingDeg);
   }
+  const wrap180 = (v: number): number => ((v % 360) + 540) % 360 - 180;
+  /** How far a view is turned from a body's own north, as a map's bearing; null for a body with no known axis. */
+  function bearingOf(id: string, n: Vec3, basis: CamBasis): number | null {
+    if (id !== anchorDef.id && !hasRotationModel(id)) return null;
+    const Z = id === anchorDef.id ? earthAxisEcl(timeMs) : axisEclOfDate(id as RotationBodyId, timeMs);
+    const ahead = norm3(sub(basis.u, scale3(n, dot(basis.u, n))));
+    return wrap180(-Math.atan2(dot(Z, basis.r), dot(Z, ahead)) * RAD);
+  }
+  /** the heading that puts a body's north up. */
+  const northHeading = (id: string, n: Vec3): number => -(bearingOf(id, n, camBasis(n, CAMERA_UP_ECL)) ?? 0);
+  /** the heading of a view whose up is `u` over ground point `n`. */
+  const headingOf = (n: Vec3, u: Vec3): number => { const b = camBasis(n, CAMERA_UP_ECL); return Math.atan2(dot(u, b.r), dot(u, b.u)) * RAD; };
   const nearGround = (): boolean => overGround(focusId) && tiltWeight(dist, radiusM(focusId)) > 0;
   /** a flight's camera at eased time s, relative to the moving target point. */
   function flightPose(f: FlightState, s: number): { off: Vec3; basis: CamBasis; dir: Vec3; dist: number; tilt: number; heading: number } {
@@ -3078,7 +3102,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const swing = Math.acos(Math.max(-1, Math.min(1, dot(dir, toDir)))) * RAD;
     // north up on arrival, except at a site near a pole, where any way is as good and a turn is only a turn
     const kept = keepTurn(dir, toDir, headingDeg, CAMERA_UP_ECL, 1);
-    const toHeading = o?.siteClaim ? kept * keepTurnShare(toDir, CAMERA_UP_ECL) : 0;
+    const north = toId === "moon" ? northHeading("moon", toDir) : 0;   // (a planet keeps its lean against the orbits)
+    const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
+    headGoal = leanGoal = null;
     flight = {
       fromId: focusId,
       toId,
@@ -3138,7 +3164,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       dist = Math.max(len3(rel), (overGround(focusId) ? MIN_ZOOM_RADII : MIN_DISTANCE_RADII) * radiusM(focusId));
       dir = norm3(rel);
       tiltDeg = 0;
-      headingDeg = 0;
+      headingDeg = headingOf(dir, fp.basis.u);
     }
     zoomHold = null;
     // new focus ⇒ recentre the look-at (a frozen flight lands looking at the
@@ -3786,6 +3812,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       }
     }
 
+    // ── the compass: the north of the body you are at, or are flying to ──
+    if (opts.onTurn) {
+      const id = flight ? flight.toId : focusId;
+      const b = bearingOf(id, flight ? norm3(sub(camPos, pos[id])) : dir, basis);
+      const said = `${id}|${b === null ? "" : b.toFixed(1)}`;
+      if (said !== lastTurnSaid) { lastTurnSaid = said; opts.onTurn(b, defById.get(id)!.name); }
+    }
+
     // ── the Earth anchor: pose the LIVE MAP as the Earth ──
     const seam = opts.getMapSeam();
     const earth = drawn.find((d) => d.id === anchorDef.id)!;
@@ -3808,6 +3842,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // the fly-home flight) — a Moon-bound arc swinging past Earth must
       // neither eject the user nor freeze Earth at the seam size
       const exitArmed = seamExitArmed(!!flight, !!flight?.exitOnArrival, focusId === anchorDef.id);
+      // The view's own turn goes over to the map with the camera (only the lean of Earth's axis is taken out on the way
+      // in), except where the globe is wider than the window: the map's picture is cut there and cannot be turned.
+      const turn = flight ? 0 : headingDeg * Math.max(0, Math.min(1, (1.2 - earth.discPx / Math.min(w, h)) / 0.3));
+      const roll = northRollDeg(basis, axis);
+      const armedRoll = wrap180(roll + (flight ? 0 : headingDeg)) * seamRollBlendFactor(cssScale, exitArmed) - turn;
       const sub_ = subCameraLatLon(norm3(sub(camPos, pos[anchorDef.id])), timeMs);
       const anchor: EarthAnchor = {
         visible: Math.abs(earth.p.x - cx) < w * 2 && Math.abs(earth.p.y - cy) < h * 2,
@@ -3819,7 +3858,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         // ±23.44°) keeps the live map glued to the tilted Earth; on the
         // ARMED approach it blends to 0 so the seam handback (transform
         // reset) lands north-up with no snap — see seamRollBlendFactor.
-        rollDeg: northRollDeg(basis, axis) * seamRollBlendFactor(cssScale, exitArmed),
+        rollDeg: exitArmed ? armedRoll : roll,
         opacity,
       };
       opts.applyEarthAnchor(anchor);
@@ -3842,7 +3881,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // camera back ──
       if (cssScale > 1.0001 && exitArmed && !exited) {
         exited = true;
-        opts.onExitToMap();
+        opts.onExitToMap(wrap180(turn));
       }
     } else {
       opts.applyEarthAnchor({ visible: false, dxPx: 0, dyPx: 0, scale: 1, rollDeg: 0, opacity: 0 });
@@ -3973,13 +4012,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // focusOffTarget; each frame eases dist (log space) and the look-at
       // offset toward them — maplibre-style momentum, no hard snap. Pan writes
       // focusOff == focusOffTarget so this is a no-op mid-pan.
-      if (!flight) { advanceZoomEase(); goRound(); }
+      if (!flight) { advanceZoomEase(); goRound(); easeTurn(); }
       easeMiddle();
       draw();
       const coasting = Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG;
       // sky fades (milky/star ease) + skyRenderPending (progressive panorama
       // build) + zoomEaseActive (smooth zoom-to-cursor easing to rest)
-      const moving = !!flight || coasting || zoomEaseActive() || midMoving() || camView === "orbit" || performance.now() - lastInputAt < 200;
+      const moving = !!flight || coasting || zoomEaseActive() || midMoving() || camView === "orbit" || headGoal !== null || leanGoal !== null || performance.now() - lastInputAt < 200;
       if (moving || moonGlobeBusy || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
         rafId = requestAnimationFrame(loop);
       } else {
@@ -3988,6 +4027,23 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       }
     };
     rafId = requestAnimationFrame(loop);
+  }
+
+  /** The turn and the lean a button asked for, at the map's own pace (cameraRig.ts RIG_DAMPING_PER_S). */
+  function easeTurn(): void {
+    const now = performance.now(), dt = Math.min(0.05, (now - (turnLastAt || now - 16)) / 1000), k = 1 - Math.exp(-TURN_DAMPING_PER_S * dt);
+    turnLastAt = headGoal === null && leanGoal === null ? 0 : now;
+    if (headGoal !== null) {
+      const d = headGoal - headingDeg;
+      headingDeg += Math.abs(d) < 0.05 ? d : d * k;
+      if (Math.abs(d) < 0.05) { headGoal = null; headingDeg = wrap180(headingDeg); }
+    }
+    if (leanGoal !== null) {
+      leanGoal = Math.max(0, Math.min(leanCeilingDeg(dist, radiusM(focusId)), leanGoal));
+      const d = leanGoal - tiltDeg;
+      tiltDeg += Math.abs(d) < 0.05 ? d : d * k;
+      if (Math.abs(d) < 0.05) leanGoal = null;
+    }
   }
 
   /** Going round: the lean stays, the heading turns; about a body seen whole, the camera circles it. */
@@ -4074,6 +4130,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   const takePose = (p: SurfacePose): void => {
     dir = p.n;
+    if (headGoal !== null) headGoal += p.headingDeg - headingDeg;
     headingDeg = p.headingDeg;
   };
 
@@ -4189,9 +4246,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // INPUT MAPPING (maplibre-parity, 2026-07-19):
   //  · left-drag (mouse) / one-finger (touch) = ORBIT (+ release inertia) —
   //    the OrbitControls-rotate gesture the human called "easy".
-  //  · right-drag OR shift+left-drag (mouse) / two-finger drag (touch) = PAN —
-  //    translate the look-at across the surface (OrbitControls-pan / the map's
-  //    two-finger pan), keeping the surface point under the pointer.
+  //  · right-drag, or Ctrl / Shift with the left button (mouse), two fingers up or down together (touch) = TURN AND TILT,
+  //    at the map's own rates. Until 2026-12-29 this slid the look-at sideways everywhere but over the Moon.
+  //  · double click = one step in toward it (Shift: out), as on the map.
   //  · wheel / trackpad = smooth zoom toward the CURSOR (see wheelZoom).
   //  · two-finger pinch (touch) = smooth zoom toward the pinch CENTROID.
   // OVER A SOLID BODY (2026-12-27) the same gestures behave as they do on the map and in Google Earth: a drag takes the
@@ -4199,13 +4256,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // fingers moving up or down together lean the camera (the GPU Moon only).
   // DIRECTION: every orbit drag now moves the body WITH the finger. It used to turn against it (measured live: 40 px
   // right moved the Apollo 11 marker 337 px left), the opposite of the map this view hands back to.
+  /** the map's canvas has a cursor of its own: the hand has to be set there. */
+  const cursorEl = container.querySelector?.<HTMLElement>(".maplibregl-canvas-container") ?? container;
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDist = 0;
-  let pinchCx = 0;
   let pinchCy = 0;
   let dragMoved = 0;
   let dragging = false;
-  let panMode = false; // this drag pans (right/shift/two-finger) vs orbits
+  let panMode = false; // this drag turns and tilts (right button, Ctrl, Shift) vs moves over the body
   // residual angular velocity (deg/frame) for the post-release coast — the
   // reference's damped OrbitControls feel; decayed by orbitInertiaStep().
   let orbitVelYaw = 0;
@@ -4240,10 +4298,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     else dir = norm3(rotateAbout(dir, axis, yawDeg));
   }
 
+  const canLean = (): boolean => canTilt() && leanCeilingDeg(dist, radiusM(focusId)) > LEAN_WORTH_DEG;
+  /** go over the body, `deg` toward the bottom of the screen: what a tilt does where there is no ground to lean over. */
+  const overBy = (deg: number): void => applyOrbit(-deg * Math.sin(headingDeg * DEG), deg * Math.cos(headingDeg * DEG));
   /** lean and turn the camera about the ground at the view's centre (the map's own rates and directions). */
   function leanBy(dxPx: number, dyPx: number): void {
-    tiltDeg = Math.max(0, Math.min(leanCeilingDeg(dist, radiusM(focusId)), tiltDeg - dyPx * 0.5));
-    headingDeg = ((headingDeg + dxPx * 0.8 + 540) % 360) - 180;
+    headGoal = leanGoal = null;
+    if (canLean()) tiltDeg = Math.max(0, Math.min(leanCeilingDeg(dist, radiusM(focusId)), tiltDeg - dyPx * 0.5));
+    else overBy(-dyPx * 0.5);
+    headingDeg = wrap180(headingDeg + dxPx * 0.8);
   }
 
   /** two fingers over ground. */
@@ -4253,13 +4316,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const cx2 = (a.x + b.x) / 2;
     const cy2 = (a.y + b.y) / 2;
     const ang = Math.atan2(b.y - a.y, b.x - a.x) * RAD;
-    const wrap = (v: number): number => ((v + 540) % 360) - 180;
     if (two.mode === "?") {
       const spread = Math.abs(d2 - two.d0);
-      const twist = (Math.abs(wrap(ang - two.a0)) * d2) / RAD / 2;    // px each finger travelled around the middle
+      const twist = (Math.abs(wrap180(ang - two.a0)) * d2) / RAD / 2;    // px each finger travelled around the middle
       const rise = Math.abs(cy2 - two.cy0);
       if (Math.max(spread, twist, rise, Math.abs(cx2 - two.cx0)) < 8) return;
-      two.mode = canTilt() && rise > 1.4 * Math.max(spread, twist) && rise > Math.abs(cx2 - two.cx0) ? "tilt" : "zoom";
+      two.mode = rise > 1.4 * Math.max(spread, twist) && rise > Math.abs(cx2 - two.cx0) ? "tilt" : "zoom";
       two.ang = ang;
       pinchDist = d2;
       pinchCy = cy2;
@@ -4271,14 +4333,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (pinchDist > 0 && d2 > 0) dist = clampDist(stepDist(dist, pinchDist / d2));
       distTarget = dist;
       // a pinch never closes quite straight: only a real twist (as many px as the map asks for) turns the view
-      if (!two.turning && (Math.abs(wrap(ang - two.a0)) * d2) / RAD / 2 > TWIST_FROM_PX) two.turning = true;
-      if (two.turning) headingDeg = wrap(headingDeg - wrap(ang - two.ang));
+      if (!two.turning && (Math.abs(wrap180(ang - two.a0)) * d2) / RAD / 2 > TWIST_FROM_PX) two.turning = true;
+      if (two.turning) headingDeg = wrap180(headingDeg - wrap180(ang - two.ang));
       const { w, h } = cssSize();
       const rect = container.getBoundingClientRect();
       const dx = cx2 - rect.left - w / 2 - midX;
       const dy = h / 2 + midY - (cy2 - rect.top);
       const R = pivotR(focusId, dir);
-      if (two.g) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy, two.g));
+      if (!overGround(focusId)) { /* it turns about its own middle */ }
+      else if (two.g) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy, two.g));
       else two.g = groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy);
     }
     two.ang = ang;
@@ -4286,30 +4349,18 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     pinchCy = cy2;
   }
 
-  /** translate the look-at offset by a screen drag (grab-pan) — no cancelFlight
-   *  / kick (callers own those). meters/px = dist/k at the look-at plane, so
-   *  the surface moves 1:1 under the pointer, exactly like panning the map. */
-  function panOffsetBy(dxPx: number, dyPx: number): void {
-    const basis = camBasis(dir, CAMERA_UP_ECL);
-    const k = perspectiveScalePx(fovDeg, cssSize().h);
-    const maxOff = PAN_MAX_OFFSET_RADII * radiusM(focusId);
-    focusOff = panOffset(focusOff, dxPx, dyPx, basis, dist / k, maxOff);
-    focusOffTarget = focusOff; // pan is direct manipulation — nothing to ease
-  }
-
   const onPointerDown = (e: PointerEvent): void => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     dragMoved = 0;
     dragging = pointers.size === 1;
-    // right-button or shift ⇒ this single-pointer drag PANS instead of orbiting
-    panMode = pointers.size === 1 && (e.button === 2 || e.shiftKey);
+    // right button, or Ctrl or Shift held ⇒ this drag turns and tilts, as on the map
+    panMode = pointers.size === 1 && (e.button === 2 || e.shiftKey || e.ctrlKey);
     // grabbing kills the coast (OrbitControls parity: catch the spinning globe)
     orbitVelYaw = 0;
     orbitVelPitch = 0;
     if (pointers.size === 2) {
       const [a, b] = Array.from(pointers.values());
       pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-      pinchCx = (a.x + b.x) / 2;
       pinchCy = (a.y + b.y) / 2;
       two = null;
     }
@@ -4321,7 +4372,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // a mouse over something to press gets the hand, as on the map
       if (e.pointerType === "mouse" && !flight) {
         const rect = container.getBoundingClientRect();
-        container.style.cursor = targetAt(e.clientX - rect.left, e.clientY - rect.top, false) ? "pointer" : "";
+        cursorEl.style.cursor = targetAt(e.clientX - rect.left, e.clientY - rect.top, false) ? "pointer" : "";
       }
       return;
     }
@@ -4337,30 +4388,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const cy2 = (a.y + b.y) / 2;
       cancelFlight();
       setView(null);
-      if (overGround(focusId)) {
-        if (!two) {
-          const { w, h } = cssSize();
-          const rect = container.getBoundingClientRect();
-          two = {
-            mode: "?", d0: d2, a0: Math.atan2(b.y - a.y, b.x - a.x) * RAD, ang: 0, cx0: cx2, cy0: cy2,
-            g: groundUnder(surfacePose(), pivotR(focusId, dir), CAMERA_UP_ECL, liveK(), cx2 - rect.left - w / 2 - midX, h / 2 + midY - (cy2 - rect.top)),
-          };
-        }
-        twoFingers(a, b);
-        kick();
-        return;
+      headGoal = leanGoal = null;
+      if (!two) {
+        const { w, h } = cssSize();
+        const rect = container.getBoundingClientRect();
+        two = {
+          mode: "?", d0: d2, a0: Math.atan2(b.y - a.y, b.x - a.x) * RAD, ang: 0, cx0: cx2, cy0: cy2,
+          g: overGround(focusId) ? groundUnder(surfacePose(), pivotR(focusId, dir), CAMERA_UP_ECL, liveK(), cx2 - rect.left - w / 2 - midX, h / 2 + midY - (cy2 - rect.top)) : null,
+        };
       }
-      // pinch distance ⇒ zoom (immediate — direct manipulation); centroid
-      // translation ⇒ pan. Together = zoom toward the pinch centroid + drag,
-      // the map's two-finger gesture.
-      if (pinchDist > 0 && d2 > 0) {
-        dist = clampDist(stepDist(dist, pinchDist / d2));
-        distTarget = dist;
-      }
-      panOffsetBy(cx2 - pinchCx, cy2 - pinchCy);
-      pinchDist = d2;
-      pinchCx = cx2;
-      pinchCy = cy2;
+      twoFingers(a, b);
       kick();
       return;
     }
@@ -4368,31 +4405,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (dragMoved < 3) return;
     cancelFlight();
     setView(null);
-    if (panMode && canTilt()) {
+    if (panMode) {
       leanBy(dx, dy);
       orbitVelYaw = 0;
       orbitVelPitch = 0;
       kick();
       return;
     }
-    if (panMode && !overGround(focusId)) {
-      // PAN: traverse the surface; no orbit, no coast
-      panOffsetBy(dx, dy);
-      orbitVelYaw = 0;
-      orbitVelPitch = 0;
-      kick();
-      return;
-    }
-    if (nearGround()) {
-      const go = dragOverGround(dx, dy, surfacePose(), pivotR(focusId, dir), liveK());
-      orbitVelYaw = go.right;
-      orbitVelPitch = go.ahead;
-    } else {
-      // a turned view: the drag still goes where the finger goes
-      const H = overGround(focusId) ? headingDeg * DEG : 0;
-      orbitVelYaw = -(dx * Math.cos(H) - dy * Math.sin(H)) * DRAG_DEG_PER_PX;
-      orbitVelPitch = -(dx * Math.sin(H) + dy * Math.cos(H)) * DRAG_DEG_PER_PX;
-    }
+    const go = dragStep(dx, dy);
+    orbitVelYaw = go.a;
+    orbitVelPitch = go.b;
     turnBy(orbitVelYaw, orbitVelPitch); // released, it glides on with this same step
     kick();
   };
@@ -4471,6 +4493,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (hit?.site) return flyToSiteImpl(hit.site);
     if (hit?.body) {
       if (hit.body === anchorDef.id) flyHome();
+      else if (flight?.toId === hit.body) return;                 // the second half of a double click
       else if (hit.body !== focusId || flight) beginFlight(hit.body);
       else opts.onFocusBody?.(hit.body);     // already here: its card opens again
       return;
@@ -4487,13 +4510,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const posL = layoutNow(timeMs);
       // the camera keeps its exact world position (look-at offset included)
       const cam = add(posL[focusId], poseNow().off);
+      const up = poseNow().basis.u;
       tiltDeg = 0;
-      headingDeg = 0;
+      headGoal = leanGoal = null;
       zoomHold = null;
       const pose = reanchorPose(cam, posL[sunDef.id], MIN_DISTANCE_RADII * radiusM(sunDef.id));
       focusId = sunDef.id;
       dir = pose.dir;
       dist = pose.dist;
+      headingDeg = headingOf(dir, up);
       // released to the Sun frame ⇒ centred look-at (offsets were the body's)
       focusOff = v3(0, 0, 0);
       focusOffTarget = v3(0, 0, 0);
@@ -4504,7 +4529,41 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
   };
 
-  // right-drag pans (not a browser context menu) while the space frame is live
+  /** A drag by this much, in degrees over the body: the ground follows the finger at any height. */
+  function dragStep(dx: number, dy: number): { a: number; b: number } {
+    if (nearGround()) { const go = dragOverGround(dx, dy, surfacePose(), pivotR(focusId, dir), liveK()); return { a: go.right, b: go.ahead }; }
+    // a turned view: the drag still goes where the finger goes
+    const H = headingDeg * DEG;
+    return { a: -(dx * Math.cos(H) - dy * Math.sin(H)) * DRAG_DEG_PER_PX, b: -(dx * Math.sin(H) + dy * Math.cos(H)) * DRAG_DEG_PER_PX };
+  }
+
+  /** a button or a key has the camera from here. */
+  const press = (keepRound = false): void => {
+    lastInputAt = performance.now();
+    cancelFlight();
+    if (!(keepRound && camView === "orbit")) setView(null);
+    kick();
+  };
+  const buttons: ButtonCamera = {
+    rotateBy(deg) { press(); headGoal = (headGoal ?? headingDeg) + deg; },
+    tiltBy(deg) { press(); if (canLean()) leanGoal = (leanGoal ?? tiltDeg) + deg; else overBy(deg); },
+    zoomBy(dLog) { press(true); zoomHold = null; distTarget = clampDist(stepDist(distTarget, Math.exp(dLog))); },
+    // (the step the loop glides on with: let go of the button and it runs out, like a drag)
+    panBy(dx, dy) { press(); const go = dragStep(dx, dy); orbitVelYaw = go.a; orbitVelPitch = go.b; },
+    faceBearing(deg) { press(); headGoal = (headGoal ?? headingDeg) + wrap180(deg - buttons.bearingTarget); },
+    get bearingTarget() { return (bearingOf(focusId, dir, poseNow().basis) ?? 0) + (headGoal ?? headingDeg) - headingDeg; },
+    reset() { flyHome(); },
+  };
+
+  /** the map's double click: a step in toward it, out with Shift. Not while the first click's flight is under way. */
+  const onDblClick = (e: MouseEvent): void => {
+    if (flight || (e.target as Element | null)?.closest?.("button, a, .maplibregl-control-container")) return;
+    lastInputAt = performance.now();
+    const rect = container.getBoundingClientRect();
+    wheelZoom(e.shiftKey ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY, e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  // right-drag turns the view (not a browser context menu) while the space frame is live
   const onContextMenu = (e: MouseEvent): void => { e.preventDefault(); };
 
   container.addEventListener("wheel", onWheel, { passive: false });
@@ -4513,6 +4572,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   container.addEventListener("pointerup", onPointerUp);
   container.addEventListener("pointercancel", onPointerUp);
   container.addEventListener("click", onClick, { capture: true });
+  container.addEventListener("dblclick", onDblClick);
   container.addEventListener("contextmenu", onContextMenu);
 
   let ro: ResizeObserver | null = null;
@@ -4578,6 +4638,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       kick();
     },
     flyHome,
+    buttons,
     nudgeZoom(deltaY: number): void {
       lastInputAt = performance.now();
       nudge(deltaY);
@@ -4670,13 +4731,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
       try { ro?.disconnect(); } catch { /* already gone */ }
-      container.style.cursor = "";
+      cursorEl.style.cursor = "";
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("pointercancel", onPointerUp);
       container.removeEventListener("click", onClick, { capture: true });
+      container.removeEventListener("dblclick", onDblClick);
       container.removeEventListener("contextmenu", onContextMenu);
       spriteCache.clear();
       lutCache.clear();
