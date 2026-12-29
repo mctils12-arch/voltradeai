@@ -128705,3 +128705,21 @@ TESTS: 10 new.
 FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (own finding while testing on the owner's PC: 3D switched off in his Chrome) [REPAIR] — The 3D ground lets go of the pictures it no longer shows, and stays within 256 MB (client/src/lib/groundPictures.ts; loadedMap.ts) (v1.0.1977)
+
+**Measured, the owner's PC (Intel Iris Xe, shares 8 GB with the PC), live v1.0.1930, one plane followed for 165 s, every graphics texture counted by the plane card session.** About 575 MB: 18 ground pictures of 2,048 x 2,048 (302 MB), 330 photo tiles (115), 92 height tiles (97) of which 42 at most in use or kept on purpose. 13 pictures at the start, 18 at the end: the pool only grew. MapLibre also keeps up to 50 textures of each size as spares.
+
+**What a view needs, worked out with MapLibre's own transform.** 1280 x 551: 4 ground tiles seen from above, 4 to 6 at 55 degrees, 11 to 14 at 68. 1920 x 950: up to 18. Pictures fitted to how large each tile is on the screen would save a tenth only, so they are not.
+
+**Built.** A picture no tile in view uses is freed after 5 seconds, at once when the pool is over 256 MB; a map at rest looks once more by the clock. A view that needs more than 256 MB (16 tiles or more) gets the nearest in full and the farthest at half the size, and a far one is drawn again in full when it comes nearer. Of spare tile textures 8 MB of each size are kept.
+
+**The picture is the same** in every view of up to 15 ground tiles. Beyond that the tiles on the horizon have 1,024 dots a side, about as many as they cover on the screen (600 to 1,900 in his window).
+
+**Bench** (groundPictures.test.ts, MapLibre's own pool, every byte counted): 200 frames through views of 4 to 18 tiles never pass the limit by more than one picture; back to the earlier view within 5 seconds draws nothing again; no view is ever drawn in two goes.
+
+**Not measured yet:** his browser. Expected while following: about 220 to 260 MB of ground pictures (302 before) and 45 MB fewer spares; after a tilted view the rest comes back.
+
+**Rollback:** revert.
+
+STARVED: no.
