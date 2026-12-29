@@ -1025,6 +1025,21 @@ const G150 = traced({
   extra: [folds(fixed([1.95, -0.2], [8.92, 1.54, -0.35, 1.5], -1.55, 0.27, false))],
   gear: { z: -1.55, nose: [1.95, 0.01, 1], main: [[8.92, 1.54, 0.01, 1]] },
 });
+const GALX = traced({
+  id: "galx", name: "Gulfstream G200", L: 18.97, span: 17.7, x0: 40, y0: 382, k: 78.9, nose: "jet", ref: "the G200 three-view on doc8643.com, all three views traced; Gulfstream figures: length 62 ft 3 in, span 58 ft 1 in",
+  top: [[40, 381], [48, 370], [62, 361], [95, 344], [160, 316], [187, 304], [215, 284], [242, 266], [270, 251], [295, 244], [325, 241], [600, 241], [910, 242], [1100, 247], [1250, 255], [1365, 262], [1438, 265], [1450, 278]],
+  bot: [[40, 385], [50, 394], [70, 401], [95, 406], [165, 414], [320, 417], [410, 420], [500, 430], [600, 438], [750, 443], [860, 444], [950, 438], [1050, 420], [1200, 385], [1330, 350], [1420, 322], [1450, 310]],
+  wid: [[0, 0.03], [0.1, 0.18], [0.35, 0.34], [0.71, 0.51], [1.62, 0.84], [2.5, 1.05], [3.4, 1.13], [10.9, 1.13], [11.9, 1.04], [12.8, 0.88], [15.2, 0.62], [16.4, 0.4], [17.87, 0.14]], n: 0.94,
+  panes: [[[null, 305], [238, 311], [257, 273], [null, 265]], [[249, 312], [305, 315], [307, 275], [267, 273]]],
+  windows: [{ s0: 4.98, s1: 9.27, n: 7, z: 0.83, w: 0.34, h: 0.48, e: 1 }], doors: [{ s: 4.12, w: 0.84, z0: -0.22, z1: 1.42, side: -1 }], stripe: [{ s0: 1.1, s1: 16, z0: -0.05, z1: 0.35, w: 0.12, taper: true }],
+  wing: [[0, 7.2, 3.87, -0.42], [1.15, 7.65, 3.42, -0.4], [3.33, 9.22, 1.85, -0.3], [8.25, 11.65, 0.83, -0.13]], tip: [[8.5, 11.88, 0.7, -0.05], [8.7, 12.17, 0.5, 0.27], [8.85, 12.47, 0.34, 0.62]],
+  flaps: [{ x0: 1.3, x1: 3.2, c: 0.8 }, { x0: 3.45, x1: 5.75, c: 0.76 }, { x0: 5.85, x1: 8.0, c: 0.76 }],
+  tailSlot: SLOT.TAIL, htail: [[0.05, 16.35, 1.55, 2.36], [2.85, 17.93, 0.85, 2.4], [3.05, 18.2, 0.55, 2.4]],
+  le: [[1262, 262], [1262, 209], [1300, 165], [1405, 28], [1420, 18]], te: [[1436, 264], [1459, 170], [1495, 40], [1500, 18]], dorsal: [[1172, 246], [1180, 216], [1266, 208]], hinge: 0.64,
+  engines: [{ kind: "body", x: 1.68, s0: 12.5, s1: 15.45, z: 1.0, D: 1.2, tailR: 0.68, pylon: { x0: 0.7, s: 13.2, z: 0.95, c: 1.9 } }],
+  extra: [folds(fixed([3.08, -0.35], [10.39, 1.6, -0.35, 1.4], -1.47, 0.38, false))],
+  gear: { z: -1.47, nose: [3.08, 0.01, 1], main: [[10.39, 1.6, 0.01, 1]] },
+});
 const DHC7 = traced({
   id: "dhc7", name: "de Havilland Canada Dash 7", L: 24.54, span: 28.35, x0: 58, y0: 476, k: 59.6, nose: "jet", ref: "the Dash 7 three-view on doc8643.com, all three views traced; maker's figures: length 80 ft 6 in, span 93 ft",
   top: [[58, 474], [62, 460], [78, 446], [105, 436], [140, 422], [175, 408], [190, 395], [210, 376], [235, 367], [270, 363], [860, 364], [1200, 364], [1447, 367]],
@@ -2959,4 +2974,4 @@ const C441 = traced({
   extra: [tube(2.5, [[2.37, 0.16, 0.22, 0.23], [2.44, 0.14, 0.27, 0.3], [2.7, 0.09, 0.33, 0.39], [3.4, 0.03, 0.36, 0.44], [4.3, 0, 0.34, 0.41], [5.0, -0.05, 0.28, 0.33], [5.6, -0.09, 0.2, 0.21], [5.95, -0.11, 0.1, 0.1]], 0.85), mouth(2.5, 2.4, -0.09, 0.13, 0.05)],
   gear: { z: -1.22, nose: [1.2, 0.21, 1], main: [[4.98, 2.12, 0.27, 1]] },
 });
-export const LIGHT = [C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+export const LIGHT = [GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
