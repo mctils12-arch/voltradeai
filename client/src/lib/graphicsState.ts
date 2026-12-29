@@ -45,3 +45,19 @@ export function graphicsWords(g: Graphics): GraphicsWords {
   };
   return { title: "The map stopped", text: "The graphics of this device restarted. Reload to draw the map again; your layers and view are kept.", reload: true };
 }
+
+// ── a run of failures ──────────────────────────────────────────────────────
+// Chrome forgives one graphics failure every five minutes (kForgiveGpuCrashMinutes in its gpu_process_host.cc) and gives up
+// on 3D when a few come faster than that. The map drew everything again after each one, 3D ground, sky and all, and so
+// could bring on the next. After the second in ten minutes it goes easy.
+const LOSSES = "vt-gl-losses", RUN_MS = 10 * 60_000;
+type Store = Pick<Storage, "getItem" | "setItem">;
+function lossesIn(store: Store | null, now: number): number[] {
+  try { const a = JSON.parse(store?.getItem(LOSSES) ?? "[]"); return Array.isArray(a) ? a.filter((t) => typeof t === "number" && t <= now && now - t < RUN_MS) : []; }
+  catch { return []; }
+}
+export function noteLoss(store: Store | null, now: number): void {
+  try { store?.setItem(LOSSES, JSON.stringify([...lossesIn(store, now), now])); } catch { /* storage blocked */ }
+}
+/** Twice in ten minutes: no sky, no 3D ground until it has been quiet. */
+export const isStrained = (store: Store | null, now: number): boolean => lossesIn(store, now).length >= 2;

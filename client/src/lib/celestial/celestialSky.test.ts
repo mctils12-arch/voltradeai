@@ -514,6 +514,9 @@ test("mount wires webglcontextlost: preventDefault + renderFailed latch + parent
   assert.equal(lostCalls, 1, "parent notified exactly once per loss");
   assert.equal(handle.getRenderFailed(), true, "render loop latched off");
   assert.doesNotThrow(() => handle.render(), "render stays a safe no-op after loss");
+  handle.dispose(); // gives the surface back, which the canvas reports as a loss
+  listeners["webglcontextlost"]({ preventDefault: () => { prevented++; } });
+  assert.deepEqual([prevented, lostCalls], [1, 1], "our own dispose is no loss: no second sky is asked for");
   // a loss with a throwing parent callback must not throw either
   const handle2 = mountCelestialSky(container, {
     getView: () => ({ timeMs: 0, observerLatDeg: 0, observerLonDeg: 0, lookAzDeg: 0, lookElDeg: 0, fovDeg: 40 }),

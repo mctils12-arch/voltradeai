@@ -164,7 +164,8 @@ import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
 import { countText, layerUnit } from "@/lib/layerUnit";
-import { graphicsNow } from "@/lib/graphicsState";
+import { heldGl } from "@/lib/glContexts";
+import { graphicsNow, isStrained, noteLoss } from "@/lib/graphicsState";
 import { GraphicsLost } from "@/components/GraphicsLost";
 import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
 import { KindBadge } from "@/components/KindBadge";
@@ -1129,11 +1130,7 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
     fatalFrameMs: g(() => (frameLast ? Math.round(performance.now() - frameLast) : null)),
     frames: g(() => frameStats()),
     // how many live WebGL contexts share this page's GPU budget
-    glContexts: g(() => [...document.querySelectorAll("canvas")]
-      .filter((c) => {
-        try { return !!((c as HTMLCanvasElement).getContext("webgl2", { failIfMajorPerformanceCaveat: false })
-          || (c as HTMLCanvasElement).getContext("webgl")); } catch { return false; }
-      }).length),
+    glContexts: g(() => ["map", ...heldGl()]), // counted, not asked: getContext on a bare canvas opens one
     lossOrdinal: g(() => {
       try { return (JSON.parse(window.localStorage.getItem(GL_LOSS_LOG_KEY) ?? "[]") as unknown[]).length + 1; }
       catch { return null; }
@@ -1159,6 +1156,8 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
   return snap;
 }
 
+const glStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
+const glStrained = (): boolean => isStrained(glStore(), Date.now());
 /** stands for "no 3D"; components/GraphicsLost writes the words */
 const WEBGL_BLOCKED_MSG = "no 3D graphics";
 const GLOBE_PREF_KEY = "vt-map-globe";
@@ -5598,6 +5597,15 @@ export default function DataMapPage() {
     // surface the honest reload banner instead of a silent blank canvas
     let lostTimer: number | null = null;
     const canvas = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    // a run of failures ends with the browser switching 3D off for every site (lib/graphicsState): after the second, the
+    // 3D ground stays off and the sky is not opened again until it has been quiet; the reader can turn the ground back on
+    let easeTimer: number | null = null;
+    const easeOff = () => {
+      if (!glStrained()) return;
+      setEnabled((s) => (s.terrain || s.seafloor ? { ...s, terrain: false, seafloor: false } : s));
+      noteDevice("strained", true);
+    };
+    easeOff(); // the page may have been reloaded by such a run
     const onCtxLost = () => {
       // FIRST, before any recovery decision: record what was resident. The
       // space/moon view is the newest suspect — MapLibre keeps the DEM mesh,
@@ -5613,6 +5621,7 @@ export default function DataMapPage() {
         projection: (() => { try { return ((map as any).getProjection?.() || {}).type ?? null; } catch { return null; } })(),
         styleLayers: (() => { try { return map.getStyle()?.layers?.length ?? null; } catch { return null; } })(),
       });
+      noteLoss(glStore(), Date.now());
       if (lostTimer != null) window.clearTimeout(lostTimer);
       lostTimer = window.setTimeout(() => {
         // AUTO-RECOVERY, SAFELY (live incident 2026-07-22: pushing exag to
@@ -5649,6 +5658,7 @@ export default function DataMapPage() {
     const onCtxBack = () => {
       if (lostTimer != null) { window.clearTimeout(lostTimer); lostTimer = null; }
       setGlLost(false);
+      easeTimer = window.setTimeout(easeOff, 1500); // once the restored style stands
     };
     canvas?.addEventListener("webglcontextlost", onCtxLost);
     canvas?.addEventListener("webglcontextrestored", onCtxBack);
@@ -5660,6 +5670,7 @@ export default function DataMapPage() {
       stopFrameRecorder();
       stopKeeper();
       if (lostTimer != null) window.clearTimeout(lostTimer);
+      if (easeTimer != null) window.clearTimeout(easeTimer);
       canvas?.removeEventListener("webglcontextlost", onCtxLost);
       canvas?.removeEventListener("webglcontextrestored", onCtxBack);
       try { map.off("webglcontextrestored" as any, onRestore); } catch {}
@@ -9434,7 +9445,7 @@ export default function DataMapPage() {
       try { delete (window as any).__vtCelestial; } catch {}
     };
     const check = () => {
-      if (disposed || BOOT_SAFE) return;
+      if (disposed || BOOT_SAFE || glStrained()) return;
       const p = map.getPitch();
       if (p >= SKY_PITCH_ON) {
         if (downTimer != null) { window.clearTimeout(downTimer); downTimer = null; }
