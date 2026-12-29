@@ -19,6 +19,8 @@
 // a piece is missing, and mapOpening.test.ts pins the pieces against the
 // installed source.
 
+import { drawOnce, programsOf, type AnyLayer, type Config } from "./firstDraws.ts";
+
 type Restore = () => void;
 const none: Restore = () => undefined;
 
@@ -80,7 +82,8 @@ interface ProgramLike { program: WebGLProgram; failedToCreate?: boolean }
 interface PainterLike {
   context?: { gl?: WebGL2RenderingContext };
   cache?: Record<string, ProgramLike>;
-  style?: { map?: unknown; projection?: Record<string, unknown> };
+  style?: { map?: unknown; projection?: Record<string, unknown>; _order?: string[]; _layers?: Record<string, AnyLayer>; getImage?(id: string): { sdf?: boolean } | undefined };
+  transform?: { zoom?: number };
   useProgram?(name: string, ...rest: unknown[]): ProgramLike;
   render?(...args: unknown[]): unknown;
 }
@@ -108,6 +111,8 @@ export const inSpareTime: Spare = (work, ms) => {
 const TAKEN_A_FRAME = 4;
 /** how often the finished ones are looked for, and how long after the last one that still goes on */
 const LOOK_MS = 120, LOOKS = 100;
+/** the pause after a program's first draw, which keeps the chip busy for up to 0.15 s, and how many layers are gone through at once */
+const DRAW_MS = 250, LAYERS = 100;
 /** What MapLibre draws on the globe alone, so that nothing on the flat map tells of it: the air's glow (0.9 s in the
  *  frame of the change, owner's PC, 2026-12-28), how far off the chip's globe is, and the globe's depth without 3D ground. */
 const GLOBE_ONLY = ["atmosphere", "projectionErrorMeasurement"], GLOBE_BARE = "depth";
@@ -131,6 +136,10 @@ const GLOBE_ONLY = ["atmosphere", "projectionErrorMeasurement"], GLOBE_BARE = "d
  * of them for this (43 layers, owner's PC, 2026-12-28). That goes for every
  * kind MapLibre builds, the photo, the ground and the sky included, and again
  * after terrain is switched, which makes every program a new one.
+ *
+ * When those are done, the programs of the layers that had nothing in view yet
+ * are built the same way, both halves, and every program made ahead is drawn once
+ * out of sight: see firstDraws.ts.
  */
 export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } = {}): Restore {
   const m = map as MapLike | null, painter = m?.painter, gl = painter?.context?.gl;
@@ -142,7 +151,12 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
   const builds = new Map<string, Build>();
   let waiting = 0;
   /** kinds of layer that have been drawn, and those whose other half is to come */
-  const drawn = new Set<string>(), ahead: [string, unknown[]][] = [];
+  const drawn = new Set<string>(), ahead: [string, unknown[], ("this side" | "other side")?][] = [];
+  /** programs made ahead that were never drawn */
+  const undrawn: [string, ProgramLike][] = [];
+  /** MapLibre's class of a layer's settings, seen on its way to a program; the programs asked for by it; the layers gone through */
+  let Settings: Config | null = null, through = { of: "", at: 0 };
+  const planned = new Set<string>();
   let coming: Ahead[] = [];
   /** once with 3D ground and once without: that makes other programs of them */
   const globeDone = new Set<boolean>();
@@ -193,7 +207,8 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
   const context = { gl: asked };
 
   const useProgram = function (this: PainterLike, which: string, ...more: unknown[]): ProgramLike {
-    const given = this.context;
+    const given = this.context, settings = more[0] as { cacheKey?: string; constructor: unknown } | null | undefined;
+    if (!Settings && settings?.cacheKey !== undefined) Settings = settings.constructor as Config;
     name = which; rest = more; built = null; mayWait = MAY_WAIT.has(which);
     context.gl = asked;
     this.context = context;
@@ -227,9 +242,9 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
   const terrainOn = () => !!(painter.style?.map as { terrain?: unknown } | undefined)?.terrain;
   /** Begin the program that this kind of layer needs on the other side of the
    *  change from globe to flat map. Nobody waits for it. */
-  const buildOther = ([which, more]: [string, unknown[]]) => {
+  const buildOther = ([which, more, side = "other side"]: (typeof ahead)[0]) => {
     const now = painter.style?.projection;
-    const projection = now?.[now.useGlobeRendering ? "_mercatorProjection" : "_verticalPerspectiveProjection"];
+    const projection = now?.[!!now.useGlobeRendering === (side === "other side") ? "_mercatorProjection" : "_verticalPerspectiveProjection"];
     if (!projection) return;
     aheadOnly = true;
     try { beside(which, more, projection); } finally { aheadOnly = false; }
@@ -240,10 +255,32 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
     mayWait = false;
     try {
       const made = beside(a.which, a.more, a.projection), b = built as Build | null;
-      for (const key of Object.keys(made)) { if (b) made[key].program = b.program; (painter.cache ??= {})[key] ??= made[key]; }
+      for (const key of Object.keys(made)) { if (b) made[key].program = b.program; const cache = (painter.cache ??= {}); if (cache[key] || made[key].failedToCreate) continue; cache[key] = made[key]; undrawn.push([a.which, made[key]]); }
     } catch { /* it doesn't link: whoever needs it is told, as before */ }
   };
   const isReady = (b: Build) => (b.ready ||= !gl.isContextLost() && !!gl.getProgramParameter(b.program, ready));
+
+  /** the programs of the next layers in line, whether or not they had something in view; false: all done */
+  const nextLayers = (): boolean => {
+    const st = painter.style, order = st?._order;
+    if (!Settings || !order || !st?._layers) return false;
+    const of = `${order.length} ${terrainOn()}`;
+    if (through.at >= order.length && through.of !== of) through = { of, at: 0 };
+    if (through.at >= order.length) return false;
+    if (!through.at) through.of = of;
+    for (const id of order.slice(through.at, (through.at += LAYERS))) {
+      const l = st._layers[id];
+      let all: ReturnType<typeof programsOf> = [];
+      try { if (l) all = programsOf(l, Settings, painter.transform?.zoom ?? 0, (i) => !!st.getImage?.(i)?.sdf); } catch { /* it waits until it is drawn, as before */ }
+      for (const [which, more] of all) {
+        const key = `${which} ${(more[0] as { cacheKey: string }).cacheKey} ${terrainOn()}`;
+        if (planned.has(key)) continue;
+        planned.add(key);
+        ahead.push([which, more, "this side"], [which, more, "other side"]);
+      }
+    }
+    return true;
+  };
 
   const spare = opts.spare ?? inSpareTime;
   let callOff: Restore | null = null, looks = 0;
@@ -252,14 +289,16 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
   const look = () => {
     callOff = null;
     if (gl.isContextLost()) return;
-    let found = false;
+    let found = false, pause = 0;
     if (!waiting && !m.isMoving?.()) {
       const here = terrainOn(), i = coming.findIndex((a) => a.terrain === here && isReady(a.build));
       if (i >= 0) { found = true; take(coming.splice(i, 1)[0]); }
       else if (ahead.length) { found = true; buildOther(ahead.shift()!); }
+      else if (undrawn.length) { found = true; const [which, p] = undrawn.shift()!; if (drawOnce(painter.context, p as Parameters<typeof drawOnce>[1], which)) pause = DRAW_MS; }
+      else found = nextLayers();
     }
     looks = found ? 0 : looks + 1;
-    if ((ahead.length || coming.length) && looks < LOOKS) callOff = spare(look, found ? 0 : LOOK_MS);
+    if ((found || ahead.length || coming.length) && looks < LOOKS) callOff = spare(look, found ? pause : LOOK_MS);
   };
 
   const render = function (this: PainterLike, ...args: unknown[]): unknown {
@@ -275,7 +314,7 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
     const r = stockRender.apply(this, args);
     // the map is not at rest while a layer waits: ask for the next frame
     if (waiting) m._placementDirty = true;
-    else if (ahead.length && !gl.isContextLost()) buildOther(ahead.shift()!);
+    else if (ahead.length && !ahead[0][2] && !gl.isContextLost()) buildOther(ahead.shift()!); // the layers not in view wait for a spare moment
     return r;
   };
   painter.useProgram = useProgram;
@@ -289,6 +328,7 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
     builds.clear();
     ahead.length = 0;
     coming = [];
+    undrawn.length = 0;
   };
 }
 
