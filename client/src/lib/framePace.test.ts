@@ -59,9 +59,10 @@ test("the spread work gets what the frame has left, never under a third, never m
   const s = shareFor(11.5, 1000 / 60); // the owner's PC with every layer on
   assert.ok(s > 0.4 && s < 0.5, `${s}`);
   assert.ok(11.5 + s * SPREAD_MS < 1000 / 60, "and the frame then makes the picture");
-  assert.equal(shareFor(13.5, 1000 / 60), LEAST);
-  assert.equal(shareFor(15, 1000 / 60), 1, "a third does not fit any more: every second picture, with all of it");
-  assert.equal(shareFor(11.5, 1000 / 144), LEAST, "a screen of 144: every second picture just fits");
+  assert.ok(shareFor(13.5, 1000 / 60) < 0.4);
+  assert.ok(shareFor(11.5, 1000 / 144) < 0.4, "a screen this page can't keep up with: as many pictures as it can");
+  assert.equal(shareFor(5, 1000 / 144), LEAST);
+  assert.equal(shareFor(40, 1000 / 60), 1, "a slow PC: all of it is a small part of the frame");
   assert.equal(shareFor(200, 1000 / 60), 1);
   for (let r = 0; r < 60; r += 0.1) for (const hz of [60, 120, 144]) { const x = shareFor(r, 1000 / hz); assert.ok(x >= LEAST - 1e-9 && x <= 1, `${r} ${hz} ${x}`); }
 });

@@ -9,8 +9,9 @@
 // WHAT IT DECIDES. Two pieces of work in a moving map have a fixed time in every frame and go on in the next one: working out
 // each source's tiles (4 ms) and placing labels (MapLibre's 2 ms). On a fast frame that is the difference between making the
 // next picture of the screen and missing it. While the map moves they get what is left after the rest of the frame, between a
-// third and all of it. Where even a third does not fit, the frame aims for every second picture of the screen, and so on: a
-// screen of 144 pictures a second does not starve the labels for a rate the PC can't reach. At rest nothing is held back.
+// third and all of it. A frame too long for the screen anyway is still shorter with less of them, so there they get a small
+// part of the frame's other work instead: a slow PC on a screen of 144 pictures a second doesn't starve its labels. At rest
+// nothing is held back.
 //
 // Nothing is left out and nothing gets softer (that is lib/deviceTier.ts, the last resort): new tiles are asked for and
 // labels settle a few frames later while the map moves. All of it stays in the page: nothing about the device is sent.
@@ -23,6 +24,8 @@ export const SPREAD_MS = 6;
 export const LEAST = 1 / 3;
 /** of a picture's time, what the page's own work may fill: the browser and the chip need the rest */
 export const FILL = 0.85;
+/** in a frame longer than that, how much they may add to the rest */
+export const SLOW = 0.15;
 const RATES = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 200, 240, 300, 360];
 
 /** the nearest rate screens really have, as ms a picture; null when nothing is near */
@@ -34,11 +37,7 @@ export function screenStep(ms: number): number | null {
 
 /** the share for a frame whose other work takes `restMs` on a screen with a picture every `screenMs` */
 export function shareFor(restMs: number, screenMs: number): number {
-  for (let k = 1; k <= 4; k++) {
-    if (k * screenMs - restMs < SPREAD_MS * LEAST) continue; // not even the least of it fits
-    return Math.min(1, Math.max(LEAST, (k * screenMs * FILL - restMs) / SPREAD_MS));
-  }
-  return 1; // so slow that the two are not what matters
+  return Math.min(1, Math.max(LEAST, (screenMs * FILL - restMs) / SPREAD_MS, (restMs * SLOW) / SPREAD_MS));
 }
 
 export interface FramePace {
