@@ -128949,7 +128949,21 @@ ROLLBACK: revert.
 STARVED: no.
 THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
 
-## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1965)
+## 2026-12-29 (first night, 00:11 ET; and owner-asked, 22:52 ET Dec 28: "Can it not record in the background some how even with updates so we can keep improving") [REPAIR] — The first night of recorded sky stored nothing; now the bucket is counted to its end, a night without a day shows as a failure and comes round again, and a release no longer costs the night (server/skyNight.ts, server/skyNightJob.ts) (v1.0.1965)
+
+**Found.** 1: before it adds a day the step counts the whole archive bucket, to stay under the free 10 GB. It read at most 60 pages of 1,000 names; the bucket has more (chart tiles, about 17,500 an edition, are most of them), so by its own rule it did nothing. The tests used a stand-in with a handful of files. 2: that ended as "skipped", which counted as done and showed nowhere. 3: a run cut off by a restart counted as a failed try; after two the night was over.
+
+**Built.** 1: the day files are listed by themselves, and all the rest is counted to the end (up to 2 million files), once a night instead of once a day. A bucket that still cannot be counted is a failure. The log line says how many files and GB it found. 2: a night is done only when its newest missing day is in. Nothing stored, a full bucket, a day not published yet, or a night that never found a free moment is an error in the job log, so the health page shows it, and it is tried again half an hour later until 03:00. 3: a run stopped by a release (SIGTERM) is marked so and is not a try; the first look comes three minutes after a start and goes on with the newest day missing.
+
+**Unchanged:** 00:10 to 03:00 ET, never beside the bot's own jobs, 3 GB of memory free, no day past 9.5 GB, deletes only its own day files older than 30 days. A run whose server was killed or crashed is started again once, not more.
+
+**Tested.** Over the real storage client with 131,000 files, 1,000 a page: every page read, the sum right. Every mix of release, crash, failure and finish on the job log's own file. Three real server processes one after the other, each stopped in the middle of a day, each going on.
+
+**Not known until it runs:** the bucket's real size. The archive (3.6 GB) and plates (0.4) are known; the chart tiles are my estimate, 1 to 2 GB. With those, 30 days of sky (4.1 GB) would not all fit under 9.5 GB, and the step would stop at about 15 to 25 days and say so.
+
+**Rollback:** revert; or SKY_NIGHT off.
+
+## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1966)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the four photo places (v1.0.1921).
 ASK (owner, verbatim, through the main chat): "everything has to have a speed thing".
 FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 to 6:50 PM ET): of the stops over 100 ms while moving over Midtown most were one thing, a tile's walls worked out on the page the moment its file arrived: 70 to 157 ms each, two in one frame at worst (156 ms).
@@ -128962,7 +128976,8 @@ FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1966)
+
+## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1967)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the tile helpers (v1.0.1952).
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time"; "It need to look real some how".
 FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
@@ -128976,7 +128991,8 @@ FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaz
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1968)
+
+## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1969)
 TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
 FOUND in the third look: 7 World Trade Center, seen from the north, wore the orange roof of a tower in front of it, over and over down its glass. Our model ends at that tower's flat roof; its crown is 20 to 30 m more. Trees on the walls by the East River came from the test page alone: it left out the photo's own right-hand limit, which the site applies.
