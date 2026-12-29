@@ -26052,7 +26052,7 @@ Also not scheduled although a builder exists: the GEM set (8 files under datacor
 - (ll2) The floor rollback trigger's drawdown leg fills its 63-session window about 2027-02-05 (34 of 63 on 12-24); that run is the trigger's first determined verdict. Read it then with (ll1).
 - LESSON (compile): before writing "not read (no token)", check whether the number is already in a `[BOT] <TAG>:` log line (grep server/ for the tag's writer). REGIME-TRANSITION, FLOOR-VM, FLOOR-TRACKING and DAILY-LINE all are.
 
-## 2026-12-27 (owner-asked) — DOES A SOLD PUT PAY AT REAL PRICES? log-only test filed (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md, v1.0.2017)
+## 2026-12-27 (owner-asked) — DOES A SOLD PUT PAY AT REAL PRICES? log-only test filed (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md, v1.0.1994)
 - opl1 (dated): the one reading, at 900 matured no-report puts or 2027-12-31. PASS only if the 95% interval at the limit price, stock's move removed, is above zero. A pass is permission to ask for a paper trial, not to trade.
 - opl2 (first evening after merge): check that logged contracts get a dated quote the next session; `missedMarks` near zero, `skipped.lookupFailed` low.
 - opl3 (from the replay, for whoever next uses the 2026-10-26 manager-rule study): its entries are dated one session late (chainSession.ts explains the shift) and its intervals treat same-week entries as independent. Re-dated and grouped by week, dropping the 21-day close is worth +$15 a contract (95% -59 to 86), not the $71 that study states.
