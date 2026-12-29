@@ -134,7 +134,7 @@ import {
 } from "./solarSystem.js";
 import { gmstDeg } from "./ephemeris.js";
 import { surfacePixelRatio } from "../deviceTier";
-import { fmtKm, fmtMeters, getUnits, type UnitSystem } from "../units.js";
+import { fmtKm, fmtMeters, M_PER_FT, getUnits, type UnitSystem } from "../units.js";
 import { ZOOM_BUTTON_DELTAY, ZOOM_STEP_PER_NOTCH, zoomStepFactor } from "./zoomSeam.js";
 import {
   applyDistanceCompression,
@@ -1154,7 +1154,7 @@ export function spaceScaleBar(
     unitM = AU_M;
     suffix = " AU";
   } else if (maxM < SMALL_M) {
-    unitM = system === "imperial" ? 0.3048 : 1;
+    unitM = system === "imperial" ? M_PER_FT : 1;
     suffix = system === "imperial" ? " ft" : " m";
   } else if (system === "imperial") {
     unitM = M_PER_MI;

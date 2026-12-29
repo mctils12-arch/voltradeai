@@ -5,6 +5,7 @@
 // PLACES are lunarMissions.ts's own surveyed ones, plus the parked cars and Yutu from the same LROC lists (Wagner et al.
 // 2017, lroc.im-ldi.com). A rover whose resting place is not published there (Yutu-2, Pragyan) is not drawn, and neither
 // is anything that crashed: nobody knows the shape of what is left. Those keep their symbol.
+import { LUNAR_SITES } from "./lunarMissions.ts";
 import { MOON_RADIUS_M, lonLatToBody, type Vec3 } from "./moonGlobeMath.ts";
 
 export interface MoonCraftSpot {
@@ -24,22 +25,23 @@ export const MODEL_M: Record<string, readonly [size: number, height: number]> = 
   moon_vikram: [4.43, 2.5], moon_slim: [2.7, 2.44], moon_im1: [4.92, 2.78], moon_im2: [4.46, 3.56], moon_blueghost: [2.63, 2.35],
 };
 
-const at = (site: string, model: string, lat: number, lon: number, face?: number): MoonCraftSpot => ({ site, model, lat, lon, face: face ?? 0, faceKnown: face !== undefined });
+/** Each stands at its site's own surveyed place, or at a `hardware` point of it (the parked cars, Yutu). */
+const at = (model: string, siteId: string, face?: number, parked?: string): MoonCraftSpot => {
+  const s = LUNAR_SITES.find((x) => x.id === siteId), p = parked ? s?.hardware?.find((h) => h.label === parked) : s;
+  if (!p) throw new Error(`moonCraft: no place for ${siteId}`);
+  return { site: siteId, model, lat: p.lat, lon: p.lon, face: face ?? 0, faceKnown: face !== undefined };
+};
 export const MOON_CRAFT: readonly MoonCraftSpot[] = [
   // every Apollo lander came down with the Sun behind it and its ladder to the west
-  at("apollo11", "nasa_lm", 0.67416, 23.47314, 270), at("apollo12", "nasa_lm", -3.0128, -23.4219, 270), at("apollo14", "nasa_lm", -3.64589, -17.47194, 270),
-  at("apollo15", "nasa_lm", 26.13239, 3.6333, 270), at("apollo16", "nasa_lm", -8.9734, 15.5011, 270), at("apollo17", "nasa_lm", 20.1911, 30.7723, 270),
-  at("apollo15", "moon_lrv", 26.13174, 3.63803), at("apollo16", "moon_lrv", -8.9729, 15.5037, 180), at("apollo17", "moon_lrv", 20.1896, 30.7769),
-  at("luna9", "moon_luna9", 7.08, -64.37), at("luna13", "moon_luna13", 18.87, -62.05),
-  at("luna16", "moon_luna16", -0.5137, 56.3638), at("luna20", "moon_luna16", 3.7863, 56.6242), at("luna24", "moon_luna16", 12.7142, 62.2129),
-  at("luna17", "moon_luna17", 38.23764, -35.00163), at("luna21", "moon_luna17", 25.9994, 30.4076),
-  at("lunokhod1", "moon_lunokhod", 38.315, -35.0081), at("lunokhod2", "moon_lunokhod", 25.8323, 30.9222),
-  at("surveyor1", "moon_surveyor", -2.4745, -43.3398), at("surveyor3", "moon_surveyor3", -3.0162, -23.418),
-  at("change3", "moon_change3", 44.1214, -19.5116), at("change3", "moon_yutu", 44.1208, -19.5122), at("change4", "moon_change3", -45.457, 177.589),
-  at("change5", "moon_change5", 43.0576, -51.9161), at("change6", "moon_change5", -41.6385, -153.9852),
-  at("chandrayaan3", "moon_vikram", -69.3741, 32.32),
-  at("slim", "moon_slim", -13.316, 25.251, 90),        // its solar side, the back of the model once it stands on its nose, looks west
-  at("im1", "moon_im1", -80.13, 1.44), at("im2", "moon_im2", -84.7906, 29.1957), at("blueghost1", "moon_blueghost", 18.562, 61.81),
+  ...["apollo11", "apollo12", "apollo14", "apollo15", "apollo16", "apollo17"].map((s) => at("nasa_lm", s, 270)),
+  at("moon_lrv", "apollo15", undefined, "LRV final parking"), at("moon_lrv", "apollo16", 180, "LRV final parking"), at("moon_lrv", "apollo17", undefined, "LRV final parking"),
+  at("moon_luna9", "luna9"), at("moon_luna13", "luna13"), ...["luna16", "luna20", "luna24"].map((s) => at("moon_luna16", s)),
+  at("moon_luna17", "luna17"), at("moon_luna17", "luna21"), at("moon_lunokhod", "lunokhod1"), at("moon_lunokhod", "lunokhod2"),
+  at("moon_surveyor", "surveyor1"), at("moon_surveyor3", "surveyor3"),
+  at("moon_change3", "change3"), at("moon_yutu", "change3", undefined, "Yutu final parking"), at("moon_change3", "change4"),
+  at("moon_change5", "change5"), at("moon_change5", "change6"), at("moon_vikram", "chandrayaan3"),
+  at("moon_slim", "slim", 90),        // its solar side, the back of the model once it stands on its nose, looks west
+  at("moon_im1", "im1"), at("moon_im2", "im2"), at("moon_blueghost", "blueghost1"),
 ];
 /** the one a site is known by: its lander, or the rover where the site is the rover's. */
 export const siteCraft = (siteId: string): MoonCraftSpot | undefined => MOON_CRAFT.find((c) => c.site === siteId);
