@@ -128694,3 +128694,19 @@ WEIGHT: three lazy pictures, 0.39 MB together; all landing pictures 0.99 MB agai
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast"; "It need to render way faster and not show tiles") [REPAIR] — New pieces of 3D ground are drawn a few a frame; until then they show what was there (client/src/lib/groundStandIn.ts new; terrainBakeBatcher.ts) (v1.0.1976)
+
+**Measured, the owner's PC, 295 layers, 1280 x 551 at 1.5, map moving.** Each piece of 3D ground shows a picture made of the photo and every area and line on it: 4.8 ms of the page's time per picture. A piece that comes into view has none, so MapLibre draws it in that very frame. At a change of zoom level that is up to ten in one frame, 50 to 60 ms.
+
+**Built.** As many new pieces as fit in 8 ms are drawn at once, by what one costs on this machine (two at least; three times the time when the map stands still). The others get a copy of what covered their place: the pieces they are made of, or their part of a larger one up to three levels up. The chip copies it from one picture to the other. Where nothing covers the place, the piece starts with the photo alone, one layer instead of hundreds. Their own pictures follow in turn, nearest first, photo updates under the same limit. A copied piece waits for its whole photo first (0.8 s at most), so it is not drawn twice. With nothing to stand in it is drawn at once, as before: there is never a hole.
+
+**Bench.** groundStandIn.test.ts runs MapLibre's own render-to-texture class, tile ids and picture pool; the chip is played by arrays in which every dot knows which place on Earth it shows. Six zoom levels in 18 frames, 20 pieces in view, 5 ms a picture: the longest frame goes from 102 to 13 ms, the work in all from 615 to 259 ms, and the last view is complete 6 frames after the zoom ends. In every frame each piece is full and every dot shows its own place, at most three levels coarser. The pool of pictures stays the size it was. With 4 layers on a view is drawn in the frame it comes into view, as before.
+
+**His browser** (own build, all 295 layers, 1280 x 551 at 1.5, map moving): 20.1 frames a second, 13.4 two hours earlier with v1.0.1962 and 8 live. The page's work is 41.8 ms a frame (55.6), the ground 4.7 (12.7), 0.8 pictures a frame (2.7). No frame over 0.1 s in eight seconds. That build had this step on top of draft v1.0.1962, which now also keeps back the pictures it had handed out too early; the two were not timed apart.
+
+**Not measured yet:** how much ground is bare, soft and sharp during a fast zoom with few layers (it may not get worse).
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
