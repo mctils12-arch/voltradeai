@@ -264,14 +264,20 @@ import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLabelMatch } from "@/lib/labelMatch";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
+import { installLineNames } from "@/lib/lineNames";
+import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
+import { installSettledTiles } from "@/lib/settledTiles";
+import { installDateLine } from "@/lib/dateLine";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -4849,7 +4855,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
+        installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
+        // A source that has all the view needs is passed over (lib/settledTiles.ts),
+        // and a tilted globe at the 180° line asks for the tiles in view only (lib/dateLine.ts).
+        installSettledTiles(map);
+        installDateLine(map);
         // While layers arrive: their data goes to the map workers in one copy and
         // the graphics programs are built beside the page (lib/mapOpening.ts).
         installMapOpening(map);
@@ -4858,6 +4869,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installGroundLookups(map);
         // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
         installCanvasSize(map);
+        // Names along roads, rails and rivers: the same places, worked out on plain
+        // numbers, without the ground's height at every bend (lib/lineNames.ts).
+        installLineNames(map);
+        installNameDraw(map); // names and icons: each setting sent once (lib/nameDraw.ts)
+        // A fast zoom out: wider tiles of every layer are ready, and the levels on
+        // the way aren't asked for (lib/wideTiles.ts).
+        installWideTiles(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -12522,8 +12540,26 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
+    /** Zoomed out to a wide view: the planes the last wide answer had, now, not after the
+     *  next answer (lib/air/globalFeed.ts atOnce: each row keeps its age). */
+    const showLastWide = () => {
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (!airFeed || !hsrc || opts.fastWhen?.() === true) return; // an open card's plane never goes back in time
+      const b = map.getBounds();
+      const d = airFeed.atOnce({ north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() }, map.getZoom());
+      if (!d) return;
+      const dd = opts.transformData ? opts.transformData(d) : d;
+      lastPayload = dd; vectorsCurrent = false; glideTrimmed = false;
+      glideAnchor = performance.now(); lastGlideDt = -1;
+      const features = opts.toFeatures(dd);
+      hsrc.setData({ type: "FeatureCollection" as const, features });
+      drawnMark = { at: Date.now(), view: "last wide answer", count: features.length, state: "held" }; // any answer is written over it
+      heldNewer = false; heldMark = null;
+      bumpPerf(SOURCE_WRITE_METRIC.written);
+    };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
+      try { showLastWide(); } catch (e) { console.warn(`[${id}] last wide view failed:`, e); }
       moveDebounce = window.setTimeout(() => {
         try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
@@ -12540,7 +12576,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           if (!isNewQuestion(lastFetch, lastFailedAsk, next)) return;
         } catch {}
         void cycle(false);
-      }, 400);
+      }, airFeed?.isGlobal() ? 150 : 400); // the wide feed answers from the server's memory, and only with what changed
     };
     map.on("moveend", onMove);
     // Lazy vector build: crossing into vector-visible zoom between ticks

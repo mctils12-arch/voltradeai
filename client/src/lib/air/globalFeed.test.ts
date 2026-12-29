@@ -269,3 +269,32 @@ test('feedFixTimeSec: viewport = snapshot time; worldwide = server at minus the 
   assert.equal(feedFixTimeSec({ global: true, at: NOW }, { seen_pos: STALE_ROW_MS / 1000 + 1 }, NOW), null);
   assert.equal(feedFixTimeSec({ global: true, at: NOW }, { seen_pos: null }, NOW), null, 'unknown age is never stamped');
 });
+
+test('zoomed back out: the last wide answer shows at once, each plane as old as it is, and the next ask is only for what changed', async () => {
+  const start = 1_790_000_000_000, server = start + 7_000; // the server's clock is not this device's
+  let t = start;
+  const urls: string[] = [], answers: unknown[] = [];
+  const fetchImpl = ((url: string) => { urls.push(url); const body = answers.shift(); return Promise.resolve({ ok: true, status: 200, json: async () => body } as unknown as Response); }) as unknown as typeof fetch;
+  const feed = createAircraftFeed({ fetchImpl, now: () => t });
+  const wide = B(20, 50, -130, -60), near = B(35.1, 35.3, -81, -80.7);
+  assert.equal(feed.atOnce(wide, 4), null, 'nothing held yet');
+  feed.shouldUseGlobal(wide, 4);
+  answers.push({ at: server, full: true, fields: F, rows: [row('new', -75, server - 5_000), row('old', -80, server - 9.5 * 60_000)] });
+  await feed.fetchGlobal(wide);
+  assert.equal(feed.atOnce(wide, 4), null, 'already wide');
+  feed.shouldUseGlobal(near, 11);
+  t += 60_000;
+  assert.equal(feed.atOnce(near, 11), null, 'a near view has its own feed');
+  const soon = feed.atOnce(wide, 4)!;
+  assert.deepEqual(soon.aircraft.map((a) => [a.icao24, a.seen_pos, a.stale]), [['new', 65, false]], 'a minute older; past ten minutes gone');
+  assert.equal(feed.isGlobal(), true);
+  answers.push({ at: server + 60_000, full: false, fields: F, rows: [row('b', -74, server + 59_000)] });
+  const next = await feed.fetchGlobal(wide);
+  assert.ok(urls[1].endsWith(`changed=${server}`), urls[1]);
+  assert.ok('aircraft' in next && next.count === 2);
+  // two minutes on it is dimmed, ten minutes on there is nothing to show
+  feed.shouldUseGlobal(near, 11); t += 4 * 60_000;
+  assert.deepEqual(feed.atOnce(wide, 4)!.aircraft.map((a) => a.stale), [true, true]);
+  feed.shouldUseGlobal(near, 11); t += GLOBAL_EVICT_MS;
+  assert.equal(feed.atOnce(wide, 4), null);
+});

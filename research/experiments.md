@@ -128742,3 +128742,81 @@ TESTS: 10 new.
 FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** "when I zoom back out really fast, it populates everything else".
+
+**Found in the code.** (1) MapLibre keeps no tile wider than those on the screen, and does not look in its own cache for a stand-in. (2) A zoom from 14.5 to 5 in 0.9 s crosses nine levels; on the test bench each layer asks for 62 tiles on the way and gives them up again, so 100 layers ask for about 6,000 before the ones the view ends on. (3) The planes of the wide feed are thrown away when the map zooms in, and asked for again 0.4 s after the zoom has ended.
+
+**Built.** While the map stands still, each still layer's tiles for two wider views (five levels apart) go straight into MapLibre's cache: six at a time, at most 1,800 on a large screen and 500 on a small one, stopped by any movement, without a frame drawn. A missing tile shows the closest wider one. Above five levels a second, tiles that are not there are not asked for until it slows. The planes of the last wide answer are kept up to ten minutes, shown at once with their real age (dimmed past two minutes), and the next ask is only for what has changed since.
+
+**On the test bench** (MapLibre's own tile manager and camera, 1280 x 585, 14.5 to 5 in 0.9 s, nothing answered on the way): stock leaves more than 100 of 144 points of the screen empty; with this none.
+
+**Not measured yet:** the time until everything is back in a real browser, the memory the prepared tiles take, and the frame time while they are prepared. The zoom test is in the shared speed test (`fastZoom`).
+
+**Rollback:** revert; or drop the one line `installWideTiles(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** "if they're static and they don't move, then why redraw them?".
+
+**Found.** Road names were the dearest layer of one frame (27 ms on a slow moment of the owner's laptop, rail names 18). MapLibre places every letter again on every frame, makes several objects a letter, and with 3D terrain looks up the height of the ground at every bend, then throws it away: a letter's place in the ground's own plane has no height.
+
+**Built.** The same arithmetic in the same order on plain numbers, each piece of a line measured once a name, three questions to MapLibre a name. While the camera stands still and the same names show, nothing is placed or sent (once a second it is, for heights that arrive late).
+
+**On the test bench** (MapLibre's own arrays, camera and code; globe, tilt 60, 2,500 names of 31,500 letters, almost all in view): 9.7 ms before, 3.6 after; with a cheap stand-in for the terrain 11.2 and 3.7. Real terrain heights cost more than the stand-in, so the gain should be larger there. Every letter is the same to the last bit in 160 views (flat, tilted to 80, turned, globe, over hills).
+
+**Not measured yet:** a real browser with road and rail names on (`VT.open('many')`, moving).
+
+**What is left:** drawing them, and placing them against each other a few times a second.
+
+**All other names and icons** (client/src/lib/nameDraw.ts, new). About 60 layers of names and icons take 450 to 650 draws a frame with every layer on. For each draw MapLibre builds the same matrices again and looks through some 45 settings for one that changed. Now a layer's settings are set once a layer and a tile's once a tile; the second draw of a name (letters over their outline) changes two; and a tile's place on the screen is worked out once a frame instead of once a layer. Test bench (MapLibre's own painter, 60 layers of 9 tiles, tilted, terrain): 10.7 ms a frame before, 5.0 after, 17,944 calls to the graphics card before, 9,904 after. The test compares every draw both ways, its order, program, settings, textures, buffers and blending: the same in 12 styles, globe and flat. Names along lines, shifted layers, moving anchors and icons inside a text go MapLibre's way.
+
+**Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
+
+**Found, by reading and on a test bench, not in his browser yet.** 1: every symbol of a new tile is compared with those of all tiles above and below it, to keep one number for one place. MapLibre makes an object per symbol per compared tile and looks at every symbol even where the other tile covers a corner: 88 ms for one layer of 20,000 points and one zoom level. 2: those numbers only count up. When they are large and few of them in use, the browser keeps every list by number as a slow table: the end of a round of label placement, one piece of work several times a second while the map moves, took 72 to 119 ms for 50,000 labels.
+
+**Built.** The same comparison on plain numbers, passing over what lies outside the other tile: 88 -> 17 to 20 ms. A number is given again once no tile holds it, no fade is left of it and the round under way when it went is over: with small numbers the end of a round takes about 28 ms in the same bench (a copy of that function), against 100.
+
+**The same labels.** Beside MapLibre's own class over 60 random walks (levels skipped, tiles replaced, layers off and on, round the world) exactly the same symbols share a number, and no number came back while anything of it was showing.
+
+**Left in one piece:** the end of a round itself, and writing the visibility of a new tile's symbols.
+
+**Rollback:** revert; or drop the one line `installLabelMatch(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
+
+**Built.** Within one frame, sources cut the same way (tile size, first and last level) share one walk. Where the tiles in view are exactly the ones a source holds, all loaded and none fading out, MapLibre's own work would change nothing and is skipped. Anything else goes to MapLibre as before. The photo and the terrain keep their own way.
+
+**On the test bench** (MapLibre's own classes, globe, tilt 65, turning, 1920 x 826, a stand-in for the terrain): 60 sources 2.4 -> 0.8 ms a frame, 280 sources 11.3 -> 1.8 ms. Those 280 had to share a budget of 4 ms a frame, so a layer could wait three frames for its turn; now all fit in one.
+
+**The same map.** Two maps flown the same way, 700 steps each on flat, globe, terrain and a phone-size globe (turns, jumps over the date line, tiles landing late or failing, layers off and on, new data): both hold, ask for, keep and let go of the same tiles in the same order, also with the wide tiles, the time budget and the shared view around it.
+
+**Found on the way, MapLibre 5.24's own fault, live today.** With a tilted globe whose middle lies just past the 180° line and the camera still before it, the camera's distance comes out as the whole way round the world. Every source then asks for its finest tiles: 1,150 to 5,509 instead of about ten. Near Fiji or the Aleutians, or following a ship or plane across, that stops the map. Now the camera's place is given on the same side as the middle of the view; everywhere else the tiles are the very same.
+
+**Not measured yet:** a real browser.
+
+**Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1957)
+
+**Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
+
+**Found.** 1: one frame of 0.34 s in the zoom, 0.20 of it the airspace columns and 0.12 the 3D planes, at every crossing between flat map and globe: each of our 3D layers threw its program away there, built the other kind and asked for the result, which waits for the graphics chip. 2: six wide tiles were prepared at once. 3: in the second after the zoom, labels took 70 to 110 ms of each frame, against 30 to 45 for the rest: their share was worked out from frames with placement itself in them. 4: writing how visible each letter is, after each round, 45 to 64 ms in one piece.
+
+**Built.** 1: six 3D layers use the globe's program on the flat map too, as the 3D craft have since this morning: at transition 0 it gives the flat position itself. 3D planes and flight tracks are with their own tasks. 2: two at a time, and the next only when the page has time to spare. 3: two fifths of a frame, worked out from the rest of the frame. 4: the same numbers in one plain pass, and a tile whose numbers come out the same is not sent again: 2.4 -> 0.7 ms for 8,000 symbols on the test bench.
+
+**The same picture.** labelWrite.test.ts runs MapLibre's own writer beside ours over 25 rounds of fades in nine kinds of layer: every corner, hidden mark and flag the same.
+
+**Not measured yet:** these four in his browser.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
