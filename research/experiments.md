@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [REPAIR] — A FLIGHT THAT LEFT LATE KEEPS AN ETA (server/swimSfdps.ts) (v1.0.2003)
+TERRITORY: T-SERVER, filed flight plans; times only.
+FOUND on the live plan-status, 3.2 hours after a restart: `impossibleDropped` 324, `movedWithDeparture` 1, with 9,604 flights held. So the guess of v1.0.1874 (a departure moves and no ETA comes with it) is not what happens: the message has both, the new departure and the first ETA. Those flights showed no ETA at all.
+CHANGED: when the ETA sent is one the flight could not make, its flight time as filed before (ETA less departure, same two airports) counts from the new departure. Without one, or when that is impossible too, no ETA, as before. Repeats of the old ETA don't undo it; a possible new one is taken as sent.
+COUNTED, NOT CHANGED: `sameWithLaterDeparture`, the same ETA to the minute though the flight left 5 minutes or more later than filed. If it is common, those ETAs are too early too and want the same.
+PRIOR: 70% that `impossibleReplaced` is over half of the two together a day after release.
+TESTS: swimSfdps +2. ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1971)
 TERRITORY: T-CLIENT, the 3D map's camera.
 FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
