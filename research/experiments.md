@@ -129096,3 +129096,16 @@ NOT CHECKED: those three in a browser; their drawn walls are the ones on the liv
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 — [REPAIR] 3D cities: a wall wears a photo as a whole or not at all (v1.0.1996)
+TERRITORY: T-CLIENT, the 3D cities (photo.ts; Uptown's limits in shared/cityPhotoSets.ts).
+FOUND in Chrome on a laptop, 4:45 AM ET, close up over Uptown Charlotte: loose scraps of photo, some with a tree or the sky in them, on walls that were drawn otherwise, and ragged lines where a photo ended.
+WHY: each 4 by 7 m piece of a wall decided for itself. Where a photo saw too little of a wall to be repeated over the rest, the pieces it did see stood there alone.
+SHIPPED: nine columns spread over the wall say first whether enough rows are in sight from under the roof down. All pieces ask the same nine, so the whole wall is filled or the whole wall stays drawn. A piece keeps its own place on the photo when it is in sight all the way down from the roof, or when the four around it are in sight too. Uptown now asks for an eighth of a wall, not a third.
+COUNTED on the tiles that ship, all five photo cities, walls of four rows and more, without the photos' own pixels (what counts as sky is not in it), old rule and new:
+patchy walls Midtown 1,571, London 2,505, Canary Wharf 571, Lower Manhattan 707, Uptown 457; now none. Walls all in photo Midtown 2,734 to 2,969, London 1,859 to 2,108, Canary Wharf 1,112 to 1,246, Lower Manhattan 704 to 844, Uptown 133 to 332. Of the walls that were more than half photo, 23 of 57,493 are drawn now.
+With one place in 20 failing at random as sky, still no patchy wall, and 2 to 5 of 100 fewer walls in photo.
+NOT CHECKED: seen in a browser, and the time it takes.
+FALSIFIED BY: a wall with photo on one part and our drawing on another, other than where a newer building stands (`gaps`).
+ROLLBACK: revert.
+STARVED: no.
