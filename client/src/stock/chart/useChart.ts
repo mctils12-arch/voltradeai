@@ -36,7 +36,7 @@ export const useShutdowns = (units: readonly string[], on: boolean) => useQuery<
 
 export type LineKey = "a20" | "a50" | "a200" | "vwap";
 export interface Choices { style: Style; volume: boolean; lines: LineKey[]; rsi: boolean; macd: boolean; compare: string[]; marks: MarkKind[] }
-export const SIMPLE: Choices = { style: "area", volume: false, lines: [], rsi: false, macd: false, compare: [], marks: ["insider", "plant"] };
+export const SIMPLE: Choices = { style: "area", volume: true, lines: [], rsi: false, macd: false, compare: [], marks: [] };
 export const SYMBOL = /^[A-Z][A-Z0-9.]{0,7}$/;
 export const MOST_COMPARED = 3;
 const KEY = "vt-stock-chart";
@@ -47,7 +47,7 @@ export function readChoices(raw: string | null): Choices {
     const c = JSON.parse(raw ?? "") as Partial<Record<keyof Choices, unknown>>;
     if (!c || typeof c !== "object") return SIMPLE;
     return {
-      style: (["area", "line", "candles", "bars"] as const).find((s) => s === c.style) ?? SIMPLE.style, volume: c.volume === true, rsi: c.rsi === true, macd: c.macd === true,
+      style: (["area", "line", "candles", "bars"] as const).find((s) => s === c.style) ?? SIMPLE.style, volume: c.volume !== false, rsi: c.rsi === true, macd: c.macd === true,
       lines: some(c.lines, ["a20", "a50", "a200", "vwap"], []), marks: some(c.marks, ["report", "dividend", "insider", "plant"], SIMPLE.marks),
       compare: Array.isArray(c.compare) ? c.compare.filter((x): x is string => typeof x === "string" && SYMBOL.test(x)).slice(0, MOST_COMPARED) : [],
     };

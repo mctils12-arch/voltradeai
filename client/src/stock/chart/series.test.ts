@@ -99,6 +99,6 @@ test("marks sit on their own day, or the next that traded, and never outside the
 test("saved choices: anything unknown is dropped", () => {
   assert.deepEqual(readChoices(null), SIMPLE);
   assert.deepEqual(readChoices("[1"), SIMPLE);
-  const c = readChoices(JSON.stringify({ style: "pie", volume: 1, lines: ["a50", "x"], compare: ["SPY", "<b>", 4, "A", "B", "C"], marks: [] }));
-  assert.deepEqual(c, { ...SIMPLE, lines: ["a50"], compare: ["SPY", "A", "B"], marks: [] });
+  const c = readChoices(JSON.stringify({ style: "pie", volume: false, rsi: 1, lines: ["a50", "x"], compare: ["SPY", "<b>", 4, "A", "B", "C"], marks: [] }));
+  assert.deepEqual(c, { ...SIMPLE, volume: false, lines: ["a50"], compare: ["SPY", "A", "B"], marks: [] });
 });

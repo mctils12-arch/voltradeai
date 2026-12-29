@@ -13,6 +13,7 @@ import {
   type Site, type TabKey,
 } from "./facts";
 import { useStock, type Stock } from "./useStock";
+import type { Reading } from "./PriceChart";
 import "./stock.css";
 
 const SiteMap = lazy(() => import("./SiteMap"));
@@ -28,7 +29,7 @@ export default function StockPage({ isOwner, authenticated }: { isOwner: boolean
 }
 
 // ── finding a company ───────────────────────────────────────────────────────
-function LookUp() {
+function LookUp({ hint = "Look up a stock" }: { hint?: string }) {
   const [v, setV] = useState("");
   const [bad, setBad] = useState(false);
   const submit = (e: FormEvent) => {
@@ -40,9 +41,9 @@ function LookUp() {
   };
   return (
     <form className="sp-look" onSubmit={submit} role="search">
-      <input value={v} onChange={(e) => { setV(e.target.value.toUpperCase()); setBad(false); }} placeholder="Stock symbol" aria-label="Stock symbol" aria-invalid={bad}
+      <input value={v} onChange={(e) => { setV(e.target.value.toUpperCase()); setBad(false); }} placeholder={hint} aria-label="Stock symbol" aria-invalid={bad}
         maxLength={10} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
-      <button type="submit">Look up</button>
+      {v && <button type="submit">Go</button>}
       {bad && <span role="alert">Type a symbol, like CEG.</span>}
     </form>
   );
@@ -57,7 +58,7 @@ function Start({ authenticated }: { authenticated: boolean }) {
     <div className="sp-in sp-start">
       <h1>Look up a stock</h1>
       <p className="sp-lead">See what is new today, the places it runs, and its filings.</p>
-      <LookUp />
+      <LookUp hint="Symbol, like CEG" />
       <p className="sp-quiet">{mine.length ? "On your list" : "Power companies whose plants we follow"}</p>
       <div className="sp-chips">{show.map((t) => <button key={t} type="button" onClick={() => setActiveTicker(t)}>{t}</button>)}</div>
     </div>
@@ -91,30 +92,29 @@ function Company({ sym, prices, authenticated }: { sym: string; prices: boolean;
 
   return (
     <>
-      <div className="sp-in sp-top"><LookUp /></div>
-      <div className={`sp-in sp-hero${prices ? "" : " sp-noprice"}`}>
-        <section aria-label="Price">
-          <p className="sp-name-row"><b>{sym}</b>{prices && name && <span>{name}</span>}{authenticated && <ListButton sym={sym} />}</p>
-          {prices ? <Price s={s} /> : <h1 className="sp-company">{name || sym}</h1>}
-          {prices ? <Suspense fallback={<p className="sp-chartmsg">Reading the prices.</p>}><PriceChart sym={sym} insiders={s.insiders} sites={s.sites} nowMs={s.nowMs} prevClose={s.d && s.d.price_change_pct > -100 ? s.d.spot / (1 + s.d.price_change_pct / 100) : null} /></Suspense>
-            : <p className="sp-lead">Prices aren’t open to other accounts yet. Everything here comes from public records.</p>}
-        </section>
-        <section className="sp-brief" aria-label="What to know today">
+      <div className="sp-in sp-top">
+        <p className="sp-id">{prices ? <><b>{name || sym}</b>{name && name !== sym && <span>{sym}</span>}</> : <span>{sym}</span>}{authenticated && <ListButton sym={sym} />}</p>
+        <LookUp />
+      </div>
+      <section className="sp-in sp-hero" aria-label="Price">
+        {prices ? <Suspense fallback={<><Price s={s} r={null} /><p className="sp-chartmsg">Reading the prices.</p></>}><PriceChart sym={sym} insiders={s.insiders} sites={s.sites} nowMs={s.nowMs} prevClose={s.d && s.d.price_change_pct > -100 ? s.d.spot / (1 + s.d.price_change_pct / 100) : null} head={(r) => <Price s={s} r={r} />} /></Suspense>
+          : <><h1 className="sp-company">{name || sym}</h1><p className="sp-lead">Prices aren’t open to other accounts yet. Everything here comes from public records.</p></>}
+      </section>
+      <div className="sp-in sp-today">
+        <section aria-label="What to know today">
           <h2>What to know today</h2>
           {s.notes.length === 0 && <p className="sp-lead">{s.reading ? "Reading today’s reports." : nothing ? `We found no records for ${sym}. Check the symbol.`
             : s.failed.graph ? "Today’s reports didn’t load. They will be asked for again." : "Nothing new in the reports we read today."}</p>}
-          <ul>{s.notes.map((n) => (
+          <ul className="sp-brief">{s.notes.map((n) => (
             <li key={n.key} data-tone={n.tone}><p>{n.url ? <a href={n.url} target="_blank" rel="noopener noreferrer">{n.text}</a> : n.text}</p><p className="sp-src">{n.source}</p></li>
           ))}</ul>
-          {prices && s.d && (
-            <div className="sp-acts">
-              <a className="sp-btn pri" href="#/planner">Plan a trade</a>
-              <a className="sp-btn" href={`#/analyze/options/${sym}`}>Option tools</a>
-            </div>
-          )}
+        </section>
+        <section aria-label="In numbers">
+          <h2>In numbers</h2>
+          <Numbers s={s} prices={prices} />
+          {prices && s.d && <div className="sp-acts"><a className="sp-btn pri" href="#/planner">Plan a trade</a><a className="sp-link" href={`#/analyze/options/${sym}`}>Option tools</a></div>}
         </section>
       </div>
-      <Numbers s={s} prices={prices} />
       <div className="sp-tabs" ref={bar}>
         <div className="sp-in" role="tablist" aria-label="Sections" onKeyDown={(e) => {
           const i = tabs.findIndex(([k]) => k === cur), to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : -1;
@@ -136,17 +136,32 @@ function Company({ sym, prices, authenticated }: { sym: string; prices: boolean;
   );
 }
 
-function Price({ s }: { s: Stock }) {
-  const d = s.d;
-  if (!d) return <p className="sp-lead" role="status">{s.loading.price ? "Reading the price." : "No price for this symbol right now."}</p>;
-  const up = d.price_change_pct > 0.004, down = d.price_change_pct < -0.004;
+/** The page's one big number. While a day on the chart is being read, it is that day's price. */
+function Price({ s, r }: { s: Stock; r: Reading | null }) {
+  const d = s.d, at = r?.at ?? null;
+  if (!d && !at) return <div className="sp-price"><p className="sp-lead" role="status">{s.loading.price ? "Reading the price." : "No price for this symbol right now."}</p></div>;
+  const [whole, cents] = money(at ? at.price : d!.spot).split(/(?=\.\d+$)/);
   return (
-    <>
-      <h1 className="sp-big">{money(d.spot)}</h1>
-      <p className="sp-chg"><b className={up ? "sp-up" : down ? "sp-down" : ""}>{signedPct(d.price_change_pct)}{d.price_is_partial_session === false ? "" : " today"}</b><span>{asOf(d.price_asof, d.price_is_partial_session, s.nowMs)}</span></p>
-    </>
+    <div className="sp-price">
+      <h1 className="sp-big">{whole}{cents && <span>{cents}</span>}</h1>
+      {at ? (
+        <p className="sp-chg">
+          <span>{at.when}</span>{r!.gain !== null && <span><Change v={r!.gain} /> {at.since}</span>}
+          {at.bar && <span className="sp-ohlc">Open <b>{money(at.bar.open)}</b> High <b>{money(at.bar.high)}</b> Low <b>{money(at.bar.low)}</b></span>}
+          {at.volume !== null && <span>{shares(at.volume)} shares</span>}
+        </p>
+      ) : (
+        <p className="sp-chg">
+          <span><Change v={d!.price_change_pct} /> {d!.price_is_partial_session === false ? asOf(d!.price_asof, false, s.nowMs).toLowerCase().replace(/^close, /, "at the close, ") : "today"}</span>
+          {r?.range && r.gain !== null && <span><Change v={r.gain} /> {r.range}</span>}
+          {d!.price_is_partial_session !== false && <span>{asOf(d!.price_asof, d!.price_is_partial_session, s.nowMs)}</span>}
+        </p>
+      )}
+    </div>
   );
 }
+const Change = ({ v }: { v: number }) => <b className={v > 0.004 ? "sp-up" : v < -0.004 ? "sp-down" : ""}>{signedPct(v)}</b>;
+const shares = (v: number) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)} million` : Math.round(v).toLocaleString("en-US"));
 function asOf(iso: string | null | undefined, live: boolean | undefined, nowMs: number): string {
   if (!iso) return "";
   if (live === false || iso.length === 10) return `Close, ${dayWords(iso, nowMs)}`;
@@ -165,7 +180,7 @@ function Numbers({ s, prices }: { s: Stock; prices: boolean }) {
   const sales = s.statements.rows.find((r) => r.label === "Sales"), last = s.statements.columns.map((c, i) => ({ c, i })).filter((x) => !x.c.period.includes("Q")).pop();
   if (cells.length < 4 && sales && last && sales.cells[last.i] !== null) cells.push([`Sales in ${last.c.label}`, fmtAmount(sales.cells[last.i], "USD"), ""]);
   if (!cells.length) return null;
-  return <div className="sp-in"><dl className="sp-stats">{cells.slice(0, 4).map(([a, b, c]) => <div key={a}><dt>{a}</dt><dd>{b}</dd>{c && <dd>{c}</dd>}</div>)}</dl></div>;
+  return <dl className="sp-stats">{cells.slice(0, 4).map(([a, b, c]) => <div key={a}><dt>{a}{c && <small>{c}</small>}</dt><dd>{b}</dd></div>)}</dl>;
 }
 
 // ── sites ───────────────────────────────────────────────────────────────────
@@ -175,8 +190,8 @@ function MapBlock({ s, picked, onPick }: { s: Stock; picked: Site | null; onPick
     <>
       <Suspense fallback={<div className="sp-map" />}><SiteMap sites={s.sites} picked={picked?.id ?? null} onPick={onPick} /></Suspense>
       <p className="sp-keys">
-        {s.fleet.total > 0 && <><span><i style={{ background: "var(--accent-bright)" }} />Reactors at full power</span><span><i style={{ background: "var(--accent-orange)" }} />Reduced</span><span><i style={{ background: "var(--accent-red)" }} />A reactor at 0%</span></>}
-        {s.sites.some((x) => !x.units.length) && <span><i style={{ background: "var(--accent)" }} />Other sites</span>}
+        {s.fleet.total > 0 && <><span><i style={{ background: "var(--sp-full)" }} />Reactors at full power</span><span><i style={{ background: "var(--sp-warm)" }} />Reduced</span><span><i style={{ background: "var(--sp-down)" }} />A reactor at 0%</span></>}
+        {s.sites.some((x) => !x.units.length) && <span><i style={{ background: "var(--sp-full)" }} />Other sites</span>}
         {abroad > 0 && <span>{abroad} more outside this map</span>}
       </p>
     </>
@@ -239,7 +254,7 @@ function Short({ s, open, first }: { s: Stock; open: (k: TabKey) => void; first?
     </div>
   );
 }
-const count = (n: number) => (n === 1 ? "one" : String(n));
+const count = (n: number) => ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] ?? String(n);
 /** From the last thing each insider reported, so it says so. */
 function insiderWords(buys: number, sells: number): string {
   if (buys && sells) return `Going by each insider’s latest report, ${count(buys)} bought and ${count(sells)} sold.`;
@@ -258,7 +273,7 @@ function Sites({ s, name, picked, onPick }: { s: Stock; name: string; picked: Si
         {show.map((x) => (
           <button key={x.id} type="button" aria-pressed={picked?.id === x.id} onClick={() => onPick(x.id)}>
             <b>{x.name}</b><span>{x.kind}</span><span>{x.mw ? `${Math.round(x.mw).toLocaleString("en-US")} MW` : ""}</span>
-            <span className={toneOf(x) === "down" ? "sp-down" : toneOf(x) === "low" || x.warning ? "sp-warn" : ""}>{x.units.length ? x.units.map((u) => (u.power === null ? "no report" : `${Math.round(u.power)}%`)).join(" · ") : x.warning ? x.warning.event : ""}</span>
+            <span className={toneOf(x) === "down" ? "sp-down" : toneOf(x) === "low" || (x.warning && !x.units.length) ? "sp-warn" : ""}>{x.units.length ? x.units.map((u) => (u.power === null ? "no report" : `${Math.round(u.power)}%`)).join(" · ") : x.warning ? x.warning.event : ""}</span>
           </button>
         ))}
       </div>
@@ -279,13 +294,13 @@ function Options({ s, sym }: { s: Stock; sym: string }) {
           <h2>What option prices allow for by {dayWords(m.expiry, s.nowMs)}</h2>
           <p className="sp-lead">Traders are paying for a move of about {m.pct.toFixed(1)}% either way{m.low !== null ? `, from ${money(m.low)} to ${money(m.high)}` : ""}. That is what options cost today, not our forecast.</p>
           {past && <p className="sp-lead">{past}</p>}
+          <div className="sp-acts"><a className="sp-btn" href={`#/analyze/options/${sym}`}>Open every option tool</a></div>
         </section>
         <section>
           <h2>By date</h2>
           <div className="sp-moves">{s.moves.slice(0, 8).map((x) => <div key={x.expiry} data-on={x === m || undefined}><span>{dayWords(x.expiry, s.nowMs)}</span><span className="sp-barbox"><i style={{ width: `${(x.pct / max) * 100}%` }} /></span><b>±{x.pct.toFixed(1)}%</b></div>)}</div>
         </section>
       </div>
-      <div className="sp-acts"><a className="sp-btn" href={`#/analyze/options/${sym}`}>Open every option tool</a></div>
       <p className="sp-note">Worked out from the price of an option at today’s stock price, scaled to the days left. Educational, not advice. Options can lose all of what you pay for them.</p>
     </>
   );

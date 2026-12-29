@@ -1,11 +1,11 @@
 // SiteMap: a company's sites on the outline of the United States, framed to fit them. Colour is the
-// reactor's power today; everything else is one quiet blue. A tap picks a site.
+// reactor's power today; everything else stays pale. A tap picks a site.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LAND, STATE_LINES } from "./usOutline";
 import { frameOf, placeLabels, project } from "./usMap";
 import { toneOf, type Site } from "./facts";
 
-const FILL = { full: "var(--accent-bright)", low: "var(--accent-orange)", down: "var(--accent-red)", plain: "var(--accent)" } as const;
+const FILL = { full: "var(--sp-full)", low: "var(--sp-warm)", down: "var(--sp-down)", plain: "var(--sp-full)" } as const;
 
 export default function SiteMap({ sites, picked, onPick }: { sites: readonly Site[]; picked: string | null; onPick: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export default function SiteMap({ sites, picked, onPick }: { sites: readonly Sit
   const labels = useMemo(() => {
     // reactors and warnings are named first, then the biggest
     const rank = (s: Site) => (s.id === picked ? 3 : 0) + (s.warning || toneOf(s) === "down" || toneOf(s) === "low" ? 2 : 0) + (s.units.length ? 1 : 0);
-    return placeLabels([...dots].sort((a, b) => rank(b.site) - rank(a.site)), frame, k).slice(0, w < 560 ? 9 : 16);
+    return placeLabels([...dots].sort((a, b) => rank(b.site) - rank(a.site)), { x: frame.x + frame.w * 0.035, y: frame.y + frame.h * 0.05, w: frame.w * 0.93, h: frame.h * 0.9 }, k).slice(0, w < 560 ? 9 : 16);
   }, [dots, frame, k, w, picked]);
   return (
     <div className="sp-map" ref={box} style={{ aspectRatio: String(aspect) }}>
@@ -37,11 +37,11 @@ export default function SiteMap({ sites, picked, onPick }: { sites: readonly Sit
             <g key={d.id} className="sp-pt" role="button" tabIndex={d.site.units.length || dots.length <= 24 ? 0 : -1} aria-pressed={picked === d.id} aria-label={d.name}
               onClick={() => onPick(d.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(d.id); } }}>
               <circle cx={d.x} cy={d.y} r={16 * k} fill="transparent" />
-              {picked === d.id && <circle cx={d.x} cy={d.y} r={9.5 * k} className="sp-ring" strokeWidth={2 * k} />}
-              <circle cx={d.x} cy={d.y} r={(d.site.units.length || dots.length < 40 ? 5.5 : 4) * k} fill={FILL[toneOf(d.site)]} className="sp-pip" strokeWidth={1.4 * k} />
+              {picked === d.id && <circle cx={d.x} cy={d.y} r={9 * k} className="sp-ring" strokeWidth={1.25 * k} />}
+              <circle cx={d.x} cy={d.y} r={(d.site.units.length || dots.length < 40 ? 4.5 : 3.25) * k} fill={FILL[toneOf(d.site)]} className="sp-pip" strokeWidth={1.4 * k} />
             </g>
           ))}
-          {labels.map((l) => <text key={l.id} x={l.x + l.dx} y={l.y + l.dy} textAnchor={l.anchor} fontSize={13 * k} strokeWidth={3 * k} className="sp-name">{dots.find((d) => d.id === l.id)?.name}</text>)}
+          {labels.map((l) => <text key={l.id} x={l.x + l.dx} y={l.y + l.dy} textAnchor={l.anchor} fontSize={12.5 * k} strokeWidth={3 * k} className="sp-name">{dots.find((d) => d.id === l.id)?.name}</text>)}
         </svg>
       )}
     </div>
