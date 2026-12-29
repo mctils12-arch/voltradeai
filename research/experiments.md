@@ -3,6 +3,11 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (3D models thread, 21:35 ET) [REPAIR] — A satellite opened from close to the ground fits the screen (client/src/lib/orbital/craftCamera.ts) (v1.0.2014)
+FOUND in the owner's Chrome at 1280 x 551: after inspecting a plane (zoom 11), Hubble opened from the search at zoom 7.8 and ran off the top and bottom; its Inspect button brought it to 6.8.
+WHY: a newly picked low satellite keeps the map's own zoom, up to the closest a satellite may be looked at (the model 1.6 times the screen's short side).
+CHANGED: that first view stops at the Inspect view (0.8 of the short side). A map farther out than that opens as before; zooming closer by hand still works.
+TESTS: craftCamera.test.ts, both windows, from zoom 11 and 16; it fails without the change.
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
