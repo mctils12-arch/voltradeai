@@ -93,7 +93,7 @@ export function buildAircraft(sp0, hi = 1) {
     b.grid(G);
   };
   // angle whose skin height is z at station s
-  const thAt = (s, z) => { let lo = 0.02, h2 = Math.PI - 0.02; for (let i = 0; i < 24; i++) { const m = (lo + h2) / 2; if (skin(s, m)[2] > z) lo = m; else h2 = m; } return lo; };
+  const thAt = (s, z) => { let lo = 0.002, h2 = Math.PI - 0.002; for (let i = 0; i < 24; i++) { const m = (lo + h2) / 2; if (skin(s, m)[2] > z) lo = m; else h2 = m; } return lo; };
   // ── flight-deck windows: bands between two heights, split by posts. A point
   // is (q, z): distance aft of where the nose profile crosses z, and height ──
   const R0 = f.H / 2, ws = f.win ?? NOSES[noseOf(sp)].win;
