@@ -128691,6 +128691,29 @@ CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite l
 NOT CHECKED: a real mouse on the live map.
 COST: none.
 ROLLBACK: revert.
+
+## 2026-12-28 — [PRODUCT] Midtown sharper, New York's own trees, color farther out (v1.0.1890)
+HYPOTHESIS: three things keep our Midtown behind Google's 3D most: photos half as wide as their makers put online, a Central Park as flat as its picture, and blocks past 2 km faded to one pale gray. All three can be better with no more graphics memory and no paid source.
+SHIPPED: (1) wall photos kept 3,840 dots a side in place of 2,048, packed by the visitor's own browser in helpers of its own (BC7 mode 6, a byte a dot): seven photos take 137 MB where 158 were. Handed to the graphics card one a frame. A card that cannot read them gets the old size. The server keeps one full copy of each and makes smaller ones from it, so Commons is still asked once. (2) scripts/city3d/scan_trees.py: 6.4 million 1.9 m cells with a tree in 256 New York tiles, 4.5 MB, from the USGS laser scan flown 2013 to 2014 (public domain); buildings, raised tracks and bridges left out by Overture's outlines. (3) the haze over far buildings starts at 1.5 km, not 0.7, and takes 40% of their color, not 66%. (4) the owner, on a call that day: draped pictures on buildings and splats for trees are what he likes, more of it, and the site has to stay smooth. The leaves (Gaussian splats) now take their green from the map's own aerial picture and their light from the crown's slope towards the buildings' sun, and the edge of a crown reaches down its side. As many leaves as before: 167,320 in one Central Park tile, 158 ms to grow in Node where 138 were; every tree tile asks for four aerial pictures the ground mostly has already.
+CHECKED: a BC7 reader written from the specification reads the packer's blocks back within 2 of 255 on two-color walls, 6 on a ramp; trees seen from above follow Central Park's lawns and lakes, Bryant Park and the street rows; a software picture from lower Manhattan keeps brick red and stone out to about 4 km.
+NOT CHECKED: a real graphics card, the time a frame takes, how long packing takes in a browser. Until then this stays a draft.
+ALSO: tree tiles are packed tighter (VTT2, scripts/city3d/tree_tile.py), so all tiles stay under their 60 MB: Charlotte's 284 read back cell for cell as before, 2.3 MB smaller.
+KNOWN: trees are as they stood in 2014. A tree under a bridge is left out with it. London has no such scan in that bucket.
+FALSIFIED BY: Midtown full screen over 10% slower a frame than 37.5 ms on the same laptop, over 510 MB held, or photos that look no sharper side by side.
+ROLLBACK: revert; the old tiles' names are unchanged.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on London's walls: the City, the Barbican, St Paul's and the Shard (v1.0.1911)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2283 (better Midtown).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: photos on our own buildings made Midtown look real; London has the same shapes and only drawn walls. One flight's photos, all from the same summer morning, should fit each other better than Midtown's seven from 2009 to 2023.
+FOUND: Matt Brown's photos from an airship over London on July 8, 2026, on Wikimedia Commons, CC BY 4.0, 4032 x 3024, with place, height and zoom in their details. Current buildings, so nothing on the list of places that have changed since.
+SHIPPED: seven of them as the second set in shared/cityPhotoSets.ts. The site keeps its own copy of each, as for Midtown. Same drawing code, computers only. The Scalpel is a folded glass blade with its one slanted roof in place of a box (scripts/city3d/landmarks.py, one tile), its three roof corners measured from three of the photos: they agree within 1 to 2 m, a check of the cameras by itself. The credits page names the maker.
+CHECKED: cameras solved from each photo's own details plus known corners and tips, then our outlines drawn from each camera and held against the photo by eye: tall towers sit within about 6 dots in a picture 1,189 across. Low buildings whose height the source only guesses sit up to 65 dots off in the Barbican photo. londonPhotos.test.ts puts the Gherkin, a Barbican tower and the Shard's tip where the photos show them.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: the City's towers are seen from the south only; a north side repeats what is seen of the same building. The Walkie Talkie's outline in the source flares a little differently from the real one, so its edges may not meet the photo exactly.
+FALSIFIED BY: the City full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
 STARVED: no.
 
 ## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
@@ -128767,6 +128790,21 @@ TESTS: 10 new.
 FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (edge routine, 21:37 ET) [PIPELINE] — Cushing tank-fill v1 archive caught up (5th stall, 24 days); thrash alarm diagnosed (not thrash); 13 bot restarts inside today's market hours, no measured harm; regime replay: still CRISIS / 0 with SPY 5% off its high (datacore/sentinel2/readings.jsonl only) (v1.0.1963)
+TERRITORY: T-DATACORE data only (datacore/sentinel2/readings.jsonl) + shared (package.json, research/experiments.md). No code changed; no trading or measurement code touched.
+SESSION START (~02:40Z 12-29): /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.7% from the $99,962 peak; jobs degraded = sky_day_nightly missing, charts degraded = FAA editions, both product-side). Open PRs: 55, oldest #2165 at ~31 h, none past 48 h, none in files this touches; manual-review ones are Mike's (counted, not touched). No DIAG_TOKEN (thirteenth night). Railway connector read-only (RailQL logs, deployment list).
+LOOP HEALTH (CLAUDE.md HEALTH OF THE LOOP rule 2): research_state_check raised the thrash ALARM, 7/10 [REPAIR]. THE SEVEN (all 12-28, all T-CLIENT, all owner-asked): airport landings by code, following a plane (12:43 ET), satellites after v1.0.1887, 63 card faults, a tap in space, 3D models, filed-plan ETA (plus following a plane over terrain 09:24 ET and the tilted map just outside the window). RECURRENCE (rule 4): checked the one pair on one symptom — the 09:24 entry's fix (ground-height walk cached) held and was measured; the 12:43 entry found different causes (zoom drift, layout reads, depth walk per frame, GPU pixel reads, tap query). No fix marked done broke again. RATCHET (rule 3): each shipped tests. VERDICT: not repair thrash — a day of owner-driven speed and polish passes on the map, labeled [REPAIR]. Same verdict and shape as 2026-12-09. Normal work continues.
+OBSERVED (Priority 1, factual, for Mike): Railway shows 13 deploys created 14:36Z → 21:02Z on Monday 12-28, inside NYSE hours, each with a "[BOT] SHUTDOWN: Received SIGTERM — cancelling open orders" line. The automerge gate had deferred them (e.g. #2255 labeled deploy-window-deferred, gate comment present) and they were merged under the owner's GitHub account (merged_by mctils12-arch; the deploy creator is the owner's email), where the gate's own merges show github-actions. The record does not say whether these were hand merges (allowed: HUMAN SOVEREIGNTY) or sessions merging with the owner's login (not allowed: DEPLOY WINDOW); no session entry today records an ask to merge early. HARM TODAY: none measured — FLOOR-TRACKING 12-28 floor −0.15% vs rule −0.15% (+0.00 pp), DAILY-LINE acct −0.13% vs SPY −0.20%; it was not a floor rebalance day. On a rebalance day a restart cancels the floor's working marketable limits.
+REGIME (rg2 replay, scripts/regime_lag_study.py on Yahoo closes through 12-28): SPY 738.58, −5.2% from 779.09 (10-06), +7.3% from the 688.57 low (12-15). Engine CRISIS, exposure 0 since 12-15 (0 or 0.25 since 11-24, 23 sessions); risk budget 0.79. As the 12-23 study predicted (median 44 of 60 post-trough sessions at ≤ 0.25). Floor back to 0.64x SPY (0.49x on 12-24): the rebound's participation is the floor's, by design.
+rg1 SHADOW: live from today's session by schedule (#2151 merged 12-25). Its rows go to the counterfactual file on the volume, not the log, so day one is NOT verified here (needs DIAG_TOKEN: /api/diag/regime_counterfactual sizing.stock.budget_shadow). With budget 0.79 fresh and engine 0, every stock candidate that reaches the sizer is an rg1 entry.
+CHANGE: `python3 scripts/sentinel2_tankfill.py --since 2026-11-16 --compare` (the wrapper's v1 step; the wrapper's v2/v3 steps need CDSE_CLIENT_ID/SECRET, absent from this session, so they were not run — v2 chips and v3 S1 stay at 12-04/11-29). +15 readings (5 clear scenes × 3 sites: 12-09, 12-11, 12-14, 12-19, 12-24); 114 in all. Printed by the tool, no claim: levels r −0.560, week-over-week deltas r +0.054 vs EIA Cushing, n=37 (12-05 run: −0.583 / +0.052, n=33) — the deltas still carry nothing.
+WHY THIS: (a) reaction speed is filed (12-16 → 12-27; the remaining calls are Mike's: F3 trend halving, the calm-market cap, the after-tax band, wishlist 2026-12-16 + UPDATEs). (b) ladder_readiness_check: COT untestable (12-17), 8-K language and github settled gate2_fail; GNSS readiness in 2 days (12-30) and its fc2 check needs the token; 13F 2027-02-16; fleet 2027-05-04. (c) no root past gate 2 with a tradeable instrument. (d) Trends archive and gt4 done. A built EDGE archive 24 days stale (an archive gap is Priority 1) was the one runnable item. Per rule 4, no third reminder: the structural fix (a scheduled job or routine slot) has been Mike's since wishlist 2026-12-05.
+TESTS (data only): test_sentinel2_refresh, test_tankfill_gate1, test_tankfill_estimator, test_research_state_check, test_cdse_chips, test_tankfill_s1: 107 passed. research_state_check now reads the archive 4 days old.
+NO SIGNAL CLAIM: tank_fill stays "planned" (gate 2 unpassed); accumulation only. ROLLBACK: revert.
+FOR MIKE: (1) the three reaction-speed choices stay his (no new evidence tonight); (2) today's 13 market-hours deploys — confirm whether they were his hand merges; if not, a session is merging past the gate with his login; (3) the tank-fill archive needs a schedule (wishlist 2026-12-05) or it stalls a sixth time; v2/v3 also need CDSE credentials in the session.
+NEXT: GNSS gate re-run on/after 12-30 (needs the token for fc2); ll2 ~2027-02-05; rg1-judge 2027-03-24.
+STARVED: no — the queue left waits on Mike's calls, the token and dates.
 
 ## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1957)
 
@@ -128845,3 +128883,135 @@ STARVED: no.
 **Rollback:** revert.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast"; "It need to render way faster and not show tiles") [REPAIR] — New pieces of 3D ground are drawn a few a frame; until then they show what was there (client/src/lib/groundStandIn.ts new; terrainBakeBatcher.ts) (v1.0.1962)
+
+**Measured, the owner's PC, 295 layers, 1280 x 551 at 1.5, map moving.** Each piece of 3D ground shows a picture made of the photo and every area and line on it: 4.8 ms of the page's time per picture. A piece that comes into view has none, so MapLibre draws it in that very frame. At a change of zoom level that is up to ten in one frame, 50 to 60 ms.
+
+**Built.** As many new pieces as fit in 8 ms are drawn at once, by what one costs on this machine (two at least; three times the time when the map stands still). The others get a copy of what covered their place: the pieces they are made of, or their part of a larger one up to three levels up. The chip copies it from one picture to the other. Where nothing covers the place, the piece starts with the photo alone, one layer instead of hundreds. Their own pictures follow in turn, nearest first, photo updates under the same limit. A copied piece waits for its whole photo first (0.8 s at most), so it is not drawn twice. With nothing to stand in it is drawn at once, as before: there is never a hole.
+
+**Bench.** groundStandIn.test.ts runs MapLibre's own render-to-texture class, tile ids and picture pool; the chip is played by arrays in which every dot knows which place on Earth it shows. Six zoom levels in 18 frames, 20 pieces in view, 5 ms a picture: the longest frame goes from 102 to 13 ms, the work in all from 615 to 259 ms, and the last view is complete 6 frames after the zoom ends. In every frame each piece is full and every dot shows its own place, at most three levels coarser. The pool of pictures stays the size it was. With 4 layers on a view is drawn in the frame it comes into view, as before.
+
+**His browser** (own build, all 295 layers, 1280 x 551 at 1.5, map moving): 20.1 frames a second, 13.4 two hours earlier with draft #2294 and 8 live. The page's work is 41.8 ms a frame (55.6), the ground 4.7 (12.7), 0.8 pictures a frame (2.7). No frame over 0.1 s in eight seconds. That build had this step on top of draft #2294, which now also keeps back the pictures it had handed out too early; the two were not timed apart.
+
+**His browser, few layers** (3D ground, five layers, live v1.0.1952 against this with v1.0.1957 under it, 10:36 to 10:49 PM ET Dec 28, two rounds each in swapped order): bare ground in a zoom from 16.5 to 9 in 1.2 s, mean of eight cities, 3.6 % against 3.9 % live (0 to 8 % a city on both); 54 frames a second in those zooms against 51; sharp again within 0.7 s on both. Turning: 43 to 44 on both. The first turn after opening was 34 to 37 against 39 and 41 live, and just as slow in test builds without this change (33 to 37): it is the test build, one large script new to the browser, not the change.
+
+**Not measured yet:** all layers on without draft #2294 under it.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
+
+## 2026-12-28 — [REPAIR] Towers in 3D London and New York stood as stubs (v1.0.1912)
+TERRITORY: T-CLIENT, the 3D cities.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+FOUND: while lining up a 2026 aerial photo of Canary Wharf, Landmark Pinnacle (233 m, 75 floors) was 27 m high on our map, and its neighbors of 68, 54 and 46 floors 14, 3 and 9 m. Overture Maps fills a missing height with one a program read off satellite pictures (dataset "Microsoft ML Buildings"), and those come out far too low for anything tall. Our builder trusted any height over the count of floors a mapper had put in.
+SHIPPED: scripts/city3d/open_buildings.py: where a program guessed the height and somebody counted 6 floors or more, the floors decide (3.3 m each, as before for buildings with no height). The same for a laser scan that gives under 2 m a floor: the building is newer than the scan. A height a mapper typed in stays. 1,426 buildings in London, 141 in New York; both cities built again. Twelve towers at Canary Wharf get their published height (Council on Vertical Urbanism) or, where none is published, one read off Matt Brown's aerial photos of July 8, 2026 (CC BY 4.0). Two towers there that the source draws as wide as their whole block are cut to the tower, the rest at its own height, off the same photos. A height nobody gave stays under 30 m: the middle of its neighbors had made a 144 m tower beside One Canada Square that is not there (183 buildings in London, 43 in New York).
+ALSO: three New York towers stood finished on our map that are still being built, 2 World Trade Center first (374 m drawn; the core was just rising in December 2026). They stand at about their present height now: 25, 165 (740 Eighth Avenue) and 60 m (343 Madison Avenue), off New York YIMBY's reports of September to December 2026.
+CHECKED: the photo heights against published ones: Aspen 212 to 217 for 215.8, Valiant 213 to 219 for 214.5, Wardian 183 to 188 for 187.2, all from two or three photos. Six cameras then fit eleven tower corners within about 5 dots in a picture 1,189 across. test_open_buildings.py: a guessed height gives way to floors, a house's does not, a mapper's stays.
+SIZE: the tiles are 58 MB, as before.
+NOT CHECKED: a real graphics card. Same number of walls as before, only taller.
+KNOWN: floors times 3.3 is a few meters off for an office tower (4 m floors) or a very tall block of flats (3.1).
+FALSIFIED BY: a building that now stands taller than in any photo of it.
+ROLLBACK: revert; the old tiles' names come back.
+LOOK AGAIN: the three New York heights at each new release of the building data.
+STARVED: no.
+
+## 2026-12-28 — [REPAIR] The 3D cities took a computer with a short window for a phone (v1.0.1950)
+TERRITORY: T-CLIENT, the 3D cities. Joined with the tower heights above (v1.0.1912) so that both take one restart.
+ASK (owner, verbatim): "It need to look real some how"; "Like the real images".
+FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 PM ET): Midtown stood in drawn walls and no photo was ever asked for. His screen is 1920 x 1080 at 150%, so 1280 x 720 to the page and 551 high under the browser's bars. handheld() took any window under 700 for a phone: no photos, a phone's memory and the lowest detail.
+CHECKED: with the height reported as 720 on the same live page, the photos stood on the walls within 10 seconds, 52 tiles in place of 10.
+SHIPPED: the screen's size decides, not the window's, and under 500 is a phone. A finger as the main pointer still is one, whatever the size.
+MEASURED (same PC, over Midtown, moving): 5 layers, 34 frames a second as a phone, 28 and 35 with the photos; 43 layers, 24 with the city and photos, 35 with the city not drawn. The governor still steps the detail down where a computer is slow.
+KNOWN: the first load on a computer is larger again: up to seven photos where a set was taken.
+FALSIFIED BY: a computer with a mouse whose 3D Midtown stays in drawn walls; a phone that asks for wall photos.
+ROLLBACK: revert.
+
+## 2026-12-28 — [PRODUCT] Real photos on Canary Wharf's towers (v1.0.1913)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2285 (London's photos) and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: London's second cluster of towers is the other place people look at in 3D London, and the same July 8, 2026 flight went past it on two sides.
+SHIPPED: six of Matt Brown's photos (Wikimedia Commons, CC BY 4.0) as the third set in shared/cityPhotoSets.ts. photoSetFor() picks the set: photos already on stay as before when the view moves off a little, but give way when another set is clearly nearer, so a flight from the City to Canary Wharf changes them once.
+CHECKED: cameras solved from each photo's own details plus tower tips and corners, within about 7 dots in a picture 1,189 across; our rebuilt towers drawn from all six cameras and held against the photos by eye. canaryPhotos.test.ts puts One Canada Square's tip where each photo shows it, and moves from one set to the next and back.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: seen from the west and the south only; the east and north sides repeat what is seen of the same building.
+FALSIFIED BY: Canary Wharf full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on Lower Manhattan's towers (v1.0.1914)
+TERRITORY: T-CLIENT, the 3D cities. Stands on Canary Wharf's photos and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: One World Trade Center to the Battery is what people look at first in New York after Midtown; its four sides but the north can be seen from the water, and those photos are sharper than any openly licensed one from the air.
+SHIPPED: a fourth set in shared/cityPhotoSets.ts: four photos by Jakub Halun of October 2 to 5, 2023 (two ferries, two from Brooklyn Bridge Park, CC BY 4.0) and one from a helicopter by subherwal, February 2018 (CC BY 2.0). New in photo.ts for photos taken from the water: nothing under 26 m above the sea is taken from them (boats, piers, Battery Park's trees), and blue counts as open sky only where it is plain, since from below every glass tower stands against the sky and mirrors it. `right` leaves out the edge of one photo where a tree stands in front. The other sets, all from the air, are untouched. 3 World Trade Center is 328.9 m, not 352 (the source counts masts that were never built), 4 World Trade Center 297.7, not 310: both published, and both what the photos show.
+GAPS: 8 Carlisle Street (2026) and 2 World Trade Center (being built) keep our own drawing; four more towers do so for the 2018 photo.
+CHECKED: cameras solved from each photo's own place and lens plus 12 to 15 tower corners; most corners within 3 dots in a picture 1,490 across, the rest within 9 where our roof heights are a few meters off. Outlines of the finished tiles drawn from all five cameras and held against the photos by eye. downtownPhotos.test.ts puts One World Trade Center's tip where each photo shows it. The shaders compile.
+NOT CHECKED: a browser. The last fine fit, the colors and the time a frame are done there. Until then this stays a draft.
+KNOWN: no openly licensed sharp view from the north yet, so north sides repeat what is seen of the same building. The ferry photos are from the afternoon, Brooklyn's from the morning.
+FALSIFIED BY: Lower Manhattan full screen over 10% slower a frame than Midtown with its photos on the same laptop, sky or a neighbor's windows on a wall, or a glass tower that stays drawn.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] The four photo places after a look in the owner's Chrome (v1.0.1964)
+TERRITORY: T-CLIENT, the 3D cities. One release for Midtown (v1.0.1890), London (v1.0.1911), Canary Wharf (v1.0.1913) and Lower Manhattan (v1.0.1914).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+DONE THERE (6:19 to 6:50 PM ET, a test page with this branch's own code): 18 cameras fitted to the photos' edges, each move judged by eye on the photo; most moved 2 to 6 m. Two first fits slid to a wrong place 20 and 28 m off with a better score, so a fit counts only when it stays near the hand-solved camera. The tests then caught six fits that left a far tower's tip 12 to 43 dots off (in a picture 1,351 wide): each camera is now the one that meets both the edges and the tips, 1 to 7 dots from the fitted edges and 6 at most from a tip.
+FOUND AND CHANGED:
+1 streaks over roofs and the riverbank: with the new lens values two photos folded back over themselves far outside their picture. The shader now stops at a quarter of the way to the fold.
+2 a river in each photo's own color, with hard edges: photos stop at open water, from Overture's outlines (photoWater.ts, 22 KB, fetched only with the photos).
+3 flecked walls on the towers at the Battery: plain gray glass counted as sky. Sky must now also have the color of the top of the photo.
+4 from the north, a few rows seen of a tower were repeated down 50 floors. In Lower Manhattan a wall takes repeats only where 12% of its rows were seen, 30% on a wall that borrows; otherwise it stays drawn.
+5 far buildings in smeared blue: outside Midtown a wall needs 1.3 dots a meter, and has its full say from 3.2.
+6 the colors worked out by the page itself were too strong; all four places now use the plain setting.
+7 the Gherkin, the Shard, 122 Leadenhall Street, the Scalpel, One World Trade Center and other slanted shapes stayed drawn: no plan holds them. Each of their pixels now picks its photo.
+MEASURED (same PC, 1920 x 826 dots): Midtown before 7, drawn walls 39.2 ms a frame, photos 37.8. With 7 and a slanted tower close by: London 23.8 and 23.6, Lower Manhattan 23.4 and 25.9.
+SECOND LOOK (7:08 to 7:14 PM ET, window 1280 x 551): London and Canary Wharf good from every side, river edges clean, 7 works. Lower Manhattan good from the harbor; from the north and east pale strips of sky stood on tower edges, and 7 World Trade Center wore the red crown of a brick tower in front of it.
+8 after that look: near the horizon the sky is paler than at the top of the photo, so it passed for a wall. It now also counts as sky when only sky stands above it. For photos taken from the water a wall piece is refused with sky at its sides or top, or with something of ours close below or beside it in the photo: roofs and tanks our model lacks reach higher than we draw them.
+NOT CHECKED: 8 in a browser.
+FALSIFIED BY: a photo on open water, a streak on a roof, or a frame over 10% slower than before with a slanted tower filling half the screen.
+ROLLBACK: revert.
+STARVED: no.
+THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
+
+## 2026-12-29 (first night, 00:11 ET; and owner-asked, 22:52 ET Dec 28: "Can it not record in the background some how even with updates so we can keep improving") [REPAIR] — The first night of recorded sky stored nothing; now the bucket is counted to its end, a night without a day shows as a failure and comes round again, and a release no longer costs the night (server/skyNight.ts, server/skyNightJob.ts) (v1.0.1965)
+
+**Found.** 1: before it adds a day the step counts the whole archive bucket, to stay under the free 10 GB. It read at most 60 pages of 1,000 names; the bucket has more (chart tiles, about 17,500 an edition, are most of them), so by its own rule it did nothing. The tests used a stand-in with a handful of files. 2: that ended as "skipped", which counted as done and showed nowhere. 3: a run cut off by a restart counted as a failed try; after two the night was over.
+
+**Built.** 1: the day files are listed by themselves, and all the rest is counted to the end (up to 2 million files), once a night instead of once a day. A bucket that still cannot be counted is a failure. The log line says how many files and GB it found. 2: a night is done only when its newest missing day is in. Nothing stored, a full bucket, a day not published yet, or a night that never found a free moment is an error in the job log, so the health page shows it, and it is tried again half an hour later until 03:00. 3: a run stopped by a release (SIGTERM) is marked so and is not a try; the first look comes three minutes after a start and goes on with the newest day missing.
+
+**Unchanged:** 00:10 to 03:00 ET, never beside the bot's own jobs, 3 GB of memory free, no day past 9.5 GB, deletes only its own day files older than 30 days. A run whose server was killed or crashed is started again once, not more.
+
+**Tested.** Over the real storage client with 131,000 files, 1,000 a page: every page read, the sum right. Every mix of release, crash, failure and finish on the job log's own file. Three real server processes one after the other, each stopped in the middle of a day, each going on.
+
+**Not known until it runs:** the bucket's real size. The archive (3.6 GB) and plates (0.4) are known; the chart tiles are my estimate, 1 to 2 GB. With those, 30 days of sky (4.1 GB) would not all fit under 9.5 GB, and the step would stop at about 15 to 25 days and say so.
+
+**Rollback:** revert; or SKY_NIGHT off.
+
+## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1966)
+TERRITORY: T-CLIENT, the 3D cities. Stands on the four photo places (v1.0.1921).
+ASK (owner, verbatim, through the main chat): "everything has to have a speed thing".
+FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 to 6:50 PM ET): of the stops over 100 ms while moving over Midtown most were one thing, a tile's walls worked out on the page the moment its file arrived: 70 to 157 ms each, two in one frame at worst (156 ms).
+SHIPPED: tileWorker.ts unpacks a tile and builds its walls or grows its trees in a helper; two on a computer, one on a phone. The result's memory is handed over, not copied. Where a helper cannot start or breaks, the page builds as before.
+ALSO: the three numbers of the wall plan sit in plan.ts, so the tile builder no longer pulls the renderer behind photo.ts along.
+TESTS: a tile from a helper equals the page's own number for number; two helpers share four tiles; no start, a break, a bad tile and a hidden city each end as they should.
+MEASURED (Chrome on a laptop, 1280 x 551 at 150%, the same 10 s flight over Manhattan twice each way, without and with): the slowest frame 284 and 232 ms, one frame in twenty over 112 and 81 to 93 ms, the middle one 24.4 and 23.2 ms, frames 279 and 320 to 339. The very first flight, with nothing in memory yet, ran without and is left out (702 ms).
+KNOWN: handing the finished walls to the graphics card stays on the page.
+FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile that looks different.
+ROLLBACK: revert.
+STARVED: no.
+
+
+## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1967)
+TERRITORY: T-CLIENT, the 3D cities. Stands on the tile helpers (v1.0.1952).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time"; "It need to look real some how".
+FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
+CAMERA: worked out from 24 edges and tops of eight towers of our own laser-measured model; 21 of them fall within 4 dots of a 1409 dots wide view, about 2 m at that distance. The lens found, 7545 dots, is 4% under the one the camera wrote into the picture.
+SHIPPED: a photo place "uptown". What was built since (Duke Energy Plaza, a block on McDowell Street) stays drawn. "Low" and "near the ground" now count from a place's own ground: Uptown lies 228 m above the sea, and a photo from a low roof there was taken for one from the air.
+ALSO: Bank of America Stadium from a drone (Quintin Soloviev, 2025, CC BY 4.0, 7950 x 5963). The camera was fitted to two edges of our own bowl, the field's wall and the front of the upper deck: 49 points read off the photo, most within 25 dots, about 1 m. The two video boards, the light masts and the domes over the gates are not in our model: what stands behind them wears them.
+KNOWN: one view of the towers, from the east. Walls facing west stay drawn unless a tower's own other side covers for them.
+LOOKED AT (Chrome on a laptop, 1280 x 551 at 150%, 8:16 PM ET): the stadium reads as real from every side. The towers stood where they should but far too bright and blue, small scraps of photo sat on walls that show little, and the stadium's big screens fell on the lots behind it. So: the skyline photo is darkened to 0.72 and keeps 0.62 of its color, a wall takes repeats only where 30% of its rows were seen (40% when it borrows), and the stadium's photo ends at 146 m from its middle.
+SEEN AGAIN (9:08 PM ET): the towers' color is natural, no scraps but one patch on a black tower, nothing of the stadium outside it.
+FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaza.
+ROLLBACK: revert.
+STARVED: no.
