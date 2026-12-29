@@ -40,6 +40,12 @@ import threading
 PROBE_TTL_S = 600  # re-probe at most every 10 minutes
 _DELAYED = "delayed_sip"
 _PREFERRED = "sip"
+# The consolidated tape for bars that are FINISHED (their window ends at least
+# 15 minutes ago), which every plan serves on the bars endpoint: the price panel
+# reads it nightly. For measuring only (forecast.py scores). Unlike bars_feed()
+# it never turns into "iex": a caller that is refused waits, it does not score
+# on one exchange's last trade. Not for a live price.
+FINISHED_BARS_FEED = _PREFERRED
 
 _lock = threading.Lock()
 _state = {"feed": _PREFERRED, "probed_at": 0.0, "downgraded_since": None}

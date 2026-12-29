@@ -78,6 +78,7 @@ except ImportError:  # pragma: no cover — storage_config is always present in 
     FORECAST_SCORES_PATH = os.path.join(_d, "voltrade_forecast_scores.jsonl")
     FORECAST_DAILY_LIVE_PATH = os.path.join(_d, "voltrade_forecast_daily_live.json")
 
+import alpaca_feed
 import forecast_range as FR
 
 log = logging.getLogger("voltrade.forecast")
@@ -131,7 +132,7 @@ DAILY_LIVE_FETCH_DAYS = 60
 # session's consolidated bars are free on the same plan (server/pricePanel.ts
 # reads them nightly), so every score is computed from them. Older scores are
 # never rewritten: a "rescore" line sits beside each one (rescore_consolidated).
-SCORE_FEED = "sip"
+SCORE_FEED = alpaca_feed.FINISHED_BARS_FEED
 SCORE_TAPE_DELAY_MIN = 20               # the plan refuses consolidated data younger than 15 minutes
 SPOT_CHECK_BATCHES = 40                 # minute-bar requests per run (one per intraday batch time)
 SPOT_CHECK_LOOKBACK_MIN = 30
@@ -497,7 +498,7 @@ def _utc_iso(dt: datetime) -> str:
 
 
 def consolidated_fetch(now: datetime, adjustment: str = "split") -> FetchFn:
-    """A FetchFn over the CONSOLIDATED tape (feed=sip) for finished sessions.
+    """A FetchFn over the CONSOLIDATED tape (SCORE_FEED) for finished sessions.
     The window ends SCORE_TAPE_DELAY_MIN before `now`, which the plan serves.
     Symbols that request does not return are asked for once more with the end
     set to the ET day before today — the window the price panel proves works
