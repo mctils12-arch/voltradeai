@@ -42,3 +42,22 @@ test("a layer's name keeps its 44 px inside its own row, which paints nothing ou
   const row = Number(css.match(/\.vt-layer-panel \.vt-layer-row \{ padding-block: ([\d.]+)px/)?.[1]);
   assert.ok(row >= name);
 });
+
+test("the panel's buttons are never pushed off its edge: the title and its load note give way first", () => {
+  const all = read("../index.css");
+  assert.match(all, /\.vt-layer-panel-head \{\s*display: flex; flex-wrap: wrap;/);
+  assert.match(all, /\.vt-layer-panel-head > span:first-child \{ display: inline-flex; flex-wrap: wrap; flex: 1 1 0; min-width: 7em;/);
+  assert.match(all, /\.vt-layer-panel-head > span:last-child \{ flex: none;/);
+  // title (7 em of 11.5 px), three 44 px buttons with their gaps, the head's own padding and the sheet's border
+  const need = 7 * 11.5 + 3 * 44 + 2 * 2 + 24 + 1;
+  for (const w of [360, 384, 412]) assert.ok(need <= Math.min(320, w - 68), `${w}: ${need} px`);
+  assert.match(css, /\.vt-layer-panel-head \.vt-icon-btn \{ width: 44px; height: 44px; min-width: 44px; \}/);
+});
+
+test("the airline names in the phone's legend wrap, whole; none is reached by sliding sideways", () => {
+  const all = read("../index.css");
+  const rule = all.match(/\.vt-legend-float \.vt-legend-airlines \{([^}]*)\}/)?.[1] ?? "";
+  assert.doesNotMatch(rule, /nowrap|overflow-x/);
+  assert.match(all, /\.vt-satfinder-groups \{ display: flex; flex-wrap: wrap;/);
+  assert.match(all, /\.vt-legend-float \.vt-satfinder-chip \{[^}]*flex: none; max-width: 100%; white-space: nowrap; \}/);
+});

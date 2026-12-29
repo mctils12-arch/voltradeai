@@ -198,6 +198,7 @@
   /* the padding above holds the name's 44 px: a row paints nothing outside itself (content-visibility) */
   .vt-layer-panel .vt-layer-row { padding-block: 12.5px 9px; contain-intrinsic-size: auto 92px; }
   .vt-layer-panel .vt-layer-name { min-width: 0; overflow-wrap: anywhere; }
+  .vt-layer-panel-head .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
 
   /* ITS LONG GROUPS (2026-12-29; owner: "we have so many in some that it just doesn't work"). Every layer is listed, up
      to 37 in a group, so the heading of the group you are in stays on top while its rows go by; tapping it there closes

@@ -19917,7 +19917,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                         onChange={(e) => setCelestialScale({ s: sizeSliderToMult(Number(e.target.value)) })}
                       />
                     </label>
-                    <span style={{ display: "inline-flex", gap: 6 }}>
+                    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
                       <button
                         className={`vt-preset-pill${isTrueScale(celScale) ? " vt-preset-pill-on" : ""}`}
                         aria-pressed={isTrueScale(celScale)}

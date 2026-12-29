@@ -8393,6 +8393,11 @@ async function main() {
             const oy = getComputedStyle(panel).overflowY;
             if (!/(auto|scroll)/.test(oy)) fails.push("self-see: panel overflows without internal scrolling");
           }
+          // 2026-12-29 (owner): the X stood half off his phone and the list slid sideways
+          if (panel.scrollWidth > panel.clientWidth) {
+            const wide = [...panel.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > pr.right + 0.5).slice(0, 3).map((e) => `<${e.tagName.toLowerCase()} class='${String(e.className).slice(0, 30)}'>`);
+            fails.push(`self-see: the panel slides sideways by ${panel.scrollWidth - panel.clientWidth}px (${wide.join(", ")})`);
+          }
           for (const id of ids) {
             const row = panel.querySelector(`[data-vt-layer="${id}"]`);
             if (!row) { fails.push(`self-see: registered layer '${id}' has no reachable panel row`); continue; }
@@ -8646,7 +8651,7 @@ async function main() {
                 open: !!body, sideways: body ? body.scrollWidth - body.clientWidth : 0, minFont, smallText, notes,
                 grip: (() => { const g = f.querySelector(".vt-legend-float-bar"); return g ? getComputedStyle(g).display : "none"; })(),
                 field: fcs ? { bg: fcs.backgroundColor, font: parseFloat(fcs.fontSize), h: Math.round(field.getBoundingClientRect().height) } : null,
-                airH: air ? Math.round(air.getBoundingClientRect().height) : null, chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
+                airCut: air ? [...air.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(), a = air.getBoundingClientRect(); return q.left < a.left - 0.5 || q.right > a.right + 0.5 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent) : [], chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
             });
             let lg = await read();
             if (!lg || !lg.open) fail("the legend is not open after the parity step");
@@ -8666,7 +8671,7 @@ async function main() {
                 if (lg.field.font < 16) fail(`the Find plane field is ${lg.field.font}px: iPhone Safari zooms the page on focus under 16px`);
               }
               if (lg.chipH != null && lg.chipH < 32) fail(`an airline chip is ${lg.chipH}px tall (32px tap floor)`);
-              if (lg.airH != null && lg.airH > 44) fail(`the airline filter wraps to ${lg.airH}px instead of one sideways-scrolling row`);
+              if (lg.airCut.length) fail(`airline names cut off or reached only by sliding sideways: ${lg.airCut.join(", ")}`); // 2026-12-29, owner: every name whole
               // a cut note opens on tap and closes on the next
               if (longNote) {
                 const note = page.locator("[data-vt-legend-float] .vt-legend-note.vt-note-long").first();
