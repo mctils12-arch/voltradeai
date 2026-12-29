@@ -2363,6 +2363,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   display: flex; align-items: center; gap: 10px;
   min-height: 52px; padding: 4px 14px;
   transition: background 0.12s;
+  /* every layer is listed, always: a row scrolled out of sight is neither laid out nor painted */
+  content-visibility: auto; contain-intrinsic-size: auto 76px;
 }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
@@ -3225,14 +3227,12 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   padding: 4px 14px 10px 40px; font-size: 11.5px; color: var(--text-tertiary);
   line-height: 1.45;
 }
-/* GROUP_ROW_CAP progressive disclosure (BUILD ORDER 4 #2 panel-scale item):
-   only appears once a group exceeds the row cap — no-op on today's registry. */
-.vt-layer-showmore {
-  display: block; width: 100%; min-height: 44px; padding: 0 14px 0 40px;
+.vt-layer-openwall {
+  display: block; min-height: 44px; padding: 0;
   background: none; border: 0; text-align: left; cursor: pointer;
   color: var(--accent-bright); font-size: 11.5px; font-family: var(--font-mono);
 }
-.vt-layer-showmore:hover { color: var(--text-primary); }
+.vt-layer-openwall:hover { color: var(--text-primary); }
 .vt-layer-desc-src { display: block; margin-top: 3px; font-family: var(--font-mono); font-size: 10.5px; }
 
 /* REGION FAMILY row + REGION PICKER (2026-12-15, Mike: one row per

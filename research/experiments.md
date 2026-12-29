@@ -129109,3 +129109,17 @@ FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share
 NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, 08:19 ET) [PRODUCT] — Every row of the Layers list has a colored symbol, and every layer is listed (client/src/lib/rowShapes.ts new, rowKeep.ts new; layerSymbols.ts, mapIcons.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.2000 on the draft; the next free number at its turn.
+TERRITORY: T-CLIENT, the Layers list and the legend. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "Can we get the symbols to be the same, as in some are colored now and others are not? I like the colored symbols. And get rid of the show X more on the layer sector and just show all, all the time."
+CHANGED, the symbols: 64 layers that put no symbol on the map (rasters, lines, areas, data pages) had a thin gray interface icon. They have a drawing of their own now, in the hand of the map's symbols. The 18 rows that were white or gray because their layer colors by class show one of that layer's own classes. The legend's rows that explain a shape (dams, towers, turbines, readers, refineries, platforms, minerals, coal terminals, infrastructure) take the same color. A gray that means "not stated" stays gray.
+NOT ON THE MAP: the new drawings live outside the map's icon registry, so the map's image atlas does not grow.
+CHANGED, the list: the cap of 12 rows with "+ N more" is gone, for every group and for On now. What the cap was for is met another way: a row out of sight is not laid out or painted (content-visibility); a row that is off is handed back to React as the same element until something it shows changes; closed groups' symbols are drawn while idle.
+HARNESS: the layer-scale battery held the opening list to 30 rows, which was the cap. It now holds it to exactly the rows of the two groups that start open, and fails on any control that hides rows.
+FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or scrolling slower than v1.0.1972 on the owner's PC.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
