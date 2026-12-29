@@ -13,6 +13,7 @@ import { CraftCameraHost } from "./craftCameraHost";
 import { globeHalf, projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
 import { fromVec, frameAt, modelRotation, rangeKmForZoom, zoomForRangeKm, type Craft, type Vec } from "./craftPose";
 
+import { installTerrainCamera, type CameraMapLike } from "../terrainCamera";
 import { GlobeTransform, LngLat, type TestTransform } from "./mapTransformForTests";
 
 beforeEach(() => setGlobeCenterElevationActive(false));
@@ -333,12 +334,45 @@ test("a jump while a closed card is still easing back leaves nothing of the craf
     h.onJump((o) => { height = m.transform.elevation; if (o.center) { m.transform.setZoom(13.6); m.transform.setCenter(new LngLat(...o.center)); } });
     h.host.go("inspect", h.craft()); h.run(240); h.host.cam.tiltBy(40); h.run(120); h.host.leave(); h.run(wait);
     assert.ok(h.host.active && m.transform.elevation > 1000, `still on its way down after ${wait} frames: ${h.host.active} ${m.transform.elevation}`);
-    m.jumpTo({ bearing: 10 }); assert.ok(h.host.active && height > 1000, "a jump that names no place passes and ends nothing");
+    m.jumpTo({ bearing: 10 }); assert.ok(h.host.active && Number.isNaN(height), "a jump that names no place never reaches the map, and ends nothing");
     m.jumpTo({ center: [21.43, 61.13], zoom: 13.6 });
     assert.equal(height, 0, `${wait} frames in: on the ground before it jumps`); assert.ok(!h.host.active);
     h.run(90);
     assert.ok(Math.abs(m.transform.center.lat - 61.13) < 1e-6 && m.transform.elevation === 0, "and nothing pulls the view back");
     assert.equal(m.jumpTo, h.jumpTo, "the map's own jump is its own again");
+  }
+});
+
+test("3D ground on: the view goes past the horizon and under the craft with no frame from anywhere else", async () => {
+  // live, 2026-12-29: the guard that keeps the camera out of the mountains took the craft for a place on the ground and
+  // jumped the map to a flat view at sea level, eight times a second, for as long as the view looked past the horizon
+  const breath = () => new Promise((r) => setTimeout(r, 1));
+  for (const [name, at] of Object.entries(CRAFTS)) for (const size of [DESK, PHONE]) for (const kind of ["craft", "orbit", "inspect"] as const) {
+    const h = hostRig(size, at), m = h.m as unknown as CameraMapLike & { transform: TestTransform; clamped: boolean };
+    const on: Record<string, ((e: never) => void)[]> = {}; let jumps = 0;
+    Object.assign(m, {
+      terrain: { getElevationForLngLatZoom: () => 0 }, _elevateCameraIfInsideTerrain: () => ({}), isMoving: () => false, getTerrain: () => ({ source: "dem" }),
+      on: (t: string, f: (e: never) => void) => { (on[t] ??= []).push(f); }, off() {},
+    });
+    Object.defineProperty(m, "_centerClampedToGround", { get: () => m.clamped });
+    const fire = h.m.fire; h.m.fire = (t: string) => { fire(t); on[t]?.forEach((f) => f({} as never)); };
+    m.jumpTo = () => { // MapLibre's own with terrain: the centre goes to the ground, then the guard, then "arrived"
+      jumps++; const t = m.transform; t.setElevation(0);
+      const l = m._elevateCameraIfInsideTerrain!(t as never); if (l.pitch != null) t.setPitch(l.pitch); if (l.zoom != null) t.setZoom(l.zoom);
+      h.m.fire("moveend"); return m;
+    };
+    const off = installTerrainCamera(m, 0)!;
+    h.host.go("craft", h.craft()); h.run(90); if (kind !== "craft") { h.host.go(kind, h.craft()); h.run(90); }
+    let last = m.transform.pitch;
+    for (let i = 0; i < 130; i++) {
+      h.host.cam.tiltBy(1.5); h.run(1);
+      on.data?.forEach((f) => f({ sourceId: "dem", tile: {} } as never)); if (i % 6 === 0) { h.m.fire("moveend"); await breath(); }
+      const t = m.transform; // as it is drawn after everything else had its say
+      assert.ok(t.elevation > 100_000 && Math.abs(t.pitch - last) < 4 && h.off() < 0.05, `${name}, ${size.w}px, ${kind}, step ${i}: tilt ${last.toFixed(1)} -> ${t.pitch.toFixed(1)}, height ${t.elevation}`);
+      last = t.pitch;
+    }
+    assert.ok(last > 170 && jumps === 0, `straight up at the end (${last.toFixed(0)}), ${jumps} jumps`);
+    off();
   }
 });
 
