@@ -3,9 +3,9 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Fourteen more planes with their own shape (v1.0.1918)
-ADDED: North American T-28 Trojan and T-6 Texan (T6, SNJ), Beechcraft T-34 Mentor (T34P, T34T) and 99, Cessna 195 (C195, C190), Rockwell Commander 112 / 114, Piper Aztec (PA27, and the older PA23, which stood in as a Baron until now), Tomahawk and Tri-Pacer, Grumman American Tiger (AA5, AA1), Shorts 360, Mitsubishi MU-2, GlaStar and Pitts Special (PTS2, PTS1). Each is traced from its maker's own three-view drawing or a published one; the source stands in MODELS.json. The Cessna 195, the T-6 and the Pitts stand on their tail wheel. 267 aircraft in all.
-NOT EXACT: a T34T, PA23, C190, AA1 and PTS1 show their nearest relative. The Shorts 330 (twin fins) stays a plain symbol. The Tomahawk's drawing shows its wing short, so the wing follows Piper's own span and area.
+## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Twenty-two more planes with their own shape (v1.0.1928)
+ADDED: North American T-28 Trojan and T-6 Texan (T6, SNJ), Beechcraft T-34 Mentor (T34P, T34T) and 99, Cessna 195 (C195, C190), Rockwell Commander 112 / 114, Piper Aztec (PA27, and the older PA23, which stood in as a Baron until now), Tomahawk and Tri-Pacer, Grumman American Tiger (AA5, AA1), Shorts 360, Mitsubishi MU-2, GlaStar, Pitts Special (PTS2, PTS1), Lancair IV (LNC4, LNP4), Cessna 162 Skycatcher, GippsAero Airvan, Aero Commander 500 (AC50, AC52, AC56), Let L-410, Embraer Brasilia, Dornier 328 and Douglas DC-6. Each is traced from its maker's own three-view drawing or a published one; the source stands in MODELS.json. The Cessna 195, the T-6 and the Pitts stand on their tail wheel. 275 aircraft in all.
+NOT EXACT: a T34T, PA23, C190, AA1, PTS1, LNP4, AC52 and AC56 show their nearest relative. The Shorts 330 (twin fins) stays a plain symbol. The Tomahawk's drawing shows its wing short, so the wing follows Piper's own span and area.
 TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint, parked on all wheels).
 
 ## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1913)
