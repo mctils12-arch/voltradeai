@@ -43,6 +43,7 @@
 // `.default` gives the real API object under BOTH toolchains — the one import
 // form that survives the test runner and the browser build alike.
 import * as AstronomyNS from "astronomy-engine";
+import { holdGl, releaseGl } from "../glContexts";
 import { surfacePixelRatio } from "../deviceTier";
 const Astronomy: typeof AstronomyNS =
   (AstronomyNS as unknown as { default?: typeof AstronomyNS }).default ?? AstronomyNS;
@@ -709,6 +710,7 @@ export function mountCelestialSky(
     // objects — resurrection on a mid-reset-episode driver is how restart
     // loops start, the round-15 auto-reload lesson).
     canvas.addEventListener?.("webglcontextlost", (e) => {
+      if (disposed) return; // our own dispose gave the surface back: nothing was lost
       try { e.preventDefault(); } catch {}
       renderFailed = true; // stops the render loop safely (existing latch)
       try { opts.onContextLost?.(); } catch {}
@@ -766,6 +768,7 @@ export function mountCelestialSky(
     gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: false }) as
       WebGL2RenderingContext | null;
     if (!gl) throw new Error("celestialSky: WebGL2 unavailable");
+    holdGl(gl, "sky");
     sunProg = compile(BILLBOARD_VS, SUN_FS, BILLBOARD_ATTRS,
       ["u_viewProj", "u_center", "u_right", "u_up", "u_radius", "u_coreFrac", "u_glare", "u_alpha"]);
     moonProg = compile(BILLBOARD_VS, MOON_FS, BILLBOARD_ATTRS,
@@ -1055,6 +1058,7 @@ export function mountCelestialSky(
           if (bufPaths) gl.deleteBuffer(bufPaths);
           for (const p of [sunProg, moonProg, planetProg, lineProg]) if (p) gl.deleteProgram(p.prog);
         } catch { /* context already lost */ }
+        releaseGl(gl); // now, not when the browser gets round to it: every tilt opens a new one, and past 16 the map loses its own
       }
       try { canvas.remove(); } catch { /* detached */ }
     },
