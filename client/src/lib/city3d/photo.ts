@@ -7,6 +7,7 @@ import earcut from "earcut";
 import type { CityPhotoSet } from "@shared/cityPhotoSets";
 import { PHOTO_WATER } from "./photoWater.ts";
 import { copies, packedBytes } from "./bc7.ts";
+import { COL_M, PLAN_W, ROW_M } from "./plan.ts";
 import type { PhotoAsk, PhotoSaid } from "./photoWorker.ts";
 
 /** x, y: metres east and north of the set's anchor; z above the sea; yaw from north to the east, pitch up, roll, in degrees; f: focal length, cx, cy: how far the lens's middle is off the picture's, in pixels; k: how the lens bends */
@@ -23,7 +24,8 @@ export interface PhotoNot { x: number; y: number; r: number; photos: number[]; b
  * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
  * metres from the anchor one after another, holes after their outline: the photos stop there, a river has another color in each */
 export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; water?: readonly (readonly (readonly number[])[])[] }
-export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
+export const PHOTO_MAX = 8, NOT_MAX = 24;
+export { COL_M, PLAN_W, ROW_M };
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
 export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[]; more: PhotoMore } {
   return {
