@@ -2,8 +2,9 @@
 // place being looked at, with a second picture of heights from above for the dim light between tall buildings. Both are
 // drawn again only when the view moves on or tiles come and go, never every frame.
 import { DepthTexture, FloatType, HalfFloatType, LessEqualCompare, LinearFilter, LinearMipmapLinearFilter, Matrix4, NearestFilter, OrthographicCamera, RGBAFormat, Vector3, Vector4, WebGLRenderTarget, type Scene, type WebGLRenderer } from "three";
+import { SUN_WAY } from "./treeTile";
 
-export const SUN = new Vector3(-0.74, -0.40, 0.60).normalize();
+export const SUN = new Vector3().fromArray(SUN_WAY);
 const FAR = 5200, AGAIN_MS = 350;
 
 export class CityLight {

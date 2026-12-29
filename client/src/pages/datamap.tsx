@@ -160,9 +160,14 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
+import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
+import { heldGl } from "@/lib/glContexts";
+import { graphicsNow, isStrained, noteLoss } from "@/lib/graphicsState";
+import { GraphicsLost } from "@/components/GraphicsLost";
 import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
 import { KindBadge } from "@/components/KindBadge";
 import { YearBar } from "@/components/YearBar";
@@ -224,6 +229,7 @@ import { chipStyles } from "@/lib/cardChips";
 import { backView, hasLandFacts, layerOfCard, plainTitle, trailIsFor } from "@/lib/cardRules";
 import { EscOrder } from "@/lib/escOrder";
 import { AIRPORT_ZOOM, airportOnlyCard, fetchAirportWx } from "@/lib/search/airportCard";
+import { airportOfCard } from "@/lib/air/airportCode";
 import { bestSat, type AirportPick } from "@/lib/search/mapSearch";
 import { ChevronDown, ChevronUp, ExternalLink, TriangleAlert } from "lucide-react";
 import type { ShipHit } from "@/lib/search/shipFind";
@@ -258,14 +264,20 @@ import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, nearsField, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLabelMatch } from "@/lib/labelMatch";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
+import { installLineNames } from "@/lib/lineNames";
+import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
+import { installSettledTiles } from "@/lib/settledTiles";
+import { installDateLine } from "@/lib/dateLine";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -1126,11 +1138,7 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
     fatalFrameMs: g(() => (frameLast ? Math.round(performance.now() - frameLast) : null)),
     frames: g(() => frameStats()),
     // how many live WebGL contexts share this page's GPU budget
-    glContexts: g(() => [...document.querySelectorAll("canvas")]
-      .filter((c) => {
-        try { return !!((c as HTMLCanvasElement).getContext("webgl2", { failIfMajorPerformanceCaveat: false })
-          || (c as HTMLCanvasElement).getContext("webgl")); } catch { return false; }
-      }).length),
+    glContexts: g(() => ["map", ...heldGl()]), // counted, not asked: getContext on a bare canvas opens one
     lossOrdinal: g(() => {
       try { return (JSON.parse(window.localStorage.getItem(GL_LOSS_LOG_KEY) ?? "[]") as unknown[]).length + 1; }
       catch { return null; }
@@ -1156,8 +1164,10 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
   return snap;
 }
 
-const WEBGL_BLOCKED_MSG =
-  "The browser blocked 3D graphics for this page (usually after a graphics driver hiccup, or because hardware acceleration is off). Reload the page to recover; if it keeps happening, enable hardware acceleration in your browser settings (chrome://settings → System) and check chrome://gpu.";
+const glStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
+const glStrained = (): boolean => isStrained(glStore(), Date.now());
+/** stands for "no 3D"; components/GraphicsLost writes the words */
+const WEBGL_BLOCKED_MSG = "no 3D graphics";
 const GLOBE_PREF_KEY = "vt-map-globe";
 const readGlobePref = (): boolean => {
   try {
@@ -1271,7 +1281,7 @@ const LAYER_GROUP: Record<string, string> = {
   storm_reports: "environmental",
   hurricanes: "environmental",
   lightning: "environmental",
-  spaceweather: "environmental", meteors: "environmental",
+  spaceweather: "environmental", radiation_belts: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
@@ -2513,7 +2523,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2663,6 +2673,13 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.radiation_belts && (
+                  <>
+                    <span className="vt-legend-chip"><i style={{ background: "#ff9a4d" }} /> Inner belt: fast protons</span>
+                    <span className="vt-legend-chip"><i style={{ background: "#59b8ff" }} /> Outer belt: fast electrons</span>
+                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. How bright each belt is comes from what three NOAA and partner satellites counted: GOES today, MetOp-B and MetOp-C a few days back. NASA's AE-8/AP-8 average model fills in between them. The wisps are for looks.</span>
                   </>
                 )}
                 {enabled.surfacewater && (
@@ -2967,6 +2984,7 @@ const LegendPanel = memo(function LegendPanel({
                   </span>
                 ))}
                 <span className="vt-legend-note">chips decode OUR depth tint (drawn at low opacity); the dominant coloring + ridge texture beneath is GEBCO_2024 shaded relief (15 arc-sec) with its own depth palette — ship soundings + satellite-gravity interpolation; indicative depths, not for navigation · land shows GEBCO's hypsometric tint while drained · turn on Terrain (3D relief) to make the basins physically sink</span>
+                {enabled.submarine_cables && <span className="vt-legend-note">Cables lie at their real depth under clear water: tilt the map and zoom in to see it. The depth is the sea floor's, from NOAA's public ETOPO1 model at each point of the mapped route; the exact depth of a cable isn't published, and it lies on the floor or just under it. Heights are stretched by the terrain setting; the numbers are true.</span>}
               </div>
             </div>
           )}
@@ -4599,6 +4617,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       return { ...s, [id]: { status, count, note } };
     });
   }, []);
+  useRadiationBelts({ mapRef, mapReady, enabled: !!enabled.radiation_belts, spaceActiveRef, spaceHandleRef, setStatus, poll: pollWhenVisible });
+  useCableDepth({ mapRef, mapReady, enabled: !!(enabled.seafloor && enabled.submarine_cables) });
   useEffect(() => {
     const iv = window.setInterval(() => {
       setRuntime((s) => {
@@ -4835,7 +4855,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
+        installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
+        // A source that has all the view needs is passed over (lib/settledTiles.ts),
+        // and a tilted globe at the 180° line asks for the tiles in view only (lib/dateLine.ts).
+        installSettledTiles(map);
+        installDateLine(map);
         // While layers arrive: their data goes to the map workers in one copy and
         // the graphics programs are built beside the page (lib/mapOpening.ts).
         installMapOpening(map);
@@ -4844,6 +4869,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installGroundLookups(map);
         // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
         installCanvasSize(map);
+        // Names along roads, rails and rivers: the same places, worked out on plain
+        // numbers, without the ground's height at every bend (lib/lineNames.ts).
+        installLineNames(map);
+        installNameDraw(map); // names and icons: each setting sent once (lib/nameDraw.ts)
+        // A fast zoom out: wider tiles of every layer are ready, and the levels on
+        // the way aren't asked for (lib/wideTiles.ts).
+        installWideTiles(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -5000,6 +5032,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const layerNameRef = useRef(layerName);
   layerNameRef.current = layerName;
   const layerHeight = useMemo(() => layerHeights(layers), [layers]);
+  const openAirportRef = useRef<((a: AirportPick, stay?: boolean) => void) | null>(null);
   const tapPick = useTapPick({
     mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
     openLine: (c, e) => {
@@ -5022,6 +5055,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
     },
     card: detail ? `${detail.kind}|${detail.title}` : null,
+    airports: AIRPORT_COORDS,
+    // a tap on the field: the map stays where it is, and the open card of the same airport stays open
+    openAirport: (code) => {
+      const d = detailRef.current, a = AIRPORT_COORDS[code];
+      if (!(d && airportOfCard(d.dossierKey, AIRPORT_COORDS) === code)) openAirportRef.current?.({ code, lat: a.lat, lon: a.lon }, true);
+    },
   });
 
   // TAP-AWAY DISMISS (2026-07-18 directive §1): a map click that NO layer
@@ -5596,6 +5635,15 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // surface the honest reload banner instead of a silent blank canvas
     let lostTimer: number | null = null;
     const canvas = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    // a run of failures ends with the browser switching 3D off for every site (lib/graphicsState): after the second, the
+    // 3D ground stays off and the sky is not opened again until it has been quiet; the reader can turn the ground back on
+    let easeTimer: number | null = null;
+    const easeOff = () => {
+      if (!glStrained()) return;
+      setEnabled((s) => (s.terrain || s.seafloor ? { ...s, terrain: false, seafloor: false } : s));
+      noteDevice("strained", true);
+    };
+    easeOff(); // the page may have been reloaded by such a run
     const onCtxLost = () => {
       // FIRST, before any recovery decision: record what was resident. The
       // space/moon view is the newest suspect — MapLibre keeps the DEM mesh,
@@ -5611,6 +5659,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         projection: (() => { try { return ((map as any).getProjection?.() || {}).type ?? null; } catch { return null; } })(),
         styleLayers: (() => { try { return map.getStyle()?.layers?.length ?? null; } catch { return null; } })(),
       });
+      noteLoss(glStore(), Date.now());
       if (lostTimer != null) window.clearTimeout(lostTimer);
       lostTimer = window.setTimeout(() => {
         // AUTO-RECOVERY, SAFELY (live incident 2026-07-22: pushing exag to
@@ -5632,7 +5681,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             .filter((t) => Date.now() - t < 10 * 60_000);
         } catch {}
         const sinceLoad = performance.now();
-        if (recent.length < 1 && sinceLoad > 30_000) {
+        if (recent.length < 1 && sinceLoad > 30_000 && graphicsNow() === "ok") { // a reload into a browser with 3D off is a dead page
           try {
             window.sessionStorage.setItem(GUARD, JSON.stringify([...recent, Date.now()]));
             // shed the heaviest GPU load so the reload can't re-crash
@@ -5647,6 +5696,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const onCtxBack = () => {
       if (lostTimer != null) { window.clearTimeout(lostTimer); lostTimer = null; }
       setGlLost(false);
+      easeTimer = window.setTimeout(easeOff, 1500); // once the restored style stands
     };
     canvas?.addEventListener("webglcontextlost", onCtxLost);
     canvas?.addEventListener("webglcontextrestored", onCtxBack);
@@ -5658,6 +5708,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       stopFrameRecorder();
       stopKeeper();
       if (lostTimer != null) window.clearTimeout(lostTimer);
+      if (easeTimer != null) window.clearTimeout(easeTimer);
       canvas?.removeEventListener("webglcontextlost", onCtxLost);
       canvas?.removeEventListener("webglcontextrestored", onCtxBack);
       try { map.off("webglcontextrestored" as any, onRestore); } catch {}
@@ -6376,7 +6427,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // selected FAA airport (programs, restrictions, runways and rates). The card's dossier key carries the airport's
   // FAA code ("faaairport:<CODE>:<time>"). Fetch, refresh, teardown and the row live in components/AirportTraffic.tsx.
   const airportTraffic = useAirportTraffic({
-    code: detail?.kind === "faaairport" ? (/^faaairport:([A-Z0-9]{3,4}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
+    code: detail?.kind === "faaairport" || detail?.kind === "airportwx" ? airportOfCard(detail.dossierKey, AIRPORT_COORDS) : null,
   });
   // AIRPORT WEATHER (2026-12-16): the METAR/trend/TAF row — full on the airport-weather card, compact on the
   // FAA airport card (the tie: its Weather button opens the weather card and turns the layer on).
@@ -7628,14 +7679,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   }, []);
   /** A picked airport: the map goes there and its card opens, its weather report or else its FAA card. */
   const airportAskRef = useRef<AbortController | null>(null);
-  const openAirportCb = useCallback((a: AirportPick) => {
+  const openAirportCb = useCallback((a: AirportPick, stay = false) => { // stay: the airport is already under the finger
     airportAskRef.current?.abort();
     const ac = new AbortController();
     airportAskRef.current = ac;
     stopSatFocusRef.current?.();
     setDetail(null);
     clearTrail();
-    fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
+    if (!stay) fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
     void (async () => {
       const det = await fetchAirportWx(a.code, { signal: ac.signal });
       if (ac.signal.aborted || detailRef.current) return; // another pick, or another card, came first
@@ -7645,6 +7696,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setDetail]);
+  openAirportRef.current = openAirportCb;
   /** Satellites are off and the search wants one: the layer goes on, and its best match opens once the list is here. */
   const satAskRef = useRef<{ q: string; note: (n: string | null) => void } | null>(null);
   const turnOnSatsCb = useCallback((q: string, note: (n: string | null) => void): string => {
@@ -8172,7 +8224,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !cityShown) return;
-    const layer = new CityLayer({ map, phone: handheld(window.innerWidth, window.innerHeight, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    const layer = new CityLayer({ map, phone: handheld(window.screen.width, window.screen.height, window.matchMedia?.("(pointer: coarse)").matches ?? false), memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
@@ -9483,7 +9535,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       try { delete (window as any).__vtCelestial; } catch {}
     };
     const check = () => {
-      if (disposed || BOOT_SAFE) return;
+      if (disposed || BOOT_SAFE || glStrained()) return;
       const p = map.getPitch();
       if (p >= SKY_PITCH_ON) {
         if (downTimer != null) { window.clearTimeout(downTimer); downTimer = null; }
@@ -12502,8 +12554,26 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
+    /** Zoomed out to a wide view: the planes the last wide answer had, now, not after the
+     *  next answer (lib/air/globalFeed.ts atOnce: each row keeps its age). */
+    const showLastWide = () => {
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (!airFeed || !hsrc || opts.fastWhen?.() === true) return; // an open card's plane never goes back in time
+      const b = map.getBounds();
+      const d = airFeed.atOnce({ north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() }, map.getZoom());
+      if (!d) return;
+      const dd = opts.transformData ? opts.transformData(d) : d;
+      lastPayload = dd; vectorsCurrent = false; glideTrimmed = false;
+      glideAnchor = performance.now(); lastGlideDt = -1;
+      const features = opts.toFeatures(dd);
+      hsrc.setData({ type: "FeatureCollection" as const, features });
+      drawnMark = { at: Date.now(), view: "last wide answer", count: features.length, state: "held" }; // any answer is written over it
+      heldNewer = false; heldMark = null;
+      bumpPerf(SOURCE_WRITE_METRIC.written);
+    };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
+      try { showLastWide(); } catch (e) { console.warn(`[${id}] last wide view failed:`, e); }
       moveDebounce = window.setTimeout(() => {
         try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
@@ -12520,7 +12590,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           if (!isNewQuestion(lastFetch, lastFailedAsk, next)) return;
         } catch {}
         void cycle(false);
-      }, 400);
+      }, airFeed?.isGlobal() ? 150 : 400); // the wide feed answers from the server's memory, and only with what changed
     };
     map.on("moveend", onMove);
     // Lazy vector build: crossing into vector-visible zoom between ticks
@@ -17897,6 +17967,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
   };
   const interfaceIcon = (id: string) =>
+    id === "radiation_belts" ? <Orbit size={15} /> :
     id === "imagery" ? <Satellite size={15} /> :
     id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
@@ -19482,15 +19553,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       )}
       {/* GL context died and never came back — honest recovery path
           instead of a silent blank canvas (2026-07-21) */}
-      {glLost && (
-        <div className="vt-gl-lost" role="alert">
-          <div className="vt-gl-lost-card">
-            <strong>3D rendering lost</strong>
-            <p>The browser's graphics context died twice in a short window (GPU reset or driver failure) — the map already tried one automatic recovery. Reloading rebuilds it; your layers and view are remembered.</p>
-            <button onClick={() => window.location.reload()}>Reload the map</button>
-          </div>
-        </div>
-      )}
+      {glLost && <div className="vt-gl-lost"><GraphicsLost /></div>}
       {/* every fidelity adaptation stays visible (deviceTier honesty contract,
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
@@ -19594,27 +19657,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           layers panel beside the version-skew banner. */}
       {mapError && (
         <div className="vt-map-skeleton">
-          <div className="vt-gl-lost-card" role="alert">
-            <strong>{mapError === WEBGL_BLOCKED_MSG ? "3D map unavailable" : "Map error"}</strong>
-            <p>{mapError}</p>
-            {mapError === WEBGL_BLOCKED_MSG && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <button onClick={() => window.location.reload()}>Reload the page</button>
-                {/* the crash is not reproducible on a software renderer, so the
-                    only way to root-cause it is the real machine's own record */}
-                <button
-                  style={{ background: "transparent", border: "1px solid rgba(148,163,184,.4)", color: "#cbd5e1" }}
-                  onClick={() => {
-                    let text = "";
-                    try { text = window.localStorage.getItem("vt-gl-loss-log") ?? "[]"; } catch { text = "[]"; }
-                    try { void navigator.clipboard?.writeText(text); } catch { /* fall through */ }
-                    // eslint-disable-next-line no-console
-                    console.error("[VT GL-LOSS LOG]", text);
-                  }}
-                >Copy diagnostics</button>
-              </div>
-            )}
-          </div>
+          {mapError === WEBGL_BLOCKED_MSG ? <GraphicsLost /> : (
+            <div className="vt-gl-lost-card" role="alert"><strong>Map error</strong><p>{mapError}</p></div>
+          )}
         </div>
       )}
 
@@ -20888,6 +20933,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             </div>
             </NoSignalPlan>
           )}
+          {/* the landing itself, while it is news: which runway, and when it should be in (components/RunwayStatus.tsx) */}
+          {detail.kind === "aircraft" && tripReplay == null && runwayStatus.landingRow}
           {detail.kind === "oceansensor" && detail.argoId && (
             <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
               <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
@@ -20999,7 +21046,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {detail.kind === "aircraft" && tripReplay == null && planChanges.row}
           {/* an FAA airport: ground stops and delay programs, restrictions, runways and rates from the FAA's
               traffic-management feed — components/AirportTraffic.tsx */}
-          {detail.kind === "faaairport" && airportTraffic.row}
+          {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportTraffic.row}
           {/* METAR, recent trend and TAF — components/AirportWeather.tsx (compact on the FAA card, full on its own) */}
           {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportWeather.row}
           {/* instrument procedures: filed DP/STAR, suggested approaches, CIFP
