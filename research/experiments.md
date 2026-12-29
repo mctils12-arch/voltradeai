@@ -129065,3 +129065,12 @@ NOT CHECKED: those three in a browser; their drawn walls are the ones on the liv
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (own finding, on the owner's "I should be able to have all the layer on as well and have speed") [REPAIR] — A large window that turns works out the 3D ground piece by piece (v1.0.1995)
+**MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, v1.0.1969, all 296 layers on 3D ground, map turning, the PC in a slow spell).** Every part of a frame with the page's and the chip's time apart. At 1280x551: 24.6 frames a second, page 35.7 ms, chip 9.7. At 2560x1440: 12.7 frames, page 70.3, chip 32.2. What the page's time went to in the large window: names and icons 10.1, each source's tiles 10.4, placing labels 8.9, sorting the sources into the pieces of ground 6.6, drawing new ground pictures 6.0 (the chip 10.2), lists of tiles 4.9, new tiles 4.9. No single cause. Sorting grew most: 1.2 to 6.6 ms for 2.3 times the points.
+**Why it grew:** which tiles of a source lie on which piece of ground was kept while the pieces in view stayed the same. A small window has 10 pieces, a large one 22, and in a turning map one of 22 comes or goes on most frames. Then all of it was worked out again, for every source.
+**Before:** one piece new, everything sorted again. **After:** only the new piece is, and for a source whose own tiles changed only the lists that differ are written again (loadedMap.ts A and J).
+**Checked:** MapLibre's own class run beside it, two flights of 400 and 500 frames with pieces, tiles, colours and layers coming and going: the same tiles on every piece, the same pieces drawn again, frame by frame. On the bench, 100 sources and 22 pieces, one new on every frame: 1.83 and 2.00 ms, now 0.71 and 0.66. **Not checked yet:** the gain in his browser.
+**Tried and left out:** reading MapLibre's tiles directly for the lists of tiles in view, and an angle within which an order stands. 137 sources of 40 tiles on the bench: 0.80 to 0.72 ms with eight of them changing. Not worth the code.
+**Rollback:** revert.
+STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.

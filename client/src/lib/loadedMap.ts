@@ -103,6 +103,7 @@ const isActive = (l: LayerLike, inView: Set<string>) => !l.source || l.type === 
 interface Canonical { x: number; y: number; z: number }
 interface TileId { key: string; canonical: Canonical }
 interface TerrainTiles {
+  getTerrainCoords?(tileID: TileId, ranges: null): Record<string, { key: string }>;
   _renderableTilesKeys?: string[];
   _tiles?: Record<string, { tileID: TileId }>;
   _getTerrainCoordsForRegularTile?(tileID: TileId): Record<string, unknown>;
@@ -120,22 +121,36 @@ export function terrainTileMatches(manager: object | null | undefined): Restore 
   const proto = Object.getPrototypeOf(manager) as TerrainTiles & { __vtMatches?: true };
   const stock = proto._getTerrainCoordsForRegularTile;
   if (typeof stock !== "function" || proto.__vtMatches) return none;
-  const memo = new WeakMap<object, { keys: string[]; signature: string; byTile: Map<string, Record<string, unknown>> }>();
+  // In a large window that turns, some piece of the ground comes or goes on most frames. What a tile
+  // touches is then brought up to date for those pieces, not worked out again for all of them.
+  interface Memo { keys: string[]; signature: string; turn: number; gone: string[]; come: string[]; byTile: Map<string, { turn: number; r: Record<string, unknown> }> }
+  const memo = new WeakMap<object, Memo>();
   proto._getTerrainCoordsForRegularTile = function (this: TerrainTiles, tileID: TileId) {
     const keys = this._renderableTilesKeys, tiles = this._tiles;
     if (!keys || !tiles) return stock.call(this, tileID);
     let m = memo.get(this);
-    if (!m || m.keys !== keys) {
+    if (!m) memo.set(this, m = { keys, signature: keys.join(), turn: 0, gone: [], come: [], byTile: new Map() });
+    else if (m.keys !== keys) {
       const signature = keys.join();
-      if (!m || m.signature !== signature) memo.set(this, m = { keys, signature, byTile: new Map() });
-      else m.keys = keys;
+      if (m.signature !== signature) {
+        const was = new Set(m.signature.split(",")), is = new Set(keys);
+        m.gone = [...was].filter((k) => !is.has(k)); m.come = keys.filter((k) => !was.has(k));
+        m.signature = signature; m.turn++;
+        if (m.byTile.size > 4000) m.byTile.clear(); // far more than any view has
+      }
+      m.keys = keys;
     }
-    let r = m.byTile.get(tileID.key);
-    if (!r) {
-      const touching = keys.filter((k) => tilesTouch(tiles[k].tileID.canonical, tileID.canonical));
-      r = stock.call({ _renderableTilesKeys: touching, _tiles: tiles } as TerrainTiles, tileID);
-      m.byTile.set(tileID.key, r);
+    const on = (some: string[]) => stock.call({ _renderableTilesKeys: some.filter((k) => tilesTouch(tiles[k].tileID.canonical, tileID.canonical)), _tiles: tiles } as TerrainTiles, tileID);
+    const e = m.byTile.get(tileID.key);
+    if (e?.turn === m.turn) return e.r;
+    if (e && e.turn === m.turn - 1) {
+      for (const k of m.gone) delete e.r[k];
+      if (m.come.length) Object.assign(e.r, on(m.come));
+      e.turn = m.turn;
+      return e.r;
     }
+    const r = on(keys);
+    m.byTile.set(tileID.key, { turn: m.turn, r });
     return r;
   };
   proto.__vtMatches = true;
@@ -519,7 +534,9 @@ interface DrapeLike {
 }
 interface DrapedManager extends ManagerLike { getSource?(): { terrainTileRanges?: unknown } | undefined; getState?(): { revision?: unknown } }
 /** what a source had in view last time, and what MapLibre made of it */
-interface Draped { manager: ManagerLike; ids: unknown[]; revision: unknown; coords: Coords; prints: Record<string, string> }
+interface Draped { manager: ManagerLike; ids: TileId[]; revision: unknown; coords: Coords; prints: Record<string, string>; at: number }
+/** the ground tiles a frame has, by name, and which came and went since the frame before */
+interface Ground { signature: string; keys: string[]; by: Map<string, Draped>; come: string[]; gone: string[]; turn: number }
 
 /** J: with terrain on, fills, lines and pictures are drawn into a picture of the
  *  ground. Each frame MapLibre sorts every tile of every source into the ground
@@ -532,36 +549,56 @@ export function drapeDrapedOnly(renderToTexture: object | null | undefined): Res
   const place = (proto.prepareForRender as { [BEFORE_BATCHER]?: { stock: DrapeLike["prepareForRender"] } } | undefined)?.[BEFORE_BATCHER];
   const stock = place ? place.stock : proto.prepareForRender;
   if (typeof stock !== "function") return none;
-  // Which ground tile a source's tiles lie on, and the text that says whether that
-  // changed, were made again for every source on every frame: 2.7 ms for 130 sources
-  // on the test bench. They are kept while the same tiles stand on the same ground.
-  const kept = new WeakMap<object, { ground: string; by: Map<string, Draped> }>();
+  // Which ground tile a source's tiles lie on, and the text that says whether that changed, were made again for every
+  // source on every frame: 2.7 ms for 130 sources on the test bench. They are kept while the same tiles stand on the same
+  // ground. MEASURED 2026-12-29 (owner's PC, 2560x1440, every layer on, turning): still 7.1 ms a frame, since with 22
+  // pieces of ground in view one comes or goes on most frames. Then only that piece is worked out, and for a source whose
+  // own tiles changed only the pieces those lie on.
+  const kept = new WeakMap<object, Ground>();
   const prepare = function (this: DrapeLike, style: StyleLike, zoom: number): void {
-    const { _order: order, _layers: layers, tileManagers: all } = style, keys = this.terrain?.tileManager?._renderableTilesKeys;
+    const { _order: order, _layers: layers, tileManagers: all } = style, tiles = this.terrain?.tileManager, keys = tiles?._renderableTilesKeys, pieces = tiles?._tiles;
     if (!order || !layers || !all) return stock.call(this, style, zoom);
-    const ground = keys?.join(), tiles = this.terrain?.tileManager;
+    const signature = keys?.join();
     let k = tiles && kept.get(tiles);
-    if (tiles && ground !== undefined && k?.ground !== ground) kept.set(tiles, (k = { ground, by: new Map() }));
-    const fresh: Record<string, ManagerLike> = {}, still: Record<string, Draped> = {}, seen: Record<string, Pick<Draped, "ids" | "revision">> = {};
+    if (tiles && pieces && keys && signature !== undefined && k?.signature !== signature) {
+      const was = new Set(k?.keys), is = new Set(keys);
+      kept.set(tiles, (k = { signature, keys: [...keys], by: k?.by ?? new Map(), come: keys.filter((g) => !was.has(g)), gone: [...was].filter((g) => !is.has(g)), turn: (k?.turn ?? 0) + 1 }));
+      for (const [src, d] of k.by) if (k.turn - d.at > 1) k.by.delete(src); // gone from the map, or away
+    }
+    // which of a source's tiles lie on one piece, in the source's order, and how that is written down
+    const lay = (d: Draped, piece: string, ids: readonly TileId[], revision: unknown) => {
+      const g = pieces![piece].tileID.canonical, on: Coords[string] = [];
+      for (const id of ids) if (tilesTouch(g, id.canonical)) { const c = tiles!.getTerrainCoords!(id, null)[piece]; if (c) on.push(c); }
+      if (!on.length) { delete d.coords[piece]; delete d.prints[piece]; return; }
+      const old = d.coords[piece];
+      if (old && d.revision === revision && old.length === on.length && on.every((c, i) => c === old[i])) return;
+      d.coords[piece] = on; d.prints[piece] = `${on.map((c) => c.key).sort().join()}#${revision}`;
+    };
+    const fresh: Record<string, ManagerLike> = {}, mine: Record<string, Draped> = {};
     for (const id of order) {
       const l = layers[id], src = l?.source;
-      if (!src || !DRAPED.has(l.type) || !all[src] || fresh[src] || still[src]) continue;
-      const manager = all[src] as DrapedManager, was = k?.by.get(src);
+      if (!src || !DRAPED.has(l.type) || !all[src] || fresh[src] || mine[src]) continue;
+      const manager = all[src] as DrapedManager;
       // a picture laid over the ground lies on tiles of its own
-      if (!k || !manager.getVisibleCoordinates || !manager.getState || !manager.getSource || manager.getSource()?.terrainTileRanges) { fresh[src] = manager; continue; }
-      const ids = manager.getVisibleCoordinates(), revision = manager.getState().revision;
-      if (was && was.manager === manager && was.revision === revision && was.ids.length === ids.length && ids.every((c, i) => c === was.ids[i])) still[src] = was;
-      else { fresh[src] = manager; seen[src] = { ids, revision }; }
+      if (!k || !pieces || !tiles?.getTerrainCoords || !manager.getVisibleCoordinates || !manager.getState || !manager.getSource || manager.getSource()?.terrainTileRanges) { fresh[src] = manager; k?.by.delete(src); continue; }
+      const ids = manager.getVisibleCoordinates() as TileId[], revision = manager.getState().revision ?? 0;
+      let d = k.by.get(src);
+      const behind = d?.manager === manager ? k.turn - d.at : 2; // a layer that was away may have missed some
+      if (!d || behind > 1) k.by.set(src, (d = { manager, ids: [], revision: undefined, coords: {}, prints: {}, at: 0 }));
+      const same = behind < 2 && d.revision === revision && d.ids.length === ids.length && ids.every((c, i) => c === d!.ids[i]);
+      if (behind === 1) for (const g of k.gone) { delete d.coords[g]; delete d.prints[g]; }
+      if (!same || behind) for (const g of same ? k.come : k.keys) lay(d, g, ids, revision);
+      d.ids = ids; d.revision = revision; d.at = k.turn;
+      mine[src] = d;
     }
     stock.call(this, Object.create(style, { tileManagers: { value: fresh } }) as StyleLike, zoom);
     const { _coordsAscending: coords, _rttFingerprints: prints } = this;
-    if (!k || !coords || !prints) return;
-    for (const src in seen) if (coords[src] && prints[src]) k.by.set(src, { manager: fresh[src], ...seen[src], coords: coords[src], prints: prints[src] });
-    const at = new Map((this._renderableTiles ?? []).map((t) => [t.tileID.key, t]));
-    for (const src in still) {
-      const s = still[src];
-      coords[src] = s.coords; prints[src] = s.prints;
-      for (const key in s.prints) { const t = at.get(key); if (t && t.rttFingerprint[src] !== s.prints[key]) t.rtt = []; }
+    if (!coords || !prints) return;
+    const drawn = (this._renderableTiles ?? []).filter((t) => t.rtt.length);
+    for (const src in mine) {
+      const d = mine[src];
+      coords[src] = d.coords; prints[src] = d.prints;
+      for (const t of drawn) { const p = d.prints[t.tileID.key]; if (p && t.rttFingerprint[src] !== p) t.rtt = []; }
     }
   };
   if (place) { place.stock = prepare; return () => { if (place.stock === prepare) place.stock = stock; }; }
