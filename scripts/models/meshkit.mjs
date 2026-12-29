@@ -17,7 +17,9 @@
 //                    i8x3 normal u8 material     u8x3 rgb u8 ambientOcclusion
 //   .. u16x3 x (hi + lo) indices
 import fs from "node:fs";
+import { basename } from "node:path";
 import zlib from "node:zlib";
+import { lightOf, wantsFar, withFar } from "./far.mjs";
 
 /** surface materials (client shader: lib/models/litShader.ts mirrors these) */
 export const MAT = { PAINT: 0, METAL: 1, GLASS: 2, CELL: 3, FOIL: 4, LIGHT: 5, MATTE: 6, DISC: 7, WINDOW: 8, CORR: 9, HULL: 10, DECK: 11, FOAM: 12, WOOD: 13, TYRE: 14 };
@@ -351,7 +353,8 @@ export function writeVtm2(path, hi, lo, { lengthM = 0, groundM = 0 } = {}) {
   for (let k = 0; k < 3; k++) { head.writeFloatLE(mn[k], 16 + k * 4); head.writeFloatLE(mx[k], 28 + k * 4); }
   head.writeFloatLE(lengthM, 40); head.writeFloatLE(groundM, 44);
   const ib = Buffer.alloc(idx.length * 2); idx.forEach((v, i) => ib.writeUInt16LE(v, i * 2));
-  const out = zlib.gzipSync(packVtm(Buffer.concat([head, ...verts, ib])), { level: 9 });
+  const packed = packVtm(Buffer.concat([head, ...verts, ib]));
+  const out = zlib.gzipSync(wantsFar(basename(path)) && lo ? withFar(packed, lightOf(packed)) : packed, { level: 9 });
   out[9] = 255; // gzip OS byte: identical output on every machine
   fs.writeFileSync(path, out);
   return { verts: verts.length, tHi, tLo, bytes: out.length, mn, mx };

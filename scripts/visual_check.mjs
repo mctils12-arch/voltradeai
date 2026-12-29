@@ -10494,13 +10494,18 @@ async function main() {
       };
       await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 591 ft; not this ship's own design/, "ship");
       // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
+      // look once the view has landed: without a graphics chip a frame can take most of a second, so the flight ends late (12 s at most)
+      const landed = async (least) => {
+        const t0 = Date.now(); await page.waitForTimeout(least); let s = await state(), ms = Date.now() - t0;
+        for (let same = 0; same < 2 && ms < 12000;) { await page.waitForTimeout(400); const n = await state(); same = Math.abs(n.z - s.z) < 0.01 && n.big === s.big ? same + 1 : 0; if (!same) ms = Date.now() - t0; s = n; }
+        return { ...s, ms };
+      };
       const inspect = async (what, size) => {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
-        await press("Inspect"); await page.waitForTimeout(2600);
-        const near = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
-        await press("Stand back"); await page.waitForTimeout(2200);
-        const back = await state(); cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)) };
+        await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
+        await press("Stand back"); const back = await landed(2200);
+        cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
         if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
         return { tapped, near, back };
       };
@@ -10536,6 +10541,19 @@ async function main() {
         if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
+      // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
+      await page.setViewportSize({ width: 1280, height: 551 }); await page.waitForTimeout(1200);
+      const pressInspect = () => page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("1280 x 551: no Inspect on the plane card"));
+      const room = () => page.evaluate(() => {
+        const p = window.__vtMap.getPadding(), c = window.__vtMap.getContainer(), x = (p.left + c.clientWidth - p.right) / 2, y = (p.top + c.clientHeight - p.bottom) / 2;
+        const over = ['.vt-site-card[role="dialog"]', ".vt-legend-float", ".vt-nav-cluster", ".vt-layer-panel"].filter((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && r.width && x > r.left - 60 && x < r.right + 60 && y > r.top - 40 && y < r.bottom + 40; });
+        return { x: Math.round(x), y: Math.round(y), over, legend: !!document.querySelector(".vt-legend-float .vt-legend-body") };
+      });
+      const legendWas = (await room()).legend; await pressInspect(); await page.waitForTimeout(3000);
+      cmInfo.laptop = await room(); await page.screenshot({ path: path.join(OUT, "data-craftmodels-inspect-1280x551.png") }).catch(() => {});
+      if (cmInfo.laptop.over.length) fail(`1280 x 551: the inspected plane stands behind ${cmInfo.laptop.over.join(" and ")}: ${JSON.stringify(cmInfo.laptop)}`);
+      await pressInspect(); await page.waitForTimeout(2200);
+      if ((await room()).legend !== legendWas) fail("1280 x 551: the Legend did not come back after Inspect");
       await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
       // a plane the camera holds, or is still moving in on, is let go by ONE press of Reset view, and that ends Inspect
       cmInfo.reset = [];
