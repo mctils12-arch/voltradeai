@@ -25,6 +25,7 @@
  */
 import fs from "fs";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { WALKFORWARD_ENV_CAPS, type RunOutcome, type WalkforwardExec } from "./walkforward";
@@ -143,7 +144,7 @@ export async function runGtrendsArchive(env: NodeJS.ProcessEnv, exec: Walkforwar
 
 let booted = false;
 
-/** Nightly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Nightly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootGtrendsArchive(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -174,5 +175,6 @@ export function bootGtrendsArchive(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("gtrends_archive_nightly", () => { void tick(); });
   setInterval(() => { void tick(); }, GTRENDS_ARCHIVE_TICK_MS).unref?.();
 }

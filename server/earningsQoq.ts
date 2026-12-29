@@ -31,9 +31,10 @@
  */
 import fs from "fs";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
-import { WALKFORWARD_ENV_CAPS, isoWeekKey, type RunOutcome, type WalkforwardExec } from "./walkforward";
+import { WALKFORWARD_ENV_CAPS, finishedWeek, isoWeekKey, type RunOutcome, type WalkforwardExec } from "./walkforward";
 import { version as pkgVersion } from "../package.json";
 
 export const EARNINGS_QOQ_SUBDIR = "earnings_qoq";
@@ -169,7 +170,7 @@ export function earningsQoqStatus(env: Record<string, string | undefined> = proc
 
 let booted = false;
 
-/** Weekly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Weekly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootEarningsQoq(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -180,8 +181,10 @@ export function bootEarningsQoq(env: NodeJS.ProcessEnv = process.env): void {
     const root = earningsQoqRoot(env);
     let free: number | null = null;
     try { const s = fs.statfsSync(root.startsWith("/data") ? "/data" : path.dirname(root)); free = Number(s.bavail) * Number(s.bsize); } catch { free = null; }
+    const latest = earningsQoqLatest(root);
+    if (!lastAttemptWeek) lastAttemptWeek = finishedWeek(latest?.generated_at, Date.now());
     const d = decideEarningsQoq(Date.now(), {
-      enabled: earningsQoqFlag(env).on, latest: earningsQoqLatest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
+      enabled: earningsQoqFlag(env).on, latest, lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
     });
     if (d.action === "idle") return;
     lastAttemptWeek = d.week;
@@ -200,5 +203,6 @@ export function bootEarningsQoq(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("earnings_qoq_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, EARNINGS_QOQ_TICK_MS).unref?.();
 }

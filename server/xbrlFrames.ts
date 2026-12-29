@@ -36,6 +36,8 @@ import { pipeline } from "stream/promises";
 import type { Express, Request, Response } from "express";
 import { archiveBaseDir } from "./datacoreArchive";
 import { MIN_FREE_BYTES, readFreeBytes, volumeAllowsWrite } from "./globalScopes";
+import { bootAfterCrash } from "./exitRecorder";
+import { scheduleFirstTick } from "./firstTick";
 import { beat } from "./jobHeartbeat";
 import { getCikTickerMap } from "./sec8kEarnings";
 import {
@@ -173,7 +175,7 @@ export interface XbrlRunSummary {
   per_frame: FrameRunRow[];
 }
 
-interface RunFile { attempt_day: string | null; attempts: number; completed_day: string | null; last: XbrlRunSummary | null; recent_revisions: XbrlRevision[]; nights: number }
+interface RunFile { attempt_day: string | null; attempts: number; /** an attempt began and has not ended */ attempt_open?: boolean; completed_day: string | null; last: XbrlRunSummary | null; recent_revisions: XbrlRevision[]; nights: number }
 
 function runPath(dir: string): string { return path.join(dir, "_run.json"); }
 
@@ -398,6 +400,7 @@ export async function resolveCompanyQuery(q: string, tickers: () => Promise<Map<
 
 let booted = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+let first: ReturnType<typeof setTimeout> | null = null;
 const TICK_MS = 20 * 60_000;
 
 /** Whether a tick at `at` should start the night, from the persisted
@@ -408,15 +411,25 @@ export function xbrlNightDue(at: Date, run: Pick<RunFile, "attempt_day" | "attem
   return !(run.attempt_day === etDay(at) && run.attempts >= XBRL_MAX_ATTEMPTS_PER_DAY);
 }
 
+/** A read that a release cut is not one of the night's two tries; one that
+ *  crashed the server is. Only the process that began a read can end it, so an
+ *  open attempt at a tick (one read runs at a time) is an earlier process's. */
+export function settleOpenAttempt<T extends Pick<RunFile, "attempts" | "attempt_open">>(run: T, crashed: boolean): T {
+  if (!run.attempt_open) return run;
+  return { ...run, attempt_open: false, attempts: crashed ? run.attempts : Math.max(0, run.attempts - 1) };
+}
+
 export async function xbrlTick(deps: XbrlNightDeps, env: NodeJS.ProcessEnv = process.env): Promise<XbrlRunSummary | null> {
   if (!xbrlFramesEnabled(env)) return null;
   const at = (deps.now ?? (() => new Date()))();
   const dir = xbrlDir(deps.baseDir);
-  const run = loadRunFile(dir);
+  const found = loadRunFile(dir);
+  const run = settleOpenAttempt(found, bootAfterCrash());
+  if (run !== found) writeAtomic(runPath(dir), JSON.stringify(run));
   if (!xbrlNightDue(at, run)) return null;
   const today = etDay(at);
   fs.mkdirSync(dir, { recursive: true });
-  writeAtomic(runPath(dir), JSON.stringify({ ...run, attempt_day: today, attempts: run.attempt_day === today ? run.attempts + 1 : 1 }));
+  writeAtomic(runPath(dir), JSON.stringify({ ...run, attempt_day: today, attempts: run.attempt_day === today ? run.attempts + 1 : 1, attempt_open: true }));
   beat("xbrl_frames_nightly", "start");
   try {
     const summary = await runXbrlNight(deps);
@@ -427,28 +440,33 @@ export async function xbrlTick(deps: XbrlNightDeps, env: NodeJS.ProcessEnv = pro
   } catch (e: unknown) {
     beat("xbrl_frames_nightly", "finish", "error", e instanceof Error ? e.message : String(e));
     throw e;
+  } finally {
+    writeAtomic(runPath(dir), JSON.stringify({ ...loadRunFile(dir), attempt_open: false }));
   }
 }
 
-/** 20-minute tick (unref'd; a boot never starts a read by itself). */
+/** 20-minute tick (unref'd; first tick about 3 min after boot, firstTick.ts). */
 export function bootXbrlFrames(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
   let running = false;
-  timer = setInterval(() => {
+  const tick = () => {
     if (running) return;
     running = true;
     xbrlTick({ fetch: fetch as unknown as XbrlFetchFn }, env)
       .catch((e: unknown) => { console.error("[datacore] xbrlframes night:", e instanceof Error ? e.message : e); })
       .finally(() => { running = false; });
-  }, TICK_MS);
+  };
+  first = scheduleFirstTick("xbrl_frames_nightly", tick);
+  timer = setInterval(tick, TICK_MS);
   timer.unref?.();
 }
 
 /** Test-only: stop the tick and allow a fresh boot. */
 export function _resetXbrlFramesForTests(): void {
   if (timer) clearInterval(timer);
-  timer = null;
+  if (first) clearTimeout(first);
+  timer = first = null;
   booted = false;
 }
 
