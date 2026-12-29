@@ -33,7 +33,7 @@ const scenarios = {
 };
 
 const FIX = (on) => ({
-  "/api/auth/me": { authenticated: false },
+  "/api/auth/me": { authenticated: true, email: "visitor@example.com", isOwner: false, tier: "free" },
   "/api/data/layers": { layers: [
     { id: "imagery", name: "Satellite imagery", kind: "raw", status: "live", source: "Esri", description: "." },
     { id: "aircraft", name: "Live aircraft (ADS-B)", kind: "raw", status: "live", source: "adsb.lol", description: "." },

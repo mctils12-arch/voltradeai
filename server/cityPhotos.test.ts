@@ -12,7 +12,7 @@ test("every photo carries its maker, a license that allows paid use without shar
   for (const s of CITY_PHOTO_SETS) {
     assert.equal(new Set(s.photos.map((p) => p.id)).size, s.photos.length); assert.ok(s.photos.length <= 8);
     for (const p of s.photos) {
-      assert.ok(p.by && p.title); assert.match(p.license, /^(CC BY \d\.\d|CC0.*|Public domain)$/); assert.match(p.licenseUrl, /^https:\/\/creativecommons\.org\/licenses\/by\/\d\.\d\/$/);
+      assert.ok(p.by && p.title); assert.match(p.license, /^(CC BY \d\.\d|CC0.*|Public domain)$/); assert.match(p.licenseUrl, p.license === "CC0" ? /^https:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/$/ : /^https:\/\/creativecommons\.org\/licenses\/by\/\d\.\d\/$/);
       assert.equal(p.cam.length, 10); assert.ok(p.cam.every(Number.isFinite)); assert.match(p.file, /^[0-9a-f]\/[0-9a-f]{2}\/[^/]+\.jpg$/); assert.match(commonsPage(p), /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
     }
     assert.ok(s.photos.every((p) => Math.hypot(p.cam[0], p.cam[1]) < 2600 && p.cam[2] > 0 && p.cam[2] < 1500), "taken near the place it shows, from the air or from the water (photo.ts then leaves out what boats and trees hide)");

@@ -260,6 +260,136 @@ test("shaders: the flat map's half is built ahead while the globe is up, and is 
   assert.equal(r.painter.cache["line/flat"].program, r.gl.made[2]);
 });
 
+/** spare moments, handed out by the test */
+function moments() {
+  let next: (() => void) | null = null;
+  return { spare: (work: () => void) => { next = work; return () => { next = null; }; }, waiting: () => !!next, run(n = 1) { for (let i = 0; i < n && next; i++) { const w = next; next = null; w(); } } };
+}
+
+test("shaders: in spare moments the other half is built, taken and put where the painter looks: the change asks for nothing", async () => {
+  // a line and an icon may wait; the photo, the ground and the hills are built at once, and ahead too
+  const layers = ["line", "symbolSDF", "raster", "terrain", "hillshade"];
+  const r = await shaderRig(), idle = moments();
+  buildShadersInBackground(r.map, { spare: idle.spare });
+  r.painter.layers = layers;
+  r.painter.render(); // three at once; two are being built
+  assert.equal(r.drawn(), 3);
+  assert.ok(idle.waiting());
+  idle.run(5);
+  assert.equal(r.gl.made.filter((p: Any) => /\/flat/.test(p.shaders[1].text)).length, 0, "nothing ahead while a layer waits");
+  for (const p of r.gl.made) r.gl.done.add(p.id);
+  r.painter.render();
+  assert.equal(r.drawn(), 5);
+  r.map.isMoving = () => true;
+  const before = r.gl.made.length;
+  idle.run(5);
+  assert.equal(r.gl.made.length, before, "and none while the map moves");
+  r.map.isMoving = () => false;
+  idle.run(30);
+  assert.equal(r.gl.made.length, 10);
+  assert.equal(Object.keys(r.painter.cache).length, 5, "not taken before the chip is done");
+  for (const p of r.gl.made) r.gl.done.add(p.id);
+  r.gl.waits.length = 0;
+  idle.run(30);
+  assert.equal(idle.waiting(), false, "done, nothing left to look for");
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), layers.flatMap((l) => [`${l}/flat`, `${l}/globe`]).sort());
+  assert.deepEqual([r.gl.made.length, r.gl.waits.filter((w: string) => w !== "shader").length], [10, 0]);
+  // the change: every program is there, and it is the one MapLibre itself would have made
+  let asked = 0;
+  const parameter = r.gl.getProgramParameter.bind(r.gl), uniform = r.gl.getUniformLocation.bind(r.gl);
+  r.gl.getProgramParameter = (...a: Parameters<typeof parameter>) => { asked++; return parameter(...a); };
+  r.gl.getUniformLocation = (...a: Parameters<typeof uniform>) => { asked++; return uniform(...a); };
+  r.painter.style.projection.useGlobeRendering = false;
+  r.painter.render();
+  assert.deepEqual([r.drawn(), r.gl.made.length, asked], [5, 10, 0]);
+  const stock = await shaderRig();
+  stock.painter.style.projection.useGlobeRendering = false;
+  stock.painter.layers = layers;
+  stock.painter.render();
+  for (const l of layers) {
+    const mine = r.painter.cache[`${l}/flat`], theirs = stock.painter.cache[`${l}/flat`];
+    const plain = (p: Any) => ({ shaders: p.shaders, at: p.at, linked: p.linked });
+    assert.deepEqual(plain(mine.program), plain(theirs.program), l);
+    assert.deepEqual(mine.attributes, theirs.attributes);
+    assert.ok(!mine.failedToCreate);
+    assert.equal(mine.fixedUniforms.u_size.gl, r.gl, "it draws with the real context");
+    assert.equal(mine.fixedUniforms.u_size.location.program, mine.program.id);
+  }
+});
+
+test("shaders: what only the globe draws is built ahead on the flat map, once with 3D ground and once without", async () => {
+  const r = await shaderRig(), idle = moments();
+  r.painter.style.projection.useGlobeRendering = false;
+  buildShadersInBackground(r.map, { spare: idle.spare });
+  const finish = () => { for (let i = 0; i < 40; i++) { for (const p of r.gl.made) r.gl.done.add(p.id); idle.run(); r.painter.render(); } };
+  r.painter.render(); finish();
+  const bare = ["atmosphere/globe", "depth/globe", "line/flat", "line/globe", "projectionErrorMeasurement/globe"];
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), bare);
+  r.painter.style.map.terrain = {}; r.painter.terrain = "/terrain";
+  r.painter.render(); finish();
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), [...bare, "atmosphere/globe/terrain", "line/flat/terrain", "line/globe/terrain", "projectionErrorMeasurement/globe/terrain"].sort());
+  // the change: nothing is built, nothing is asked
+  const made = r.gl.made.length; r.gl.waits.length = 0;
+  r.painter.style.projection.useGlobeRendering = true; r.painter.layers = ["line", "atmosphere", "projectionErrorMeasurement"];
+  r.painter.render();
+  assert.deepEqual([r.gl.made.length, r.gl.waits.length], [made, 0]);
+  // these are the ones MapLibre draws there and not on the flat map, by these names and nothing else
+  assert.match(ml("render/painter.ts"), /if \(renderOptions\.isRenderingGlobe\) \{\s*this\.drawFunctions\.atmosphere\(/);
+  assert.match(ml("render/painter.ts"), /if \(renderOptions\.isRenderingGlobe && !this\.style\.map\.terrain\) \{\s*this\._renderTilesDepthBuffer\(\);/);
+  assert.match(ml("webgl/draw/draw_sky.ts"), /painter\.useProgram\('atmosphere'\);/);
+  assert.match(ml("geo/projection/globe_projection_error_measurement.ts"), /useProgram\('projectionErrorMeasurement'\);/);
+});
+
+test("shaders: ground switched on after the start: the programs with ground are built ahead as well", async () => {
+  const r = await shaderRig(), idle = moments();
+  buildShadersInBackground(r.map, { spare: idle.spare });
+  const finish = () => { for (let i = 0; i < 40; i++) { for (const p of r.gl.made) r.gl.done.add(p.id); idle.run(); r.painter.render(); } };
+  r.painter.render(); finish();
+  // switched while one for the bare map is still on its way: that one waits for the bare map
+  r.painter.style.map.terrain = {}; r.painter.terrain = "/terrain";
+  r.painter.render(); finish();
+  assert.deepEqual(Object.keys(r.painter.cache).sort(), ["line/flat", "line/flat/terrain", "line/globe", "line/globe/terrain"]);
+  r.painter.style.projection.useGlobeRendering = false;
+  const made = r.gl.made.length;
+  r.painter.render();
+  assert.equal(r.gl.made.length, made);
+});
+
+test("shaders: layers that waited get their programs a few a frame, and all of them", async () => {
+  const r = await shaderRig();
+  buildShadersInBackground(r.map);
+  r.painter.layers = ["line", "circle", "fill", "fillOutline", "symbolSDF", "symbolIcon", "lineSDF", "fillPattern", "linePattern"];
+  r.painter.render();
+  for (const p of r.gl.made) r.gl.done.add(p.id);
+  const frames = [];
+  for (let i = 0; i < 4; i++) { r.map._placementDirty = false; r.painter.render(); frames.push(r.drawn()); }
+  assert.deepEqual(frames, [4, 8, 9, 9]);
+  assert.equal(r.map._placementDirty, false);
+});
+
+test("shaders: one built ahead that does not link is left for whoever needs it, and undo ends the looking", async () => {
+  const r = await shaderRig(), idle = moments();
+  const undo = buildShadersInBackground(r.map, { spare: idle.spare });
+  r.painter.layers = ["raster"];
+  r.painter.render();
+  idle.run(2);
+  for (const p of r.gl.made) r.gl.done.add(p.id);
+  r.gl.broken = true;
+  idle.run(5);
+  assert.deepEqual(Object.keys(r.painter.cache), ["raster/globe"]);
+  r.painter.style.projection.useGlobeRendering = false;
+  assert.throws(() => r.painter.render(), /Program failed to link: why/);
+  assert.equal(r.painter.context, r.context);
+
+  const s = await shaderRig(), later = moments();
+  const off = buildShadersInBackground(s.map, { spare: later.spare });
+  s.painter.layers = ["raster"]; s.painter.render();
+  assert.ok(later.waiting());
+  off();
+  assert.equal(later.waiting(), false);
+  undo();
+});
+
 test("shaders: a program that does not link still throws, with its reason", async () => {
   const r = await shaderRig({ broken: true });
   buildShadersInBackground(r.map);
