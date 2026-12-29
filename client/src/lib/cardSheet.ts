@@ -92,6 +92,16 @@ export const NO_PAD: Pad = { left: 0, top: 0, right: 0, bottom: 0 };
 export const samePad = (a: Pad, b: Pad): boolean =>
   Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2 && Math.abs(a.right - b.right) < 2 && Math.abs(a.bottom - b.bottom) < 2;
 
+/** One frame on the way of the view's middle to where the page wants it, or null when it is there. A flight to a plane
+ *  carries its middle with it; a wheel turned on the way ended the flight, and the plane stood behind the card for
+ *  good (Mike's Chrome, 2026-12-28). `dtSec` 0 = nothing yet. */
+export function stepPad(cur: Partial<Pad>, want: Pad, dtSec: number): Pad | null {
+  const at: Pad = { left: cur.left ?? 0, top: cur.top ?? 0, right: cur.right ?? 0, bottom: cur.bottom ?? 0 };
+  if (samePad(at, want)) return null;
+  const keep = Math.exp(-7 * Math.max(0, dtSec)), to = (a: number, b: number) => (Math.abs(a - b) * keep < 0.5 ? b : b + (a - b) * keep);
+  return { left: to(at.left, want.left), top: to(at.top, want.top), right: to(at.right, want.right), bottom: to(at.bottom, want.bottom) };
+}
+
 /**
  * The map padding that puts the center of the view in the part of a `w` × `h`
  * map a card leaves free: none while the card keeps well clear of the middle,
