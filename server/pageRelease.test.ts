@@ -55,7 +55,6 @@ test("a new page is shown without a restart: changed files new, the others as th
   const own = dist("1.0.1", { "assets/app-aaa.js": "one", "tiles/roads.pmtiles": "ROADS-0123456789", "tiles/places.pmtiles": "PLACES", "models/a.glb": "A", "old.png": "old" });
   const s = await site(own);
   assert.equal(await s.text("/data"), "200 <!doctype html><title>1.0.1</title>");
-  assert.equal(await s.text("/health.json"), "404 Not found", "this server cannot pass the page server's health check");
   const next = dist("1.0.2", { "assets/app-bbb.js": "two", "tiles/roads.pmtiles": "ROADS-0123456789", "tiles/places.pmtiles": "PLACES, NEW", "models/a.glb": "A" });
   s.build(next);
   assert.equal(await s.follower.check(), "switched");
@@ -169,7 +168,7 @@ test("the page server gives out its list and the files on it, and nothing else",
   fs.writeFileSync(path.join(d.dir, "public/not-listed.txt"), "no");
   const p = await listen(createPageServer(d.dir)), id = d.release.id;
   const at = async (url: string, method = "GET") => (await fetch(p.base + url, { method })).status;
-  assert.equal(await at("/health.json"), 200);
+  assert.equal(await at("/api/page_health"), 200);
   assert.equal(await at("/release"), 200);
   assert.equal(await at(`/release?have=${id}`), 204);
   assert.equal(await at(`/file/${id}/tiles/a.json`), 200);

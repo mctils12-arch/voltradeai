@@ -5,8 +5,8 @@
  * It has no address on the internet: only the private network reaches it, so the
  * main server's account check stays the one way in. No accounts, keys, database
  * or volume here. Three answers:
- *   /health.json         the release it holds. Railway's health check asks this: the main
- *                        server answers 404 there, so its image can never pass for this one
+ *   /api/page_health     the release it holds. Railway's health check asks this, not /health: the
+ *                        main server has a page for that one, so its image would pass for this one
  *   /release?have=<id>   the release and its list of files; 204 when `have` is it
  *   /file/<id>/<path>    one file of that release, and nothing that is not listed
  */
@@ -26,7 +26,7 @@ export function createPageServer(distDir: string): http.Server {
   return http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://page");
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405);
-    if (url.pathname === "/health.json") return send(res, 200, JSON.stringify({ status: "ok", page_version: release.version, id: release.id }), "application/json");
+    if (url.pathname === "/api/page_health") return send(res, 200, JSON.stringify({ status: "ok", page_version: release.version, id: release.id }), "application/json");
     if (url.pathname === "/release") return url.searchParams.get("have") === release.id ? (res.writeHead(204), void res.end()) : send(res, 200, text, "application/json");
     const at = `/file/${release.id}/`;
     const file = url.pathname.startsWith(at) ? url.pathname.slice(at.length) : "";
