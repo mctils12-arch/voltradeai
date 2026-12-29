@@ -160,7 +160,9 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
+import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
 import { heldGl } from "@/lib/glContexts";
@@ -262,14 +264,20 @@ import { readout } from "@/lib/air/groundReadout";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLabelMatch } from "@/lib/labelMatch";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
+import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
 import { createMatcher, installPhotoTone } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
+import { installLineNames } from "@/lib/lineNames";
+import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
+import { installSettledTiles } from "@/lib/settledTiles";
+import { installDateLine } from "@/lib/dateLine";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -1273,7 +1281,7 @@ const LAYER_GROUP: Record<string, string> = {
   storm_reports: "environmental",
   hurricanes: "environmental",
   lightning: "environmental",
-  spaceweather: "environmental", meteors: "environmental",
+  spaceweather: "environmental", radiation_belts: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
@@ -2515,7 +2523,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2665,6 +2673,13 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.radiation_belts && (
+                  <>
+                    <span className="vt-legend-chip"><i style={{ background: "#ff9a4d" }} /> Inner belt: fast protons</span>
+                    <span className="vt-legend-chip"><i style={{ background: "#59b8ff" }} /> Outer belt: fast electrons</span>
+                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. How bright each belt is comes from what three NOAA and partner satellites counted: GOES today, MetOp-B and MetOp-C a few days back. NASA's AE-8/AP-8 average model fills in between them. The wisps are for looks.</span>
                   </>
                 )}
                 {enabled.surfacewater && (
@@ -2969,6 +2984,7 @@ const LegendPanel = memo(function LegendPanel({
                   </span>
                 ))}
                 <span className="vt-legend-note">chips decode OUR depth tint (drawn at low opacity); the dominant coloring + ridge texture beneath is GEBCO_2024 shaded relief (15 arc-sec) with its own depth palette — ship soundings + satellite-gravity interpolation; indicative depths, not for navigation · land shows GEBCO's hypsometric tint while drained · turn on Terrain (3D relief) to make the basins physically sink</span>
+                {enabled.submarine_cables && <span className="vt-legend-note">Cables lie at their real depth under clear water: tilt the map and zoom in to see it. The depth is the sea floor's, from NOAA's public ETOPO1 model at each point of the mapped route; the exact depth of a cable isn't published, and it lies on the floor or just under it. Heights are stretched by the terrain setting; the numbers are true.</span>}
               </div>
             </div>
           )}
@@ -4601,6 +4617,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       return { ...s, [id]: { status, count, note } };
     });
   }, []);
+  useRadiationBelts({ mapRef, mapReady, enabled: !!enabled.radiation_belts, spaceActiveRef, spaceHandleRef, setStatus, poll: pollWhenVisible });
+  useCableDepth({ mapRef, mapReady, enabled: !!(enabled.seafloor && enabled.submarine_cables) });
   useEffect(() => {
     const iv = window.setInterval(() => {
       setRuntime((s) => {
@@ -4837,7 +4855,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
+        installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
+        // A source that has all the view needs is passed over (lib/settledTiles.ts),
+        // and a tilted globe at the 180° line asks for the tiles in view only (lib/dateLine.ts).
+        installSettledTiles(map);
+        installDateLine(map);
         // While layers arrive: their data goes to the map workers in one copy and
         // the graphics programs are built beside the page (lib/mapOpening.ts).
         installMapOpening(map);
@@ -4846,6 +4869,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installGroundLookups(map);
         // How large the map is, asked by its 3D layers on every frame: no page layout (lib/canvasSize.ts).
         installCanvasSize(map);
+        // Names along roads, rails and rivers: the same places, worked out on plain
+        // numbers, without the ground's height at every bend (lib/lineNames.ts).
+        installLineNames(map);
+        installNameDraw(map); // names and icons: each setting sent once (lib/nameDraw.ts)
+        // A fast zoom out: wider tiles of every layer are ready, and the levels on
+        // the way aren't asked for (lib/wideTiles.ts).
+        installWideTiles(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -12510,8 +12540,26 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
+    /** Zoomed out to a wide view: the planes the last wide answer had, now, not after the
+     *  next answer (lib/air/globalFeed.ts atOnce: each row keeps its age). */
+    const showLastWide = () => {
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (!airFeed || !hsrc || opts.fastWhen?.() === true) return; // an open card's plane never goes back in time
+      const b = map.getBounds();
+      const d = airFeed.atOnce({ north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() }, map.getZoom());
+      if (!d) return;
+      const dd = opts.transformData ? opts.transformData(d) : d;
+      lastPayload = dd; vectorsCurrent = false; glideTrimmed = false;
+      glideAnchor = performance.now(); lastGlideDt = -1;
+      const features = opts.toFeatures(dd);
+      hsrc.setData({ type: "FeatureCollection" as const, features });
+      drawnMark = { at: Date.now(), view: "last wide answer", count: features.length, state: "held" }; // any answer is written over it
+      heldNewer = false; heldMark = null;
+      bumpPerf(SOURCE_WRITE_METRIC.written);
+    };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
+      try { showLastWide(); } catch (e) { console.warn(`[${id}] last wide view failed:`, e); }
       moveDebounce = window.setTimeout(() => {
         try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
@@ -12528,7 +12576,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           if (!isNewQuestion(lastFetch, lastFailedAsk, next)) return;
         } catch {}
         void cycle(false);
-      }, 400);
+      }, airFeed?.isGlobal() ? 150 : 400); // the wide feed answers from the server's memory, and only with what changed
     };
     map.on("moveend", onMove);
     // Lazy vector build: crossing into vector-visible zoom between ticks
@@ -17903,6 +17951,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
   };
   const interfaceIcon = (id: string) =>
+    id === "radiation_belts" ? <Orbit size={15} /> :
     id === "imagery" ? <Satellite size={15} /> :
     id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :

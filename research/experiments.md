@@ -128288,6 +128288,31 @@ NOT CHECKED: the new vendor reads against the real services (no keys here); visu
 ROLLBACK: revert.
 NEXT: stand-in values on the Trade page's own analyze panels (sector P/E table, 5% risk-free rate, "AMC" timing, squeeze and flow defaults).
 STARVED: yes — the item under NEXT.
+## 2026-12-27 (owner-asked, evening ET) [PRODUCT] — Space radiation: the Van Allen belts as a soft 3D cloud around the Earth, at true height (client/src/lib/beltCloud/ + hooks/useRadiationBelts.ts + server/goesBelts.ts + scripts/radiation_belts_build.py new; datamap.tsx, routes.ts, layers.json) (v1.0.1954)
+TERRITORY: T-CLIENT, one server route. ASK (Mike, verbatim): "I dont know if that space radiation layer looks like that smoke gas cloud like you showed me but I would like it too as you zoomed out". Off by default.
+OWNER'S CHANGE after the first pictures (12-27, 21:05 ET, verbatim): "It need to be real tho on the data side and still see some of the layers below some how seethru".
+MEASURED: how much is in each belt, from three satellites. NOAA GOES electrons over 2 MeV (last day's mean, asked at most every 10 min) set the outer belt's far edge to the count itself. NOAA NCEI's daily POES/MetOp Radiation Belt Indices from MetOp-B and MetOp-C (server/metopBelts.ts new, at most every 6 h, 1 to 4 days behind) move the inner belt, the gap, the outer belt (electrons over 300 keV) and the protons (35 to 70 MeV), each as times that satellite's own median day over 365 days, because NOAA does not calibrate one satellite to the next. Read only while someone has the layer on.
+MODEL, where no satellite counts: NASA AE-8 MAX (electrons over 2 MeV) and AP-8 MAX (protons over 10 MeV), averages of satellite readings, baked to a 12.8 KB file, around a tilted, off-centre dipole worked out from IGRF-14. Moving a belt by a low-orbit ratio at another energy is an estimate, as is the join between the four places.
+WISPS: decoration, now 1 on average (a test measures it), so they no longer change how much is shown. The first version cut most of the gas away.
+SEE-THROUGH: the cloud is light added over the map and covers at most 22% of what is behind it (was 85%), and is a third as thick.
+LEFT OUT: the SHELLS electron map on NASA's iSWA, finer, but its owners are a company and Aerospace Corp and no terms allow a paid site; NOAA's raw MetOp files, too large to read on request.
+HEIGHT: true scale. Marks: inner belt about 2,900 mi up, outer about 11,900, TV and weather satellites 22,236. Comes in from 6,000 km camera height and stays round the Earth in the space view.
+CHECKED: the two MetOp satellites against each other over 2026: correlation of the daily electron counts 0.97 (inner), 1.00 (gap), 0.99 (outer). Real values on 12-24: outer 0.8 times typical; GOES-19 2,212 on 12-27, up from 182 on 12-22. The dipole against the full IGRF field through the same model: correlation 0.96 to 0.996 from 3,000 to 30,000 km up, only 0.64 at 800 km, so nothing is claimed that low. Seen on the live map in Chrome on Mike's laptop (Iris Xe, 1.5x), this code loaded into his own tab, zooms -2 to 1.3, the space view, and a phone-sized map.
+SPEED on Mike's laptop (frames taken in turns with and without the cloud, median ms). First version cost half the frames (27 vs 52 fps). OWNER, 12-27 22:01 ET: "Why 5 frames can we have really good quality and less drop how would that work with many or all layers on?" In a 2560 x 1249 window (12-28) a second canvas plus page-element labels cost 5 to 6 ms: labels 3, canvas and join 3, the gas under 0.5. Now all of it is drawn in the map's own picture (beltRenderer.ts new), the gas 20 times a second while moving and slid between (no step near a visible jump: mean difference under 2 of 255 for 1.2 degrees), the full-size pass reads one small picture a dot. With satellites and space junk: 18.0 vs 16.7 at z1.2, 20.6 vs 17.5 at z2.1, computer quiet; busy, 32.9 vs 28.8. With about 42 layers: 29.2 vs 26.2 and 36.9 vs 31.2, in two later runs within the noise. A plain see-through colour over the window costs the same, so this is the floor for anything drawn over the whole map; a half-size canvas of its own was no faster.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone; the NOAA readings from the site's own server (their hosts are closed to this container; both parsers are tested on NOAA's own lines). The pictures use the real values of 12-24 and 12-28, read by hand in Chrome.
+FAULT FOUND BEFORE RELEASE (test browser, 12-28, 20:07 ET): at 1280 x 551 the height labels were gone: they kept out of the Legend's box though it had faded out (opacity 0). Now a box counts only when it can be seen, and with the Legend up a label slides past it or stands on a row further off. Tests: 120 views at that size, Legend out and up; each shows at least one label, none under a panel.
+GRAPHICS MEMORY (12-28, 21:55 ET, after v1.0.1952): the cloud gave everything back when switched off, on the map's close and on the way in from the space view. Two gaps closed: where its shaders can't be built, the space view opened one more 3D surface every frame and kept them all; now one try a visit, given back at once. And a graphics failure while it was being built marked the device as unable to draw it for good; now it is tried again when the graphics come back. A test counts every piece made and given back.
+ROLLBACK: revert. STARVED: no.
+## 2026-12-27 (owner-asked, evening ET) [PRODUCT] — Submarine cables at the depth they lie at, seen through clear water, when the ocean is drained (client/src/lib/cableDepth/ + hooks/useCableDepth.ts new; three lines in datamap.tsx) (v1.0.1954)
+TERRITORY: T-CLIENT. ASK (Mike, verbatim): "I would like it too as you zoomed out if it was on that ia what I was talking about in the past like everything had it height and was there or under yhe water not sure how this would work". This is the first underwater layer done that way, as an example for him to judge.
+WHAT: Seafloor (drain the ocean) and Submarine cables both on, zoom 6.4 and closer: the sea is put back as clear glass at its real level, each charted cable lies on the 3D sea floor, a faint wall joins it to the surface, and the depth is written along it. No new switch.
+DEPTH: the sea floor's at that point (NOAA ETOPO1 in the open Terrain Tiles, the same source the 3D sea floor uses). A cable's own surveyed depth is not in any of our files; the legend says so. Schematic and approximate routes are left out.
+CHECKED: four depths on MAYA-1 off Grand Cayman against an independent read of the same tiles at three zooms: 4,942 m vs 4,925 to 4,961; 2,783 vs 2,780 to 2,821; 4,022 vs 4,022 to 4,038; 2,151 vs 2,149 to 2,163. Seen on the live map in Chrome on Mike's laptop (Iris Xe), this code loaded into his own tab.
+SPEED there, timed on the graphics chip: 0.8 ms a frame (p95 1.1), 0.6 ms of processor time (p95 1.4). Whole-page frame rate was too noisy that evening to compare (8 to 42 fps with it off).
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone (a phone-sized map in Chrome was); the switch-on through the page itself, since the preview was loaded by hand.
+FAULT FOUND BEFORE RELEASE (test browser, 12-28, 19:45 ET): west of Ireland (47.6, -13.5, zoom 7.4) at 1440 x 900, 1,085 to 1,391 of 2,708 points never got a floor: heights were read at level 9 through lib/elevation.ts, 127 tiles into 64 places (232 at 2560 px), and they pushed out the planes' ground too. Now lib/cableDepth/seaFloor.ts: a store of its own, at the finest level that keeps any view within 9 tiles across; a test counts the tiles over ten busy seas, phone to 2560 x 1249. Depth labels are drawn in the map's own picture: 21.2 vs 20.9 ms a frame turning at MAYA-1 (23.0 vs 21.0 with a canvas on top; laptop, 1280 x 551 at 1.5).
+ROLLBACK: revert. STARVED: no.
+NEXT, if he likes it: pipelines and underwater sensors the same way; earthquakes at their measured depth need a cut into the ground.
 ## 2026-12-27 (owner's thread, 17:40 ET) [REPAIR] — Landing headings read as approved, and the globe clears the counters (_landing_styles.css.txt, landing.tsx, landingClaims.test.ts) (v1.0.1827)
 TERRITORY: landing page styles only.
 FOUND on the live page minutes after #2168: index.css sets h1-h3 in spaced Inter capitals and spaces all body text. The preview the owner approved did not load index.css, so it showed "The whole world, open to everyone." in Geist and normal case.
@@ -128717,6 +128742,117 @@ TESTS: 10 new.
 FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (edge routine, 21:37 ET) [PIPELINE] — Cushing tank-fill v1 archive caught up (5th stall, 24 days); thrash alarm diagnosed (not thrash); 13 bot restarts inside today's market hours, no measured harm; regime replay: still CRISIS / 0 with SPY 5% off its high (datacore/sentinel2/readings.jsonl only) (v1.0.1963)
+TERRITORY: T-DATACORE data only (datacore/sentinel2/readings.jsonl) + shared (package.json, research/experiments.md). No code changed; no trading or measurement code touched.
+SESSION START (~02:40Z 12-29): /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.7% from the $99,962 peak; jobs degraded = sky_day_nightly missing, charts degraded = FAA editions, both product-side). Open PRs: 55, oldest #2165 at ~31 h, none past 48 h, none in files this touches; manual-review ones are Mike's (counted, not touched). No DIAG_TOKEN (thirteenth night). Railway connector read-only (RailQL logs, deployment list).
+LOOP HEALTH (CLAUDE.md HEALTH OF THE LOOP rule 2): research_state_check raised the thrash ALARM, 7/10 [REPAIR]. THE SEVEN (all 12-28, all T-CLIENT, all owner-asked): airport landings by code, following a plane (12:43 ET), satellites after v1.0.1887, 63 card faults, a tap in space, 3D models, filed-plan ETA (plus following a plane over terrain 09:24 ET and the tilted map just outside the window). RECURRENCE (rule 4): checked the one pair on one symptom — the 09:24 entry's fix (ground-height walk cached) held and was measured; the 12:43 entry found different causes (zoom drift, layout reads, depth walk per frame, GPU pixel reads, tap query). No fix marked done broke again. RATCHET (rule 3): each shipped tests. VERDICT: not repair thrash — a day of owner-driven speed and polish passes on the map, labeled [REPAIR]. Same verdict and shape as 2026-12-09. Normal work continues.
+OBSERVED (Priority 1, factual, for Mike): Railway shows 13 deploys created 14:36Z → 21:02Z on Monday 12-28, inside NYSE hours, each with a "[BOT] SHUTDOWN: Received SIGTERM — cancelling open orders" line. The automerge gate had deferred them (e.g. #2255 labeled deploy-window-deferred, gate comment present) and they were merged under the owner's GitHub account (merged_by mctils12-arch; the deploy creator is the owner's email), where the gate's own merges show github-actions. The record does not say whether these were hand merges (allowed: HUMAN SOVEREIGNTY) or sessions merging with the owner's login (not allowed: DEPLOY WINDOW); no session entry today records an ask to merge early. HARM TODAY: none measured — FLOOR-TRACKING 12-28 floor −0.15% vs rule −0.15% (+0.00 pp), DAILY-LINE acct −0.13% vs SPY −0.20%; it was not a floor rebalance day. On a rebalance day a restart cancels the floor's working marketable limits.
+REGIME (rg2 replay, scripts/regime_lag_study.py on Yahoo closes through 12-28): SPY 738.58, −5.2% from 779.09 (10-06), +7.3% from the 688.57 low (12-15). Engine CRISIS, exposure 0 since 12-15 (0 or 0.25 since 11-24, 23 sessions); risk budget 0.79. As the 12-23 study predicted (median 44 of 60 post-trough sessions at ≤ 0.25). Floor back to 0.64x SPY (0.49x on 12-24): the rebound's participation is the floor's, by design.
+rg1 SHADOW: live from today's session by schedule (#2151 merged 12-25). Its rows go to the counterfactual file on the volume, not the log, so day one is NOT verified here (needs DIAG_TOKEN: /api/diag/regime_counterfactual sizing.stock.budget_shadow). With budget 0.79 fresh and engine 0, every stock candidate that reaches the sizer is an rg1 entry.
+CHANGE: `python3 scripts/sentinel2_tankfill.py --since 2026-11-16 --compare` (the wrapper's v1 step; the wrapper's v2/v3 steps need CDSE_CLIENT_ID/SECRET, absent from this session, so they were not run — v2 chips and v3 S1 stay at 12-04/11-29). +15 readings (5 clear scenes × 3 sites: 12-09, 12-11, 12-14, 12-19, 12-24); 114 in all. Printed by the tool, no claim: levels r −0.560, week-over-week deltas r +0.054 vs EIA Cushing, n=37 (12-05 run: −0.583 / +0.052, n=33) — the deltas still carry nothing.
+WHY THIS: (a) reaction speed is filed (12-16 → 12-27; the remaining calls are Mike's: F3 trend halving, the calm-market cap, the after-tax band, wishlist 2026-12-16 + UPDATEs). (b) ladder_readiness_check: COT untestable (12-17), 8-K language and github settled gate2_fail; GNSS readiness in 2 days (12-30) and its fc2 check needs the token; 13F 2027-02-16; fleet 2027-05-04. (c) no root past gate 2 with a tradeable instrument. (d) Trends archive and gt4 done. A built EDGE archive 24 days stale (an archive gap is Priority 1) was the one runnable item. Per rule 4, no third reminder: the structural fix (a scheduled job or routine slot) has been Mike's since wishlist 2026-12-05.
+TESTS (data only): test_sentinel2_refresh, test_tankfill_gate1, test_tankfill_estimator, test_research_state_check, test_cdse_chips, test_tankfill_s1: 107 passed. research_state_check now reads the archive 4 days old.
+NO SIGNAL CLAIM: tank_fill stays "planned" (gate 2 unpassed); accumulation only. ROLLBACK: revert.
+FOR MIKE: (1) the three reaction-speed choices stay his (no new evidence tonight); (2) today's 13 market-hours deploys — confirm whether they were his hand merges; if not, a session is merging past the gate with his login; (3) the tank-fill archive needs a schedule (wishlist 2026-12-05) or it stalls a sixth time; v2/v3 also need CDSE credentials in the session.
+NEXT: GNSS gate re-run on/after 12-30 (needs the token for fc2); ll2 ~2027-02-05; rg1-judge 2027-03-24.
+STARVED: no — the queue left waits on Mike's calls, the token and dates.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** "when I zoom back out really fast, it populates everything else".
+
+**Found in the code.** (1) MapLibre keeps no tile wider than those on the screen, and does not look in its own cache for a stand-in. (2) A zoom from 14.5 to 5 in 0.9 s crosses nine levels; on the test bench each layer asks for 62 tiles on the way and gives them up again, so 100 layers ask for about 6,000 before the ones the view ends on. (3) The planes of the wide feed are thrown away when the map zooms in, and asked for again 0.4 s after the zoom has ended.
+
+**Built.** While the map stands still, each still layer's tiles for two wider views (five levels apart) go straight into MapLibre's cache: six at a time, at most 1,800 on a large screen and 500 on a small one, stopped by any movement, without a frame drawn. A missing tile shows the closest wider one. Above five levels a second, tiles that are not there are not asked for until it slows. The planes of the last wide answer are kept up to ten minutes, shown at once with their real age (dimmed past two minutes), and the next ask is only for what has changed since.
+
+**On the test bench** (MapLibre's own tile manager and camera, 1280 x 585, 14.5 to 5 in 0.9 s, nothing answered on the way): stock leaves more than 100 of 144 points of the screen empty; with this none.
+
+**Not measured yet:** the time until everything is back in a real browser, the memory the prepared tiles take, and the frame time while they are prepared. The zoom test is in the shared speed test (`fastZoom`).
+
+**Rollback:** revert; or drop the one line `installWideTiles(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** "if they're static and they don't move, then why redraw them?".
+
+**Found.** Road names were the dearest layer of one frame (27 ms on a slow moment of the owner's laptop, rail names 18). MapLibre places every letter again on every frame, makes several objects a letter, and with 3D terrain looks up the height of the ground at every bend, then throws it away: a letter's place in the ground's own plane has no height.
+
+**Built.** The same arithmetic in the same order on plain numbers, each piece of a line measured once a name, three questions to MapLibre a name. While the camera stands still and the same names show, nothing is placed or sent (once a second it is, for heights that arrive late).
+
+**On the test bench** (MapLibre's own arrays, camera and code; globe, tilt 60, 2,500 names of 31,500 letters, almost all in view): 9.7 ms before, 3.6 after; with a cheap stand-in for the terrain 11.2 and 3.7. Real terrain heights cost more than the stand-in, so the gain should be larger there. Every letter is the same to the last bit in 160 views (flat, tilted to 80, turned, globe, over hills).
+
+**Not measured yet:** a real browser with road and rail names on (`VT.open('many')`, moving).
+
+**What is left:** drawing them, and placing them against each other a few times a second.
+
+**All other names and icons** (client/src/lib/nameDraw.ts, new). About 60 layers of names and icons take 450 to 650 draws a frame with every layer on. For each draw MapLibre builds the same matrices again and looks through some 45 settings for one that changed. Now a layer's settings are set once a layer and a tile's once a tile; the second draw of a name (letters over their outline) changes two; and a tile's place on the screen is worked out once a frame instead of once a layer. Test bench (MapLibre's own painter, 60 layers of 9 tiles, tilted, terrain): 10.7 ms a frame before, 5.0 after, 17,944 calls to the graphics card before, 9,904 after. The test compares every draw both ways, its order, program, settings, textures, buffers and blending: the same in 12 styles, globe and flat. Names along lines, shifted layers, moving anchors and icons inside a text go MapLibre's way.
+
+**Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
+
+**Found, by reading and on a test bench, not in his browser yet.** 1: every symbol of a new tile is compared with those of all tiles above and below it, to keep one number for one place. MapLibre makes an object per symbol per compared tile and looks at every symbol even where the other tile covers a corner: 88 ms for one layer of 20,000 points and one zoom level. 2: those numbers only count up. When they are large and few of them in use, the browser keeps every list by number as a slow table: the end of a round of label placement, one piece of work several times a second while the map moves, took 72 to 119 ms for 50,000 labels.
+
+**Built.** The same comparison on plain numbers, passing over what lies outside the other tile: 88 -> 17 to 20 ms. A number is given again once no tile holds it, no fade is left of it and the round under way when it went is over: with small numbers the end of a round takes about 28 ms in the same bench (a copy of that function), against 100.
+
+**The same labels.** Beside MapLibre's own class over 60 random walks (levels skipped, tiles replaced, layers off and on, round the world) exactly the same symbols share a number, and no number came back while anything of it was showing.
+
+**Left in one piece:** the end of a round itself, and writing the visibility of a new tile's symbols.
+
+**Rollback:** revert; or drop the one line `installLabelMatch(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1957)
+
+**Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
+
+**Built.** Within one frame, sources cut the same way (tile size, first and last level) share one walk. Where the tiles in view are exactly the ones a source holds, all loaded and none fading out, MapLibre's own work would change nothing and is skipped. Anything else goes to MapLibre as before. The photo and the terrain keep their own way.
+
+**On the test bench** (MapLibre's own classes, globe, tilt 65, turning, 1920 x 826, a stand-in for the terrain): 60 sources 2.4 -> 0.8 ms a frame, 280 sources 11.3 -> 1.8 ms. Those 280 had to share a budget of 4 ms a frame, so a layer could wait three frames for its turn; now all fit in one.
+
+**The same map.** Two maps flown the same way, 700 steps each on flat, globe, terrain and a phone-size globe (turns, jumps over the date line, tiles landing late or failing, layers off and on, new data): both hold, ask for, keep and let go of the same tiles in the same order, also with the wide tiles, the time budget and the shared view around it.
+
+**Found on the way, MapLibre 5.24's own fault, live today.** With a tilted globe whose middle lies just past the 180° line and the camera still before it, the camera's distance comes out as the whole way round the world. Every source then asks for its finest tiles: 1,150 to 5,509 instead of about ten. Near Fiji or the Aleutians, or following a ship or plane across, that stops the map. Now the camera's place is given on the same side as the middle of the view; everywhere else the tiles are the very same.
+
+**Not measured yet:** a real browser.
+
+**Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1957)
+
+**Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
+
+**Found.** 1: one frame of 0.34 s in the zoom, 0.20 of it the airspace columns and 0.12 the 3D planes, at every crossing between flat map and globe: each of our 3D layers threw its program away there, built the other kind and asked for the result, which waits for the graphics chip. 2: six wide tiles were prepared at once. 3: in the second after the zoom, labels took 70 to 110 ms of each frame, against 30 to 45 for the rest: their share was worked out from frames with placement itself in them. 4: writing how visible each letter is, after each round, 45 to 64 ms in one piece.
+
+**Built.** 1: six 3D layers use the globe's program on the flat map too, as the 3D craft have since this morning: at transition 0 it gives the flat position itself. 3D planes and flight tracks are with their own tasks. 2: two at a time, and the next only when the page has time to spare. 3: two fifths of a frame, worked out from the rest of the frame. 4: the same numbers in one plain pass, and a tile whose numbers come out the same is not sent again: 2.4 -> 0.7 ms for 8,000 symbols on the test bench.
+
+**The same picture.** labelWrite.test.ts runs MapLibre's own writer beside ours over 25 rounds of fades in nine kinds of layer: every corner, hidden mark and flag the same.
+
+**Not measured yet:** these four in his browser.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast"; "It need to render way faster and not show tiles") [REPAIR] — New pieces of 3D ground are drawn a few a frame; until then they show what was there (client/src/lib/groundStandIn.ts new; terrainBakeBatcher.ts) (v1.0.1962)
+
+**Measured, the owner's PC, 295 layers, 1280 x 551 at 1.5, map moving.** Each piece of 3D ground shows a picture made of the photo and every area and line on it: 4.8 ms of the page's time per picture. A piece that comes into view has none, so MapLibre draws it in that very frame. At a change of zoom level that is up to ten in one frame, 50 to 60 ms.
+
+**Built.** As many new pieces as fit in 8 ms are drawn at once, by what one costs on this machine (two at least; three times the time when the map stands still). The others get a copy of what covered their place: the pieces they are made of, or their part of a larger one up to three levels up. The chip copies it from one picture to the other. Where nothing covers the place, the piece starts with the photo alone, one layer instead of hundreds. Their own pictures follow in turn, nearest first, photo updates under the same limit. A copied piece waits for its whole photo first (0.8 s at most), so it is not drawn twice. With nothing to stand in it is drawn at once, as before: there is never a hole.
+
+**Bench.** groundStandIn.test.ts runs MapLibre's own render-to-texture class, tile ids and picture pool; the chip is played by arrays in which every dot knows which place on Earth it shows. Six zoom levels in 18 frames, 20 pieces in view, 5 ms a picture: the longest frame goes from 102 to 13 ms, the work in all from 615 to 259 ms, and the last view is complete 6 frames after the zoom ends. In every frame each piece is full and every dot shows its own place, at most three levels coarser. The pool of pictures stays the size it was. With 4 layers on a view is drawn in the frame it comes into view, as before.
+
+**His browser** (own build, all 295 layers, 1280 x 551 at 1.5, map moving): 20.1 frames a second, 13.4 two hours earlier with draft #2294 and 8 live. The page's work is 41.8 ms a frame (55.6), the ground 4.7 (12.7), 0.8 pictures a frame (2.7). No frame over 0.1 s in eight seconds. That build had this step on top of draft #2294, which now also keeps back the pictures it had handed out too early; the two were not timed apart.
+
+**His browser, few layers** (3D ground, five layers, live v1.0.1952 against this with v1.0.1957 under it, 10:36 to 10:49 PM ET Dec 28, two rounds each in swapped order): bare ground in a zoom from 16.5 to 9 in 1.2 s, mean of eight cities, 3.6 % against 3.9 % live (0 to 8 % a city on both); 54 frames a second in those zooms against 51; sharp again within 0.7 s on both. Turning: 43 to 44 on both. The first turn after opening was 34 to 37 against 39 and 41 live, and just as slow in test builds without this change (33 to 37): it is the test build, one large script new to the browser, not the change.
+
+**Not measured yet:** all layers on without draft #2294 under it.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
 
 ## 2026-12-29 (own finding while testing on the owner's PC: 3D switched off in his Chrome) [REPAIR] — The 3D ground lets go of the pictures it no longer shows, and stays within 256 MB (client/src/lib/groundPictures.ts; loadedMap.ts) (v1.0.1977)
 

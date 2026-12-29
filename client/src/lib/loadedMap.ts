@@ -46,6 +46,7 @@
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
 
+import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
 import { fewerSpareTextures, installGroundPictures } from "./groundPictures.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
@@ -680,7 +681,7 @@ export function installLoadedMap(map: unknown): Restore {
     }
     if (!labels) {
       const st = m.style as LabelStyle | undefined;
-      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) { labels = true; undo.push(writeChangedLabels(st)); }
+      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) { labels = true; undo.push(installLabelWrite(st.placement), writeChangedLabels(st)); }
     }
     if (!heights) for (const id in m.style?.tileManagers) {
       const tm = m.style!.tileManagers![id] as ManagerLike & { _source?: { type?: string } };
