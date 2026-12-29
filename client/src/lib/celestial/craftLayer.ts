@@ -78,6 +78,7 @@ export interface CraftPaint {
 export function foldCraft(defs: readonly CraftDef[], pos: Record<string, V>, v: CurveView, timeMs: number): { shown: CraftDef[]; folded: Map<string, number> } {
   const shown: CraftDef[] = [], folded = new Map<string, number>();
   for (const d of defs) {
+    if (shown.length >= maxFeatures) break;
     if (timeMs < d.draw.fromMs || timeMs > d.draw.toMs) continue;
     if (d.home !== "sun") {
       const p = pos[d.id], h = pos[d.home];
@@ -210,8 +211,14 @@ export class CraftLayer {
     return { spots, fastestPxPerS: fastest };
   }
 
-  drop(): void { this.curves.clear(); }
+  /** Lets go of the kept paths: all this layer holds. */
+  dispose(): void { this.curves.clear(); }
 }
+
+// ── Law IV budget: strokes and glyphs on the space view's own 2D canvas, no textures and no buffers of its own. ──
+/** more craft than this are not drawn (45 are listed today). */
+export const maxFeatures = 64;
+export const vramBudget = 0; // MB
 
 /** How soon the picture is out of date by a pixel, for the page's clock: between ten times a second and once a minute. */
 export const tickFor = (pxPerS: number): number => Math.max(100, Math.min(60_000, 1000 / Math.max(1e-6, pxPerS)));

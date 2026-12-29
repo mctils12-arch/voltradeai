@@ -4861,7 +4861,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       container.removeEventListener("click", onClick, { capture: true });
       container.removeEventListener("dblclick", onDblClick);
       container.removeEventListener("contextmenu", onContextMenu);
-      craftLayer.drop();
+      craftLayer.dispose();
       spriteCache.clear();
       lutCache.clear();
       upgrade = null;
