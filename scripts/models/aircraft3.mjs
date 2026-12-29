@@ -2725,4 +2725,20 @@ const WACF = traced({
     fixed([6.24, -0.05], [1.57, 1.31, -0.4, 0.33], -1.57, 0.315, false, { r: 0.11, z: -0.135 })],
   gear: { z: -1.57, nose: [1.57, 0.01, 1], main: [[1.57, 0.42, 0.01, 1]] },
 });
-export const LIGHT = [WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+const VELO = traced({
+  id: "velo", name: "Velocity XL", nose: "jet", L: 6.15, span: 9.45, x0: 0, y0: 265, k: 169, ref: "the Velocity three-view on doc8643.com, all three views traced; length 20 ft, span 31 ft",
+  top: [[0, 297], [25, 284], [60, 272], [130, 253], [215, 241], [237, 237], [265, 218], [295, 201], [338, 187], [413, 180], [533, 180], [653, 192], [773, 212], [888, 226]],
+  bot: [[0, 300], [50, 322], [110, 343], [175, 357], [240, 364], [600, 366], [680, 357], [760, 330], [830, 305], [888, 276]],
+  wid: [[0, 0.01], [0.15, 0.11], [0.31, 0.2], [0.87, 0.43], [1.31, 0.56], [1.67, 0.61], [2.2, 0.64], [3.86, 0.63], [4.45, 0.57], [5.25, 0.42]], n: 0.85,
+  panes: [[[null, 236], [285, 241], [335, 200], [null, 188]], [[350, 239], [431, 239], [451, 192], [370, 192]], [[473, 239], [636, 239], [650, 204], [486, 192]]],
+  doors: [{ s: 2.3, w: 0.72, z0: -0.46, z1: 0.44 }],
+  wing: [[0, 1.6, 3.1, 0.0], [0.65, 2.11, 2.75, 0.0], [1.94, 3.75, 1.42, 0.02], [4.6, 5.07, 0.73, 0.075]], tip: [[4.72, 5.13, 0.69, 0.08]],
+  flaps: [{ x0: 1.75, x1: 3.5, c: 0.85 }],
+  htail: [[0.05, 0.87, 0.46, -0.03], [2.3, 0.87, 0.46, -0.03], [2.38, 0.91, 0.4, -0.03]], finX: 4.735, hinge: 0.74,
+  le: [[893, 291], [878, 262], [898, 222], [985, 58], [994, 51]], te: [[985, 292], [995, 262], [1005, 222], [1044, 66], [1046, 51]],
+  engines: [{ prop: true, s: 5.36, z: 0.07, D: 1.82, blades: 3, spin: { r: 0.12, len: 0.02 }, bladeC: hex("#2d3034") }], stripe: [{ s0: 0.5, s1: 5.0, z0: -0.12, z1: 0.02, w: 0.07, taper: true }],
+  extra: [({ b, Y, hi, col }) => b.with({ c: col.body }, () => b.cyl([0, Y(5.2), 0.07], [0, Y(5.37), 0.07], 0.15, hi === 2 ? 22 : hi ? 12 : 6)), tailSpin(5.36, 0.07, 0.15, 0.34), folds(fixed([0.95, -0.4], [4.1, 0.95, -0.05, 0.8], -1.2, 0.18, false))],
+  gear: { z: -1.2, nose: [0.95, 0.01, 1], main: [[4.1, 0.95, 0.01, 1]] },
+});
+VELO.wing.secs.forEach((q, i) => (q.t = [0.085, 0.09, 0.13, 0.13, 0.12][i]));
+export const LIGHT = [VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
