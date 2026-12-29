@@ -128902,3 +128902,17 @@ STARVED: no.
 **Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
 
 STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.
+
+## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1990)
+
+**What it does (client/src/lib/framePace.ts new).** A browser doesn't say how often a screen shows a new picture, but it calls the page once for each, so the time between two calls with nothing to draw is it. That is read all the time, and moving the window to another monitor is noticed within about a second. Two pieces of a moving frame have a fixed time in MapLibre and in ours and go on in the next frame: working out each source's tiles (4 ms, manyLayers.ts) and placing labels (2 ms). They now get what the frame has left on that screen, a third at least; in a frame too long for the screen anyway, 15 percent of the rest. At rest nothing is held back. Nothing about the device leaves the page.
+
+**Also: another monitor's sharpness (deviceTier.ts ratioOn).** A ratio the map had set for one screen stayed when the window went to another: softer or heavier than that one needs. It is worked out anew from the new screen and the tier's cap.
+
+**Also: only tiles with something new are gone through before a frame (client/src/lib/quietTiles.ts new).** quietTiles.test.ts runs MapLibre's own tile manager beside it for 400 frames of new, removed, highlighted and reloaded tiles: the same is sent in the same frame and order. On the bench 0.17 to 0.13 ms for 280 sources, 1,960 tiles; in the owner's browser that part was 1.3 ms, and what is left of it isn't counted yet.
+
+**The owner's browser, 00:14 to 00:17 ET, all 296 layers on 3D ground, 1280 x 551 at 1.5, the PC in a slow spell.** The self-tuning off and on, twice in turn: 24.1 and 25.5, 27 and 28.5 frames a second. Live (v1.0.1963) a minute earlier 21.8; this build also holds #2294 and the power grid in few sets. The graphics chip was timed for the first time: 13.9 ms a frame live, 10.7 to 11.9 here. At 2560 x 1440: 10.5 frames a second, 68 ms of the page's work and 39 of the chip's. A fixed sum now runs beside each timing, since the same PC was two to three times faster an hour before.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: what grows with the window, page and chip, counted part by part; the power grid in few sets.
