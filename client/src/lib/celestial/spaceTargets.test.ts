@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spotAt, type NamedSpot } from "./spaceTargets.ts";
+import { boxesMeet, placeName, spotAt, type NamedSpot } from "./spaceTargets.ts";
 
 const a: NamedSpot = { id: "a", x: 100, y: 100, r: 11, label: { x: 112, y: 92, w: 60, h: 15 } };
 const b: NamedSpot = { id: "b", x: 150, y: 104, r: 11 };            // its symbol stands on a's name
@@ -22,4 +22,17 @@ test("a finger may miss a word by its own half width, a mouse may not", () => {
   assert.equal(spotAt([a], 140, 117)?.id, undefined);
   assert.equal(spotAt([a], 140, 117, true)?.id, "a");
   assert.equal(spotAt([a], 140, 125, true), null);
+});
+
+test("a name takes the first clear side of its symbol, keeps the side it had, and stays away where there is no room", () => {
+  const s = { x: 100, y: 100 }, box = (x: number, y: number, w = 60, h = 16) => ({ x, y, w, h });
+  assert.equal(placeName(s, 11, 50, [])!.side, "right");
+  assert.equal(placeName(s, 11, 50, [box(112, 92)])!.side, "left");
+  assert.equal(placeName(s, 11, 50, [], "below")!.side, "below", "it does not hop back while the view turns");
+  assert.equal(placeName(s, 11, 50, [box(112, 92), box(30, 92), box(70, 110)])!.side, "above");
+  assert.equal(placeName(s, 11, 50, [box(0, 0, 300, 300)]), null);
+  for (const side of ["right", "left", "above", "below"] as const) {
+    const b = placeName(s, 11, 50, [], side)!.box;
+    assert.ok(!boxesMeet(b, { x: 92, y: 92, w: 16, h: 16 }), `${side} is clear of its own symbol`);
+  }
 });

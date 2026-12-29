@@ -19,10 +19,11 @@ const ymd = (ms: number, sep = ""): string => { const d = new Date(ms); return [
 // ── the world, once an hour ─────────────────────────────────────────────────
 
 const MOSAIC_HOST = "https://noaa-gmgsi-pds.s3.amazonaws.com";
-export interface Mosaic { atMs: number; ir: Uint8Array; wv: Uint8Array; bytes: number }
+/** `step`: every dot the file has (1), or one for each four (2, a phone: 6 MB less than 30) */
+export interface Mosaic { atMs: number; ir: Uint8Array; wv: Uint8Array; bytes: number; step?: 1 | 2; key?: string }
 
 /** The newest hour whose infrared and water vapour pictures are both up. */
-export async function loadMosaic(atMs: number, get: FetchLike): Promise<Mosaic> {
+export async function loadMosaic(atMs: number, get: FetchLike, step: 1 | 2 = 1, had: Mosaic | null = null): Promise<Mosaic> {
   const first = Math.floor(atMs / HOUR) * HOUR;
   let last: unknown = null;
   for (let i = 0; i < 6; i++) {
@@ -30,34 +31,36 @@ export async function loadMosaic(atMs: number, get: FetchLike): Promise<Mosaic> 
     try {
       const [ir, wv] = await Promise.all(["GMGSI_LW", "GMGSI_WV"].map((k) => listStore(MOSAIC_HOST, `${k}/${dir}`, get)));
       if (!ir.length || !wv.length) continue;
-      const [a, b] = await Promise.all([ir[ir.length - 1], wv[wv.length - 1]].map((f) => readMosaic(`${MOSAIC_HOST}/${f.key}`, f.size, get)));
-      return { atMs: ms, ir: a.dots, wv: b.dots, bytes: a.bytes + b.bytes };
+      const fa = ir[ir.length - 1], fb = wv[wv.length - 1], key = `${fa.key},${fb.key},${step}`;
+      if (had?.key === key) return had; // the hour is not over: nothing to read again
+      const a = await readMosaic(`${MOSAIC_HOST}/${fa.key}`, fa.size, get, step), b = await readMosaic(`${MOSAIC_HOST}/${fb.key}`, fb.size, get, step);
+      return { atMs: ms, ir: a.dots, wv: b.dots, bytes: a.bytes + b.bytes, step, key };
     } catch (e) { if ((e as Error)?.name === "AbortError") throw e; last = e; }
   }
   throw last instanceof Error ? last : new Error("no world satellite picture in the last six hours");
 }
 
 /** The whole numbers 0..255 the file keeps as 32-bit floats; 0 = no data. */
-export async function readMosaic(url: string, size: number, get: FetchLike): Promise<{ dots: Uint8Array; bytes: number }> {
+export async function readMosaic(url: string, size: number, get: FetchLike, step: 1 | 2 = 1): Promise<{ dots: Uint8Array; bytes: number }> {
   const read = pagedReader(url, size, get), set = await openDataset(read, "data", undefined, size);
   const { h, w } = MOSAIC, wide = set.dims[2]; // some months hold one column more, the first one again
   if (set.dims[1] !== h || wide < w || wide > w + 2 || set.bytes !== 4 || !set.shuffle) throw new Error("world picture is not the kind expected");
-  const dots = new Uint8Array(w * h), chunks = await chunksIn(read, set, [0, 0, 0], set.dims);
+  const W = w / step, dots = new Uint8Array(W * (h / step)), chunks = await chunksIn(read, set, [0, 0, 0], set.dims);
   const bytes = await readChunks(url, set, chunks, get, (c, b, n) => {
     // shuffled: all first bytes, all second ones... only the top two say anything about a whole number under 256
     const hi = b.subarray(n * 3), lo = b.subarray(n * 2, n * 3), [, ch, cw] = set.chunk, [, y0, x0] = c.offset;
-    for (let y = 0; y < ch && y0 + y < h; y++) for (let x = 0, i = y * cw, o = (y0 + y) * w + x0; x < cw && x0 + x < w; x++, i++, o++) {
+    for (let y = (step - (y0 % step)) % step; y < ch && y0 + y < h; y += step) for (let x = (step - (x0 % step)) % step, i = y * cw + x, o = ((y0 + y) / step) * W + (x0 + x) / step; x < cw && x0 + x < w; x += step, i += step, o++) {
       const e = (hi[i] << 1) | (lo[i] >> 7); // sign and exponent; a missing dot is negative
       dots[o] = e >= 256 || e < 127 ? 0 : Math.min(255, (1 + (lo[i] & 127) / 128) * 2 ** (e - 127));
     }
-  });
+  }, 2);
   return { dots, bytes };
 }
 
-const mosaicDot = (g: Uint8Array, lon: number, lat: number): number => {
-  const [x, y] = mosaicAt(lon, lat), x0 = Math.floor(x), y0 = Math.floor(y);
-  if (y0 < 0 || y0 >= MOSAIC.h - 1) return 0;
-  const xa = x0 % MOSAIC.w, xb = (x0 + 1) % MOSAIC.w, r = y0 * MOSAIC.w, s = r + MOSAIC.w, a = g[r + xa], b = g[r + xb], c = g[s + xa], d = g[s + xb];
+const mosaicDot = (g: Uint8Array, lon: number, lat: number, step = 1): number => {
+  const W = MOSAIC.w / step, H = MOSAIC.h / step, p = mosaicAt(lon, lat), x = p[0] / step, y = p[1] / step, x0 = Math.floor(x), y0 = Math.floor(y);
+  if (y0 < 0 || y0 >= H - 1) return 0;
+  const xa = x0 % W, xb = (x0 + 1) % W, r = y0 * W, s = r + W, a = g[r + xa], b = g[r + xb], c = g[s + xa], d = g[s + xb];
   if (!a || !b || !c || !d) return a || b || c || d;
   const fx = x - x0, fy = y - y0;
   return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
@@ -65,10 +68,16 @@ const mosaicDot = (g: Uint8Array, lon: number, lat: number): number => {
 
 /** Everything the columns are worked out from, held by the worker while the layer is on. */
 export class Sky {
-  readonly tops: Float32Array;
-  readonly air: Air;
+  readonly tops: Uint16Array;
+  /** what is still asked of the model; its levels are given back once the table stands */
+  readonly air: Pick<Air, "runMs" | "validMs" | "fields">;
   readonly mosaic: Mosaic;
-  constructor(air: Air, mosaic: Mosaic) { this.air = air; this.mosaic = mosaic; this.tops = topTable(air); }
+  /** the model anew, or the one another sky has already worked out */
+  constructor(air: Air | Sky, mosaic: Mosaic) {
+    this.mosaic = mosaic;
+    if (air instanceof Sky) { this.tops = air.tops; this.air = air.air; return; }
+    this.tops = topTable(air); const { ground, t2, td2, tSkin, land, low, mid, high } = air.fields; this.air = { runMs: air.runMs, validMs: air.validMs, fields: { ground, t2, td2, tSkin, land, low, mid, high } as Air["fields"] };
+  }
 
   /** height (m) where the air over a spot is as cold as this */
   heightOf(lon: number, lat: number, k: number): number {
@@ -90,7 +99,7 @@ export class Sky {
   }
 
   private look(u: Under, atLon: number, atLat: number): Seen & { some: boolean } {
-    const ir = mosaicDot(this.mosaic.ir, atLon, atLat), wv = mosaicDot(this.mosaic.wv, atLon, atLat);
+    const ir = mosaicDot(this.mosaic.ir, atLon, atLat, this.mosaic.step), wv = mosaicDot(this.mosaic.wv, atLon, atLat, this.mosaic.step);
     return { ...u, some: ir > 0, ir: kelvinOf(ir), wv: wv > 0 ? kelvinOf(wv) : 240 };
   }
 

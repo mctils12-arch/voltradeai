@@ -277,7 +277,9 @@ import {
 // far-side sites (Chang'e 4/6, LADEE) cull correctly with no gate change.
 import { LUNAR_SITES } from "./lunarMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
-import { spotAt, type NamedSpot } from "./spaceTargets.js";
+import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
+import { edgedText, spaceFont } from "./spaceText.js";
+import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
 
 // B2 scale system: the user-controlled layout mapping is re-exported so the
 // frame's public surface keeps one name per contract (the zoomSeam pattern).
@@ -572,8 +574,10 @@ const MOON_GPU_MIN_DISC_PX = 24;
 const MOON_SCALE_MIN = 0.55;
 /** where a landing-site flight arrives: low enough that the ground has shape. */
 /** a landing site's name, and the size of Moon below which the names would be one smear. */
-const SITE_NAME_FONT = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+const SITE_NAME_FONT = spaceFont(12);
 const SITE_NAME_MIN_DISC_PX = 140;
+/** a body this big that you are at needs no name of its own beside it, px across. */
+const OWN_NAME_MAX_DISC_PX = 240;
 /** the view's middle closes this share of what is left each frame. */
 const MIDDLE_EASE = 0.18;
 /** close up over a whole body: a low pass, its ground filling the view. */
@@ -1074,7 +1078,7 @@ export function layoutLabelStacks(
  *  <1 → 3dp — so "4721.0 AU" at far range, "1.50 AU" near Earth. */
 export function fmtSpaceDistance(meters: number): string {
   if (meters < SMALL_M) return fmtMeters(meters, 0);           // beside a lander: feet or metres
-  if (meters < 0.01 * AU_M) return fmtKm(meters / 1000, meters < 16_000 ? 1 : 0);
+  if (meters < 0.01 * AU_M) return fmtKm(meters / 1000, meters < 16_000 ? 1 : 0).replace(/^\d{4,}/, (n) => Number(n).toLocaleString("en-US"));
   const au = meters / AU_M;
   return `${au.toFixed(au >= 10 ? 1 : au >= 1 ? 2 : 3)} AU`;
 }
@@ -2057,7 +2061,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // brightest named stars: crisp live labels (cheap — ≤~22), far-out only
     if (labelsOn && starsShown > 0.55 && starCat.names.size) {
       ctx.save();
-      ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = spaceFont(11, 400);
       ctx.fillStyle = `rgba(150,166,190,${(0.7 * starsShown).toFixed(3)})`;
       const sd = starEclDir;
       const c2 = ctx;
@@ -2094,7 +2098,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   ): void {
     c2d.strokeStyle = "rgba(30,42,68,0.85)";
     c2d.lineWidth = 1;
-    c2d.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    c2d.font = spaceFont(11, 400);
     const view = { x: camPos.x, y: camPos.y, z: camPos.z, r: basis.r, u: basis.u, f: basis.f, k, cx, cy, w, h };
     for (const a of GRID_AU) {
       const rr = compressDistance(a * AU_M, scaleSt.c);
@@ -2187,6 +2191,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   let moonGlobeBusy = false;      // tiles loading or fading: the rAF stays alive until they settle
   let moonGlobeDrew = false;
   let rideAt: { lon: number; lat: number; h: number } | null = null;   // the ground point under the camera, and how high it was last frame
+  let clockMin = "", clockText = "";
+  const siteSides = new Map<string, NameSide>();   // the side each site's name was last on
   let moonSpinW: number | null = null;   // the Moon's rotation angle at the last draw (the camera turns with the ground)
   // resolution governor: when frames come late while moving, the Moon is drawn at fewer pixels; it is always
   // finished at full resolution the moment the camera rests
@@ -3569,7 +3575,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         // (IM-2 −84.8, LCROSS −84.7, Chandrayaan-3 −69.4, Luna 25 −57.9) piles
         // into an unreadable smear without collision suppression. The MARKER
         // always draws; only the text yields.
-        const labelBoxes: { x: number; y: number; w: number; h: number }[] = [];
+        const labelBoxes: NameBox[] = [], toName: { site: (typeof LUNAR_SITES)[number]; spot: NamedSpot; over: number | null }[] = [];
         const open = selectedSite ? LUNAR_SITES.find((x) => x.id === selectedSite) : undefined;   // its name goes first
         for (const site of open ? [open, ...LUNAR_SITES.filter((x) => x !== open)] : LUNAR_SITES) {
           const n = normalFromLonLat(site.lon, site.lat, Xs, Ys, Zs, wDegS);
@@ -3612,26 +3618,28 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
             ctx.beginPath(); ctx.arc(sx, sy, GLYPH_HIT_R + 2, 0, Math.PI * 2); ctx.stroke();
             ctx.lineWidth = 1;
           } else if (moonDrawnS.discPx < SITE_NAME_MIN_DISC_PX) continue;
-          // its name: part of the target (spaceTargets.ts), dark-edged so it reads on bright ground
-          ctx.save();
-          ctx.font = SITE_NAME_FONT;
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          const nameW = ctx.measureText(site.mission).width;
-          const box = { x: big ? sx - nameW / 2 : sx + GLYPH_HIT_R + 1, y: sy - 8, w: nameW, h: 15 };
-          const clash = labelBoxes.some((b) => box.x < b.x + b.w && box.x + box.w > b.x && box.y < b.y + b.h && box.y + box.h > b.y);
-          if (!clash) {
-            labelBoxes.push(box);
-            spot.label = box;
-            ctx.lineJoin = "round";
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = "rgba(4,8,16,0.75)";
-            ctx.strokeText(site.mission, box.x, sy);
-            ctx.fillStyle = "rgba(233,240,250,0.96)";
-            ctx.fillText(site.mission, box.x, sy);
-          }
-          ctx.restore();
+          toName.push({ site, spot, over: big ? sy : null });
         }
+        // their names, once every symbol is down: beside it, on whichever side is clear of the other symbols and names. The
+        // open one first, then where people stood, then what landed whole. Each is part of the tap target (spaceTargets.ts).
+        const rank = (o: (typeof toName)[number]): number => (o.site.id === selectedSite ? 0 : o.site.kind === "crewed" ? 1 : o.site.outcome === "landed" ? 2 : 3);
+        toName.sort((a, b) => rank(a) - rank(b));
+        ctx.save();
+        ctx.font = SITE_NAME_FONT;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        for (const o of toName) {
+          const nameW = ctx.measureText(o.site.mission).width;
+          const marks = siteRects.filter((m) => m.id !== o.spot.id).map((m) => ({ x: m.x - 8, y: m.y - 8, w: 16, h: 16 }));
+          const over = o.over !== null ? { x: o.spot.x - nameW / 2, y: o.over - 8, w: nameW, h: 15 } : null;
+          const put = over ? (labelBoxes.some((b) => boxesMeet(over, b)) ? null : { box: over, side: undefined }) : placeName(o.spot, GLYPH_HIT_R, nameW, [...labelBoxes, ...marks], siteSides.get(o.site.id));
+          if (!put) continue;
+          if (put.side) siteSides.set(o.site.id, put.side);
+          labelBoxes.push(put.box);
+          o.spot.label = put.box;
+          edgedText(ctx, o.site.mission, put.box.x, put.box.y + 8, "rgba(233,240,250,0.96)");
+        }
+        ctx.restore();
       }
     }
 
@@ -3692,12 +3700,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       ...phantoms,
       ...labeled.map((d) => ({ x: d.p.x + Math.max(d.discPx / 2, 8) + 6, y: d.p.y })),
     ]).slice(phantoms.length);
-    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.font = spaceFont(12);
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     let markers = 0;
     const markerIds = new Set<string>(); // getState reports what was DRAWN
     const labelRects: SpaceFrameState["labelRects"] = [];
+    const siteBoxes: NameBox[] = siteRects.flatMap((m) => [{ x: m.x - 8, y: m.y - 8, w: 16, h: 16 }, ...(m.label ? [m.label] : [])]);
     labeled.forEach((d, i) => {
       const r = d.discPx / 2;
       const isMarker = markerNeeded(d.discPx);
@@ -3725,7 +3734,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         ctx.lineWidth = 1;
       }
       if (!labelsOn) return;
-      const anchorX = d.p.x + Math.max(r, 8) + 6;
+      if (d.id === focusId && !flight && d.discPx > OWN_NAME_MAX_DISC_PX) return;   // the plate in the corner names where you are
+      let anchorX = d.p.x + Math.max(r, 8) + 6;
       const ly = d.p.y + offsets[i];
       if (offsets[i] > 0) {
         ctx.strokeStyle = "rgba(190,205,225,0.35)";
@@ -3746,42 +3756,39 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // (the number is the TRUE camera→body distance — never layout space)
       const name = defById.get(d.id)!.name;
       const dim = ` · ${fmtSpaceDistance(d.distM)}${extra}${moonsNote}`;
-      ctx.fillStyle = "rgba(210,222,238,0.92)";
-      ctx.fillText(name, anchorX, ly);
-      const nameW = ctx.measureText(name).width;
-      ctx.fillStyle = "rgba(139,150,170,0.9)";
-      ctx.fillText(dim, anchorX + nameW, ly);
+      const nameW = ctx.measureText(name).width, dimW = ctx.measureText(dim).width;
+      // beside the Moon's own names it goes to the other side of its body, or waits until there is room
+      const onNames = (x: number): boolean => siteBoxes.some((m) => boxesMeet({ x, y: ly - 7, w: nameW + dimW, h: 14 }, m));
+      if (siteBoxes.length && onNames(anchorX)) {
+        anchorX = d.p.x - Math.max(r, 8) - 6 - nameW - dimW;
+        if (onNames(anchorX)) return;
+      }
+      edgedText(ctx, name, anchorX, ly, "rgba(220,230,244,0.95)");
+      edgedText(ctx, dim, anchorX + nameW, ly, "rgba(150,164,188,0.95)");
       // the label text is a fly-to hit target (reference: click a label)
-      labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + ctx.measureText(dim).width, h: 14 });
+      labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + dimW, h: 14 });
     });
 
     // ── chrome (x=72 clears the page's left button rail; the bottom-left
     // caption slot is free because the parent hides the map-meta overlays
     // — preset switch, imagery-date chip — while the frame is active, and
     // raises the surviving +/- zoom buttons above the caption via CSS) ──
-    // over the Moon's bright ground the pale text gets the scale bar's own dark plate
-    const overMoon = moonGlobeDrew && moonNear;
-    const plate = (x: number, y: number, text: string): void => {
-      if (!overMoon) return;
-      const keep = ctx.fillStyle;
-      ctx.fillStyle = "rgba(5,10,19,0.72)";
-      ctx.fillRect(x - 4, y - 7, ctx.measureText(text).width + 8, 14);
-      ctx.fillStyle = keep;
+    // one rounded dark plate, like the page's own panels: it reads on black and on the Moon's bright ground
+    const plate = (x: number, y: number, pw: number, ph: number): void => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x + 0.5, y + 0.5, pw, ph, 8); else ctx.rect(x + 0.5, y + 0.5, pw, ph);
+      ctx.fillStyle = "rgba(9,14,24,0.72)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(148,170,204,0.18)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
     };
     const rate = opts.getTimeRate ? opts.getTimeRate() : 1;
-    const clock = new Date(timeMs).toISOString().replace(/\.\d{3}Z$/, "Z")
-      + (rate === 1 ? "" : rate === 0 ? " · paused" : ` · time ×${Math.round(rate).toLocaleString("en-US")}`);
-    plate(72, 22, clock);
-    ctx.fillStyle = "rgba(210,222,238,0.85)";
-    ctx.fillText(clock, 72, 22);
+    const minute = `${Math.floor(timeMs / 60_000)}${getTimeMode()}`;
+    if (minute !== clockMin) { clockMin = minute; clockText = fmtDateTime(timeMs); }   // the page's Local / Zulu setting
+    const clock = clockText + (rate === 1 ? "" : rate === 0 ? " · paused" : ` · time ×${Math.round(rate).toLocaleString("en-US")}`);
     const focus = drawn.find((d) => d.id === focusId)!;
-    ctx.fillStyle = "rgba(160,175,198,0.8)";
-    // reference HUD line 2: "at <body> · camera N AU out[ · tracking <name>]"
-    // — the tracking suffix marks an explicit fly-to follow (not the seam
-    // anchor, not the released Sun frame)
     const hudName = defById.get(flight ? flight.toId : focusId)!.name;
-    const trackSuffix =
-      !flight && focusId !== sunDef.id && focusId !== anchorDef.id ? ` · tracking ${hudName}` : "";
     // ALTITUDE, not centre distance (2026-07-31): "camera 1134 mi out" read
     // as 1,134 mi up when the eye was 54 mi above the surface — the Google
     // Earth convention (eye altitude) is what the number must mean.
@@ -3789,10 +3796,18 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const tId = flight ? flight.toId : focusId;
         const dC = flight ? len3(sub(camTrue, posT[flight.toId])) : focus.distM;
         const up = scale3(sub(camPos, pos[tId]), 1 / (len3(sub(camPos, pos[tId])) || 1));
-        return `${flight ? "flying to" : "at"} ${hudName} · alt ${fmtSpaceDistance(Math.max(0, dC - pivotR(tId, up)))}${trackSuffix}`;
+        return `${flight ? "Flying to " : ""}${hudName} · ${fmtSpaceDistance(Math.max(0, dC - pivotR(tId, up)))} up`;
       })();
-    plate(72, 38, hudLine);
-    ctx.fillText(hudLine, 72, 38);
+    ctx.font = spaceFont(13, 600);
+    const lineW = ctx.measureText(hudLine).width;
+    ctx.font = spaceFont(12, 400);
+    plate(72, 12, Math.max(lineW, ctx.measureText(clock).width) + 20, 42);
+    ctx.fillStyle = "rgba(170,184,206,0.95)";
+    ctx.fillText(clock, 82, 43);
+    ctx.font = spaceFont(13, 600);
+    ctx.fillStyle = "rgba(233,240,250,0.96)";
+    ctx.fillText(hudLine, 82, 25);
+    ctx.font = spaceFont(12);
     // WHAT HAS TO BE SAID ABOUT THE PICTURE goes to the page (components/SpaceCredits.tsx): one short line in the corner,
     // the rest in its popup. It was five lines on the canvas until 2026-12-29. A squeezed layout still never passes for
     // the true one: the page keeps "Not to scale" on screen.
@@ -3824,9 +3839,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         scaleBarOut = bar;
         const bx = 16;
         const by = h - 20; // baseline of the bar
-        ctx.fillStyle = "rgba(5,10,19,0.6)";
-        ctx.fillRect(bx - 4, by - 20, bar.widthPx + 8, 24);
-        ctx.strokeStyle = "rgba(102,128,160,0.5)";
+        plate(bx - 6, by - 22, bar.widthPx + 12, 28);
+        ctx.strokeStyle = "rgba(190,206,230,0.75)";
         ctx.lineWidth = 1;
         ctx.beginPath(); // left tick, bottom rule, right tick — the classic bar
         ctx.moveTo(bx + 0.5, by - 6);
@@ -3834,7 +3848,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         ctx.lineTo(bx + bar.widthPx - 0.5, by + 0.5);
         ctx.lineTo(bx + bar.widthPx - 0.5, by - 6);
         ctx.stroke();
-        ctx.fillStyle = "rgba(170,185,205,0.9)";
+        ctx.fillStyle = "rgba(220,230,244,0.95)";
         ctx.fillText(bar.label, bx + 4, by - 10);
       }
     }

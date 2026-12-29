@@ -85,6 +85,7 @@ ${RAY}
 uniform vec3 u_sun;       // geographic, unit
 uniform vec3 u_sunRay;    // the same in the rays' own axes
 uniform int u_steps;
+uniform bool u_quick;     // the view moves: what only shows at rest is left out
 uniform float u_grain;    // how much of a step one sample answers for: a view at rest is walked many times, its samples lie closer
 uniform float u_pixel;    // how wide a small pixel is per km of distance
 uniform float u_nearKm;   // cloud nearer than this is thinned: no view is ever plain fog
@@ -174,7 +175,7 @@ void main() {
       float fine = onSquare(u_closeAt, d).z, big = 1.0 - smoothstep(mix(0.6, 0.45, fine), mix(2.0, 1.5, fine), px), small = 1.0 - smoothstep(0.35, 1.8, px), tiny = 1.0 - smoothstep(0.06, 0.4, px);
       vec4 n0 = big > 0.0 ? textureLod(u_noise, q2.zxy * 0.0131, 0.0) : vec4(0.5); // bends the pattern, so it is never seen to repeat
       vec4 n1 = big > 0.0 ? textureLod(u_noise, q1 * 0.043 + (n0.gba - 0.5) * 0.9, 0.0) : vec4(0.5), n2 = small > 0.0 ? textureLod(u_noise, q2 * 0.171 + n1.gba * 0.35, 0.0) : vec4(0.5);
-      vec4 n3 = tiny > 0.0 ? textureLod(u_noise, q1.zxy * 0.83 + n2.bga * 0.4, 0.0) : vec4(0.5);
+      vec4 n3 = tiny > 0.0 && !u_quick ? textureLod(u_noise, q1.zxy * 0.83 + n2.bga * 0.4, 0.0) : vec4(0.5);
       float puff = 0.5 + ((n1.r - 0.5) * 1.1 + (n0.r - 0.5) * 0.6) * big + (n2.r - 0.5) * 0.75 * small + (n3.r - 0.5) * 0.4 * tiny;
       // the column is read a little to the side, by a different way at every height: the wall of a storm bulges, it isn't cut with a knife
       float bulge = (0.35 + 2.4 * smoothstep(2.5, 8.0, c.x - c.z)) * max(big, 0.0);
@@ -213,9 +214,9 @@ void main() {
         if (day > 0.0) {
           float reachKm = clamp(px * 2.0, 3.5, 60.0), rise = mu / max(length(flat_), 0.05);
           vec3 s = flat_ / max(length(flat_), 0.05);
-          vec4 c1 = column(normalize(q + s * reachKm), dots), c2 = column(normalize(q + s * reachKm * 3.0), dots + 0.5);
+          vec4 c1 = column(normalize(q + s * reachKm), dots);
           over += max(0.0, min(c1.x - max(p.w, c1.z), 3.0) - reachKm * rise) * c1.y / max(c1.x - c1.z, 0.25) * 0.9;
-          over += max(0.0, min(c2.x - max(p.w, c2.z), 5.0) - reachKm * 3.0 * rise) * c2.y / max(c2.x - c2.z, 0.25) * 0.6;
+          if (!u_quick) { vec4 c2 = column(normalize(q + s * reachKm * 3.0), dots + 0.5); over += max(0.0, min(c2.x - max(p.w, c2.z), 5.0) - reachKm * 3.0 * rise) * c2.y / max(c2.x - c2.z, 0.25) * 0.6; }
         }
         over *= 1.0 + 0.35 * (u_dense - 1.0); // as solid as it is drawn
         over -= (puff - 0.5) * 2.4 * max(big, small); // the side of a billow that is turned out
@@ -272,6 +273,38 @@ void main() {
   o_color = c / all; o_far = vec4(w > 0.0 ? f / w : 1.0, 0.0, 0.0, 1.0);
 }`;
 
+/**
+ * The air behind everything, laid only where the map has drawn nothing: low
+ * down the map leaves a dark strip between the last of its ground and its sky
+ * (it draws its sky from a line that its ground does not quite reach), and from
+ * higher up there is no air at all beyond the Earth's edge, only black.
+ */
+export const AIR = (flat: boolean): string => `#version 300 es
+${flat ? "#define FLAT" : ""}
+precision highp float;
+in vec2 v_ndc;
+out vec4 o;
+uniform vec3 u_at, u_fwd, u_right, u_up, u_sunRay;
+uniform vec3 u_horizon; // the colour of the map's own sky where it meets the ground
+uniform float u_height, u_alpha;
+uniform float u_low;    // 0 on the globe, 1 as it turns into the flat map: from there on the map has a sky of its own to go on from
+uniform bool u_haze;    // the thin air over the farthest ground, which takes the hard edge off its last tiles
+const float R = ${EARTH_KM.toFixed(4)};
+void main() {
+  vec3 rd = normalize(u_fwd + v_ndc.x * u_right + v_ndc.y * u_up);
+#ifdef FLAT
+  float rise = rd.z, over = 0.0, low = 1.0;
+  vec3 col = u_horizon;
+#else
+  float low = u_low;
+  float rise = dot(u_at, rd), over = (1.0 - low) * (rise < 0.0 ? (R + u_height) * sqrt(max(0.0, 1.0 - rise * rise)) - R : u_height); // how high above the sea this look passes
+  vec3 col = mix(mix(vec3(0.05, 0.07, 0.13), vec3(0.50, 0.59, 0.70), smoothstep(-0.15, 0.12, dot(u_at, u_sunRay))), u_horizon, low);
+#endif
+  if (u_haze) { float d = max(-rise, 0.004), h = 0.8 * (1.0 - exp(-u_height / d / 70.0)) * (1.0 - smoothstep(0.02, 0.06, d)) * step(rise, -0.013) * low * u_alpha; o = vec4(col * h, h); return; }
+  float a = exp(-max(over, 0.0) / 5.5 - max(rise, 0.0) * 12.0) * (1.0 - smoothstep(60.0, 240.0, u_height)) * u_alpha;
+  o = vec4(col * a, a);
+}`;
+
 /** Third pass, at the screen's own sharpness: the clouds slid under this frame's camera, over the map, behind its hills. */
 export const JOIN = (flat: boolean): string => `#version 300 es
 ${flat ? "#define FLAT" : ""}
@@ -285,6 +318,7 @@ uniform vec3 u_deep0;
 uniform vec2 u_part;
 uniform vec3 u_top;     // straight up, globe
 uniform float u_lowDown; // 0 from 40 km up, 1 below 12
+uniform vec2 u_edge;     // how far below level the horizon lies (sine), and how much that matters: 0 from far out
 uniform float u_alpha;
 uniform vec4 u_z, u_w; // clip z and w along a ray
 uniform float u_hills; // the end of the hills' own range of depths; 0 = no hills
@@ -302,6 +336,8 @@ void main() {
   if (c.a < 0.003) discard;
   // low down the ground stays readable through whatever you are in; the sky may be full of cloud
   float lift = ${flat ? "rd.z" : "dot(rd, u_top)"}, cover = mix(${COVER.toFixed(2)}, mix(0.62, 0.90, smoothstep(-0.12, 0.0, lift)), u_lowDown);
+  // toward the horizon and past it there is no ground left to read: seen through the cloud its edge would only be a hard line
+  cover = mix(cover, 0.985, u_edge.y * smoothstep(-u_edge.x - 0.12, -u_edge.x - 0.01, lift));
   o = c * (cover * u_alpha);
   gl_FragDepth = 0.0;
   if (u_hills > 0.0) { vec3 v = rd * km * 0.985; float w = u_w.x + dot(u_w.yzw, v), z = u_z.x + dot(u_z.yzw, v); gl_FragDepth = clamp(z / max(w, 1e-6) * 0.5 + 0.5, 0.0, 1.0) * u_hills; }

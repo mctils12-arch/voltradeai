@@ -32,7 +32,7 @@
    "source": "client",
    "provider": "noaa-goes18.s3.amazonaws.com",
    "cadence_min": 10,
-   "note": "the browser reads NOAA's public buckets itself: noaa-goes18/19 (10 min), noaa-gmgsi-pds (hourly), noaa-mrms-pds (2 min, read every 5), noaa-gfs-bdp-pds (3-hourly); cloud bases from /api/data/cloud-bases (server/airportWx.ts, the METAR store)"
+   "note": "the browser reads NOAA's public buckets itself: noaa-goes18/19 (10 min), noaa-gmgsi-pds (hourly), noaa-mrms-pds (2 min, read every 10), noaa-gfs-bdp-pds (3-hourly); cloud bases from /api/data/cloud-bases (server/airportWx.ts, the METAR store)"
   },
   "weather_temp": {
    "source": "server-live",

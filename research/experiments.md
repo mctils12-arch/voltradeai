@@ -8,11 +8,20 @@ TERRITORY: T-CLIENT, one new map row (`clouds_3d`), off until switched on. The r
 - **Before.** Weather on the map was flat radar.
 - **After.** Clouds are drawn as gas with their tops, thickness and bases at true height, rain inside them at the radar's own heights, lit by the real sun, from orbit down to under a cloud. Flat sharp base = measured at an airport, soft base = estimated; a tap says which, and by what. Never for flying: the row, legend and card say so.
 - **Data.** All public NOAA files read by the browser itself: no load on the server, no cost, no key. Sources, fits and errors: research/clouds_3d.md. Bases over the US off by about 1 km on average against VIIRS on a pass not used for the fit; the world mosaic alone is far rougher (2 to 5 km).
-- **Speed.** At rest the view is walked 24 times over 24 frames, then nothing is drawn (0 draws in 4 s). Moving: fewer pixels and steps, the last picture slid under the new camera. No blank frame in fast zooms, turns, jumps, following. Page thread 0.1 to 0.3 ms a frame. Shaders compile beside the page (was a 105 ms freeze when the globe turns flat).
+- **Speed.** At rest the view is walked 16 times (12 on a slow machine), a frame each, then nothing is drawn (0 draws in 4 s). Moving: fewer pixels and steps, the last picture slid under the new camera. No blank frame in fast zooms, turns, jumps, following. Page thread 0.1 to 0.3 ms a frame. Shaders compile beside the page (was a 105 ms freeze when the globe turns flat).
 - **NOT MEASURED**: time on a real graphics card or phone. All pictures and timings are from software drawing.
-TESTS: clouds3d.test.ts, cloudView.test.ts, grib2.test.ts.
+TESTS: clouds3d.test.ts, cloudView.test.ts, pace.test.ts, grib2.test.ts.
 STARVED: no.
+- **Load (owner: "it can't be at the cost of a huge" one).** Page and worker memory 110 to 50 MB on a computer, 80 to 28 on a phone; graphics 61 to 36 and 19 to 13; nothing is downloaded twice; when frames get slow the clouds give way first, in three steps. Software-drawn test, not a real graphics card: research/clouds_3d.md.
 ROLLBACK: revert; or take the `clouds_3d` row out of datacore/layers.json.
+
+## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
+- **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
+- **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
+- **Unchanged:** the symbols, their colours, what a tap does, "Not to scale" and the credits.
+- **Test:** at the Moon seen whole no name meets another name or symbol, on 1440 x 900; a name on any side opens its card.
+- **Not checked yet:** a real screen and phone.
+- ROLLBACK: revert.
 
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions") [PRODUCT] — THE LANDERS AND ROVERS STAND ON THE MOON IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/{moonCraft,moonLanders}.ts new, moonGlobe.ts, moonGlobeMath.ts, moonRelief.ts, spaceFrame.ts, spaceCards.ts, lunarMissions.ts, scripts/models/{landers,nasa,build}.mjs, client/public/models/moon_*.vtm + nasa_lm.vtm) (v1.0.1989)
 - **What stands there.** 30 craft at 26 sites: the six Apollo landers and three cars, Luna 9, 13, 16, 17, 20, 21, 24, both Lunokhods, Surveyor 1 and 3, Chang'e 3 with Yutu, 4, 5 and 6, Vikram, SLIM (on its nose), IM-1 (leaning), IM-2 (on its side) and Blue Ghost. The Apollo lander is NASA's own model (NASA 3D Resources, public domain); the other sixteen are ours, from published sizes and mission photos, sources in MODELS.json.
@@ -129284,6 +129293,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
+TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
+WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
+PRIOR (before any data): 10% that it passes.
+CHANGE: after the evening chain archive, up to 10 puts the bot's selection would have sold (drawn by a hash of date + name, never by price) are logged, then marked once a day at their own closing bid and ask under today's exits and under the tested ones, at three prices, with the stock's move removed. One pre-registered reading: 900 matured puts or 2027-12-31, taken once by the code.
+UI: the job's row on Pipeline health says how far the test is. Profit figures stay off the pages until the one reading (ladder gate 2).
+TESTS: server/optionsPaperLog.test.ts (21). Server, client, tsc ratchet, counter ratchet and both smokes green here; python 6,048 passed, 1 failed (test_earnings_language_gate2: it reads Yahoo, which this container blocks; same on untouched main).
+KILL DATE: 2027-12-31 (it stops opening rows by itself). OFF SWITCH: VOLTRADE_OPTIONS_PAPER_LOG=off. ROLLBACK: revert; no trading code reads the log.
+FIRST LOOK OWED: the first trading evening after merge, `GET /api/diag/options_paper_log?rows=1`: rows opened, quotes found for them the next day, few lookups failed.
 STARVED: no.
 
 ## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
