@@ -47,6 +47,7 @@ TERRITORY: T-CLIENT pages, page heads, analyze.py's output for the scan. Part of
 FITTED: short addresses and unknown addresses keep working beside the pages that need an account; the sign-in screen is v1.0.1973's; the site map lists only pages a visitor without an account can open, and the pages behind the sign-in are marked for search engines to leave out; /profile has a title of its own.
 FOUND AND FIXED: the saved copy that test_analyze_scan_unchanged.py compares with had been made with this branch's own extra "sources" field, so the scan was not quite what main prints. The field (and the empty short_date) is now the page's alone, and the saved copy is main's output.
 BOT CHECK, private copy, no network, no orders: v1.0.1974 and this branch ran `analyze.py <symbol> --mode=scan`, the daemon (regime, flows, two full scans, manage_positions, analyze_ticker, look-up, dossier) and deep_score on the same made-up market of 100 symbols, at two dates with different data. 200 of 200 command line answers byte for byte the same; 97,672 values from the daemon, 21,188 from deep_score, 10,917 requests, the 4 orders it would have sent and 251 saved files the same, apart from random ids and memory and time readings, which also differ between two runs of v1.0.1974.
+PAGE SERVER (v1.0.1976): each address keeps its own title and link preview on a page taken without a restart; index.html is read once per page release (server/static.ts, pageRelease.test.ts).
 LIMIT: made-up data shaped like the real feeds, because Yahoo cannot be reached from here. SEEN, not touched: deep_score stops on a symbol with no valuation figures (`detail.get("valuation", {})` is None) and the scan keeps its quick score; the same on both.
 ROLLBACK: revert.
 STARVED: yes.
@@ -129333,6 +129334,19 @@ COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to
 FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
 NOT CHECKED: the live site.
 ROLLBACK: revert.
+
+## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
+
+**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
+
+**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
+
+**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
+
+**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
+
+**Rollback:** clear the watch paths on the Railway service. No code to revert.
+
 STARVED: no.
 
 ## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
@@ -129350,6 +129364,23 @@ STARVED: no.
 **Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
 
 STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
+## 2026-12-29 (owner-asked, 13:21Z: "Set up the server") [PIPELINE] — A release that changes only the page reaches the site without a restart (server/pageRelease.ts, server/pageServer.ts, script/pageRelease.ts, Dockerfile.page new; server/static.ts)
+
+**Found.** Every release restarts the one server, and each restart cancels the bot's open orders and cuts what is being recorded. A large part of the releases change only client/.
+
+**Built.** A second, small Railway service, voltradeai-pages, builds the page from main and hands its files over on the private network. It has no public address, no keys, no volume. The main server asks it every 30 s. When the release was built beside the same server code (a hash of every file that would redeploy the main server), is not older than its own page and opens no new top-level address, the files that differ are downloaded, each is checked against its hash, and the page is switched in one step. Everything is still served by the main server: addresses, sign-in, cache headers and byte ranges are as before. Scripts of the last five pages stay up for tabs still open on them.
+
+**When something fails** nothing changes: the page that is up stays. A release that changes page and server waits for the main server's own deploy, which brings both.
+
+**Watch lists.** client/ and the page's own build files no longer redeploy the main server (ops/railway_watch_patterns.txt); ops/railway_page_watch_patterns.txt says what builds a page. server/watchPatterns.test.ts holds both against the build: nothing that is built can fall between them.
+
+**Checked.** Two real builds, signed in and out, at 1440x900 and 360x780: the page changed 30 s after the page server came up, with 37 files and 5.3 MB; a tab opened before the switch then opened the map, whose script it had not loaded yet; /api/data/layers says both versions. On Railway the page server takes 30 MB of memory and next to no processor time.
+
+**Not checked.** The private network between the two services: only the live main server can ask.
+
+**Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+STARVED: no.
 
 ## 2026-12-28 (asked for by the owner: "Test everything in Chrome ... the cards should work ui should look correct as a user should", ~20:00 ET) [REPAIR] — 104 of 141 map layers switched on, tapped and read at the owner's window; the small faults it found (v1.0.1922)
 HOW: this branch's build on the live data in Chrome, 1280x551; each layer on, something of it tapped, its card and the list of near things read, off again. Every layer came on and left cleanly, no page error, longest stop 0.6 s.

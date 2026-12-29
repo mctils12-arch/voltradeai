@@ -4,6 +4,7 @@ import path from "path";
 import { siteOrigin } from "./accountGuards";
 import { CC_KEEP, loadFileVersions } from "./fileVersions";
 import { headFor, publishedIssues, withHead } from "./pageHead";
+import { startPageFollower, type PageLayer, type PageSource } from "./pageRelease";
 
 /**
  * File extensions that are only ever a FILE, never a page of the app. A request
@@ -50,7 +51,7 @@ function precompressedFiles(root: string): ReadonlySet<string> {
   return out;
 }
 
-export function serveStatic(app: Express, distDir?: string) {
+export function serveStatic(app: Express, distDir?: string, follow?: PageSource | null) {
   const distPath = distDir ?? path.resolve(__dirname, "public");
   if (!fs.existsSync(distPath)) {
     throw new Error(
@@ -74,9 +75,12 @@ export function serveStatic(app: Express, distDir?: string) {
    *   - /sw.js (the on-device map store) → always checked, so a fix reaches
    *     every device on its next visit.
    */
-  const versions = loadFileVersions(path.join(distPath, "..", "file-versions.json"));
-  const cacheHeaders = (res: express.Response, filePath: string) => {
-    const rel = path.relative(distPath, filePath).split(path.sep).join("/").replace(/\.br$/, "");
+  const builtIn = loadFileVersions(path.join(distPath, "..", "file-versions.json"));
+  // A newer page may stand in front of the built-in one (pageRelease.ts); its table names every file, changed or not.
+  const pages = follow === undefined ? startPageFollower(path.join(distPath, "..")) : follow;
+  const cacheHeaders = (root: string) => (res: express.Response, filePath: string) => {
+    const versions = pages?.current()?.release.versions ?? builtIn;
+    const rel = path.relative(root, filePath).split(path.sep).join("/").replace(/\.br$/, "");
     const version = versions.files[rel];
     // Vite emits hashed filenames under /assets/ — they're immutable
     if (rel.startsWith("assets/") ||
@@ -100,29 +104,57 @@ export function serveStatic(app: Express, distDir?: string) {
   };
 
   // Text files compressed at build time are sent as they are, not compressed again per request.
-  const packed = precompressedFiles(distPath);
+  const filesOf = (root: string): express.RequestHandler[] => {
+    const packed = precompressedFiles(root), headers = cacheHeaders(root);
+    return [(req, res, next) => {
+      if ((req.method !== "GET" && req.method !== "HEAD") || req.headers.range || !packed.has(req.path)) return next();
+      res.vary("Accept-Encoding");
+      if (req.acceptsEncodings("br") !== "br") return next();
+      const type = BR_TYPES[req.path.slice(req.path.lastIndexOf(".") + 1)];
+      if (!type) return next();
+      headers(res, path.join(root, req.path));
+      res.setHeader("Content-Encoding", "br");
+      res.setHeader("Content-Type", type);
+      // `packed` holds only names found in root, so req.path cannot leave it
+      res.sendFile(`${req.path.slice(1)}.br`, { root }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
+    // index: false, so the front page gets its head below like every other page;
+    // redirect: false, because `newsletter` is also a folder and /newsletter is the page's address
+    }, express.static(root, { setHeaders: headers, index: false, redirect: false })];
+  };
+  const run = (steps: readonly express.RequestHandler[], req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const step = (i: number): void => { if (i === steps.length) next(); else void steps[i](req, res, (e?: unknown) => (e ? next(e) : step(i + 1))); };
+    step(0);
+  };
+
+  // The newer page's files first, then the built-in page (the files that did not change), then
+  // the scripts of releases shown before, for tabs still open on them.
+  const own = filesOf(distPath), made = new WeakMap<PageLayer, express.RequestHandler[]>();
+  const stepsOf = (l: PageLayer) => { let s = made.get(l); if (!s) made.set(l, (s = filesOf(l.dir))); return s; };
   app.use((req, res, next) => {
-    if ((req.method !== "GET" && req.method !== "HEAD") || req.headers.range || !packed.has(req.path)) return next();
-    res.vary("Accept-Encoding");
-    if (req.acceptsEncodings("br") !== "br") return next();
-    const type = BR_TYPES[req.path.slice(req.path.lastIndexOf(".") + 1)];
-    if (!type) return next();
-    cacheHeaders(res, path.join(distPath, req.path));
-    res.setHeader("Content-Encoding", "br");
-    res.setHeader("Content-Type", type);
-    // `packed` holds only names found in distPath, so req.path cannot leave it
-    res.sendFile(`${req.path.slice(1)}.br`, { root: distPath }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
+    const now = pages?.current();
+    if (!now) return run(own, req, res, next);
+    if (now.gone.has(req.path)) return next(); // left the page since this server was built
+    const before = req.path.startsWith("/assets/") ? pages!.earlier().flatMap(stepsOf) : [];
+    run([...stepsOf(now), ...own, ...before], req, res, next);
   });
-  // index: false, so the front page gets its head below like every other page;
-  // redirect: false, because `newsletter` is also a folder and /newsletter is the page's address
-  app.use(express.static(distPath, { setHeaders: cacheHeaders, index: false, redirect: false }));
 
   // SPA fallback: any unmatched route returns a fresh index.html.
   // No-cache headers ensure the user always gets the latest bundle references.
   // A missing FILE is a 404, never the page (see FILE_EXTENSIONS). express.static
   // has already answered every file the folder holds, so reaching here with a
   // file extension means it is not there.
-  const page = fs.readFileSync(path.join(distPath, "index.html"), "utf8");
+  // read once per page release; a release that left index.html as it was brings no copy of it
+  const ownIndex = fs.readFileSync(path.join(distPath, "index.html"), "utf8"), indexOf = new WeakMap<PageLayer, string>();
+  const indexHtml = (): string => {
+    const now = pages?.current();
+    if (!now) return ownIndex;
+    let html = indexOf.get(now);
+    if (html === undefined) {
+      const file = path.join(now.dir, "index.html");
+      indexOf.set(now, (html = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ownIndex));
+    }
+    return html;
+  };
   app.use("/{*path}", (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.setHeader("Pragma", "no-cache");
@@ -134,6 +166,6 @@ export function serveStatic(app: Express, distDir?: string) {
       return;
     }
     const head = headFor(pathname, publishedIssues);
-    res.status(head.status).type("html").send(withHead(page, head, siteOrigin()));
+    res.status(head.status).type("html").send(withHead(indexHtml(), head, siteOrigin()));
   });
 }

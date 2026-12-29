@@ -35,6 +35,7 @@ import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, newestTradingD
 import { loadSnapshots, normalizeSymbol, parseSymbolList, toProviderSymbol } from "./marketSymbols";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
+import { pageVersion } from "./pageRelease";
 import {
   archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
@@ -626,8 +627,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // (new layer rows) while still running an old bundle (no effects for
     // them) — pill flips, label stays "off", nothing renders (the
     // 2026-07-04 production desync). The client compares against its
-    // baked-in version and tells the user to reload.
-    res.json({ layers: freshLayers, server_version: pkgVersion });
+    // baked-in version and tells the user to reload. page_version is what that
+    // comparison uses: page files can be newer than this server (server/pageRelease.ts).
+    res.json({ layers: freshLayers, server_version: pkgVersion, page_version: pageVersion() });
   });
 
   // Live aircraft overlay (RAW) — community ADS-B chain, THREE deep
