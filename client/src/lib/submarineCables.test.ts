@@ -164,11 +164,12 @@ test("card: a power section describes its whole system, every value names its so
   assert.equal(facts(imp)["Mapped in our source"], "3 sections, 348 mi (OSM)");
 });
 
-test("card: the asked-for fields read 'not in our sources' when no source states them; never 'unknown'", () => {
+test("card: the asked-for fields no source states are named in one row; never 'unknown'", () => {
   const c = cableDetail({ t: "untagged", id: 7, km: 3.25 }, { systems: [], wikidata: {} }, "metric");
   const f = facts(c);
   assert.equal(c.title, "Type not tagged");
-  for (const k of ["Owners", "Ready for service", "Length", "Landing points"]) assert.equal(f[k], NOT_IN_SOURCES, k);
+  for (const k of ["Owners", "Ready for service", "Length", "Landing points"]) { assert.equal(f[k], undefined, k); assert.match(f["Not published"], new RegExp(k, "i"), k); }
+  assert.ok(!Object.values(f).includes(NOT_IN_SOURCES), "no row says only that it says nothing");
   assert.equal(f["Mapped in our source"], "1 section, 3.3 km (OSM)");
   assert.equal(f["Design capacity"], undefined, "no capacity line on a cable of unknown type");
   assert.ok(!/unknown/i.test(JSON.stringify(c)));
@@ -190,7 +191,7 @@ test("card: a telecom section that stops at sea says so, shows design capacity a
   assert.match(c.body, /submarinecablemap\.com\/submarine-cable\/farice-1/);
   assert.match(c.body, /a link only/);
   const noCap = cableDetail({ t: "telecom", id: 9 }, null, "metric");
-  assert.equal(facts(noCap)["Design capacity"], NOT_IN_SOURCES);
+  assert.match(facts(noCap)["Not published"], /design capacity/);
   const atTurbine = cableDetail({ t: "power", id: 10, se: '["generator"]' }, null, "metric");
   assert.equal(facts(atTurbine)["Ends at"], "a wind turbine or generator at sea (OSM)");
   assert.equal(facts(atTurbine)["Where the map stops"], undefined);
@@ -230,7 +231,7 @@ test("chip lengths stay within the chip in both unit systems", () => {
 
 test("card: DETAILS lists the answers in the owner's order of questions", () => {
   const order = (c: { facts: { label: string }[] }, labels: string[]) => labels.map((l) => c.facts.findIndex((f) => f.label === l));
-  const tel = cableDetail({ t: "fibre", id: 8, wd: "Q2", oe: 1, lc: '["Iceland"]', km: 40 }, DOC, "metric");
+  const tel = cableDetail({ t: "fibre", id: 8, wd: "Q2", oe: 1, lc: '["Iceland"]', km: 40, ow: "Farice", sd: "2004" }, { ...DOC, wikidata: { ...DOC.wikidata, Q2: { ...DOC.wikidata!.Q2, connects: ["Seydisfjordur", "Dunnet Bay"] } } }, "metric");
   // what it is -> who owns it -> where it lands -> when -> design capacity -> the open-water end -> the rest
   const idx = order(tel, ["Type", "Owners", "Landing points", "Ready for service", "Design capacity", "Where the map stops", "Mapped in our source", "Length"]);
   assert.ok(idx.every((i) => i >= 0), `every row present: ${JSON.stringify(idx)}`);
@@ -425,9 +426,9 @@ test("card: a section that stops at sea says why in plain words and names the ch
   assert.match(CABLE_WHY_IT_STOPS, /stops where that chart stops/);
   assert.match(CABLE_WHY_IT_STOPS, /continues/);
   assert.match(CABLE_WHY_IT_STOPS, /nothing is drawn past it/);
-  assert.equal(f["Drawn from"], "China MSA Notice No. 931/2021 (this OSM way's source tag)");
+  assert.equal(f["Drawn from"], "China MSA Notice No. 931/2021 (as named in OpenStreetMap)");
   const noSrc = facts(cableDetail({ t: "fibre", id: 1, oe: 2 }, null, "metric"));
-  assert.equal(noSrc["Drawn from"], "not named: this OSM way has no source tag");
+  assert.equal(noSrc["Drawn from"], "not named in OpenStreetMap");
   const landed = facts(cableDetail({ t: "fibre", id: 2, src: "Bing" }, null, "metric"));
   assert.equal(landed["Why it stops here"], undefined, "only sections that stop at sea carry the explanation");
   assert.equal(landed["Drawn from"], undefined);
@@ -516,7 +517,7 @@ test("extra sources: an EMODnet line names its originator and the OSM ways it re
   const card = cableDetail(p, {});
   const get = (l: string) => card.facts.find((f) => f.label === l)?.value || "";
   assert.match(get("Data originator"), /Norway, NVE/);
-  assert.match(get("Replaces"), /2 OpenStreetMap ways .*11, 12/);
+  assert.match(get("Replaces"), /2 OpenStreetMap lines .*11, 12/);
   assert.match(get("Owners"), /HAUGALAND KRAFT NETT AS \(EMODnet\)/);
   assert.match(get("Ready for service"), /1982 \(EMODnet\)/);
   assert.match(get("Voltage"), /300 kV \(EMODnet\)/);

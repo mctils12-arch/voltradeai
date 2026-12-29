@@ -7,6 +7,8 @@
 // the card says it is "drawn as" that and nothing more. A sort is stated only
 // when the ship's own name gives it away (a container line's prefix, "LNG").
 
+import { fmtMeters } from "../units";
+
 export interface ShipModel {
   model: string;
   /** class in words: what AIS (or the name) really says */
@@ -108,5 +110,5 @@ export function shipModelLabel(shiptype: number | null | undefined, name?: strin
   const m = shipModelFor(shiptype, name, lengthM);
   if (!m) return "Plain symbol: this ship does not say what type it is";
   const s = shipScale(m, lengthM, beamM);
-  return `General ${m.of} shape${m.as ? ` (drawn as ${m.as})` : ""}${s.known ? `, sized to this ship's broadcast ${Math.round(lengthM as number)} m` : ", typical size"}; not this ship's own design`;
+  return `General ${m.of} shape${m.as ? ` (drawn as ${m.as})` : ""}${s.known ? `, sized to this ship's broadcast ${fmtMeters(lengthM)}` : ", typical size"}; not this ship's own design`;
 }

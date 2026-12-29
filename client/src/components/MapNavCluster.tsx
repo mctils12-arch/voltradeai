@@ -43,7 +43,7 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, closestPlaneZoom, globenessOf, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
 import { imageryZoomStop } from "@/render/imageryZoomLimit";
 import { TwoFingerGesture } from "@/lib/twoFinger";
@@ -57,6 +57,7 @@ import {
   RIG_ROTATE_DEG_S,
   RIG_TILT_DEG_S,
   RIG_WHEEL_ZOOM_PER_DY,
+  RIG_TAP_ZOOM_LEVELS,
   RIG_ZOOM_LEVELS_S,
   bearingDeltaToNorth,
   clampLat,
@@ -70,12 +71,30 @@ import {
   RIG_BUTTON_MAX_ZOOM,
   type Rig,
 } from "@/lib/cameraRig";
+import { heldKeyId, isShortcut, mapTakesKey, zoomKeySign } from "@/lib/mapKeys";
 import type { CraftCamera } from "@/lib/orbital/craftCamera";
 
 export /** each 160ms space-hold repeat applies this fraction of one zoom level:
  *  0.42 x (1000/160) ≈ 2.6 levels/s — the moon.html hold rate, here eased by
  *  the space frame's zoom glide into one continuous flight. */
 const SPACE_HOLD_TICK_SCALE = 0.42;
+
+/** what a click with no pointer and no key behind it (a screen reader) does on a hold button: this long a hold */
+const TAP_HOLD_S = 0.15;
+
+/** Enter and Space on a hold button: down starts it, up (or leaving the button) ends it. A button that only listens to
+ *  the pointer does nothing for a keyboard. */
+const pressProps = (down: () => void, up: () => void, click: () => void) => ({
+  onKeyDown: (e: React.KeyboardEvent) => {
+    if ((e.key !== "Enter" && e.key !== " ") || isShortcut(e)) return;
+    e.preventDefault();
+    e.stopPropagation(); // Space also plays the flight profile
+    if (!e.repeat) down();
+  },
+  onKeyUp: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); up(); } },
+  onBlur: up,
+  onClick: (e: React.MouseEvent) => { if (e.detail === 0) click(); },
+});
 
 interface MapNavClusterProps {
   map: maplibregl.Map | null;
@@ -110,6 +129,9 @@ interface MapNavClusterProps {
    *  the gesture, and glides back to its target after (lib/centreHold.ts).
    *  "slide": the page only moves the middle of the view for a moment, and a view on its way goes on after it. */
   yieldRig?: () => boolean | "slide";
+  /** a glide the held craft's camera is on (Inspect); the rig sets it to null when it is over, or when a hand takes the
+   *  zoom or the tilt */
+  heldGlide?: { current: HeldGlide | null };
   /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
    *  step (lib/air/planeTag) */
   onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
@@ -156,13 +178,16 @@ export default function MapNavCluster({
   followActive = false,
   craftCamera,
   yieldRig,
+  heldGlide,
   onFollowFrame,
   onRecenter,
   onSuspendedZoom,
   onSuspendedReset,
   dragScheme = false,
-  viewSwitch,
+  viewSwitch: viewSwitchState,
 }: MapNavClusterProps) {
+  // out in space the globe is drawn whatever is saved, and it cannot be switched there
+  const viewSwitch = viewSwitchState && { ...viewSwitchState, inSpace: !!suspended };
   const ringRef = useRef<SVGGElement | null>(null);
   const rigRef = useRef<Rig>({
     cur: { ...NAV_HOME },
@@ -173,7 +198,8 @@ export default function MapNavCluster({
   // removes by function identity misses after a re-render and the camera
   // spins forever (live latch report 2026-07-20, round 3).
   const heldRef = useRef(makeHoldRegistry());
-  const keysRef = useRef<Set<string>>(new Set());
+  // held keys: the key's place on the keyboard -> what it does (lib/mapKeys)
+  const keysRef = useRef<Map<string, string>>(new Map());
   const rafRef = useRef<number | null>(null);
   const activeRef = useRef(false);
   const suspendedRef = useRef(!!suspended);
@@ -423,6 +449,21 @@ export default function MapNavCluster({
         syncFromMap();
       }
 
+      const glide = heldGlide?.current;
+      if (glide && !ft) heldGlide!.current = null; // let go on the way
+      else if (glide && ft && lockRef.current) {
+        if (userDriving) heldGlide!.current = null;
+        else {
+          glide.t0 ??= now;
+          glide.from ??= { zoom: rig.cur.zoom, pitch: rig.cur.pitch };
+          const stop = closest(ft, FOLLOW_MAP_MAX_ZOOM), to = Math.min(stop, glide.fill ? Math.max(glide.from.zoom, zoomAtLength(ft.lengthM || CLOSEST_LENGTH_M, glide.fill * freeShortSide(map), ft.lat, (map as any).transform?.cameraToCenterDistance || 1.5 * viewportH())) : glide.zoom ?? glide.from.zoom);
+          const k = glideEase((now - glide.t0) / glide.ms);
+          rig.cur.zoom = rig.goal.zoom = glide.from.zoom + (to - glide.from.zoom) * k;
+          if (glide.pitch != null) rig.cur.pitch = rig.goal.pitch = clampPitch(glide.from.pitch + (glide.pitch - glide.from.pitch) * k);
+          if (now - glide.t0 >= glide.ms) { heldGlide!.current = null; glide.done?.(glide); }
+        }
+      }
+
       const was = { ...rig.cur };
       const moving = stepRig(rig, dt);
       // a rig with nothing to change writes nothing: jumpTo ends whatever gesture is under way
@@ -480,21 +521,22 @@ export default function MapNavCluster({
     wakeRef.current = wake;
     syncRef.current = syncFromMap;
 
-    // keyboard — prototype bindings; never captures typing targets, never
-    // fights the space frame or the zoom-floor seam handler (+/− at the
+    // keyboard — prototype bindings; what is not the map's to take is in
+    // lib/mapKeys; never fights the space frame or the zoom-floor seam handler (+/− at the
     // floor is the seam's job; we skip so it can act).
-    const isTyping = (t: EventTarget | null) =>
-      t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (suspendedRef.current || isTyping(e.target)) return;
+      if (isShortcut(e)) keysRef.current.clear(); // the browser may keep the other key's "up" to itself
+      if (suspendedRef.current || !mapTakesKey(e, window.location.hash)) return;
       const k = e.key.toLowerCase();
       if (!(k in keyFns)) return;
       if ((k === "-" || k === "_") && atZoomFloor()) return; // seam owns zoom-out at the floor
-      keysRef.current.add(k);
+      const first = !keysRef.current.has(heldKeyId(e));
+      keysRef.current.set(heldKeyId(e), k);
       wake();
+      if (first && zoomKeySign(k)) zoomBy(zoomKeySign(k) * RIG_TAP_ZOOM_LEVELS);
       e.preventDefault();
     };
-    const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(heldKeyId(e));
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
 
@@ -578,6 +620,7 @@ export default function MapNavCluster({
   const zoomBy = (delta: number) => {
     const c = craft();
     if (c) { c.zoomBy(-delta * Math.LN2); return; }
+    if (heldGlide) heldGlide.current = null; // a hand on the zoom has it from here
     const r = rig();
     let minZ = 0, maxZ = 22;
     try { if (map) { minZ = map.getMinZoom(); maxZ = map.getMaxZoom(); } } catch {}
@@ -592,20 +635,33 @@ export default function MapNavCluster({
   // are keyed by BUTTON — the page re-renders every data tick, and closure-
   // identity releases missed after a re-render, latching the camera into a
   // spin (live report 2026-07-20). Keys survive re-renders by construction.
-  const holdProps = (key: string, fn: HoldFn, opts: { zoomOut?: boolean } = {}) => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      e.preventDefault();
+  const holdProps = (key: string, fn: HoldFn, opts: { zoomOut?: boolean; tap?: () => void } = {}) => {
+    const press = (): boolean => {
       // the continuous-zoom seam: a zoom-out step at the floor enters the
       // space frame instead of no-oping (the NavigationControl precedent)
-      if (opts.zoomOut && atZoomFloor() && onZoomOutAtFloor?.()) return;
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-      heldRef.current.press(key, fn);
+      if (opts.zoomOut && atZoomFloor() && onZoomOutAtFloor?.()) return false;
       wake();
-    },
-    onPointerUp: () => heldRef.current.release(key),
-    onPointerCancel: () => heldRef.current.release(key),
-    onLostPointerCapture: () => heldRef.current.release(key),
-  });
+      // a quick tap ends before the hold has moved anything: it has a step of its own
+      opts.tap?.();
+      return true;
+    };
+    return {
+      onPointerDown: (e: React.PointerEvent) => {
+        e.preventDefault();
+        if (!press()) return;
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        heldRef.current.press(key, fn);
+      },
+      onPointerUp: () => heldRef.current.release(key),
+      onPointerCancel: () => heldRef.current.release(key),
+      onLostPointerCapture: () => heldRef.current.release(key),
+      ...pressProps(
+        () => { if (press()) heldRef.current.press(key, fn); },
+        () => heldRef.current.release(key),
+        () => { if (press() && !opts.tap) fn(TAP_HOLD_S); },
+      ),
+    };
+  };
 
   // space-mode hold-repeat (interval-based — the rig loop is off in space;
   // the space camera takes discrete seam impulses)
@@ -638,6 +694,9 @@ export default function MapNavCluster({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // the space view swaps the buttons: a key still down on one of them never gets its "up"
+  useEffect(() => { heldRef.current.clear(); keysRef.current.clear(); }, [suspended]);
 
   // ── two fingers while following (touch) ───────────────────────────────
   // The follow writes the camera every frame and each write cancels the
@@ -945,6 +1004,7 @@ export default function MapNavCluster({
       onPointerUp: stopSpaceHold,
       onPointerCancel: stopSpaceHold,
       onLostPointerCapture: stopSpaceHold,
+      ...pressProps(() => onSuspendedZoom?.(out, 1), stopSpaceHold, () => onSuspendedZoom?.(out, 1)),
     });
     return (
       <>
@@ -984,6 +1044,7 @@ export default function MapNavCluster({
   const holdRot = (sign: 1 | -1): HoldFn => (dt) => turnBy(sign * RIG_ROTATE_DEG_S * dt);
   const holdTilt = (sign: 1 | -1): HoldFn => (dt) => tiltBy(sign * RIG_TILT_DEG_S * dt);
   const holdZoom = (sign: 1 | -1): HoldFn => (dt) => { zoomBy(sign * RIG_ZOOM_LEVELS_S * dt); };
+  const tapZoom = (sign: 1 | -1) => () => zoomBy(sign * RIG_TAP_ZOOM_LEVELS);
   const holdPan = panHold;
 
   return (
@@ -1037,9 +1098,9 @@ export default function MapNavCluster({
           </div>
           <div className="vt-nav-row">
             <button className="vt-nav-btn" data-vt-nav-zoomin title="Zoom in (hold)" aria-label="Zoom in"
-                    {...holdProps("zoomin", holdZoom(1))}><Icon d="M12 5v14M5 12h14" size={15} sw={2.2} /></button>
+                    {...holdProps("zoomin", holdZoom(1), { tap: tapZoom(1) })}><Icon d="M12 5v14M5 12h14" size={15} sw={2.2} /></button>
             <button className="vt-nav-btn" data-vt-nav-zoomout title="Zoom out (hold)" aria-label="Zoom out"
-                    {...holdProps("zoomout", holdZoom(-1), { zoomOut: true })}><Icon d="M5 12h14" size={15} sw={2.2} /></button>
+                    {...holdProps("zoomout", holdZoom(-1), { zoomOut: true, tap: tapZoom(-1) })}><Icon d="M5 12h14" size={15} sw={2.2} /></button>
           </div>
         </div>
         <div className="vt-nav-lbl">PAN</div>

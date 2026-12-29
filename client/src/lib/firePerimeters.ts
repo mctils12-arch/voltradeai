@@ -262,3 +262,9 @@ export function pointFeatureOwnsClick(rendered: Array<{ layer?: { id?: string; t
     return !mine.has(id) && (t === "symbol" || t === "circle");
   });
 }
+
+/** Does the perimeter answer this tap? Yes when the tap picker already chose it (lib/tapPick.ts measured every symbol
+ *  near the finger first); without a decision, only when no point feature is under the tap. */
+export function perimeterAnswers(e: { vtChosen?: boolean }, rendered: () => Parameters<typeof pointFeatureOwnsClick>[0]): boolean {
+  return e.vtChosen === true || !pointFeatureOwnsClick(rendered());
+}

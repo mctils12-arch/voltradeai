@@ -51,7 +51,8 @@ import {
   type PlanLocation,
   type PlanSeam,
 } from './planCurtainLayer.js';
-import { resolveGroundDisplayZ } from './groundDatum.js';
+import { LANDED_START, nextLanded } from './planLanded.js';
+import { overStretchedGround, resolveGroundDisplayZ } from './groundDatum.js';
 import { CURTAIN_BELOW_TERRAIN_M, distMeters } from './trackModel.js';
 import { lonLatToMercator, mercatorToLonLat } from '../orbital/satBuffer.js';
 import type { FrameLoop } from '../../render/frameCore.js';
@@ -70,6 +71,8 @@ export const PLAN_DEM_RETRIES = 3;
 export const PLAN_DEM_RETRY_MS = 2500;
 /** no-signal card, first live fix: the ordinary plan is asked for at most this often */
 export const PLAN_LIVE_SWITCH_MIN_MS = 1500;
+/** how often the frame loop asks whether the plane has landed */
+export const PLAN_LANDED_CHECK_MS = 500;
 
 // ── the card-row store ──────────────────────────────────────────────────────
 
@@ -82,6 +85,8 @@ export interface PlanRouteState {
   receivedAtMs: number;
   /** the latest refresh failed while an older plan stays drawn (Law V). */
   refreshFailed: boolean;
+  /** the plane is on the ground at the plan's destination: nothing ahead is drawn */
+  landed: boolean;
 }
 
 export interface PlanRouteStore {
@@ -91,7 +96,7 @@ export interface PlanRouteStore {
   subscribe(fn: () => void): () => void;
 }
 
-const INITIAL: PlanRouteState = { status: 'idle', plan: null, receivedAtMs: 0, refreshFailed: false };
+const INITIAL: PlanRouteState = { status: 'idle', plan: null, receivedAtMs: 0, refreshFailed: false, landed: false };
 
 export function createPlanRouteStore(): PlanRouteStore {
   let s: PlanRouteState = INITIAL;
@@ -182,7 +187,7 @@ export function computePlanDatum(
       if (!mesh) meshMissing++;
       const g = resolveGroundDisplayZ(mesh, gEst, exag).g;
       groundZ[i] = g;
-      altDisp[i] = Number.isNaN(alt) ? NaN : Math.max(alt, g);
+      altDisp[i] = Number.isNaN(alt) ? NaN : overStretchedGround(alt, g, exag);
     } else {
       groundZ[i] = 0;
       altDisp[i] = Number.isNaN(alt) ? NaN : Math.max(0, alt - gEst);
@@ -253,6 +258,8 @@ export interface PlanLive {
   altM: number | null;
   trkDeg: number | null;
   callsign: string | null;
+  /** the fix says the plane is on the ground */
+  onGround?: boolean;
 }
 
 export interface PlanRouteDeps {
@@ -450,6 +457,18 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     return true;
   };
 
+  let landing = LANDED_START;
+  let landedCheckMs = -Infinity;
+  /** true = the answer changed. A landed plane has no route ahead (lib/air/planLanded). */
+  const checkLanded = (): boolean => {
+    landedCheckMs = now();
+    const live = deps.getLive();
+    const before = landing.landed;
+    landing = nextLanded(landing, plan, live ? { lat: live.lat, lon: live.lon, onGround: live.onGround === true } : null, now());
+    if (store.get().landed !== landing.landed) store.set({ landed: landing.landed });
+    return landing.landed !== before;
+  };
+
   /** reason: 'plan' (a new plan — crossfade), 'datum' (terrain toggled /
    *  exaggeration — crossfade), 'dem' (late DEM tiles for the same plan —
    *  swap in place, or nothing at all when the numbers did not move). */
@@ -457,7 +476,8 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     if (stopped) return;
     if (demTimer != null) { clearTo(demTimer); demTimer = null; }
     datumKey = readDatumKey();
-    if (!planDrawable(plan)) {
+    checkLanded();
+    if (!planDrawable(plan) || landing.landed) {
       layer.setPlan(null);
       layer.setOriginal(null);
       layer.setLabel(null);
@@ -624,6 +644,8 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
       lastFetchStartMs: lastFetchStart, nowMs: now(), inFlight: inFlight != null,
     })) doFetch('callsign');
     if (!plan) return;
+    // touched down at its destination, or flying again
+    if (now() - landedCheckMs >= PLAN_LANDED_CHECK_MS && checkLanded()) { demRetries = 0; meshDone = 0; rebuild('plan'); }
     // the aircraft is heard again: the plan from its real position, at once
     if (hex && !inFlight && askedFiled && !filedIdentNow() && now() - lastFetchStart >= PLAN_LIVE_SWITCH_MIN_MS) { doFetch('live'); return; }
     // terrain toggled / exaggeration moved: re-datum the SAME plan (the live

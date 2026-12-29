@@ -12,6 +12,7 @@
  *  - vessels: AIS ship-type code ranges (60s passenger, 70s cargo,
  *    80s tanker, 30 fishing, 31/32/52 tug/pilot).
  */
+import { kilotonnesWords } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 import { surfacePixelRatio } from "./deviceTier.ts";
 import { STATUS_MARK, statusIconName, type StatusMark } from "./assetStatus.ts";
@@ -1765,8 +1766,8 @@ export const IRON_STEEL_TECH_LABEL: Record<string, string> = {
 // id) -> display label, for the iron_steel_plants detail panel's
 // per-plant furnace-unit summary below.
 export const FURNACE_TYPE_LABEL: Record<string, string> = {
-  eaf: "EAF",
-  bof: "BOF",
+  eaf: "Electric arc furnace",
+  bof: "Basic oxygen furnace",
   induction: "Induction furnace",
   open_hearth: "Open hearth furnace",
 };
@@ -1781,7 +1782,7 @@ export interface SteelFurnaceUnitLike {
  *  SteelFurnaceUnit[]) by furnace type into one summary line per type:
  *  unit count, a status breakdown (GEM's own 8-value catalogued set, as
  *  stated — never collapsed to a single "active" bucket), and the
- *  combined stated capacity (ttpa). The capacity sum is marked "partial"
+ *  combined stated capacity. The capacity sum is marked "partial"
  *  whenever not every unit in that group states a capacity, so it is
  *  never presented as covering the whole group. Returns [] for no units
  *  — never fabricates a summary line for an empty list. */
@@ -1808,7 +1809,7 @@ export function summarizeFurnaceUnits(units: SteelFurnaceUnitLike[] | null | und
     }
     const statusStr = [...statusCounts.entries()].map(([s, n]) => `${n} ${s}`).join(", ");
     const capStr = capKnown > 0
-      ? `, ${capSum.toLocaleString()} ttpa${capKnown < us.length ? ` (capacity known for ${capKnown}/${us.length})` : ""}`
+      ? `, ${kilotonnesWords(capSum)}${capKnown < us.length ? ` (capacity known for ${capKnown}/${us.length})` : ""}`
       : "";
     lines.push(`${us.length}x ${label} (${statusStr})${capStr}`);
   }
