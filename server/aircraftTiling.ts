@@ -49,7 +49,7 @@ import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { attachIntent, parseReadsbIntent } from "./aircraftIntent";
 import { markLaddRow, rawRowIsLadd } from "./laddRegistry";
 import { licenceGate } from "./providers/aircraft/licenceGate";
-import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { TURN_ORDER, providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 
 /** adsb.lol / airplanes.live / adsb.fi point-query hard radius cap (nm). */
@@ -353,6 +353,8 @@ export interface TiledFetchResult {
   /** Discs that actually returned data (<= plan.centers.length). */
   discsOk: number;
   errs: string[];
+  /** discs left out only because no provider had a free turn in time (nothing failed) */
+  noTurn: number;
 }
 
 /**
@@ -389,8 +391,12 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
   const governedHeaders = { ...headers, ...adsbLolKeyHeader(deps.env) };
   const errs: string[] = [];
   const sources = new Set<string>();
+  let noTurn = 0;
 
-  async function oneDisc(c: DiscCenter): Promise<any[] | null> {
+  // one time for all the discs of this view: a view opened later goes ahead of it
+  const asked = now();
+  async function oneDisc(c: DiscCenter, rank: number = TURN_ORDER.view): Promise<any[] | null> {
+    let waited = false;
     for (const p of providers) {
       // the licence comes first: a provider commercial mode does not ask is
       // passed over before anything else is looked at, and nothing is sent
@@ -407,8 +413,9 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
       // the wait = the next provider, with nothing sent and no backoff bumped
       // (the provider did nothing wrong; we are simply at its ceiling).
       const budget = governed ? null : budgets(p.key);
-      if (budget && !(await budget.acquire("viewport", budgetWaitMs, sleep, now))) {
+      if (budget && !(await budget.acquire("viewport", budgetWaitMs, sleep, now, { rank, asked }))) {
         errs.push(`${p.key} has no free turn within ${Math.round(budgetWaitMs / 1000)} s (shared budget)`);
+        waited = true;
         continue;
       }
       let statusNoted = false;
@@ -451,10 +458,11 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
         errs.push(`${p.key}: ${e?.message}${cause ? ` (${cause})` : ""}`);
       }
     }
+    if (waited) noTurn++;
     return null;
   }
 
-  const first = await oneDisc(plan.centers[0]);
+  const first = await oneDisc(plan.centers[0], TURN_ORDER.first);
   onDisc?.(first != null);
   if (first == null) throw new Error(errs.join(" | ") || "all providers failed");
 
@@ -468,7 +476,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
       })()),
   );
   const ok = [first, ...rest].filter((x): x is any[] => x != null);
-  return { aircraft: dedupeByHex(ok), sources: Array.from(sources), discsOk: ok.length, errs };
+  return { aircraft: dedupeByHex(ok), sources: Array.from(sources), discsOk: ok.length, errs, noTurn };
 }
 
 export interface TilingCoverage {

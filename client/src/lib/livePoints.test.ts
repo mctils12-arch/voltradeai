@@ -146,9 +146,12 @@ test("wiring: the live-points poll loop asks the rule before each write, and the
   // the camera settling on a closer view writes the held payload: from the settle debounce (a timer, not a
   // map event), and not when a new ask is about to go out (its answer is drawn at once), so never twice
   const settle = loop.slice(loop.indexOf("const writeHeldAtSettle = () => {"), loop.indexOf("const onMove = () => {"));
-  assert.match(settle, /if \(!lastPayload \|\| !heldMark \|\| !heldWriteIsDue\(drawnMark, heldNewer, writeHoldMs\(\), Date\.now\(\)\)\) return;/);
+  assert.match(settle, /const held = !!heldMark && heldWriteIsDue\(drawnMark, heldNewer, writeHoldMs\(\), Date\.now\(\)\);/);
+  // ... and it brings back the rows the glide left out when it wrote a closer view
+  assert.match(settle, /if \(!lastPayload \|\| !\(held \|\| glideTrimmed\)\) return;/);
+  assert.match(loop, /opts\.toFeatures\(gliddedPayload\) \}\);\s*glideTrimmed = true;/);
   assert.match(settle, /if \(needsRefetch\(lastFetch, fetchFootprint\(/);
-  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection" as const, features: opts\.toFeatures\(lastPayload\) \}\);\s*drawnMark = heldMark; heldNewer = false; heldMark = null;/);
+  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection" as const, features: opts\.toFeatures\(lastPayload\) \}\);\s*drawnMark = heldMark \?\? drawnMark; heldNewer = false; heldMark = null; glideTrimmed = false;/);
   assert.match(loop, /moveDebounce = window\.setTimeout\(\(\) => \{\s*try \{ writeHeldAtSettle\(\); \} catch \(e\) \{ console\.warn\(/);
   // the hold comes from the camera and the layer's stated speed; a layer that states none is never held
   assert.match(loop, /liveWriteHoldMs\(map\.getZoom\(\), map\.getCenter\(\)\.lat, opts\.maxSpeedMps\)/);

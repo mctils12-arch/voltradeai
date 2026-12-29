@@ -53,7 +53,18 @@ test("Follow is a lock: a drag does not end it here", () => {
   assert.equal(r.released, 0);
   assert.equal(r.hold.busy(), false, "and the camera rig keeps the camera under one finger");
   r.touch("pointerdown", 2, 200, 100);
-  assert.equal(r.hold.busy(), true, "two fingers have it");
+  assert.equal(r.hold.busy(), false, "under two as well: it reads them itself, or the plane is lost for the length of a pinch");
+});
+
+test("a centered plane: one finger may be a drag, so the rig waits; two are a pinch the rig reads", () => {
+  const r = rig({ riding: true });
+  r.touch("pointerdown", 1, 100, 100);
+  assert.equal(r.hold.busy(), true);
+  r.touch("pointerdown", 2, 200, 100);
+  assert.equal(r.hold.busy(), false);
+  assert.equal(r.map.transformCameraUpdate, null, "one writer");
+  r.touch("pointermove", 1, 40, 160); r.touch("pointermove", 2, 260, 160);
+  assert.equal(r.released, 0);
 });
 
 test("a pinch keeps the object in the center although it also pans, and the hook goes when it ends", () => {
@@ -165,7 +176,10 @@ test("stampClickedPoint: a point feature leaves its own place on the click; the 
 
 test("the page: a click centers and never locks; only the Follow button locks", () => {
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /setFlightFollow\(true\)/, "nothing turns Follow on by itself");
+  // one exception: Back to live gives back the Follow he had pressed himself before he picked a past flight
+  const own = /if \(as\?\.follow\) \{ flightFollowRef\.current = true; setFlightFollow\(true\); \}/;
+  assert.match(src, own);
+  assert.doesNotMatch(src.replace(own, ""), /setFlightFollow\(true\)/, "nothing turns Follow on by itself");
   assert.match(src, /setCentred\(\{ plane: true \}\); \/\/ centered and riding along/);
   assert.match(src, /dragScheme=\{flightFollow && /, "the left button pans unless Follow is on");
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");

@@ -18,6 +18,7 @@ export interface Airport {
   la: number; lo: number;
   el: number | null;     // field elevation METERS (null = not published)
   ty: "L" | "M" | "S" | "W" | "H"; // large/medium/small/seaplane/heliport
+  ic?: string;           // the code flight plans use now, where OurAirports keeps an older or own ident
 }
 
 export interface AirportMatch extends Airport { dist_km: number }
@@ -65,6 +66,8 @@ export function loadAirports(jsonPath?: string): number {
       grid.set(k, arr);
       if (a.id) byIdent.set(String(a.id).toUpperCase(), a);
     }
+    // KDJT is Palm Beach, which the list still calls KPBI: an ident always wins over a second code
+    for (const a of d.airports || []) if (a.ic && !byIdent.has(a.ic)) byIdent.set(a.ic, a);
     loadedCount = (d.airports || []).length;
   } catch (e: any) {
     console.error("[airports] load:", e?.message || e);
@@ -111,7 +114,7 @@ export function nearestAirport(
   return best;
 }
 
-/** Exact lookup by OurAirports ident (ICAO code where one is assigned, e.g.
+/** Exact lookup by OurAirports ident or the airport's current code (ICAO code where one is assigned, e.g.
  *  "KSFO"; FAA LID for small US fields). FLIGHT PROGRAM 2026-09-28: resolves
  *  the departure/arrival aerodromes named in FAA SWIM flight plans. */
 export function airportByIdent(id: string): Airport | null {

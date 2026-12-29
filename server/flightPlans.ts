@@ -38,7 +38,7 @@ import type { Express } from "express";
 import { archiveBaseDir, streamJsonlLines, recentTrackCached } from "./datacoreArchive";
 import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraftTrips";
 import { nearestAirport, airportByIdent } from "./airportsIndex";
-import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, type StoredSwimPlan } from "./swimSfdps";
+import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, etaCounters, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
 import { isOwnerSession } from "./ownerAccess";
 import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
@@ -1367,21 +1367,42 @@ export function parsePlanQuery(hexRaw: string, query: Record<string, unknown>): 
 /** Plan first-seen/amendment history survives a deploy (derivedSnapshot, rows only, no routes) so
  *  planHistory.planFirstSeenMs is no longer censored at container uptime. Loss is bounded by the interval. */
 export const PLAN_HISTORY_SNAPSHOT = "swim_plan_history";
+/** The plans themselves (2026-12-28). The feed sends a flight's times once, when it is filed, changed
+ *  or departs, so a plan lost in a restart came back from the next track message without its ETA and
+ *  stayed that way until the flight landed. A listed private aircraft's plan is never written. */
+export const PLAN_STORE_SNAPSHOT = "swim_plans";
 export const PLAN_HISTORY_SAVE_MS = 5 * 60_000;
-export function startPlanHistoryPersistence(swim: SwimPlanStore, dir?: string, saveMs = PLAN_HISTORY_SAVE_MS): () => void {
+export function startPlanHistoryPersistence(
+  swim: SwimPlanStore, dir?: string, saveMs = PLAN_HISTORY_SAVE_MS,
+  isLadd: (callsign: string | null) => boolean = (cs) => laddRegistry().isLadd(null, cs),
+): () => void {
+  const savePlans = () => {
+    saveSnapshot(PLAN_STORE_SNAPSHOT, { at: Date.now(), data: { plans: swim.exportPlans((p) => isLadd(p.callsign) || isLadd(p.registration ?? null)) } }, dir);
+  };
+  try {
+    const plans = (loadSnapshot(PLAN_STORE_SNAPSHOT, dir)?.data as { plans?: unknown } | undefined)?.plans;
+    const n = swim.restorePlans(plans);
+    if (n) console.log(`[swim] restored ${n} filed plans`);
+  } catch (e) {
+    console.warn("[swim] plan restore failed:", e instanceof Error ? e.message : String(e));
+  }
   try {
     const snap = loadSnapshot(PLAN_HISTORY_SNAPSHOT, dir);
     const rows = (snap?.data as { rows?: unknown } | undefined)?.rows;
-    const n = swim.seedHistory(rows);
+    const n = swim.seedHistory(rows); // for a plan the copy above did not hold
     if (n) console.log(`[swim] restored first-seen history for ${n} plans`);
   } catch (e) {
     console.warn("[swim] plan-history restore failed:", e instanceof Error ? e.message : String(e));
   }
   const t = setInterval(() => {
     saveSnapshot(PLAN_HISTORY_SNAPSHOT, { at: Date.now(), data: { rows: swim.exportHistory() } }, dir);
+    savePlans();
   }, saveMs);
   t.unref?.();
-  return () => clearInterval(t);
+  // a release stops the process with SIGTERM; bot.ts exits only after its own network call, so this
+  // synchronous write (like visitHistory.ts's) is done first and nothing since the last save is lost
+  process.on("SIGTERM", savePlans);
+  return () => { clearInterval(t); process.off("SIGTERM", savePlans); };
 }
 
 /** The context a request is answered from. The signed-in owner's holds nothing back and
@@ -1469,6 +1490,8 @@ export function planStatus(ctx: PlanContext) {
       planStoreSize: s.storeSize,
       // additive (2026-12-27): tail numbers the held plans name (a tail search finds a flight-numbered plan through these)
       planRegistrations: ctx.swim.registrationCount,
+      // ETAs moved with a changed departure, and ones dropped as impossible (swimSfdps.ts mergeTimes)
+      planEta: { ...etaCounters },
       routeShape: s.routeShape,
       envVars: swimEnvVarNames(SFDPS_ENV_PREFIX),
     },

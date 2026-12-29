@@ -11,6 +11,9 @@
 //     (the page's camera rig does the riding, components/MapNavCluster.tsx).
 //     The card's Follow button is the lock for those who want one.
 //
+// Over a plane the target is the ground point BEHIND it (lib/planeCamera.ts
+// groundBehind), which is where the camera's center is, not its shadow.
+//
 // A pinch also pans, and the wheel zooms about the cursor. MapLibre's
 // transformCameraUpdate lets the center be decided per camera update without
 // ending the gesture (jumpTo ends it), so it is set for as long as such a
@@ -59,7 +62,7 @@ export interface CentreHoldOptions {
   target: () => HoldTarget | null;
   /** the camera rig rides a moving object and zooms the wheel itself */
   riding: () => boolean;
-  /** the Follow button's lock: only two fingers are handled for it here */
+  /** the Follow button's lock: a drag does not end it here */
   locked: () => boolean;
   release: () => void;
 }
@@ -100,7 +103,7 @@ export function attachCentreHold(map: HoldMap, o: CentreHoldOptions): CentreHold
     if (e.isPrimary) down.clear(); // the first finger down: whatever was still listed is long gone
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pan = isPanPress(e, down.size) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
-    if (down.size > 1) arm();
+    if (down.size > 1 && !o.riding()) arm(); // over a plane the rig reads the two fingers (lib/twoFinger.ts)
   };
   const onMove = (e: PointerEvent) => {
     if (!pan || e.pointerId !== pan.id || o.locked()) return;
@@ -137,7 +140,7 @@ export function attachCentreHold(map: HoldMap, o: CentreHoldOptions): CentreHold
     busy: () => {
       const flight = !o.locked() && !!map.isEasing?.() && !!o.target();
       if (flight && !armed) flew = true;
-      return armed || flight || down.size > (o.locked() ? 1 : 0);
+      return armed || flight || (down.size > 0 && !o.locked() && !(o.riding() && down.size > 1));
     },
     detach: () => {
       el.removeEventListener("pointerdown", onDown, cap);

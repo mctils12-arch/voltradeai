@@ -1,12 +1,13 @@
 // THE WORLD GRID behind the 3D map: every built place is cut into web-mercator z15 tiles (about 1 km), so an area can
 // be added, widened or rebuilt one tile at a time. Files are content-named: a rebuilt tile is a new name.
 //
-// index.json: { base, tiles: { "x/y": { b?: [file, buildings, bytes], o?: [same], r?: [roof photo], t?: [trees, cells, bytes] } } }
-// "o" holds buildings whose outline or height comes from OpenStreetMap (ODbL, share-alike), kept apart from the rest.
+// index.json: { base, tiles: { "x/y": { b?: [file, buildings, bytes], o?: [same], s?: [same], r?: [roof photo], t?: [trees, cells, bytes] } } }
+// "o" holds buildings whose outline or height comes from OpenStreetMap (ODbL, share-alike), kept apart from the rest;
+// "s" the shapes of famous buildings that upright blocks cannot give (scripts/city3d/landmarks.py), beside the same tile's "o".
 // Buildings are solid shapes (meshTile.ts); trees are grown as splats from a height grid (treeTile.ts); the ground is the map's own terrain.
 
 export const TILE_Z = 15;
-export type Kind = "b" | "o" | "r" | "t";
+export type Kind = "b" | "o" | "s" | "r" | "t";
 export type TileFile = [file: string, count: number, bytes: number];
 export interface GridIndex { base: string; tiles: Record<string, Partial<Record<Kind, TileFile>>> }
 
@@ -37,6 +38,16 @@ export function tileInView(m: ArrayLike<number>, x: number, y: number, unitsPerM
     if (cx < -margin * cw) l++; if (cx > margin * cw) r++; if (cy < -margin * cw) b++; if (cy > margin * cw) t++;
   }
   return !(l === 8 || r === 8 || b === 8 || t === 8 || back === 8);
+}
+
+/** What the picture is about. The map counts from the point in the middle of the screen, and a low camera that looks along
+ *  the streets puts that point miles past the buildings it stands among: never further ahead than twice the camera's height. */
+export function lookedAt(c: { lng: number; lat: number }, zoom: number, eye?: { lng: number; lat: number; altM: number }): { lng: number; lat: number; zoom: number } {
+  if (!eye || !(eye.altM > 0)) return { lng: c.lng, lat: c.lat, zoom };
+  const k = 111_320, away = Math.hypot((c.lng - eye.lng) * Math.cos((c.lat * Math.PI) / 180), c.lat - eye.lat) * k, most = Math.max(800, eye.altM * 2);
+  if (!(away > most)) return { lng: c.lng, lat: c.lat, zoom };
+  const f = most / away;
+  return { lng: eye.lng + (c.lng - eye.lng) * f, lat: eye.lat + (c.lat - eye.lat) * f, zoom: zoom + Math.log2(Math.hypot(away, eye.altM) / Math.hypot(most, eye.altM)) };
 }
 
 /** The tiles this picture needs, nearest first, inside the quality step's limits. Nothing off screen is asked for. */

@@ -41,6 +41,10 @@ export interface RawTrackPoint {
    *  never set on archived fixes). Passed through so downstream consumers
    *  (the profile chart) can mark the reading, never display it as fresh. */
   held?: boolean;
+  /** a past flight's record says it stood on the ground here (al is null) */
+  ground?: boolean;
+  /** the edge of a hole in a past flight's record, not a position (lib/air/pastFlight) */
+  silent?: boolean;
 }
 
 /** One densified sample — everything downstream consumers need. */
@@ -106,6 +110,14 @@ export const FLIGHT_PARKED_KEEP_SEC = 60 * 60;
  *  3. never airborne at all → the trailing FLIGHT_PARKED_KEEP_SEC.
  */
 
+/** In the air: high up, or moving at flying speed with a height sent. A height alone does not say it: many planes go
+ *  on sending one, 0 ft or the field's, at the gate, and heard again there after a silence one stood on the card as
+ *  a flight of its own (seen live 2026-12-28: a landed A321 whose track shrank to the last 40 seconds). */
+function flew(pts: readonly RawTrackPoint[]): boolean {
+  return pts.some((p, i) => p.al != null && (p.al > 3000 || (i > 0 && pts[i - 1].al != null && (p.t as number) > (pts[i - 1].t as number)
+    && distMeters(pts[i - 1].la, pts[i - 1].lo, p.la, p.lo) / ((p.t as number) - (pts[i - 1].t as number)) > 40)));
+}
+
 /** CURTAIN TRUTH (repro-proven 2026-08-11, recon run 6): for a plane that
  *  LANDED hours ago, trimToCurrentFlight's newest block is the post-landing
  *  taxi/parked sliver — the altitude chart showed the flight while the map
@@ -116,10 +128,11 @@ export const FLIGHT_PARKED_KEEP_SEC = 60 * 60;
  *  airborne fix anywhere (pure ground log) keeps the old behavior. */
 export function trimToCurrentFlightWithAirborne(raw: RawTrackPoint[]): RawTrackPoint[] {
   const cur = trimToCurrentFlight(raw);
-  if (cur.some((p) => p.al != null)) return cur;
+  if (flew(cur)) return cur;
+  // the newest fix in the air before this block on the ground
   let k = -1;
-  for (let i = raw.length - 1; i >= 0; i--) {
-    if (raw[i].al != null) { k = i; break; }
+  for (let i = raw.length - 1; i > 0; i--) {
+    if (raw[i].al != null && raw[i - 1].al != null && flew([raw[i - 1], raw[i]])) { k = i; break; }
   }
   if (k < 0) return cur;
   const flight = trimToCurrentFlight(raw.slice(0, k + 1));
@@ -300,9 +313,17 @@ export const TZ_MARK_RGBA: [number, number, number, number] =
 /** tz crossing mark ribbon width, px. */
 export const TZ_MARK_WIDTH_PX = 2.5;
 
+/** THE altitude scale of every drawn flight track, metres MSL (0 to about
+ *  41,000 ft): one colour is one altitude, on every flight and for as long as
+ *  the track grows. The selected flight's curtain normalized over its own
+ *  min..max until 2026-12-27, so level cruise showed the full ramp for a few
+ *  feet of wobble and recoloured itself with each new extreme. */
+export const TRACK_ALT_DOMAIN_M: [number, number] = [0, 12500];
+
 /**
- * Altitude (m MSL) → [r,g,b] on the handoff ramp, min→max normalized across
- * the visible track, linear in two halves (lo→mid then mid→hi).
+ * Altitude (m MSL) → [r,g,b] on the handoff ramp, min→max normalized over the
+ * given domain (callers pass TRACK_ALT_DOMAIN_M), linear in two halves
+ * (lo→mid then mid→hi).
  */
 export function altRampColor(altM: number, altMin: number, altMax: number): [number, number, number] {
   const span = altMax - altMin;
