@@ -3,6 +3,7 @@
 import test from "node:test";
 import { LUNAR_SITES } from "./lunarMissions.ts";
 import assert from "node:assert/strict";
+import { MARS_SITES } from "./marsMissions.ts";
 import type { MoonView } from "./moonGlobeMath.ts";
 import type { SpaceCaption, SpaceFrameHandle, SpaceFrameOptions, SpaceView } from "./spaceFrame.ts";
 
@@ -44,7 +45,7 @@ async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig>
   const box = { clientWidth: W, clientHeight: H, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
   const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, warm: (c: { model: string }) => { ground.warmed = c.model; }, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
-    timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never,
+    timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never, mountMars: moon as never,
     getMapSeam: () => ({ zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() { /* */ }, recenterMap() { /* */ }, onExitToMap() { /* */ },
     onFocusSite: (id) => { if (id) said.site.push(id); }, onFocusBody: (id) => { if (id) said.body.push(id); }, onEmptyTap: (g) => { said.empty++; said.ground = g; },
     onView: (v) => { said.views.push(v); }, onCaption: (c) => { said.captions.push(c); },
@@ -465,8 +466,94 @@ test("the Moon seen whole: no two names lie over each other or over a symbol, an
   s.h.dispose();
 });
 
+// ── Mars: the same ground, controls and sites as the Moon (owner, 2026-12-29: "then what about mars") ──
+const marsKm = (v: MoonView): number => (Math.hypot(v.eye.x, v.eye.y, v.eye.z) - 1) * 3396.19;
+const marsIds = new Set(MARS_SITES.map((x) => x.id));
+
+test("OWNER 2026-12-29 (then what about mars): a rover is flown to on its lit side, north up, and its name opens it", async () => {
+  let dial: [number | null, string] = [null, ""];
+  const s = await rig(0, { onTurn: (b, name) => { dial = [b, name]; } });
+  s.h.flyTo("mars"); s.run(6000);
+  assert.equal(dial[1], "Mars");
+  assert.ok(off(dial[0]!, 0) < 0.3, `arrives with Mars's own north up: ${dial[0]}`);
+  assert.ok(s.h.getState().bodies.find((b) => b.id === "mars")!.litFraction > 0.6, "on the side the Sun lights");
+  assert.ok(s.h.getState().siteRects.length > 3 && s.h.getState().siteRects.every((r) => marsIds.has(r.id)), "its own sites, not the Moon's");
+  s.h.flyToSite("curiosity", "fly"); s.run(7000);
+  const p = spotOf(s, "curiosity");
+  assert.ok(Math.hypot(p.x - W / 2, p.y - H / 2) < 12, `${p.x},${p.y}`);
+  assert.ok(off(northOnScreen(s.view()), 0) < 1);
+  assert.ok(marsKm(s.view()) > 5 && marsKm(s.view()) < 400, `${marsKm(s.view()).toFixed(1)} km up`);
+  assert.equal(s.h.getState().nearId, "mars");
+  s.h.dispose();
+});
+
+test("Inspect after Fly to ends as far from the rover as Inspect alone, though finer ground came in while the view stood still", async () => {
+  const { craftSizeM, liftM, siteCraft } = await import("./moonCraft.ts"), { MARS_SET } = await import("./marsCraft.ts");
+  const c = siteCraft("curiosity", MARS_SET)!, size = craftSizeM(c, MARS_SET), lift = liftM(c.lon, c.lat, MARS_SET);
+  const up: number[] = [];
+  try {
+    for (const change of [0, -5]) {
+      ground.m = -3000; const s = await rig();
+      s.h.flyToSite("curiosity", "fly"); s.run(8000);
+      ground.m += change;                                                // no frame is drawn between this and the press
+      s.h.flyToSite("curiosity", "inspect"); s.run(7000);
+      up.push(marsKm(s.view()) * 1000 - ground.m);
+      s.h.dispose();
+    }
+    assert.ok(Math.abs(up[0] - up[1]) < 0.2, `${up.map((x) => x.toFixed(2))} m`);
+    assert.ok(up[0] > lift && up[0] < lift + size * 2.4);
+  } finally { ground.m = 0; }
+});
+
+test("on Mars Inspect goes as low as the pictures are sharp and no lower where nothing stands, and Orbit circles the site", async () => {
+  const s = await rig();
+  s.h.flyToSite("schiaparelli", "inspect"); s.run(7000);
+  const low = marsKm(s.view());
+  assert.ok(low > 0.3 && low < 60, `${low.toFixed(2)} km up`);
+  for (let i = 0; i < 40; i++) { s.wheel(-300); s.run(120); }
+  assert.ok(marsKm(s.view()) > 0.3, `never into the ground: ${marsKm(s.view()).toFixed(3)} km`);
+  s.h.flyToSite("schiaparelli", "orbit"); s.run(6000);
+  const h0 = s.h.getState().headingDeg; s.run(4000);
+  assert.ok(off(s.h.getState().headingDeg, h0) > 15);
+  s.h.dispose();
+});
+
+test("OWNER 2026-12-29 (3d render of the rovers): on Mars Inspect stands beside the rover, on its slope, and the ground rising into place does not lift the camera off it", async () => {
+  const { craftSizeM, liftM, siteCraft } = await import("./moonCraft.ts"), { MARS_SET } = await import("./marsCraft.ts");
+  const c = siteCraft("perseverance", MARS_SET)!, size = craftSizeM(c, MARS_SET), lift = liftM(c.lon, c.lat, MARS_SET);
+  const away = (v: MoonView): number => marsKm(v) * 1000 - ground.m;
+  try {
+    ground.m = 0; const s = await rig();
+    s.h.flyToSite("perseverance", "inspect"); s.run(1000);
+    // its map comes in under way: 2 km in half a second, and every question gets a newer answer
+    let asked = 0; const deep = -1900;
+    Object.defineProperty(ground, "m", { configurable: true, enumerable: true, get: () => Math.max(deep, -asked++ * 4), set() { /* */ } });
+    s.run(6000);
+    const up = away(s.view());
+    assert.ok(up > lift && up < lift + size * 2.4, `${up.toFixed(1)} m over the ground`);
+    assert.ok(lean(s.view()) > 60);
+    for (let i = 0; i < 60; i++) { s.wheel(-100); s.run(64); }
+    assert.ok(away(s.view()) > 1, "never into the ground");
+    s.h.dispose();
+  } finally { Object.defineProperty(ground, "m", { configurable: true, enumerable: true, writable: true, value: 0 }); }
+});
+
+test("only one ground is held at a time: at Mars the Moon's pictures are let go, and the other way round", async () => {
+  const log: string[] = [];
+  const stand = (id: string) => () => (log.push(`+${id}`), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => 0, standing: () => 0, credits: () => [], stats: () => ({}), dispose() { log.push(`-${id}`); }, resize() { /* */ }, render: () => false });
+  const s = await rig(0, { mountMoon: stand("moon") as never, mountMars: stand("mars") as never });
+  s.run(500);
+  assert.ok(!log.includes("+mars"), `far from Mars nothing of it is loaded: ${log}`);
+  s.h.flyTo("moon"); s.run(6000);
+  s.h.flyTo("mars"); s.run(7000);
+  assert.deepEqual(log, ["+moon", "+mars", "-moon"], "Mars starts loading as the flight leaves");
+  s.h.flyTo("moon"); s.run(7000);
+  assert.deepEqual(log.slice(3), ["+moon", "-mars"]);
+  s.h.dispose();
+  assert.equal(log.filter((x) => x[0] === "+").length, log.filter((x) => x[0] === "-").length, "and all of it goes when space closes");
+});
 test("OWNER 2026-12-29 (it takes me a while to get down to the render): one tap on a site goes down to the lander, and Rover goes to the parked rover", async () => {
-  const { MOON_CRAFT, craftSizeM, groundOffsetM, parkedRover, siteCraft } = await import("./moonCraft.ts");
+  const { MOON_CRAFT, craftSizeM, groundOffsetM, parkedRover, siteCraft } = await import("./moonCraft.ts"), { MARS_SET } = await import("./marsCraft.ts");
   const s = await rig();
   s.h.flyTo("moon"); s.run(5000);
   const off = (c: { lon: number; lat: number }): number => {
@@ -490,6 +577,10 @@ test("OWNER 2026-12-29 (it takes me a while to get down to the render): one tap 
     assert.ok(off(r) < 12, `${id}: ${off(r).toFixed(0)} m from the rover`);
     assert.ok(altKm(s.view()) * 1000 < craftSizeM(r) * 6, `${(altKm(s.view()) * 1000).toFixed(0)} m up`);
   }
+  // Mars's own rovers are gone to the same way
+  s.h.flyToSite("curiosity"); s.run(9000);
+  assert.equal(s.h.getState().view, "inspect");
+  assert.equal(ground.warmed, siteCraft("curiosity", MARS_SET)!.model);
   // a site with nothing standing, or no rover: the view over it, or the lander
   const bare = LUNAR_SITES.find((x) => !MOON_CRAFT.some((c) => c.site === x.id))!;
   s.h.flyToSite(bare.id); s.run(6000);

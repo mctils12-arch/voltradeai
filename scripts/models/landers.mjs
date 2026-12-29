@@ -40,6 +40,8 @@ function wheel(b, hi, p, r, w, { rim = metal(GREY), tread = matte(DARK), cleats 
 const cells = (b, hi, c, w, h, o = {}) => b.array(c, w, h, { cols: hi ? 8 : 1, rows: hi ? 6 : 1, thick: 0.02, cell: CELL, cell2: hi ? CELL.map((v) => v * 0.8) : undefined, ...o });
 const box = (b, st, ...a) => b.with(st, () => b.box(...a));
 const nozzle = (b, hi, p, r, h, dir = [0, 0, -1]) => b.with(metal(DARK), () => { b.lathe(p, dir, [[0, r * 0.3], [h * 0.3, r * 0.62], [h, r]], seg(hi, 20, 8)); b.lathe(p, dir, [[h, r * 0.96], [h * 0.3, r * 0.56], [0, 0.001]], seg(hi, 20, 8)); });
+/** what marslanders.mjs builds with too */
+export const kit = { foil, metal, matte, paint, seg, pol, prism, tube, pad, leg, wheel, cells, box, nozzle };
 const L = {};
 
 // ── Apollo: the car ─────────────────────────────────────────────────────────

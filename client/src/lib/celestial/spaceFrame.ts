@@ -264,9 +264,13 @@ import {
 import { getApolloSitesPref } from "./apolloSites.js";
 // THE GPU MOON (2026-12-27): real relief, one tone, redrawn from the live camera every frame. The CPU path above
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
-import { mountMoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
+import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
+import { mountMarsGlobe } from "./marsGlobe.js";
+import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
+import type { OnCanvas } from "./globeKit.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
-import { MODEL_M, craftFloorM, craftSizeM, liftM, parkedRover, siteCraft } from "./moonCraft.js";
+import { MOON_SET, craftFloorM, craftSizeM, liftM, parkedRover, siteCraft, type CraftSet } from "./moonCraft.js";
+import { MARS_SET } from "./marsCraft.js";
 import {
   dragOverGround, goOver, groundUnder, holdGround, holdPoint, keepTurn, keepTurnShare, leanCeilingDeg, surfaceCamera,
   tiltWeight, type SurfacePose,
@@ -275,7 +279,8 @@ import {
 // sites across every agency that has reached the Moon. Same marker machinery —
 // the limb/occlusion/projection gates below were already lat/lon-general, so
 // far-side sites (Chang'e 4/6, LADEE) cull correctly with no gate change.
-import { LUNAR_SITES } from "./lunarMissions.js";
+import { LUNAR_SITES, type LunarSite } from "./lunarMissions.js";
+import { MARS_SITES, type MarsSite } from "./marsMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { edgedText, spaceFont } from "./spaceText.js";
@@ -569,9 +574,9 @@ export const UPGRADE_CHUNK_PX = 45_000;
  *  where the ≤448px sprite is visibly soft). */
 export const MOON_PATCH_ACTIVATE_RADII = 3.5;
 /** below this disc the small sprite is as good as the GPU Moon. */
-const MOON_GPU_MIN_DISC_PX = 24;
+const GLOBE_MIN_DISC_PX = 24;
 /** fewest Moon pixels per side, as a share of the full resolution, while frames come late. */
-const MOON_SCALE_MIN = 0.55;
+const GLOBE_SCALE_MIN = 0.55;
 /** where a landing-site flight arrives: low enough that the ground has shape. */
 /** a landing site's name, and the size of Moon below which the names would be one smear. */
 const SITE_NAME_FONT = spaceFont(12);
@@ -1444,6 +1449,8 @@ export interface SpaceFrameOptions {
   bodies?: SpaceBodyDef[];
   /** the GPU Moon (default: mountMoonGlobe; the camera test puts a stand-in here, which needs no graphics chip). */
   mountMoon?: typeof mountMoonGlobe;
+  /** the same for Mars. */
+  mountMars?: typeof mountMarsGlobe;
   getMapSeam: () => MapSeamState;
   /** apply the anchor to the maplibre canvas; null ⇒ release (dispose). */
   applyEarthAnchor: (a: EarthAnchor | null) => void;
@@ -1660,8 +1667,11 @@ export interface SpaceFrameState {
     /** the credit line is shown (a mosaic is on screen). */
     credited: boolean;
   };
+  /** the body whose ground the camera is near (moon, mars), once the graphics chip draws it. */
+  nearId: string | null;
   /** the GPU Moon: drawn this frame, its resolution share, and its own counters once mounted. */
   moonGlobe: { drew: boolean; scale: number } & Partial<MoonGlobeStats>;
+  marsGlobe: { drew: boolean } & Partial<MoonGlobeStats>;
 }
 
 interface FlightState {
@@ -1682,6 +1692,12 @@ interface FlightState {
   /** what is left to turn on top of the turn the path itself keeps, degrees. */
   turnDeg: number;
 }
+
+type SurfaceSite = LunarSite | MarsSite;
+/** the landing sites of each body; an id is used once among all of them. */
+const SITES: Readonly<Record<string, readonly SurfaceSite[]>> = { moon: LUNAR_SITES, mars: MARS_SITES };
+/** the landers and rovers that stand there in 3D. */
+const CRAFT: Readonly<Record<string, CraftSet>> = { moon: MOON_SET, mars: MARS_SET };
 
 export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions): SpaceFrameHandle {
   const fovDeg = opts.fovDeg ?? DEFAULT_FOV_DEG;
@@ -1707,7 +1723,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const defById = new Map(defs.map((d) => [d.id, d] as const));
   const sunDef = defs.find((d) => d.emissive) ?? defs[0];
   const anchorDef = defs.find((d) => d.mapAnchor === "maplibre") ?? defs[0];
-  const radiusM = (id: string): number => (defById.get(id)?.radiusKm ?? 1) * 1000;
+  // Mars's heights are counted from a sphere 6.7 km bigger than its mean one: beside a rover the difference put the camera
+  // and the names 4 m under the ground
+  const radiusM = (id: string): number => (id === "mars" ? MARS_RADIUS_M : (defById.get(id)?.radiusKm ?? 1) * 1000);
 
   // ── B2 scale state (layout only — the numbers never lie) ──
   let scaleSt: ScaleState = clampScaleState(opts.scale ?? getCelestialScale());
@@ -2176,40 +2194,64 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   let lastRecenterLat = seam0.centerLatDeg;
   let lastRecenterLon = seam0.centerLonDeg;
 
-  // ── the GPU Moon: mounted when the Moon becomes worth it, freed on exit ──
-  let moonGlobe: ReturnType<typeof mountMoonGlobe> = null;
-  let moonGlobeTried = false;
-  let moonGlobeBusy = false;      // tiles loading or fading: the rAF stays alive until they settle
-  let moonGlobeDrew = false;
-  let rideAt: { lon: number; lat: number; h: number } | null = null;   // the ground point under the camera, and how high it was last frame
+  // ── the bodies the graphics chip draws, ground and all: each mounted when it becomes worth it, freed when another one
+  // is, and on exit ──
+  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing" | "warm">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
+  interface Solid {
+    mount: (onUpdate: () => void) => Globe | null;
+    globe: Globe | null; tried: boolean;
+    busy: boolean;      // tiles loading or fading: the rAF stays alive until they settle
+    drew: boolean;      // in the last picture
+    /** the lowest useful height over a place, metres: where its finest picture is still sharp. */
+    minAltM: (lonDeg: number, latDeg: number, k: number) => number;
+    /** how far below its mean sphere the lowest ground lies, metres. */
+    deepM: number;
+  }
+  const solids: Record<string, Solid> = {
+    moon: { mount: opts.mountMoon ?? mountMoonGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: minAltitudeM, deepM: 9_000 },
+    mars: { mount: opts.mountMars ?? mountMarsGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: marsMinAltitudeM, deepM: 8_300 },
+  };
+  const solidIds = Object.keys(solids) as RotationBodyId[];
+  /** the one whose ground the camera was near in the last picture. */
+  let nearId: string | null = null;
+  let rideAt: { id: string; lon: number; lat: number; h: number } | null = null;   // the ground point under the camera, and how high it was last frame
   let clockMin = "", clockText = "";
   const siteSides = new Map<string, NameSide>();   // the side each site's name was last on
-  let moonSpinW: number | null = null;   // the Moon's rotation angle at the last draw (the camera turns with the ground)
-  // resolution governor: when frames come late while moving, the Moon is drawn at fewer pixels; it is always
+  let spin: { id: string; w: number } | null = null;   // the body's rotation angle at the last draw (the camera turns with the ground)
+  // resolution governor: when frames come late while moving, the ground is drawn at fewer pixels; it is always
   // finished at full resolution the moment the camera rests
-  let moonScale = 1;
+  let globeScale = 1;
   let gapEma = 16;
   let lastLoopAt = 0;
 
-  function ensureMoonGlobe(): void {
-    if (moonGlobeTried) return;
-    moonGlobeTried = true;
-    moonGlobe = (opts.mountMoon ?? mountMoonGlobe)(() => kick());
+  function ensureGlobe(id: string): void {
+    const b = solids[id];
+    if (!b || b.tried) return;
+    b.tried = true;
+    b.globe = b.mount(() => kick());
   }
-  const moonGlobeOn = (): boolean => !!moonGlobe && moonGlobe.ready;
+  /** two of them hold a few hundred megabytes on the chip: the one left behind goes, and comes back when flown to. */
+  function dropGlobe(id: string): void {
+    const b = solids[id];
+    b.globe?.dispose();
+    b.globe = null;
+    b.tried = b.busy = b.drew = false;
+  }
+  const globeOf = (id: string): Globe | null => solids[id]?.globe ?? null;
+  const globeOn = (id: string): boolean => !!globeOf(id)?.ready;
 
   interface BodyAxes { X: Vec3; Y: Vec3; Z: Vec3; wDeg: number }
-  function moonAxes(): BodyAxes {
-    const Z = norm3(axisEclOfDate("moon", timeMs));
-    const X = norm3(equatorNodeDirEclOfDate("moon", timeMs));
-    return { X, Y: norm3(cross(Z, X)), Z, wDeg: iauPrimeMeridianDeg("moon", timeMs) };
+  function axesOf(id: string): BodyAxes {
+    const b = id as RotationBodyId, Z = norm3(axisEclOfDate(b, timeMs)), X = norm3(equatorNodeDirEclOfDate(b, timeMs));
+    return { X, Y: norm3(cross(Z, X)), Z, wDeg: iauPrimeMeridianDeg(b, timeMs) };
   }
-  /** ground height above the mean Moon under a unit direction, metres (0 for every other body, and until it loads). */
+  const lonLatOf = (id: string, n: Vec3): { lonDeg: number; latDeg: number } => { const a = axesOf(id); return surfaceLonLat(n, a.X, a.Y, a.Z, a.wDeg); };
+  /** ground height above the body's mean sphere under a unit direction, metres (0 for every other body, and until it loads). */
   function groundHeightM(bodyId: string, n: Vec3): number {
-    if (bodyId !== "moon" || !moonGlobe) return 0;
-    const a = moonAxes();
-    const ll = surfaceLonLat(n, a.X, a.Y, a.Z, a.wDeg);
-    return moonGlobe.heightM(ll.lonDeg, ll.latDeg);
+    const g = globeOf(bodyId);
+    if (!g) return 0;
+    const ll = lonLatOf(bodyId, n);
+    return g.heightM(ll.lonDeg, ll.latDeg);
   }
   /** a body with ground to fly over (Moon, Mars, Mercury, Venus); Earth's ground is the live map. */
   const overGround = (id: string): boolean => id !== anchorDef.id && !!trekBody(id);
@@ -2217,19 +2259,18 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const pivotR = (id: string, n: Vec3): number => radiusM(id) + groundHeightM(id, n) + craftLiftM(id, n);
   /** beside a lander the camera turns about its middle and not the dust under it. */
   function craftLiftM(id: string, n: Vec3): number {
-    if (id !== "moon" || !apolloSitesOn || !moonGlobeOn()) return 0;
-    const a = moonAxes(), ll = surfaceLonLat(n, a.X, a.Y, a.Z, a.wDeg);
-    return liftM(ll.lonDeg, ll.latDeg);
+    if (!CRAFT[id] || !apolloSitesOn || !globeOn(id)) return 0;
+    const ll = lonLatOf(id, n);
+    return liftM(ll.lonDeg, ll.latDeg, CRAFT[id]);
   }
-  /** the camera leans only over the GPU Moon: the CPU patch draws a centred disc. */
-  const canTilt = (): boolean => focusId === "moon" && moonGlobeOn();
+  /** the camera leans only over ground the graphics chip draws: the CPU patch draws a centred disc. */
+  const canTilt = (): boolean => globeOn(focusId);
 
   function floorDistM(id: string, n: Vec3): number {
-    if (id !== "moon" || !moonGlobeOn()) return MIN_ZOOM_RADII * radiusM(id);
-    const a = moonAxes();
-    const ll = surfaceLonLat(n, a.X, a.Y, a.Z, a.wDeg);
-    const usual = minAltitudeM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
-    return pivotR(id, n) + (apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual) : usual);   // down to a lander where one stands
+    if (!globeOn(id)) return MIN_ZOOM_RADII * radiusM(id);
+    const ll = lonLatOf(id, n);
+    const usual = solids[id].minAltM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
+    return pivotR(id, n) + (CRAFT[id] && apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual, CRAFT[id]) : usual);   // down to a lander where one stands
   }
 
   /** Camera offset from a body's centre, and its axes. The lean backs off by itself when a mountain would be in it. */
@@ -2245,7 +2286,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     };
     let t = tilt;
     let c = at(t);
-    if (id === "moon" && !clear(c)) {
+    if (solids[id] && !clear(c)) {
       let lo = 0;
       let hi = tilt;
       for (let i = 0; i < 9; i++) {
@@ -2726,39 +2767,40 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     return true;
   }
 
-  /** The Moon from the GPU, composited at its place in the painter's order. False = not ready: the old path draws. */
-  function drawMoonGlobe(
-    d: { p: ProjectedPoint; discPx: number; layoutDistM: number },
-    sunPos: Vec3, moonPos: Vec3, camPos: Vec3, basis: CamBasis,
+  /** A body from the graphics chip, composited at its place in the painter's order. False = not ready: the old path draws. */
+  function drawGlobe(
+    d: { id: string; p: ProjectedPoint; discPx: number; layoutDistM: number },
+    sunPos: Vec3, at: Vec3, camPos: Vec3, basis: CamBasis,
     k: number, cx: number, cy: number, w: number, h: number, sunlit: number,
   ): boolean {
-    if (!ctx || !moonGlobe || !moonGlobe.ready) return false;
-    const R = radiusM("moon");
-    const a = moonAxes();
+    const b = solids[d.id], globe = b?.globe;
+    if (!ctx || !globe || !globe.ready) return false;
+    const R = radiusM(d.id);
+    const a = axesOf(d.id);
     const toBody = (v: Vec3): Vec3 => worldToBody(v, a.X, a.Y, a.Z, a.wDeg);
     // the size slider enlarges far bodies about their own place on screen
     const trueDisc = bodyDiscPx(R, d.layoutDistM, k);
     const grow = Number.isFinite(trueDisc) && trueDisc > 0 && d.layoutDistM > 4 * R ? d.discPx / trueDisc : 1;
     const dpr = surfacePixelRatio();
     const view: MoonView = {
-      eye: scale3(toBody(sub(camPos, moonPos)), 1 / R),
+      eye: scale3(toBody(sub(camPos, at)), 1 / R),
       r: toBody(basis.r), u: toBody(basis.u), f: toBody(basis.f),
-      sun: toBody(norm3(sub(sunPos, moonPos))),
+      sun: toBody(norm3(sub(sunPos, at))),
       k: k * grow,
       cx: grow === 1 ? cx : d.p.x + (cx - d.p.x) * grow,
       cy: grow === 1 ? cy : d.p.y + (cy - d.p.y) * grow,
-      w, h, dpr: dpr * moonScale,
+      w, h, dpr: dpr * globeScale,
     };
-    moonGlobe.resize(w, h, dpr);
-    moonGlobeBusy = moonGlobe.render(view, {
+    globe.resize(w, h, dpr);
+    b.busy = globe.render(view, {
       realistic, sunlit,
       mapLight: realistic ? approachLitBlend(d.layoutDistM, R) : 1,
-    }, moonScale, !inLoop);
-    const cv = moonGlobe.canvas;
-    const sw = Math.max(1, Math.round(cv.width * moonScale));
-    const sh = Math.max(1, Math.round(cv.height * moonScale));
+    }, globeScale, !inLoop);
+    const cv = globe.canvas;
+    const sw = Math.max(1, Math.round(cv.width * globeScale));
+    const sh = Math.max(1, Math.round(cv.height * globeScale));
     ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
-    moonGlobeDrew = true;
+    b.drew = true;
     return true;
   }
 
@@ -3076,7 +3118,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // in progress first, freezing its blended camera as the new start) ──
   function beginFlight(toId: string, o?: { view?: SpaceView;  toDist?: number; toDir?: Vec3; exitOnArrival?: boolean; siteClaim?: boolean; toTilt?: number }): void {
     cancelFlight();
-    if (toId === "moon") ensureMoonGlobe();    // its maps load while the camera travels
+    ensureGlobe(toId);    // its maps load while the camera travels
     // a fly-to lands looking at the target body's centre — drop any
     // zoom-to-cursor / pan look-at offset carried from the prior focus
     focusOff = v3(0, 0, 0);
@@ -3104,10 +3146,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const outbound = sub(to, from);
       const away = len3(outbound) > 1 ? norm3(outbound) : dir;
       toDir = rotateAbout(away, camBasis(away, CAMERA_UP_ECL).u, ARRIVAL_LOOKBACK_OFFSET_DEG);
-      // The Moon: straight in, to the face you came toward (from Earth, the one everybody knows, with most of the
+      // The Moon and Mars: straight in, to the face you came toward (from Earth, the one everybody knows, with most of the
       // landings), turned toward the Sun until at least half of it is lit. Swinging past it kept the Moon off the
       // screen for most of the flight and then spun it into view (owner, 2026-12-29).
-      if (toId === "moon" && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
+      if (solids[toId] && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
       const { w, h } = cssSize();
       toDist = o?.toDist ?? Math.max(
         MIN_DISTANCE_RADII * radiusM(toId),
@@ -3121,7 +3163,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const swing = Math.acos(Math.max(-1, Math.min(1, dot(dir, toDir)))) * RAD;
     // north up on arrival, except at a site near a pole, where any way is as good and a turn is only a turn
     const kept = keepTurn(dir, toDir, headingDeg, CAMERA_UP_ECL, 1);
-    const north = toId === "moon" ? northHeading("moon", toDir) : 0;   // (a planet keeps its lean against the orbits)
+    const north = solids[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
     const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
     headGoal = leanGoal = null;
     flight = {
@@ -3208,9 +3250,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const axis = earthAxisEcl(timeMs);
     moonPatchDrewThisFrame = false;
     moonPatchFullThisFrame = false;
-    moonGlobeDrew = false;
-    moonGlobeBusy = false;
-    turnWithMoon();
+    for (const b of Object.values(solids)) b.drew = b.busy = false;
+    nearId = null;
+    turnWithGround();
     // on the way out the lean goes for good, so the next zoom in stays straight
     if (!flight && tiltDeg > 0 && overGround(focusId)) tiltDeg = Math.min(tiltDeg, leanCeilingDeg(dist, radiusM(focusId)));
 
@@ -3278,9 +3320,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // real galactic/ecliptic frame — never a fabricated random starfield. ──
     ctx.fillStyle = "#020409";
     ctx.fillRect(0, 0, w, h);
-    // low over the Moon the ground fills the view: nothing behind it is worth drawing
-    const skyHidden = moonGlobeOn() && [[0, 0], [w, 0], [0, h], [w, h]].every(([x, y]) =>
-      raycastSphere(camPos, screenRayDir(x, y, kNow, cx, cy, basis), pos.moon, radiusM("moon") - 9_000) !== null);
+    // low over a body the ground fills the view: nothing behind it is worth drawing
+    const skyHidden = solidIds.some((id) => globeOn(id) && [[0, 0], [w, 0], [0, h], [w, h]].every(([x, y]) =>
+      raycastSphere(camPos, screenRayDir(x, y, kNow, cx, cy, basis), pos[id], radiusM(id) - solids[id].deepM) !== null));
     const nowDraw = performance.now();
     const easeDt = lastDrawAt ? nowDraw - lastDrawAt : 1e9;
     lastDrawAt = nowDraw;
@@ -3344,19 +3386,25 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const onScreen = drawn.filter(
       (d) => !d.behind && d.p.x > -margin && d.p.x < w + margin && d.p.y > -margin && d.p.y < h + margin,
     );
-    // close to the Moon its CENTRE can be far off screen, or behind a leaning camera, while its ground fills the view
+    // close to a body its CENTRE can be far off screen, or behind a leaning camera, while its ground fills the view
     const moonD = drawn.find((x) => x.id === "moon");
-    const moonNear = !!moonD && moonD.layoutDistM < 4 * radiusM("moon");
-    if (moonD && (focusId === "moon" || (!moonD.behind && moonD.discPx >= 48))) ensureMoonGlobe();
-    const moonOnGpu = !!moonD && moonGlobeOn() && (moonNear || moonD.discPx >= MOON_GPU_MIN_DISC_PX);
-    const painted = moonOnGpu && moonNear && !onScreen.includes(moonD!)
-      ? drawn.filter((d) => d === moonD || onScreen.includes(d)) : onScreen;
+    let nearD: (typeof drawn)[number] | null = null;
+    const onGpu = new Set<string>();
+    for (const id of solidIds) {
+      const d = drawn.find((x) => x.id === id);
+      if (!d) continue;
+      const close = d.layoutDistM < 4 * radiusM(id), bound = focusId === id || flight?.toId === id;
+      if (bound || (!d.behind && d.discPx >= 48)) ensureGlobe(id);
+      else if (solids[id].globe && d.discPx < 24 && solidIds.some((o) => o !== id && (focusId === o || flight?.toId === o))) dropGlobe(id);
+      if (globeOn(id) && (close || d.discPx >= GLOBE_MIN_DISC_PX)) { onGpu.add(id); if (close) nearD = d; }
+    }
+    const painted = nearD && !onScreen.includes(nearD) ? drawn.filter((d) => d === nearD || onScreen.includes(d)) : onScreen;
 
     // moon texture tiers ride the render truth: what disc the Moon drew at
     // and whether it is the focus (2k/8k fetch + the 8k eviction contract)
     // (the GPU Moon has its own maps, so the 33 MB CPU copy is never asked for beside it)
-    if (moonOnGpu) texman.noteMoonView(0, false);
-    else if (!moonGlobe) texman.noteMoonView(moonD ? moonD.discPx : 0, focusId === "moon");
+    if (onGpu.has("moon")) texman.noteMoonView(0, false);
+    else if (!solids.moon.globe) texman.noteMoonView(moonD ? moonD.discPx : 0, focusId === "moon");
     texturedIds = [];
 
     // bodies (far→near). Earth's DISC here is the impostor — the live map
@@ -3448,7 +3496,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         // computed from TRUE positions at the sim-clock instant. 1 for planets
         // (no parent) and whenever realistic lighting is off.
         const eclipse = eclipseFactor(d.id, posT);
-        if (d.id === "moon" && moonOnGpu && drawMoonGlobe(d, sunPos, pos.moon, camPos, basis, kNow, cx, cy, w, h, eclipse)) continue;
+        if (onGpu.has(d.id) && drawGlobe(d, sunPos, pos[d.id], camPos, basis, kNow, cx, cy, w, h, eclipse)) { if (d === nearD) nearId = d.id; continue; }
         if (
           trekBody(d.id) &&
           d.layoutDistM < MOON_PATCH_ACTIVATE_RADII * radiusM(d.id) &&
@@ -3533,73 +3581,64 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       }
     }
 
-    // ── APOLLO LANDING SITES (2026-08-12: "points like we have on the
-    // earth... click them, info + zoom"). Coordinates are published NASA
-    // values (apolloSites.ts honesty contract). Drawn over BOTH moon modes:
-    // perspective projectPoint in the near patch band, the sprite's
-    // orthographic normal map at disc range. Hidden behind the limb (true
-    // horizon test in patch range, hemisphere test at disc range), when the
-    // Moon is behind the camera, occluded by a nearer disc, or when its
-    // disc is too small for markers to mean anything. Hit targets go to
-    // siteRects for onClick.
+    // ── THE LANDING SITES of the Moon and of Mars (2026-08-12: "points like we have on the earth... click them, info +
+    // zoom"). Published places only (lunarMissions.ts, marsMissions.ts). Drawn over both ways a body is shown: projected
+    // from the ground near it, on the disc's own sphere from far. Hidden behind the limb, when the body is behind the
+    // camera or a nearer disc, and while its disc is too small for them to mean anything. Hit targets go to siteRects.
     const siteRects: SpaceFrameState["siteRects"] = [];
-    {
-      const moonDrawnS = drawn.find((x) => x.id === "moon");
-      const moonPos = pos["moon"];
-      // apolloSitesOn (2026-08-12): the panel toggle. When off, nothing is
-      // drawn AND siteRects stays empty, so the click hit-test cannot fire
-      // on invisible markers.
-      if (apolloSitesOn && moonDrawnS && moonPos && (!moonDrawnS.behind || (moonGlobeDrew && moonNear)) && moonDrawnS.discPx >= 56) {
-        const R = radiusM("moon");
-        const Zs = norm3(axisEclOfDate("moon", timeMs));
-        const Xs = norm3(equatorNodeDirEclOfDate("moon", timeMs));
-        const Ys = norm3(cross(Zs, Xs));
-        const wDegS = iauPrimeMeridianDeg("moon", timeMs);
-        const toCamV = sub(camPos, moonPos);
+    // apolloSitesOn is the panel's switch: off, nothing is drawn and nothing can be tapped
+    for (const siteBody of Object.keys(SITES)) {
+      const bodyD = drawn.find((x) => x.id === siteBody), bodyPos = pos[siteBody], onChip = !!solids[siteBody]?.drew, nearIt = nearId === siteBody;
+      if (apolloSitesOn && bodyD && bodyPos && (!bodyD.behind || nearIt) && bodyD.discPx >= 56) {
+        const R = radiusM(siteBody), sites = SITES[siteBody];
+        const { X: Xs, Y: Ys, Z: Zs, wDeg: wDegS } = axesOf(siteBody);
+        const toCamV = sub(camPos, bodyPos);
         const distCS = len3(toCamV);
         const toCamN = scale3(toCamV, 1 / (distCS || 1));
-        const patchMode = moonGlobeDrew ? moonNear : distCS < MOON_PATCH_ACTIVATE_RADII * R;
+        const patchMode = onChip ? nearIt : distCS < MOON_PATCH_ACTIVATE_RADII * R;
         // the horizon of the ground under the camera: over a sea that is up to 3 km below the mean sphere
-        const rBelow = R + (moonGlobeDrew ? groundHeightM("moon", toCamN) : 0);
+        const rBelow = R + (onChip ? groundHeightM(siteBody, toCamN) : 0);
         const horizonRad = Math.acos(Math.min(1, rBelow / Math.max(rBelow, distCS)));
         // label boxes already claimed this frame — the south-polar cluster
         // (IM-2 −84.8, LCROSS −84.7, Chandrayaan-3 −69.4, Luna 25 −57.9) piles
         // into an unreadable smear without collision suppression. The MARKER
         // always draws; only the text yields.
-        const labelBoxes: NameBox[] = [], toName: { site: (typeof LUNAR_SITES)[number]; spot: NamedSpot; over: number | null }[] = [];
-        const open = selectedSite ? LUNAR_SITES.find((x) => x.id === selectedSite) : undefined;   // its name goes first
-        for (const site of open ? [open, ...LUNAR_SITES.filter((x) => x !== open)] : LUNAR_SITES) {
+        const labelBoxes: NameBox[] = [], toName: { site: SurfaceSite; spot: NamedSpot; over: number | null }[] = [];
+        const open = selectedSite ? sites.find((x) => x.id === selectedSite) : undefined;   // its name goes first
+        for (const site of open ? [open, ...sites.filter((x) => x !== open)] : sites) {
           const n = normalFromLonLat(site.lon, site.lat, Xs, Ys, Zs, wDegS);
           const facing = n.x * toCamN.x + n.y * toCamN.y + n.z * toCamN.z;
           // the marker stands on the real ground, and shows until that ground passes the horizon
-          const rSite = R + (moonGlobeDrew && moonGlobe ? moonGlobe.heightM(site.lon, site.lat) : 0);
+          const rSite = R + (onChip ? globeOf(siteBody)!.heightM(site.lon, site.lat) : 0);
           if (patchMode
             ? facing < Math.cos(horizonRad + Math.acos(Math.min(1, rBelow / Math.max(rBelow, rSite)))) : facing <= 0.02) continue;
           let sx: number, sy: number;
           if (patchMode) {
-            const wp = add(moonPos, scale3(n, rSite));
+            const wp = add(bodyPos, scale3(n, rSite));
             const pp = projectPoint(wp, camPos, basis, kNow, cx, cy);
             if (!Number.isFinite(pp.x) || pp.depth <= 0) continue;
             sx = pp.x; sy = pp.y;
           } else {
-            const r = moonDrawnS.discPx / 2;
-            sx = moonDrawnS.p.x + r * (n.x * basis.r.x + n.y * basis.r.y + n.z * basis.r.z);
-            sy = moonDrawnS.p.y - r * (n.x * basis.u.x + n.y * basis.u.y + n.z * basis.u.z);
+            const r = bodyD.discPx / 2;
+            sx = bodyD.p.x + r * (n.x * basis.r.x + n.y * basis.r.y + n.z * basis.r.z);
+            sy = bodyD.p.y - r * (n.x * basis.u.x + n.y * basis.u.y + n.z * basis.u.z);
           }
           if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
-          if (occludedByNearerDisc({ id: "moon", x: sx, y: sy, layoutDistM: moonDrawnS.layoutDistM },
+          if (occludedByNearerDisc({ id: siteBody, x: sx, y: sy, layoutDistM: bodyD.layoutDistM },
               onScreen.map((b) => ({ id: b.id, x: b.p.x, y: b.p.y, discPx: b.discPx, layoutDistM: b.layoutDistM })))
-              && !(moonGlobeDrew && moonNear)) continue;
+              && !nearIt) continue;
           // SYMBOLS NOT DOTS: shape = mission kind, colour = operating nation,
           // fill = outcome, dashed halo = coordinate never surveyed. One
           // function, shared with the legend, so the key cannot drift.
           // Where its 3D model stands big enough to see, the symbol steps aside and the name goes over the craft.
-          const model = moonGlobeDrew && moonGlobe ? siteCraft(site.id) : undefined, tall = model ? moonGlobe!.standing(model) : 0, big = tall > MODEL_ALONE_PX;
+          const model = onChip ? siteCraft(site.id, CRAFT[siteBody]) : undefined, tall = model ? globeOf(siteBody)!.standing?.(model) ?? 0 : 0, big = tall > MODEL_ALONE_PX;
+          if (siteBody === "mars") { ctx.shadowColor = "rgba(6,8,14,0.9)"; ctx.shadowBlur = 4; }    // a red or orange symbol on orange ground
           if (!big) drawSiteGlyph(ctx as any, sx, sy, {
             kind: site.kind, outcome: site.outcome, country: site.country,
             coord_confidence: site.coord_confidence,
           });
-          const wide = big ? (tall * craftSizeM(model!)) / MODEL_M[model!.model][1] : 0;
+          ctx.shadowBlur = 0;
+          const wide = big ? (tall * craftSizeM(model!, CRAFT[siteBody])) / CRAFT[siteBody].sizes[model!.model][1] : 0;
           const spot: NamedSpot = { id: site.id, x: sx, y: big ? sy - tall / 2 : sy, r: big ? Math.max(GLYPH_HIT_R, wide / 2) : GLYPH_HIT_R };
           siteRects.push(spot);
           if (big) sy -= tall + 16;
@@ -3608,12 +3647,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
             ctx.lineWidth = 2;
             ctx.beginPath(); ctx.arc(sx, sy, GLYPH_HIT_R + 2, 0, Math.PI * 2); ctx.stroke();
             ctx.lineWidth = 1;
-          } else if (moonDrawnS.discPx < SITE_NAME_MIN_DISC_PX) continue;
+          } else if (bodyD.discPx < SITE_NAME_MIN_DISC_PX) continue;
           toName.push({ site, spot, over: big ? sy : null });
         }
         // their names, once every symbol is down: beside it, on whichever side is clear of the other symbols and names. The
         // open one first, then where people stood, then what landed whole. Each is part of the tap target (spaceTargets.ts).
-        const rank = (o: (typeof toName)[number]): number => (o.site.id === selectedSite ? 0 : o.site.kind === "crewed" ? 1 : o.site.outcome === "landed" ? 2 : 3);
+        const rank = (o: (typeof toName)[number]): number => (o.site.id === selectedSite ? 0 : o.site.kind === "crewed" || ("active" in o.site && o.site.active) ? 1 : o.site.outcome === "landed" ? 2 : 3);
         toName.sort((a, b) => rank(a) - rank(b));
         ctx.save();
         ctx.font = SITE_NAME_FONT;
@@ -3668,13 +3707,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }));
     const occluded = new Set<string>();
     for (const c of occCand) if (occludedByNearerDisc(c, occCand)) occluded.add(c.id);
-    // over the Moon the ground itself is the test: a disc drawn about an off-screen centre says nothing
-    if (moonGlobeDrew && moonNear) {
+    // low over a body its ground is the test: a disc drawn about an off-screen centre says nothing
+    if (nearId) {
       for (const c of occCand) {
-        if (c.id === "moon") continue;
+        if (c.id === nearId) continue;
         const toward = sub(pos[c.id], camPos);
-        const behindMoon = c.layoutDistM > moonD!.layoutDistM && !!raycastSphere(camPos, norm3(toward), pos.moon, radiusM("moon"));
-        if (behindMoon) occluded.add(c.id); else occluded.delete(c.id);
+        const behindIt = c.layoutDistM > nearD!.layoutDistM && !!raycastSphere(camPos, norm3(toward), pos[nearId], radiusM(nearId));
+        if (behindIt) occluded.add(c.id); else occluded.delete(c.id);
       }
     }
     const labeled = [...onScreen].reverse()
@@ -3804,7 +3843,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // the true one: the page keeps "Not to scale" on screen.
     if (opts.onCaption) {
       const credits: SpaceCaption["credits"] = [];
-      if (moonGlobeDrew && moonGlobe && moonD!.discPx >= 160) credits.push(...moonGlobe.credits());
+      for (const id of solidIds) if (solids[id].drew && drawn.find((x) => x.id === id)!.discPx >= 160) credits.push(...globeOf(id)!.credits());
       if (moonPatchDrewThisFrame && moonCreditOn && patchCreditText) credits.push({ text: patchCreditText });
       if (milkyShown > 0.02) credits.push({ text: MILKY_WAY_CREDIT });
       const c: SpaceCaption = { credits, trueScale: isTrueScale(scaleSt), squeezePct: Math.round(scaleSt.c * 100), sizeTimes: Math.round(scaleSt.s), sunCap: SUN_SIZE_MULT_CAP };
@@ -3864,7 +3903,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       camPos,
       pos[anchorDef.id],
       drawn
-        .filter((d) => d.id !== anchorDef.id && (!d.behind || (d.id === "moon" && moonNear)) && d.layoutDistM < earth.layoutDistM)
+        .filter((d) => d.id !== anchorDef.id && (!d.behind || d === nearD) && d.layoutDistM < earth.layoutDistM)
         .map((d) => ({ pos: pos[d.id], radiusM: radiusM(d.id) })),
     );
     if (!earth.behind && Number.isFinite(earth.p.x) && !anchorBlocked) {
@@ -3937,7 +3976,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       flying: !!flight,
       animating: !!flight || performance.now() - lastInputAt < 200
         || Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG
-        || zoomEaseActive() || moonGlobeBusy || midMoving() || camView === "orbit",
+        || zoomEaseActive() || globeBusy() || midMoving() || camView === "orbit",
       renderMsLast,
       markers,
       scaleBar: scaleBarOut,
@@ -4016,7 +4055,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           nacBytes: nst ? nst.bytes : 0,
         };
       })(),
-      moonGlobe: { drew: moonGlobeDrew, scale: moonScale, ...(moonGlobe ? moonGlobe.stats() : {}) },
+      nearId,
+      moonGlobe: { drew: solids.moon.drew, scale: globeScale, ...(solids.moon.globe?.stats() ?? {}) },
+      marsGlobe: { drew: solids.mars.drew, ...(solids.mars.globe?.stats() ?? {}) },
     };
   }
 
@@ -4028,7 +4069,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const loop = (): void => {
       rafId = 0;
       if (disposed || exited) return;
-      governMoonScale();
+      governScale();
       rideGround();
       // INERTIA COAST: when the drag has released but the orbit still has
       // residual velocity, advance + decay it before drawing (the reference's
@@ -4053,11 +4094,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // sky fades (milky/star ease) + skyRenderPending (progressive panorama
       // build) + zoomEaseActive (smooth zoom-to-cursor easing to rest)
       const moving = !!flight || coasting || zoomEaseActive() || midMoving() || camView === "orbit" || headGoal !== null || leanGoal !== null || performance.now() - lastInputAt < 200;
-      if (moving || moonGlobeBusy || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
+      if (moving || globeBusy() || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
         rafId = requestAnimationFrame(loop);
       } else {
         lastLoopAt = 0;
-        if (moonGlobeDrew && moonGlobe && (moonScale < 1 || moonGlobe.stats().plain)) { moonScale = 1; draw(); }   // at rest: every pixel, and smooth edges
+        if (nearOrDrawn() && (globeScale < 1 || solidIds.some((id) => solids[id].drew && globeOf(id)!.stats().plain))) { globeScale = 1; draw(); }   // at rest: every pixel, and smooth edges
       }
     };
     rafId = requestAnimationFrame(loop);
@@ -4090,44 +4131,51 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     else applyOrbit(ROUND_DEG_PER_S * dt, 0);
   }
 
-  /** Fewer Moon pixels while frames come late, more when there is room. Steps, with a dead band, so it never hunts. */
-  function governMoonScale(): void {
+  const nearOrDrawn = (): boolean => solidIds.some((id) => solids[id].drew);
+  const globeBusy = (): boolean => solidIds.some((id) => solids[id].busy);
+  /** Fewer pixels of ground while frames come late, more when there is room. Steps, with a dead band, so it never hunts. */
+  function governScale(): void {
     const now = performance.now();
     const gap = lastLoopAt ? now - lastLoopAt : 0;
     lastLoopAt = now;
-    if (!moonGlobeOn() || gap <= 0 || gap > 250) return;
+    if (!solidIds.some(globeOn) || gap <= 0 || gap > 250) return;
     gapEma += (gap - gapEma) * 0.12;
-    if (gapEma > 24 && moonScale > MOON_SCALE_MIN) { moonScale = Math.max(MOON_SCALE_MIN, moonScale - 0.15); gapEma = 18; }
-    else if (gapEma < 17.5 && moonScale < 1) { moonScale = Math.min(1, moonScale + 0.05); gapEma = 18.5; }
+    if (gapEma > 24 && globeScale > GLOBE_SCALE_MIN) { globeScale = Math.max(GLOBE_SCALE_MIN, globeScale - 0.15); gapEma = 18; }
+    else if (gapEma < 17.5 && globeScale < 1) { globeScale = Math.min(1, globeScale + 0.05); gapEma = 18.5; }
   }
 
-  /** Near the Moon the camera turns with the ground: at 10 miles up the Moon's own spin would otherwise carry the view
-   *  off its crater, and a sped-up clock would spin it out of sight. */
-  function turnWithMoon(): void {
-    if (focusId !== "moon" || flight) { moonSpinW = null; return; }
-    const w = iauPrimeMeridianDeg("moon", timeMs);
-    const dw = moonSpinW === null ? 0 : ((w - moonSpinW + 540) % 360) - 180;
-    moonSpinW = w;
+  /** Near a body the camera turns with its ground: at 10 miles up its own spin would otherwise carry the view off the
+   *  crater you look at, and a sped-up clock would spin it out of sight. */
+  function turnWithGround(): void {
+    if (!solids[focusId] || flight) { spin = null; return; }
+    const id = focusId as RotationBodyId, w = iauPrimeMeridianDeg(id, timeMs);
+    const dw = spin?.id !== id ? 0 : ((w - spin.w + 540) % 360) - 180;
+    spin = { id, w };
     if (!dw) return;
-    const part = dw * tiltWeight(dist, radiusM("moon"));
+    const part = dw * tiltWeight(dist, radiusM(id));
     if (!part) return;
-    const Z = norm3(axisEclOfDate("moon", timeMs));
+    const Z = norm3(axisEclOfDate(id, timeMs));
     dir = rotateAbout(dir, Z, part);
     if (zoomHold) zoomHold.g = rotateAbout(zoomHold.g, Z, part);
   }
 
   /** Finer ground arriving under a still camera raises or lowers it with the ground: beside a lander twenty metres are the
    *  difference between standing next to it and standing in it. A flight's goal moves the same way. */
+  const standHeight = (id: string, at: { lon: number; lat: number }): number =>
+    (globeOf(id)?.heightM(at.lon, at.lat) ?? 0) + (CRAFT[id] && apolloSitesOn && globeOn(id) ? liftM(at.lon, at.lat, CRAFT[id]) : 0);
   function rideGround(): void {
-    if (!moonGlobe || (flight ? flight.toId : focusId) !== "moon") { rideAt = null; return; }
-    const high = (at: { lon: number; lat: number }): number => moonGlobe!.heightM(at.lon, at.lat) + (apolloSitesOn && moonGlobeOn() ? liftM(at.lon, at.lat) : 0);
-    if (rideAt) {
-      const by = high(rideAt) - rideAt.h;
+    const id = flight ? flight.toId : focusId, g = globeOf(id);
+    if (!g) { rideAt = null; return; }
+    const high = (at: { lon: number; lat: number }): number => standHeight(id, at);
+    const ll = lonLatOf(id, flight ? flight.toDir : dir), at = { lon: ll.lonDeg, lat: ll.latDeg };
+    const was = rideAt?.id === id ? rideAt : null, now = was ? high(was) : 0;
+    if (was) {
+      const by = now - was.h;
       if (by && flight) flight.toDist += by;
       else if (by) { dist += by; distTarget += by; }
     }
-    const a = moonAxes(), ll = surfaceLonLat(flight ? flight.toDir : dir, a.X, a.Y, a.Z, a.wDeg), at = { lon: ll.lonDeg, lat: ll.latDeg };
-    rideAt = { ...at, h: high(at) };
+    // The ground rises 4 m a millisecond when its map comes in: asked twice, the camera was left 30 m too high over Mars.
+    rideAt = { id, ...at, h: was && was.lon === at.lon && was.lat === at.lat ? now : high(at) };
   }
 
   /** true while the smooth-zoom distance OR the look-at offset is still
@@ -4477,17 +4525,20 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG) kick();
     }
   };
-  /** The GPU Moon has real ground to stand over, so arrive low and leaning; the CPU one keeps its old overview. */
-  const siteArrival = (siteId: string, site: { lon: number; lat: number }, n: Vec3, view: SpaceView): { toDist: number; toTilt?: number } => {
-    ensureMoonGlobe();
-    const R = radiusM("moon");
-    if (!moonGlobe) return { toDist: Math.max(MIN_ZOOM_RADII * R, (view === "inspect" ? 1.1 : 1.35) * R) };
-    const ground = R + moonGlobe.heightM(site.lon, site.lat);
-    const floor = floorDistM("moon", n) - pivotR("moon", n);
-    const craft = apolloSitesOn ? (view === "rover" ? parkedRover : siteCraft)(siteId) : undefined;
+  /** A body drawn by the graphics chip has real ground to stand over, so arrive low and leaning; the CPU one keeps its old overview. */
+  const siteArrival = (body: string, siteId: string, site: { lon: number; lat: number }, n: Vec3, view: SpaceView): { toDist: number; toTilt?: number } => {
+    ensureGlobe(body);
+    const R = radiusM(body);
+    const globe = globeOf(body);
+    if (!globe) return { toDist: Math.max(MIN_ZOOM_RADII * R, (view === "inspect" ? 1.1 : 1.35) * R) };
+    const ground = R + globe.heightM(site.lon, site.lat);
+    // the goal is over the ground as it is now: what came in while the view stood still is in it already, and rideGround must not add it again
+    rideAt = { id: body, lon: site.lon, lat: site.lat, h: standHeight(body, site) };
+    const floor = solids[body].minAltM(site.lon, site.lat, liveK());      // its maps may still be on their way
+    const craft = apolloSitesOn ? (view === "rover" ? parkedRover : siteCraft)(siteId, CRAFT[body]) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
       // farther off in a narrow window, so the legs are not cut by its sides
-      const { w, h } = cssSize(), mid = pivotR("moon", n), size = craftSizeM(craft) * Math.max(1, (0.8 * h) / Math.max(1, w));
+      const { w, h } = cssSize(), mid = pivotR(body, n), size = craftSizeM(craft, CRAFT[body]) * Math.max(1, (0.8 * h) / Math.max(1, w));
       return view !== "orbit" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
     }
     if (view === "inspect") return { toDist: ground + SITE_INSPECT_FLOORS * floor, toTilt: SITE_INSPECT_TILT_DEG };
@@ -4500,22 +4551,19 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  clamp to the zoom floor ourselves (beginFlight bypasses its arrival
    *  clamp when both are provided). */
   const flyToSiteImpl = (siteId: string, asked?: SpaceView): void => {
-    // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
-    // "It takes me a while to get down to the render").
-    const stands = apolloSitesOn ? siteCraft(siteId) : undefined, rover = asked === "rover" ? parkedRover(siteId) : undefined;
-    const view: SpaceView = asked === "rover" && !rover ? "inspect" : asked ?? (stands ? "inspect" : "fly");
     // MUST stay on the same array as the marker loop above — markers drawn
     // from one list and fly-to resolved from another is a silent no-op click.
-    const site = LUNAR_SITES.find((s) => s.id === siteId);
-    if (!site) return;
-    const Zs = norm3(axisEclOfDate("moon", timeMs));
-    const Xs = norm3(equatorNodeDirEclOfDate("moon", timeMs));
-    const Ys = norm3(cross(Zs, Xs));
-    const at = rover ?? site, n = normalFromLonLat(at.lon, at.lat, Xs, Ys, Zs, iauPrimeMeridianDeg("moon", timeMs));
+    const body = Object.keys(SITES).find((b) => SITES[b].some((s) => s.id === siteId)), site = body && SITES[body].find((s) => s.id === siteId);
+    if (!body || !site) return;
+    // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
+    // "It takes me a while to get down to the render").
+    const stands = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined, rover = asked === "rover" ? parkedRover(siteId, CRAFT[body]) : undefined;
+    const view: SpaceView = asked === "rover" && !rover ? "inspect" : asked ?? (stands ? "inspect" : "fly");
+    const at = rover ?? site, a = axesOf(body), n = normalFromLonLat(at.lon, at.lat, a.X, a.Y, a.Z, a.wDeg);
     selectedSite = siteId;
-    if (stands && view !== "fly") moonGlobe?.warm(rover ?? stands);     // its model is asked for now, not on arrival
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    beginFlight("moon", { toDir: n, ...siteArrival(site.id, at, n, view), siteClaim: true, view });
+    beginFlight(body, { toDir: n, ...siteArrival(body, site.id, at, n, view), siteClaim: true, view });
+    if (stands && view !== "fly") globeOf(body)?.warm?.(rover ?? stands);     // its model is asked for now, not on arrival
     opts.onFocusSite?.(siteId);
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body
@@ -4806,8 +4854,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       bodyTileManagers.clear();
       for (const m of Array.from(nacTileManagers.values())) m.dispose();
       nacTileManagers.clear();
-      moonGlobe?.dispose();
-      moonGlobe = null;
+      solidIds.forEach(dropGlobe);
       patchBodyId = null;
       mpFull = null;
       mpFast = null;

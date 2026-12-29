@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.2019)
+## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1995)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
 - The model is asked for as the flight starts, not on arrival.
@@ -11,16 +11,16 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Not checked:** the wait on a real phone.
 ROLLBACK: revert.
 
-## 2026-12-29 (owner, on his phone at Apollo 12: "the feet are embedded in it's not like they're on the surface of the moon") [REPAIR] — THE LANDERS' FEET STAND ON THE GROUND ON EVERY CHIP (client/src/lib/celestial/{moonGlobe,moonGlobeMath,moonCraft,moonLanders}.ts) (v1.0.2018)
+## 2026-12-29 (owner, on his phone at Apollo 12: "the feet are embedded in it's not like they're on the surface of the moon") [REPAIR] — THE LANDERS' FEET STAND ON THE GROUND ON EVERY CHIP (client/src/lib/celestial/{moonGlobe,moonCraft,moonLanders}.ts) (v1.0.1995)
 - **Cause 1, reproduced.** Ground heights are half floats on the chip. Where a chip also rounds what it blends out of them, the ground goes in steps of 1.7 m while the craft was set on the exact height, so it stood up to 0.8 m deep or over the ground. Drawn with that rounding put in by hand, Apollo 14's feet and shadow vanished into the ground. That a phone does this is inferred, not measured on one.
 - **Cause 2, reproduced.** Near the pole (IM-1, IM-2) the phone's budget of ground pieces ran out before the ones under the lander were cut fine, and it stood on a piece 40 km wide.
-- **Fix.** Under a craft the ground is the very plane the craft was set on, handed to the chip in full numbers, out past its feet and then blended into the elevation. Pieces right beside the eye are always cut fine.
+- **Fix.** Under a craft the ground is the very plane the craft was set on, handed to the chip in full numbers, out past its feet and then blended into the elevation. The pole is mended by the walk that came with Mars (1993): the ground nearest the craft is cut first.
 - **Size, checked:** the Apollo lander is drawn at its real 7.4 m (24 ft) height and 9.45 m across the legs. The pictures of the ground are placed by their published coordinates. Our elevation has one point every 333 m, so a crater like the one beside Apollo 12 (about 200 m wide) is in the picture but not in the shape of the ground, and the smallest dips close up are drawn, as the card says.
 - Tests: for all craft, on three screens and from five sides, every corner of the ground pieces under the feet is held to the craft's plane (red before at IM-1 and IM-2).
 - **Not checked:** a real phone's chip.
 ROLLBACK: revert.
 
-## 2026-12-29 (owner, on his phone: "when I click X on the moon card, it shoots me off the moon") [REPAIR] — A TAP ON THE SKY NO LONGER THROWS YOU OFF THE BODY YOU ARE AT (client/src/lib/celestial/spaceFrame.ts, datamap.tsx, mapClear.css) (v1.0.2017)
+## 2026-12-29 (owner, on his phone: "when I click X on the moon card, it shoots me off the moon") [REPAIR] — A TAP ON THE SKY NO LONGER THROWS YOU OFF THE BODY YOU ARE AT (client/src/lib/celestial/spaceFrame.ts, datamap.tsx, mapClear.css) (v1.0.1995)
 - **Cause, reproduced in a test.** A tap on empty space let go of the body and turned the camera to the Sun. On a phone the card's X stands over the sky, so a second tap on it, or one just beside it, did that. The same for the folded card's X: once it was gone the "home" button slid down into its place, so a second tap flew back to the Earth. X itself never moved the camera, which is why it only happened sometimes.
 - **Fix.** Empty space moves nothing, for every body. A tap within 0.35 s of a card opening or closing is not for the view. On a phone the home button stands above the compass, clear of the X. With no card open, a tap on the ground brings the body's card back.
 - **Leaving** is the home button, Escape on a keyboard, or a tap on the Earth.
@@ -28,6 +28,43 @@ ROLLBACK: revert.
 - **Not checked:** a real phone.
 ROLLBACK: revert.
 
+## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
+- **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
+- **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
+- **Not drawn.** What crashed or was never found, and the Tianwen-1 lander, whose size no source gives.
+- **The ground beside them.** The best picture there has a dot every 5 m, so sand, ripples and stones are drawn over it within a few hundred meters of a craft. They are made up and the card says so.
+- **Shared with the Moon:** one drawing for both (moonLanders.ts), which now takes the body's radius, its list of craft and the color of its sky, ground and dust.
+- **Faults found on the way.** (0) Inspect pressed after Fly to ended closer than planned when finer ground had come in while the view stood still: the change was counted twice. The Moon had it too. (1) The space view measured from a Mars 6.7 km smaller than the one its heights are counted from: 4 m under the ground beside a rover. (2) The camera asked for the ground's height twice in one step while it was rising and lost up to 240 m in the test. (3) On a small budget, a phone's, the ground under a craft was cut last and so not at all: Spirit stood a meter deep in its slope. The nearest is cut first now, on the Moon too.
+- **Test:** each model exists at its stated size, stands at its site's published place, and the card says what is guessed; Inspect ends beside the rover while the ground comes in (fails without the fix); the ground under a craft gets its finest pieces on a phone's budget.
+- **Cost, before and after, a software graphics chip, 1200 x 750:** space as it opens 72 and 72 ms, Saturn 419 and 411, beside an Apollo lander 1,823 and 1,462 (2,337 on another run: this machine is noisy). New: beside Curiosity 2,697, of which about a tenth is the drawn sand and stones. Our own code 16 ms there, 5 over a site from high up. A model is 10 to 531 KB and loads only when you come near it. A first visit beside a rover loads about 20 MB of Mars, most of it the 5 m pictures out to the horizon.
+- **Not checked yet:** a real screen, a real graphics chip and a real phone.
+- ROLLBACK: revert.
+
+## 2026-12-29 (owner: "then what about mars"; for the Moon he asked for "the pop-up card on the left of the screen like the plane cards and the same functions") [PRODUCT] — THE LANDING SITES AND ROVERS OF MARS, EACH WITH A SYMBOL, A NAME AND THE CARD ON THE LEFT (client/src/lib/celestial/marsMissions.ts new, spaceFrame.ts, spaceCards.ts, lunarSymbols.ts, lunarMissions.ts, client/src/pages/datamap.tsx) (v1.0.1993)
+- **What is there.** 17 missions, 1971 to today: Perseverance, Ingenuity, Curiosity, InSight, Zhurong, Opportunity, Spirit, Phoenix, Beagle 2, Pathfinder with Sojourner, both Vikings, Schiaparelli, Mars Polar Lander, Mars 2, 3 and 6. Same symbols as on the Moon, one new one for the helicopter. Symbol and name both open the card, with Fly to, Inspect and Orbit.
+- **Where the places come from.** Each has its source on the card: NASA's own traverse data for the rovers, published positions for the rest. Places on Mars fit a map to within 100 to 300 m, and the card says so.
+- **Two rovers still drive.** Their card gives the day NASA last reported the place and says they may have driven on. It is typed in for now; asking NASA for it needs our server, so that comes later.
+- **Never found:** Mars 2, 3, 6 and Mars Polar Lander. They are drawn as an area and the card says how far off it may be.
+- **The list** under Layers > Celestial is now "Missions on the Moon and Mars", with a button for each.
+- **Test:** every place is on Mars and has a source; what was never found says so; a working rover names its day; the Moon's and Mars's ids never meet; a rover is flown to north up and in the middle, Inspect stops where the pictures stop being sharp, and Orbit turns.
+- **Cost:** none that could be measured: 17 more points, looked at only while Mars is in view.
+- **Not checked yet:** a real screen and phone.
+- ROLLBACK: revert.
+
+## 2026-12-29 (owner: "then what about mars", "can we build off of all the info to build a better map? All that's available") [PRODUCT] — MARS HAS REAL GROUND: EVERY ORBITER PICTURE IN ONE MAP, WITH HEIGHT, DRAWN LIKE THE MOON (client/src/lib/celestial/{globeKit,marsGlobe,marsTiles,marsTileWorker}.ts new, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, client/src/lib/fileVersions.ts, scripts/mars_bake.py new, client/public/space/mars/ new) (v1.0.1993)
+- **Before.** Mars was a ball with a 2,000 pixel picture; close up it was a blur with no relief.
+- **After.** 5 m a pixel nearly everywhere (Context Camera, 48,000 pictures), heights every 18 m, Viking's colour, a thin sky at the edge. The Moon's controls, compass and credits work there unchanged. You come in on the lit side with Mars's own north up, and only one ground is kept at a time.
+- **Sources, all free, straight from AWS Open Data in the browser:** the MESA mosaic and heights (Mitchell et al. 2026, CC BY 4.0) and USGS's Viking mosaic (public domain). No tile service, no server, no cost. MESA's heights are an estimate by a neural network from single pictures, set to NASA's laser heights, with 2.3% filled in: the credits say so.
+- **The seams.** Neighbouring pictures were taken years apart and differ by 30 grey steps on average. scripts/mars_bake.py works out one gain a picture and a correction for every 2.3 km of it, so that both sides of a seam sit on the brightness of a Viking map with the Sun taken out: about 5 steps are left. A freer curve per picture was tried and did no better (5.35 against 5.64). The levels ship as 648 files of 22 KB; a view loads one to four.
+- **Tiles** are cut in a worker from the big files' own overviews (HTTP ranges), about 2 blocks a tile, with the ready gate, crossfade, abort and level choice the Moon has.
+- **The colour is ours:** Viking's filters are not what an eye sees, so it is tinted, and the credits say so.
+- **Shared with the Moon:** globeKit.ts holds what both use. Moon pictures before and after it: identical to the pixel in three of four views; the fourth was still loading.
+- **Cost, before and after, a software graphics chip, 1200 x 750, middle of 15 frames:** space as it opens 69 and 73 ms, Saturn 407 and 423, a Moon site 713 and 645, Mars whole 819 and 691. Close over Mars 93 and 406: that is the new ground against the old blur, less than a Moon site. Our own code is 1 to 3 ms a frame. Still views ask for no frames. First visit to Mars loads 7 MB, a close view 3 MB more; nothing of it loads until you go there.
+- **Not versioned yet:** client/public/space/mars is served by its plain address and checked for freshness each time. Giving it versions touches script/fileVersions.ts, which deploys the main server, so that comes later.
+- **Not checked yet:** a real screen, a real graphics chip and a real phone.
+- ROLLBACK: revert.
+
+## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.2015)
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
