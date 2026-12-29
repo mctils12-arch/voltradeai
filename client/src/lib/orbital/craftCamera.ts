@@ -220,7 +220,9 @@ export class CraftCamera {
     const byRange = (km: number) => zoomForRangeKm(km, 0, this.vp());
     if (kind === "inspect") return this.zoomForModel(0.8);
     if (kind === "orbit") return far ? byRange(craft.altKm) : this.zoomForModel(0.35);
-    return far ? byRange(craft.altKm * 1.3) : clamp(zoomNow, 4.3, this.maxZoom());
+    // as near as the map was, but never nearer than Inspect: picked from close to the ground (the search, after a
+    // plane was looked at) it would overfill the screen
+    return far ? byRange(craft.altKm * 1.3) : clamp(zoomNow, 4.3, Math.min(this.zoomForModel(0.8), this.maxZoom()));
   }
 
   /** The card's buttons, and the lock chips. */

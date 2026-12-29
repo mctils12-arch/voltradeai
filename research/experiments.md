@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (3D models thread, 21:35 ET) [REPAIR] — A satellite opened from close to the ground fits the screen (client/src/lib/orbital/craftCamera.ts) (v1.0.1956)
+FOUND in the owner's Chrome at 1280 x 551: after inspecting a plane (zoom 11), Hubble opened from the search at zoom 7.8 and ran off the top and bottom; its Inspect button brought it to 6.8.
+WHY: a newly picked low satellite keeps the map's own zoom, up to the closest a satellite may be looked at (the model 1.6 times the screen's short side).
+CHANGED: that first view stops at the Inspect view (0.8 of the short side). A map farther out than that opens as before; zooming closer by hand still works.
+TESTS: craftCamera.test.ts, both windows, from zoom 11 and 16; it fails without the change.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".

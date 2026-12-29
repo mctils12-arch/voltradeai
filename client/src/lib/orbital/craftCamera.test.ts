@@ -354,6 +354,20 @@ test("taking hold keeps the distance, wherever on Earth: no small zoom out at 46
   }
 });
 
+test("a satellite picked from close to the ground opens no closer than its Inspect view", () => {
+  // the owner's laptop window, after a plane was inspected at zoom 11 (live, 2026-12-28): Hubble opened at 7.8
+  for (const view of [{ widthPx: 1280, heightPx: 551, fovDeg: 36.87, minZoom: 0 }, { widthPx: 412, heightPx: 915, fovDeg: 36.87, minZoom: 0 }]) {
+    const sizes = [11, 16].flatMap((zoom) => (["craft", "inspect"] as const).map((kind) => {
+      const cam = new CraftCamera(), craft = { lonDeg: 12, latDeg: 20, altKm: 465 };
+      cam.engage({ lng: 10, lat: 20, zoom, bearing: 0, pitch: 45, elevM: 0 } as never, craft, "craft", view, 0);
+      if (kind === "inspect") cam.go("inspect", craft, 0);
+      for (let t = 0; t < 4000; t += 16) cam.frame(craft, t);
+      return cam.frame(craft, 4000)!.sizeZoom;
+    }));
+    sizes.forEach((z) => assert.ok(Math.abs(z - sizes[1]) < 0.02, `${view.widthPx} px wide: ${sizes.map((x) => x.toFixed(2))}`));
+  }
+});
+
 test("picking another satellite glides from this one, with no jump", () => {
   const h = hostRig(DESK, CRAFTS["ISS, 420 km"]);
   h.host.go("orbit", h.craft()); h.run(150);
