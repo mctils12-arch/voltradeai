@@ -312,6 +312,8 @@ const ROWS: Row[] = [
   ["a169", "Leonardo AW169", 14.65, "A169"],
   ["a189", "Leonardo AW189", 17.6, "A189"],
   ["s76", "Sikorsky S-76", 16.0, "S76"],
+  ["s61", "Sikorsky S-61 / H-3 Sea King", 22.2, "S61", "S61R"],
+  ["s64", "Sikorsky S-64 Skycrane", 26.97, "S64"],
   ["s92", "Sikorsky S-92", 20.88, "S92"],
   ["h60", "Sikorsky UH-60 Black Hawk", 19.76, "H60", "S70"],
   ["h64", "Boeing AH-64 Apache", 17.73, "H64"],
