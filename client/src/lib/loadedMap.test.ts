@@ -292,6 +292,7 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
       else if (r < 0.57) m.bearing = rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1e-9 : rnd() * 6; // rows level with the screen, and a hair off
       else if (r < 0.75) m.bearing += (rnd() - 0.5) * 0.05; // a small turn, as while flying
       else if (r < 0.76) m._inViewTiles.handleWrapJump(rnd() < 0.5 ? 1 : -1);
+      if (rnd() < 0.5) assert.deepEqual(m._inViewTiles.getAllTiles(), Object.values(m._inViewTiles._tiles)); // others ask for the plain list too
       for (const s of [undefined, true]) {
         const want = stock.call(m._inViewTiles, m.bearing, s);
         assert.deepEqual(m._inViewTiles.getRenderableIds(m.bearing, s), want);

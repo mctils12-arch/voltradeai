@@ -363,7 +363,8 @@ interface OrderedView {
 }
 /** the tiles that show, and their names in MapLibre's order with where each stands in `tiles` */
 interface OrderMemo { names?: LabelList; coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; at: number[] }
-interface Look { list: OrderedTile[] | null; shows: number[]; ids: object[]; frame: number; slots: [OrderMemo?, OrderMemo?] }
+/** `fresh`: the list hasn't been asked yet */
+interface Look { list: OrderedTile[] | null; fresh: boolean; shows: number[]; ids: object[]; frame: number; slots: [OrderMemo?, OrderMemo?] }
 /** What MapLibre's placement does with a source's label tiles: .map(to the tile).sort(near ones first) */
 interface LabelList { map(f: unknown): { sort(f: Nearer): OrderedTile[] } }
 type Nearer = (a: OrderedTile, b: OrderedTile) => number;
@@ -418,22 +419,22 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   // cost. Once a frame each tile is asked whether it shows (3), shows its labels only (1) or not (0).
   const looks = new WeakMap<object, Look>();
   let frame = 0, held = false, round = false;
-  const changed = (v: object) => { const l = looks.get(v); if (l) { l.list = null; l.frame = -1; } };
+  const changed = (v: object) => { const l = looks.get(v); if (l) { l.list = null; l.fresh = true; l.frame = -1; } };
   proto.setTile = function (this: OrderedView, ...a) { changed(this); return setTile.apply(this, a); };
   proto.deleteTileById = function (this: OrderedView, ...a) { changed(this); return deleteTileById.apply(this, a); };
   proto.handleWrapJump = function (this: OrderedView, ...a) { changed(this); return handleWrapJump.apply(this, a); };
-  const lookOf = (v: OrderedView): Look => { let l = looks.get(v); if (!l) looks.set(v, l = { list: null, shows: [], ids: [], frame: -1, slots: [] }); return l; };
+  const lookOf = (v: OrderedView): Look => { let l = looks.get(v); if (!l) looks.set(v, l = { list: null, fresh: true, shows: [], ids: [], frame: -1, slots: [] }); return l; };
   const listOf = (v: OrderedView, l: Look): OrderedTile[] => l.list ??= Object.values(v._tiles ?? {});
   /** drop the answers that no longer hold */
   const look = (v: OrderedView, l: Look): void => {
     if (held && l.frame === frame) return;
-    const fresh = l.list === null, list = listOf(v, l), { shows, ids } = l;
+    const list = listOf(v, l), { fresh, shows, ids } = l;
     let differs = 0; // which of the two answers: 1 labels, 2 the rest
     for (let i = 0; i < list.length; i++) {
       const t = list[i], s = t.isRenderable() ? 3 : t.isRenderable(true) ? 1 : 0;
       if (fresh || shows[i] !== s || ids[i] !== t.tileID) { if (!fresh) differs |= ids[i] !== t.tileID ? 3 : shows[i] ^ s; shows[i] = s; ids[i] = t.tileID; }
     }
-    if (fresh) { shows.length = ids.length = list.length; differs = 3; }
+    if (fresh) { shows.length = ids.length = list.length; differs = 3; l.fresh = false; }
     // a tile that came and doesn't show yet changes nothing
     for (let slot = 0; slot < 2; slot++) {
       const m = l.slots[slot], bit = slot ? 1 : 2;
