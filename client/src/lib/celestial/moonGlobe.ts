@@ -22,9 +22,11 @@ import { holdGl, releaseGl } from "../glContexts";
 import { surfacePixelRatio } from "../deviceTier";
 import { versioned } from "../fileVersions";
 import {
-  RELIEF, fetchPixels, inReliefPatch, rangeOf, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
+  RELIEF, fetchPixels, halfToNumber, inReliefPatch, toHalf, rangeOf, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
   type MapForm, type MapPixels, type ReliefData, type ReliefPatch, type ReliefRange, type ReliefSpec,
 } from "./moonRelief";
+import { groundOffsetM, nearestCraft, type MoonCraftSpot } from "./moonCraft.ts";
+import type { MoonLanders } from "./moonLanders";
 
 export const MOON_BASE = "/space/moon/";
 
@@ -40,6 +42,10 @@ export interface MoonLight {
 export interface MoonGlobeStats {
   ready: boolean; relief: boolean; tilesDrawn: number; tilesResident: number; tilesLoading: number;
   finestLevel: number; frameMs: number; failures: number; fineRelief: number;
+  /** the biggest lander or rover in view, device px; 0 when none is near. */
+  craftPx: number;
+  /** a lander is on screen and its edges are left rough while things move. */
+  plain: boolean;
 }
 
 export interface MoonGlobeDeps {
@@ -53,6 +59,8 @@ export interface MoonGlobeDeps {
   decodeTile: DecodeLike;
   now: () => number;
   lowPower?: boolean;
+  /** the landers and rovers (moonLanders.ts), asked for when the camera first comes near one. */
+  loadLanders?: () => Promise<Pick<typeof import("./moonLanders"), "createMoonLanders">>;
   /** something became drawable: the frame should paint again. */
   onUpdate: () => void;
 }
@@ -60,11 +68,14 @@ export interface MoonGlobeDeps {
 export interface MoonGlobe {
   /** Draw into the context's canvas; `scale` < 1 draws fewer pixels into its lower-left corner (v.dpr already counts
    *  it). Returns true while a tile is loading or fading. */
-  render(v: MoonView, light: MoonLight, scale?: number): boolean;
+  /** `still`: nothing is moving, so there is time for smooth edges on a lander even where moving frames came late. */
+  render(v: MoonView, light: MoonLight, scale?: number, still?: boolean): boolean;
   readonly ready: boolean;
   heightM(lonDeg: number, latDeg: number): number;
-  /** credit line for the sources on screen. */
-  credit(): string;
+  /** how tall a lander or rover stands in the last picture, CSS px; 0 while only its symbol does. */
+  standing(c: MoonCraftSpot): number;
+  /** what each source on screen asks for; `short` = the notice that has to stand on the picture itself. */
+  credits(): { text: string; short?: string }[];
   stats(): MoonGlobeStats;
   dispose(): void;
 }
@@ -117,6 +128,7 @@ uniform float uFine; uniform vec4 uStrip;   // uA is a close-up strip: its tone 
 uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain, weight
 uniform float uRelief, uMap, uReal, uSunlit, uPxRad;
 uniform vec2 uNearFar;   // this patch reaches into the near look / the far look (0 or 1)
+uniform vec4 uGrain;     // beside a lander: metres from it to the patch's middle (east, north), metres a radian of longitude, how much
 out vec4 frag;
 const float RKM=1737.4, FADE=.0003;   // a strip cut at a longitude fades over half a kilometre
 vec2 guv(float lon,float lat){ return vec2(lon*.15915494309+.5, .5-lat*.31830988618); }
@@ -125,6 +137,36 @@ float dec(float v){ float s=(v-.5)*2.; return s*abs(s); }
 float hAt(vec2 q){
   vec2 p=fineUv(q);
   return uFine>=1. && p.x>0. && p.y>0. && p.x<1. && p.y<1. ? textureLod(uHeight,p,0.).r : textureLod(uHeightG,q,0.).r;
+}
+// THE GROUND'S FINE GRAIN. The best picture here has a pixel every 0.5 to 10 m, and beside a lander that is one flat smear.
+// So, only there, small dips and dust are drawn over it, down to a few centimetres. It is made up and the card says so;
+// the picture's own light and dark stays under it. Each size fades out before it is finer than a pixel.
+float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec3 nd(vec2 p){                                         // value noise and its slope
+  vec2 i=floor(p), f=fract(p), u=f*f*f*(f*(f*6.-15.)+10.), du=30.*f*f*(f*(f-2.)+1.);
+  float a=h1(i), b=h1(i+vec2(1.,0.)), c=h1(i+vec2(0.,1.)), d=h1(i+vec2(1.,1.));
+  return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx));
+}
+vec2 dips(vec2 m, float cell, float px){                 // small craters: the slope of a bowl and its soft rim
+  float w=1.-smoothstep(.05,.16,px/cell); if(w<=0.) return vec2(0.);
+  vec2 q=m/cell, i=floor(q), s=vec2(0.);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec2 g=i+vec2(x,y); float k=h1(g+7.3); if(k<.45) continue;
+    vec2 d=q-g-.25-.5*vec2(h1(g+1.7),h1(g+4.1)); float R=.10+.26*pow(h1(g+9.2),3.), l=length(d)/R;
+    if(l<1.7) s+=(d/max(length(d),1e-4))*(l<1.?l*l*.42:-.34*(1.7-l)/.7*smoothstep(1.,1.12,l))*(.5+k*.6);
+  }
+  return s*w;
+}
+vec3 grain(vec2 m, float px){                            // slope east, slope north, light and dark
+  vec2 s=dips(m,9.,px)+dips(m+31.,2.9,px)*.9+dips(m+77.,.85,px)*.7; float t=0., wl=6.;
+  mat2 turn=mat2(.8,.6,-.6,.8), back=mat2(1.);
+  vec2 q=m;
+  for(int i=0;i<8;i++){
+    float w=1.-smoothstep(.12,.45,px/wl); if(w<=0.) break;
+    vec3 n=nd(q/wl); s+=back*n.yz*.055*w; t+=(n.x-.5)*w*.055;
+    wl*=.47; q=turn*q; back=back*transpose(turn);
+  }
+  return vec3(s,t);
 }
 vec2 tileUv(vec4 m){ return m.xy+(vec2(vD.x,-vD.y)/(2.*uPatch.z)+.5)*m.z; }
 void main(){
@@ -197,6 +239,12 @@ void main(){
   }
   vec3 c=alb*light+amb*(.35+alb);
   c*=mix(1.,vExp,nearW*uMap);
+  if(uGrain.w>0.){
+    vec3 gr=grain(uGrain.xy+vec2(vD.x*uGrain.z,vD.y*RKM*1000.), vDist*uPxRad*RKM*1000.);
+    vec3 Lg=normalize(mix(uSun,normalize(-E*.77+N*.64),uReal>0.?uMap:1.));
+    float up=max(dot(Lg,N),.12), lit=dot(normalize(N-E*gr.x-Nn*gr.y),Lg)/up;
+    c*=mix(1.,clamp(lit,.18,1.7)*(1.+gr.z*1.6),uGrain.w);
+  }
   c=mix(c,.86-.5*exp(-(c-.36)/.5),step(.36,c));      // roll bright ray craters off instead of clipping them
   // the limb is feathered here: 4x multisampling doubled the frame time on a laptop chip to soften this one edge
   float rim=dot(N,V), a=uNearFar.y>0.?clamp(rim/max(fwidth(rim),1e-6)+.15,0.,1.):1.;
@@ -204,6 +252,11 @@ void main(){
 }`;
 
 interface Tex { t: WebGLTexture }
+
+/** below this height beside a lander the ground gets its fine grain and its finer pieces, metres. */
+const GRAIN_ALT_M = 900;
+/** metres as the chip's half floats hold them (toHalf in moonRelief.ts). */
+const asHalfM = (m: number): number => halfToNumber(toHalf(m / MOON_RADIUS_M)) * MOON_RADIUS_M;
 
 export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   const { gl } = deps;
@@ -236,7 +289,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     cam: U("uCam"), axes: U("uAxes"), patch: U("uPatch"), proj: U("uProj"), depth: U("uDepth"), relief: U("uRelief"), hlod: U("uHLod"),
     sun: U("uSun"), eye: U("uEye"), earth: U("uEarth"), uvA: U("uUvA"), uvB: U("uUvB"), gain: U("uGain"), has: U("uHas"),
     map: U("uMap"), real: U("uReal"), sunlit: U("uSunlit"), pxRad: U("uPxRad"), under: U("uUnder"), nearFar: U("uNearFar"),
-    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"), strip: U("uStrip"),
+    hm: U("uHM"), hlodG: U("uHLodG"), fine: U("uFine"), strip: U("uStrip"), grain: U("uGrain"),
   });
   let u: ReturnType<typeof locate> | null = null;
   let stripReach = 9, reachAt = 0;
@@ -469,16 +522,17 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     return out;
   }
   const risen = (f: Fine, t: number): number => Math.min(1, (t - f.at) / RELIEF_MS);
-  /** ground height, metres, from the finest elevation in place. */
-  function heightAt(lon: number, lat: number, t: number): number {
+  /** ground height, metres, from the finest elevation in place. `drawn`: as the chip has it, whose half floats step by up
+   *  to 0.8 m; what stands on the drawn ground asks for that. */
+  function heightAt(lon: number, lat: number, t: number, drawn = false): number {
     if (!reliefAt) return 0;
-    let m = sampleHeightM(grid, lon, lat);
+    let m = sampleHeightM(grid, lon, lat, HEIGHT.W, HEIGHT.H, drawn ? asHalfM : undefined);
     for (const f of Array.from(fine.values())) {
       if (!f.grid) continue;
       const at = inReliefPatch(f.p, lon, lat);
       if (!at) continue;
       const w = risen(f, t);
-      m = m * (1 - w) + samplePatchM(f.grid, at.x, at.y) * w;
+      m = m * (1 - w) + samplePatchM(f.grid, at.x, at.y, RELIEF.PX, drawn ? asHalfM : undefined) * w;
       break;
     }
     return m * Math.min(1, (t - reliefAt) / RELIEF_MS);
@@ -529,6 +583,44 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     onFailure: (id) => { failures++; dead.set(tileKey(id), deps.now() + 60_000); },
   });
 
+  // ── the landers and rovers ────────────────────────────────────────────────
+  let landers: MoonLanders | null = null, landersAsked = false, craftPx = 0;
+  function askLanders(): void {
+    if (landersAsked) return;
+    landersAsked = true;
+    (deps.loadLanders ?? (() => import("./moonLanders")))().then((m) => {
+      if (disposed) return;
+      landers = m.createMoonLanders(gl, deps.onUpdate);
+      deps.onUpdate();
+    }).catch((err) => { console.warn("[moonGlobe] the 3D landers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
+  }
+  // Thin struts want smooth edges, and the Moon alone does not (below): four samples a pixel, only while a craft is big on
+  // the screen and the screen's own pixels are not already fine.
+  let soft: { fb: WebGLFramebuffer; color: WebGLRenderbuffer; depth: WebGLRenderbuffer; w: number; h: number } | null = null;
+  function dropSoft(): void {
+    if (!soft) return;
+    gl.deleteFramebuffer(soft.fb); gl.deleteRenderbuffer(soft.color); gl.deleteRenderbuffer(soft.depth);
+    soft = null;
+  }
+  function useSoft(w: number, h: number): boolean {
+    if (soft && soft.w === w && soft.h === h) { gl.bindFramebuffer(gl.FRAMEBUFFER, soft.fb); return true; }
+    dropSoft();
+    const fb = gl.createFramebuffer()!, color = gl.createRenderbuffer()!, depth = gl.createRenderbuffer()!;
+    soft = { fb, color, depth, w, h };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, gl.RGBA8, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, gl.DEPTH_COMPONENT24, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) return true;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    dropSoft();
+    return false;
+  }
+
+  let plain = false;
   let drawn = 0;
   let finest = 0;
   let frameMs = 0;
@@ -542,13 +634,19 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.bindTexture(gl.TEXTURE_2D, t);
   }
 
-  function render(v: MoonView, light: MoonLight, scale = 1): boolean {
+  function render(v: MoonView, light: MoonLight, scale = 1, still = false): boolean {
     if (disposed || !colorReady || gl.isContextLost()) return false;
     const u = program();
     if (!u) return false;
     const t0 = deps.now();
     const patches = updateFine(v, t0);
-    const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260, groundM: groundRadii(v, t0) * MOON_RADIUS_M, range: reliefAt && ranges.length ? (t) => rangeOf(ranges, t) : undefined });
+    const eyeLen = Math.hypot(v.eye.x, v.eye.y, v.eye.z);
+    const alt = Math.max(1e-7, eyeLen - 1 - groundRadii(v, t0)), altM = alt * MOON_RADIUS_M;
+    const near = Math.max(1e-7, alt * 0.1);
+    const far = Math.sqrt(Math.max(0, eyeLen * eyeLen - 1)) + 0.12;
+    const beside = altM < 30_000 ? nearestCraft((Math.atan2(v.eye.y, v.eye.x) * 180) / Math.PI, (Math.asin(v.eye.z / eyeLen) * 180) / Math.PI, 25_000) : null;
+    if (beside) askLanders();
+    const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260, groundTo: beside && altM < GRAIN_ALT_M ? 16 : 0, groundM: groundRadii(v, t0) * MOON_RADIUS_M, range: reliefAt && ranges.length ? (t) => rangeOf(ranges, t) : undefined });
 
     // ask for what is on screen, and for the tile two levels up first: it covers sixteen of them while they load
     const want = new Map<string, { id: TileId; screenDistance: number; cameraDistance: number }>();
@@ -573,6 +671,12 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     streamer.pumpUploads();
 
     const W = Math.max(1, Math.round(gl.drawingBufferWidth * scale)), H = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
+    const crew = beside && landers ? { v, near, far, map: light.mapLight, realistic: light.realistic, sunlit: light.sunlit, heightM: (lon: number, lat: number) => heightAt(lon, lat, t0, true) } : null;
+    craftPx = crew ? landers!.reach(crew) : 0;
+    if (scale < 1) plain = true;                    // frames come late here: do without the smooth edges for this visit
+    const smooth = craftPx > 24 && (still || !plain) && !lowPower && v.dpr < 1.75 && useSoft(W, H);
+    if (!craftPx) plain = false;
+    if (!craftPx || (plain && !still)) dropSoft();
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -583,10 +687,6 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.bindVertexArray(vao);
     bind(0, tex.height); bind(1, tex.slope); bind(8, tex.height); bind(9, tex.slope); bind(2, tex.wac); bind(3, tex.color); bind(4, tex.tone);
     const relief = reliefAt ? Math.min(1, (t0 - reliefAt) / RELIEF_MS) : 0;
-    const eyeLen = Math.hypot(v.eye.x, v.eye.y, v.eye.z);
-    const alt = Math.max(1e-7, eyeLen - 1 - groundRadii(v, t0));
-    const near = Math.max(1e-7, alt * 0.1);
-    const far = Math.sqrt(Math.max(0, eyeLen * eyeLen - 1)) + 0.12;
     gl.uniform4f(u.proj, (2 * v.k) / v.w, (2 * v.k) / v.h, (2 * v.cx) / v.w - 1, 1 - (2 * v.cy) / v.h);
     gl.uniform2f(u.depth, (far + near) / (far - near), (-2 * far * near) / (far - near));
     gl.uniform1f(u.relief, relief);
@@ -622,6 +722,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       return [src ? src.gain : 1, f];
     };
     let bound: Fine | undefined;
+    const grainW = Math.max(0, Math.min(1, (GRAIN_ALT_M - altM) / (GRAIN_ALT_M * 0.6)));
     // near to far: the depth test then rejects most hidden ground before its shader runs
     tiles.sort((a, b) => a.dist - b.dist);
     for (const t of tiles) {
@@ -646,6 +747,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       if (r) gl.uniform1f(u.hlod, lod((RELIEF.PX * 360) / RELIEF.SPAN_DEG));
       if (r && up < 1) fading = true;
       gl.uniform1f(u.fine, up);
+      const g = beside && grainW > 0 && t.dist * MOON_RADIUS_M < 1500 ? groundOffsetM(beside.c.lon, beside.c.lat, (f.lon0 * 180) / Math.PI, (f.lat0 * 180) / Math.PI) : null;
+      // (its own stretch of the pattern for each site, or every lander would stand among the same dips)
+      const at = beside?.c;
+      gl.uniform4f(u.grain, g ? g.e + Math.round((at!.lon * 97) % 400) : 0, g ? g.n + Math.round((at!.lat * 97) % 400) : 0, g ? Math.cos((beside!.c.lat * Math.PI) / 180) * MOON_RADIUS_M : 0, g ? grainW : 0);
       gl.uniform3f(u.sun, D(f.e, v.sun), D(f.n, v.sun), D(f.c, v.sun));
       gl.uniform3f(u.eye, -D(rel, f.e), -D(rel, f.n), -D(rel, f.c));
       gl.uniform3f(u.earth, f.e.x, f.n.x, f.c.x);     // the Earth hangs over longitude 0
@@ -671,8 +776,15 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       drawn++;
     }
     gl.bindVertexArray(null);
+    if (crew) landers!.draw(crew);
+    if (smooth) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, soft!.fb);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     frameMs = deps.now() - t0;
-    return fading || fineLoading || streamer.inflightCount > 0;
+    return fading || fineLoading || streamer.inflightCount > 0 || !!landers?.loading;
   }
 
   /** ground height under the eye, in radii. */
@@ -685,20 +797,29 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     render,
     get ready() { return colorReady && u !== null && !disposed && !gl.isContextLost(); },
     // rises with the drawn ground, so the camera and the labels never jump when it arrives
-    heightM: (lon, lat) => heightAt(lon, lat, deps.now()),
-    credit(): string {
-      return `Moon: NASA LRO${onScreen.has("kaguya") ? ", JAXA Kaguya" : ""} · NASA Moon Trek, USGS`;
+    heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),   // the ground as drawn: beside a lander half a metre shows
+    standing: (c) => landers?.standing(c) ?? 0,
+    credits() {
+      return [
+        // USGS and JAXA ask for exactly this notice wherever Kaguya's pictures are shown
+        ...(onScreen.has("kaguya") ? [{ text: "Moon close up: Kaguya Terrain Camera, ©JAXA/SELENE", short: "©JAXA/SELENE" }] : []),
+        { text: "Moon pictures: NASA/GSFC/Arizona State University, Lunar Reconnaissance Orbiter (WAC, NAC)" },
+        { text: "Moon heights: NASA LRO laser altimeter (LOLA)" },
+        { text: "Served by NASA Moon Trek and the USGS Astrogeology Science Center" },
+      ];
     },
     stats(): MoonGlobeStats {
       let resident = 0;
       streamer.nodes.forEach((n) => { if (n.drawable) resident++; });
-      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures, fineRelief: Array.from(fine.values()).filter((f) => f.height).length };
+      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures, craftPx, plain, fineRelief: Array.from(fine.values()).filter((f) => f.height).length };
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       abort.abort();
       streamer.dispose();
+      landers?.dispose();
+      dropSoft();
       textures.forEach((t) => gl.deleteTexture(t));
       textures.clear();
       fine.clear();

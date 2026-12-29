@@ -2932,33 +2932,42 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   .vt-map-page:has(.vt-site-card:not(.vt-site-card-min)) .vt-nav-fab { display: none; }
 }
 
-/* SPACE VIEW body card (2026-07-18, reference #bodycard): right-anchored
-   over the space frame — clear of the top-left HUD text and the left
-   button rail; same card system as every popup (design 1a family). The
-   phone media block below restores the standard bottom-sheet placement. */
-.vt-site-card.vt-space-card {
-  left: auto; right: 12px; top: 12px;
-  width: min(280px, calc(100vw - 24px));
-  z-index: 12;
+/* SPACE VIEW CREDITS (owner 2026-12-29: "Can you make it smaller like a hover and popup for the credits on the moon"):
+   one short line in the corner where the map keeps its own, the rest in a popup (components/SpaceCredits.tsx). */
+.vt-space-credits {
+  position: absolute; right: 8px; bottom: 6px; z-index: 12;
+  display: flex; justify-content: flex-end; font-family: var(--font-body);
 }
-/* STANDING UI LAW — nothing covers anything else (2026-08-13 report: the
-   mission card rendered ON TOP of the open layers panel, garbling both).
-   The panel owns the right edge while it is open, so the space cards step
-   left of it — the same rule the nav cluster and flight profile already
-   follow (right: 348px / 508px above). A card the user has DRAGGED has an
-   inline left/top and is exempt: their placement wins over ours. */
-.vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card:not([style*="left:"]) {
-  right: calc(var(--vt-layers-w, 320px) + 40px);
+.vt-space-credits-line {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px;
+  border: 0; border-radius: 6px; background: rgba(5, 10, 19, 0.6); color: var(--text-tertiary);
+  font: inherit; font-size: 10.5px; line-height: 1; white-space: nowrap; cursor: pointer;
 }
-@media (max-width: 1100px) {
-  /* not enough room to sit beside the panel: drop below it instead of over it */
-  .vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card:not([style*="left:"]) {
-    right: 12px; top: auto; bottom: 12px;
-  }
+.vt-space-credits-line:hover, .vt-space-credits[data-open] .vt-space-credits-line { color: var(--text-secondary); background: rgba(5, 10, 19, 0.85); }
+.vt-space-credits-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vt-space-credits-scale { color: var(--accent-orange); }
+.vt-space-credits-pop {
+  position: absolute; right: 0; bottom: 100%; width: min(320px, calc(100vw - 24px)); box-sizing: border-box;
+  padding: 11px 13px; margin-bottom: 6px;
+  border: 1px solid rgba(120, 168, 255, 0.16); border-radius: 10px;
+  background: rgba(11, 19, 34, 0.97); color: var(--text-secondary); font-size: 12px; line-height: 1.5; white-space: normal;
 }
-.vt-site-card.vt-space-card .vt-card-detbody { border-top: none; padding-top: 4px; }
+/* the gap between line and popup belongs to the popup: the mouse can cross it */
+.vt-space-credits-pop::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
+.vt-space-credits-pop p { margin: 0 0 8px; }
+.vt-space-credits-pop b { color: var(--text-primary); }
+.vt-space-credits-pop ul { margin: 0 0 8px; padding: 0; list-style: none; }
+.vt-space-credits-pop li + li { margin-top: 3px; }
+.vt-space-credits-pop a { color: var(--accent); }
+.vt-map-page[data-vt-panel-open="true"] .vt-space-credits { right: calc(var(--vt-layers-w, 320px) + 28px); }
 @media (max-width: 767px) {
-  .vt-site-card.vt-space-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; }
+  .vt-map-page[data-vt-panel-open="true"] .vt-space-credits { right: 8px; }
+  .vt-space-credits-line { font-size: 11px; position: relative; }
+  .vt-space-credits-line::before { content: ""; position: absolute; inset: -11px -8px; } /* a finger's worth */
+  .vt-space-credits-pop a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* above the folded card, and above the card's own part of the screen */
+  .vt-map-page:has(.vt-card-bar) .vt-space-credits { bottom: 78px; }
+  .vt-map-page:has(.vt-card-part) .vt-space-credits { bottom: calc(var(--vt-sheet-pct) + 6px); }
 }
 
 /* MapLibre chrome — make library UI belong to the site */
@@ -4886,12 +4895,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   align-items: center; justify-content: center;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
-/* NORTH-LOCK pill in space mode: same FAB slot, wide (FLY HOME text) */
-.vt-nav-fab.vt-nav-flyhome {
-  width: auto; padding: 0 16px; border-radius: 22px;
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: 1px;
-  font-weight: 600;
-}
 /* the 2D / 3D view switch in its round form: the same button, in the same
    column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
    share the footprint the layers sheet already keeps clear for that button
@@ -4934,7 +4937,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 /* phone: the cluster is TOO MUCH (human 2026-07-20) — no expandable
    controls at all; the FAB *is* the control (north lock: tap = face
-   north, then 90° steps; in space it is the FLY HOME pill). */
+   north, then 90° steps; in space the north of the body you are at, and
+   the switch's round button is the way home). */
 @media (max-width: 639px) {
   .vt-nav-fab { display: flex; }
   .vt-nav-cluster { display: none; }
@@ -6624,27 +6628,6 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-card-bar .vt-bar-stats small { font-size: 11px; color: var(--text-tertiary); }
   .vt-card-bar .vt-icon-btn { width: 48px; height: 48px; min-width: 48px; }
 }
-/* SPACE VIEW CARDS ON A PHONE (owner 2026-12-15: "anything that has that same
-   little card format"): the body card and the landing-site card stay a sheet
-   over the space frame (a full page would hide the body they describe) — they
-   have no dropdowns — but every control is finger-sized, the drag-only chrome
-   (scale, lock: dragging is desktop-only) steps aside, and type is readable. */
-@media (max-width: 767px) {
-  .vt-map-page .vt-site-card.vt-space-card { max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
-  .vt-map-page .vt-site-card.vt-space-card .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
-  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-down],
-  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-up],
-  .vt-map-page .vt-site-card.vt-space-card .vt-lock-btn,
-  .vt-map-page .vt-site-card.vt-space-card .vt-card-grip { display: none; }
-  .vt-map-page .vt-site-card.vt-space-card .vt-card-detbody { overflow: visible; }
-  .vt-map-page .vt-site-card.vt-space-card a[href] {
-    display: inline-flex !important; align-items: center; min-height: 44px; font-size: 13px !important;
-  }
-  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-l { font-size: 11px; }
-  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-v { font-size: 14px; }
-  .vt-map-page .vt-site-card.vt-space-card p { font-size: 12px !important; }
-}
-
 /* DESKTOP / TABLET SIDE CARD — ONE SCROLL (owner 2026-12-15: "one full card
    with all the information that you just scroll up and down"; "desktop keeps
    its side card but gets the same content changes"). The card keeps its
@@ -7066,9 +7049,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
      leaves, under the 2D / 3D switch (12,68): 12,120. The sheet is 320px
      wide and leaves that strip from 388px up; on a narrower phone it gives
      up the difference, so the strip is 68px at every width (at 360 the two
-     buttons stood 16px into the sheet). In space the same button is the
-     FLY HOME pill, too wide for that strip: there it is a round button
-     with its two words on two lines. Not while the search's own sheet is
+     buttons stood 16px into the sheet). Not while the search's own sheet is
      open (that sheet covers the strip): the pair then rests on the layers
      sheet's own 152px of scroll room, as before. This rule outranks the
      Time Machine's and the analyst's, so with one of them open beside the
@@ -7098,7 +7079,4 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 
   .vt-layer-panel { width: min(320px, calc(100vw - 68px)); }
   .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) [data-vt-nav-fab] { top: 120px; right: auto; bottom: auto; left: 12px; }
-  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-flyhome {
-    width: 44px; padding: 0; border-radius: 50%; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0.5px;
-  }
 }
