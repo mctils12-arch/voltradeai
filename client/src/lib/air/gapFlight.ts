@@ -30,6 +30,9 @@ export const LANDING_BELOW_M = 30;
 /** m/s; how it comes down the rest of the way (600 ft/min) */
 export const LANDING_SINK_MPS = 3;
 
+/** s; levelled off that low it is in the flare, whatever height its report says (which can be 10 m off): down within this */
+export const LANDING_FLARE_SEC = 4;
+
 /** Is it on its way down? By the last two heights where they differ, by the rate before there are two. */
 export function comingDown(was: boolean, wasAltM: number | null | undefined, altM: number | null, rateMs: number | null | undefined, onGround?: boolean | null): boolean {
   if (onGround || altM == null) return false;
@@ -44,7 +47,28 @@ export function comingDown(was: boolean, wasAltM: number | null | undefined, alt
  */
 export function landingClimb(climbMs: number, altM: number | null, fieldM: number | null | undefined, down: boolean): number {
   if (!down || altM == null || fieldM == null || climbMs > 0 || !(altM - fieldM < LANDING_BELOW_M)) return climbMs;
-  return Math.min(climbMs, -LANDING_SINK_MPS);
+  return Math.min(climbMs, -LANDING_SINK_MPS, climbMs < 0 ? 0 : -(altM - fieldM) / LANDING_FLARE_SEC);
+}
+
+/** most looks at the ground for one plane and report; one that cannot reach it takes one */
+const TOUCH_LOOKS = 24;
+
+/**
+ * When a descent meets the ground on its way; Infinity = not within `limitSec`, or the ground is not known. `groundAt`
+ * = the ground's height `t` seconds along. Looked for from the plane on, in steps that shorten as the ground nears:
+ * short of a field on a hill the ground is far below, and by that height the plane would fly past the whole runway.
+ */
+export function touchdownSec(altM: number | null, climbMs: number, limitSec: number, groundAt: (t: number) => number | null): number {
+  if (altM == null || !(climbMs < 0)) return Infinity;
+  let t = 0, before = 0;
+  for (let k = 0; k < TOUCH_LOOKS && t <= limitSec; k++) {
+    const g = groundAt(t); if (g == null || !Number.isFinite(g)) return Infinity;
+    const left = (altM + climbMs * t - g) / -climbMs; // seconds to go if the ground stays as it is here
+    if (left <= 0.25) return Math.max(before, t + left); // where it goes under, not before the last look
+    if (k === 0 && left > 3 * limitSec) return Infinity;
+    before = t; t += Math.min(20, Math.max(1, left / 2));
+  }
+  return Infinity;
 }
 
 /** Seconds until a descent meets the field; Infinity = it does not, or the field is not known. */

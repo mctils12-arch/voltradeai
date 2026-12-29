@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, landings without a signal, by calculation; 20:36 ET) [REPAIR] — A landing nobody hears ends on its field, also on a hilltop (client/src/lib/air/gapFlight.ts, fleetMotion.ts)
+ASK (coordinator, 20:31 ET): the lost signal landing had only been tried at one shape of airport.
+TRIED: 15 made-up approaches in the shape of real fields (over water, on a hilltop, at 2,400 to 4,000 m, short city runways, a grass strip, hills at the legal limit, a runway going uphill), a report every 5 or 15 s, heights 10 m too low or too high, the last report at every second from 70 s before touchdown to 2 s after: 8,760 landings through the site's own code. Made-up flights, not recorded ones: it finds wrong logic, not how good the numbers are.
+FOUND: on a hilltop field the ground was asked for at two points of the way only. When the second one lay in the valley short of the field, a plane flew up to 2.8 km past the runway, or stood below the field's height (176 cases).
+CHANGED: the ground is looked for along the way, in steps that shorten as it nears (at most 24, one for a plane too high to reach it). A plane levelled off low over the field is down within 4 s, whatever height it reported. A plane that has landed since its report is drawn on the ground where it rolls, not at the height it touched down at.
+RESULT: none below or above the ground; farthest past a runway's end 709 m (2,761 before). Still past the end: 526 of 8,760 (549 before), most on short runways when the height reads 10 m too high; the roll-out is always 30 s. 21 to 23 stop short of the runway, most on the grass strip.
+COST: 3,000 planes, 1,000 coming down: 0.8 to 1.9 ms an answer before and after.
+ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, second Chrome round; 19:46 ET) [REPAIR] — Small jets are called jets, and the camera, landing and height line repairs seen in Chrome (client/src/lib/mapIcons.ts)
 FOUND in Chrome: a Phenom 300's card said "Turboprop" and it had the propeller mark on the flat map. Types missing from the short code patterns fell to their weight category, where every aircraft of 15,500 to 75,000 lb is a "turboprop"; the PC-24 was listed as one outright, a Vision Jet came out as a piston plane. Now exact codes come first (255 in four lists), then the old patterns, then the category. 12,000 planes: 1.1 ms before and after.
 SEEN IN CHROME (this branch's build on live data, 1280 x 551): Denver parked A321neo, whole sharp ground at any tilt, no poles, Inspect holds while tilting; Charlotte, a CRJ-700 followed from 4,000 ft to the turnoff, down on the runway and not past its end (its signal held to the ground; the landing without a signal is still unit tests only); a tapped plane comes clear of the panels though the wheel turns mid flight.

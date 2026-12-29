@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ROLLOUT_SEC, comingDown, groundSeconds, landingClimb, heightAfter, secondsToField, usableClimb } from "./gapFlight.js";
+import { ROLLOUT_SEC, comingDown, groundSeconds, landingClimb, heightAfter, secondsToField, touchdownSec, usableClimb } from "./gapFlight.js";
 import { FleetMotion, type FleetRow } from "./fleetMotion.js";
 import { createPlaneMotion, planeMotionWord, retargetPlaneMotion, setMotionField, stepPlaneMotion, type MotionFix } from "./planeMotion.js";
 import { AirLayer, buildAircraftInstances } from "./airLayer.js";
@@ -57,7 +57,7 @@ test("the tapped plane comes down to the field, says so, and stays on the spot i
 
 test("over the runway a plane levels off: one that came down to the field lands, though its last rate says level", () => {
   assert.deepEqual([comingDown(false, 300, 250, 0), comingDown(true, 250, 251, 0), comingDown(true, 250, 300, 0), comingDown(false, undefined, 250, -200 * FPM), comingDown(true, 300, 0, 0, true)], [true, true, false, true, false]);
-  assert.deepEqual([landingClimb(0, 245, 228, true), landingClimb(-5, 245, 228, true), landingClimb(0, 245, 228, false), landingClimb(0, 300, 228, true), landingClimb(3, 245, 228, true), landingClimb(0, 245, null, true)], [-3, -5, 0, 0, 3, 0]);
+  assert.deepEqual([landingClimb(0, 245, 228, true), landingClimb(-5, 245, 228, true), landingClimb(0, 245, 228, false), landingClimb(0, 300, 228, true), landingClimb(3, 245, 228, true), landingClimb(0, 245, null, true)], [-4.25, -5, 0, 0, 3, 0]);
   // the tapped plane: 11 m up at 70 m/s, 100 ft/min down, then nothing more
   const m = createPlaneMotion(fix({ altM: 260, climbMs: -4, speedMs: 70 }), 0, 0);
   setMotionField(m, 228, 0); run(m, 0, 5000);
@@ -74,6 +74,31 @@ test("over the runway a plane levels off: one that came down to the field lands,
   // taking off is not landing: the height goes up, or the report before it was from the ground
   const up = new FleetMotion(); up.take([r({ on_ground: true, altitude_m: 0 })], 0, o); up.take([r({ altitude_m: 232 })], 5000, o);
   assert.equal(at(up, 60_000).altM, 232);
+});
+
+test("a field on a hill: the descent ends on it, not in the valley short of it", () => {
+  // 90 m short of the edge at 62 m/s; the valley is 300 m down, the field at 2,767 m (Telluride's shape)
+  const M = 1 / 111320, edge = 35, ground = (_lon: number, lat: number) => (lat < edge ? 2467 : 2767);
+  const f = new FleetMotion(), o = { ageMs: age, fieldAt: ground, carry: true };
+  const r = (m: number, alt: number) => row({ lat: edge + m * M, altitude_m: alt, heading: 0, velocity_ms: 62, vertical_rate_ms: -3.3 });
+  f.take([r(-400, 2797)], 0, o); f.drawn(5000); f.take([r(-90, 2780)], 5000, o);
+  const end = at(f, 100_000), ran = (end.lat - edge) / M;
+  assert.ok(end.down && Math.abs(end.altM! - 2767) < 1, `${end.altM}`);
+  assert.ok(ran > 700 && ran < 1200, `${ran} m along the runway`);
+  // and it is drawn on the ground there: a runway rises and falls along its length
+  const p = f.placed(r(-90, 2780), 100_000);
+  assert.deepEqual([p.on_ground, f.placed(r(-90, 2780), 6000).on_ground], [true, false]);
+});
+
+test("when a descent meets the ground: a few looks, and none that is not needed", () => {
+  let looks = 0; const flat = (h: number) => () => { looks++; return h; };
+  assert.ok(Math.abs(touchdownSec(528, -5, 120, flat(228)) - 60) < 1e-6);
+  assert.ok(looks <= 10, `${looks}`);
+  looks = 0; assert.equal(touchdownSec(9000, -8, 120, flat(0)), Infinity); assert.equal(looks, 1, "too high to reach it");
+  assert.equal(touchdownSec(528, -5, 120, () => null), Infinity);
+  assert.equal(touchdownSec(528, 5, 120, flat(228)), Infinity);
+  assert.equal(touchdownSec(200, -5, 120, flat(228)), 0, "a report below the field stays put");
+  assert.ok(Math.abs(touchdownSec(300, -5, 120, (t) => 200 - t) - 25) < 0.1, "ground falling away under it");
 });
 
 test("the signal is back: height closes on the new report without a step", () => {
