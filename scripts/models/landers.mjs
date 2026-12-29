@@ -208,13 +208,6 @@ L.vikram = { name: "Vikram lander", ref: "ISRO brochure: 2.0 x 2.0 x 1.166 m bod
   box(b, matte(DARK), 0, 0.93, 1.05, 0.8, 0.12, 0.5);
   b.with(paint(WHITE), () => { b.dish([0.35, -0.3, 2.0], [0.2, 0.3, 1], 0.2, 0.07, { seg: seg(hi, 20, 8), rings: 3 }); tube(b, hi, [0.35, -0.3, z1], [0.35, -0.3, 2.0], 0.025); }); box(b, foil(hex("#d8d9da")), -0.35, 0.2, z1 + 0.12, 0.3, 0.3, 0.24); b.with(metal(), () => { b.rod([-0.5, -0.5, z1], [-0.55, -0.55, 2.5], 0.008); });
 } };
-L.pragyan = { name: "Pragyan rover", ref: "ISRO brochure: 917 x 750 x 397 mm; the rest from the lander's photographs", make(b, hi) {
-  const R = 0.085;
-  for (const x of [0.32, -0.32]) for (const y of [0.35, 0, -0.35]) { wheel(b, hi, [x, y, R], R, 0.1, { rim: metal(SILVER), tread: metal(hex("#9ba0a4")), cleats: 16, spokes: 8, open: true }); b.with(metal(), () => tube(b, hi, [x * 0.76, y, R], [x * 0.76, y * 0.5, 0.2], 0.011)); }
-  box(b, foil(GOLD), 0, 0, 0.25, 0.42, 0.62, 0.17); box(b, metal(hex("#d0d4d7")), 0, 0, 0.34, 0.46, 0.66, 0.012);
-  b.at({ p: [-0.24, 0, 0.345], x: [0, 1, 0], y: [-0.34, 0, 0.94], z: [0.94, 0, 0.34] }, () => cells(b, hi, [0, 0.24, 0], 0.72, 0.46, { cell: CELL }));
-  b.with(metal(DARK), () => { for (const x of [0.12, -0.12]) b.cyl([x, 0.3, 0.375], [x, 0.36, 0.37], 0.025, seg(hi, 12, 6)); }); b.with(metal(), () => { b.rod([0.18, -0.25, 0.34], [0.18, -0.25, 0.6], 0.005); });
-} };
 L.slim = { name: "SLIM lander", ref: "JAXA: 2.4 m high, 1.7 m long, 2.7 m wide; drawn as its small rover photographed it, standing on its nose with the engines up; the rest from JAXA's pictures", make(b, hi) {
   // built upright (engines down, solar side +y), then stood on its nose, solar side to the west (+y is turned there by the site)
   const up = () => {
