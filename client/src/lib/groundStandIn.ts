@@ -22,7 +22,8 @@ interface Ref { id: number; stamp: number }
 interface Picture { id: number; stamp: number; inUse: boolean; fbo: { framebuffer: unknown; width: number; height: number } }
 interface Pool {
   _objects?: Picture[]; _context?: { gl: WebGL2RenderingContext; bindFramebuffer?: { set(f: unknown): void } };
-  getOrCreateFreeObject?(): Picture; useObject?(p: Picture): void; stampObject?(p: Picture): void; isFull?(): boolean;
+  /** `tile`: whom it is for, so that the picture gets its size (groundPictures.ts) */
+  getOrCreateFreeObject?(tile: GroundTile): Picture; useObject?(p: Picture): void; stampObject?(p: Picture): void; isFull?(): boolean;
 }
 interface Id { wrap?: number; overscaledZ?: number; canonical?: { x: number; y: number; z: number } }
 export interface GroundTile { tileID: Id; rtt: unknown[] }
@@ -115,7 +116,7 @@ export function createStandIns() {
           if (pieces.some((p) => p.from.rtt.length !== stacks)) { taken(pieces); continue; }
           const made: Ref[] = [];
           for (let s = 0; s < stacks && !pool.isFull(); s++) {
-            const to = pool.getOrCreateFreeObject();
+            const to = pool.getOrCreateFreeObject(tile);
             hold(to);
             pool.useObject(to);
             pool.stampObject(to);
