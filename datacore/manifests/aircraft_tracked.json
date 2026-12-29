@@ -36,5 +36,7 @@
  "sentiment": null,
  "started": "2026-11-17",
  "cadence": "fixes as they occur: every fix received while a tracked tail is broadcasting (about one every 10 s from the tracked poller's adsb.fi loop; more when adsb.lol's daily quota allows its own 5 s ticks or a viewer has the aircraft selected); nothing while it is parked and silent",
+ "peek": false,
+ "peek_reason": "each record is about one aircraft; the list shows counts and age",
  "_note": "Universal archive envelope (approved 2026-07-04). Owner's instruction 2026-11-17: the bulk log of every aircraft is off (GLOBAL_SWEEP_ARCHIVE unset), tracked tails keep a full permanent log, and that log is capped. Caps: TRACKED_PLANE_LOG_MAX_MB_PER_PLANE (50), TRACKED_PLANE_LOG_MAX_MB_TOTAL (500). Kill switch: TRACKED_PLANE_LOG=0 (reads still work). Removing a tail from the tracked list keeps its log; it still counts toward the total cap. Read by GET /api/data/aircraft/track/:hex and /fleet for what is older than the local hour files."
 }

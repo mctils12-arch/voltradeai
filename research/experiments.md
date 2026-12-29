@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [PRODUCT] — DATA STREAMS LIST: PER-AIRCRAFT STREAMS SHOW COUNTS AND AGE (v1.0.2005)
+TERRITORY: datacore/manifests (4 files), server/streamsInventory.ts, archiveStats in server/datacoreArchive.ts.
+CHANGED: aircraft, aircraft_tracked, flight_events and flight_plan_versions use the manifests' existing "peek": false; a file kept in one directory per aircraft is listed by its month.
+CHECKED: a made-up aircraft in all four streams appears nowhere in either answer; every other stream reads as before.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.

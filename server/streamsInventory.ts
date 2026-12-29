@@ -330,7 +330,8 @@ export async function buildStreamsInventory(
       bytes: bytes + (cold.get(name)?.bytes ?? 0),
       cold_files: cold.get(name)?.files ?? 0,
       cold_bytes: cold.get(name)?.bytes ?? 0,
-      newest_file: newest,
+      // where no record is shown, the directory a file sits in (one per entity) isn't either
+      newest_file: newest && m.peek === false ? path.posix.basename(newest) : newest,
       age_hours: ageHours === null ? null : Math.round(ageHours * 10) / 10,
       records_newest_file: records,
       latest_peek: peek,

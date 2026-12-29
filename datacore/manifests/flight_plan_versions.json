@@ -35,5 +35,7 @@
  "sentiment": null,
  "started": "2026-11-16",
  "cadence": "event-driven (one line per detected plan change; about 109,000 lines a day estimated from the live feed, bounded at 72 MiB of raw lines per UTC day)",
+ "peek": false,
+ "peek_reason": "each record is about one aircraft; the list shows counts and age",
  "_note": "Universal archive envelope (approved 2026-07-04). Serves GET /api/data/aircraft/plan-history/:hex after a restart and for flights that have left memory. Not in the R2 cold tier and not rolled up: the stream owns its 7-day retention (short because the volume is tight)."
 }

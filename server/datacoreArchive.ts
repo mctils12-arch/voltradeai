@@ -1406,7 +1406,8 @@ export function archiveStats(baseDir?: string): any {
         }
       }
       below.sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
-      for (const b of below) fileNames.push(b.name);
+      // the first and last month say how far the record goes; which aircraft they are is left out
+      for (const b of below) fileNames.push(kind === "aircraft_tracked" ? b.file : b.name);
       oldest = fileNames[0] ?? null;
     }
     const newest = newestDataFile(fileNames);

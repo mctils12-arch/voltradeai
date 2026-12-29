@@ -26,5 +26,7 @@
  "sentiment": null,
  "started": "2026-09-28",
  "cadence": "event-driven (on plan requests; no poller)",
+ "peek": false,
+ "peek_reason": "each record is about one aircraft; the list shows counts and age",
  "_note": "Universal archive envelope (approved 2026-07-04). FLIGHT PROGRAM playback support: the real flown path stays the aircraft archive (truth); this stream records when an aircraft left and rejoined its plan so a replay can show it."
 }

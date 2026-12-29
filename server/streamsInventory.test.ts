@@ -19,6 +19,7 @@ import {
   STATUS_TO_HEALTH,
 } from "./streamsInventory";
 import { feedsWithSavedData } from "./streamsInventory";
+import { archiveStats } from "./datacoreArchive";
 import { STREAM_CADENCE, archiveRows } from "./freshnessTable";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
 import { setColdDayFileSource } from "./datacoreArchive";
@@ -456,4 +457,29 @@ test("our own operating records are listed but never shown (2026-12-27)", async 
   assert.equal(inv.streams.length, 2, "still listed");
   for (const s of inv.streams) { assert.equal(s.latest_peek, null); assert.equal(s.records_newest_file, null); }
   assert.ok(!JSON.stringify(inv).includes("someone@example.com"));
+});
+
+test("streams kept about single aircraft show counts and age, no record and no aircraft's directory name", async () => {
+  const base = tmp(), now = Date.parse("2026-12-29T12:00:00Z");
+  const rec = JSON.stringify({ t: 1767009600, i: "a00001", hex: "a00001", reg: "N1TEST", callsign: "TST1", la: 1.25, lo: 2.5 }) + "\n";
+  const files: Record<string, string> = {
+    aircraft: "2026-12-29-11.jsonl", aircraft_tracked: "A00001/2026-12.jsonl",
+    flight_events: "2026-12-29.jsonl", flight_plan_versions: "2026-12-29.jsonl",
+  };
+  for (const [stream, f] of Object.entries(files)) {
+    const fp = path.join(base, stream, f);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, rec);
+  }
+  const inv = await buildStreamsInventory(base, MANIFEST_DIR_DEFAULT, now, {}, {});
+  for (const stream of Object.keys(files)) {
+    const row = inv.streams.find((s) => s.stream === stream)!;
+    assert.equal(row.files, 1, stream);
+    assert.equal(row.latest_peek, null, stream);
+    assert.equal(row.newest_file, path.posix.basename(files[stream]), stream);
+  }
+  assert.doesNotMatch(JSON.stringify(inv), /a00001|N1TEST|TST1/i);
+  const stats = archiveStats(base);
+  assert.deepEqual(stats.kinds.aircraft_tracked, { files: 1, bytes: rec.length, oldest: "2026-12.jsonl", newest: "2026-12.jsonl" });
+  assert.doesNotMatch(JSON.stringify(stats.kinds), /a00001/i);
 });
