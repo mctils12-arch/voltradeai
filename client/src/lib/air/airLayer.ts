@@ -35,6 +35,9 @@ import type {
 } from 'maplibre-gl';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
+import { fastestPlanePx } from './planePace.js';
+import { restLabels, waitForFrame } from '../orbital/glidePace.js';
+import { GLIDE_FRAME_SEC, GLIDE_STEP_PX, delayForSpeedSec } from '../orbital/satLayer.js';
 import { AIR_GLIDE_STEP_MS, MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
 import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
@@ -775,6 +778,12 @@ export class AirLayer implements CustomLayerInterface {
 
   /** Cached GL context so `dispose()` needs no arguments (Law IV). */
   private glRef: AnyGl | null = null;
+  /** the pace of glide frames on a still map: the camera, the plane places and the speed it was worked out for */
+  private readonly paceCamera = new Float64Array(16);
+  private paceFor = NaN;
+  private pacePx = 0;
+  private cancelWait: (() => void) | null = null;
+  private endLabelRest: (() => void) | null = null;
 
   onAdd(map: MapLibreMap, gl: AnyGl): void {
     this.map = map;
@@ -782,9 +791,13 @@ export class AirLayer implements CustomLayerInterface {
     // caller holding a `gl`. MapLibre only hands one to onAdd/onRemove/render,
     // so a no-arg teardown is impossible without this.
     this.glRef = gl;
+    this.endLabelRest?.();
+    this.endLabelRest = restLabels(map, () => this.now()); // or the labels ask for the frames the planes no longer do
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
+    this.cancelWait?.(); this.endLabelRest?.();
+    this.cancelWait = this.endLabelRest = null;
     this.dropGlObjects(gl);
     this.map = null;
   }
@@ -1176,9 +1189,22 @@ export class AirLayer implements CustomLayerInterface {
       // renderer finally gets idle time between frames (deviceTier)
       !isOverloaded() &&
       shouldGlidePerFrame(this.map.getCenter().lat, this.map.getZoom())
-    ) {
-      this.map.triggerRepaint();
+    ) this.askForFrame(this.map, dtSec);
+  }
+
+  /** The next glide frame: at once while the camera moves, on a still map when the fastest plane in view has moved a quarter pixel (planePace.ts). */
+  private askForFrame(map: MapLibreMap, dtSec: number): void {
+    const { frame, paceCamera } = this, el = map.getCanvas?.();
+    let still = !!el && el.clientWidth > 0 && el.clientHeight > 0;
+    for (let i = 0; i < 16; i++) if (paceCamera[i] !== frame.main[i]) { still = false; paceCamera[i] = frame.main[i]; }
+    if (!still || !this.inst) { this.paceFor = NaN; map.triggerRepaint(); return; }
+    if (this.paceFor !== this.tickAnchorMs) { // the places changed: a few times a second
+      this.paceFor = this.tickAnchorMs!;
+      this.pacePx = fastestPlanePx(this.inst, AIR_INST_STRIDE, this.count, frame, el!.clientWidth, el!.clientHeight, dtSec, this.altScale, GLIDE_STEP_PX / GLIDE_FRAME_SEC);
     }
+    const wait = delayForSpeedSec(this.pacePx);
+    if (wait === 0) map.triggerRepaint();
+    else if (wait != null) this.cancelWait = waitForFrame(map, wait * 1000, this.now(), (cb, ms) => setTimeout(cb, ms), (h) => clearTimeout(h as ReturnType<typeof setTimeout>)) ?? this.cancelWait;
   }
 
   /** (Re)point the per-instance attributes at a group's contiguous range. */
