@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
+VERSION: none of its own; it is part of the accounts release (#2239).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+WHY: once everything needs an account, the Plane Tracker app on the owner's phone, which has no sign-in, would show no planes.
+CHANGED: the owner makes one key on the API keys page, sees it once, and can turn it off there. It is stored as a hash. Sent as `x-api-key`, it opens the plane feeds and the map lines and names the app draws, by a fixed list, GET and HEAD only, 600 a minute and 60,000 a day. It is not a sign-in: a request with it is a visitor's in every other way, so saved planes and private routes stay out of it. The gate answers 401 plane_key_refused to a wrong one and 429 past the limit. Without a key nothing changes.
+TESTS: 8 new, and the app's own request code run against a full local server with the gate on: no key, made-up key, good key, replaced key, turned-off key, ranged map files.
+ROLLBACK: revert. The table stays, unused.
+
 ## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1971)
 TERRITORY: T-CLIENT, the 3D map's camera.
 FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
@@ -128411,6 +128419,23 @@ NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} and shared/account.ts new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1973)
+TERRITORY: accounts and the front page's wording. auth.ts, billing.ts and the workflows are untouched (frozen paths).
+ASK (Mike, verbatim): "Then I want email address and info for the apis and you have to make an account to access anything as well and  a user profile".
+CHANGED:
+- The server refuses every /api path and every map file without a signed-in account (accountGate.ts denies by default; the open list is short and each new file in client/public must be put on one of two lists or a test fails). Open: front page, sign-up and sign-in, terms, credits, contact, about, newsletter, developers, /api/health, /api/v1 (its own key check), the operator's token for reads.
+- "Keep me signed in on this device": 30 days, hashed, tied to the current password, ended by a password change, a reset, signing out or the profile page. auth.ts's 24-hour session is unchanged.
+- /profile: name, password, other devices, saved map settings, API keys, delete account. New passwords need 8 characters; older ones still sign in.
+- Sign-up: a name, 10 an hour per visitor and 60 an hour in all, so a flood can't use up the day's e-mails that password resets need.
+- Front page: "Create a free account" in place of "open to everyone, no account needed", an API section that names only data whose licence mark is "ok" (tested against LICENSE_MARKS), a contact section. Its globe reads GET /api/public/globe: at most 1,200 planes and 800 ships, rounded to a tenth of a degree, no names or ids.
+- /developers: data that may be passed on comes first and each endpoint says which it is; the waitlist form gave way to "make a key on your profile".
+- Sign-in, sign-up and password reset redrawn (asked 2026-12-28 07:45 ET: "update that old login screen as well same theme just modern"). The city stays, now Uptown Charlotte drawn once from the 3D map's own tiles (scripts/city3d/night/, client/src/assets/night-city-*.webp, 222 KB computer, 79 KB phone) instead of a random one drawn 60 times a second; some windows change and roof lamps pulse at 8 drawings a second, none with reduced motion. One password box with Show instead of two boxes. Which windows are lit is made up.
+- Operator scripts send DIAG_TOKEN with /api/data reads. line_hierarchy_shots.mjs and verify_weather_prod.mjs still open the map signed out and need the same before their next run.
+CHECKED: see the PR for the test, type, counter and page-check numbers, and an end-to-end run on the built server with a throwaway database (sign up, map, profile, key made, used and turned off, password change, delete).
+NOT CHECKED: the live site signed in as the owner; e-mail delivery; a real phone.
+AFTER RELEASE: everybody signed out must sign in. A mobile app or script that reads /api/data without a session gets 401.
+ROLLBACK: revert. The two new tables (user_profiles, signed_in_devices) can stay; nothing else reads them.
+NEXT: confirming the e-mail address at sign-up; a privacy page once the owner has read the draft.
 ## 2026-12-27 (owner-asked, 21:09 ET) [PRODUCT] — The old moving Earth is back, behind the landing page's stocks section, redrawn (client/src/pages/marketsEarth.ts + test new; client/public/landing/world.json new; scripts/landing_world_build.mjs new; landing.tsx, _landing_body.html.txt, _landing_styles.css.txt) (v1.0.1848)
 TERRITORY: the stocks section of the landing page only. The hero, its globe and the approved headings are untouched.
 ASK (Mike, verbatim): "On the main page i like it but I like the old in the back ground the earth and the information moving like the old so maybe on the section that talks about stock have that in the back groung you can update it to look modern as the Antarctica looked off".
@@ -129086,20 +129111,6 @@ STARVED: no.
 
 STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.
 
-## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1992)
-
-**What it does (client/src/lib/framePace.ts new).** A browser doesn't say how often a screen shows a new picture, but it calls the page once for each, so the time between two calls with nothing to draw is it. That is read all the time, and moving the window to another monitor is noticed within about a second. Two pieces of a moving frame have a fixed time in MapLibre and in ours and go on in the next frame: working out each source's tiles (4 ms, manyLayers.ts) and placing labels (2 ms). They now get what the frame has left on that screen, a third at least; in a frame too long for the screen anyway, 15 percent of the rest. At rest nothing is held back. Nothing about the device leaves the page.
-
-**Also: another monitor's sharpness (deviceTier.ts ratioOn).** A ratio the map had set for one screen stayed when the window went to another: softer or heavier than that one needs. It is worked out anew from the new screen and the tier's cap.
-
-**Also: only tiles with something new are gone through before a frame (client/src/lib/quietTiles.ts new).** quietTiles.test.ts runs MapLibre's own tile manager beside it for 400 frames of new, removed, highlighted and reloaded tiles: the same is sent in the same frame and order. On the bench 0.17 to 0.13 ms for 280 sources, 1,960 tiles; in the owner's browser that part was 1.3 ms, and what is left of it isn't counted yet.
-
-**The owner's browser, 00:14 to 00:17 ET, all 296 layers on 3D ground, 1280 x 551 at 1.5, the PC in a slow spell.** The self-tuning off and on, twice in turn: 24.1 and 25.5, 27 and 28.5 frames a second. Live (v1.0.1963) a minute earlier 21.8; this build also holds #2294 and the power grid in few sets. The graphics chip was timed for the first time: 13.9 ms a frame live, 10.7 to 11.9 here. At 2560 x 1440: 10.5 frames a second, 68 ms of the page's work and 39 of the chip's. A fixed sum now runs beside each timing, since the same PC was two to three times faster an hour before.
-
-**Rollback:** revert.
-
-STARVED: yes. Queued: what grows with the window, page and chip, counted part by part; the power grid in few sets.
-
 ## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1969)
 TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
@@ -129124,6 +129135,20 @@ NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1995)
+
+**What it does (client/src/lib/framePace.ts new).** A browser doesn't say how often a screen shows a new picture, but it calls the page once for each, so the time between two calls with nothing to draw is it. That is read all the time, and moving the window to another monitor is noticed within about a second. Two pieces of a moving frame have a fixed time in MapLibre and in ours and go on in the next frame: working out each source's tiles (4 ms, manyLayers.ts) and placing labels (2 ms). They now get what the frame has left on that screen, a third at least; in a frame too long for the screen anyway, 15 percent of the rest. At rest nothing is held back. Nothing about the device leaves the page.
+
+**Also: another monitor's sharpness (deviceTier.ts ratioOn).** A ratio the map had set for one screen stayed when the window went to another: softer or heavier than that one needs. It is worked out anew from the new screen and the tier's cap.
+
+**Also: only tiles with something new are gone through before a frame (client/src/lib/quietTiles.ts new).** quietTiles.test.ts runs MapLibre's own tile manager beside it for 400 frames of new, removed, highlighted and reloaded tiles: the same is sent in the same frame and order. On the bench 0.17 to 0.13 ms for 280 sources, 1,960 tiles; in the owner's browser that part was 1.3 ms, and what is left of it isn't counted yet.
+
+**The owner's browser, 00:14 to 00:17 ET, all 296 layers on 3D ground, 1280 x 551 at 1.5, the PC in a slow spell.** The self-tuning off and on, twice in turn: 24.1 and 25.5, 27 and 28.5 frames a second. Live (v1.0.1963) a minute earlier 21.8; this build also holds #2294 and the power grid in few sets. The graphics chip was timed for the first time: 13.9 ms a frame live, 10.7 to 11.9 here. At 2560 x 1440: 10.5 frames a second, 68 ms of the page's work and 39 of the chip's. A fixed sum now runs beside each timing, since the same PC was two to three times faster an hour before.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: what grows with the window, page and chip, counted part by part; the power grid in few sets.
+
 ## 2026-12-29 (own finding, on the owner's "I should be able to have all the layer on as well and have speed") [REPAIR] — A large window that turns works out the 3D ground piece by piece (v1.0.1995)
 **MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, v1.0.1969, all 296 layers on 3D ground, map turning, the PC in a slow spell).** Every part of a frame with the page's and the chip's time apart. At 1280x551: 24.6 frames a second, page 35.7 ms, chip 9.7. At 2560x1440: 12.7 frames, page 70.3, chip 32.2. What the page's time went to in the large window: names and icons 10.1, each source's tiles 10.4, placing labels 8.9, sorting the sources into the pieces of ground 6.6, drawing new ground pictures 6.0 (the chip 10.2), lists of tiles 4.9, new tiles 4.9. No single cause. Sorting grew most: 1.2 to 6.6 ms for 2.3 times the points.
 **Why it grew:** which tiles of a source lie on which piece of ground was kept while the pieces in view stayed the same. A small window has 10 pieces, a large one 22, and in a turning map one of 22 comes or goes on most frames. Then all of it was worked out again, for every source.
@@ -129136,6 +129161,8 @@ STARVED: no.
 **So nobody visits a tile without news (tileNews.ts):** MapLibre's tile fields that decide whether a tile shows, and what is in it, count up when they are written. The lists of label tiles, the pruning and the sending of tile data look at one number for each source. A tile of another make is asked one by one as before. Layers' own tile order is made from the same numbers, and the photo, whose source is made after the map, now gets the fast tile zoom too.
 **Measured there, 2560x1440, 300 frames, live code and this one in turns, page time only:** 28.7, 27.1, 27.5 and 23.3 ms against 22.5, 23.2, 20.6 and 21.6; means 26.6 and 22.0, about 17 percent. The machine itself swings by as much between runs. **Not counted in a browser yet.** With no limit on source updates (every source on every frame) the median fell from 26 to 21 ms but the slowest frames did not (55 to 66 ms); why is open.
 **Checked:** 3,000 steps with MapLibre's own classes beside it, tiles coming, going, fading and changing: the same lists, asking fewer than a third as often. A removed tile was drawn once in a first version, found by the map without a screen; it has a test now.
+**One more, found by the same tool:** what lies on a new piece of ground was asked with MapLibre's own slow comparison although a faster one is there, because the kept answers took hold of the first before the second was put in. Now the one in place is asked. Same bench: 16.6 to 15.6 ms with the other drafts on.
+**On the site's own page run without a screen (302 layers, 1280 x 551, live v1.0.1972 and this in turn, twice):** map moving 24.1 and 19.5 ms live, 14.6 and 16.8 with this; fast zoom out and in 81.2 and 69.4 live, 65.0 and 67.4.
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
