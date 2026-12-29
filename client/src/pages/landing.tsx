@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { releaseGl } from "@/lib/glContexts";
 import { useLocation } from "wouter";
 
 // Vite supports importing files as raw strings with the ?raw suffix.
@@ -129,7 +130,9 @@ export default function LandingPage() {
       const webglOk = () => {
         try {
           const c = document.createElement("canvas");
-          return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+          const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
+          releaseGl(gl); // it was only a question
+          return Boolean(gl);
         } catch { return false; }
       };
 

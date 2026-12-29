@@ -36,6 +36,9 @@
 //        30 s - 120 s  still reckoned, and MARKED an estimate (card text,
 //                      drawn faded). Under 40 kt nothing is extrapolated past
 //                      30 s (taxi, hover, junk speeds).
+//      Height follows the last reported climb rate for as long as the position
+//      is reckoned, ends at the field, and the plane rolls to a stop there
+//      (gapFlight, measured 2026-12-28).
 //        past 120 s    HOLDS at the 120 s point and says so. A fix that is
 //                      already past its limit when the plane is selected is
 //                      not extrapolated at all: it is drawn where it was seen.
@@ -50,6 +53,7 @@
 // monotonic domain (performance.now()).
 
 import { glideDegPerSec } from './airGlide.js';
+import { ROLLOUT_SEC, groundSeconds, heightAfter, secondsToField, usableClimb } from './gapFlight.js';
 import { FRAME, lerpTowards } from '../../render/frameCore.js';
 import {
   DEAD_RECKONING_MAX_SEC, DEAD_RECKONING_SHORT_SEC, ESTIMATE_MIN_GS_KT,
@@ -102,6 +106,8 @@ export interface MotionFix {
   headingDeg: number | null;
   /** broadcast ground speed, m/s; null = not reported */
   speedMs: number | null;
+  /** broadcast vertical rate, m/s up; missing or null = not reported */
+  climbMs?: number | null;
   onGround: boolean;
 }
 
@@ -118,6 +124,10 @@ export interface PlaneMotion {
   vN: number;
   /** how long this fix may be reckoned forward, seconds */
   limitSec: number;
+  /** the climb rate carried on with, m/s up (0 = the height holds) */
+  climb: number;
+  /** the ground's height where the plane is, m MSL; null = not known */
+  fieldM: number | null;
   /** correction offset (drawn - reckoned), metres east / north, and its rate */
   offE: number;
   offN: number;
@@ -147,6 +157,8 @@ export interface MotionOut {
   /** the drawn position is still closing on the reckoned one */
   correcting: boolean;
   limitSec: number;
+  /** worked out to be down at the field since the last report */
+  down: boolean;
 }
 
 /** How long a fix may be flown straight ahead: 0 without a usable vector,
@@ -166,8 +178,23 @@ function ageSecOf(anchorMs: number, nowMs: number): number {
 export function reckonAt(m: PlaneMotion, nowMs: number): { lon: number; lat: number; ageSec: number; moving: boolean } {
   const ageSec = ageSecOf(m.anchorMs, nowMs);
   if (!m.vel) return { lon: m.fix.lon, lat: m.fix.lat, ageSec, moving: false };
-  const t = Math.min(ageSec, m.limitSec);
-  return { lon: m.fix.lon + m.vel.dLon * t, lat: m.fix.lat + m.vel.dLat * t, ageSec, moving: ageSec < m.limitSec };
+  const t = Math.min(ageSec, m.limitSec), touch = touchSecOf(m), s = groundSeconds(t, touch);
+  return { lon: m.fix.lon + m.vel.dLon * s, lat: m.fix.lat + m.vel.dLat * s, ageSec, moving: ageSec < m.limitSec && t < touch + ROLLOUT_SEC };
+}
+
+const touchSecOf = (m: PlaneMotion): number => secondsToField(m.fix.altM, m.climb, m.fieldM);
+
+/** The reckoned height at nowMs; null = the report had none. */
+export function reckonAltAt(m: PlaneMotion, nowMs: number): number | null {
+  if (m.fix.altM == null) return null;
+  return heightAfter(m.fix.altM, m.climb, Math.min(ageSecOf(m.anchorMs, nowMs), m.limitSec), touchSecOf(m));
+}
+
+/** The ground's height under the plane, so a descent ends there. Once it has, the field it came down to stands. */
+export function setMotionField(m: PlaneMotion, groundM: number | null, nowMs: number): void {
+  if (groundM == null || !Number.isFinite(groundM)) return;
+  if (m.fieldM != null && Math.min(ageSecOf(m.anchorMs, nowMs), m.limitSec) >= touchSecOf(m)) return;
+  m.fieldM = groundM;
 }
 
 /** live / estimated / held from the age of the last real fix. */
@@ -186,6 +213,7 @@ function setTarget(m: PlaneMotion, fix: MotionFix, anchorMs: number, nowMs: numb
   m.vel = tooOld ? null : vel;
   if (!m.vel) limit = 0;
   m.limitSec = limit;
+  m.climb = m.vel ? usableClimb(fix.climbMs, fix.onGround) : 0;
   const rad = ((fix.headingDeg ?? 0) * Math.PI) / 180;
   const s = m.vel ? (fix.speedMs as number) : 0;
   m.vE = s * Math.sin(rad);
@@ -218,7 +246,7 @@ export function createPlaneMotion(
   drawnAt?: { lon: number; lat: number } | null,
 ): PlaneMotion {
   const m: PlaneMotion = {
-    fix, anchorMs, vel: null, vE: 0, vN: 0, limitSec: 0,
+    fix, anchorMs, vel: null, vE: 0, vN: 0, limitSec: 0, climb: 0, fieldM: null,
     offE: 0, offN: 0, offVE: 0, offVN: 0, rateMps: MOTION_MIN_CORR_MPS,
     headingDeg: fix.headingDeg, altM: fix.altM,
     lon: fix.lon, lat: fix.lat, lastMs: nowMs,
@@ -227,6 +255,7 @@ export function createPlaneMotion(
   const r = reckonAt(m, nowMs);
   m.lon = r.lon;
   m.lat = r.lat;
+  m.altM = reckonAltAt(m, nowMs);
   if (drawnAt && Number.isFinite(drawnAt.lon) && Number.isFinite(drawnAt.lat)) {
     setOffsetFromDrawn(m, drawnAt.lon, drawnAt.lat, nowMs);
     m.lon = drawnAt.lon;
@@ -260,7 +289,7 @@ export function retargetPlaneMotion(m: PlaneMotion, fix: MotionFix, anchorMs: nu
     setTarget(m, fix, anchorMs, nowMs, false);
     settle(m);
     m.headingDeg = fix.headingDeg;
-    m.altM = fix.altM;
+    m.altM = reckonAltAt(m, nowMs);
     m.lastMs = Math.max(m.lastMs, nowMs);
     const r = reckonAt(m, m.lastMs);
     m.lon = r.lon;
@@ -279,7 +308,7 @@ export function retargetPlaneMotion(m: PlaneMotion, fix: MotionFix, anchorMs: nu
   m.offVE = dVE - (after.moving ? m.vE : 0);
   m.offVN = dVN - (after.moving ? m.vN : 0);
   if (m.headingDeg == null) m.headingDeg = fix.headingDeg;
-  if (m.altM == null || fix.altM == null) m.altM = fix.altM;
+  if (m.altM == null || fix.altM == null) m.altM = reckonAltAt(m, nowMs);
   return 'eased';
 }
 
@@ -301,7 +330,7 @@ export function stepPlaneMotion(m: PlaneMotion, atMs: number): MotionOut {
     if (elapsed > MOTION_MAX_STEP_MS) {
       settle(m);
       m.headingDeg = m.fix.headingDeg ?? m.headingDeg;
-      m.altM = m.fix.altM;
+      m.altM = reckonAltAt(m, nowMs);
     } else {
       if (m.offE !== 0 || m.offN !== 0 || m.offVE !== 0 || m.offVN !== 0) {
         const n = Math.max(1, Math.ceil(elapsed / FRAME.SPRING_STEP_MS));
@@ -332,7 +361,7 @@ export function stepPlaneMotion(m: PlaneMotion, atMs: number): MotionOut {
           m.headingDeg = (th - lerpTowards(d, 0, MOTION_HEADING_HALF_LIFE_MS, elapsed) + 360) % 360;
         }
       }
-      const ta = m.fix.altM;
+      const ta = reckonAltAt(m, nowMs);
       m.altM = ta == null || m.altM == null ? ta : lerpTowards(m.altM, ta, MOTION_ALT_HALF_LIFE_MS, elapsed);
     }
   }
@@ -345,6 +374,7 @@ export function stepPlaneMotion(m: PlaneMotion, atMs: number): MotionOut {
     ageSec: r.ageSec, reckoned: m.vel != null,
     correcting: m.offE !== 0 || m.offN !== 0,
     limitSec: m.limitSec,
+    down: !!m.vel && Math.min(r.ageSec, m.limitSec) >= touchSecOf(m),
   };
 }
 
@@ -355,11 +385,17 @@ export function stepPlaneMotion(m: PlaneMotion, atMs: number): MotionOut {
 export function planeMotionNote(o: Pick<MotionOut, 'phase' | 'reckoned' | 'limitSec'>): string | null {
   if (o.phase === 'live') return null;
   if (o.phase === 'estimated') {
-    return 'Drawn position is an estimate (shown faded): straight ahead from the last real position at its last reported speed and track. No turn is assumed.';
+    return 'Position and height are an estimate (shown faded): straight ahead from the last real position at its last reported speed, track and climb rate. No turn is assumed.';
   }
   if (!o.reckoned) return 'Position held (shown faded): drawn at the last real position. Nothing newer has been received.';
   const limit = o.limitSec >= 60 ? `${Math.round(o.limitSec / 60)} min` : `${Math.round(o.limitSec)} s`;
   return `Position held (shown faded): an estimate, stopped ${limit} past the last real position because nothing newer has been received.`;
+}
+
+/** The same in a few words, for the line under the card's readouts and the tag. */
+export function planeMotionWord(phase: MotionPhase, agoText: string): string | null {
+  if (phase === 'live') return null;
+  return phase === 'estimated' ? `Estimated, last heard ${agoText}` : `Last known position, heard ${agoText}`;
 }
 
 /**
@@ -388,11 +424,12 @@ export function selectedPlaneRidesFrames(o: { stepVisible: boolean; correcting: 
 /** A feed row as a MotionFix (on the ground the altitude is 0, as the track's fixes have it). */
 export function motionFixFromRow(row: {
   lon: number; lat: number; altitude_m?: number | null; heading?: number | null;
-  velocity_ms?: number | null; on_ground?: boolean | null;
+  velocity_ms?: number | null; vertical_rate_ms?: number | null; on_ground?: boolean | null;
 }): MotionFix {
   return {
     lon: row.lon, lat: row.lat, altM: row.on_ground ? 0 : (row.altitude_m ?? null),
     headingDeg: row.heading ?? null, speedMs: row.velocity_ms ?? null, onGround: !!row.on_ground,
+    ...(row.vertical_rate_ms != null && !row.on_ground ? { climbMs: row.vertical_rate_ms } : {}),
   };
 }
 

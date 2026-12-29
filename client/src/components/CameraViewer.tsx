@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import "./cameraViewer.css";
 import type Hls from "hls.js";
 import {
@@ -270,7 +271,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
         <button type="button" className="vt-cam-btn" onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Restore floating viewer" : "Expand to full screen"}>
           {expanded ? "⤡" : "⤢"}
         </button>
-        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer">✕</button>
+        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer"><X size={16} aria-hidden /></button>
       </div>
       <div className="vt-cam-body" onPointerDown={onBodyDown} onPointerMove={onBodyMove} onPointerUp={onBodyUp} onPointerCancel={onBodyUp}>
         <div className="vt-cam-img">

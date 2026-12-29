@@ -292,7 +292,7 @@ test("standDown and armBoot never throw on hostile storage; a corrupt debt reads
 test("SOURCE WIRING: every page is watched; the map arms the marker on mount and clears it on unmount", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf-8");
-  const comp = src.indexOf("export default function DataMapPage()");
+  const comp = src.indexOf("export default function DataMapPage(");
   assert.ok(comp > 0);
   const moduleLevel = src.slice(0, comp), component = src.slice(comp);
   // module level (runs on every page of the site): the page watcher, told whether the map is mounted

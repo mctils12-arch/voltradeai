@@ -44,6 +44,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { craftShaderKind } from "../models/programCache.js";
 import { SAT_STRIDE, readSatAt } from './satBuffer.js';
 import { cameraFromClippingPlane, type Vec3 } from './occlusion.js';
 import type { SatPositionsMessage } from './satWorker.js';
@@ -632,7 +633,7 @@ export class SatLayer implements CustomLayerInterface {
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (!this.data || this.total === 0) return; // re-narrow for TS (render() already guarded)
     const data = this.data;
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
     }
