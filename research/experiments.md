@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "and build 3d render for those spacecraft") [PRODUCT] — Eleven models for twelve deep space craft: James Webb, Voyager 1 and 2, New Horizons, Parker, Juno, LRO, SOHO and four Mars orbiters (v1.0.2011)
+ADDED: nasa_jwst, nasa_voyager (one shape for both), nasa_parker, nasa_juno, nasa_lro, nasa_soho, nasa_mro and nasa_maven from NASA's own models; sat_newhorizons, sat_marsexpress and sat_tracegasorbiter drawn from published sizes, drawings and photographs (scripts/models/deepspace.mjs). Model files only: nothing on the map or in the app shows them until the space view places them.
+LICENCE: NASA's usage page says files used in 3-D models are generally not under copyright in the United States, may be used commercially without implying endorsement, and asks for credit; its 3D Resources page says the assets are free to use. NASA offers New Horizons only as print parts, which gave the outline. ESA's pictures are under its own licence, so nothing of them is copied: Mars Express and Trace Gas Orbiter are our own geometry.
+CHANGED (scripts/models/nasa.mjs): "mats" gives a material its real colour and surface, since NASA's files hold flat preview shades or pictures that smear once the mesh is simplified; solar cells are laid on each panel's true outline. SOHO is black with a copper telescope, as on the photographs taken before launch, not gold as in the preview file. MODELS.json gains `faces` (which side looks where), `bodyAt` (the body's middle from the model's origin) and `frameM` (Mars Express: view 12.5 m, its radar antenna is 40 m).
+FOUND, not changed here: the default axis order [1,3,2] mirrors a NASA model left to right. These eight use an order that does not; the 45 older ones hardly show it and need a rebuild of their own.
+SIZES: 15 to 236 KB each, 1.2 MB together, 0.4 to 3.5 ms to unpack; loaded one at a time.
+ROLLBACK: revert. Nothing reads the files yet.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
