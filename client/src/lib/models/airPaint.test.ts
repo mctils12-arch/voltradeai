@@ -63,7 +63,7 @@ test("packPaint: what the shader decodes is what was asked for; no paint is all 
 
 test("the paint finds the body and fin of every painted model", () => {
   for (const id of AIR_MODEL_IDS) {
-    if (MILITARY.has(id)) continue;
+    if (MILITARY.has(id) || id === "ball") continue; // a balloon has neither
     for (const f of [id, `${id}-x`]) {
       if (!existsSync(join(DIR, `${f}.vtm`))) continue;
       const m = mesh(f), { fus, finZ, finY } = m.paintBox, L = m.solidMax[1] - m.solidMin[1];
