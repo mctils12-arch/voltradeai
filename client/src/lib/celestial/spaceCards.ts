@@ -3,6 +3,7 @@
 // functions (owner: "can I get the pop-up card on the left of the screen like the plane cards and the same functions").
 // Every figure is a published one or worked out from the ephemeris; how well a place is known stays on the card.
 import { craftNote } from "./moonCraft.ts";
+import { marsCraftNote } from "./marsCraft.ts";
 import { fmtKm, fmtMeters } from "../units";
 import type { CardFace, CardRow } from "../liveCard";
 import { APOLLO_SITE_IDS, LUNAR_SITES, lrocFeaturedUrl, type LunarSite } from "./lunarMissions";
@@ -111,7 +112,7 @@ export function marsSiteCard(id: string): SpaceCard | null {
     ],
     peek: `${siteDate(s)} · ${KIND_LABEL[s.kind]}`,
     facts: [{ label: "Sent by", value: s.agency }, { label: "What became of it", value: s.status }],
-    body: [s.note, `${marsCertainty(s)} Our sharpest pictures here show ${small(m)} to a dot${m < 1 ? ", fine enough to make out a rover." : ", too coarse to show the craft itself."}`].join("\n\n"),
+    body: [s.note, `${marsCertainty(s)} Our sharpest pictures here show ${small(m)} to a dot${m < 1 ? ", fine enough to make out a rover." : ", too coarse to show the craft itself."}`, marsCraftNote(s.id)].filter(Boolean).join("\n\n"),
     technical: [
       { label: "Coordinates", value: `${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° E` },
       ...(s.date_is_day_only ? [] : [{ label: "Time (UTC)", value: `${s.date_utc.slice(0, 10)} ${s.date_utc.slice(11, 16)}` }]),

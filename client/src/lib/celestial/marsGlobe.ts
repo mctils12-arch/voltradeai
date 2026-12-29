@@ -8,11 +8,14 @@
 // the MESA files on AWS Open Data: 6.6 TB that is made to be read a block at a time. Law IV: budgets below.
 import { NodeState, TileStreamer, parentOf, tileKey, uvSubsetIn, type FetchLike, type ImageBitmapLike, type TileId, type TileNode, type UVSubset } from "../../render/tileCore.ts";
 import { versioned } from "../fileVersions";
-import { globeProgram, mountGlobe, patchMesh, textureKit, type GlobeDeps, type GlobeLight, type OnCanvas } from "./globeKit";
+import { NOISE_GLSL, globeProgram, mountGlobe, patchMesh, softTarget, textureKit, type GlobeDeps, type GlobeLight, type OnCanvas } from "./globeKit";
 import { MARS_TREK, tileUrl } from "./lroc.ts";
 import { FIRST_TILE_LEVEL, PATCH_SEGS, SPLIT_TEXEL_PX, sampleHeightM, selectTiles, type MoonView } from "./moonGlobeMath.ts";
 import { halfToNumber, rangeOf, toHalf, type MapForm, type ReliefRange } from "./moonRelief";
 import type { MarsMaps } from "./marsTileWorker";
+import { MARS_SET } from "./marsCraft";
+import { groundOffsetM, nearestCraft, type MoonCraftSpot } from "./moonCraft.ts";
+import type { LanderLook, MoonLanders } from "./moonLanders";
 import {
   COLOUR_MAX_LEVEL, CTX_MAX_LEVEL, HEIGHT_LEVELS, HEIGHT_MAX_LEVEL, HEIGHT_PAD, HEIGHT_PX, MARS_RADIUS_M, TILE_PX, finishHeights, heightLevelFor, inTile, sampleTileM, tileAt,
   type HeightTile,
@@ -36,12 +39,15 @@ export interface MarsGlobeDeps extends GlobeDeps {
   base?: string;
   /** a picture or height tile made off the page's thread (marsTileWorker.ts). */
   make: MarsTileMaker;
+  loadLanders?: () => Promise<Pick<typeof import("./moonLanders"), "createMoonLanders">>;
 }
 export interface MarsGlobe {
   /** as moonGlobe.ts's. */
   render(v: MoonView, light: GlobeLight, scale?: number, still?: boolean): boolean;
   readonly ready: boolean;
   heightM(lonDeg: number, latDeg: number): number;
+  /** how tall one of its rovers or landers stands in the last picture, css px; 0 when none is drawn. */
+  standing(c: MoonCraftSpot): number;
   credits(): { text: string; short?: string }[];
   stats(): MarsGlobeStats;
   dispose(): void;
@@ -92,6 +98,7 @@ uniform sampler2D uHeightG, uSlopeG, uColor, uTone, uHA, uSA, uSB, uA, uB;
 uniform vec4 uAtA, uAtB, uHgt, uUvA, uUvB;
 uniform vec4 uPic;                                      // each picture's weight, and whether it is an evened-out grey one (1) or Viking's colour (0)
 uniform float uRelief, uMap, uReal, uSunlit, uPxRad;
+uniform vec4 uGrain;                                    // beside a craft: metres from it to the patch's middle (east, north), metres a radian of longitude, how much
 uniform vec2 uNearFar;                                  // this patch reaches into the near look / the far look (0 or 1)
 out vec4 frag;
 const float RKM=${MARS_RADIUS_M / 1000}, PX=${TILE_PX}., PAD=${HEIGHT_PAD}., ALL=${HEIGHT_PX}.;
@@ -105,6 +112,37 @@ vec3 grade(vec3 c,float lat){
   float l=max(dot(c,vec3(.30,.59,.11)),.016); vec3 ch=c/l;
   float ice=clamp((abs(lat)-1.0123)/.1396,0.,1.)*clamp((l-.412)/.235,0.,1.); ice=ice*ice*(3.-2.*ice);
   return l*mix(vec3(1.43,.90,.555)+(ch-vec3(1.43,.90,.555))*vec3(.38,.40,.26), 1.+(ch-1.)*.25, ice);
+}
+// THE GROUND'S FINE GRAIN. The best picture here has a pixel every 5 m, one flat smear beside a rover. So, only there, sand
+// ripples and stones are drawn over it. They are made up and the card says so; the picture's own light and dark stays under.
+${NOISE_GLSL}
+vec3 stones(vec2 m, float cell, float px, vec2 sun, float reach){       // slope east, slope north, light and dark
+  float w=1.-smoothstep(.02,.09,px/cell); if(w<=0.) return vec3(0.);
+  vec2 q=m/cell, i=floor(q); vec3 s=vec3(0.);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec2 g=i+vec2(x,y); float k=h1(g+3.3); if(k<.55) continue;
+    vec2 d=q-g-.2-.6*vec2(h1(g+1.7),h1(g+4.1)); float R=.03+.13*pow(h1(g+9.2),5.), l=length(d); float a=atan(d.y,d.x);
+    float r=R*(1.+.22*sin(a*3.+k*41.)+.12*sin(a*5.+k*97.)), along=-dot(d,sun), side=abs(d.x*sun.y-d.y*sun.x);
+    if(l<r) s+=vec3(-d/max(l,1e-4)*(.25+1.5*pow(l/r,2.)), (k-.75)*.5-.10);
+    else if(along>0.&&side<R*.9&&along<R*(1.+reach)) s.z-=.34*(1.-smoothstep(.55,1.,side/(R*.9)))*(1.-smoothstep(.6,1.,along/(R*(1.+reach))));
+  }
+  return s*w;
+}
+vec3 grain(vec2 m, float px, vec2 sun, float reach){
+  vec3 s=stones(m,3.1,px,sun,reach)+stones(m+31.,1.05,px,sun,reach)+stones(m+77.,.33,px,sun,reach); float wl=7.;
+  float sand=smoothstep(.5,.78,nd(m/19.).x*.7+nd(m/6.3+41.).x*.3);                 // ripples lie in patches, and no two are quite as long or straight
+  for(int i=0;i<2;i++) if(sand>0.){
+    float L=i==0?1.5:.27, w=(1.-smoothstep(.08,.3,px/L))*sand; if(w<=0.) continue;
+    float bend=nd(m/(L*5.5)+9.).x*9.+nd(m/(L*1.9)+3.).x*2.6, p=(m.x*.86+m.y*.5)/L*6.2832+bend, crest=nd(vec2(m.x*.5-m.y*.86,m.x*.86+m.y*.5)/vec2(L*4.,L*1.3)).x;
+    s.xy+=vec2(.86,.5)*(cos(p)+.35*cos(2.*p+.6))*.13*w*smoothstep(.15,.75,crest); s.z+=sin(p)*.03*w*crest;
+  }
+  mat2 turn=mat2(.8,.6,-.6,.8), back=mat2(1.); vec2 q=m;
+  for(int i=0;i<8;i++){
+    float w=1.-smoothstep(.12,.45,px/wl); if(w<=0.) break;
+    vec3 n=nd(q/wl); s.xy+=back*n.yz*.045*w; s.z+=(n.x-.5)*w*.06;
+    wl*=.47; q=turn*q; back=back*transpose(turn);
+  }
+  return s;
 }
 float hAt(vec2 q){
   vec2 m=vec2((q.x-.5)*6.28318530718-uPatch.x,(.5-q.y)*3.14159265359-uPatch.y), p=uAtA.xy+(vec2(m.x,-m.y)/(2.*uPatch.z)+.5)*uAtA.z;
@@ -154,6 +192,12 @@ void main(){
     amb=mix(vec3(.0035,.0038,.0045),vec3(.15,.118,.09),smoothstep(-.14,.35,flat0))*(.7+.3*dot(n,N))*(1.-uMap);
     light=mix(refl*uSunlit*1.16,light,uMap);
   }
+  if(uGrain.w>0.){
+    vec3 Lg=normalize(mix(uSun,Lm,uReal>0.?uMap:1.)); float up=max(dot(Lg,N),.12); vec2 s2=vec2(dot(Lg,E),dot(Lg,Nn)); float hl=length(s2);
+    vec3 gr=grain(uGrain.xy+vec2(vD.x*uGrain.z,vD.y*RKM*1000.), vDist*uPxRad*RKM*1000., s2/max(hl,1e-4), min(hl/up*.8,5.));
+    float lit=dot(normalize(N-E*gr.x-Nn*gr.y),Lg)/up;
+    light*=mix(1.,clamp(lit,.25,1.6)*max(.3,1.+gr.z*1.5),uGrain.w);
+  }
   vec3 c=alb*(light+amb)*1.42;
   c=mix(c,.92-.5*exp(-(c-.42)/.5),step(.42,c));
   c=pow(max(c,0.),vec3(1./2.2));
@@ -196,13 +240,18 @@ type Made = ImageBitmapLike & { bytes?: Uint8Array; ground?: HeightTile };
 const asHalfM = (m: number): number => halfToNumber(toHalf(m / MARS_RADIUS_M)) * MARS_RADIUS_M;
 const BODY = { radiusM: MARS_RADIUS_M, maxM: MARS_HEIGHT.MAX_M, canSplit: (t: TileId): boolean => t.level < CTX_MAX_LEVEL };
 
+/** below this height beside a craft the ground gets its fine grain and its finer pieces, metres. */
+const GRAIN_ALT_M = 900;
+/** rust ground, a butterscotch sky, and a film of dust on whatever faces up. */
+const MARS_LOOK: LanderLook = { set: MARS_SET, ground: [0.3, 0.17, 0.095], sky: [0.3, 0.22, 0.15], shade: [0.15, 0.088, 0.055], dust: [0.42, 0.25, 0.15, 0.3] };
+
 export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
   const { gl } = deps, base = deps.base ?? MARS_BASE, lowPower = deps.lowPower ?? false, abort = new AbortController();
   let disposed = false, failures = 0;
   const failed = (): void => { failures++; };
   const shader = globeProgram(gl, {
     name: "marsGlobe", vert: VERT, frag: FRAG,
-    uniforms: ["uCam", "uAxes", "uPatch", "uProj", "uDepth", "uRelief", "uHLodG", "uAtA", "uAtB", "uHgt", "uSun", "uEye", "uUvA", "uUvB", "uPic", "uMap", "uReal", "uSunlit", "uPxRad", "uNearFar", "uAir"],
+    uniforms: ["uCam", "uAxes", "uPatch", "uProj", "uDepth", "uRelief", "uHLodG", "uAtA", "uAtB", "uHgt", "uSun", "uEye", "uUvA", "uUvB", "uPic", "uMap", "uReal", "uSunlit", "uPxRad", "uNearFar", "uAir", "uGrain"],
     units: { uHA: 0, uSA: 1, uHB: 2, uSB: 3, uTone: 4, uA: 5, uB: 6, uHeightG: 8, uSlopeG: 9, uColor: 10 },
     onReady: deps.onUpdate, onFail: failed,
   });
@@ -327,7 +376,20 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
   type V3 = { x: number; y: number; z: number };
   const D = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
-  function render(v: MoonView, light: GlobeLight, scale = 1): boolean {
+  // ── the rovers and landers: the Moon's own drawing (moonLanders.ts), in Mars's light ──
+  let landers: MoonLanders | null = null, landersAsked = false, plain = false;
+  const soft = softTarget(gl);
+  function askLanders(): void {
+    if (landersAsked) return;
+    landersAsked = true;
+    (deps.loadLanders ?? (() => import("./moonLanders")))().then((m) => {
+      if (disposed) return;
+      landers = m.createMoonLanders(gl, deps.onUpdate, undefined, MARS_LOOK);
+      deps.onUpdate();
+    }).catch((err) => { console.warn("[marsGlobe] the 3D rovers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
+  }
+
+  function render(v: MoonView, light: GlobeLight, scale = 1, still = false): boolean {
     if (disposed || !colorReady || gl.isContextLost()) return false;
     const u = shader.get();
     if (!u) return false;
@@ -335,8 +397,12 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     const eyeLon = Math.atan2(v.eye.y, v.eye.x), eyeLat = Math.asin(Math.max(-1, Math.min(1, v.eye.z / eyeLen)));
     const groundM = heightAt((eyeLon * 180) / Math.PI, (eyeLat * 180) / Math.PI, t0), alt = Math.max(1e-7, eyeLen - 1 - groundM / MARS_RADIUS_M);
     const near = Math.max(1e-7, alt * 0.1), far = Math.sqrt(Math.max(0, eyeLen * eyeLen - 1)) + 0.14;
+    const altM = alt * MARS_RADIUS_M;
+    const beside = altM < 30_000 ? nearestCraft((eyeLon * 180) / Math.PI, (eyeLat * 180) / Math.PI, 25_000, MARS_SET) : null;
+    if (beside) askLanders();
     const tiles = selectTiles(v, {
-      splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260, groundM, body: BODY,
+      groundTo: beside && altM < GRAIN_ALT_M ? 17 : 0, groundCut: 2,
+      splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: (lowPower ? 150 : 260) + (beside && altM < GRAIN_ALT_M ? 60 : 0), groundM, body: BODY,
       range: reliefAt && ranges.length ? (t) => { const [lo, hi] = rangeOf(ranges, t); return [lo - RANGE_MORE_M, hi + RANGE_MORE_M]; } : undefined,
     });
 
@@ -352,9 +418,9 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     };
     const ancestor = (id: TileId, level: number): TileId => ({ level, x: id.x >> (id.level - level), y: id.y >> (id.level - level) });
     for (const t of tiles) {
-      const z = t.id.level;
+      const z = Math.min(t.id.level, CTX_MAX_LEVEL);        // finer pieces beside a craft follow the ground; the picture is the finest one's part
       if (z < FIRST_TILE_LEVEL) continue;
-      ask(want, "p", t.id, t.screen, t.dist);
+      ask(want, "p", z < t.id.level ? ancestor(t.id, z) : t.id, t.screen, t.dist);
       if (z - 2 >= FIRST_TILE_LEVEL) ask(want, "p", ancestor(t.id, z - 2), t.screen * 0.35, t.dist);
       const hz = reliefAt ? heightLevelFor(z) : 0;
       if (hz) {
@@ -369,6 +435,12 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     pictures.pumpUploads();
 
     const W = Math.max(1, Math.round(gl.drawingBufferWidth * scale)), H = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
+    const crew = beside && landers ? { v, near, far, map: light.mapLight, realistic: light.realistic, sunlit: light.sunlit, heightM: (lon: number, lat: number) => heightAt(lon, lat, t0, true) } : null;
+    const craftPx = crew ? landers!.reach(crew) : 0;
+    if (scale < 1) plain = true;                    // frames come late here: do without the smooth edges for this visit
+    const smooth = craftPx > 24 && (still || !plain) && !lowPower && v.dpr < 1.75 && soft.use(W, H);
+    if (!craftPx) plain = false;
+    if (!craftPx || (plain && !still)) soft.drop();
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -376,7 +448,7 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     gl.disable(gl.CULL_FACE);
     const proj = [(2 * v.k) / v.w, (2 * v.k) / v.h, (2 * v.cx) / v.w - 1, 1 - (2 * v.cy) / v.h] as const;
     // the dome over a low camera is dusty; from far out only a line of it is left, and that is thinner
-    const altM = alt * MARS_RADIUS_M, high = Math.max(0, Math.min(1, (altM - 20_000) / 280_000));
+    const high = Math.max(0, Math.min(1, (altM - 20_000) / 280_000));
     const air = [eyeLen - 1, AIR.H_M / MARS_RADIUS_M, AIR.GROUND, AIR.SKY * (1 - high) + 0.05 * high] as const;
     const map = light.realistic ? light.mapLight : 1;
     const sk = sky.get();
@@ -419,6 +491,7 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
       if (a) a.node.lastUsedMs = t0;
       return [at(a), at(up ? s.drawableFor(up) : null)];
     };
+    const grainW = beside ? Math.max(0, Math.min(1, (GRAIN_ALT_M - altM) / (GRAIN_ALT_M * 0.6))) : 0;
     const lod = (texels: number): number => Math.max(0, Math.log2(texels / PATCH_SEGS));
     tiles.sort((a, b) => a.dist - b.dist);    // near to far: the depth test then rejects most hidden ground before its shader runs
     for (const t of tiles) {
@@ -433,6 +506,9 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
       gl.uniform3f(u.uSun, D(f.e, v.sun), D(f.n, v.sun), D(f.c, v.sun));
       gl.uniform3f(u.uEye, -D(rel, f.e), -D(rel, f.n), -D(rel, f.c));
       gl.uniform2f(u.uNearFar, t.dist * kmPx < 3.4 ? 1 : 0, (t.dist + f.half * 3) * kmPx > 0.9 ? 1 : 0);
+      const g = grainW > 0 && t.dist * MARS_RADIUS_M < 1500 ? groundOffsetM(beside!.c.lon, beside!.c.lat, (f.lon0 * 180) / Math.PI, (f.lat0 * 180) / Math.PI, MARS_RADIUS_M) : null;
+      // (its own stretch of the pattern for each site, or every craft would stand among the same stones)
+      gl.uniform4f(u.uGrain, g ? g.e + Math.round((beside!.c.lon * 97) % 400) : 0, g ? g.n + Math.round((beside!.c.lat * 97) % 400) : 0, g ? Math.cos((beside!.c.lat * Math.PI) / 180) * MARS_RADIUS_M : 0, g ? grainW : 0);
       // the ground
       const hz = heightLevelFor(t.id.level), [ga, gb] = hz ? layers(grounds, ancestor(t.id, hz), t.id) : [null, null];
       const pa = ga?.node.payload as Ground | undefined, pb = gb?.node.payload as Ground | undefined;
@@ -455,9 +531,11 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     }
     gl.bindVertexArray(null);
     gl.disable(gl.BLEND);
+    if (crew) landers!.draw(crew);
+    if (smooth) soft.show(W, H);
     sawClose = finest > COLOUR_MAX_LEVEL;
     frameMs = deps.now() - t0;
-    return fading || pictures.inflightCount > 0 || grounds.inflightCount > 0;
+    return fading || pictures.inflightCount > 0 || grounds.inflightCount > 0 || !!landers?.loading;
   }
 
   /** does any corner or edge of the picture look past the ground? */
@@ -474,12 +552,13 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     render,
     get ready() { return colorReady && shader.built && !disposed && !gl.isContextLost(); },
     heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),
+    standing: (c) => landers?.standing(c) ?? 0,
     credits() {
       return [
         ...(sawClose ? [{ text: "Mars close up: Context Camera, NASA/JPL-Caltech/MSSS, joined in the MESA Mars mosaic (Mitchell et al. 2026, CC BY 4.0). Evened out by us" }] : []),
         { text: "Mars color: Viking Orbiter, NASA/JPL/USGS (MDIM 2.1). Tinted by us toward what an eye would see" },
         { text: "Mars heights: MESA Mars elevation model (CC BY 4.0). A computer's estimate from the pictures, set to NASA's laser heights (MOLA)" },
-        { text: "MESA was accessed at registry.opendata.aws/mesa-mars-dem" },
+        { text: "MESA was accessed at registry.opendata.aws/mesa-mars-dem, Viking tiles at NASA Mars Trek" },
       ];
     },
     stats(): MarsGlobeStats {
@@ -490,6 +569,8 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
       if (disposed) return;
       disposed = true;
       abort.abort();
+      landers?.dispose();
+      soft.drop();
       pictures.dispose();
       grounds.dispose();
       kit.dispose();

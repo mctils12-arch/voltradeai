@@ -9,6 +9,15 @@ import { isLowPowerDevice, type DecodeLike, type FetchLike } from "../../render/
 import { PATCH_SEGS } from "./moonGlobeMath.ts";
 import { fetchPixels, reliefFromPixels, type MapForm, type MapPixels, type ReliefData, type ReliefSpec } from "./moonRelief";
 
+// ── shader text the globes share ─────────────────────────────────────────
+/** h1: a number for a place; nd: smooth noise and its slope. What each globe's made-up fine ground is drawn from. */
+export const NOISE_GLSL = `float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec3 nd(vec2 p){                                         // value noise and its slope
+  vec2 i=floor(p), f=fract(p), u=f*f*f*(f*(f*6.-15.)+10.), du=30.*f*f*(f*(f-2.)+1.);
+  float a=h1(i), b=h1(i+vec2(1.,0.)), c=h1(i+vec2(0.,1.)), d=h1(i+vec2(1.,1.));
+  return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx));
+}`;
+
 // ── a program ───────────────────────────────────────────────────────────────
 
 export interface GlobeProgram<U> {

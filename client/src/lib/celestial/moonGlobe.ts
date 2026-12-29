@@ -15,7 +15,7 @@ import {
 } from "./moonGlobeMath.ts";
 import { NodeState, TileStreamer, parentOf, tileKey, uvSubsetIn, type TileId, type TileNode, type UVSubset } from "../../render/tileCore.ts";
 
-import { globeProgram, mountGlobe, patchMesh, softTarget, textureKit, type GlobeDeps, type OnCanvas } from "./globeKit";
+import { NOISE_GLSL, globeProgram, mountGlobe, patchMesh, softTarget, textureKit, type GlobeDeps, type OnCanvas } from "./globeKit";
 import { versioned } from "../fileVersions";
 import {
   RELIEF, halfToNumber, inReliefPatch, toHalf, rangeOf, samplePatchM, tileInRelief, wantedRelief,
@@ -126,12 +126,7 @@ float hAt(vec2 q){
 // THE GROUND'S FINE GRAIN. The best picture here has a pixel every 0.5 to 10 m, and beside a lander that is one flat smear.
 // So, only there, small dips and dust are drawn over it, down to a few centimetres. It is made up and the card says so;
 // the picture's own light and dark stays under it. Each size fades out before it is finer than a pixel.
-float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-vec3 nd(vec2 p){                                         // value noise and its slope
-  vec2 i=floor(p), f=fract(p), u=f*f*f*(f*(f*6.-15.)+10.), du=30.*f*f*(f*(f-2.)+1.);
-  float a=h1(i), b=h1(i+vec2(1.,0.)), c=h1(i+vec2(0.,1.)), d=h1(i+vec2(1.,1.));
-  return vec3(a+(b-a)*u.x+(c-a)*u.y+(a-b-c+d)*u.x*u.y, du*(vec2(b-a,c-a)+(a-b-c+d)*u.yx));
-}
+${NOISE_GLSL}
 vec2 dips(vec2 m, float cell, float px){                 // small craters: the slope of a bowl and its soft rim
   float w=1.-smoothstep(.05,.16,px/cell); if(w<=0.) return vec2(0.);
   vec2 q=m/cell, i=floor(q), s=vec2(0.);

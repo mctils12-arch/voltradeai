@@ -266,10 +266,11 @@ import { getApolloSitesPref } from "./apolloSites.js";
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
 import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { mountMarsGlobe } from "./marsGlobe.js";
-import { marsMinAltitudeM } from "./marsTiles.js";
+import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
 import type { OnCanvas } from "./globeKit.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
-import { MODEL_M, craftFloorM, craftSizeM, liftM, siteCraft } from "./moonCraft.js";
+import { MOON_SET, craftFloorM, craftSizeM, liftM, siteCraft, type CraftSet } from "./moonCraft.js";
+import { MARS_SET } from "./marsCraft.js";
 import {
   dragOverGround, goOver, groundUnder, holdGround, holdPoint, keepTurn, keepTurnShare, leanCeilingDeg, surfaceCamera,
   tiltWeight, type SurfacePose,
@@ -1705,6 +1706,8 @@ interface FlightState {
 type SurfaceSite = LunarSite | MarsSite;
 /** the landing sites of each body; an id is used once among all of them. */
 const SITES: Readonly<Record<string, readonly SurfaceSite[]>> = { moon: LUNAR_SITES, mars: MARS_SITES };
+/** the landers and rovers that stand there in 3D. */
+const CRAFT: Readonly<Record<string, CraftSet>> = { moon: MOON_SET, mars: MARS_SET };
 
 export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions): SpaceFrameHandle {
   const fovDeg = opts.fovDeg ?? DEFAULT_FOV_DEG;
@@ -1730,7 +1733,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const defById = new Map(defs.map((d) => [d.id, d] as const));
   const sunDef = defs.find((d) => d.emissive) ?? defs[0];
   const anchorDef = defs.find((d) => d.mapAnchor === "maplibre") ?? defs[0];
-  const radiusM = (id: string): number => (defById.get(id)?.radiusKm ?? 1) * 1000;
+  // Mars's heights are counted from a sphere 6.7 km bigger than its mean one: beside a rover the difference put the camera
+  // and the names 4 m under the ground
+  const radiusM = (id: string): number => (id === "mars" ? MARS_RADIUS_M : (defById.get(id)?.radiusKm ?? 1) * 1000);
 
   // ── B2 scale state (layout only — the numbers never lie) ──
   let scaleSt: ScaleState = clampScaleState(opts.scale ?? getCelestialScale());
@@ -2263,9 +2268,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const pivotR = (id: string, n: Vec3): number => radiusM(id) + groundHeightM(id, n) + craftLiftM(id, n);
   /** beside a lander the camera turns about its middle and not the dust under it. */
   function craftLiftM(id: string, n: Vec3): number {
-    if (id !== "moon" || !apolloSitesOn || !globeOn(id)) return 0;
+    if (!CRAFT[id] || !apolloSitesOn || !globeOn(id)) return 0;
     const ll = lonLatOf(id, n);
-    return liftM(ll.lonDeg, ll.latDeg);
+    return liftM(ll.lonDeg, ll.latDeg, CRAFT[id]);
   }
   /** the camera leans only over ground the graphics chip draws: the CPU patch draws a centred disc. */
   const canTilt = (): boolean => globeOn(focusId);
@@ -2274,7 +2279,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!globeOn(id)) return MIN_ZOOM_RADII * radiusM(id);
     const ll = lonLatOf(id, n);
     const usual = solids[id].minAltM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
-    return pivotR(id, n) + (id === "moon" && apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual) : usual);   // down to a lander where one stands
+    return pivotR(id, n) + (CRAFT[id] && apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual, CRAFT[id]) : usual);   // down to a lander where one stands
   }
 
   /** Camera offset from a body's centre, and its axes. The lean backs off by itself when a mountain would be in it. */
@@ -3635,14 +3640,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           // fill = outcome, dashed halo = coordinate never surveyed. One
           // function, shared with the legend, so the key cannot drift.
           // Where its 3D model stands big enough to see, the symbol steps aside and the name goes over the craft.
-          const model = onChip && siteBody === "moon" ? siteCraft(site.id) : undefined, tall = model ? globeOf(siteBody)!.standing!(model) : 0, big = tall > MODEL_ALONE_PX;
+          const model = onChip ? siteCraft(site.id, CRAFT[siteBody]) : undefined, tall = model ? globeOf(siteBody)!.standing?.(model) ?? 0 : 0, big = tall > MODEL_ALONE_PX;
           if (siteBody === "mars") { ctx.shadowColor = "rgba(6,8,14,0.9)"; ctx.shadowBlur = 4; }    // a red or orange symbol on orange ground
           if (!big) drawSiteGlyph(ctx as any, sx, sy, {
             kind: site.kind, outcome: site.outcome, country: site.country,
             coord_confidence: site.coord_confidence,
           });
           ctx.shadowBlur = 0;
-          const wide = big ? (tall * craftSizeM(model!)) / MODEL_M[model!.model][1] : 0;
+          const wide = big ? (tall * craftSizeM(model!, CRAFT[siteBody])) / CRAFT[siteBody].sizes[model!.model][1] : 0;
           const spot: NamedSpot = { id: site.id, x: sx, y: big ? sy - tall / 2 : sy, r: big ? Math.max(GLYPH_HIT_R, wide / 2) : GLYPH_HIT_R };
           siteRects.push(spot);
           if (big) sy -= tall + 16;
@@ -4168,14 +4173,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   function rideGround(): void {
     const id = flight ? flight.toId : focusId, g = globeOf(id);
     if (!g) { rideAt = null; return; }
-    const high = (at: { lon: number; lat: number }): number => g.heightM(at.lon, at.lat) + (id === "moon" && apolloSitesOn && globeOn(id) ? liftM(at.lon, at.lat) : 0);
-    if (rideAt?.id === id) {
-      const by = high(rideAt) - rideAt.h;
+    const high = (at: { lon: number; lat: number }): number => g.heightM(at.lon, at.lat) + (CRAFT[id] && apolloSitesOn && globeOn(id) ? liftM(at.lon, at.lat, CRAFT[id]) : 0);
+    const ll = lonLatOf(id, flight ? flight.toDir : dir), at = { lon: ll.lonDeg, lat: ll.latDeg };
+    const was = rideAt?.id === id ? rideAt : null, now = was ? high(was) : 0;
+    if (was) {
+      const by = now - was.h;
       if (by && flight) flight.toDist += by;
       else if (by) { dist += by; distTarget += by; }
     }
-    const ll = lonLatOf(id, flight ? flight.toDir : dir), at = { lon: ll.lonDeg, lat: ll.latDeg };
-    rideAt = { id, ...at, h: high(at) };
+    // The ground rises 4 m a millisecond when its map comes in: asked twice, the camera was left 30 m too high over Mars.
+    rideAt = { id, ...at, h: was && was.lon === at.lon && was.lat === at.lat ? now : high(at) };
   }
 
   /** true while the smooth-zoom distance OR the look-at offset is still
@@ -4533,10 +4540,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!globe) return { toDist: Math.max(MIN_ZOOM_RADII * R, (view === "inspect" ? 1.1 : 1.35) * R) };
     const ground = R + globe.heightM(site.lon, site.lat);
     const floor = solids[body].minAltM(site.lon, site.lat, liveK());      // its maps may still be on their way
-    const craft = body === "moon" && apolloSitesOn ? siteCraft(siteId) : undefined;
+    const craft = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
       // farther off in a narrow window, so the legs are not cut by its sides
-      const { w, h } = cssSize(), mid = pivotR(body, n), size = craftSizeM(craft) * Math.max(1, (0.8 * h) / Math.max(1, w));
+      const { w, h } = cssSize(), mid = pivotR(body, n), size = craftSizeM(craft, CRAFT[body]) * Math.max(1, (0.8 * h) / Math.max(1, w));
       return view === "inspect" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
     }
     if (view === "inspect") return { toDist: ground + SITE_INSPECT_FLOORS * floor, toTilt: SITE_INSPECT_TILT_DEG };

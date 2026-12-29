@@ -459,17 +459,37 @@ test("OWNER 2026-12-29 (then what about mars): a rover is flown to on its lit si
   s.h.dispose();
 });
 
-test("on Mars Inspect goes as low as the pictures are sharp and no lower, and Orbit circles the site", async () => {
+test("on Mars Inspect goes as low as the pictures are sharp and no lower where nothing stands, and Orbit circles the site", async () => {
   const s = await rig();
-  s.h.flyToSite("perseverance", "inspect"); s.run(7000);
+  s.h.flyToSite("schiaparelli", "inspect"); s.run(7000);
   const low = marsKm(s.view());
   assert.ok(low > 0.3 && low < 60, `${low.toFixed(2)} km up`);
   for (let i = 0; i < 40; i++) { s.wheel(-300); s.run(120); }
   assert.ok(marsKm(s.view()) > 0.3, `never into the ground: ${marsKm(s.view()).toFixed(3)} km`);
-  s.h.flyToSite("perseverance", "orbit"); s.run(6000);
+  s.h.flyToSite("schiaparelli", "orbit"); s.run(6000);
   const h0 = s.h.getState().headingDeg; s.run(4000);
   assert.ok(off(s.h.getState().headingDeg, h0) > 15);
   s.h.dispose();
+});
+
+test("OWNER 2026-12-29 (3d render of the rovers): on Mars Inspect stands beside the rover, on its slope, and the ground rising into place does not lift the camera off it", async () => {
+  const { craftSizeM, liftM, siteCraft } = await import("./moonCraft.ts"), { MARS_SET } = await import("./marsCraft.ts");
+  const c = siteCraft("perseverance", MARS_SET)!, size = craftSizeM(c, MARS_SET), lift = liftM(c.lon, c.lat, MARS_SET);
+  const away = (v: MoonView): number => marsKm(v) * 1000 - ground.m;
+  try {
+    ground.m = 0; const s = await rig();
+    s.h.flyToSite("perseverance", "inspect"); s.run(1000);
+    // its map comes in under way: 2 km in half a second, and every question gets a newer answer
+    let asked = 0; const deep = -1900;
+    Object.defineProperty(ground, "m", { configurable: true, enumerable: true, get: () => Math.max(deep, -asked++ * 4), set() { /* */ } });
+    s.run(6000);
+    const up = away(s.view());
+    assert.ok(up > lift && up < lift + size * 2.4, `${up.toFixed(1)} m over the ground`);
+    assert.ok(lean(s.view()) > 60);
+    for (let i = 0; i < 60; i++) { s.wheel(-100); s.run(64); }
+    assert.ok(away(s.view()) > 1, "never into the ground");
+    s.h.dispose();
+  } finally { Object.defineProperty(ground, "m", { configurable: true, enumerable: true, writable: true, value: 0 }); }
 });
 
 test("only one ground is held at a time: at Mars the Moon's pictures are let go, and the other way round", async () => {
