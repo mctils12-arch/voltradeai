@@ -98,7 +98,7 @@ ADDED, 14:01 ET (Mike: "you know where the private ramps are and hangars based o
 NOT CHECKED: the whole live page with this in it, and the diagram code against the FAA's own CLT file, which this session can't fetch.
 ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
 
-## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1914)
+## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1918)
 TERRITORY: T-CLIENT, the Google 3D view only. No server file, data source or layer; Google's session and its price are as before.
 ASK: Google 3D is "still slow" on the owner's phone.
 FOUND, on the live page: the first pieces are whole states, whose flat faces lie kilometres above the city. The camera controls keep the camera over whatever is under it, so 0.6 s after the tap they lifted it by 4,853 m. Everything loaded for that height; when that was done the view was put back and loaded again.
@@ -110,7 +110,7 @@ TESTS: 1 new (the real tile renderer on a made-up city: pieces and time until sh
 ALSO (coordinator's check, 18:47 ET): the owner's PC window is 1280 x 551 inside, and any short side under 700 counted as a phone, so his PC got the phone's softer picture and half the memory. A phone now also needs a finger (`isPhone`, 1 test).
 THIS BUILD IN A BROWSER (Chromium with software graphics, a made-up city): opens, draws, Back, the close button, a second opening and a refusal, at 390 and 1440 px. With a coarse piece 5 km up that arrives first, v1.0.1889 moves the camera 4,948 m and then shows nothing; this one does not move. Over a roof v1.0.1889 moves 317 m, this one 0.
 NOT CHECKED: this build on Google's own pieces (the times are from the live page changed in place), and a real phone.
-## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1914)
+## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1918)
 TERRITORY: T-CLIENT, phone styles only. Nothing changes in a desktop window; no page code, server file or data source.
 ASK: look at the live site at phone width as someone on a phone would, and fix what is broken.
 FOUND on voltradeai.com, 500 px wide: with a symbol open, News and Research squeeze the look-up box to 22 px at the end of the panel's bar, its two buttons cut. In the map's Layers list a name on two lines ("Cable ships (AIS, matched by MMSI)") lay on its RAW tag, and the note under Live aircraft ran edge to edge at 9.5 px. The overlap came with v1.0.1851's larger tap area, which was worked out for one line.
@@ -128481,7 +128481,7 @@ FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that land
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
 
-## 2026-12-28 (owner-asked) [PRODUCT] — Landing page: a real plane, ship and satellite in 3D, each with what it is (v1.0.1914)
+## 2026-12-28 (owner-asked) [PRODUCT] — Landing page: a real plane, ship and satellite in 3D, each with what it is (v1.0.1918)
 TERRITORY: landing page only, a new section above the map sections (`landingObjects.ts`, its slot and styles).
 ASK (Mike, Dec 27): "Update the landing page when we have new renders of planes boats and sats on the screen ... with those renders I want whay the plane is the sat is if we have the data and boats and build from pics". The 3D models went live in #2210.
 CHANGED: three pictures of the live map, taken 2026-12-28 about 17:28 to 17:35 ET, with the facts read off each card on the same visit: UAL901 (N61115, a 787-9), the ferry Viking Glory, the Space Station. Each says what its shape is and no more than the map's own card does. A ship's length is shown only because this one broadcasts it.
