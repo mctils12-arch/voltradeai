@@ -20,7 +20,6 @@
 // therefore leaves a landing without a taxi time, never with a long one.
 
 import { isScheduledAirlineFlight } from "./filedPlanPrivacy";
-import { hiddenVersion, isHidden, nothingHidden } from "./hiddenAircraft";
 import { classifyRunwayFix, runwayEnds, type RunwayEnd } from "./runwayDetect";
 import type { LL } from "./cifp";
 
@@ -126,8 +125,6 @@ interface Track {
   still: { lat: number; lon: number; since: number; hole: number } | null;
 }
 
-const landingShown = (l: Landing): boolean => !isHidden({ hex: l.hex, registration: l.reg, callsign: l.callsign }, l.down_at / 1000);
-
 export class ArrivalTracker {
   private readonly planes = new Map<string, Track>();
   private done: Landing[] = [];
@@ -142,15 +139,8 @@ export class ArrivalTracker {
   runways(): RunwayEnd[] { return this.ends; }
   /** closed landings read back from disk at start */
   restore(rows: Landing[]): void { this.done = [...rows, ...this.done].sort((a, b) => a.down_at - b.down_at); }
-  /** closed landings, oldest first, without those of a hidden aircraft (hiddenAircraft.ts) */
-  history(): readonly Landing[] {
-    if (nothingHidden()) return this.done;
-    const last = this.done[this.done.length - 1], key = `${hiddenVersion()}|${this.done.length}|${this.done[0]?.down_at}|${last?.down_at}|${last?.hex}`;
-    if (this.shown?.key !== key) this.shown = { key, rows: this.done.filter(landingShown) };
-    return this.shown.rows;
-  }
-  private shown: { key: string; rows: Landing[] } | null = null;
-  taxiing(): Landing[] { return Array.from(this.planes.values()).flatMap((p) => (p.open && landingShown(p.open) ? [p.open] : [])); }
+  history(): readonly Landing[] { return this.done; }
+  taxiing(): Landing[] { return Array.from(this.planes.values()).flatMap((p) => (p.open ? [p.open] : [])); }
 
   private close(tr: Track, note: string | null): void {
     const l = tr.open;
@@ -276,22 +266,20 @@ export class ArrivalTracker {
 
   /** the newest landing of a plane (still taxiing, or closed within the last 12 hours); none once it has flown again */
   latest(hex: string, now: number): Landing | null {
-    if (isHidden({ hex })) return null;
     const open = this.planes.get(hex)?.open;
-    if (open) return landingShown(open) ? open : null;
-    for (let i = this.done.length - 1; i >= 0 && now - this.done[i].down_at < 12 * 3600_000; i--) if (this.done[i].hex === hex) return (this.aloft.get(hex) ?? 0) > this.done[i].down_at || !landingShown(this.done[i]) ? null : this.done[i];
+    if (open) return open;
+    for (let i = this.done.length - 1; i >= 0 && now - this.done[i].down_at < 12 * 3600_000; i--) if (this.done[i].hex === hex) return (this.aloft.get(hex) ?? 0) > this.done[i].down_at ? null : this.done[i];
     return null;
   }
   /** landed, not parked yet, and still being heard: a plane that went quiet is not claimed to be moving */
   moving(now: number): Landing[] {
-    return Array.from(this.planes.values()).flatMap((p) => (p.open && now - p.last.t <= QUIET_MS && landingShown(p.open) ? [p.open] : [])).sort((a, b) => b.down_at - a.down_at);
+    return Array.from(this.planes.values()).flatMap((p) => (p.open && now - p.last.t <= QUIET_MS ? [p.open] : [])).sort((a, b) => b.down_at - a.down_at);
   }
   /** what the plane last called itself */
-  callsign(hex: string): string | null { return this.flying(hex)?.last.callsign || null; }
-  private flying(hex: string): Track | undefined { const tr = this.planes.get(hex); return tr && !isHidden({ hex, registration: tr.last.reg, callsign: tr.last.callsign }) ? tr : undefined; }
+  callsign(hex: string): string | null { return this.planes.get(hex)?.last.callsign || null; }
   /** a plane on final now: its runway and when it should touch down */
   onFinal(hex: string, now: number): { runway: string; lands_at: number } | null {
-    const tr = this.flying(hex);
+    const tr = this.planes.get(hex);
     if (!tr?.final || tr.open || tr.last.onGround || now - tr.final.t > FINAL_FRESH_MS) return null;
     const v = Math.max(80, tr.final.gsKt ?? 130) * MS_PER_M_KT;
     const lands_at = Math.round(tr.final.t + ((tr.final.distM + TOUCH_PAST_M) / v) * 1000);

@@ -34,7 +34,6 @@
 
 import type { Express } from "express";
 import type { GlobalSnapshot, SnapRow } from "./globalSnapshot";
-import { clearOnHiddenChange } from "./hiddenAircraft";
 
 export const GROUP_PREFIX_RE = /^[A-Z0-9]{2,4}$/;
 /** A matched plane whose position is older than this is left out (and counted). */
@@ -157,7 +156,6 @@ export function registerAircraftGroupRoute(app: Express, deps: {
 }): void {
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { at: number; body: string }>();
-  clearOnHiddenChange(cache);
   app.get("/api/data/aircraft/group", (req, res) => {
     deps.onRequest?.();
     const prefix = parseGroupPrefix((req.query as Record<string, unknown>).prefix);

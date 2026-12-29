@@ -39,7 +39,7 @@ export function aircraftArchiveFiles(base: string): string[] {
 }
 
 function passFile(fp: string, visitors: ArchiveVisitor[], counts: { lines: number }): Promise<void> {
-  const may = lineFilter(); // planes on the FAA's private list are not in the lists built here
+  const may = lineFilter(fp);
   return new Promise((resolve) => {
     try {
       // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught

@@ -49,7 +49,7 @@ import { IntentArchiveDecoder } from "./aircraftIntent";
 import { bestAltitude, cleanFixes, fixFromLine, fixScore, type AltKind, type TimeSrc, type TrackFix } from "./aircraftTrackData";
 import { scanArchiveRows, splitTrips, type NearestAirportFn, type Trip } from "./aircraftTrips";
 import { registerHeapGauge } from "./heapDiag";
-import { clearOnHiddenChange, isHidden } from "./hiddenAircraft";
+import { clearOnHiddenChange, partHidden } from "./hiddenAircraft";
 
 export const FLIGHT_MAX_DEFAULT = 600;
 export const FLIGHT_MAX_LIMIT = 2_000;
@@ -222,7 +222,8 @@ export class FlightTrackStore {
     try { r = JSON.parse(line) as Record<string, unknown>; } catch { return; }
     if (r.i !== hex) return;
     const f = storedFix(r, dec); // decoded even when it is not kept: later lines build on it
-    if (f && !isHidden({ hex, registration: r.rg as string | undefined, callsign: r.c as string | undefined }, f.t)) out.push(f);
+    const src = typeof r.pv === "string" ? r.pv : r.ft === 1 ? "adsblol" : null; // as hiddenAircraft.ts reads a line
+    if (f && !partHidden(src, { hex, registration: r.rg as string | undefined, callsign: r.c as string | undefined }, f.t)) out.push(f);
   }
 
   /** test hook */

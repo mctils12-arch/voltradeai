@@ -1,54 +1,70 @@
 // OWNER'S OWN PLANE VIEW (owner, 2026-12-29: "I want to have full access on my account and a
-// toggle for it"). Aircraft on the FAA's private list are hidden for everybody
-// (hiddenAircraft.ts). This is the one place that may show them, to the owner alone.
+// toggle for it"). What came from the FAA's feeds for an aircraft on its private list is hidden
+// for everybody (hiddenAircraft.ts); what public receivers heard never was. This is the one place
+// that may show the hidden part, to the owner alone: the filed plan on such an aircraft's card, and
+// position reports no receiver sent.
 //
-// LOCKED. Whether the agreement lets the owner's own signed-in view show them is a question to
-// the FAA. FAA_ANSWER is null until it has answered, and while it is null the switch cannot be
-// turned on, whatever is stored or sent. Changing it is a change to this file, reviewed like
-// any other; there is no setting for it.
+// LOCKED. UNLOCKED is false, and while it is, the switch cannot be turned on, whatever is stored or
+// sent, and nothing is kept here. Changing it is a change to this file, reviewed like any other;
+// there is no setting for it.
 //
 // DIRECTED. The agreement makes one exception: "Except under the direction of the aircraft owner
 // or operator". directed.json in the private store is the place for marks whose owner has given
 // that direction in writing. It is empty, nothing writes it yet, and even then such an aircraft
 // is shown here only, never to anybody else.
 //
-// NOTHING GETS OUT OF HERE. What the rule takes out of a batch arrives on a channel of its own
-// (subscribeWithheldFixes) and is kept in this module's memory, only while it may be shown. No
-// store, cache, archive, export, API answer or link of the site reads it. The routes ask auth.ts
-// for the owner's session each time (no API key, plane key or operator token is one), answer
-// with no-store, and are never copied to the log (accountGuards.ts). Aircraft are named in the
-// query and not in the path, because paths are logged.
+// NOTHING GETS OUT OF HERE. What the rule takes out arrives on channels of its own
+// (subscribeWithheldFixes, subscribeWithheldPlans) and is kept in this module's memory, only while
+// it may be shown; off, it is forgotten at once. No store, cache, archive, export, API answer or
+// link of the site reads it. The routes ask auth.ts for the owner's session each time (no API key,
+// plane key or operator token is one), answer with no-store, and are never copied to the log
+// (accountGuards.ts). Aircraft are named in the query and not in the path, because paths are logged.
 import fs from "fs";
 import path from "path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { subscribeWithheldFixes, type FixBatch } from "./aircraftFixBus";
 import { encodeRow, ROW_FIELDS, toSnapRow, type SnapRow } from "./globalSnapshot";
+import { setOwnerSwitch, type OwnerPlans } from "./filedPlanPrivacy";
+import { DeviationTracker } from "./flightPlans";
+import { PlanVersionStore } from "./flightPlanVersionStore";
+import { SwimPlanStore, subscribeWithheldPlans, type SwimFlightMessage } from "./swimSfdps";
 import { cleanIdent, industryLadd, privateAircraftDir, readPrivate, writePrivate } from "./industryLadd";
 
-/** The FAA's answer on the owner's own signed-in view: null = none yet, the switch is locked. */
-export const FAA_ANSWER: "allowed" | null = null;
-export const LOCKED_WHY = "Locked until the FAA has answered whether your own private view may show them.";
+/** false = the switch is locked */
+export const UNLOCKED: boolean = false;
+export const LOCKED_WHY = "Locked for now.";
 
 export const OWNER_LIVE_MS = 15 * 60_000;
 export const OWNER_TRAIL_MS = 12 * 3600_000;
 const TRAIL_STEP_MS = 10_000;
 const MAX_PLANES = 3_000;
+const MAX_PLANS = 3_000;
 
 interface Kept { row: SnapRow; trail: Array<[t: number, lon: number, lat: number, altFt: number | null]> }
 
+/** listed aircraft's plans: their own store and versions, in memory only */
+function ownPlans(): OwnerPlans {
+  const versions = new PlanVersionStore({ archive: null, maxFlights: MAX_PLANS });
+  return {
+    versions, tracker: new DeviationTracker({ max: 200 }),
+    swim: new SwimPlanStore({ own: true, max: MAX_PLANS, onPlanContent: (p, m, now) => { versions.record(p, m, now); }, onRemoved: (k, why) => { versions.planRemoved(k, why, Date.now()); } }),
+  };
+}
+
 export class OwnerPlaneView {
+  private filed = ownPlans();
   private planes = new Map<string, Kept>();
   private directed: { mark: string; marks: ReadonlySet<string> } = { mark: "", marks: new Set() };
   private on = false;
 
-  constructor(private deps: { answer?: "allowed" | null; dir?: string; now?: () => number } = {}) {
+  constructor(private deps: { unlocked?: boolean; dir?: string; now?: () => number } = {}) {
     this.on = (readPrivate(this.file) as { on?: unknown } | null)?.on === true; // never set, or damaged: off
   }
   private get dir(): string { return this.deps.dir ?? privateAircraftDir(); }
   private get file(): string { return path.join(this.dir, "owner_view.json"); }
   private get now(): number { return (this.deps.now ?? Date.now)(); }
 
-  locked(): boolean { return (this.deps.answer === undefined ? FAA_ANSWER : this.deps.answer) !== "allowed"; }
+  locked(): boolean { return !(this.deps.unlocked ?? UNLOCKED); }
   /** on = unlocked and switched on */
   shows(): boolean { return this.on && !this.locked(); }
   /** false when it is locked */
@@ -56,7 +72,7 @@ export class OwnerPlaneView {
     if (on && this.locked()) return false;
     writePrivate(this.file, JSON.stringify({ on }));
     this.on = on;
-    if (!on) this.prune();
+    if (!on) { this.prune(); this.filed = ownPlans(); }
     return true;
   }
 
@@ -78,6 +94,10 @@ export class OwnerPlaneView {
     const all = this.shows(), marks = this.directedMarks(), cut = this.now - OWNER_TRAIL_MS;
     this.planes.forEach((k, hex) => { if (k.row.seenAt < cut || !this.mayShow(k.row, all, marks)) this.planes.delete(hex); });
   }
+
+  /** what the plan routes read for the owner; null while the switch is off or locked */
+  plans(): OwnerPlans | null { return this.shows() ? this.filed : null; }
+  takePlan(m: SwimFlightMessage, now: number): void { if (this.shows()) this.filed.swim.upsert(m, now); }
 
   ingest(b: FixBatch): void {
     const all = this.shows(), marks = this.directedMarks();
@@ -102,7 +122,11 @@ export class OwnerPlaneView {
     return Array.from(this.planes.values()).map((k) => k.row).filter((r) => r.seenAt >= cut);
   }
   one(hex: string): Kept | null { this.prune(); return this.planes.get(hex.toLowerCase()) ?? null; }
-  start(): () => void { return subscribeWithheldFixes((b) => this.ingest(b)); }
+  start(): () => void {
+    const off = [subscribeWithheldFixes((b) => this.ingest(b)), subscribeWithheldPlans((m, now) => this.takePlan(m, now))];
+    setOwnerSwitch(() => this.plans());
+    return () => { off.forEach((f) => f()); setOwnerSwitch(null); };
+  }
 
   state() {
     const l = industryLadd().state();

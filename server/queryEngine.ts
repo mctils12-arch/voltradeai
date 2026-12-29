@@ -30,7 +30,7 @@ import { archiveBaseDir, RAW_RETENTION_DAYS, streamJsonlLines } from "./datacore
 import { parseBbox, filterByViewport } from "./viewport";
 import { registerHeapGauge } from "./heapDiag";
 import { openFileStream } from "./gunzipStream";
-import { hiddenVersion, isAircraftFile, lineFilter } from "./hiddenAircraft";
+import { hiddenVersion, lineFilter } from "./hiddenAircraft";
 
 // ── layers ───────────────────────────────────────────────────────────────────
 // Exactly the archives that exist on disk today (datacoreArchive position
@@ -187,7 +187,7 @@ function scanPositionLayer(dir: string, provenance: string, q: NormalizedQuery,
       (f.endsWith(".jsonl") || f.endsWith(".jsonl.gz")) && daySet.has(f.slice(0, 10)));
   } catch { /* absent archive dir -> zero result, never a throw */ }
   const chain = files.sort().map((f) => () => new Promise<void>((resolve) => {
-    const may = isAircraftFile(path.join(dir, f)) ? lineFilter() : null;
+    const may = lineFilter(path.join(dir, f));
     try {
       // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
       const stream = openFileStream(path.join(dir, f));

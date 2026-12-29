@@ -65,7 +65,6 @@ import path from "path";
 import { archiveAircraft, archiveAircraftAt, archiveBaseDir, type AircraftPoint, type SitePoint } from "./datacoreArchive";
 import { mapPointAircraft } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
-import { addShown, isHidden, nothingHidden, rowHidden, withheldRows } from "./hiddenAircraft";
 import { TRACKED_QUOTA_SHARE, TRACKED_QUOTA_SHARE_FULL, adsbLolGovernor, adsbLolKeyHeader, parseRetryAfter, type HeaderSource, type QuotaMode, type UpstreamGovernor } from "./adsbGovernor";
 // trackedBackup.ts imports this module too: both use the other only inside functions
 import { DAY_TRACE_HOST, KEEP_BACKFILL, dayTraceSource, type DayTraceSource } from "./dayTraceSource";
@@ -124,7 +123,7 @@ export function parseTrace(d: any): Array<AircraftPoint & { tSec: number }> {
       category: null,
     });
   }
-  return nothingHidden() ? out : out.filter((f) => !rowHidden(f, f.tSec));
+  return out;
 }
 
 /** Fetch + parse one hex's current-day global trace. [] when there is none or it
@@ -210,15 +209,6 @@ export interface TrackedPlane {
 }
 
 export interface TrackedRegistry { planes: TrackedPlane[] }
-
-/** The saved planes as an answer may show them. One that is hidden (hiddenAircraft.ts)
- *  stays on the list, since the owner put it there, with nothing that was heard of it. */
-export function shownTracked(planes: TrackedPlane[]): TrackedPlane[] {
-  if (nothingHidden()) return planes;
-  return planes.map((p) => (isHidden({ hex: p.hex, registration: p.reg })
-    ? { reg: p.reg, hex: null, added_at: p.added_at, last_seen: null, last_pos: null, heard: null, last_heard: null, note: "Not shown: the aircraft's owner asked the FAA to keep its flights private." }
-    : p));
-}
 
 /** Tail numbers are ICAO nationality mark + alphanumerics (N843S, G-EZTL,
  *  VH-OQA…). Uppercased; junk rejected rather than stored. */
@@ -472,7 +462,7 @@ export async function pollTrackedOnce(
         const second = foldTrackedRows(out, rawAircraftRows(hexRaw), upstreamBaseMs(hexRaw, nowMs), nowMs, TRACKED_PRIMARY_PROVIDER);
         out = second.registry;
         heard += second.heard;
-        addShown(points, mapPointAircraft({ ac: second.positioned }, "ac", "adsblol") as AircraftPoint[]);
+        points.push(...(mapPointAircraft({ ac: second.positioned }, "ac", "adsblol") as AircraftPoint[]));
       } catch (e) {
         hexNote = errText(e);
       }
@@ -760,7 +750,7 @@ export function startTrackedPoller(deps: {
     // plan's missing-callsign fill) always hold a watched plane's newest
     // fix even where no sweep disc or viewer covered it. Origin "tracked"
     // is not in the global archiver's origins — these archive below.
-    if (out.points.length || withheldRows(out.points).length) {
+    if (out.points.length) {
       publishFixes({ provider, origin: "tracked", aircraft: out.points, fetchedAt: at, ...(upstreamNowMs != null ? { upstreamNowMs } : {}) });
     }
     const archived = out.points.length
@@ -848,7 +838,7 @@ export function startTrackedPoller(deps: {
         const mark = tp.backfilled_to ?? 0;
         const fresh = fixes.filter((f) => f.tSec > mark - 60); // 60s overlap; read-dedupe collapses
         if (!fresh.length) continue;
-        const n = archiveAircraftAt(fresh, deps.baseDir);
+        const n = archiveAircraftAt(fresh.map((f) => ({ ...f, provider: "adsblol" })), deps.baseDir); // a day trace is adsb.lol's
         const newest = fresh[fresh.length - 1].tSec;
         registry = {
           planes: registry.planes.map((p) => (p.reg === tp.reg ? { ...p, backfilled_to: newest } : p)),

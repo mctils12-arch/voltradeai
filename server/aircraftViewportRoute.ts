@@ -39,7 +39,6 @@ import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import type { UpstreamGovernor } from "./adsbGovernor";
 import type { ProviderBudget } from "./providers/aircraft/budget";
 import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
-import { clearOnHiddenChange } from "./hiddenAircraft";
 
 export interface AircraftViewportDeps {
   /** the archive's strategic sites (adaptive thinning keeps more near them) */
@@ -93,7 +92,6 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
   const aircraftCache = idleTtlMap<string, { at: number; data: any; holes: boolean }>("routes.aircraftCache");
   trackMap("routes.aircraftCache", aircraftCache, 20); // memory audit 2026-11-03 A0
-  clearOnHiddenChange(aircraftCache);
   const aircraftInflight: Map<string, InflightSlot<any>> = new Map();
   // how far each in-flight refresh has got (discs settled), by the same key:
   // the cold path answers with first rows instead of waiting for every disc

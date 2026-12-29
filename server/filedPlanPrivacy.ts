@@ -21,8 +21,14 @@
 // privacy, which is not known. When the list is ready this rule steps aside and
 // the list decides; when it goes out of date the rule is back.
 //
+// WITH THE LIST IN PLACE a plan is shown when the aircraft that flies it is known and not on the
+// list. A call sign alone says nothing about a listed tail, so a charter's flight number whose
+// aircraft neither the plan nor the live map names stays held back (planHold), and one whose
+// aircraft is listed answers as if nobody had filed it (planHidden).
+//
 // THE SIGNED-IN OWNER, until a list has been put in place, sees every plan except a listed
-// aircraft's (owner's choice, 2026-12-27: "Only for my account"). Who the
+// aircraft's (owner's choice, 2026-12-27: "Only for my account"). From then on the list decides
+// for the owner too, unless the owner's own switch is on (ownerPlaneView.ts; locked). Who the
 // owner is, is decided by ownerAccess.ts (auth.ts's own check), and every route
 // builds the two answers apart: nothing made for the owner is kept where a
 // visitor's answer is read from, and both leave with `no-store`.
@@ -30,9 +36,13 @@
 // An operator missing from the table is held back, never shown by mistake. Add
 // one only when it flies scheduled passenger or cargo service under that code.
 
-import { nothingHidden } from "./hiddenAircraft";
+import { isHidden, nothingHidden } from "./hiddenAircraft";
 import { industryLadd } from "./industryLadd";
 import { isOwnerSession } from "./ownerAccess";
+import { nNumberToIcao, normalizeNNumber } from "../shared/nNumber";
+import type { DeviationTracker } from "./flightPlans";
+import type { PlanVersionStore } from "./flightPlanVersionStore";
+import type { SwimPlanStore } from "./swimSfdps";
 
 export const SCHEDULED_AIRLINES: ReadonlySet<string> = new Set((
   // United States: airlines, their regional partners, cargo airlines
@@ -56,20 +66,51 @@ export function isScheduledAirlineFlight(callsign: string | null | undefined): b
   return !!m && SCHEDULED_AIRLINES.has(m[1]);
 }
 
-/** true = hold this flight's filed plan back until the FAA's list is in place */
-export type PlanHold = (callsign: string | null | undefined) => boolean;
+/** the aircraft flying under a call sign now, as public receivers name it (globalAircraft.ts) */
+export type LiveTail = (callsign: string) => { hex: string | null; registration: string | null } | null;
+let liveTail: LiveTail | null = null;
+export function setLiveTail(fn: LiveTail): () => void { liveTail = fn; return () => { if (liveTail === fn) liveTail = null; }; }
+
+const usTail = (s: string | null | undefined): boolean => { const id = String(s ?? "").trim().toUpperCase(); return !!id && normalizeNNumber(id) === id && nNumberToIcao(id) != null; };
+/** Is it known which aircraft flies this plan, so that it can be looked up on the list? */
+export function tailKnown(callsign: string | null | undefined, registration?: string | null): boolean {
+  if (registration || usTail(callsign)) return true;
+  return !!callsign && !!liveTail?.(callsign)?.registration;
+}
+
+export interface PlanIds { callsign: string | null | undefined; registration?: string | null; hex?: string | null }
+/** Is this filed plan a listed aircraft's? By its call sign, the tail it names, the address asked
+ *  about, or the aircraft that flies under the call sign now. `atSec` = the time of a past record. */
+export function planHidden(p: PlanIds, atSec: number | null = null): boolean {
+  if (nothingHidden()) return false;
+  if (isHidden({ callsign: p.callsign, registration: p.registration, hex: p.hex }, atSec)) return true;
+  const who = p.callsign ? liveTail?.(p.callsign) : null;
+  return !!who && isHidden(who, atSec);
+}
+
+/** true = hold this flight's filed plan back: the list is not in place, or it can't be asked because nothing names the aircraft */
+export type PlanHold = (callsign: string | null | undefined, registration?: string | null) => boolean;
 
 export function planHold(listReady: () => boolean): PlanHold {
-  return (callsign) => !isScheduledAirlineFlight(callsign) && !listReady();
+  return (callsign, registration) => !isScheduledAirlineFlight(callsign) && (!listReady() || !tailKnown(callsign, registration));
 }
 
 /** the server's own rule: the list decides once it is in place and in date */
 export const holdUnlistedPlan: PlanHold = planHold(() => industryLadd().state().ready);
 
-/** Is this the signed-in owner, and may the owner be shown held plans? Only until a list has
- *  been put in place: from then on the list decides for everyone, and when it goes out of
- *  date or can't be read, held plans are held for the owner too. */
-export const ownerExempt = (req: object): boolean => nothingHidden() && isOwnerSession(req);
+/** What the owner's own switch keeps apart from every store here (ownerPlaneView.ts): the plans of
+ *  listed aircraft, heard while it is on. */
+export interface OwnerPlans { swim: SwimPlanStore; versions: PlanVersionStore; tracker: DeviationTracker }
+let ownerSwitch: (() => OwnerPlans | null) | null = null;
+export function setOwnerSwitch(fn: (() => OwnerPlans | null) | null): void { ownerSwitch = fn; }
+/** those plans for this request: the signed-in owner with the switch on, else null */
+export const ownerPlansFor = (req: object): OwnerPlans | null => (isOwnerSession(req) ? ownerSwitch?.() ?? null : null);
+/** for a reader that is told it answers the owner (aircraftFind.ts `all`) */
+export const ownerPlansOn = (): OwnerPlans | null => ownerSwitch?.() ?? null;
+
+/** Is this the signed-in owner, and may the owner be shown held plans? Until a list has been put
+ *  in place, and after that only with the switch on. */
+export const ownerExempt = (req: object): boolean => isOwnerSession(req) && (nothingHidden() || ownerSwitch?.() != null);
 /** the rule for the one asking: none for the exempt owner */
 export const holdFor = (req: object, hold: PlanHold | undefined): PlanHold | undefined => (ownerExempt(req) ? undefined : hold);
 

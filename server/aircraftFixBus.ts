@@ -9,7 +9,7 @@
 // and a throwing subscriber can never break a publisher's fetch path.
 
 import type { AircraftPoint } from "./datacoreArchive";
-import { shownRows, withheldRows } from "./hiddenAircraft";
+import { partRows } from "./hiddenAircraft";
 
 export interface FixBatch {
   /** upstream provider key (adsblol | airplaneslive | adsbfi | opensky) —
@@ -66,8 +66,8 @@ export function subscribeFixes(fn: FixSubscriber): () => void {
   return () => { subscribers.delete(fn); };
 }
 
-/** Fixes of aircraft on the FAA's private list, which no other subscriber gets: for the
- *  permanent log of the owner's saved planes and the owner's own view, both read-guarded. */
+/** Rows of aircraft on the FAA's private list that no public receiver sent: no other subscriber
+ *  gets them. For the owner's own view (ownerPlaneView.ts). */
 const privateSubscribers = new Set<FixSubscriber>();
 export function subscribeWithheldFixes(fn: FixSubscriber): () => void {
   privateSubscribers.add(fn);
@@ -75,13 +75,13 @@ export function subscribeWithheldFixes(fn: FixSubscriber): () => void {
 }
 
 export function publishFixes(batch: FixBatch): void {
-  // an aircraft on the FAA's private list reaches no subscriber, whichever path fetched it
-  const aircraft = shownRows(batch.aircraft), gone = withheldRows(aircraft);
+  // by source: what a receiver heard goes on whole (hiddenAircraft.ts)
+  const { shown, gone } = partRows(batch.aircraft, batch.provider);
   if (gone.length) for (const fn of Array.from(privateSubscribers)) {
     try { fn({ ...batch, aircraft: gone }); } catch (e) { console.error("[aircraft-fix-bus] private subscriber:", e instanceof Error ? e.message : String(e)); }
   }
   if (!subscribers.size) return;
-  const b = aircraft === batch.aircraft ? batch : { ...batch, aircraft };
+  const b = gone.length ? { ...batch, aircraft: shown } : batch;
   for (const fn of Array.from(subscribers)) {
     try { fn(b); } catch (e) {
       console.error("[aircraft-fix-bus] subscriber:", e instanceof Error ? e.message : String(e));

@@ -876,6 +876,12 @@ function savedPlan(r: unknown): StoredSwimPlan | null {
   };
 }
 
+/** Messages about a listed aircraft's plan, which no store here keeps: for the owner's own view (ownerPlaneView.ts). */
+export type WithheldPlanSubscriber = (m: SwimFlightMessage, now: number) => void;
+const withheldPlans = new Set<WithheldPlanSubscriber>();
+export function subscribeWithheldPlans(fn: WithheldPlanSubscriber): () => void { withheldPlans.add(fn); return () => { withheldPlans.delete(fn); }; }
+const withhold = (m: SwimFlightMessage, now: number): void => withheldPlans.forEach((fn) => { try { fn(m, now); } catch { console.error("[swim] withheld-plan hook failed"); } });
+
 const mayNotHold = (p: Pick<StoredSwimPlan, "callsign" | "registration">): boolean => isHidden({ callsign: p.callsign, registration: p.registration });
 
 export class SwimPlanStore {
@@ -890,6 +896,8 @@ export class SwimPlanStore {
   constructor(
     private opts: {
       ttlMs?: number; max?: number;
+      /** the owner's own store: listed aircraft's plans are what it is for, and nothing goes on from it */
+      own?: boolean;
       onAmended?: (plan: StoredSwimPlan, detail: string) => void;
       /** version recorder (server/flightPlanVersionStore.ts): called after a message that carried
        *  plan content (route, cruise altitude) or changed the plan. NOT called for track/handoff
@@ -992,7 +1000,7 @@ export class SwimPlanStore {
     const restored = !prev && this.seed.size ? this.seed.get(rawKey) : undefined;
     if (restored) this.seed.delete(rawKey);
     if (m.isCancellation || m.isCompleted) {
-      if (prev) this.remove(key, "ended");
+      if (prev) this.remove(key, "ended"); else if (!this.opts.own) withhold(m, now); // the end of a plan not held here
       return { key, amended: null };
     }
     // fields absent from this message keep their previous values (track /
@@ -1021,7 +1029,7 @@ export class SwimPlanStore {
       amendments: prev?.amendments ?? restored?.amendments ?? 0,
     };
     // on the FAA's private list, by its call sign or the tail this or an earlier message named: not kept
-    if (mayNotHold(merged)) { if (prev) this.remove(key); return { key: null, amended: null }; }
+    if (!this.opts.own && mayNotHold(merged)) { if (prev) this.remove(key); withhold(m, now); return { key: null, amended: null }; }
     let amended: string | null = null;
     if (prev) {
       // a geometry/destination/cruise change is an amendment whatever the

@@ -35,15 +35,12 @@ import { CRUISE_HOLE_SEC, CUT_SEC, LOW_FT, joinFlights, pickFlight, splitFlights
 import { airportNear, type PastAirport } from "./pastAirport";
 import { mergeTraces } from "./skyFill";
 import { SkyStore, type OpenDay, type SkyBlockRef } from "./skyStore";
-import { isHidden, nothingHidden } from "./hiddenAircraft";
 
 export type PastStatus = "full" | "thin" | "none";
 export interface PastCredit { text: string; url: string; licence: string }
 export type PastPoint = [number, number, number, number | null];
 
 const DAY = 86_400;
-/** the block of addresses that US registrations map onto (shared/nNumber.ts) */
-const isUsAddress = (hex: string): boolean => /^a[0-9a-d]/.test(hex);
 /** below this zoom a pixel is about as wide as the coarse level's tolerance */
 export const PAST_SKY_FINE_ZOOM = 6.5;
 /** most fine blocks one answer may open; past it the coarse level answers */
@@ -93,13 +90,8 @@ export class PastSky {
   }
   kept(): number { return this.traces.size; }
 
-  /** one aircraft's whole day; null = it was not heard that day, or it may not be shown (hiddenAircraft.ts) */
+  /** one aircraft's whole day from the public archive; null = it was not heard that day */
   private async dayTrace(d: OpenDay, hex: string): Promise<SourceTrace | null> {
-    if (isHidden({ hex }, d.h.t0)) return null;
-    const tr = await this.readTrace(d, hex);
-    return tr && isHidden({ hex, registration: tr.rg }, d.h.t0) ? null : tr;
-  }
-  private async readTrace(d: OpenDay, hex: string): Promise<SourceTrace | null> {
     const k = `${d.h.day}|${hex}`;
     const hit = this.traces.get(k);
     if (hit !== undefined) { this.traces.delete(k); this.traces.set(k, hit); return hit; }
@@ -155,7 +147,7 @@ export class PastSky {
       if (!more) break;
     }
     const m = meta as SourceTrace | null;
-    if (!pick || !m || isHidden({ hex: q.hex, registration: m.rg, callsign: pick.callsign }, pick.from_t)) return none("No flight of this aircraft was recorded at that time.");
+    if (!pick || !m) return none("No flight of this aircraft was recorded at that time.");
     if (!q.owner && !visitorMaySee(pick.callsign, m.flags)) return none(HELD_REASON);
     const own = markGaps(fixes.slice(pick.a, pick.b + 1).map((f) => ({ t: f.t, la: f.la, lo: f.lo, alt: f.alt })));
     // the picked flight stays as fine as the screen can show; widen only to fit `max`
@@ -181,19 +173,6 @@ export class PastSky {
     };
   }
 
-  /** the flights that may be shown. The list of flights names no registration, and a non-US
-   *  address does not give one: it is read from the newest of those days' own record. */
-  private async may(hex: string, days: string[], flights: DayFlight[]): Promise<DayFlight[]> {
-    if (nothingHidden() || !flights.length) return flights;
-    if (!isUsAddress(hex)) {
-      const last = flights[flights.length - 1].from_t;
-      const d = days.includes(dayOf(last)) ? await this.store.open(dayOf(last)) : null;
-      const rg = d ? (await this.readTrace(d, hex))?.rg : null;
-      if (rg) flights = flights.filter((x) => !isHidden({ hex, registration: rg }, x.from_t));
-    }
-    return flights.filter((x) => !isHidden({ hex, callsign: x.callsign }, x.from_t));
-  }
-
   /** the flights of the last `days` recorded days, newest first */
   async flights(q: { hex: string; days: number; nowSec: number; owner: boolean }): Promise<PastFlightsAnswer> {
     const days = daysBetween(q.nowSec - q.days * DAY, q.nowSec).slice(-q.days);
@@ -210,7 +189,7 @@ export class PastSky {
     const missing = days.filter((_, i) => !got[i].held);
     const flags = got.reduce((s, g) => s | g.flags, 0);
     const name = (id: string): PastAirport | null => { const a = id ? airportByIdent(id) : null; return a ? { id: a.id, name: a.n } : null; };
-    const all = await this.may(q.hex, days, joinFlights(got.map((g) => g.flights)));
+    const all = joinFlights(got.map((g) => g.flights));
     const shown = q.owner ? all : all.filter((x) => visitorMaySee(x.callsign, flags));
     const none = missing.length === days.length;
     const why = none ? "The full record of these days isn't on the site yet." : missing.length ? `${days.length - missing.length} of ${days.length} days are on the site.` : all.length > shown.length ? HELD_REASON : undefined;
@@ -226,7 +205,6 @@ export class PastSky {
     const win = { ...q.box, from: q.from, to: q.to };
     const heldKeys = new Set<number>(), skip = q.exclude ? hexKey(q.exclude) : -1;
     const shown = q.owner ? undefined : visitorMaySee;
-    const gone = (at: number) => (nothingHidden() ? undefined : (key: number, registration: string, callsign: string) => isHidden({ hex: keyHex(key), registration, callsign }, at));
     const breathe = () => new Promise<void>((ok) => setImmediate(ok)); // the trading loop shares this thread
     let have = 0, level: "fine" | "coarse" = "fine";
     const missing: string[] = [];
@@ -247,7 +225,7 @@ export class PastSky {
     if (level === "coarse" && have > PAST_SKY_COARSE_BLOCKS) return { ...EMPTY, status: "none", reason: "That is too much sky at once; a closer view or a shorter time shows the planes.", level };
     for (const { d, refs: rs } of plan) {
       for await (const { ref, raw } of this.store.blocks(d, rs)) {
-        const { pieces, held } = scanBlock(raw, d.h.t0 + ref.hour * 3600, win, shown, gone(d.h.t0 + ref.hour * 3600));
+        const { pieces, held } = scanBlock(raw, d.h.t0 + ref.hour * 3600, win, shown);
         for (const k of held) heldKeys.add(k);
         for (const a of pieces) { const l = acc.get(a.key); if (l) l.push(a); else if (a.key !== skip) acc.set(a.key, [a]); }
         await breathe();

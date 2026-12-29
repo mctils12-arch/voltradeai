@@ -56,6 +56,8 @@
 
 import type { Express } from "express";
 import { isOwnerSession } from "./ownerAccess";
+import { ownerExempt } from "./filedPlanPrivacy";
+import { clearOnHiddenChange } from "./hiddenAircraft";
 import { adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
 import type { FixBatch } from "./aircraftFixBus";
 import { mapPointAircraft } from "./aircraftTiling";
@@ -65,8 +67,6 @@ import {
   HEARD_FRESH_MS, batchUrl, heardFromRaw, hexBatchUrl, normalizeReg, rawAircraftRows, rawHasPosition,
   upstreamBaseMs, type HeardReading, type RawAircraft, type TrackedPlane,
 } from "./trackedPlanes";
-import { ownerExempt } from "./filedPlanPrivacy";
-import { clearOnHiddenChange, isHidden } from "./hiddenAircraft";
 
 /** a position younger than this is "live" (the map's own 2 min line) */
 export const FIND_LIVE_MAX_AGE_MS = 120_000;
@@ -230,7 +230,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
   const timeoutMs = deps.timeoutMs ?? FIND_TIMEOUT_MS;
   const cache = new Map<string, { at: number; res: FindResult }>();
   const inflight = new Map<string, Promise<FindResult>>();
-  clearOnHiddenChange(cache);
+  clearOnHiddenChange(cache); // an answer carries a filed plan
   const upstreamSent: number[] = [];
   const counts = { requests: 0, cache_hits: 0, coalesced: 0, upstream_requests: 0, upstream_limited: 0, upstream_quota_skips: 0, upstream_errors: 0, archive_reads: 0, archive_timeouts: 0 };
   let lastError: string | null = null;
@@ -263,8 +263,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
       const row = q.hex
         ? rows.find((a) => String(a.hex || "").toLowerCase() === q.hex)
         : rows.find((a) => normalizeReg(typeof a.r === "string" ? a.r : null) === q.ident);
-      // a hidden aircraft answers as one the provider doesn't hold
-      return { row: row && !isHidden({ hex: String(row.hex || ""), registration: typeof row.r === "string" ? row.r : null, callsign: typeof row.flight === "string" ? row.flight : null }) ? row : null, raw };
+      return { row: row ?? null, raw };
     } catch (e) {
       if (status === 0) gov.noteResult("fg", 0, now()); // network error / timeout
       counts.upstream_errors++;
@@ -441,9 +440,7 @@ export function registerAircraftFindRoute(app: Express, deps: FindDeps): Aircraf
     try {
       const owner = isOwnerSession(req), out = await finder.find(q, ownerExempt(req));
       res.set("Cache-Control", "no-store");
-      // what is on the list is the owner's (trackedAccess.ts), and so is a name that only the list gave
-      const said = owner ? out : { ...out, tracked: null };
-      res.json(owner || said.state !== "unknown" ? said : { ...said, reg: null });
+      res.json(owner ? out : { ...out, tracked: null }); // what is on the list is the owner's (trackedAccess.ts)
     } catch (e) {
       res.status(500).json({ error: errText(e) || "find failed" });
     }

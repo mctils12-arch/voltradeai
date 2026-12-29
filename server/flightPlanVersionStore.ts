@@ -77,13 +77,13 @@ import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
 import { appendLines, archiveBaseDir, streamJsonlLines } from "./datacoreArchive";
+import { isHidden } from "./hiddenAircraft";
 import { MIN_FREE_BYTES, readFreeBytes } from "./globalScopes";
 import { registerHeapGauge } from "./heapDiag";
 import {
   packRoute, planDiff, SWIM_STORE_MAX,
   type StoredSwimPlan, type SwimFlightMessage, type SwimRouteKind, type SwimRoutePoint,
 } from "./swimSfdps";
-import { isHidden } from "./hiddenAircraft";
 
 // ── caps (memory) ───────────────────────────────────────────────────────────
 // MEMORY MATH. One held version = a small object (about 160 B) + its own route
@@ -153,6 +153,8 @@ export interface PlanVersion {
 export interface FlightVersions {
   key: string;
   callsign: string | null;
+  /** the aircraft the plan names, when it does */
+  registration: string | null;
   versions: PlanVersion[];
   /** versions recorded this run (the newest version's n) */
   recorded: number;
@@ -203,6 +205,8 @@ export function versionRoutePoints(v: Pick<PlanVersion, "route" | "routeNames">)
 // "route points" are the same as the previous line of this flight; the writer
 // only uses them when that previous line was itself queued for writing.
 interface VersionLine {
+  /** registration, when the feed names it */
+  rg?: string;
   k: string; n: number; t: number; mt?: number; ty?: string; cs?: string;
   dep?: string; arr?: string; alt?: number;
   rt?: string; rs?: 1;
@@ -228,6 +232,7 @@ export function versionToLine(rec: FlightVersions, v: PlanVersion, same: { text:
     if (pts.some((p) => p.altFt != null)) o.pz = pts.map((p) => p.altFt ?? null);
   }
   if (v.detail) o.d = v.detail;
+  if (rec.registration) o.rg = rec.registration; // which aircraft, when the feed names it (2026-12-29): a line without it can't be checked against the private list
   if (v.n === 1) { o.o = rec.originalAsFiled ? 1 : 0; o.fs = rec.planFirstSeenMs; }
   return JSON.stringify(o);
 }
@@ -238,7 +243,7 @@ const fin = (x: unknown): number | null => (typeof x === "number" && Number.isFi
 
 /** One archived line, still carrying its "same as previous" markers. */
 export interface ArchivedVersionRow {
-  key: string; callsign: string | null; version: PlanVersion;
+  key: string; callsign: string | null; registration: string | null; version: PlanVersion;
   sameText: boolean; sameRoute: boolean;
   originalAsFiled: boolean | null; planFirstSeenMs: number | null;
 }
@@ -263,7 +268,7 @@ export function parseVersionLine(line: string): ArchivedVersionRow | null {
   const rkRaw = str(o.rk);
   const rk = ROUTE_KINDS.find((x) => x === rkRaw);
   return {
-    key, callsign: str(o.cs),
+    key, callsign: str(o.cs), registration: str(o.rg),
     version: {
       n, receivedAtMs: t, swimMessageMs: fin(o.mt), messageType: str(o.ty),
       departure: str(o.dep), arrival: str(o.arr), cruiseAltFt: fin(o.alt),
@@ -470,6 +475,8 @@ export const FPV_READBACK_BUDGET_MS = 2_500;
 
 export interface ArchivedFlight {
   key: string; callsign: string | null; versions: PlanVersion[];
+  /** the aircraft its lines name; null = none of them does */
+  registration: string | null;
   originalAsFiled: boolean | null; planFirstSeenMs: number | null;
   /** versions whose route referred to an earlier line that was not in the scan */
   routeUnknown: number;
@@ -514,7 +521,8 @@ export async function readArchivedVersions(opts: {
   const lastFull = new Map<string, PlanVersion>();
   for (const r of rows) {
     let fl = byKey.get(r.key);
-    if (!fl) { fl = { key: r.key, callsign: r.callsign, versions: [], originalAsFiled: null, planFirstSeenMs: null, routeUnknown: 0 }; byKey.set(r.key, fl); }
+    if (!fl) { fl = { key: r.key, callsign: r.callsign, registration: null, versions: [], originalAsFiled: null, planFirstSeenMs: null, routeUnknown: 0 }; byKey.set(r.key, fl); }
+    fl.registration ??= r.registration;
     if (fl.versions.some((x) => x.n === r.version.n && x.receivedAtMs === r.version.receivedAtMs)) continue; // the same line twice
     const prev = lastFull.get(r.key);
     const v = r.version;
@@ -583,7 +591,7 @@ export class PlanVersionStore {
       if (this.opts.isLadd?.(plan.callsign)) { this.counters.skippedLadd++; return null; }
       const v = this.versionOf(plan, msg, 1, now, null);
       rec = {
-        key: plan.key, callsign: plan.callsign, versions: [v], recorded: 1, droppedFromMemory: 0,
+        key: plan.key, callsign: plan.callsign, registration: plan.registration ?? null, versions: [v], recorded: 1, droppedFromMemory: 0,
         planFirstSeenMs: plan.firstSeen,
         originalAsFiled: v.messageType === "FH" && plan.firstSeen === now && plan.amendments === 0,
         endedAtMs: null, lastChangeMs: now, bytes: versionBytes(v),
@@ -596,6 +604,7 @@ export class PlanVersionStore {
       this.evict(now);
       return v;
     }
+    rec.registration = plan.registration ?? rec.registration;
     const last = rec.versions[rec.versions.length - 1];
     const detail = planDiff(last, plan);
     if (!detail) {
@@ -684,7 +693,7 @@ export class PlanVersionStore {
   }
 
   /** a new private list: the versions of what it names go now */
-  dropHidden(): void { for (const r of Array.from(this.byKey.values())) if (isHidden({ callsign: r.callsign })) this.drop(r, "plan_expired"); }
+  dropHidden(): void { for (const r of Array.from(this.byKey.values())) if (isHidden({ callsign: r.callsign, registration: r.registration })) this.drop(r, "plan_expired"); }
 
   forKey(key: string): FlightVersions | null { return this.byKey.get(key) ?? null; }
 

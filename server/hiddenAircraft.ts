@@ -1,27 +1,33 @@
-// hiddenAircraft.ts: an aircraft on the FAA's private-aircraft list is not here (2026-12-29).
+// hiddenAircraft.ts: what may be shown of an aircraft on the FAA's private-aircraft list (2026-12-29).
 //
-// industryLadd.ts holds the list and quotes the clause. This file is the one rule every
-// reader uses: live rows, tracks, recorded flights, search, cards, airport boards, filed
-// plans, the API. It does not matter which receiver or feed a row came from, or who asks:
-// nothing a visitor, an account or an API key can reach ever holds such an aircraft.
+// industryLadd.ts holds the list and quotes the clause. This file is the one rule every reader
+// uses, and it goes BY SOURCE, value by value:
+//   - what public receivers heard (RECEIVERS below) is shown to everybody, a listed aircraft's too;
+//   - what came from the FAA's feeds, and what was worked out from it (filed plans, routes, times,
+//     position reports, events against a plan), is not shown for a listed aircraft;
+//   - a value whose source is not known counts as the FAA's.
 //
-// THE OWNER'S OWN VIEW (ownerPlaneView.ts) does not loosen this rule. What is taken out of
-// a batch goes past every store here to a holder of its own, which only the owner's own
-// routes read. So no cache, link, export or other account can carry one out of that view.
+// AS IF THERE WERE NONE. The list itself is controlled information, so an answer must not say that
+// an aircraft is on it. Its filed plan answers like a plan nobody filed.
 //
-// AS IF NEVER HEARD. The list itself is controlled information, so an answer must not say
-// that an aircraft is on it. A hidden aircraft gets the same answer as one nobody ever
-// received: rows are dropped where they are read, before anything is built from them.
+// WHERE. Dropped as it comes in (aircraftFixBus.ts, swimSfdps.ts), so nothing new is kept, and again
+// where something kept is read (lineFilter, planHidden in filedPlanPrivacy.ts), because a list also
+// covers what was recorded before it. The receivers' archive takes no other source's rows at all
+// (datacoreArchive.ts), so tracks, saved days, searches and exports made from it are the receivers'.
 //
-// WHERE. Rows are dropped as they come in (aircraftTiling.ts mapPointAircraft,
-// openskyGlobal.ts, aircraftFixBus.ts, trackedPlanes.ts), so nothing new is kept, and again
-// where recorded data is read (datacoreArchive.ts streamJsonlLines and the readers with
-// their own loop), because a list also covers what was recorded before it.
+// THE OWNER'S OWN SWITCH (ownerPlaneView.ts) does not loosen this rule: what is dropped goes past
+// every store here to a holder of its own.
 import path from "path";
 import { industryLadd, type AircraftIds } from "./industryLadd";
 import { laddRegistry } from "./laddRegistry";
 
-/** May nothing be shown for this aircraft? `atSec` = the time of a past record. */
+/** The networks of public receivers, by the name each row carries. A new source belongs here only
+ *  when receivers of its own heard what it sends; hiddenAircraft.test.ts asks about each one. */
+export const RECEIVERS: ReadonlySet<string> = new Set(["adsblol", "airplaneslive", "adsbfi", "flyitalyadsb", "opensky", "adsbexchange"]);
+export const fromReceivers = (src: string | null | undefined): boolean => !!src && RECEIVERS.has(src);
+
+/** Is this aircraft on the list? `atSec` = the time of a past record. For values that are the FAA's
+ *  or of no known source; what a receiver heard is not asked about (partHidden). */
 export function isHidden(ids: AircraftIds, atSec: number | null = null): boolean {
   const l = industryLadd();
   if (l.lists(ids, atSec)) return true;
@@ -32,55 +38,49 @@ export function isHidden(ids: AircraftIds, atSec: number | null = null): boolean
 /** is there anything to hide? A reader may skip its check while there is not. */
 export const nothingHidden = (): boolean => { const l = industryLadd(); return l.empty() && !l.lost(); };
 
-interface LiveRow { icao24?: string | null; callsign?: string | null; registration?: string | null }
-export const rowHidden = (a: LiveRow, atSec: number | null = null): boolean => isHidden({ hex: a.icao24, callsign: a.callsign, registration: a.registration }, atSec);
+/** May this value, from this source, not be shown for this aircraft? */
+export const partHidden = (src: string | null | undefined, ids: AircraftIds, atSec: number | null = null): boolean => !fromReceivers(src) && isHidden(ids, atSec);
 
-const WITHHELD: unique symbol = Symbol("withheldRows");
-/** Live rows without the hidden ones; the same array when there is nothing to take out.
- *  What was taken out rides on the new array under a symbol, for the fix bus alone
- *  (withheldRows): it is in no JSON, and any copy or filter of the array leaves it behind. */
-export function shownRows<T extends LiveRow>(rows: T[]): T[] {
-  if (nothingHidden()) return rows;
-  const out: T[] = [], gone: T[] = [];
-  for (const r of rows) (rowHidden(r) ? gone : out).push(r);
-  if (!gone.length) return rows;
-  Object.defineProperty(out, WITHHELD, { value: gone.concat(withheldRows(rows)), enumerable: false });
-  return out;
-}
-export const withheldRows = <T extends LiveRow>(rows: T[]): T[] => (rows as T[] & { [WITHHELD]?: T[] })[WITHHELD] ?? [];
-
-/** `into.push(...more)` that keeps what was taken out of `more` */
-export function addShown<T extends LiveRow>(into: T[], more: T[]): void {
-  into.push(...more);
-  const gone = withheldRows(more);
-  if (!gone.length) return;
-  const had = withheldRows(into);
-  if (had.length) had.push(...gone);
-  else Object.defineProperty(into, WITHHELD, { value: gone.slice(), enumerable: false });
+interface LiveRow { icao24?: string | null; callsign?: string | null; registration?: string | null; provider?: string | null }
+/** A batch of live rows, parted: what may go to everybody, and what may not. */
+export function partRows<T extends LiveRow>(rows: T[], provider: string | null | undefined): { shown: T[]; gone: T[] } {
+  if (nothingHidden() || rows.every((r) => fromReceivers(r.provider ?? provider))) return { shown: rows, gone: [] };
+  const shown: T[] = [], gone: T[] = [];
+  for (const r of rows) (partHidden(r.provider ?? provider, { hex: r.icao24, callsign: r.callsign, registration: r.registration }) ? gone : shown).push(r);
+  return { shown, gone };
 }
 
 // ── recorded lines ─────────────────────────────────────────────────────────
-/** archive directories whose lines are about one aircraft each */
-export const AIRCRAFT_STREAMS: ReadonlySet<string> = new Set(["aircraft", "aircraft_tracks", "aircraft_tracked", "flight_events", "flight_plan_versions", "airport_arrivals"]);
-
-/** Does this file hold one-aircraft lines? By the directories it is in: a day file kept
- *  from R2 is under its stream's name too. */
-export function isAircraftFile(fp: string): boolean {
-  return path.dirname(fp).split(/[\\/]/).some((d) => AIRCRAFT_STREAMS.has(d)) || /(?:^|[\\/_-])aircraft[\\/_-]/.test(fp);
-}
+const PV = /"pv":"([^"\\]+)"/, PV_ALL = /"pv":\[([^\]]+)\]/, EVENT_SRC = /"src":"([A-Z_]+)"/;
+const fixHeard = (l: string): boolean => { const pv = PV.exec(l)?.[1]; return pv ? fromReceivers(pv) : l.includes('"ft":1'); };
+/** archive directories whose lines are about one aircraft each, and where a line says its source */
+const STREAMS: Readonly<Record<string, (line: string) => boolean>> = {
+  // `pv` = the network that sent the fix. `ft` without it = an adsb.lol day trace, the one kind of
+  // line that was written without its name (trackedPlanes.ts, until 2026-12-29)
+  aircraft: fixHeard,
+  aircraft_tracked: fixHeard,
+  // a day's summary names every network it was made from, or none
+  aircraft_tracks: (l) => { const all = PV_ALL.exec(l)?.[1]; return !!all && all.split(",").every((x) => fromReceivers(x.replace(/"/g, ""))); },
+  // an event against a filed plan says where the plan went
+  flight_events: (l) => { const src = EVENT_SRC.exec(l)?.[1]; return (src === "ROUTE_DB_PREDICTED" || src === "HISTORY_PREDICTED") && !l.includes('"PLAN_AMENDED"'); },
+  flight_plan_versions: () => false,
+};
+const streamOf = (fp: string): string | null => path.dirname(fp).split(/[\\/]/).filter((d) => Object.prototype.hasOwnProperty.call(STREAMS, d)).pop() ?? null;
 
 const HEX = /"(?:i|hex|icao24)":"(~?[0-9a-fA-F]{6})"/;
 const REG = /"(?:rg|reg|registration)":"([^"\\]{2,12})"/;
 const CALL = /"(?:c|cs|callsign)":"([^"\\]{2,12})"/;
 const TIME = /"t":(\d{9,13})/;
 
-/** For one file: true = this line may be read. Null = there is nothing to hide.
- *  Once a line of an address is hidden the rest of that address in the file is too: later
- *  lines may only hold what changed since the ones left out. */
-export function lineFilter(): ((line: string) => boolean) | null {
-  if (nothingHidden()) return null;
-  const gone = new Set<string>();
+/** For one archive file: true = this line may be read. Null = every line may.
+ *  Once a line of an address is hidden the rest of that address in the file that names no receiver
+ *  is too: later lines may only hold what changed since the ones left out. */
+export function lineFilter(fp: string): ((line: string) => boolean) | null {
+  const stream = streamOf(fp);
+  if (!stream || nothingHidden()) return null;
+  const heard = STREAMS[stream], gone = new Set<string>();
   return (line) => {
+    if (heard(line)) return true;
     const hex = HEX.exec(line)?.[1]?.toLowerCase() ?? null;
     if (hex && gone.has(hex)) return false;
     const registration = REG.exec(line)?.[1] ?? null, callsign = CALL.exec(line)?.[1] ?? null;
@@ -96,8 +96,8 @@ export function lineFilter(): ((line: string) => boolean) | null {
 // ── answers built before a list came into force ────────────────────────────
 const holders = new Set<() => void>();
 let wired: unknown = null;
-/** When another list comes into force: drop what was built under the old one. Every cache
- *  or store that holds aircraft for longer than a request registers here. */
+/** When another list comes into force: drop what was built under the old one. Every cache or store
+ *  that holds the FAA's values for longer than a request registers here. */
 export function onHiddenChange(fn: () => void): () => void {
   holders.add(fn);
   const l = industryLadd();

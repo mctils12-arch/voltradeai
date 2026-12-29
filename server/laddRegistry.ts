@@ -105,8 +105,8 @@ export class LaddRegistry {
 
   /** True when this aircraft (by hex OR callsign) was seen in the LADD scope
    *  within LADD_MEMORY_MS. Either identifier alone is enough. The FAA's own
-   *  list is not asked here: what it names is hidden whole, and never said to
-   *  be on it (hiddenAircraft.ts). */
+   *  list is not asked here: nothing says that an aircraft is on that one
+   *  (hiddenAircraft.ts). */
   isLadd(hex: string | null | undefined, callsign?: string | null): boolean {
     const t = this.now();
     const fresh = (seen: number | undefined) => seen != null && t - seen <= LADD_MEMORY_MS;

@@ -193,7 +193,7 @@ function PrivatePlanesRow() {
   if (!data) return <p className="vt-acct-note">Loading…</p>;
   return (
     <div className="vt-acct-form">
-      <label className="vt-acct-check"><input type="checkbox" checked={data.on} disabled={data.locked || flip.isPending} onChange={(e) => flip.mutate(e.target.checked)} /> Show them on my account</label>
+      <label className="vt-acct-check"><input type="checkbox" checked={data.on} disabled={data.locked || flip.isPending} onChange={(e) => flip.mutate(e.target.checked)} /> Show their flight plans on my account</label>
       {data.why && <p className="vt-acct-note">{data.why}</p>}
       <p className="vt-acct-note">{data.list.ready ? `The list from ${data.list.published} is in use, good through ${data.list.good_through}.` : `Not ready: ${data.list.reason ?? "no list yet"}.`}</p>
       <form className="vt-acct-form" onSubmit={(e) => { e.preventDefault(); upload.mutate(); }}>
@@ -269,7 +269,7 @@ export default function ProfilePage({ me }: { me: Me }) {
             <Row title="Devices" note={p.keptDevices ? `${p.keptDevices} ${p.keptDevices === 1 ? "device stays" : "devices stay"} signed in for up to 30 days.` : "No device is set to stay signed in."}><Devices /></Row>
             <Row title="Map settings" note="Your view, units and watched planes, to carry from one device to another."><MapSettings savedAt={p.mapSavedAt} /></Row>
             <Row title="API keys" note={<>Use the data in your own software{limits ? <>, up to {limits.perMinute} requests a minute and {limits.perDay.toLocaleString("en-US")} a day</> : null}. <a href="/developers" onClick={go("/developers")}>How it works</a></>}><ApiKeys /></Row>
-            {p.plan === "owner" && <Row title="Private planes" note="Planes whose owners asked the FAA to keep their flights private. Nobody sees them on the site."><PrivatePlanesRow /></Row>}
+            {p.plan === "owner" && <Row title="Private planes" note="Planes whose owners asked to keep their flights private. Everyone sees them where public receivers hear them. Their flight plans are hidden."><PrivatePlanesRow /></Row>}
             <Row title="Delete account" note="Removes your account, name, watchlist, saved map and API keys. It can&rsquo;t be undone."><DeleteAccount allowed={p.canDelete} /></Row>
             <footer className="vt-acct-foot"><a href="/contact" onClick={go("/contact")}>Contact</a><a href="/terms">Terms</a></footer>
           </>

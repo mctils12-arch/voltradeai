@@ -35,8 +35,7 @@ import {
   type PlanContext, type PlanRequest, planContextFor,
 } from "./flightPlans";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
-import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
-import { isHidden } from "./hiddenAircraft";
+import { planHidden, PLAN_HELD_NOTE } from "./filedPlanPrivacy";
 import {
   readArchivedVersions, FPV_READBACK_MAX_FILES, type ArchivedFlight, type FlightVersions, type PlanVersion,
 } from "./flightPlanVersionStore";
@@ -386,7 +385,13 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
       offRoute: { ...r.offRoute, reason: "not assessed: the filed route it would be judged against is withheld" },
     };
   }
-  if (cs && ctx.holdPlan?.(cs)) {
+  // the plan on file, unless it is a listed aircraft's: that one is as if nobody had filed it
+  const onFile = cs ? ctx.own?.swim.lookup(cs, now) ?? ctx.swim.lookup(cs, now) : null;
+  /** may these versions be shown? `at` = when they were received */
+  const may = (registration: string | null, at: number): boolean => !!ctx.own
+    || (!planHidden({ callsign: cs, registration, hex: q.hex }, at / 1000) && !ctx.holdPlan?.(cs, registration));
+  const live = onFile && (ctx.own || !planHidden({ ...onFile, hex: q.hex })) ? onFile : null;
+  if (cs && ctx.holdPlan?.(cs) && ctx.holdPlan(cs, live?.registration)) {
     // held until the FAA's own list is in place: the same answer whether or not versions exist
     const r = emptyResponse(q, now, "withheld");
     return { ...r, honesty: `${PLAN_HELD_NOTE} ${PLAN_HISTORY_HONESTY_NONE}`, label: "WITHHELD — filed flight plans are shown for scheduled airline flights only for now" };
@@ -395,10 +400,8 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
   const store = ctx.versions ?? null;
   if (!store) return emptyResponse(q, now, "flight plan versions are not being recorded on this server");
 
-  // a hidden aircraft (hiddenAircraft.ts) goes on as one with no plan: the answer below says "none held"
-  const gone = isHidden({ hex: q.hex, callsign: cs });
-  const live = gone ? null : ctx.swim.lookup(cs, now);
-  const mem: FlightVersions | null = gone ? null : (live ? store.forKey(live.key) : null) ?? store.forCallsign(cs);
+  const held = ctx.own?.versions.forCallsign(cs) ?? (live ? store.forKey(live.key) : null) ?? store.forCallsign(cs);
+  const mem: FlightVersions | null = held && may(held.registration, held.lastChangeMs) ? held : null;
 
   // ── versions: memory, plus the disk tier where it can add something ──
   let versions: PlanVersion[] = mem ? mem.versions.slice() : [];
@@ -416,7 +419,8 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
       archive.note = `the on-disk versions could not be read (${e instanceof Error ? e.message : String(e)})`;
       archive.complete = false;
     }
-    if (read && gone) read = { ...read, flights: [] };
+    // a line from before a list came in, or one that does not say which charter it was, answers like none
+    if (read) read = { ...read, flights: read.flights.filter((x) => may(x.registration, x.versions[0]?.receivedAtMs ?? now)) };
     if (read) {
       archive.searched = true; archive.filesScanned = read.filesScanned; archive.complete = read.complete;
       let fl: ArchivedFlight | null = null;

@@ -36,7 +36,6 @@ import { archiveBaseDir } from "./datacoreArchive";
 // The fp-based disk path below remains for tests only.
 import { LAZY_TABLES } from "./lazyAssets";
 import { passAircraftArchive, type ArchiveRecord } from "./aircraftArchivePass";
-import { isHidden, nothingHidden } from "./hiddenAircraft";
 
 export interface HexSummary {
   i: string;            // icao24 (lowercase hex)
@@ -113,10 +112,7 @@ let cache: { at: number; hexes: HexSummary[] } | null = null;
  *  installed one (2026-12-09: /api/data/aircraft/hexes answers 503 warming
  *  instead of waiting 26 s for the archive). */
 export function peekAircraftHexes(): { hexes: HexSummary[]; as_of: string } | null {
-  if (!cache) return null;
-  // the list is six hours old at most; what may be shown is decided now
-  const hexes = nothingHidden() ? cache.hexes : cache.hexes.filter((h) => !isHidden({ hex: h.i }) && !(h.c ?? []).some((c) => isHidden({ callsign: c })));
-  return { hexes, as_of: new Date(cache.at).toISOString() };
+  return cache ? { hexes: cache.hexes, as_of: new Date(cache.at).toISOString() } : null;
 }
 
 /** Install a list built by the shared pass (aircraftArchiveWarm.ts). */
@@ -158,6 +154,5 @@ export function loadEntitySpine(fp?: string): Record<string, SpineRecord> | null
 export function entityForHex(hex: string, fp?: string): SpineRecord | null {
   const s = loadEntitySpine(fp);
   if (!s) return null;
-  const e = s[hex.toLowerCase()] || null;
-  return e && isHidden({ hex, registration: e.n_number }) ? null : e;
+  return s[hex.toLowerCase()] || null;
 }

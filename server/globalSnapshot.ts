@@ -220,6 +220,14 @@ export class GlobalSnapshot {
     return n;
   }
 
+  /** the newest row flying under this call sign */
+  byCallsign(callsign: string): SnapRow | null {
+    const cs = callsign.trim().toUpperCase();
+    let best: SnapRow | null = null;
+    for (const r of this.rowsByHex.values()) if (r.callsign && r.callsign.trim().toUpperCase() === cs && (!best || r.seenAt > best.seenAt)) best = r;
+    return best;
+  }
+
   /** Take rows out now (an aircraft that may no longer be shown); how many went. */
   drop(gone: (r: SnapRow) => boolean): number {
     let n = 0;

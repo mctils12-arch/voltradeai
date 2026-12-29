@@ -48,7 +48,6 @@ import { adsbLolGovernor, adsbLolKeyHeader, GOVERNED_PROVIDER_KEY, parseRetryAft
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { attachIntent, parseReadsbIntent } from "./aircraftIntent";
 import { markLaddRow, rawRowIsLadd } from "./laddRegistry";
-import { shownRows } from "./hiddenAircraft";
 import { licenceGate } from "./providers/aircraft/licenceGate";
 import { TURN_ORDER, providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
@@ -213,8 +212,7 @@ const strArrOrNull = (x: any): string[] | null =>
  *  airplaneslive | adsbfi) so the ODbL adsb.lol-only subset is a single
  *  provable filter — provenance is a real field, never inferred later. */
 export function mapPointAircraft(raw: any, arrKey: string, provider?: string): any[] {
-  // an aircraft on the FAA's private list is dropped here, before any path keeps or shows it
-  return shownRows(((raw?.[arrKey] as any[]) || []).slice(0, 10000).map((a: any) => {
+  return ((raw?.[arrKey] as any[]) || []).slice(0, 10000).map((a: any) => {
     // alt_baro drops out of readsb rows for stretches while alt_geom (GNSS
     // altitude — also a real broadcast field) stays present; a null here
     // NaN-gapped the 3D track curtain at the live end even though the plane
@@ -287,7 +285,7 @@ export function mapPointAircraft(raw: any, arrKey: string, provider?: string): a
     // provider: remembered under a symbol key too, for laddRegistry.ts
     if (rawRowIsLadd(a)) markLaddRow(row);
     return row;
-  }).filter((a: any) => a.lat != null && a.lon != null));
+  }).filter((a: any) => a.lat != null && a.lon != null);
 }
 
 /** Merge per-disc aircraft lists, deduping by icao24 (discs overlap by
