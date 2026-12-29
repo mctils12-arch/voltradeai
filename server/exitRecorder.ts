@@ -192,6 +192,8 @@ export interface ExitRecorder {
   /** a clean end is about to happen (signal name, or "uncaught exception") */
   end(kind: string): void;
   status(): RestartStatus;
+  /** the process before this one ended in a crash or a kill, not on a requested stop */
+  afterCrash(): boolean;
 }
 
 /** The process's one recorder, set by the orchestrator when it creates it.
@@ -208,8 +210,19 @@ export function markBootStage(name: string): void {
   if (active) active.stage(name);
 }
 
+/** Did this process follow one that crashed or was killed? False on a release
+ *  (SIGTERM), on a volume's first boot, and until the orchestrator has set the
+ *  recorder. server/firstTick.ts asks before it starts work soon after a boot. */
+export function bootAfterCrash(): boolean {
+  return active ? active.afterCrash() : false;
+}
+
+/** The ends written by a requested stop (bot.ts gracefulShutdown). */
+const REQUESTED_ENDS: readonly string[] = ["SIGTERM", "SIGINT"];
+
 export function createExitRecorder(opts: RecorderOpts): ExitRecorder {
   let state: RecorderState = emptyState();
+  let crashedBefore = false;
   let faults = 0;
 
   const safeSample = (): MemorySample | null => {
@@ -240,6 +253,7 @@ export function createExitRecorder(opts: RecorderOpts): ExitRecorder {
       }
       let found: UncleanExit | null = null;
       const pb = prior.boot;
+      crashedBefore = !!pb && !(pb.end && REQUESTED_ENDS.includes(pb.end.kind));
       if (pb && !pb.end) {
         const bootMs = ms(pb.at), aliveMs = ms(pb.lastAliveAt);
         found = {
@@ -286,6 +300,9 @@ export function createExitRecorder(opts: RecorderOpts): ExitRecorder {
       if (!state.boot || state.boot.end) return;
       state.boot.end = { kind: String(kind).slice(0, 60), at: iso(opts.now()) };
       save();
+    },
+    afterCrash() {
+      return crashedBefore;
     },
     status() {
       const now = opts.now();

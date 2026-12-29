@@ -30,6 +30,7 @@
  */
 import fs from "fs";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { WALKFORWARD_ENV_CAPS, type RunOutcome, type WalkforwardExec } from "./walkforward";
@@ -163,7 +164,7 @@ export function filings13fClustersStatus(env: Record<string, string | undefined>
 
 let booted = false;
 
-/** Nightly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Nightly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootFilings13fClusters(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -194,5 +195,6 @@ export function bootFilings13fClusters(env: NodeJS.ProcessEnv = process.env): vo
       running = false;
     }
   };
+  scheduleFirstTick("filings13f_clusters_nightly", () => { void tick(); });
   setInterval(() => { void tick(); }, FILINGS13F_CLUSTERS_TICK_MS).unref?.();
 }

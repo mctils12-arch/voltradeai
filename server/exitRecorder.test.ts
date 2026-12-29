@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  createExitRecorder, exitRecorderFile, setActiveRecorder, markBootStage, parseState, describeUnclean, EXIT_RECORDER_FILE, UNCLEAN_EXIT, RESTART_BURST,
+  createExitRecorder, exitRecorderFile, setActiveRecorder, bootAfterCrash, markBootStage, parseState, describeUnclean, EXIT_RECORDER_FILE, UNCLEAN_EXIT, RESTART_BURST,
   ALIVE_INTERVAL_MS, BURST_BOOTS, BURST_WINDOW_MS, KEEP_MS, UNCLEAN_MAX, RAILWAY_MAX_RETRIES,
   type RecorderFs, type MemorySample,
 } from "./exitRecorder";
@@ -62,6 +62,26 @@ test("an uncaught exception already has its own audit row: marked as an end, not
   const a = w.boot(); a.begin(); a.end("uncaught exception");
   w.clock.t += 5_000;
   assert.equal(w.boot().begin().unclean, null);
+});
+
+test("afterCrash: a release or a first boot is not a crash; a kill or an uncaught exception is", () => {
+  const w = world();
+  const first = w.boot(); first.begin();
+  assert.equal(first.afterCrash(), false, "first boot on the volume");
+  first.end("SIGTERM");
+  const released = w.boot(); released.begin();
+  assert.equal(released.afterCrash(), false, "after a release");
+  const killed = w.boot(); killed.begin();
+  assert.equal(killed.afterCrash(), true, "the one before had no end");
+  killed.end("uncaught exception");
+  const threw = w.boot(); threw.begin();
+  assert.equal(threw.afterCrash(), true, "the one before threw");
+  try {
+    setActiveRecorder(null);
+    assert.equal(bootAfterCrash(), false, "no recorder yet");
+    setActiveRecorder(threw);
+    assert.equal(bootAfterCrash(), true);
+  } finally { setActiveRecorder(null); }
 });
 
 test("a killed process is reported by the next boot with when, how long, which stage and its memory", () => {

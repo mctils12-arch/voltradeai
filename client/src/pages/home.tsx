@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
-import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
+import { CircleUserRound, BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { onSessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import type { AnalyzeSection } from "./analyze";
@@ -308,6 +308,17 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setSessionNotice(SESSION_EXPIRED_NOTICE);
     setShowLogin(true);
   }), []);
+  // Everything here needs an account (2026-12-28): a sign-in that ended without any
+  // request saying so (App re-reads it every few minutes) opens the same view.
+  const wasSignedIn = useRef(authenticated);
+  useEffect(() => {
+    if (wasSignedIn.current && !authenticated) {
+      setPendingTab(tabRef.current);
+      setSessionNotice(SESSION_EXPIRED_NOTICE);
+      setShowLogin(true);
+    }
+    wasSignedIn.current = authenticated;
+  }, [authenticated]);
 
   // a panel of the map asks for the sign-in view (lib/askSignIn): it is drawn over the map, which stays as it is
   useEffect(() => onAskSignIn(() => {
@@ -394,8 +405,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
     forgetChat();
-    queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-    setActiveTab("analyze");
+    window.location.assign("/"); // a full load: nothing the account saw stays on the page
   };
 
   // ── The Trade world (2026-10-29, human: "it needs to look like the bot UI
@@ -414,7 +424,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     <>
       <div style={{ position: "fixed", top: 16, left: 16, zIndex: 9990 }}>
         <button
-          onClick={() => { setShowLogin(false); setSessionNotice(null); }}
+          onClick={() => { if (!authenticated) { navigate("/"); return; } setShowLogin(false); setSessionNotice(null); }}
           style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "8px 16px", borderRadius: 3,
@@ -568,6 +578,11 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               several components that didn't render cleanly. Keeping the
               `dark` state variable as a constant `true` so per-theme
               conditional code below remains valid without rewriting it. */}
+          {authenticated && (
+            <button className="theme-toggle-btn" onClick={() => navigate("/profile")} aria-label="Your profile" title="Your profile">
+              <CircleUserRound size={16} />
+            </button>
+          )}
           {authenticated ? (
             <button
               className="theme-toggle-btn"
@@ -609,6 +624,11 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
             <Info size={15} />
           </a>
           {/* Light/dark toggle removed 2026-05-03 — dark-only UI */}
+          {authenticated && (
+            <button className="theme-toggle-btn" onClick={() => navigate("/profile")} aria-label="Your profile">
+              <CircleUserRound size={16} />
+            </button>
+          )}
           {authenticated ? (
             <button className="theme-toggle-btn" onClick={handleLogout} aria-label="Sign out">
               <LogOut size={15} />
@@ -749,6 +769,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                   </section>
                   {/* a phone on its side has no top bar (phoneLayout.css): its two buttons are here */}
                   <div className="mobile-more-account">
+                    <button className="mobile-more-item" onClick={() => navigate("/profile")}><CircleUserRound size={20} /><span>Your profile</span></button>
                     <a className="mobile-more-item" href="/#bot"><Info size={20} /><span>About the Bot</span></a>
                     <button className="mobile-more-item"
                             onClick={() => { setMobileMoreOpen(false); if (authenticated) void handleLogout(); else setShowLogin(true); }}>

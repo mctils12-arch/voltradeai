@@ -30,7 +30,6 @@ export interface ScreensDeps {
   root: HTMLElement; get: Fetcher; save?: Saver;
   /** a plane was tapped: open it, with that flight when one was tapped */
   open(seed: PlaneSeed, trip?: Trip): void;
-  signIn(): void;
   kept(key: string): string | null; keep(key: string, v: string): void;
 }
 const TYPES = "plane-types";
@@ -80,13 +79,14 @@ export function startScreens(d: ScreensDeps) {
     if (p.state === "ground") return row(picture(p.type), p.reg, spot ? `At ${spot}` : name || "On the ground", "On the ground", "", seen && `Seen ${seen}`, k);
     return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : last ? tripWords(last) : name || (flightsIn ? "No flights seen yet" : ""), spot ? "Landed" : p.seenMs ? "Last seen" : name && flightsIn ? "No flights seen yet" : "", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
   };
-  const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;
+  // the page needs an account (App.tsx); the saved planes are the owner's (server/trackedAccess.ts)
+  const notYours = `<div class="empty"><b>No fleet on this account</b><p>For now, saved planes show only on the site owner's account.</p></div>`;
   function paint() {
     const now = Date.now();
     $("add").hidden = !mine || !d.save; $("seg").hidden = !mine?.length;
     for (const b of d.root.querySelectorAll<HTMLElement>("#seg button")) b.setAttribute("aria-pressed", String(b.dataset.seg === seg));
     const past = pastFlights(mine);
-    html("planes", state === "loading" ? `<div class="msg">Loading your planes</div>` : state === "error" ? `<div class="msg">Can't reach your site. Trying again.</div>` : mine === null ? signIn
+    html("planes", state === "loading" ? `<div class="msg">Loading your planes</div>` : state === "error" ? `<div class="msg">Can't reach your site. Trying again.</div>` : mine === null ? notYours
       : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>Tap the plus to add a tail number.</p></div>`
       : seg === "planes" ? mine.map((p) => line(p, now)).join("")
       : past.length ? past.map(({ plane: p, trip: t }, i) => `<button class="flight" data-past="${i}"><span class="day">${esc(dayWord(t.start_t * 1000, now))}</span><span class="who"><b>${esc(t === openTrip(p) && legs.get(p.reg) ? legWords(legs.get(p.reg)!) : tripWords(t))}</b><span class="num">${esc(p.reg)}</span></span><span class="when">${esc(t === openTrip(p) ? "Flying" : tripTime(t))}</span></button>`).join("")
@@ -102,7 +102,7 @@ export function startScreens(d: ScreensDeps) {
     text("dayS", mine === null && state === "ok" ? "" : "Recorded flights and plans filed with the FAA");
     html("days", !mine?.length ? "" : [-3, -2, -1, 0, 1].map((k) => { const t = dayStart(now, k); return `<button data-day="${k}" aria-pressed="${k === day}"><span>${at(t, { weekday: "short" })}</span><b>${at(t, { day: "numeric" })}</b><span>${inDay(k).length}</span></button>`; }).join(""));
     const card = (s: Stop, i: number) => `<button class="stop" data-stop="${i}"><span class="num">${esc(s.state === "air" && !s.open ? "Now" : clock(s.t))}</span><span class="who"><b>${esc(s.words)}</b><span>${esc([s.reg, modelName(s.type)].filter(Boolean).join(", "))}</span><span class="${s.state === "air" ? "go" : ""}">${s.state === "air" ? `In flight${s.endMs ? `, lands ${clock(s.endMs)}` : ""}${s.open && !s.began ? `. First seen ${clock(s.t)}` : ""}` : s.state === "filed" ? "Filed with the FAA" : esc(s.trip ? tripState(s.trip) : "")}</span></span></button>`;
-    html("stops", state === "loading" ? `<div class="msg">Loading</div>` : mine === null ? signIn : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>Add your planes on the Fleet screen.</p></div>`
+    html("stops", state === "loading" ? `<div class="msg">Loading</div>` : mine === null ? notYours : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>Add your planes on the Fleet screen.</p></div>`
       : `${shownStops.map(card).join("") || `<div class="empty"><b>${day > 0 ? "Nothing filed yet" : "No flights"}</b><p>${day > 0 ? "A flight shows here once its plan is filed with the FAA." : day === 0 ? "Nothing flown or filed so far today." : "None recorded that day."}</p></div>`}<p class="note2">${ic(ICON.cal, 18)}<span>Your trip schedule isn't connected yet, so trips that aren't filed don't show.</span></p>`);
   }
 
@@ -115,7 +115,6 @@ export function startScreens(d: ScreensDeps) {
   const seedOf = (p: MyPlane): PlaneSeed | null => (p.hex ? { hex: p.hex, reg: p.reg, callsign: p.callsign, type: p.type } : null);
   const tap = (e: Event) => {
     const b = (e.target as Element).closest<HTMLElement>("button"); if (!b) return; const x = b.dataset;
-    if (x.signin != null) return d.signIn();
     if (x.seg) { seg = x.seg as typeof seg; return paint(); }
     if (x.day) { day = Number(x.day); return paint(); }
     const f = x.past ? pastFlights(mine)[Number(x.past)] : null, s = x.stop ? shownStops[Number(x.stop)] : null, p = f?.plane ?? mine?.find((q) => q.reg === (x.reg ?? s?.reg)), seed = p && seedOf(p);

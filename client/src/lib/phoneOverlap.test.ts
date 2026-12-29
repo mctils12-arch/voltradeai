@@ -104,7 +104,7 @@ test("RATCHET 3, the layers sheet: the north-lock button takes the strip of map 
   assert.ok(flat.includes(`${SHEET} .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }`));
   assert.equal(68 + 44 + 8, 120);
   // the selector is the north-lock button's own mark: the switch (a .vt-nav-fab too) is not moved by it
-  assert.equal((cluster.match(/data-vt-nav-fab/g) || []).length, 2, "the north-lock button and its space form (FLY HOME), nothing else");
+  assert.equal((cluster.match(/data-vt-nav-fab/g) || []).length, 1, "the north-lock button, on the Earth and in space, nothing else");
   const sw = cluster.slice(cluster.indexOf("const viewSwitchBtn ="), cluster.indexOf("if (minChipActive) {"));
   assert.ok(sw.length > 100 && !sw.includes("data-vt-nav-fab"), "the 2D / 3D switch carries the north-lock button's mark");
   // it outranks the Time Machine's and the analyst's rules for the same button (either sheet open beside the layers sheet)
@@ -116,9 +116,9 @@ test("RATCHET 3, the layers sheet: the north-lock button takes the strip of map 
   assert.equal(12 + 44 + 12, 68);
   for (const w of [320, 360, 375, 390, 412, 639]) assert.ok(w - Math.min(320, w - 68) >= 68, `${w} px: the strip is ${w - Math.min(320, w - 68)} px`);
   assert.equal(Math.min(320, 390 - 68), 320, "at 390 and wider the sheet is as wide as it was");
-  // in space the same button is the FLY HOME pill, too wide for the strip: a round button, its two words on two lines
-  assert.ok(block.includes(`${SHEET} .vt-nav-flyhome { width: 44px; padding: 0; border-radius: 50%; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0.5px; }`));
-  assert.match(cluster, /<button className="vt-nav-fab vt-nav-flyhome" data-vt-nav-fab/);
+  // in space the same two spots: the north-lock button, and home where the 2D / 3D switch has nothing to switch
+  assert.match(cluster, /<button type="button" className="vt-nav-fab vt-nav-viewfab" data-vt-nav-home/);
+  assert.equal((cluster.match(/\{suspended \? homeFab : viewSwitchBtn\("fab"\)\}/g) || []).length, 2, "full and minimized");
   // the room at the foot of the sheet is still there: with the search's own sheet open the pair rests on it
   assert.match(css, /@media \(max-width: 639px\) \{\s*\.vt-layer-panel \{ padding-bottom: 152px; scroll-padding-bottom: 152px; \}\s*\}/);
   assert.ok(SHEET.includes(':not([data-vt-search-open="true"])'));
