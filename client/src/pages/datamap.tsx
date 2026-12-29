@@ -3004,6 +3004,9 @@ const LegendPanel = memo(function LegendPanel({
 /** the water-label check (places_water.json), fetched once per page load */
 let placesWaterData: PlacesWaterData | null = null;
 
+/** a map this low has no room for the Legend beside an inspected craft */
+const SHORT_MAP_PX = 640;
+
 export default function DataMapPage() {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -3427,6 +3430,14 @@ export default function DataMapPage() {
       return next;
     });
   }, []);
+  // On a short window (a laptop at 150% shows about 550 px) the card, the Legend and the button column leave no room for
+  // an inspected craft: the Legend folds to its bar for the length of it, and opens again on a press or when it is over.
+  // His own choice, saved above, is not touched.
+  const [legendTucked, setLegendTucked] = useState(false);
+  const legendShown = legendOpen && !legendTucked;
+  const setLegendShown: typeof setLegendOpenPersist = useCallback((v) => {
+    if (legendTucked) { setLegendTucked(false); setLegendOpenPersist(true); } else setLegendOpenPersist(v);
+  }, [legendTucked, setLegendOpenPersist]);
   // auto-hiding map controls (lib/chromeAutoHide.ts): the page root carries data-vt-chrome
   const chromeRef = useChromeAutoHide();
   const legendFloatRef = useRef<HTMLDivElement | null>(null);
@@ -3450,7 +3461,7 @@ export default function DataMapPage() {
   useEffect(() => {
     const el = legendFloatRef.current;
     if (el && !applyPanelPos(el, "legend-float")) clearPanelPos(el);
-  }, [legendOpen, mapReady]);
+  }, [legendShown, mapReady]);
   // WHEEL PASS-THROUGH (2026-08-13 live report: "i cant see space it wont
   // let me zoom out" — the legend's overflow body swallowed every wheel
   // over its 272px × 46vh box, so zooming with the cursor there did
@@ -5899,6 +5910,10 @@ export default function DataMapPage() {
   const inspectRef = useRef<{ id: string; back: number; craftBack?: number; pitch: number } | null>(null);
   const heldGlideRef = useRef<HeldGlide | null>(null);
   const [inspecting, setInspecting] = useState(false);
+  useEffect(() => {
+    const box = mapRef.current?.getContainer();
+    setLegendTucked(inspecting && !!box && box.clientWidth >= 768 && box.clientHeight < SHORT_MAP_PX);
+  }, [inspecting]);
   const selectedShip = () => (detailRef.current?.kind === "vessel" ? String(detailRef.current.trailId ?? "") || null : null);
   const setInspect = (v: typeof inspectRef.current) => {
     inspectRef.current = v;
@@ -6112,7 +6127,7 @@ export default function DataMapPage() {
     if (legend) mo?.observe(legend, { attributes: true, attributeFilter: ["style", "data-vt-crowded"] });
     return () => { gone = true; ro?.disconnect(); mo?.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay]);
+  }, [detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay, legendTucked]);
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
   const resumeFollow = (as?: ViewBefore | null) => {
     const map = mapRef.current;
@@ -20336,7 +20351,7 @@ export default function DataMapPage() {
           </div>
           <LegendPanel
             aeroLegendTitle={aeroBadgeInfo?.title ?? null} aeroLegendEdition={aeroBadgeInfo?.edition ?? null}
-            legendOpen={legendOpen} setLegendOpen={setLegendOpenPersist}
+            legendOpen={legendShown} setLegendOpen={setLegendShown}
             enabled={enabled} airFilter={airFilter} setAirFilter={setAirFilter}
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
             vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate} sstDate={sstDate} salinity={salinity}
