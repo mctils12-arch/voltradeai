@@ -73,12 +73,7 @@ import {
   type Rig,
 } from "@/lib/cameraRig";
 import { heldKeyId, isShortcut, mapTakesKey, zoomKeySign } from "@/lib/mapKeys";
-import type { CraftCamera } from "@/lib/orbital/craftCamera";
-
-export /** each 160ms space-hold repeat applies this fraction of one zoom level:
- *  0.42 x (1000/160) ≈ 2.6 levels/s — the moon.html hold rate, here eased by
- *  the space frame's zoom glide into one continuous flight. */
-const SPACE_HOLD_TICK_SCALE = 0.42;
+import type { ButtonCamera } from "@/lib/celestial/spaceFrame";
 
 /** what a click with no pointer and no key behind it (a screen reader) does on a hold button: this long a hold */
 const TAP_HOLD_S = 0.15;
@@ -101,8 +96,14 @@ interface MapNavClusterProps {
   map: maplibregl.Map | null;
   /** true once the map fired ready (the cluster stays inert before). */
   mapReady: boolean;
-  /** the space frame owns the camera — cluster hides & rig stays passive. */
+  /** the view is out in space: the same buttons, keys and compass drive the space camera (`craftCamera`), and the rig
+   *  writes nothing. Until 2026-12-29 only the zoom buttons were left there (owner: "i want the same controls in space
+   *  vs the moon idk if the compass still works"). */
   suspended?: boolean;
+  /** in space: whose north the compass shows, or null where a body has none (the dial steps aside). */
+  northOf?: string | null;
+  /** in space: the frame turns the dial through this, every time its view turns. */
+  dialRef?: { current: ((bearingDeg: number) => void) | null };
   /** zoom-out pressed at the map's zoom floor — the continuous-zoom seam
    *  (space-frame entry). Return true when the seam consumed the step. */
   onZoomOutAtFloor?: () => boolean;
@@ -121,10 +122,10 @@ interface MapNavClusterProps {
    *  input; the 300ms fallback tick lurched instead — the 2026-07-21
    *  'moving all over the place' video). */
   followActive?: boolean;
-  /** the satellite camera while a satellite lock is on, else null. It owns the
+  /** the space camera out in space, the satellite camera while a satellite lock is on, else null. It owns the
    *  view then: every button, key and the dial move IT, and the rig writes
    *  nothing (two writers on one camera is what broke the lock before). */
-  craftCamera?: () => CraftCamera | null;
+  craftCamera?: () => ButtonCamera | null;
   /** true while the hand (a drag on a centered plane, two fingers) or a
    *  flight has the camera: the rig stands still, since its jumpTo would end
    *  the gesture, and glides back to its target after (lib/centreHold.ts).
@@ -145,13 +146,6 @@ interface MapNavClusterProps {
    *  (default) = MapLibre's native gestures untouched: left-drag PANS,
    *  the standard map feel (human directive 2026-07-20). */
   dragScheme?: boolean;
-  /** suspended (space-frame) mode: the rig is inert but zoom buttons stay —
-   *  each press forwards one seam step to the space camera (out = true). */
-  /** space-mode zoom. `scale` is the fraction of one zoom level (x2) this
-   *  call should apply: 1 for a discrete press, SPACE_HOLD_TICK_SCALE for
-   *  each 160ms hold repeat — so holding is a continuous ~2.6 levels/s glide
-   *  instead of x2 teleports (2026-07-31 "laggy...not smooth"). */
-  onSuspendedZoom?: (out: boolean, scale?: number) => void;
   /** suspended mode FLY HOME — a continuous flight back through the seam
    *  (the space frame's Escape behavior, given a button so the controls
    *  never "go away when you zoom out" — live report 2026-07-20). */
@@ -185,10 +179,11 @@ export default function MapNavCluster({
   heldGlide,
   onFollowFrame,
   onRecenter,
-  onSuspendedZoom,
   onSuspendedReset,
   dragScheme = false,
   viewSwitch: viewSwitchState,
+  northOf = null,
+  dialRef,
 }: MapNavClusterProps) {
   // out in space the globe is drawn whatever is saved, and it cannot be switched there
   const viewSwitch = viewSwitchState && { ...viewSwitchState, inSpace: !!suspended };
@@ -212,7 +207,7 @@ export default function MapNavCluster({
   followRef.current = followTarget;
   const craftRef = useRef(craftCamera);
   craftRef.current = craftCamera;
-  const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
+  const craft = (): ButtonCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
   const viewPadRef = useRef(viewPad);
@@ -285,15 +280,17 @@ export default function MapNavCluster({
   const fabRingRef = useRef<SVGGElement | null>(null);
   useEffect(() => {
     if (!map || !mapReady) return;
-    const paint = () => {
-      const b = -map.getBearing();
+    const turn = (b: number) => {
       ringRef.current?.setAttribute("transform", `rotate(${b} 46 46)`);
       fabRingRef.current?.setAttribute("transform", `rotate(${b} 12 12)`);
     };
-    paint();
+    const paint = () => { if (!suspendedRef.current) turn(-map.getBearing()); };
+    if (dialRef) dialRef.current = (bearing) => turn(-bearing);
+    if (suspended) turn(-(craft()?.bearingTarget ?? 0)); else paint();
     map.on("move", paint);
-    return () => { try { map.off("move", paint); } catch {} };
-  }, [map, mapReady]);
+    return () => { if (dialRef) dialRef.current = null; try { map.off("move", paint); } catch {} };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, mapReady, suspended, northOf, minChipActive]);
 
   // NORTH LOCK (human 2026-07-20): the phone's single control. Tap = face
   // north; when already squared on a 90° step, each tap turns one quarter
@@ -304,11 +301,11 @@ export default function MapNavCluster({
   const tapNorthCycle = () => {
     if (!map) return;
     try {
-      const raw = ((map.getBearing() % 360) + 360) % 360;
+      const c = craft();
+      const raw = (((suspended && c ? c.bearingTarget : map.getBearing()) % 360) + 360) % 360;
       const nearest = Math.round(raw / 90) * 90;
       const onStep = Math.abs(raw - nearest) < 2;
       const target = onStep ? (nearest + 90) % 360 : 0;
-      const c = craft();
       if (c) { c.faceBearing(target); return; }
       wake(); // re-seeds goals from the live camera when passive
       const r = rig();
@@ -372,7 +369,7 @@ export default function MapNavCluster({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       dtRef.current = dt;
-      if (suspendedRef.current) { activeRef.current = false; lockRef.current = null; return; }
+      if (suspendedRef.current && !craft()) { activeRef.current = false; lockRef.current = null; return; } // still on its way
       if (craft()) { // held buttons and keys turn the satellite camera; its own frame draws it
         syncFromMap(); // a plane follow left behind starts again from the view it is given
         heldRef.current.tick(dt);
@@ -537,7 +534,7 @@ export default function MapNavCluster({
     // floor is the seam's job; we skip so it can act).
     const onKeyDown = (e: KeyboardEvent) => {
       if (isShortcut(e)) keysRef.current.clear(); // the browser may keep the other key's "up" to itself
-      if (suspendedRef.current || !mapTakesKey(e, window.location.hash)) return;
+      if ((suspendedRef.current && !craft()) || !mapTakesKey(e, window.location.hash)) return;
       const k = e.key.toLowerCase();
       if (!(k in keyFns)) return;
       if ((k === "-" || k === "_") && atZoomFloor()) return; // seam owns zoom-out at the floor
@@ -674,23 +671,12 @@ export default function MapNavCluster({
     };
   };
 
-  // space-mode hold-repeat (interval-based — the rig loop is off in space;
-  // the space camera takes discrete seam impulses)
-  const spaceIvRef = useRef<number | null>(null);
-  const stopSpaceHold = () => {
-    if (spaceIvRef.current != null) {
-      window.clearInterval(spaceIvRef.current);
-      spaceIvRef.current = null;
-    }
-  };
-  useEffect(() => () => stopSpaceHold(), []);
-
   // GLOBAL RELEASE FAILSAFES (latch bug, round 3): any pointer release
   // anywhere, a lost tab, or a window blur stops every held button — a
   // missed per-button pointerup can never leave the camera spinning. Blur/
   // hidden also drop held KEYS (their keyup would never arrive).
   useEffect(() => {
-    const stopAll = () => { heldRef.current.clear(); stopSpaceHold(); };
+    const stopAll = () => { heldRef.current.clear(); };
     const stopAllAndKeys = () => { stopAll(); keysRef.current.clear(); };
     const onVis = () => { if (document.hidden) stopAllAndKeys(); };
     window.addEventListener("pointerup", stopAll, { capture: true });
@@ -974,11 +960,22 @@ export default function MapNavCluster({
     </button>
   );
 
+  /** in space the compass is the body's own (Moon's, Saturn's…), and steps aside where a body has no known axis */
+  const dial = !suspended || northOf != null;
+  const north = suspended && northOf ? `${northOf}'s north` : "north";
+  /** a phone in space: the 2D / 3D switch has nothing to switch there, so its spot is the way home */
+  const homeFab = (
+    <button type="button" className="vt-nav-fab vt-nav-viewfab" data-vt-nav-home title="Fly home to the live map" aria-label="Fly home to the live map"
+            onClick={() => onSuspendedReset?.()}>
+      <Icon d="M4 11.5 12 4l8 7.5|M6.5 10v9.5h11V10" size={20} sw={1.8} />
+    </button>
+  );
+
   if (minChipActive) {
     // minimized: one compass chip, still draggable/remembered; click restores
     return (
       <>
-        {viewSwitchBtn("fab")}
+        {suspended ? homeFab : viewSwitchBtn("fab")}
         <div ref={rootRef} className="vt-nav-cluster" data-vt-nav data-vt-nav-min>
           <div className="vt-nav-card vt-nav-chiprow" {...navDrag}
                style={{ cursor: navLocked ? "default" : "grab", touchAction: "none" }}
@@ -998,60 +995,6 @@ export default function MapNavCluster({
     );
   }
 
-  if (suspended) {
-    // space frame owns the camera — the rig stays inert, but button zoom
-    // survives (the old NavigationControl kept working in space; the seam's
-    // per-press nudge moves with the cluster). HOLD repeats (160ms seam
-    // impulses), and FLY HOME gives the space view a reset — the controls
-    // never "go away when you zoom out" (live report 2026-07-20).
-    const spaceHoldProps = (out: boolean) => ({
-      onPointerDown: (e: React.PointerEvent) => {
-        e.preventDefault();
-        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        stopSpaceHold();
-        onSuspendedZoom?.(out, 1);
-        spaceIvRef.current = window.setInterval(() => onSuspendedZoom?.(out, SPACE_HOLD_TICK_SCALE), 160);
-      },
-      onPointerUp: stopSpaceHold,
-      onPointerCancel: stopSpaceHold,
-      onLostPointerCapture: stopSpaceHold,
-      ...pressProps(() => onSuspendedZoom?.(out, 1), stopSpaceHold, () => onSuspendedZoom?.(out, 1)),
-    });
-    return (
-      <>
-        {/* phone: just the way home (pinch covers zoom; the cluster is
-            hidden <640px) — the space view must never strand a phone user */}
-        <button className="vt-nav-fab vt-nav-flyhome" data-vt-nav-fab
-                title="Fly home to the live map" aria-label="Fly home to the live map"
-                onClick={() => onSuspendedReset?.()}>
-          FLY HOME
-        </button>
-        {viewSwitchBtn("fab")}
-        <div ref={rootRef} className="vt-nav-cluster" data-vt-nav role="group" aria-label="Space view navigation">
-        {gripRow}
-        <div className="vt-nav-lbl">ZOOM</div>
-        <div className="vt-nav-card vt-nav-btncol">
-          <div className="vt-nav-row">
-            <button className="vt-nav-btn" data-vt-nav-zoomin title="Zoom in (hold)" aria-label="Zoom in"
-                    {...spaceHoldProps(false)}>
-              <Icon d="M12 5v14M5 12h14" size={15} sw={2.2} />
-            </button>
-            <button className="vt-nav-btn" data-vt-nav-zoomout title="Zoom out (hold)" aria-label="Zoom out"
-                    {...spaceHoldProps(true)}>
-              <Icon d="M5 12h14" size={15} sw={2.2} />
-            </button>
-          </div>
-        </div>
-        {viewSwitchBtn("cluster")}
-        <button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset
-                title="Fly home to the live map" onClick={() => onSuspendedReset?.()}>
-          FLY HOME
-        </button>
-        </div>
-      </>
-    );
-  }
-
   const holdRot = (sign: 1 | -1): HoldFn => (dt) => turnBy(sign * RIG_ROTATE_DEG_S * dt);
   const holdTilt = (sign: 1 | -1): HoldFn => (dt) => tiltBy(sign * RIG_TILT_DEG_S * dt);
   const holdZoom = (sign: 1 | -1): HoldFn => (dt) => { zoomBy(sign * RIG_ZOOM_LEVELS_S * dt); };
@@ -1065,8 +1008,8 @@ export default function MapNavCluster({
           The needle tracks the live bearing; tap = face north; when
           already squared, each tap turns 90° further. CSS decides when
           this shows (<640px, or analyst open ≤1279px). */}
-      <button className="vt-nav-fab" data-vt-nav-fab aria-label="Rotate view: face north, then 90° steps"
-              title="Tap: face north · tap again: turn 90°" onClick={tapNorthCycle}>
+      {dial && <button className="vt-nav-fab" data-vt-nav-fab aria-label={`Rotate view: face ${north}, then 90° steps`}
+              title={`Tap: face ${north} · tap again: turn 90°`} onClick={tapNorthCycle}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
           <g ref={fabRingRef}>
             <circle cx="12" cy="12" r="9" />
@@ -1074,11 +1017,11 @@ export default function MapNavCluster({
             <path d="M12 19.4 9.7 12l2.3 1.4 2.3-1.4z" fill="currentColor" stroke="none" opacity="0.65" />
           </g>
         </svg>
-      </button>
-      {viewSwitchBtn("fab")}
-      <div ref={rootRef} className="vt-nav-cluster" data-vt-nav role="group" aria-label="Map navigation">
+      </button>}
+      {suspended ? homeFab : viewSwitchBtn("fab")}
+      <div ref={rootRef} className="vt-nav-cluster" data-vt-nav role="group" aria-label={suspended ? "Space view navigation" : "Map navigation"}>
         {gripRow}
-        <div className="vt-nav-compass" data-vt-nav-compass title="Drag to rotate · click N to reset"
+        {dial && <div className="vt-nav-compass" data-vt-nav-compass title={suspended ? `Drag to turn · click: ${north} up` : "Drag to rotate · click N to reset"}
              onPointerDown={onDialDown} onPointerMove={onDialMove}
              onPointerUp={onDialUp} onPointerCancel={onDialUp}>
           <svg viewBox="0 0 92 92">
@@ -1092,7 +1035,8 @@ export default function MapNavCluster({
             </g>
             <path d="M46 40 l4 9 -4 -2.4 -4 2.4 z" fill="#dfe8f5" />
           </svg>
-        </div>
+        </div>}
+        {suspended && dial && <div className="vt-nav-lbl" data-vt-nav-north>{northOf?.toUpperCase()}'S NORTH</div>}
         <div className="vt-nav-lbl">ROTATE · TILT</div>
         <div className="vt-nav-card vt-nav-btncol">
           <div className="vt-nav-row">
@@ -1131,8 +1075,9 @@ export default function MapNavCluster({
           <span />
         </div>
         {viewSwitchBtn("cluster")}
-        <button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset title="Reset view" onClick={resetView}>
-          RESET VIEW
+        <button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset title={suspended ? "Fly home to the live map" : "Reset view"}
+                onClick={suspended ? () => onSuspendedReset?.() : resetView}>
+          {suspended ? "FLY HOME" : "RESET VIEW"}
         </button>
       </div>
     </>

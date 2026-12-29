@@ -25,6 +25,7 @@ import { METRIC, getGauge, resetMetrics } from "./perfMetrics.ts";
 
 import * as satLayer from "../lib/orbital/satLayer.ts";
 import * as arcLayer from "../lib/orbital/arcLayer.ts";
+import * as groundDotLayer from "../lib/orbital/groundDotLayer.ts";
 import * as modelLayer from "../lib/orbital/modelLayer.ts";
 import * as starLayer from "../lib/orbital/starLayer.ts";
 import * as airLayer from "../lib/air/airLayer.ts";
@@ -178,6 +179,7 @@ test("disposeAllLayers isolates a throwing layer so one bad teardown cannot stra
 const REAL_LAYERS: [string, Record<string, unknown>][] = [
   ["satLayer", satLayer as unknown as Record<string, unknown>],
   ["arcLayer", arcLayer as unknown as Record<string, unknown>],
+  ["groundDotLayer", groundDotLayer as unknown as Record<string, unknown>],
   ["modelLayer", modelLayer as unknown as Record<string, unknown>],
   ["starLayer", starLayer as unknown as Record<string, unknown>],
   ["airLayer", airLayer as unknown as Record<string, unknown>],
@@ -201,6 +203,7 @@ test("every real layer CLASS implements dispose()", () => {
   const classes: [string, Record<string, unknown>][] = [
     ["SatLayer", satLayer as unknown as Record<string, unknown>],
     ["ArcLayer", arcLayer as unknown as Record<string, unknown>],
+    ["GroundDotLayer", groundDotLayer as unknown as Record<string, unknown>],
     ["ModelLayer", modelLayer as unknown as Record<string, unknown>],
     ["StarLayer", starLayer as unknown as Record<string, unknown>],
     ["AirLayer", airLayer as unknown as Record<string, unknown>],

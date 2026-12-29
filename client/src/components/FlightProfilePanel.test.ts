@@ -55,8 +55,11 @@ test("a short window: the open timeline starts beside the plane card instead of 
 });
 
 test("time-zone names that would print over each other: the first one stays, the next is the one that has room", () => {
-  const l = "CST → EST"; // 55 px wide
-  assert.deepEqual(labelsWithRoom([100, 120, 158, 165, 400], [l, l, l, l, l]), [true, false, false, true, true]);
+  const l = "CST → EST"; // 60 px wide
+  assert.deepEqual(labelsWithRoom([100, 120, 158, 167, 400], [l, l, l, l, l]), [true, false, false, true, true]);
   assert.deepEqual(labelsWithRoom([10], [l]), [true]);
   assert.deepEqual(labelsWithRoom([], []), []);
+  // at the chart's ends the names are held inside it, so two marks near one end can meet there
+  assert.deepEqual(labelsWithRoom([280, 330], [l, l], 336), [true, false]);
+  assert.deepEqual(labelsWithRoom([200, 330], [l, l], 336), [true, true]);
 });

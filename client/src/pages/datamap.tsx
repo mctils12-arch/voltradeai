@@ -141,7 +141,7 @@ import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
-import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { type DeviceNote, classifyDevice, govInit, govStep, median, ratioOn, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
 import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
@@ -268,7 +268,9 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, nearsField, se
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLabelMatch } from "@/lib/labelMatch";
+import { installLabelRounds } from "@/lib/labelRounds";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { framePace, installFramePace } from "@/lib/framePace";
 import { installGroundFill } from "@/lib/groundFill";
 import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
@@ -281,7 +283,7 @@ import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
 import { installSettledTiles } from "@/lib/settledTiles";
 import { installDateLine } from "@/lib/dateLine";
-import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, SOURCE_UPDATE_BUDGET_MS, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -297,10 +299,13 @@ import { createAircraftFeed, feedFixTimeSec, STALE_ALT_COLOR, STALE_BAND_COLORS 
 import { pushCrumb, mergeTrackWithCrumbs, type Crumb, type TrackPoint } from "@/lib/air/breadcrumbs";
 import { typeInfo, countryFromIcao24, countryFromRegistration } from "@/lib/air/planeIdentity";
 import {
-  LUNAR_SITES, APOLLO_SITE_IDS, APOLLO_IMAGERY_NOTE, NON_APOLLO_IMAGERY_NOTE,
-  LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE, lrocFeaturedUrl,
+  LUNAR_SITES, APOLLO_IMAGERY_NOTE,
+  LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
-import { KIND_LABEL, OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
+import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
 // it would silently re-enable the layer for everyone who turned it off
 import {
@@ -777,14 +782,19 @@ interface DetailKV { label: string; value: string }
 /** Card action button — always visible without scrolling (design 1a/1f/1g). */
 /** the views a card's buttons put the camera in: the one you are in is lit */
 type CardView = "inspect" | "orbit" | "board";
-interface DetailAction { label: string; primary?: boolean; view?: CardView; run: () => void }
+interface DetailAction { label: string; primary?: boolean; view?: CardView; run: () => void; title?: string; /** in space: lit while the camera is in this view */ space?: SpaceView }
 
 /** a card that opens this long after the map click is still that click's card (its handler may fetch first) */
 const CLICK_CARD_MS = 4000;
 /** cards whose object has a camera of its own (or no place on the map) */
-const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather"]);
+const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather", "moonsite", "spacebody"]);
+/** cards of places off the Earth: they go when the space view does */
+const SPACE_KINDS = new Set<string>(["moonsite", "spacebody"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
+  /** a place off the Earth: which one, and its own symbol (lib/celestial/spaceCards.ts) */
+  spaceId?: string;
+  symbolUrl?: string;
   title: string;
   /** the map symbol that was tapped, in its class colour (lib/layerSymbols.ts); setDetail fills it in */
   symbol?: MapSymbol | null;
@@ -3177,13 +3187,17 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const spaceHandleRef = useRef<import("@/lib/celestial/spaceFrame").SpaceFrameHandle | null>(null);
   const spaceCleanupRef = useRef<(() => void) | null>(null);
   const [spaceActive, setSpaceActive] = useState(false);
-  const exitSpaceRef = useRef<() => void>(() => {});
-  const exitSpace = useCallback(() => {
+  const exitSpaceRef = useRef<(bearing?: number) => void>(() => {});
+  /** whose north the compass shows out there, and the dial itself (components/MapNavCluster.tsx) */
+  const [spaceNorth, setSpaceNorth] = useState<string | null>(null);
+  const dialRef = useRef<((bearing: number) => void) | null>(null);
+  const exitSpace = useCallback((bearing = 0) => {
     if (!spaceActiveRef.current) return;
     spaceActiveRef.current = false;
     setSpaceActive(false);
-    setSpaceFocus(null); // body card never outlives the space view
-    setSpaceSite(null); // site card neither
+    setDetail((d) => (d && SPACE_KINDS.has(d.kind) ? null : d)); // the card of a place out there never outlives the space view
+    setSpaceView(null);
+    setSpaceCaption(null);
     const container = mapContainer.current;
     const handle = spaceHandleRef.current;
     spaceHandleRef.current = null;
@@ -3192,9 +3206,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // dispose releases the map canvas pose (applyEarthAnchor(null) resets
     // transform/opacity) — at the seam that is a visual no-op: scale is
     // already 1, opacity already 1
+    const map = mapRef.current;
+    // a turned view goes on turned: drawn that way before its picture is let go, or it would flash north up
+    if (map && Math.abs(bearing) > 0.05) { try { map.jumpTo({ bearing }); map.redraw(); } catch {} }
     try { handle?.dispose(); } catch {}
     container?.classList.remove("vt-space-active");
-    const map = mapRef.current;
     if (map) {
       // NOT "keyboard": the map is created keyboard:false (the nav cluster
       // owns the keys); re-enabling it here made arrows/+/- double-fire
@@ -3229,7 +3245,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       } catch {}
       // the anchor assumes the map's own north-up, top-down drawing (the
       // frame's axis-referenced camera keeps roll at 0 — tested contract)
-      try { if (map.getBearing() !== 0 || map.getPitch() !== 0) map.jumpTo({ bearing: 0, pitch: 0 }); } catch {}
+      // (its bearing goes on in the frame, and comes back the same way: nothing spins at the crossing)
+      let enteredAt = 0;
+      try { enteredAt = map.getBearing(); if (enteredAt !== 0 || map.getPitch() !== 0) map.jumpTo({ bearing: 0, pitch: 0 }); } catch {}
       const mapCanvas = container.querySelector(".maplibregl-canvas") as HTMLElement | null;
       const axis = getTimeAxis();
       const handle = mountSpaceFrame(container, {
@@ -3257,9 +3275,15 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // the footer's "time ×N" reads the ONE sim clock's rate (display
         // only — the frame never owns time)
         getTimeRate: () => getSimClock().rate,
-        // body card: fly-to opens it, release/fly-home closes it
-        onFocusBody: (id) => setSpaceFocus(id),
-        onFocusSite: (id) => setSpaceSite(id),
+        // the page's one card, as for anything on the map; leaving space clears it
+        onFocusBody: (id) => { if (id) openSpaceCardRef.current("spacebody", id); },
+        onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
+        // SELECTION IS STICKY here too: a tap on nothing folds the card, "Clear selection" ends it
+        onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
+        onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
+        bearingDeg: enteredAt,
+        onView: setSpaceView,
+        onCaption: setSpaceCaption,
         getMapSeam: () => {
           const c = map.getCenter();
           return { zoom: map.getZoom(), minZoom: map.getMinZoom(), centerLatDeg: c.lat, centerLonDeg: c.lng };
@@ -3282,7 +3306,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // hemisphere alignment: the live map always shows Earth's face that
         // looks at the camera (throttled inside the frame; ±85 pre-clamped)
         recenterMap: (latDeg, lonDeg) => { try { map.jumpTo({ center: [lonDeg, latDeg] }); } catch {} },
-        onExitToMap: () => exitSpaceRef.current(),
+        onExitToMap: (bearing) => exitSpaceRef.current(bearing),
       });
       spaceHandleRef.current = handle;
       (window as any).__vtSpace = handle; // harness seam (prod-inert, like __vtMap)
@@ -3559,22 +3583,40 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => subscribeMotionTrailsPref(() => setCelTrailsView(getMotionTrailsPref())), []);
   const [celLabels, setCelLabelsView] = useState(getBodyLabelsPref());
   useEffect(() => subscribeBodyLabelsPref(() => setCelLabelsView(getBodyLabelsPref())), []);
-  // the space frame's focused body → the body info card (reference
-  // #bodycard). Focus comes from the frame's onFocusBody; the card's
-  // values re-read every second while open (live true distances).
-  const [spaceFocus, setSpaceFocus] = useState<string | null>(null);
-  // Apollo landing-site card (2026-08-12): follows the frame's onFocusSite
-  const [spaceSite, setSpaceSite] = useState<string | null>(null);
-  const [spaceCard, setSpaceCard] = useState<import("@/lib/celestial/spaceFrame").BodyCardInfo | null>(null);
-  useEffect(() => {
-    if (!spaceActive || !spaceFocus) { setSpaceCard(null); return; }
-    const read = (): void => {
-      try { setSpaceCard(spaceHandleRef.current?.getBodyCard(spaceFocus) ?? null); } catch { /* frame gone */ }
+  // A PLACE IN SPACE OPENS THE SAME CARD AS A PLANE (owner 2026-12-29: "can I get the pop-up card on the left of the
+  // screen like the plane cards and the same functions"): a landing site or a body, from its symbol, its name or the
+  // panel's chips. The words are lib/celestial/spaceCards.ts; the buttons are the frame's views.
+  const [spaceView, setSpaceView] = useState<SpaceView | null>(null);
+  const [spaceCaption, setSpaceCaption] = useState<SpaceCaption | null>(null);
+  const openSpaceCard = (kind: "moonsite" | "spacebody", id: string) => {
+    const spaceId = `${kind}:${id}`;
+    if (detailRef.current?.spaceId === spaceId) { setDetailMin(false); return; } // it is open: show it again, whatever view was asked for
+    const read = () => {
+      if (kind === "moonsite") return moonSiteCard(id);
+      const b = spaceHandleRef.current?.getBodyCard(id);
+      return b ? bodyCard(b) : null;
     };
-    read();
-    const iv = window.setInterval(read, 1000);
-    return () => window.clearInterval(iv);
-  }, [spaceActive, spaceFocus]);
+    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) : null;
+    if (!card) return;
+    clearTrail();
+    setDetailMin(false);
+    setDetail({
+      kind, spaceId, ...card, refresh: read,
+      symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
+      actions: SPACE_VIEWS.filter((v) => v.view !== "inspect" || site || GROUND_BODIES.has(id)).map(({ view, label, title }) => ({
+        label, title, space: view,
+        run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
+      })),
+    });
+  };
+  /** the card of a place out there goes; false when none was open. (Only refs and setters: any render's copy will do) */
+  const dropSpaceCard = (): boolean => {
+    if (!detailRef.current || !SPACE_KINDS.has(detailRef.current.kind)) return false;
+    setDetail(null); setDetailMin(false);
+    return true;
+  };
+  const openSpaceCardRef = useRef(openSpaceCard);
+  openSpaceCardRef.current = openSpaceCard;
   // collapsed by default, like every non-base/live panel group
   const [celOpen, setCelOpen] = useState(false);
   // "Dashboards & data" (Workstream C item 2): the page launchers' one group
@@ -3751,28 +3793,19 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (el && !applyPanelPos(el, "site-card")) clearPanelPos(el);
     applyPanelScale(el, "site-card", "top left");
   }, [detailMin, cardScale]);
-  // space-view body card — same movable/locked/remembered chrome ("all
-  // controls"), its own remembered spot (space is a different workspace)
-  const spaceCardRef = useRef<HTMLDivElement | null>(null);
-  const [spaceCardLocked, setSpaceCardLocked] = useState<boolean>(() => !!getPanelPrefs("space-card").locked);
-  const spaceCardLockedRef = useRef(spaceCardLocked);
-  spaceCardLockedRef.current = spaceCardLocked;
-  const spaceCardDrag = useMemo(
-    () => panelDragProps("space-card", () => spaceCardRef.current, () => spaceCardLockedRef.current,
-      { defaultOrigin: "top right" }),
-    [],
-  );
-  const toggleSpaceCardLock = useCallback(() => {
-    setSpaceCardLocked((v) => { const n = !v; savePanelPrefs("space-card", { locked: n }); return n; });
-  }, []);
-  const [spaceCardScale, setSpaceCardScale] = useState<number>(() => clampScale(getPanelPrefs("space-card").scale));
-  const bumpSpaceCardScale = useCallback((dir: number) => setSpaceCardScale(stepPanelScale("space-card", dir)), []);
+  // in space the frame moves its own middle clear of the card, and rings the site the card is about
   useEffect(() => {
-    const el = spaceCardRef.current;
-    if (el && !applyPanelPos(el, "space-card")) clearPanelPos(el);
-    // right-anchored card grows leftward into the map, never off-screen
-    applyPanelScale(el, "space-card", "top right");
-  }, [spaceCard?.name, spaceCardScale]);
+    const frame = spaceHandleRef.current, box = mapContainer.current;
+    if (!spaceActive || !frame || !box) return;
+    frame.setSelectedSite(detail?.kind === "moonsite" ? detail.spaceId!.split(":")[1] : null);
+    const card = detail && !detailMin ? detailCardRef.current : null;
+    const fit = () => frame.setPadding(viewPadding(card && { left: card.offsetLeft, top: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight }, box.clientWidth, box.clientHeight));
+    fit();
+    if (!card || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(card);
+    return () => ro.disconnect();
+  }, [spaceActive, detail, detailMin, cardPage, sheetPct, cardFull]);
   // Full filings view (#/data/filings) — overlay on top of the map page so
   // the map stays mounted; hash-driven so it deep-links and back-buttons.
   const [filingsOpen, setFilingsOpen] = useState(() => window.location.hash === "#/data/filings");
@@ -4869,14 +4902,20 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installFastValidation(map);
         // Labels: a landed tile rewrites its own layer's labels, not every layer's.
         installLabelUpdateFilter(map);
-        installPlacementPace(map);
+        // Both take what the frame has left on this screen while the map moves (lib/framePace.ts).
+        let spreadMs = 0;
+        const spent = (ms: number) => { spreadMs += ms; };
+        installPlacementPace(map, undefined, { movingMs: () => framePace.allow(2), spent });
         installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
         (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
-          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"], budgetMs: () => framePace.allow(SOURCE_UPDATE_BUDGET_MS), spent });
+        (window as unknown as { __vtFramePace?: typeof framePace }).__vtFramePace = framePace; // harness seam (prod-inert)
+        installFramePace(map, () => { const ms = spreadMs; spreadMs = 0; return ms; });
         // Which ground is in view: once per frame, not once per layer (lib/viewOnce.ts).
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
         // switched on (lib/loadedMap.ts).
+        installLabelRounds(map); // no frame places every label of the map at once (lib/labelRounds.ts)
         installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
         // A source that has all the view needs is passed over (lib/settledTiles.ts),
@@ -5024,8 +5063,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const onKey = (e: KeyboardEvent) => {
       // one press closes one thing, the one opened last (lib/escOrder.ts); a box over the page has answered already
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      // space frame: Escape = fly home — a continuous flight back through
+      // space frame: an open card goes first, as on the map; then Escape = fly home — a continuous flight back through
       // the seam (the frame exits itself on landing), never a scene cut
+      if (spaceActiveRef.current && dropSpaceCard()) return;
       if (spaceActiveRef.current) { try { spaceHandleRef.current?.flyHome(); } catch {} return; }
       switch (escOrderRef.current.top(window.innerWidth < 768)) {
         case "analyst": setAnalystOpen(false); return; // DESIGN.md: Escape closes panels/popovers
@@ -5322,10 +5362,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       const zin = e.key === "+" || e.key === "=";
       const zout = e.key === "-" || e.key === "_";
       if ((!zin && !zout) || !mapTakesKey(e, window.location.hash)) return;
-      if (spaceActiveRef.current) {
-        e.preventDefault();
-        try { spaceHandleRef.current?.nudgeZoom(zout ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY); } catch {}
-      } else if (zout && !craftCamRef.current?.active && atFloor()) {
+      if (spaceActiveRef.current) return; // out there the control buttons' own keys work (components/MapNavCluster.tsx)
+      if (zout && !craftCamRef.current?.active && atFloor()) {
         e.preventDefault();
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
@@ -5847,11 +5885,24 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const samples: number[] = [];
     let last = 0;
     let raf = requestAnimationFrame(function tick(t) {
+      framePace.refresh(t); // how often this screen shows a picture (lib/framePace.ts)
       if (last) { samples.push(t - last); if (samples.length > 150) samples.shift(); }
       last = t;
       raf = requestAnimationFrame(tick);
     });
+    let screenRatio = dpr;
     const iv = window.setInterval(() => {
+      // the window went to another monitor: a ratio kept from the old one would be softer or heavier than this one needs
+      const nowRatio = window.devicePixelRatio || 1;
+      if (Math.abs(nowRatio - screenRatio) > 1e-3) {
+        screenRatio = nowRatio;
+        const on = ratioOn(nowRatio, tier.pixelRatioCap);
+        try { (map as unknown as { setPixelRatio?(r: number | null): void }).setPixelRatio?.(on.override); } catch (e) { void e; /* map torn down */ }
+        gov = govInit(on.ceil, performance.now());
+        samples.length = 0;
+        noteDevice("soft", false);
+        return;
+      }
       if (samples.length < 30) return; // need a real window before judging
       const now = performance.now();
       const d = govStep(gov, median(samples), now);
@@ -19678,11 +19729,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
           return true;
         }}
-        onSuspendedZoom={(out, scale = 1) => {
-          // scale < 1 = a hold repeat (a fraction of one x2 level per tick);
-          // the space frame eases every step, so holding reads as one flight
-          try { spaceHandleRef.current?.nudgeZoom((out ? 1 : -1) * ZOOM_BUTTON_DELTAY * scale); } catch {}
-        }}
         onSuspendedReset={() => {
           // FLY HOME from space — the same continuous flight back through
           // the seam Escape triggers (never a scene cut)
@@ -19697,7 +19743,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           pendingFollowRef.current = null; // and one the camera is still on its way to is not centered when it gets there
           if (centredRef.current) setCentred(null); // a centered object is let go by any pan
         }}
-        craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
+        northOf={spaceNorth}
+        dialRef={dialRef}
+        craftCamera={() => { if (spaceActiveRef.current) return spaceHandleRef.current?.buttons ?? null; const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
         onFollowFrame={onFollowFrame}
@@ -20542,162 +20590,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         </div>
       )}
 
-      {/* SPACE VIEW body info card (reference #bodycard, 2026-07-18):
-          opens on fly-to, closes on release/fly-home/exit. Real IAU +
-          ephemeris values, units-formatted, distances re-read every
-          second while open. Desktop: right-anchored compact card;
-          phone: the standard bottom sheet (vt-site-card media query). */}
-      {spaceActive && spaceCard && (
-        <div ref={spaceCardRef} className="vt-site-card vt-space-card" role="dialog"
-             aria-label={`${spaceCard.name} — body data`} data-vt-space-card>
-          <div className="vt-site-card-head" {...spaceCardDrag}
-               style={{ cursor: spaceCardLocked ? "default" : "grab", touchAction: "none" }}
-               title={spaceCardLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}>
-            <PanelGrip id="space-card" name="the card" getEl={() => spaceCardRef.current} />
-            <div style={{ flex: "1 1 auto", minWidth: 132 }}>
-              <div className="vt-site-card-title" title={spaceCard.name}
-                   style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {spaceCard.name}
-              </div>
-              <div className="vt-site-card-cat">{spaceCard.typeLabel} · TRACKED</div>
-            </div>
-            <div className="vt-card-head-actions">
-            <button className="vt-icon-btn" data-vt-scale-down aria-label="Shrink card"
-                    title="Smaller (size is remembered)" onClick={() => bumpSpaceCardScale(-1)}>
-              <ZoomOut size={13} />
-            </button>
-            <button className="vt-icon-btn" data-vt-scale-up aria-label="Enlarge card"
-                    title="Bigger (size is remembered)" onClick={() => bumpSpaceCardScale(1)}>
-              <ZoomIn size={13} />
-            </button>
-            <button className={`vt-icon-btn vt-lock-btn${spaceCardLocked ? " on" : ""}`} aria-pressed={spaceCardLocked}
-                    aria-label={spaceCardLocked ? "Unlock card position" : "Lock card position"}
-                    title={spaceCardLocked ? "Position locked — click to unlock" : "Lock position"}
-                    onClick={toggleSpaceCardLock}>
-              {spaceCardLocked ? <Lock size={13} /> : <LockOpen size={13} />}
-            </button>
-            <button className="vt-icon-btn" aria-label="Close body card"
-                    onClick={() => setSpaceFocus(null)}>
-              <X size={14} />
-            </button>
-            </div>
-          </div>
-          <div className="vt-card-detbody om-sb">
-            <div className="vt-card-facts">
-              {spaceCard.rows.map((r) => (
-                <div className="vt-card-fact" key={r.label}>
-                  <div className="vt-card-fact-l">{r.label}</div>
-                  <div className="vt-card-fact-v">{r.value}</div>
-                </div>
-              ))}
-            </div>
-            <p className="vt-card-fresh" style={{ padding: "10px 0 0" }}>
-              IAU rotation model · Schlyter/van Flandern ephemeris (~arcmin) · distances live
-            </p>
-          </div>
-        </div>
-      )}
-      {/* APOLLO LANDING SITE CARD (2026-08-12): opens from the flag markers
-          drawn on the Moon's face; same chrome family as the body card.
-          Facts are published NASA mission records; the imagery note states
-          exactly what our streamed mosaic can and cannot resolve. */}
-      {spaceActive && spaceSite && (() => {
-        const site = LUNAR_SITES.find((s) => s.id === spaceSite);
-        if (!site) return null;
-        return (
-          <div className="vt-site-card vt-space-card" role="dialog"
-               aria-label={`${site.mission} landing site`} data-vt-apollo-card>
-            <div className="vt-site-card-head">
-              <div style={{ flex: "1 1 auto", minWidth: 132 }}>
-                <div className="vt-site-card-title">
-                  <span style={{ color: countryColor(site.country) }} aria-hidden>◆</span> {site.mission}
-                </div>
-                <div className="vt-site-card-cat">
-                  {site.region} ·{" "}
-                  {site.outcome === "crashed" ? "CRASHED"
-                    : site.outcome === "impact_intentional" ? "IMPACT"
-                      : site.outcome === "partial" ? "LANDED (tipped over)" : "LANDED"}{" "}
-                  {/* date_is_day_only: LADEE's impact time was never published —
-                      render the date alone rather than invent a timestamp */}
-                  {site.date_is_day_only ? site.date_utc : site.date_utc.slice(0, 10)}
-                </div>
-              </div>
-              <div className="vt-card-head-actions">
-                <button className="vt-icon-btn" aria-label="Close site card"
-                        onClick={() => setSpaceSite(null)}>
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-            <div className="vt-card-detbody om-sb">
-              <div className="vt-card-facts">
-                {/* CREWED sites keep the moonwalker facts; every other kind
-                    would render them as blanks, so those cards show the
-                    operator/outcome instead (34 of 35 sites are not Apollo). */}
-                {site.crew ? (
-                  <>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Moonwalkers</div><div className="vt-card-fact-v">{site.crew.surface.join(" · ")}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">In orbit (CMP)</div><div className="vt-card-fact-v">{site.crew.cmp}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">EVAs</div><div className="vt-card-fact-v">{site.crew.evas} · {site.crew.eva_hours.toFixed(1)} h total</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Farthest from LM</div><div className="vt-card-fact-v">{fmtKm(site.crew.max_eva_km)}{site.crew.rover ? " (by rover)" : " (on foot)"}</div></div>
-                  </>
-                ) : (
-                  <>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Operator</div><div className="vt-card-fact-v">{site.agency}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Country</div><div className="vt-card-fact-v">{site.country}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Type</div><div className="vt-card-fact-v">{KIND_LABEL[site.kind]}{site.rover_name ? ` · ${site.rover_name}` : ""}</div></div>
-                    <div className="vt-card-fact"><div className="vt-card-fact-l">Outcome</div><div className="vt-card-fact-v">{OUTCOME_LABEL[site.outcome]}</div></div>
-                  </>
-                )}
-                <div className="vt-card-fact"><div className="vt-card-fact-l">Coordinates</div><div className="vt-card-fact-v">{site.lat.toFixed(4)}°, {site.lon.toFixed(4)}°E</div></div>
-                <div className="vt-card-fact">
-                  <div className="vt-card-fact-l">Hemisphere</div>
-                  <div className="vt-card-fact-v">{site.near_side ? "near side" : "FAR SIDE"}</div>
-                </div>
-              </div>
-              {/* PROVENANCE ROW — every displayed number carries where it came
-                  from and how well it is known (PREMIUM EXPERIENCE STANDARD (c)). */}
-              <p style={{ fontSize: 10.5, lineHeight: 1.45, color: "var(--text-tertiary)", margin: "8px 0 2px" }}>
-                {site.coord_confidence === "surveyed_lro"
-                  ? `Position: hardware located in LRO/LROC imagery${site.uncertainty_m != null ? ` (±${fmtMeters(site.uncertainty_m, site.uncertainty_m < 10 ? 1 : 0)})` : ""}.`
-                  : site.coord_confidence === "published_precise"
-                    ? `Position: published${site.uncertainty_m != null ? ` with a stated ±${fmtMeters(site.uncertainty_m, site.uncertainty_m < 10 ? 1 : 0)}` : ""} — not located in imagery.`
-                    : site.coord_confidence === "catalogued"
-                      ? "Position: mission-era tracking solution, kilometre-scale. This craft has never been found in imagery — the marker is a REPORTED position."
-                      : `Position: impact region only${site.uncertainty_deg != null ? `, ±~${site.uncertainty_deg}° (roughly ${Math.round(site.uncertainty_deg * 30)} km)` : ""} — the crater has never been located.`}
-                {site.attribution_certain === false
-                  ? " The identification of this feature with this mission is LIKELY, not proven."
-                  : ""}
-              </p>
-              <p style={{ fontSize: 11, lineHeight: 1.45, color: "var(--text-secondary)", margin: "6px 0 4px" }}>{site.note}</p>
-              <p style={{ fontSize: 10, lineHeight: 1.4, color: "var(--text-tertiary)", margin: 0 }}>
-                {/* only the six Apollo ids have a NAC strip — nothing else may
-                    imply ~0.5 m/px detail we do not stream for it */}
-                {APOLLO_SITE_IDS.includes(site.id as any) ? APOLLO_IMAGERY_NOTE : NON_APOLLO_IMAGERY_NOTE}
-                {site.crew ? " Farthest-from-LM is the documented farthest point, never a path length." : ""}
-              </p>
-              {site.hardware && site.hardware.length > 0 && (
-                <p style={{ fontSize: 10, lineHeight: 1.4, color: "var(--text-tertiary)", margin: "6px 0 0" }}>
-                  Also surveyed here: {site.hardware.map((hw) =>
-                    `${hw.label} ${hw.lat.toFixed(4)}°, ${hw.lon.toFixed(4)}°E${hw.uncertainty_m != null ? ` (±${fmtMeters(hw.uncertainty_m, hw.uncertainty_m < 10 ? 1 : 0)})` : ""}`).join(" · ")}.
-                  {" "}Separate surveyed points — no route is drawn between them.
-                </p>
-              )}
-              <a href={site.source_url} target="_blank" rel="noreferrer"
-                 style={{ fontSize: 10.5, display: "inline-block", marginTop: 6 }}>
-                Source for this coordinate ↗
-              </a>
-              {APOLLO_SITE_IDS.includes(site.id as any) && (
-                <a href={lrocFeaturedUrl(site.id)} target="_blank" rel="noreferrer"
-                   style={{ fontSize: 10.5, display: "block", marginTop: 4 }}>
-                  LROC NAC imagery of this site (hardware + tracks visible) ↗
-                </a>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
+      {/* the credits and the scale of the space view: one short line, the rest in its popup */}
+      {spaceActive && spaceCaption && <SpaceCredits caption={spaceCaption} />}
       {/* Detail card — side card on desktop, bottom sheet on phone */}
       {satFollowing && (
         // O6 follow tools (human-requested): minimizable cluster — re-lock
@@ -20833,6 +20727,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                   <img src={iconDataURL(detail.symbol.icon, detail.symbol.color, 24)} width={24} height={24} alt="" aria-hidden
                        data-vt-card-symbol={detail.symbol.icon} style={{ flex: "none" }} />
                 )}
+                {detail.symbolUrl && <img src={detail.symbolUrl} width={24} height={24} alt="" aria-hidden data-vt-card-symbol={detail.kind} style={{ flex: "none" }} />}
                 <LiveCard card={detail}>{(now) => (
                   <span title={shownTitle(now.title)}
                         style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -21172,12 +21067,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             <div className="vt-card-actions">
               {(detail.kind === "aircraft" ? [] : detail.actions ?? []).map((a) => {
                 // the lit one is the view you are in; one that is no view (`primary`) keeps its own colour
-                const lit = a.view ? a.view === (detail.kind === "satellite" ? satView : inspecting ? "inspect" : null) : undefined;
+                const lit = a.space ? a.space === spaceView : a.view ? a.view === (detail.kind === "satellite" ? satView : inspecting ? "inspect" : null) : undefined;
                 return (
                   <button key={a.label}
                           className={`vt-card-actbtn${a.primary || lit ? " vt-card-actbtn-primary" : ""}`}
-                          aria-pressed={lit}
-                          title={lit && detail.kind !== "satellite" ? "Up close now. Press to stand back" : undefined}
+                          aria-pressed={lit} data-vt-space-view={a.space}
+                          title={a.title ?? (lit && !a.space && detail.kind !== "satellite" ? "Up close now. Press to stand back" : undefined)}
                           onClick={() => { a.run(); if (cardFull) setDetailMin(true); }}>{/* they all change the map: a phone's full-page card steps aside to show it */}
                     {a.label}
                   </button>

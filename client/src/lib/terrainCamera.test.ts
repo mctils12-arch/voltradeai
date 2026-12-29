@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { CLEARANCE, cameraDistanceM, clearanceM, installTerrainCamera, liftCamera, patchFarPlane, underCamera, type CameraPose } from "./terrainCamera";
+import { setGlobeCenterElevationActive } from "./orbital/globeCenterElevation";
 
 const RAD = Math.PI / 180;
 /** the live view that filled the screen with stripes: Grand Canyon, 2026-12-27 */
@@ -126,6 +127,29 @@ test("the height freeze an ease leaves behind is released when the camera rests"
   fire("moveend");
   await wait(10);
   assert.equal(map._elevationFreeze, false);
+  off();
+});
+
+test("a centre held above the ground is judged, and jumped, at its own height; the raised globe not at all", async () => {
+  const { map, jumps, fire } = fakeMap();
+  const off = installTerrainCamera(map, 1)!;
+  // following a plane 9 km up over the rim: the camera is in clear air
+  map._centerClampedToGround = false; map.transform.elevation = 9000;
+  assert.deepEqual(map._elevateCameraIfInsideTerrain(map.transform), {});
+  fire("moveend"); await wait(10);
+  assert.equal(jumps.length, 0);
+  // the same plane down in the canyon: lifted, and the centre keeps its height
+  map.transform.elevation = CENTER_ELEV + 40;
+  fire("moveend"); await wait(10);
+  assert.deepEqual(jumps, [{ elevation: CENTER_ELEV + 40 }]);
+  // a satellite: whatever the ground says, the satellite camera is the only one
+  Object.assign(map.transform, { elevation: 468_000, zoom: 6, pitch: 100 }); map._elevationFreeze = true;
+  setGlobeCenterElevationActive(true);
+  try {
+    assert.deepEqual(map._elevateCameraIfInsideTerrain(map.transform), {});
+    fire("moveend"); fire("data", { sourceId: "terrain-dem", tile: {} }); await wait(10);
+    assert.equal(jumps.length, 1);
+  } finally { setGlobeCenterElevationActive(false); }
   off();
 });
 
