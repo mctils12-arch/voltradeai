@@ -20,6 +20,8 @@ import { SmoothPass } from "./models/smoothPass.js";
 import { CLOSE_MIN_PX, CraftField, DEPTH_SLICE_NEAR, chooseClose, closeModel, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, freeShortSide, planCraft, requestCraft, selectedPx, type CraftCandidate, type CraftItem } from "./models/craftField.js";
 import { shipModelFor, shipScale } from "./models/shipTypes.js";
 import { applyFeatureCap } from "../render/layerContract.js";
+import { SHIP_STEP_MS, type ShipMotion } from "./vesselMotion.js";
+import type { FleetAt } from "./air/fleetMotion.js";
 
 export const VESSEL_3D_MIN_ZOOM = 11;
 export const VESSEL_HI_ZOOM = 12;
@@ -46,6 +48,7 @@ export function buildShips(rows: readonly VesselRow[]): Ship[] {
 
 const NO_TINT = [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]] as const;
 const _clip = new Float64Array(3);
+const _p0: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 }, _p1: FleetAt = { lon: 0, lat: 0, altM: null, ageSec: 0 };
 
 /** Pure: the symbol opacity to set so ships drawn as models (all of them, or
  *  just the selected one) hide their symbol, or null when it is already right.
@@ -87,21 +90,54 @@ export class VesselLayer implements CustomLayerInterface {
   private readonly one = new CraftField();
   private readonly smooth = new SmoothPass();
   private selected: string | null = null;
+  private motion: ShipMotion | null = null;
+  /** when the ships were last put where they are; between two times the shader takes them on */
+  private placedAt = -1e9;
+  private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   private shown: string | null = null; // the selected ship, while its own large model is on the map
 
   constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; }
 
   onAdd(map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.map = map; this.gl = gl; }
   onRemove(_m: MapLibreMap | null, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.map = null; }
-  dispose(): void { const gl = this.gl; this.gl = null; if (gl) this.onRemove(null, gl); this.ships = []; }
+  dispose(): void { if (this.wakeTimer) clearTimeout(this.wakeTimer); this.wakeTimer = null; const gl = this.gl; this.gl = null; if (gl) this.onRemove(null, gl); this.ships = []; }
 
-  setVessels(rows: readonly VesselRow[]): void {
+  /** `motion` = where each ship is drawn at a moment (lib/vesselMotion); without it they stand where the rows say */
+  setVessels(rows: readonly VesselRow[], motion: ShipMotion | null = null): void {
     const kept = applyFeatureCap("vessels-3d", rows as VesselRow[], { maxFeatures }, (v) => Number(v.len) || 0).kept;
     this.ships = buildShips(kept);
     this.models = new Set(this.ships.map((s) => s.model));
+    this.motion = motion; this.placedAt = -1e9;
     this.planAt = -1e9; this.planKey = ""; this.fails = 0;
     this.map?.triggerRepaint();
   }
+
+  /** Puts every ship where it is now, with its speed across the map; the models are packed again from it. */
+  private place(nowMs: number): void {
+    if (!this.motion || nowMs - this.placedAt < SHIP_STEP_MS) return;
+    this.placedAt = nowMs;
+    let moved = false;
+    for (const s of this.ships) {
+      const p = this.motion.at(s.id, nowMs, _p0); if (!p) continue;
+      const q = this.motion.at(s.id, nowMs + SHIP_STEP_MS, _p1)!, a = lonLatToMercator(p.lon, p.lat), b = lonLatToMercator(q.lon, q.lat);
+      if (a.x !== s.mercX || a.y !== s.mercY) { s.mercX = a.x; s.mercY = a.y; moved = true; }
+      const dx = b.x - a.x; s.velX = ((dx > 0.5 ? dx - 1 : dx < -0.5 ? dx + 1 : dx) * 1000) / SHIP_STEP_MS; s.velY = ((b.y - a.y) * 1000) / SHIP_STEP_MS;
+    }
+    this.motion.drawn(nowMs);
+    if (moved) { this.planKey = ""; this.planAt = -1e9; }
+  }
+  private dtSec(nowMs: number): number { return this.motion ? Math.min(SHIP_STEP_MS, Math.max(0, nowMs - this.placedAt)) / 1000 : 0; }
+
+  /** The next frame is asked for when the fastest ship on the screen has moved half a pixel, 30 a second at most. */
+  private keepMoving(): void {
+    if (!this.motion || this.wakeTimer || !this.map) return;
+    const world = 512 * 2 ** this.map.getZoom(); let v = 0;
+    for (const s of this.ships) if (this.inView.has(s.id) || s.id === this.shown) v = Math.max(v, Math.hypot(s.velX, s.velY));
+    const pxPerSec = v * world; if (!(pxPerSec > 0.2)) return;
+    const wait = Math.min(SHIP_STEP_MS, Math.max(33, 500 / pxPerSec)) * (isOverloaded() ? 2 : 1);
+    this.wakeTimer = setTimeout(() => { this.wakeTimer = null; this.map?.triggerRepaint(); }, wait);
+  }
+  private inView = new Set<string>();
 
   getDrawn(): number { return this.field.size; }
 
@@ -111,7 +147,9 @@ export class VesselLayer implements CustomLayerInterface {
     this.selected = mmsi; this.planAt = -1e9; this.planKey = "";
     this.map?.triggerRepaint();
   }
-  getSelectedLonLat(): { lon: number; lat: number } | null {
+  getSelectedLonLat(aheadMs = 0): { lon: number; lat: number } | null {
+    const at = this.selected ? this.motion?.at(this.selected, performance.now() + aheadMs, _p0) : null;
+    if (at) return { lon: at.lon, lat: at.lat };
     const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
     return s ? { lon: s.mercX * 360 - 180, lat: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * s.mercY))) * 180) / Math.PI - 90 } : null;
   }
@@ -126,7 +164,8 @@ export class VesselLayer implements CustomLayerInterface {
   private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
-    const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
+    const held = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined, dt = this.dtSec(performance.now());
+    const s = held && { ...held, mercX: held.mercX + held.velX * dt, mercY: held.mercY + held.velY * dt, velX: 0, velY: 0 };
     const wake = () => { this.map?.triggerRepaint(); };
     if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
     const zoom = this.map?.getZoom() ?? 0, mpp = metresPerPx(zoom, this.map?.getCenter().lat ?? 0), floor = selectedPx(zoom, freeShortSide(this.map), 0, mpp);
@@ -155,12 +194,13 @@ export class VesselLayer implements CustomLayerInterface {
     const zoom = map.getZoom(), c = map.getCenter(), key = `${zoom.toFixed(2)}|${c.lng.toFixed(5)}|${c.lat.toFixed(5)}|${map.getBearing().toFixed(0)}|${map.getPitch().toFixed(0)}|${bufferW}|${isOverloaded()}|${this.shown}`;
     if (key === this.planKey) return; // nothing moved
     this.planKey = key;
+    this.inView.clear();
     const cands: CraftCandidate[] = [], el = map.getCanvas(), scale = metresPerPx(zoom, c.lat);
     this.ships.forEach((s, i) => {
       if (s.id === this.shown) return; // drawn on its own, large
       const p = projectFrameClip(this.frame, s.mercX, s.mercY, 0, _clip); if (!(p[2] > 0)) return;
       const x = p[0] / p[2], y = p[1] / p[2];
-      if (Math.abs(x) < viewMargin(s.lengthM, scale, el.clientWidth) && Math.abs(y) < viewMargin(s.lengthM, scale, el.clientHeight)) cands.push({ model: s.model, lengthM: s.lengthM, index: i, d2: x * x + y * y, ground: false });
+      if (Math.abs(x) < viewMargin(s.lengthM, scale, el.clientWidth) && Math.abs(y) < viewMargin(s.lengthM, scale, el.clientHeight)) { cands.push({ model: s.model, lengthM: s.lengthM, index: i, d2: x * x + y * y, ground: false }); this.inView.add(s.id); }
     });
     cands.sort((p, q) => p.d2 - q.d2);
     // ask for every class on the map, not only those in view, so panning
@@ -184,15 +224,17 @@ export class VesselLayer implements CustomLayerInterface {
     try {
       const pd = args.defaultProjectionData;
       this.frame.capture(pd, customLayerTransition(this.map, pd));
+      this.place(performance.now());
       this.paintSelected = null;
       this.shown = this.readySelected(gl, args) ? this.selected : null;
       const selected = this.paintSelected as (() => void) | null;
-      if (far) { this.report(false); selected?.(); this.fails = 0; return; }
+      if (far) { this.report(false); selected?.(); this.fails = 0; this.inView.clear(); this.keepMoving(); return; }
       this.plan(gl, args);
       this.report(this.covered);
-      this.field.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() });
+      this.field.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now(), dtSec: this.dtSec(performance.now()) });
       selected?.();
       this.fails = 0;
+      this.keepMoving();
     } catch (e) {
       this.fails++; this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.shown = null; this.report(false);
       // eslint-disable-next-line no-console
