@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, 14:36 ET: "it like i can rotate under it and it get all messed up"; and 2026-12-28: any view, any angle) [PRODUCT] — THE VIEW TURNS ALL THE WAY ROUND A SATELLITE (client/src/lib/orbital/{craftCamera,craftCameraMap,craftPose,modelLayer}.ts) (v1.0.1988)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1987 (the flicker and the freeze).
+BEFORE: the view stopped straight above and straight below the satellite.
+NOW: a drag goes on over the top and underneath, any number of turns. MapLibre's tilt ends at 0 and 180; past either end the same view is the opposite compass way, the tilt counted back and the picture turned 180 degrees (its roll). At the end itself both are exactly one picture, so nothing jumps.
+WITH IT: upside down a sideways drag still takes the sky along with the hand, and two fingers turning take the picture along looking up as well as down (looking up it went the other way before). Orbit, Inspect, Onboard, another satellite and letting go all come back upright by the shorter way.
+UNCHANGED: on board, the view goes from straight down to straight up and round the compass, which is every direction there is.
+CHECKED: MapLibre's own globe transform, five orbits (190 km to 35,786 km), two screens, slow (0.4 degrees a frame) and fast (7), three whole turns both ways: every frame turns the picture by what was asked, within 0.15 degrees; the satellite stays on its spot; the camera stays above the ground; no hole in the ground photos upside down. The site's own page without a screen, also with all 303 layers on: no error, no stop, the same time per frame as before.
+CHANGED TESTS: seven checks used "tilt by 180 and stop there"; they now ask for straight up by its number.
+NOT CHECKED YET: the owner's Chrome, a finger on a phone.
+PRIOR: 85% that the owner finds it smooth. Risk: some may not expect an upside-down picture; Orbit brings it upright.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, 14:33 ET, following STARLINK-36264: "i broke the sat by going to a tilt up flatter, and it flicker and froze on me", then "Yes, again") [REPAIR] — A SATELLITE VIEW PAST THE HORIZON NO LONGER FLICKERS OR FREEZES (client/src/lib/terrainCamera.ts, lib/orbital/{craftCameraHost,globeCenterElevation}.ts) (v1.0.1987)
 TERRITORY: T-CLIENT, satellite follow and the 3D ground's camera guard. ONE CHANGE.
 FLICKER, WHY: terrainCamera keeps the camera above the mountains while 3D ground is on. It took the centre of the view for a place on the ground. A held satellite's centre is at the satellite. From a tilt of about 90 to 95 on it found the camera "underground" and jumped the map to a flat view at sea level; the satellite camera put its own back on the next frame; the jump's 'moveend' called the guard again. A wrong picture every 120 ms for as long as the view stayed there. Live since the satellite camera came under the craft (2026-12-28), not from 1979 to 1982.
