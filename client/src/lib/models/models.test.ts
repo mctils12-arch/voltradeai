@@ -112,12 +112,20 @@ test("aircraft: no part hangs in the air and no window is smeared (build.mjs che
   const off = structuredClone({ ...s, extra: undefined }); for (const q of off.htail.secs) q.z += 3; off.bullet = undefined;
   assert.ok(looseParts(buildAircraft(off, 1), s.L).length > 0, "a tailplane lifted off the tail is caught");
 });
+test("aircraft: every skin faces out, so none is lit from the wrong side", async () => {
+  // @ts-ignore: plain JavaScript, not part of the site's own code
+  const [{ FLEET }, { FLEET2 }, { buildAircraft }, { insideOut }] = await Promise.all([import("../../../../scripts/models/aircraft.mjs"), import("../../../../scripts/models/aircraft2.mjs"), import("../../../../scripts/models/airframe.mjs"), import("../../../../scripts/models/insideout.mjs")]);
+  const of = (id: string) => [...FLEET, ...FLEET2].find((q: { id: string }) => q.id === id)!, area = (m: object, L: number) => insideOut(m, L).reduce((q: number, t: { A: number }) => q + t.A, 0);
+  for (const id of ["fa7x", "a320", "f15", "c172"]) { const s = of(id); assert.ok(area(buildAircraft(s, 1).faceOut(), s.L) < s.L * 0.05, `${id}: no dark patch`); }
+  const s = of("fa7x"); assert.ok(area(buildAircraft(s, 1), s.L) > 5, "the trijet's intake, as drawn, is seen to face in");
+});
 test("aircraft: a relative is said to be one, and an unknown type gets no model", () => {
   const rel = airModelFor("GL6T")!;
   assert.equal(rel.exact, false);
   assert.match(airModelLabel("GL6T"), /closest shape .* GL6T; not the real type/);
   assert.match(airModelLabel("FA7X"), /3D model of the Dassault Falcon 7X.*not this aircraft's own colors/);
-  assert.match(airModelLabel("EN48"), /light helicopter.*not the real type/);
+  assert.match(airModelLabel("S269"), /Shown as a light helicopter.*not the real type/);
+  assert.match(airModelLabel("EN48"), /Shown as an Enstrom.*not the real type/);
   assert.match(airModelLabel("GLID"), /general glider shape.*not the real type/);
   for (const t of ["", null, undefined, "A225", "ZZZZ"]) assert.equal(airModelFor(t), null);
   assert.match(airModelLabel(""), /no aircraft type/);
@@ -267,7 +275,7 @@ test("sunlight: noon is high, midnight is below, Earth's shadow dims a low satel
   const noon = Date.UTC(2026, 5, 21, 12), up = sunEnu(0, 23.4, noon);
   assert.ok(up[2] > 0.99); assert.ok(sunEnu(180, -23.4, noon)[2] < -0.99);
   assert.equal(dayFactor(1), 1); assert.equal(dayFactor(-1), 0);
-  assert.equal(satSunlight(0.5, 400), 1); assert.ok(satSunlight(-0.99, 400) < 0.3);
+  assert.equal(satSunlight(0.5, 400), 1); assert.ok(satSunlight(-0.99, 400) < 0.8 && satSunlight(-0.99, 400) >= 0.5, "dimmer in Earth's shadow, never a black shape over the bright map");
   assert.equal(satSunlight(-0.1, 35786), 1, "a high satellite just past the terminator is still lit");
 });
 
@@ -276,7 +284,8 @@ test("satellite attitude: a proper rotation, away-from-Earth side up on screen",
   const det = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[3] * (a[1] * a[8] - a[2] * a[7]) + a[6] * (a[1] * a[5] - a[2] * a[4]);
   assert.ok(Math.abs(det - 1) < 1e-5); assert.ok(a[7] > 0.9);
   const l = satLight([0, 0, -1], [0, 0, 1]); // sun straight behind
-  assert.ok(l[2] > -0.5 && Math.abs(Math.hypot(...l) - 1) < 1e-9 || l[2] >= 0);
+  assert.ok(l[2] > 0.3 && Math.abs(Math.hypot(...l) - 1) < 1e-9);
+  assert.ok(satLight([0.1, 0, -0.99], [0.8, 0, 0.3])[2] > 0.3, "a sun below the craft's horizon still lights it");
 });
 
 test("night light on a craft is neutral, so white paint never reads as the blue cruise band", () => {

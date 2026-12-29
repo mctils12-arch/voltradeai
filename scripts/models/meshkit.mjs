@@ -151,8 +151,9 @@ export class Builder {
     this.grid(P, { wrapV: true, rev: true, ...opts }); // rev: skin faces out
   }
   cyl(a, b, r, seg = 10, caps = true, r2 = r) {
-    const L = Math.hypot(...sub(b, a));
+    const L = Math.hypot(...sub(b, a)), i0 = this.v.length;
     this.lathe(a, sub(b, a), [[0, r], [L, r2]], seg, { capStart: caps, capEnd: caps });
+    if (Math.max(r, r2) < 0.03) for (let i = i0; i < this.v.length; i++) this.v[i].thin = true; // wipers, aerials, links: never the skin a decal sits on
   }
   /** thin rod */
   rod(a, b, r = 0.02) { this.cyl(a, b, r, 5, false); }
@@ -241,19 +242,46 @@ export class Builder {
     for (const v of this.v) if (!v.n) v.n = [0, 0, 1];
     return this;
   }
+  /** turn over parts whose skin faces inward: lit from the wrong side they show as dark patches. A part is a set of
+   *  triangles sharing corners; rays leave each one both ways, and it is inside out when they get away behind it but
+   *  not on the side it faces. Decals follow the skin they sit on; one-sided panels, discs and foam stay as drawn */
+  faceOut({ report = null } = {}) {
+    this.finish();
+    const V = this.v, sheet = (i) => V[i].flags & (FLAG.DECAL | FLAG.ONESIDE) || V[i].mat === MAT.DISC || V[i].mat === MAT.FOAM;
+    const T = this.t.filter(([a]) => !sheet(a)); if (!T.length) return this;
+    const { mn, mx } = this.bounds((v) => v.mat !== MAT.FOAM), diag = Math.hypot(...sub(mx, mn)), eps = diag * 1.5e-4, hit = bvh(T.map((t) => t.map((i) => V[i].p)));
+    const P = Int32Array.from(V, (_, i) => i), find = (i) => { while (P[i] !== i) i = P[i] = P[P[i]]; return i; };
+    for (const [a, b, c] of T) { P[find(a)] = find(b); P[find(c)] = find(b); }
+    const cone = Array.from({ length: 9 }, (_, r) => { const h = 1 - r / 9.5, w = Math.sqrt(1 - h * h), a = r * 2.39996323; return [Math.cos(a) * w, Math.sin(a) * w, h]; });
+    const vote = new Map();
+    for (const t of T) {
+      const [a, b, c] = t.map((i) => V[i].p), e = cross(sub(b, a), sub(c, a)), A = Math.hypot(...e); if (A < diag * diag * 1e-7) continue;
+      const g = mul(e, 1 / A), n = dot(g, add(add(V[t[0]].n, V[t[1]].n), V[t[2]].n)) < 0 ? mul(g, -1) : g, o = mul(add(add(a, b), c), 1 / 3);
+      const u = norm(cross(Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0], n)), w = cross(n, u);
+      const free = (sg, need) => { let k = 0; for (const d of cone) if (hit(add(o, mul(n, eps * sg)), add(add(mul(u, d[0]), mul(w, d[1])), mul(n, d[2] * sg)), diag * 2) == null && ++k >= need) return true; return false; };
+      const out = free(1, 1), back = free(-1, 4); if (out === back) continue; // buried, or an open sheet seen from both sides
+      const r = find(t[0]), q = vote.get(r) ?? [0, 0]; q[back ? 1 : 0] += A / 2; vote.set(r, q);
+    }
+    const turn = new Set([...vote].filter(([, [out, inn]]) => inn > out).map(([r]) => r)); if (report) report([...turn].map((r) => ({ area: vote.get(r), at: V[r].p, slot: V[r].slot, mat: V[r].mat })));
+    if (!turn.size) return this;
+    this.t = this.t.map((t) => (!sheet(t[0]) && turn.has(find(t[0])) ? [t[0], t[2], t[1]] : t));
+    for (let i = 0; i < V.length; i++) if (!sheet(i) && turn.has(find(i))) V[i].n = mul(V[i].n, -1);
+    return this;
+  }
   /** baked ambient occlusion: hemisphere rays against a BVH of the mesh */
   bakeAO({ rays = 40, reach = null, strength = 1, mirror = false, grid = 4000 } = {}) { // mirror: both sides alike, so bake one
     this.finish();
     const { mn, mx } = this.bounds((v) => v.mat !== MAT.FOAM), diag = Math.hypot(...sub(mx, mn)), R = reach ?? diag * 0.12, eps = diag * 4e-4;
     const solid = this.t.filter(([a]) => !(this.v[a].flags & (FLAG.DECAL | FLAG.GEAR)) && this.v[a].mat !== MAT.DISC && this.v[a].mat !== MAT.FOAM);
     const hit = bvh(solid.map((t) => t.map((i) => this.v[i].p)));
+    const skin = bvh(solid.filter(([i]) => !this.v[i].thin).map((t) => t.map((i) => this.v[i].p)));
     // decals face away from the skin they sit on, whichever way they were drawn
     const turned = new Set();
     this.t = this.t.map((t) => {
       const v = t.map((i) => this.v[i]); if (!(v[0].flags & FLAG.DECAL)) return t;
       const e = cross(sub(v[1].p, v[0].p), sub(v[2].p, v[0].p)), n = norm(e), o = mul(add(add(v[0].p, v[1].p), v[2].p), 1 / 3), lim = diag * 0.012;
       if (Math.hypot(...e) < 1e-12) return t;
-      const back = hit(o, mul(n, -1), lim) ?? 9e9, front = hit(o, n, lim) ?? 9e9;
+      const back = skin(o, mul(n, -1), lim) ?? 9e9, front = skin(o, n, lim) ?? 9e9; // a wiper lying on the glass must not turn it over
       const out = front < back ? [t[0], t[2], t[1]] : t, w = front < back ? mul(n, -1) : n;
       for (const i of t) if (!turned.has(i)) { turned.add(i); if (dot(this.v[i].n, w) < 0) this.v[i].n = mul(this.v[i].n, -1); }
       return out;
