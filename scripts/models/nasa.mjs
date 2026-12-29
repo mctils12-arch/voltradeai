@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Builder, FLAG, MAT, writeVtm2 } from "./meshkit.mjs";
+import { Builder, FLAG, MAT, hex, writeVtm2 } from "./meshkit.mjs";
 
 const [, , SRC, TOOLS, only] = process.argv;
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../client/public/models");
@@ -70,7 +70,8 @@ async function convert(id, o) {
           pos.push(...mul4(M, P.getElement(i, [])));
           let c = [...fac]; if (vc) { const e = vc.getElement(i, []); c = c.map((v, t) => v * to(e[t])); }
           if (U) { const u = U[j].map((v, t) => v * 0.7 + uc[t] * 0.3), x = Math.min(T.w - 1, Math.floor((u[0] - Math.floor(u[0])) * T.w)), y = Math.min(T.h - 1, Math.floor((u[1] - Math.floor(u[1])) * T.h)), p = (y * T.w + x) * 4; c = c.map((v, t) => (v * T.data[p + t]) / 255); }
-          col.push(...c); mat.push(metal ? MAT.METAL : MAT.PAINT);
+          const leaf = o.foil && c[0] > 0.4 && c[1] > c[0] * 0.4 && c[2] < c[0] * 0.5; // "foil": NASA's flat yellow is the gold film of the real craft
+          col.push(...(leaf ? hex(o.foil) : c)); mat.push(leaf ? MAT.FOIL : metal ? MAT.METAL : MAT.PAINT);
         });
         tri.push(base, base + 1, base + 2);
       }
@@ -119,7 +120,7 @@ async function convert(id, o) {
   let target = o.tris ?? 9000, hi, r;
   for (;;) { hi = make(target); const lo = make(900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
   console.log(id, I0.length / 3, "->", r.tHi, r.tLo, r.bytes, r.mx.map((v, k) => (v - r.mn[k]).toFixed(1)).join("x"));
-  return { id: `nasa_${id}`, kind: "satellite", name: o.name, shape: o.general ? "general" : "type", source: `NASA 3D Resources: ${o.src}`, licence: "public domain (US government work); credit NASA, no endorsement implied", paidSite: true, sizeM: r.mx.map((v, k) => +(v - r.mn[k]).toFixed(2)), triangles: [r.tHi, r.tLo], bytes: r.bytes };
+  return { id: `nasa_${id}`, kind: o.kind ?? "satellite", name: o.name, shape: o.general ? "general" : "type", source: `NASA 3D Resources: ${o.src}`, licence: "public domain (US government work); credit NASA, no endorsement implied", paidSite: true, sizeM: r.mx.map((v, k) => +(v - r.mn[k]).toFixed(2)), triangles: [r.tHi, r.tLo], bytes: r.bytes };
 }
 fs.mkdirSync(OUT, { recursive: true });
 const ids = Object.keys(NASA).filter((i) => !only || only.split(",").includes(i)), rows = [];
