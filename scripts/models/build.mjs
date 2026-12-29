@@ -54,11 +54,11 @@ if (isMainThread) {
   fs.mkdirSync(OUT, { recursive: true });
   const want = process.argv[2]?.split(",");
   const todo = jobs.filter((j) => !want || want.some((w) => j.id === w || j.id.startsWith(w + "_"))).map((j) => j.id);
-  const out = []; let next = 0;
+  const out = [], failed = []; let next = 0; // one craft that fails its checks keeps its old file and the rest go on
   await Promise.all(Array.from({ length: Math.min(4, os.cpus().length) }, () => new Promise((ok, no) => {
     const w = new Worker(fileURLToPath(import.meta.url), { workerData: 1 });
     const feed = () => (next < todo.length ? w.postMessage(todo[next++]) : (w.terminate(), ok()));
-    w.on("message", (m) => { out.push(m); feed(); }); w.on("error", no); feed();
+    w.on("message", (m) => { if (m.failed) { failed.push(m.failed); console.error(m.failed); } else out.push(m); feed(); }); w.on("error", no); feed();
   })));
   // rows left by nasa.mjs runs
   for (const f of fs.readdirSync(OUT).filter((n) => n.startsWith(".nasa-"))) { out.unshift(...JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"))); fs.rmSync(path.join(OUT, f)); }
@@ -66,4 +66,5 @@ if (isMainThread) {
   const done = new Map(out.map((m) => [m.id, m])), all = [...old.filter((m) => !done.has(m.id)), ...done.values()].sort((a, b) => (a.kind + a.id < b.kind + b.id ? -1 : 1));
   fs.writeFileSync(file, "[\n" + all.map((m) => "  " + JSON.stringify(m)).join(",\n") + "\n]\n");
   console.log(`${out.length} models, ${(out.reduce((a, m) => a + m.bytes, 0) / 1e6).toFixed(2)} MB`);
-} else parentPort.on("message", (id) => parentPort.postMessage(build(jobs.find((j) => j.id === id))));
+  if (failed.length) { console.error(`${failed.length} failed:\n${failed.join("\n")}`); process.exitCode = 1; }
+} else parentPort.on("message", (id) => { let r; try { r = build(jobs.find((j) => j.id === id)); } catch (e) { r = { failed: e.message }; } parentPort.postMessage(r); });

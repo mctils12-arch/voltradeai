@@ -115,7 +115,7 @@ test("aircraft: no part hangs in the air and no window is smeared (build.mjs che
 test("aircraft: every skin faces out, so none is lit from the wrong side", async () => {
   // @ts-ignore: plain JavaScript, not part of the site's own code
   const [{ FLEET }, { FLEET2 }, { buildAircraft }, { insideOut }] = await Promise.all([import("../../../../scripts/models/aircraft.mjs"), import("../../../../scripts/models/aircraft2.mjs"), import("../../../../scripts/models/airframe.mjs"), import("../../../../scripts/models/insideout.mjs")]);
-  const of = (id: string) => [...FLEET, ...FLEET2].find((q: any) => q.id === id) as any, area = (m: any, L: number) => insideOut(m, L).reduce((q: number, t: any) => q + t.A, 0);
+  const of = (id: string) => [...FLEET, ...FLEET2].find((q: { id: string }) => q.id === id)!, area = (m: object, L: number) => insideOut(m, L).reduce((q: number, t: { A: number }) => q + t.A, 0);
   for (const id of ["fa7x", "a320", "f15", "c172"]) { const s = of(id); assert.ok(area(buildAircraft(s, 1).faceOut(), s.L) < s.L * 0.05, `${id}: no dark patch`); }
   const s = of("fa7x"); assert.ok(area(buildAircraft(s, 1), s.L) > 5, "the trijet's intake, as drawn, is seen to face in");
 });
@@ -124,7 +124,7 @@ test("aircraft: a relative is said to be one, and an unknown type gets no model"
   assert.equal(rel.exact, false);
   assert.match(airModelLabel("GL6T"), /closest shape .* GL6T; not the real type/);
   assert.match(airModelLabel("FA7X"), /3D model of the Dassault Falcon 7X.*not this aircraft's own colors/);
-  assert.match(airModelLabel("GAZL"), /Shown as a light helicopter.*not the real type/);
+  assert.match(airModelLabel("S269"), /Shown as a light helicopter.*not the real type/);
   assert.match(airModelLabel("EN48"), /Shown as an Enstrom.*not the real type/);
   assert.match(airModelLabel("GLID"), /general glider shape.*not the real type/);
   for (const t of ["", null, undefined, "A225", "ZZZZ"]) assert.equal(airModelFor(t), null);

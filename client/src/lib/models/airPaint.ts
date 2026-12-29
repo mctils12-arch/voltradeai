@@ -32,6 +32,8 @@ export interface CraftPaint {
   /** share of the length painted in the accent colour from the nose */
   nose: number;
   fin: number;
+  /** a parcels airline: its freighters have no cabin windows */
+  cargo?: boolean;
 }
 
 type Style = Pick<CraftPaint, "sweep" | "lean" | "line" | "rise" | "band" | "nose">;
@@ -162,15 +164,23 @@ function livery([, , style, colours, fin = 0, extra]: Livery): CraftPaint {
   return { body, belly, tail, accent, engine, ...STYLE[style], fin, ...extra };
 }
 const AIRLINES = new Map<string, { name: string; paint: CraftPaint }>();
-for (const l of LIVERIES) { const v = { name: l[1], paint: livery(l) }; for (const c of l[0].split(" ")) AIRLINES.set(c, v); }
+/** airlines that carry freight and no passengers */
+const CARGO: ReadonlySet<string> = new Set("FDX UPS GTI CKS GEC DHK BCS DHX DAE DHL".split(" "));
+for (const l of LIVERIES) {
+  const people = { name: l[1], paint: livery(l) }, freight = { name: l[1], paint: { ...livery(l), cargo: true } };
+  for (const c of l[0].split(" ")) AIRLINES.set(c, CARGO.has(c) ? freight : people);
+}
+/** freight airlines whose colours aren't drawn here: plain white, and no cabin windows either */
+const PLAIN_FREIGHT: ReadonlySet<string> = new Set("PAC CLX ICV CJT NCA ABX ATN BOX WGN AJT MTN CFS SRR MPH TAY ABR ICL AHK CKK CSS CYZ MSX LCO TPA SQC SNC".split(" "));
+const PLAIN: PaintedAs = { paint: { ...livery(["", "", "fin", "f4f5f6 f4f5f6 f4f5f6 f4f5f6 f4f5f6"]), cargo: true }, plain: true };
 
 // ── private aircraft ──
 const set = (s: string): ReadonlySet<string> => new Set(s.split(" "));
 /** kept in the grey or green they are modelled in */
-export const MILITARY = set("m346 tor sb39 rfal ajet huco nh90 e2 h53s a37 c17 k35r cn35 c130 f16 il76 a124 p8 f15 f18s f18h f5 f22 f35 eufi t38 hawk a10 b52 b2 b1 c5m a400 c27j c295 p3 e3tf e3cf v22 h60 h64 mi8 h47 tex2 pc21 blcf a3st uh1");
+export const MILITARY = set("f104 mir2 lynx eh10 an72 m346 tor sb39 rfal ajet huco nh90 e2 h53s a37 c17 k35r cn35 c130 f16 il76 a124 p8 f15 f18s f18h f5 f22 f35 eufi t38 hawk a10 b52 b2 b1 c5m a400 c27j c295 p3 e3tf e3cf v22 h60 h64 mi8 h47 tex2 pc21 blcf a3st uh1");
 const JETS = set("ha4t lj55 pay2 galx lj25 ww24 sbr1 g150 c650 fa7x fa8x ga6c ga5c pc24 glf6 glf5 glf4 f900 f2th glex gl7t cl35 cl60 c68a c56x c25b c750 e55p lj45 h25b ga7c ga8c glf3 glf2 gl5t g280 e545 e550 fa6x fa50 fa20 fa10 c700 c680 c560 c550 c500 c525 c25a c25c c510 lj31 lj35 lj60 lj75 be40 prm1 e50p hdjt ea50 e35l pc12 tbm9 be20 b350 be30 be9l be10 c441 c425 p180 p46t sf50");
-const LIGHT = set("z42 ev97 sira g115 d11 sf25 c42 dimo wt9 echo rall p28t p32t be9t aa1 p32r c72r c82r c77r trin be24 c404 c340 be76 rv10 pa30 rv8 bl8 husk leg2 velo aest be50 evot epic k100 bc12 coy2 pa36 l29 g73 l18 rc3 twen svnh g44 u16 ch60 la4 pa16 ch7a coug y12 dr40 p06t fox fdct cruz bl17 a5 m7 c303 bn2p glas dhc1 ch75 s108 navi lgez e300 toba yk52 p68 be17 dhc3 c188 c212 be80 be77 pa25 g21 l39 lnc2 rv12 pay4 lnc4 c162 ga8 ac50 pa38 aa5 pa22 be99 mu2 glst pts2 t34 c195 ac11 pa27 c337 be18 be23 c402 c207 c172 c182 c208 sr22 p28a da40 be36 be58 ac90 dhc6 dhc2 pc6t an2 c152 c206 c210 c177 c180 c185 c170 c140 pa18 p28r pa32 pa24 m20p be55 be33 be35 pa46 sr20 col4 dv20 rv7 c310 c414 pa31 pa34 pa44 be60 da42 da62");
-const ROTOR = set("g2ca h46 kmax uh12 as32 ec25 b105 gazl bk17 as65 b222 en28 b47g md52 expl h269 helil helim r22 r44 r66 b06 b407 b505 b429 b412 as50 ec20 ec30 ec35 ec45 h500 a109 a139 a169 a189 s76 s92 s61");
+const LIGHT = set("xl2 pivi z42 ev97 sira g115 d11 sf25 c42 dimo wt9 echo rall p28t p32t be9t aa1 p32r c72r c82r c77r trin be24 c404 c340 be76 rv10 pa30 rv8 bl8 husk leg2 velo aest be50 evot epic k100 bc12 coy2 pa36 l29 g73 l18 rc3 twen svnh g44 u16 ch60 la4 pa16 ch7a coug y12 dr40 p06t fox fdct cruz bl17 a5 m7 c303 bn2p glas dhc1 ch75 s108 navi lgez e300 toba yk52 p68 be17 dhc3 c188 c212 be80 be77 pa25 g21 l39 lnc2 rv12 pay4 lnc4 c162 ga8 ac50 pa38 aa5 pa22 be99 mu2 glst pts2 t34 c195 ac11 pa27 c337 be18 be23 c402 c207 c172 c182 c208 sr22 p28a da40 be36 be58 ac90 dhc6 dhc2 pc6t an2 c152 c206 c210 c177 c180 c185 c170 c140 pa18 p28r pa32 pa24 m20p be55 be33 be35 pa46 sr20 col4 dv20 rv7 c310 c414 pa31 pa34 pa44 be60 da42 da62");
+const ROTOR = set("s58t ka32 lama exec g2ca h46 kmax uh12 as32 ec25 b105 gazl bk17 as65 b222 en28 b47g md52 expl h269 helil helim r22 r44 r66 b06 b407 b505 b429 b412 as50 ec20 ec30 ec35 ec45 h500 a109 a139 a169 a189 s76 s92 s61");
 /** always the same colour in real life (the yellow Cub), or plain by habit: left as modelled */
 const AS_BUILT = set("e6 o1 dh82 har wacf mq9 ov1 ball bt13 hunt pt26 m18 cl415 nt07 f86 a4 a26 mg17 mg15 t33 f4f f8f f6f tbm s2p pt22 cors p47 p38 b24 b29 cat p40 spit coni gc1 l8 s64 st75 erco g164 j3 glid at8t at5t p51 dc3 t28 t6 b25 b17 c46");
 
@@ -211,7 +221,7 @@ export function paintSeed(id: string): number {
   return h >>> 0;
 }
 
-export interface PaintedAs { paint: CraftPaint; /** airline whose colours these are; missing = a scheme of ours */ airline?: string }
+export interface PaintedAs { paint: CraftPaint; /** airline whose colours these are; missing = a scheme of ours */ airline?: string; /** plain white, nobody's scheme */ plain?: true }
 
 /** The paint for one aircraft, or null for "as modelled". */
 export function airPaintFor(model: string, callsign: string | null | undefined, icao24: string | null | undefined): PaintedAs | null {
@@ -223,8 +233,8 @@ export function airPaintFor(model: string, callsign: string | null | undefined, 
   }
   // an airliner: three letters and then a digit is an airline's flight number
   const cs = String(callsign ?? "").trim().toUpperCase();
-  const a = /^[A-Z]{3}\d/.test(cs) ? AIRLINES.get(cs.slice(0, 3)) : undefined;
-  return a ? { paint: a.paint, airline: a.name } : null;
+  const code = /^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : "", a = AIRLINES.get(code);
+  return a ? { paint: a.paint, airline: a.name } : PLAIN_FREIGHT.has(code) ? PLAIN : null;
 }
 
 /** every airline code with colours here (tests) */
@@ -235,12 +245,14 @@ export const PRIVATE_PAINTS = { jets: JET_PAINTS, light: LIGHT_PAINTS, rotor: RO
 // ── what the shader reads ──
 const byte = (v: number, k: number, off = 0): number => Math.max(0, Math.min(255, Math.round((v + off) * k)));
 export const PAINT_BYTES = 24;
+/** the body colour's fourth byte: 255 painted, this = painted and drawn without cabin windows */
+export const NO_WINDOWS = 254;
 /** Pure: write one paint as PAINT_BYTES bytes: body, belly, tail, accent, engine
  *  (rgb + one more value each), then sweep, lean, line, rise. All zero = as modelled. */
 export function packPaint(u: Uint8Array, o: number, p: CraftPaint | null | undefined): void {
   if (!p) return;
   const col = (k: number, c: number, a: number) => { const q = o + k * 4; u[q] = (c >> 16) & 255; u[q + 1] = (c >> 8) & 255; u[q + 2] = c & 255; u[q + 3] = a; };
-  col(0, p.body, 255); col(1, p.belly, p.fin); col(2, p.tail, byte(p.nose, 500)); col(3, p.accent, byte(p.band, 250));
+  col(0, p.body, p.cargo ? NO_WINDOWS : 255); col(1, p.belly, p.fin); col(2, p.tail, byte(p.nose, 500)); col(3, p.accent, byte(p.band, 250));
   if (p.engine != null) col(4, p.engine, 255);
   u[o + 20] = byte(p.sweep, 200); u[o + 21] = byte(p.lean, 250, 0.5); u[o + 22] = byte(p.line, 100, 1.25); u[o + 23] = byte(p.rise, 100);
 }

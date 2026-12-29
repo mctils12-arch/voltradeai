@@ -166,14 +166,19 @@ export function buildAircraft(sp0, hi = 1) {
   };
   if (sp.rearGlass) { const [s0, s1, a] = sp.rearGlass, g = 0.03; if (hi) b.with({ c: hex("#565c64"), mat: MAT.MATTE, flags: FLAG.DECAL }, () => patch([[s0 - g, -a - 2], [s1 + g, -a * 0.86 - 2], [s1 + g, a * 0.86 + 2], [s0 - g, a + 2]], 6, xh ? 22 : 8, 0.012)); b.with({ c: GLASSC, mat: MAT.GLASS, flags: FLAG.DECAL }, () => patch([[s0, -a], [s1, -a * 0.86], [s1, a * 0.86], [s0, a]], hi ? 6 : 2, xh ? 22 : hi ? 8 : 4, 0.02)); } // the back window of a high-wing single
   const wins = sp.windows ? [].concat(sp.windows) : [];
+  // a door or exit inside a row of windows is centred on one of them, which is its window too; a window its edge would cut is left out
+  const at = (w) => { const n = w.n ?? Math.round((w.s1 - w.s0) / w.pitch) + 1; return Array.from({ length: n }, (_, i) => n > 1 ? lerp(w.s0, w.s1, i / (n - 1)) : w.s0).filter((q) => !w.skip?.some(([a, c]) => q > a && q < c)); };
+  const inDoor = (w, d) => (!w.side || !d.side || w.side === d.side) && w.z > d.z0 && w.z < d.z1, doors = (sp.doors || []).map((d) => {
+    let s = d.s, win = false;
+    for (const w of wins) if (inDoor(w, d)) { const q = at(w), near = q.reduce((m, v) => Math.abs(v - s) < Math.abs(m - s) ? v : m, 1e9); if (Math.abs(near - s) < d.w / 2) { win = true; if (q.length > 7) s = near; } }
+    return { ...d, s, win };
+  });
   b.mirror((sg) => {
     for (const w of wins) {
       if (w.side && w.side !== sg) continue;
       if (hi) {
-        const n = w.n ?? Math.round((w.s1 - w.s0) / w.pitch) + 1;
-        for (let i = 0; i < n; i++) {
-          const s = n > 1 ? lerp(w.s0, w.s1, i / (n - 1)) : w.s0;
-          if (w.skip?.some(([a, c]) => s > a && s < c)) continue;
+        const row = at(w); for (const s of row) {
+          if (row.length > 7 && doors.some((d) => (!d.side || d.side === sg) && inDoor(w, d) && Math.abs(Math.abs(s - d.s) - d.w / 2) < w.w * 0.62)) continue;
           b.with({ c: hex("#8a9098"), mat: MAT.METAL, flags: FLAG.DECAL }, () => w.frame !== false && oval(s, w.z, w.w * 1.22, w.h * 1.18, xh ? 20 : 10, 0.010, w.e));
           if (xh && w.frame === false) b.with({ c: hex("#c4c9cf"), flags: FLAG.DECAL }, () => oval(s, w.z, w.w * 1.3, w.h * 1.24, 18, 0.008));
           b.with({ c: GLASSC, mat: MAT.WINDOW, flags: FLAG.DECAL }, () => oval(s, w.z, w.w, w.h, xh ? 18 : 10, 0.018, w.e));
@@ -183,7 +188,7 @@ export function buildAircraft(sp0, hi = 1) {
         b.with({ c: hex("#5d6875"), mat: MAT.WINDOW, flags: FLAG.DECAL }, () => patch([[w.s0, a], [w.s1, a], [w.s1, c], [w.s0, c]], 3, 1, 0.02));
       }
     }
-    if (hi) for (const d of sp.doors || []) {
+    if (hi) for (const d of doors) {
       if (d.side && d.side !== sg) continue;
       const g = L < 9 ? 0.014 : 0.035, a = (z) => thAt(d.s, z) * 180 / Math.PI, r = (P.top(d.s) - P.bot(d.s)) / 2;
       const w = d.w, h = d.z1 - d.z0, cr = Math.min(0.17, w * 0.24, h * 0.2), nr = xh ? 5 : 2, ns = xh ? 14 : 5;
@@ -199,9 +204,9 @@ export function buildAircraft(sp0, hi = 1) {
       };
       b.with({ c: LINE, flags: FLAG.DECAL }, () => b.grid([rim(g), rim(0)], { wrapV: true }));
       if (xh) { // handle, and the small window airliner doors have
-        const zm = lerp(d.z0, d.z1, 0.5), hk = L < 9 ? 0.45 : 1, hs = d.s + d.w * (L < 9 ? 0.4 : 0.22), hz = a(L < 9 ? d.z0 + (d.z1 - d.z0) * 0.44 : zm), he = 0.05 * hk / r * 57.3;
-        b.with({ c: hex("#6d747c"), mat: MAT.METAL, flags: FLAG.DECAL }, () => patch([[hs - 0.11 * hk, hz], [hs + 0.11 * hk, hz], [hs + 0.11 * hk, hz + he], [hs - 0.11 * hk, hz + he]], 1, 1, 0.016));
-        if (sp.fus.H > 3 && d.w > 0.6) b.with({ c: GLASSC, mat: MAT.WINDOW, flags: FLAG.DECAL }, () => oval(d.s, lerp(d.z0, d.z1, 0.74), 0.16, 0.24, 14, 0.018));
+        const zm = lerp(d.z0, d.z1, 0.5), hk = L < 9 ? 0.45 : 1, hs = d.s + d.w * (L < 9 ? 0.4 : 0.22), hr = L < 9 ? d.z0 + (d.z1 - d.z0) * 0.44 : zm, h0 = a(hr - 0.05 * hk), h1 = a(hr + 0.05 * hk); // by height, because on a boxy body the angle jumps on a flat side
+        b.with({ c: hex("#6d747c"), mat: MAT.METAL, flags: FLAG.DECAL }, () => patch([[hs - 0.11 * hk, h0], [hs + 0.11 * hk, h0], [hs + 0.11 * hk, h1], [hs - 0.11 * hk, h1]], 1, 1, 0.016));
+        if (sp.fus.H > 3 && d.w > 0.6 && !d.win) b.with({ c: GLASSC, mat: MAT.WINDOW, flags: FLAG.DECAL }, () => oval(d.s, lerp(d.z0, d.z1, 0.74), 0.16, 0.24, 14, 0.018));
       }
     }
     // cheat line along the cabin, recoloured by a livery
@@ -259,14 +264,18 @@ export function buildAircraft(sp0, hi = 1) {
       }
     }
     // tailplane
-    const h0 = sp.htail, x0 = h0?.secs[0].x, h = x0 > 0.03 && x0 < 0.8 ? { ...h0, secs: [{ ...h0.secs[0], x: 0.01 }, ...h0.secs] } : h0; // carried through to the centreline, so it always meets the fin or the body
+    const h0 = sp.htail && { ...sp.htail }, x0 = h0?.secs[0].x, h = x0 > 0.03 && x0 < 0.8 ? { ...h0, secs: [{ ...h0.secs[0], x: 0.01 }, ...h0.secs] } : h0; // carried through to the centreline, so it always meets the fin or the body
+    // the baked shade sits on the corners: on a tailplane that spans from fin to fin, corners a hand's breadth out keep the dark near the fins
+    if (hi && h?.even) { const S = []; h.secs.forEach((a, i) => { S.push(a); const z = h.secs[i + 1], g = z ? z.x - a.x : 0; if (g > 0.6) for (const u of [Math.min(0.3 / g, 0.25), 0.5, 1 - Math.min(0.3 / g, 0.25)]) S.push({ ...a, x: lerp(a.x, z.x, u), s: lerp(a.s, z.s, u), c: lerp(a.c, z.c, u), z: lerp(a.z, z.z, u), t: lerp(a.t, z.t, u) }); }); h.secs = S; }
     if (h) b.with({ c: h.slot ? col.tail : col.wing, slot: h.slot || 0 }, () => b.wing(h.secs.map(secOf), { pts: xh ? 12 : hi ? 7 : 3, camber: 0, styleAt: hi && h.bareLE !== false ? (i, j) => (Math.abs(j - (xh ? 12 : 7)) <= (xh ? 2 : 1) ? { c: BARE, mat: MAT.METAL } : null) : null }));
     if (hi && h) { const a = h.secs[0], z = h.secs[h.secs.length - 1], n = 5, G = []; for (let i = 0; i <= n; i++) { const x = lerp(lerp(a.x, z.x, 0.12), z.x * 0.97, i / n), q = wingAt(h.secs, x), k = 0.03 / q.c; G.push([upper(h.secs, x, 0.7, 0.004), upper(h.secs, x, 0.7 + k, 0.004)]); } b.with({ c: LINE, flags: FLAG.DECAL }, () => b.grid(G)); }
     // navigation lights: red left, green right, white at the tail
     const T = (w.tip?.length ? w.tip : w.secs).at(-1);
     b.with({ mat: MAT.LIGHT, c: sg > 0 ? hex("#2dff6a") : hex("#ff3b30") }, () => b.ball(T.x < 0.1 ? skin(T.s, 1.5, 0).map((q, k) => (k ? q : Math.abs(q))) : [T.x + 0.02, Y(T.s + T.c * 0.25), T.z], xh ? Math.min(0.055, L * 0.0016) : hi ? L * 0.0022 : L * 0.004, xh ? 12 : hi ? 6 : 4));
   });
-  b.with({ mat: MAT.LIGHT, c: hex("#ffffff") }, () => b.ball([0, Y(P.E) - 0.02, (P.top(P.E) + P.bot(P.E)) / 2], xh ? Math.min(0.045, L * 0.0015) : L * 0.002, xh ? 10 : 4));
+  // a single jet's body ends in its exhaust, so its white light sits on the fin's trailing edge instead
+  const finLight = sp.finLight && sp.fin ? (() => { const q = sp.fin.secs, a = q.at(-2) ?? q[0]; return [0, Y(a.s + a.c) - 0.01, a.z]; })() : null;
+  b.with({ mat: MAT.LIGHT, c: hex("#ffffff") }, () => b.ball(finLight ?? [0, Y(P.E) - 0.02, (P.top(P.E) + P.bot(P.E)) / 2], xh ? Math.min(0.045, L * 0.0015) : L * 0.002, xh ? 10 : 4));
   // ── fin: sections stacked in z, thickness across x ──
   const fin = (q, x = 0, cant = 0) => {
     const secs = q.secs.map((v) => ({ p: [x + (v.x ?? 0) + Math.sin(cant) * (v.z - q.secs[0].z), Y(v.s), v.z], chord: v.c, t: v.t ?? 0.1, n: [1, 0, 0], camber: 0 }));
@@ -415,7 +424,8 @@ function fanjet(b, e, Y, hi, col, P) {
   }
   // pylon
   const p = e.pylon;
-  if (p) b.with({ c: p.slot ? col.engine : LIGHT, slot: p.slot || 0 }, () => {
+  const grey = Math.max(...col.body) < 0.8 * Math.max(...WHITE); // a military jet's pylons are painted like the rest of it
+  if (p) b.with({ c: p.slot || grey ? col.engine : LIGHT, slot: p.slot || 0 }, () => {
     if (body) b.wing([{ p: [p.x0, Y(p.s), p.z], chord: p.c, t: 0.14 }, { p: [x, Y(p.s + 0.1), e.z], chord: p.c * 0.95, t: 0.14 }], { pts: xh ? 12 : hi ? 6 : 3, camber: 0, tip: false });
     else b.wing([{ p: [x, Y(e.s0 + len * 0.3), e.z + R * 0.7], chord: len * 1.12, t: 0.11, n: [1, 0, 0] }, { p: [x, Y(e.s0 + len * 0.34), e.z + R * 1.06], chord: lerp(len * 1.15, p.c, 0.35), t: 0.1, n: [1, 0, 0] }, { p: [x, Y(p.s), p.z], chord: p.c, t: 0.07, n: [1, 0, 0] }], { pts: xh ? 12 : hi ? 6 : 3, camber: 0, tip: false });
   });

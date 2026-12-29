@@ -111,10 +111,10 @@ export function heliCraft(o) {
     });
     if (hi) for (const [s, z, name = "body"] of o.handles ?? []) b.mirror(() => { const k = S[name], p = k.pt(s, k.thAt(s, z), 0.012); metal(() => box(s - 0.07, s + 0.07, p[0] - 0.02, p[0] + 0.012, z - 0.014, z + 0.014), STEEL); });
     // ── plates: outline in side view, thickest inside, rounded at the edge ──
-    const plate = (V, x, t, { r = 0.06, slot = SLOT.TAIL, hub, R, lean = 0 } = {}) => {
+    const plate = (V, x, t, { r = 0.06, slot = SLOT.TAIL, hub, R, lean = 0, toe = 0 } = {}) => {
       const P = split(rounded(V, r, lvl(5, 2, 1)), lvl(0.12, 0.3, 0.8)), c = hub ?? centre(P), ccw = centre(P)[2] > 0, zc = c[1];
       const prof = R ? [[1, 0], [1, 0.34], [0.93, 0.62], [0.75, 0.85], [0.4, 1], [0, 1.18]] : [[1, 0], [0.985, 0.42], [0.93, 0.72], [0.75, 0.95], [0.4, 1], [0, 1]];
-      const at = (p, k, h) => { const d = R ? Math.hypot(p[0] - c[0], p[1] - c[1]) : 1, q = R ? (R + (d - R) * k) / d : k, z = c[1] + (p[1] - c[1]) * q; return [x + h * t / 2 + lean * (z - zc), c[0] + (p[0] - c[0]) * q, z]; };
+      const at = (p, k, h) => { const d = R ? Math.hypot(p[0] - c[0], p[1] - c[1]) : 1, q = R ? (R + (d - R) * k) / d : k, z = c[1] + (p[1] - c[1]) * q; return [x + h * t / 2 + lean * (z - zc) + toe * (p[0] - c[0]) * q, c[0] + (p[0] - c[0]) * q, z]; };
       paint(() => { for (const m of [1, -1]) grid(prof.map(([k, h]) => P.map((p) => at(p, k, h * m))), { wrapV: true, rev: (m > 0) === ccw }); }, slot);
       return { P, c };
     };
@@ -140,9 +140,9 @@ export function heliCraft(o) {
           const root = r.root ?? D * 0.075, full = r.full ?? D * 0.115;
           // the blade: a real section with twist, square, swept or curved tip
           const sec = (k, ch, back = 0, dz = 0) => { const p = (9 - 9 * (k / R)) * RAD, f = 0.25; const A = [-tn[0] * Math.cos(p), -tn[1] * Math.cos(p), -Math.sin(p)], N = [-tn[0] * Math.sin(p) * 1, -tn[1] * Math.sin(p), Math.cos(p)]; const q = add(at(k, 0, dz), mul(A, back - ch * f)); return { p: P3(q), chord: ch, t: 0.115, aft: [A[0], -A[1], A[2]], n: [N[0], -N[1], N[2]] }; };
-          const tip = r.tip ?? "square", T0 = tip === "square" ? 0.985 : 0.93, mid = lvl(6, 3, 1), Q = [sec(root, c * 0.5), sec(lerp(root, full, 0.45), c * 0.62), sec(full, c)];
+          const tip = r.tip ?? "square", T0 = tip === "square" ? 0.985 : tip === "berp" ? 0.86 : 0.93, mid = lvl(6, 3, 1), Q = [sec(root, c * 0.5), sec(lerp(root, full, 0.45), c * 0.62), sec(full, c)];
           for (let j = 1; j <= mid; j++) Q.push(sec(lerp(full, R * T0, j / mid), c));
-          const tipSecs = tip === "square" ? [[0.985, 1, 0, 0], [1, 0.96, 0.02, 0]] : tip === "swept" ? [[0.93, 1, 0, 0], [0.945, 0.98, 0.06, 0], [1, 0.72, 0.62, -0.02]] : tip === "drop" ? [[0.93, 1, 0, 0], [0.95, 0.96, 0.1, -0.02], [1, 0.62, 0.7, -0.28]] : [[0.93, 1, 0, 0], [0.955, 0.92, 0.08, 0], [0.98, 0.72, 0.26, 0], [0.995, 0.44, 0.52, 0], [1, 0.2, 0.74, 0]];
+          const tipSecs = tip === "square" ? [[0.985, 1, 0, 0], [1, 0.96, 0.02, 0]] : tip === "swept" ? [[0.93, 1, 0, 0], [0.945, 0.98, 0.06, 0], [1, 0.72, 0.62, -0.02]] : tip === "berp" ? [[0.86, 1, 0, 0], [0.875, 1.28, -0.17, 0], [0.925, 1.34, -0.15, 0], [0.97, 1.1, 0.09, 0], [1, 0.5, 0.68, -0.01]]: tip === "drop" ? [[0.93, 1, 0, 0], [0.95, 0.96, 0.1, -0.02], [1, 0.62, 0.7, -0.28]] : [[0.93, 1, 0, 0], [0.955, 0.92, 0.08, 0], [0.98, 0.72, 0.26, 0], [0.995, 0.44, 0.52, 0], [1, 0.2, 0.74, 0]];
           b.with({ c: r.blade ?? BLADE }, () => b.wing(Q, { pts: lvl(8, 4, 2) }));
           b.with({ c: r.tipc ?? r.blade ?? BLADE }, () => b.wing(tipSecs.map(([k, ch, bk, dz]) => sec(k * R, c * ch, bk * c, dz)), { pts: lvl(8, 4, 2) }));
           if (hi && r.band !== 0) b.with({ c: r.bandc ?? TIP }, () => b.wing([sec(R * (r.band ?? 0.955), c * 1.008), sec(R * (r.band ?? 0.955) + 0.12, c * 1.008)], { pts: lvl(8, 4, 2), tip: false }));

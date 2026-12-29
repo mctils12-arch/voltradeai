@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
-import { MILITARY, PAINTED_AIRLINES, PAINT_BYTES, PRIVATE_PAINTS, VT_PAINT_GLSL, airPaintFor, packPaint, paintSeed } from "./airPaint.js";
+import { MILITARY, NO_WINDOWS, PAINTED_AIRLINES, PAINT_BYTES, PRIVATE_PAINTS, VT_PAINT_GLSL, airPaintFor, packPaint, paintSeed } from "./airPaint.js";
 import { AIR_MODEL_IDS, airModelFor, airModelLabel, paintedModelFor } from "./airTypes.js";
 import { decodeVtm2 } from "./vtm2.js";
 
@@ -19,6 +19,16 @@ test("an airliner wears its airline's colours only when the callsign is that air
   for (const cs of ["DAL", "DALLAS1", "QQQ12", "SKW3301", "RPA4400", "N123DL", "", null, undefined]) assert.equal(airPaintFor("b738", cs, "a1b2c3"), null, String(cs));
   assert.equal(new Set(PAINTED_AIRLINES).size, PAINTED_AIRLINES.length);
   for (const c of PAINTED_AIRLINES) assert.match(c, /^[A-Z]{3}$/);
+});
+
+test("a parcels airline's freighter is drawn without cabin windows; an airline with passengers keeps them", () => {
+  for (const cs of ["UPS2912", "FDX1400", "GTI8052", "CKS240", "GEC8162", "DHK52"]) assert.equal(airPaintFor("b763", cs, null)?.paint.cargo, true, cs);
+  for (const cs of ["DAL12", "DLH400", "CLH10", "KAL82", "SCX300"]) assert.ok(!airPaintFor("b763", cs, null)?.paint.cargo, cs);
+  const plain = airPaintFor("b744", "CLX77", null)!;
+  assert.ok(plain.plain && plain.paint.cargo && !plain.airline, "a freight airline whose colours aren't drawn: plain white");
+  assert.match(airModelLabel("B744", "CLX77", null), /in plain paint, not this aircraft's own colors$/);
+  const { cargo, ...passengers } = airPaintFor("b748", "GEC1", null)!.paint;
+  assert.equal(cargo, true); assert.deepEqual(passengers, airPaintFor("b748", "DLH1", null)!.paint, "the same colours otherwise");
 });
 
 test("a private aircraft keeps one scheme, never an airline's; military types keep their own grey or green", () => {
@@ -55,7 +65,7 @@ test("packPaint: what the shader decodes is what was asked for; no paint is all 
   const u = new Uint8Array(PAINT_BYTES * 2); packPaint(u, 0, null); assert.ok(u.every((v) => v === 0));
   for (const p of [...PRIVATE_PAINTS.jets, ...PRIVATE_PAINTS.light, ...PRIVATE_PAINTS.rotor, ...PAINTED_AIRLINES.map((c) => airPaintFor("b738", `${c}1`, null)!.paint)]) {
     packPaint(u, PAINT_BYTES, p); const q = u.subarray(PAINT_BYTES);
-    assert.equal((q[0] << 16) | (q[1] << 8) | q[2], p.body); assert.equal(q[3], 255); assert.equal(q[7], p.fin);
+    assert.equal((q[0] << 16) | (q[1] << 8) | q[2], p.body); assert.equal(q[3], p.cargo ? NO_WINDOWS : 255); assert.equal(q[7], p.fin);
     for (const [got, want, tol] of [[q[11] / 500, p.nose, 0.002], [q[15] / 250, p.band, 0.003], [q[20] / 200, p.sweep, 0.006], [q[21] / 250 - 0.5, p.lean, 0.003], [q[22] / 100 - 1.25, p.line, 0.006], [q[23] / 100, p.rise, 0.006]]) assert.ok(Math.abs(got - want) <= tol, `${got} for ${want}`);
   }
   for (const f of new Set(PAINTED_AIRLINES.map((c) => airPaintFor("b738", `${c}1`, null)!.paint.fin))) assert.ok(f === 0 || VT_PAINT_GLSL.includes(`fin == ${f}`), `tail pattern ${f} is drawn`);
@@ -67,7 +77,7 @@ test("the paint finds the body and fin of every painted model", () => {
     for (const f of [id, `${id}-x`]) {
       if (!existsSync(join(DIR, `${f}.vtm`))) continue;
       const m = mesh(f), { fus, finZ, finY } = m.paintBox, L = m.solidMax[1] - m.solidMin[1];
-      assert.ok(fus[1] > L * (id === "b47g" ? 0.1 : 0.45) && // the Bell 47's boom is bare tube
+      assert.ok(fus[1] > L * (id === "b47g" || id === "uh12" || id === "lama" ? 0.1 : 0.45) && // the Bell 47, Hiller and Lama are a glass cabin with a thin boom
          fus[1] <= L * 1.01, `${f}: body ${fus[1]} m of ${L}`);
       assert.ok(fus[3] > 0.25 && fus[3] < (id === "nt07" ? 9 : 5), `${f}: half height ${fus[3]}`);
       if (finZ[1] > finZ[0]) assert.ok(finY[0] > finY[1] && finY[2] > finY[3], `${f}: fin ${finY}`);
