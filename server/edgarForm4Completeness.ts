@@ -55,6 +55,7 @@ import path from "path";
 import zlib from "zlib";
 import { archiveBaseDir } from "./datacoreArchive";
 import { FORM4_ARCHIVE_START, archiveFilings, fetchForm4Document, form4PollStats, type Form4Filing } from "./edgarForm4";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, heartbeatDir, zonedParts } from "./jobHeartbeat";
 import { filingsOfForms, formIndexUrl, indexSourcesDetail, parseFormIndex, readDailyIndex, type DailyIndexRead, type IndexSource } from "./edgarDailyIndex";
 
@@ -784,11 +785,23 @@ export async function runForm4Night(
 
 let booted = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+let first: ReturnType<typeof setTimeout> | null = null;
 const TICK_MS = 30 * 60_000;
 
-/** 30-minute tick (unref'd; a boot never starts a pass by itself). One pass
- *  per ET night inside the window; a restart inside the window may run it
- *  again, which is harmless (the pass is idempotent). */
+/** Pure: is tonight's pass over? The recent days and, unless SEC refused or
+ *  the refill is off, the older days have each been written tonight. */
+export function form4NightDone(nowMs: number, run: CompletenessRun | null, refill: RefillRun | null, refillOn: boolean): boolean {
+  const tonight = (at: string | undefined): boolean => {
+    const ms = at ? Date.parse(at) : NaN;
+    return Number.isFinite(ms) && zonedParts(ms, ET).date === zonedParts(nowMs, ET).date;
+  };
+  if (!run || !tonight(run.finished_at)) return false;
+  return run.refused || !refillOn || tonight(refill?.finished_at);
+}
+
+/** 30-minute tick (unref'd; first tick about 3 min after boot, firstTick.ts).
+ *  One pass per ET night inside the window. A pass cut by a restart starts
+ *  again (it is idempotent); a finished one does not. */
 export function bootForm4Completeness(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -801,6 +814,7 @@ export function bootForm4Completeness(env: NodeJS.ProcessEnv = process.env): voi
     const night = zonedParts(nowMs, ET).date;
     if (lastNight === night) return;
     lastNight = night;
+    if (form4NightDone(nowMs, readCompletenessState(statePath(env)), readRefillState(refillStatePath(env)), form4RefillEnabled(env))) return;
     running = true;
     beat("form4_completeness_nightly", "start");
     try {
@@ -812,6 +826,7 @@ export function bootForm4Completeness(env: NodeJS.ProcessEnv = process.env): voi
       running = false;
     }
   };
+  first = scheduleFirstTick("form4_completeness_nightly", () => { void tick(); });
   timer = setInterval(() => { void tick(); }, TICK_MS);
   timer.unref?.();
 }
@@ -819,6 +834,7 @@ export function bootForm4Completeness(env: NodeJS.ProcessEnv = process.env): voi
 /** Test-only: stop the tick and allow a fresh boot. */
 export function _resetForm4CompletenessForTests(): void {
   if (timer) clearInterval(timer);
-  timer = null;
+  if (first) clearTimeout(first);
+  timer = first = null;
   booted = false;
 }
