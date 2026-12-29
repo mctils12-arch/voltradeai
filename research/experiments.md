@@ -129096,3 +129096,16 @@ NOT CHECKED: those three in a browser; their drawn walls are the ones on the liv
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (follow-up to v1.0.1914) [REPAIR] — The plane you clicked waits for its turn instead of being skipped (server/coverageGapFill.ts, server/providerLaneReplay.ts, server/aircraftProviderBudget.test.ts)
+VERSION: v1.0.1972 (main read v1.0.1971).
+TERRITORY: T-SERVER, the live planes. No bot code, no new source, no client file.
+BACKTEST: N/A.
+FOUND: live, 25 minutes of v1.0.1904: of 155 questions about a clicked or followed plane, 91 were never sent. That path took a turn only if one was free that instant, and the worldwide pass takes most of the free ones. The plane then stands on an old position until a later question gets through.
+CHANGED: such a question joins the line and waits up to 1.5 s for the next turn. It goes ahead of the areas of a view at most every 4 s, and behind them in between. The provider's ceiling and the one lane are as before; when it told us to wait, nothing is asked and no turn is used.
+REPLAYED on the real paths, 12 runs of ten minutes, one plane followed: time between two answers 8.5 s to 2.9 s (median), 16.5 to 3.8 s (95th percentile). Requests in ten minutes 326 to 408 (the ceiling is 540), none refused.
+COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to 154 in ten minutes); a wide view opened at the same time is whole after 12.8 s instead of 11.1.
+FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
+NOT CHECKED: the live site.
+ROLLBACK: revert.
+STARVED: no.
