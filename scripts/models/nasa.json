@@ -27,7 +27,7 @@
   "topex": {"name": "TOPEX/Poseidon", "sizeM": 11.5, "src": "TOPEX-Poseidon"},
   "themis": {"name": "THEMIS", "sizeM": 4.0, "src": "THEMIS"},
   "tess": {"name": "TESS", "sizeM": 3.9, "src": "TESS (A)"},
-  "chandra": {"name": "Chandra X-ray Observatory", "sizeM": 19.5, "src": "Chandra"},
+  "chandra": {"name": "Chandra X-ray Observatory", "sizeM": 19.5, "lo": 1000, "src": "Chandra"},
   "mms": {"name": "MMS", "sizeM": 3.5, "src": "MMS (A)"},
   "agena": {"name": "Agena stage", "sizeM": 7.9, "src": "Agena Target Vehicle"},
   "gpm": {"name": "GPM Core Observatory", "sizeM": 13.0, "src": "Global Precipitation Measurement"},

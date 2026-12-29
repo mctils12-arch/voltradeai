@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [REPAIR] — 45 satellites built from NASA's models are no longer mirror images, the Space Station and Hubble among them (v1.0.2012)
+FOUND while building the deep space craft: scripts/models/nasa.mjs swapped two axes of every NASA model by default, which is a reflection, not a turn. On the live map the Space Station's Japanese laboratory was on the right looking forward; on the real one it is on the left. The same for every craft with unlike sides (Landsat's one wing, GOES, Terra, Aura).
+CHANGED: the default order is now a true turn, and the 45 models are rebuilt from the same NASA files with it. Same triangles, sizes and file weight within a few percent; which end flies forward and which side faces Earth stay as they were.
+CHECKED: all 45 side by side before and after; the Station from above against its published layout. A test now fails for any axis order that mirrors.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "and build 3d render for those spacecraft") [PRODUCT] — Eleven models for twelve deep space craft: James Webb, Voyager 1 and 2, New Horizons, Parker, Juno, LRO, SOHO and four Mars orbiters (v1.0.2011)
 ADDED: nasa_jwst, nasa_voyager (one shape for both), nasa_parker, nasa_juno, nasa_lro, nasa_soho, nasa_mro and nasa_maven from NASA's own models; sat_newhorizons, sat_marsexpress and sat_tracegasorbiter drawn from published sizes, drawings and photographs (scripts/models/deepspace.mjs). Model files only: nothing on the map or in the app shows them until the space view places them.
 LICENCE: NASA's usage page says files used in 3-D models are generally not under copyright in the United States, may be used commercially without implying endorsement, and asks for credit; its 3D Resources page says the assets are free to use. NASA offers New Horizons only as print parts, which gave the outline. ESA's pictures are under its own licence, so nothing of them is copied: Mars Express and Trace Gas Orbiter are our own geometry.

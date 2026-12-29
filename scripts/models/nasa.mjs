@@ -22,7 +22,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 
 // id -> display name, real longest dimension in metres (published), axis remap
 // [x,y,z] = which source axis (signed, 1-based) becomes ours: x along the
-// wings, y along flight, z away from Earth
+// wings, y along flight, z away from Earth. An order that is a true turn, never a mirror (models.test.ts)
 export const NASA = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "nasa.json"), "utf8"));
 const mul4 = (m, p, w = 1) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r] * w);
 
@@ -119,7 +119,7 @@ async function convert(id, o) {
   }
   }
   // axes + real size
-  const ax = o.axes ?? [1, 3, 2], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  const ax = o.axes ?? [-1, 3, 2], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (let i = 0; i < pos.length; i += 3) { const p = [pos[i], pos[i + 1], pos[i + 2]], q = ax.map((a) => Math.sign(a) * p[Math.abs(a) - 1]); for (let k = 0; k < 3; k++) { pos[i + k] = q[k]; mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
   const body = ax.map((a, k) => { const c = (o.pose?.body ?? [0, 0, 0])[Math.abs(a) - 1]; return +((Math.sign(a) * c - (mn[k] + mx[k]) / 2) * (o.sizeM / Math.max(...mx.map((v, i) => v - mn[i])))).toFixed(2); });
   const flip = ((a) => { const s = a.map((v) => Math.sign(v)), p = a.map((v) => Math.abs(v)); const inv = (p[0] > p[1]) + (p[0] > p[2]) + (p[1] > p[2]); return (inv % 2 ? -1 : 1) * s[0] * s[1] * s[2]; })(ax) < 0;
@@ -162,7 +162,7 @@ async function convert(id, o) {
     return b;
   };
   let target = o.tris ?? 9000, hi, r;
-  for (;;) { hi = make(target); const lo = make(900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
+  for (;;) { hi = make(target); const lo = make(o.lo ?? 900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
   console.log(id, I0.length / 3, "->", r.tHi, r.tLo, r.bytes, r.mx.map((v, k) => (v - r.mn[k]).toFixed(1)).join("x"));
   return { id: `nasa_${id}`, kind: "satellite", name: o.name, shape: o.general ? "general" : "type", source: `NASA 3D Resources: ${o.src}`, licence: "public domain (US government work); credit NASA, no endorsement implied", paidSite: true, sizeM: r.mx.map((v, k) => +(v - r.mn[k]).toFixed(2)), triangles: [r.tHi, r.tLo], bytes: r.bytes, ...(o.pose ? { faces: o.pose.faces, bodyAt: body, ...(o.pose.frameM ? { frameM: o.pose.frameM } : {}) } : {}) };
 }
