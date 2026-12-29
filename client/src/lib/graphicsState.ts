@@ -57,7 +57,7 @@ function lossesIn(store: Store | null, now: number): number[] {
   catch { return []; }
 }
 export function noteLoss(store: Store | null, now: number): void {
-  try { store?.setItem(LOSSES, JSON.stringify([...lossesIn(store, now), now])); } catch { /* storage blocked */ }
+  try { store?.setItem(LOSSES, JSON.stringify([...lossesIn(store, now), now])); } catch (e) { console.warn("[graphics] the failure could not be noted:", e); }
 }
 /** Twice in ten minutes: no sky, no 3D ground until it has been quiet. */
 export const isStrained = (store: Store | null, now: number): boolean => lossesIn(store, now).length >= 2;

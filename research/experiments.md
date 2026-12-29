@@ -17,7 +17,7 @@ SEEN IN A BROWSER (the owner's, 18:42 ET, this build on live planes, 412 x 780):
 NOT CHECKED YET: a real phone.
 ROLLBACK: revert; the old page comes back with its build.
 
-## 2026-12-28 (page check, 20:55 ET) [REPAIR] — The map gives its extra 3D surfaces back, and goes easy after two graphics failures (client/src/lib/glContexts.ts, graphicsState.ts, components/GraphicsLost.tsx new; celestialSky.ts, moonGlobe.ts, landing.tsx, datamap.tsx, deviceTier.ts) (v1.0.1975)
+## 2026-12-28 (page check, 20:55 ET) [REPAIR] — The map gives its extra 3D surfaces back, and goes easy after two graphics failures (client/src/lib/glContexts.ts, graphicsState.ts, components/GraphicsLost.tsx new; celestialSky.ts, moonGlobe.ts, landing.tsx, datamap.tsx, deviceTier.ts) (v1.0.1952)
 TERRITORY: T-CLIENT, the map page's 3D surfaces. No layer, data source or server file.
 ASK: the owner: "Test everything in Chrome for issues like this and speed issues as well it should all run smooth". During that test his browser switched 3D off for every site until it was reopened.
 FOUND in the code, not yet reproduced: 1 the sky (opened by tilting far) and the Moon view removed their canvas when closed but kept its 3D surface until the browser's own clean-up, one more for every tilt or Moon visit; the front page's question whether 3D works kept one too. Past the browser's limit the oldest surface is taken, and that is the map. 2 the note written after a loss asked every canvas for a surface, which opens one on a canvas that had none. 3 after a loss the map drew everything again, 3D ground and sky included, and opened the sky again 5 s after each loss, without end; Chrome forgives one graphics failure per five minutes (gpu_process_host.cc) and gives up on 3D when they come faster. 4 the page reloaded itself into a browser with 3D off.
@@ -128704,5 +128704,16 @@ TO SWAP a picture later: put the new .webp in client/public/landing and edit tha
 PRIVACY: an airliner in public service whose filed plan the site serves, so it is not on the FAA privacy list; no privately owned aircraft.
 WEIGHT: three lazy pictures, 0.39 MB together; all landing pictures 0.99 MB against the test's 1.1 MB.
 NOT CHECKED: a real phone.
+
+## 2026-12-28 (follow-up to v1.0.1901, Charlotte's landings) [REPAIR] — The way to an airport's landings: from search by either code, by a tap on the airport, and on both of its cards (client/src/lib/air/airportCode.ts new; useTapPick.tsx, mapSearch.ts, RunwayStatus.tsx, datamap.tsx)
+VERSION: v1.0.1949 (main read v1.0.1946).
+TERRITORY: T-CLIENT, the map page. No server file, data source or bot code.
+BACKTEST: N/A.
+FOUND, on the live page in the owner's Chrome at 7:45 PM ET: the landing runways, the FAA plate and the taxi times at CLT could not be opened. They are drawn on the FAA airport card, and that card opened only from a symbol the map shows while the FAA reports a delay there; that evening there was none. Search flew to the airport and opened nothing; #2275 makes it open the weather card, which had no landings on it. "KCLT" found nothing. The feature had been checked on a test page that opened the card itself, which is why it was missed.
+CHANGED: 1 the FAA traffic and landing rows are on the weather card too. 2 search takes the station code as well (KCLT, PHNL, PANC). 3 a tap on the field, within 2.5 km of the airport's reference point and from zoom 9 in, opens its card and leaves the map where it is; whatever is drawn there still goes first, and under an airspace the reader chooses. 4 the plane card's landing line ("Landed 7:39 PM on runway 01L") stands above the flight log instead of under the filed plan, and is asked for as soon as the plane's first live position is in (it could come 8 s after the card).
+SEEN in the owner's Chrome, own build in the real page, 1280 x 551, 8:02 to 8:04 PM ET: KCLT and "charlotte" find the airport and open its card with the landings, the plate with 01L and 36 lit and six runways' taxi times; KATL opens Atlanta's with its FAA traffic; a tap on bare ground of the field opens the card, and the mouse there names it; AAL1192's card says at its top "Landed 7:58 PM on runway 36, 6 min ago. On the terminal side, taxiing to its gate".
+NOT CHECKED: phone width in this build; a real phone.
+TESTS: 10 new.
+FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.
