@@ -154,6 +154,8 @@ interface SourceMapLike {
   addSource(id: string, spec: never): unknown;
   getSource(id: string): unknown;
   style?: { tileManagers?: Record<string, TileManagerLike | undefined> };
+  on?(event: string, f: () => void): unknown;
+  off?(event: string, f: () => void): unknown;
 }
 
 /** Give every source, present and future, the fast tile zoom function. A
@@ -170,8 +172,12 @@ export function installFastTileZoom(map: SourceMapLike, fast: TileZoomFn = creat
     return r;
   };
   map.addSource = wrapped;
-  for (const id of Object.keys(map.style?.tileManagers ?? {})) give(map.getSource(id));
-  return () => { if (map.addSource === wrapped) map.addSource = orig; };
+  // The sources of the map's own style (the photo) are made a moment after the map is. Without this they were the only
+  // ones left with the slow function, and the photo has the most tiles of all.
+  const all = () => { for (const id of Object.keys(map.style?.tileManagers ?? {})) give(map.getSource(id)); };
+  all();
+  map.on?.("style.load", all);
+  return () => { map.off?.("style.load", all); if (map.addSource === wrapped) map.addSource = orig; };
 }
 
 // ── 3b. a fixed time per frame for source updates ───────────────────────────
@@ -253,7 +259,8 @@ interface GroundTiles { _renderableTilesKeys?: string[]; update?(transform: unkn
  *    that stops.
  */
 export function installSourceUpdateBudget(map: unknown, opts: {
-  first?: readonly string[]; budgetMs?: number; min?: number; now?: () => number;
+  /** a function when the time follows the frame (framePace.ts); `spent` hears what was used */
+  first?: readonly string[]; budgetMs?: number | (() => number); min?: number; now?: () => number; spent?: (ms: number) => void;
 } = {}): SourceUpdateBudget {
   const m = map as BudgetMap;
   const style = m.style;
@@ -261,7 +268,7 @@ export function installSourceUpdateBudget(map: unknown, opts: {
   if (!style || typeof style._updateSources !== "function" || typeof m._update !== "function") return none;
 
   const first = new Set(opts.first ?? []);
-  const budget = opts.budgetMs ?? SOURCE_UPDATE_BUDGET_MS;
+  const given = opts.budgetMs ?? SOURCE_UPDATE_BUDGET_MS;
   const min = opts.min ?? SOURCE_UPDATE_MIN;
   const now = opts.now ?? (() => performance.now());
   const seen = new WeakSet<object>();
@@ -325,7 +332,7 @@ export function installSourceUpdateBudget(map: unknown, opts: {
     const cam = cameraKey(transform);
     const moving = cam !== camera;
     camera = cam;
-    const t0 = now();
+    const t0 = now(), budget = typeof given === "function" ? given() : given;
     const at = ids.indexOf(after); // -1 (gone or never set) starts at the beginning
     let served = 0;
     for (let i = 1; i <= ids.length && owed.size; i++) {
@@ -337,6 +344,7 @@ export function installSourceUpdateBudget(map: unknown, opts: {
       after = id;
       served++;
     }
+    opts.spent?.(now() - t0);
     for (const id of owed) if (!(id in tms)) owed.delete(id); // removed meanwhile
     if (owed.size) { partial++; m._sourcesDirty = true; } else passes++;
   };
@@ -487,7 +495,8 @@ export function placementSliceMs(restMs: number, moving: boolean): number {
   return Math.min(PLACEMENT_SLICE_MAX_MS, Math.min(FRAME_CAP_MS, Math.max(0, restMs)) * PLACEMENT_SHARE_STILL / (1 - PLACEMENT_SHARE_STILL));
 }
 
-interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): void }
+interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): void; _inProgressLayer?: object; _forceFullPlacement?: boolean }
+interface LayerRound { continuePlacement(tiles: unknown, placement: unknown, boxes: unknown, layer: unknown, pause: () => boolean): boolean }
 
 /**
  * MapLibre pauses a round of placement after 2 ms and resumes it on the next
@@ -499,7 +508,10 @@ interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): 
  * still map that is drawn for moving satellites or planes keeps MapLibre's 2 ms,
  * or every one of those frames would be half as long again for nothing.
  */
-export function installPlacementPace(map: unknown, now: () => number = () => performance.now()): () => void {
+export function installPlacementPace(map: unknown, now: () => number = () => performance.now(), spread: {
+  /** what placement may take of a frame while the map moves, at most MapLibre's own 2 ms */
+  movingMs?: () => number; spent?: (ms: number) => void;
+} = {}): () => void {
   type AddLayer = (...args: unknown[]) => boolean;
   const style = (map as { style?: { _updatePlacement?: (...args: unknown[]) => unknown; pauseablePlacement?: Pauseable; crossTileSymbolIndex?: { addLayer?: AddLayer } } } | null)?.style;
   if (!style || typeof style._updatePlacement !== "function") return () => undefined;
@@ -509,13 +521,25 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
   let lastAt = 0, wantsMore = false;
   const paced: { on: Pauseable | null } = { on: null };
   let stockContinue: Pauseable["continuePlacement"] | undefined;
+  // MapLibre asks after each tile and each part of a layer whether its 2 ms are over. Here is where less is answered.
+  let endAt = Infinity;
+  const layers: { on: LayerRound | null; stock?: LayerRound["continuePlacement"] } = { on: null };
+  const layerRound: LayerRound["continuePlacement"] = function (this: LayerRound, tiles, placement, boxes, layer, pause) {
+    return (layers.stock as LayerRound["continuePlacement"]).call(this, tiles, placement, boxes, layer, endAt === Infinity ? pause : () => now() >= endAt || pause());
+  };
   const cont = function (this: Pauseable, ...args: unknown[]): void {
     const t0 = now();
     const run = stockContinue as Pauseable["continuePlacement"];
-    run.apply(this, args);
+    endAt = moving && spread.movingMs && !this._forceFullPlacement ? t0 + spread.movingMs() : Infinity;
+    try { run.apply(this, args); } finally { endAt = Infinity; }
+    if (!layers.on && spread.movingMs && this._inProgressLayer) { // a class of its own, seen first when a round pauses
+      const c = Object.getPrototypeOf(this._inProgressLayer) as LayerRound;
+      if (typeof c.continuePlacement === "function") { layers.on = c; layers.stock = c.continuePlacement; c.continuePlacement = layerRound; }
+    }
     const slice = owed ? placementSliceMs(restMs, moving) : 0;
     while (!this.isDone() && now() - t0 < slice) run.apply(this, args);
     spent = now() - t0;
+    if (moving) spread.spent?.(spent);
     if (owed && !moving && this.isDone()) owed--;
   };
   const index = style.crossTileSymbolIndex, stockAdd = index?.addLayer;
@@ -550,6 +574,8 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
     if (style._updatePlacement === place) style._updatePlacement = stockPlace;
     if (index && index.addLayer === add) index.addLayer = stockAdd;
     if (paced.on && stockContinue && paced.on.continuePlacement === cont) paced.on.continuePlacement = stockContinue;
+    if (layers.on && layers.stock && layers.on.continuePlacement === layerRound) layers.on.continuePlacement = layers.stock;
+    layers.on = null;
     paced.on = null;
   };
 }
