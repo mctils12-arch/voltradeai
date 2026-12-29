@@ -748,7 +748,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       if (r && up < 1) fading = true;
       gl.uniform1f(u.fine, up);
       const g = beside && grainW > 0 && t.dist * MOON_RADIUS_M < 1500 ? groundOffsetM(beside.c.lon, beside.c.lat, (f.lon0 * 180) / Math.PI, (f.lat0 * 180) / Math.PI) : null;
-      gl.uniform4f(u.grain, g ? g.e : 0, g ? g.n : 0, g ? Math.cos((beside!.c.lat * Math.PI) / 180) * MOON_RADIUS_M : 0, g ? grainW : 0);
+      // (its own stretch of the pattern for each site, or every lander would stand among the same dips)
+      const at = beside?.c;
+      gl.uniform4f(u.grain, g ? g.e + Math.round((at!.lon * 97) % 400) : 0, g ? g.n + Math.round((at!.lat * 97) % 400) : 0, g ? Math.cos((beside!.c.lat * Math.PI) / 180) * MOON_RADIUS_M : 0, g ? grainW : 0);
       gl.uniform3f(u.sun, D(f.e, v.sun), D(f.n, v.sun), D(f.c, v.sun));
       gl.uniform3f(u.eye, -D(rel, f.e), -D(rel, f.n), -D(rel, f.c));
       gl.uniform3f(u.earth, f.e.x, f.n.x, f.c.x);     // the Earth hangs over longitude 0
