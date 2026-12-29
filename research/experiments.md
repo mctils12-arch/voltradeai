@@ -129261,3 +129261,12 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — Whether a layer's data is all there takes one look, not all its tiles (v1.0.2009)
+**MEASURED (the site's own page run without a screen, all 302 layers, 2560x1440, fast zooms out and in):** 6.3 of the page's 80 ms a frame went into one question. MapLibre tells the page about every tile it asks for, gets or gives up, and adds each time whether the source is loaded; for that it lists all tiles of the source.
+**After:** the tile found waiting last time is asked first (tilesWaiting.ts). While it waits, the answer is no.
+**Times, new and old in turn, a frame of four fast zooms:** 86.7, 83.6 and 75.6 ms against 88.3, 91.7 and 79.5, with the other speed drafts on in both. About 5 percent, better in all three.
+**Checked:** the same answer as MapLibre's own function in 40,000 random steps of tiles that come, load, fail, load again and go.
+**Not checked yet:** in the owner's browser. Nothing on the screen changes.
+**Rollback:** revert.
+STARVED: no. Queued: seafloor in a large window; what fills the memory in a fast zoom.
