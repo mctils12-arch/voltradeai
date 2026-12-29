@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1933)
+## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
 FOUND: the page of v1.0.1888 was an app of its own with its own map code, icons, card and look: 2,600 lines that copied the map page and fell behind it with every map release. Planes were icons at every zoom.
@@ -16,6 +16,23 @@ TESTS: planeapp 13 (5 new: the layer list, the two memories apart, a tapped flig
 SEEN IN A BROWSER (the owner's, 18:42 ET, this build on live planes, 412 x 780): opens in 4 to 6 s, 3D planes, the card, Inspect, Fleet, a past flight from the list, Schedule, layers, back closes the list and then the card; no console error; 55 frames a second still, 24 while the map is dragged over Charlotte. At his window, 1280 x 551, it is not taken for a phone; FOUND there and changed since: the strip's buttons did not show, and an open list crowded the card, so a tap on a plane now closes the list on windows under 1700.
 NOT CHECKED YET: a real phone.
 ROLLBACK: revert; the old page comes back with its build.
+
+## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1915)
+TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
+ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
+CHANGE: each kind is a solid plate in its own color with one dark picture cut out of it: round plates drift (float, glider), square ones stay put (tsunami sensor, listening station, sea-floor lab, mooring, Cold War station). Ships stay hulls, buoys stay on their mast, space junk stays points, so a plate only ever means an underwater sensor. Larger than before (float 16 to 29 px, others 21 to 29). From zoom 6.5 the kind's name is written under it and gives way to other symbols; the legend opens with the same name. One symbol layer, one source, as before; each symbol has its own sort key so plates that overlap draw one by one.
+CHECKED: real sensor positions beside stand-in ships and buoys at 1440 and 390. NOT CHECKED: a real phone.
+
+## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1915)
+TERRITORY: T-CLIENT map layers, one new server route. SHARED: datamap.tsx, datacore/layers.json, routes.ts (two lines). mapIcons.ts untouched (#2238), far-out fading of the whole map is #2229's and not repeated here.
+ASK (Mike, verbatim): "You should be able th see the ocean salinity those floating sensors in the ocean i can see them from space need to be a zoom level".
+SALINITY DATA: NASA SMAP sea surface salinity (JPL CAP 8-day running mean, 0.25 degree, GIBS; newest day about 13 days old) and NOAA CFSv2 ocean model (AWS open data, 1 degree, 5 m, four runs a day). Both US public domain, no key. Checked against the top reading of 3,432 Argo dives (8-16 Dec): satellite typically 0.16 off within 30 degrees of the equator, 5.6 off in the Mediterranean, 0.63 above 50 degrees; model 0.17 off everywhere but the Black Sea, where it is 15 too salty. So the satellite counts in warm water where it agrees with the model, the model fills the rest, and the Black Sea and the Caspian are blank. The finished blend against 1,538 floats of 20-25 Dec: typically 0.15 off, 90% within 0.48 (satellite alone 0.22 and 0.95). Legend, card and row say it is an estimate, which source, and its date.
+COST: nothing is read until someone switches the layer on; then one bake at most every 6 h (about 550 KB down, one file of about 300 KB on disk, replaced each time; longest hold of the event loop 25 ms). Tiles are drawn in the visitor's browser by a worker from one 300 KB file and a 135 KB coastline picture.
+GRIB: CFSv2 packs with JPEG 2000, which sharp and browsers do not read; gribJ2k.ts reads the one shape these files have and throws on any other. 20 messages compared with eccodes: every value within 1.5e-5, no blank misplaced.
+MEASURED BY THE FLOATS: a float's card now opens with its newest dive's salinity and temperature at the surface, 100, 300, 1,000 and 2,000 m (only depths it sampled).
+ZOOM: ocean sensors, buoys, tide gauges, air monitors, airport weather, snow stations, radio towers, data centers, dams, wind turbines, offshore platforms and plate readers draw nothing below zoom 3.1 and fade in by 3.8 (sea instruments, that is floats, buoys and tide gauges: 4.1 and 4.6, because a computer screen still shows the round Earth at 3.3); the Layers row says "zoom in to see these". Floats keep a gap that closes by zoom 6.5. LEFT AS THEY ARE, also dense from far out: power plants, reactors and nuclear sites, FAA airports, military bases, strategic sites, methane plumes, mines, steel, chemicals, LNG yards, critical minerals, refineries, river gauges, radiation monitors; events (quakes, volcanoes, fires, storms, lightning, meteors) are meant to show from far out.
+VISUAL: `--page salinity` new (1440, 768, 390). The dams and radio towers batteries now look for symbols at zoom 3.8, not 3, because that is where they start.
+ROLLBACK: revert; the one cached file in ocean_salinity/ can stay or go.
 
 ## 2026-12-28 (owner-asked, by voice 15:14 ET: "everything has to have a speed thing") [REPAIR] — THE VIEW YOU ARE LOOKING AT GOES FIRST FOR ITS PLANES (server/providers/aircraft/budget.ts, aircraftTiling.ts, aircraftViewportRoute.ts, trackedBackup.ts, cltGround.ts, providerLaneReplay.ts + tests) (v1.0.1914)
 TERRITORY: T-SERVER, the order of our own requests to adsb.fi. No layer, source, rate or limit changes; the worldwide sweep's own code is not touched.
@@ -111,6 +128,29 @@ CHECKED AGAINST THE REAL CHART THE SAME DAY (AL-78, edition of 24 Dec 2026 to 21
 ADDED, 14:01 ET (Mike: "you know where the private ramps are and hangars based on the plane"): the card says a plane's usual spot from its own past stops (two or more, 60% agreeing), or its airline's concourse; nothing when they don't agree. Private planes on the owner's account only. The log now keeps the stop's position. The 28 recorded days show only 8 private planes parked, so this starts empty and learns.
 NOT CHECKED: the whole live page with this in it, and the diagram code against the FAA's own CLT file, which this session can't fetch.
 ROLLBACK: revert, or CLT_GROUND_ENABLED=0 for the feed alone.
+
+## 2026-12-28 (owner-asked, 11:28 ET) [REPAIR] — GOOGLE 3D OPENED TWICE: THE VIEW JUMPED 4.8 KM UP, LOADED, CAME BACK AND LOADED AGAIN (client/src/components/Google3dView.tsx, Google3dButton.tsx, lib/google3d.ts, lib/google3dPieces.test.ts new) (v1.0.1930)
+TERRITORY: T-CLIENT, the Google 3D view only. No server file, data source or layer; Google's session and its price are as before.
+ASK: Google 3D is "still slow" on the owner's phone.
+FOUND, on the live page: the first pieces are whole states, whose flat faces lie kilometres above the city. The camera controls keep the camera over whatever is under it, so 0.6 s after the tap they lifted it by 4,853 m. Everything loaded for that height; when that was done the view was put back and loaded again.
+CHANGED: 1) the controls leave the height alone until the first picture is there, and the view opens on the map's own ground height (lib/elevation), not at sea level. It then moves only when Google's ground, the lowest of five places near the middle, is more than 3% of the camera distance off: over a tower it used to settle on the roof, one more jump. 2) four load steps: the whole view rough with its neighbours; sharp, only what is on screen; the sharp neighbours; the versions in between. A touch, or a turned phone, goes to the last step. 3) the viewer's code and the ground height are fetched when the button shows, and Google's first file at the tap.
+MEASURED in the owner's Chrome on real buildings, uptown Charlotte at zoom 15.5, by changing the live page in place, 360 x 612 at pixel ratio 3, every piece fetched anew over a made-up phone link (30 Mbps, 60 ms): the city stands there after 3.4 s (5.3 before) and is sharp after 7.9 s (12.5 before); 328 files instead of 360. Computer width 1422 x 550 on the real link, twice each: 5.4 and 3.6 s (6.9 and 5.8), sharp 13.9 and 11.3 s (15.9 and 14.6).
+LOOKED AT: a drag as soon as it is sharp, and one in the middle of loading: rough at the new edge for a moment, no hole.
+TRIED AND DROPPED: fetching only what is on screen whenever the camera rests. Sharp in 7 s, but every move after it turned the whole view to mush. Unpacking 12 pieces at a time instead of 5: no gain.
+TESTS: 1 new (the real tile renderer on a made-up city: pieces and time until sharp, bare ground while moving).
+ALSO (coordinator's check, 18:47 ET): the owner's PC window is 1280 x 551 inside, and any short side under 700 counted as a phone, so his PC got the phone's softer picture and half the memory. A phone now also needs a finger (`isPhone`, 1 test).
+THIS BUILD IN A BROWSER (Chromium with software graphics, a made-up city): opens, draws, Back, the close button, a second opening and a refusal, at 390 and 1440 px. With a coarse piece 5 km up that arrives first, v1.0.1889 moves the camera 4,948 m and then shows nothing; this one does not move. Over a roof v1.0.1889 moves 317 m, this one 0.
+NOT CHECKED: this build on Google's own pieces (the times are from the live page changed in place), and a real phone.
+## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1930)
+TERRITORY: T-CLIENT, phone styles only. Nothing changes in a desktop window; no page code, server file or data source.
+ASK: look at the live site at phone width as someone on a phone would, and fix what is broken.
+FOUND on voltradeai.com, 500 px wide: with a symbol open, News and Research squeeze the look-up box to 22 px at the end of the panel's bar, its two buttons cut. In the map's Layers list a name on two lines ("Cable ships (AIS, matched by MMSI)") lay on its RAW tag, and the note under Live aircraft ran edge to edge at 9.5 px. The overlap came with v1.0.1851's larger tap area, which was worked out for one line.
+CHANGED: the box has a line to itself at 44 px and 16 px text; the name's tap area is padding with an equal negative margin, right for any number of lines; the note has the list's margin and 11 px.
+ALSO LOOKED AT, fine: the More menu, the look-up of AAPL, the news cards, the map's round buttons. Not looked at: the map itself and pages behind the sign-in.
+TESTS: 1 new, 1 stricter. THIS BUILD IN A BROWSER, 360 and 1440 px: box and buttons 44 px and on screen, no name on its tag among 12, every item of the bottom bar opens its page, no sideways scroll.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+
 STARVED: no.
 
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
@@ -128471,3 +128511,14 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked) [PRODUCT] — Landing page: a real plane, ship and satellite in 3D, each with what it is (v1.0.1930)
+TERRITORY: landing page only, a new section above the map sections (`landingObjects.ts`, its slot and styles).
+ASK (Mike, Dec 27): "Update the landing page when we have new renders of planes boats and sats on the screen ... with those renders I want whay the plane is the sat is if we have the data and boats and build from pics". The 3D models went live in #2210.
+CHANGED: three pictures of the live map, taken 2026-12-28 about 17:28 to 17:35 ET, with the facts read off each card on the same visit: UAL901 (N61115, a 787-9), the ferry Viking Glory, the Space Station. Each says what its shape is and no more than the map's own card does. A ship's length is shown only because this one broadcasts it.
+TO SWAP a picture later: put the new .webp in client/public/landing and edit that one entry; the section hides itself if any of the three has no picture.
+PRIVACY: an airliner in public service whose filed plan the site serves, so it is not on the FAA privacy list; no privately owned aircraft.
+WEIGHT: three lazy pictures, 0.39 MB together; all landing pictures 0.99 MB against the test's 1.1 MB.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
