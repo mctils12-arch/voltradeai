@@ -166,6 +166,18 @@ export function planRebakes(p: PlanInput): { keys: string[]; overdue: boolean } 
   return { keys: [], overdue: false };
 }
 
+/** Whether a ground picture painted from these photo tiles still has all it should show. MapLibre names what goes on a
+ *  piece of ground as "tile,tile,tile#revision", and counts a tile that slid out of view at the edge as a change. What
+ *  was painted of it is still right, and still there when it comes back; only a tile that isn't in the picture is news. */
+export function nothingNew(wanted: string, painted: string | undefined): boolean {
+  if (wanted === painted) return true;
+  if (!painted) return false;
+  const a = wanted.lastIndexOf('#'), b = painted.lastIndexOf('#');
+  if (a < 0 || b < 0 || wanted.slice(a) !== painted.slice(b)) return false;
+  const has = new Set(painted.slice(0, b).split(','));
+  return wanted.slice(0, a).split(',').every((id) => has.has(id));
+}
+
 /** Tiles whose baked photo is out of date, nearest first, as this frame's
  *  re-bakes: those with their whole photo there, then those overdue for a part. */
 export function planPhoto(tiles: readonly { key: string; whole: boolean }[], lastBake: ReadonlyMap<string, number>, now: number, budget: typeof BAKE_BATCH = BAKE_BATCH): string[] {
@@ -448,7 +460,7 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
         const late: { key: string; whole: boolean }[] = [];
         for (const t of tiles) {
           const key = t?.tileID.key;
-          if (!key || !stale.has(key) || stale.get(key)?.fresh || !drawn[key] || drawn[key] === t.rttFingerprint?.[photo.source]) continue;
+          if (!key || !stale.has(key) || stale.get(key)?.fresh || !drawn[key] || nothingNew(drawn[key]!, t.rttFingerprint?.[photo.source])) continue;
           late.push({ key, whole: photo.whole(t.tileID) });
         }
         for (const key of planPhoto(late, lastBake, now, budget)) { if (room <= 0) break; grant.add(key); room--; }

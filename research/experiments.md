@@ -129261,3 +129261,11 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (own finding, on the owner's "if they're static and they don't move, then why redraw them?") [REPAIR] — The 3D ground isn't drawn again when a photo tile slides out of view (v1.0.1999)
+**Found** with the whole map run without a screen (MapLibre's development build and this site's patches in node, real tiles, a stand-in for the page and the chip), 2560x1440, 229 layers, map moving and turning, 300 frames: ground pictures were drawn again 462 times for their photo, for 22 pieces of ground. In most of them nothing new had come. MapLibre names a picture by the photo tiles in view, and at the edge of the window tiles leave and come back all the time. Each time the whole piece was drawn again with every area and line on it.
+**Before:** any change of that name draws the piece again on the next frame. **After:** only a photo tile that isn't in the picture yet does (terrainBakeBatcher.ts `nothingNew`). What was painted of a tile that left is still right, and is there when it comes back.
+**Measured there, live code and this in turns, three rounds:** redraws for the photo 460 to 157 in 300 frames; drawing into the ground 230 to 132 draw calls a frame, 2.4 to 1.35 ms of page time; the whole frame 32.2 to 28.8 ms (the machine swings by about 10 percent between runs). **Not counted in a browser yet:** the chip's part, which on the owner's PC costs as much as the page's (5 ms each).
+**Checked:** a photo tile that is new still draws on the very next frame; one that was painted over and comes back counts as new; the way MapLibre writes the name is pinned by a test.
+**Rollback:** revert.
+STARVED: no.
