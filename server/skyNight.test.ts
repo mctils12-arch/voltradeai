@@ -11,7 +11,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { BOT_JOBS, END_BELOW_MB, NEED_FREE_MB, RESUME_MS, NIGHT_AGAIN_MS, SKY_NIGHT_JOB, SKY_TICK_MS, STOPPED_BY_US, bootSkyNight, DAYS_A_NIGHT, chooseNight, inSkyNightWindow, runChild, runNight, skyNightEnabled, type NightDeps } from "./skyNight";
 import { HEARTBEAT_FILENAME, JOB_REGISTRY, createHeartbeatStore, readHeartbeatFile, type JobRun } from "./jobHeartbeat";
-import { OTHER_BYTES, STOP_AT_BYTES, planNight, runDay, type DayResult } from "./skyNightJob";
+import { OTHER_BYTES, ROOM_BYTES, STOP_AT_BYTES, planNight, runDay, type DayResult } from "./skyNightJob";
 import { DAY_SLOTS, countSlots, fadedWindows, heldTrace, holdTrace, mergeCopies, mergeTraces } from "./skyFill";
 import { buildDay } from "./skyBuild";
 import { PastSky, type FetchLike } from "./pastSky";
@@ -171,6 +171,52 @@ test("near 10 GB it stops on its own, before the day is even read", async () => 
   assert.deepEqual(b.log, ["list sky/", "list all"]);
   assert.match(r.line, /of 10 GB/);
   assert.equal((await runDay(bucket([]).client, { nowMs: AT, rest: STOP_AT_BYTES - OTHER_BYTES - 1e8, build: async () => assert.fail("read") })).status, "skipped", "told what the rest holds, it still counts it");
+});
+test("full: the oldest day makes room for the newest, never the other way round", async () => {
+  const d = (k: number) => name(k).slice(4, 14), MB = 1e6, held = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => ({ key: name(from + k), size: 121 * MB }));
+  const restFor = (n: number, spare: number) => STOP_AT_BYTES - OTHER_BYTES - n * 121 * MB - spare;
+  const p = planNight(held(2, 23), AT, [], restFor(22, 40 * MB));
+  assert.deepEqual([p.make, p.give, p.stop, p.full], [d(1), [name(23)], null, false], "161 MB free with the oldest gone");
+  assert.ok(p.used + ROOM_BYTES <= STOP_AT_BYTES);
+  assert.deepEqual(planNight(held(2, 23), AT, [], restFor(22, 20 * MB)).give, [name(23), name(22)], "as many as it takes");
+  const all = planNight(held(1, 22), AT, [], restFor(22, 200 * MB));
+  assert.deepEqual([all.make, all.give, all.full, all.stop], [null, [], true, null], "room for one more, but that one would go again tomorrow");
+  assert.equal(planNight(held(1, 22), AT, [], restFor(22, 320 * MB)).make, d(23));
+  assert.deepEqual(planNight([...held(1, 4), ...held(6, 23)], AT, [], restFor(22, 0)).give, [name(23), name(22)], "a gap is newer than the oldest too");
+  const none = planNight([], AT, [], restFor(0, 100 * MB));
+  assert.deepEqual([none.make, !!none.stop, none.full], [null, true, false], "no room at all is a fault");
+  // sixty nights at the limit, the rest growing by 14 MB a day: yesterday is always in, the bucket never passes the stop, one day is made a night
+  let days = held(1, 23), rest = restFor(23, 100 * MB), made = 0;
+  for (let n = 1; n <= 60; n++) {
+    const now = AT + n * DAY;
+    rest += 14 * MB;
+    for (const tried: string[] = []; ;) {
+      const q = planNight(days, now, tried, rest);
+      days = days.filter((x) => !q.drop.includes(x.key) && !(q.make && q.give.includes(x.key)));
+      if (!q.make) { assert.equal(q.stop, null); break; }
+      const size = (90 + ((n * 37) % 50)) * MB;
+      days.push({ key: `sky/${q.make}.sky`, size }); tried.push(q.make); made++;
+      assert.ok(OTHER_BYTES + rest + days.reduce((s, x) => s + x.size, 0) <= STOP_AT_BYTES, `night ${n}`);
+    }
+    const have = days.map((x) => x.key.slice(4, 14)).sort();
+    assert.equal(have.at(-1), new Date(now - DAY).toISOString().slice(0, 10), `night ${n}`);
+    assert.equal(Date.parse(have.at(-1) as string) - Date.parse(have[0]), (have.length - 1) * DAY, "no gap");
+  }
+  assert.ok(made <= 66, `${made} days made in 60 nights`);
+  assert.ok(days.length >= 14, `${days.length} days held at the end`);
+});
+test("room is made only once the new day is there, and never when it could not be", async () => {
+  const have = allBut(1, 24, 25, 26, 27, 28, 29, 30).map(([k]) => [k, 121e6] as [string, number]), rest = STOP_AT_BYTES - OTHER_BYTES - have.length * 121e6 - 40e6;
+  const b = bucket(have), r = await runDay(b.client, { nowMs: AT, rest, build: made });
+  assert.equal(r.status, "ok");
+  assert.deepEqual(b.log, ["list sky/", `del ${name(23)}`, `put ${name(1)}`]);
+  assert.match(r.line, /2026-12-06 made room/);
+  const c = bucket(have);
+  assert.equal((await runDay(c.client, { nowMs: AT, rest, build: async () => null })).status, "skipped");
+  assert.deepEqual(c.log, ["list sky/"], "yesterday is not out yet: nothing goes");
+  const f = bucket([[name(1), 121e6], ...have]), full = await runDay(f.client, { nowMs: AT, rest, build: async () => assert.fail("read") });
+  assert.equal(full.status, "ok");
+  assert.match(full.line, /the newest 23 days are stored and fill the room/);
 });
 test("a bucket that cannot be counted to the end is a failure, not a quiet night", async () => {
   const b = bucket([[name(40), 5], ["archive/x", 5]], { cut: true }), r = await runDay(b.client, { nowMs: AT, build: async () => assert.fail("read") });

@@ -1,7 +1,9 @@
 // skyNightJob.ts: the night step's own process (skyNight.ts starts it and says when).
 //
-// One run is one day: clear the bucket's day files older than NIGHT_KEEP_DAYS, stop if the
-// bucket is near the free limit, make the newest missing day, store it, check it.
+// One run is one day: clear the bucket's day files older than NIGHT_KEEP_DAYS, make the
+// newest missing day, store it, check it. The bucket stays under the free limit: once it is
+// full the oldest day files make room for a newer day, never the other way round, so what is
+// held is always the newest days that fit.
 // skyNight.ts runs it again while days are missing, so the first nights fill the 30. It writes only sky/YYYY-MM-DD.sky and deletes only those names; the
 // rest of the bucket (the site's archive) is counted and never touched.
 import os from "node:os";
@@ -24,21 +26,31 @@ export const LIST_PAGES = 2_000;
 const DAY = 86_400_000;
 const dayAt = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
-export interface NightPlan { drop: string[]; make: string | null; more: boolean; stop: string | null; used: number }
+/** `give` = day files that make room for `make`, deleted only once it is made; `full` = every day that fits is in */
+export interface NightPlan { drop: string[]; make: string | null; more: boolean; give: string[]; stop: string | null; full: boolean; used: number }
 const gb = (used: number): string => `${(used / 1e9).toFixed(1)} of 10 GB`;
-const full = (used: number): string => `no day added: storage is at ${gb(used)}`;
+const noRoom = (used: number): string => `no day added: storage is at ${gb(used)}`;
 /** Pure: what this run does with the day files the bucket holds; `rest` = bytes of everything else in it, `tried` = days this night has already been at */
 export function planNight(days: ReadonlyArray<{ key: string; size: number }>, nowMs: number, tried: readonly string[] = [], rest = 0): NightPlan {
-  const held = new Set<string>(tried), drop: string[] = [], missing: string[] = [], oldest = dayAt(nowMs - NIGHT_KEEP_DAYS * DAY);
+  const seen = new Set<string>(tried), drop: string[] = [], missing: string[] = [], oldest = dayAt(nowMs - NIGHT_KEEP_DAYS * DAY);
+  const held: Array<{ day: string; key: string; size: number }> = [];
   let used = OTHER_BYTES + rest;
   for (const o of days) {
     const day = SKY_KEY.exec(o.key)?.[1];
     if (day && day < oldest) { drop.push(o.key); continue; }
     used += o.size;
-    if (day) held.add(day);
+    if (day) { seen.add(day); held.push({ day, key: o.key, size: o.size }); }
   }
-  for (let k = 1; k <= FILL_DAYS; k++) { const d = dayAt(nowMs - k * DAY); if (!held.has(d)) missing.push(d); }
-  return { drop, make: missing[0] ?? null, more: missing.length > 1, stop: missing.length && used + ROOM_BYTES > STOP_AT_BYTES ? full(used) : null, used };
+  for (let k = 1; k <= FILL_DAYS; k++) { const d = dayAt(nowMs - k * DAY); if (!seen.has(d)) missing.push(d); }
+  const make = missing[0] ?? null, give: string[] = [];
+  held.sort((a, b) => (a.day < b.day ? -1 : 1));
+  // a day older than all that is held only comes in with room to spare, or it would go again the next night
+  const need = make && held.length && make < held[0].day ? 2 * ROOM_BYTES : ROOM_BYTES;
+  let left = used;
+  if (make) for (const h of held) { if (left + need <= STOP_AT_BYTES || h.day > make) break; give.push(h.key); left -= h.size; }
+  if (!make || left + need <= STOP_AT_BYTES) return { drop, make, more: missing.length > 1, give, stop: null, full: false, used: left };
+  const full = held.some((h) => h.day > make); // the newest are in and fill the room; nothing newer held = there is no room at all
+  return { drop, make: null, more: false, give: [], stop: full ? null : noRoom(used), full, used };
 }
 
 /** everything in the bucket but the day files, counted to the last one; an error when it could not be */
@@ -69,11 +81,17 @@ export async function runDay(client: R2Client, o: { nowMs?: number; tried?: read
     gone += d.ok ? `, ${p.drop.length} older than ${NIGHT_KEEP_DAYS} days removed` : `, removing old days failed: ${d.error}`;
   }
   if (p.stop) return { status: "skipped", line: p.stop + gone };
+  if (p.full) return { status: "ok", line: `the newest ${days.objects.length - p.drop.length} days are stored and fill the room (${gb(p.used)})${gone}` };
   const day = p.make;
   if (!day) return { status: "ok", line: `every day is stored${gone}` };
   const at = { day, more: p.more, rest }, made = await (o.build ?? buildDay)(day, { workers: 1 });
   if (!made) return { ...at, status: "skipped", line: `${day} is not published${gone}` };
-  if (p.used + made.bytes > STOP_AT_BYTES) return { status: "skipped", line: full(p.used) + gone };
+  if (p.used + made.bytes > STOP_AT_BYTES) return { status: "skipped", line: noRoom(p.used) + gone };
+  if (p.give.length) {
+    const d = await client.deleteObjects(p.give);
+    if (!d.ok) return { ...at, status: "error", line: `${day} was made but not stored, no room could be made: ${d.error}${gone}` };
+    gone += `, ${p.give.map((k) => SKY_KEY.exec(k)?.[1]).join(" and ")} made room`;
+  }
   const key = `sky/${day}.sky`, put = await client.putObject(key, Buffer.concat(made.file.splice(0), made.bytes), "application/octet-stream");
   if (!put.ok) return { ...at, status: "error", line: `${day} was made but not stored: ${put.error}${gone}` };
   const head = await client.headObject(key);
