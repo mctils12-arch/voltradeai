@@ -104,7 +104,7 @@ export function buildAircraft(sp0, hi = 1) {
   // upper front; the front pane's fore edge sits on the centre post
   const PI2 = Math.PI * 2, gap = ws.gap ?? Math.min(0.1, 0.05 + f.H * 0.012), mid = Math.min(0.055, gap * 0.6);
   /** distance behind the profile at which the skin at height z is `x` metres off the centreline: the edge of the centre post */
-  const post = (z, x = mid) => { const s0 = sAt(z); let lo = 0, h2 = f.H; for (let i = 0; i < 26; i++) { const m = (lo + h2) / 2; if (skin(s0 + m, thAt(s0 + m, z))[0] < x) lo = m; else h2 = m; } return h2; };
+  const post = (z, x = ws.all ? 0 : mid) => { if (!x) return 0; const s0 = sAt(z); let lo = 0, h2 = f.H; for (let i = 0; i < 26; i++) { const m = (lo + h2) / 2; if (skin(s0 + m, thAt(s0 + m, z))[0] < x) lo = m; else h2 = m; } return h2; };
   for (const p of ws.panes ?? []) if (p.length !== 4) throw new Error(`${sp.id ?? ""} pane with ${p.length} corners: panes take 4`);
   const panes = ws.panes ? ws.panes.map((p) => p.map(([s, z]) => [s == null ? post(z * zk) : s * qk - sAt(z * zk), z * zk])) : ws.posts.map(([q0, q1, dl = 0, dh = 0], i) => {
     const a = i ? q0 * qk + gap / 2 : post((zLo + zHi) / 2), c = q1 * qk - gap / 2, k = i ? 0.5 : 0;
@@ -132,7 +132,8 @@ export function buildAircraft(sp0, hi = 1) {
       const row = [], t = k / rings;
       for (const [px, py] of rim) {
         const x = w / 2 + (px - w / 2) * t, y = h / 2 + (py - h / 2) * t;
-        const lay = (x, y) => { const [q, z] = uv(x / w, y / h), st = sAt(z) + Math.max(q, 0); return skin(st, q < 1e-5 ? 0 : thAt(st, z), off); };
+        const lay = (x, y) => { // the seal beside the centre post is measured across the nose, so the post stays open down its whole length
+          const [q0, z] = uv(x / w, y / h), q = c.front && !ws.all && x < 0 ? post(z, Math.max(0.004, mid + x)) : q0, st = sAt(z) + Math.max(q, 0); return skin(st, q < 1e-9 ? 0 : thAt(st, z), off); };
         let pt = lay(x, y);
         // on a flat roof a little more height is a long way round: walk the seal back until it is as wide there as elsewhere
         const x0 = Math.max(0, Math.min(w, x)), y0 = Math.max(0, Math.min(h, y)), d = Math.hypot(x - x0, y - y0);
