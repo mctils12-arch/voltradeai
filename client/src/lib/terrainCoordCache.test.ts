@@ -64,3 +64,13 @@ test("the installed maplibre-gl still answers per pair from ids alone, and rebui
   assert.ok(!/transform|zoom\b/.test(body), "the answer now depends on the camera: it cannot be kept");
   assert.ok(dev.includes("this._renderableTilesKeys = [];"));
 });
+
+test("a cheaper method put on the class afterwards is the one that is asked", () => {
+  class Manager { _renderableTilesKeys = ["a"]; _getTerrainCoordsForRegularTile(id: { key: string }): Record<string, unknown> { return { a: `stock ${id.key}` }; } }
+  const tm = new Manager();
+  installTerrainCoordCache(tm);
+  assert.deepEqual(tm._getTerrainCoordsForRegularTile({ key: "t1" }), { a: "stock t1" });
+  // loadedMap.ts terrainTileMatches does this once it sees the terrain, after the page has attached this
+  Manager.prototype._getTerrainCoordsForRegularTile = (id) => ({ a: `cheap ${id.key}` });
+  assert.deepEqual(tm._getTerrainCoordsForRegularTile({ key: "t2" }), { a: "cheap t2" });
+});
