@@ -13,7 +13,7 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, TOGETHER, LoadSteps, Pace, detailFor, FOV_DEG, endWay, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, TOGETHER, LoadSteps, Pace, detailFor, FOV_DEG, PITCH_DEG, endWay, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
@@ -24,7 +24,6 @@ export interface Place { lat: number; lng: number; zoom: number; bearing: number
 
 const NOT_LOADED = "Google 3D did not load. Check your connection and try again.";
 const MB = 1024 * 1024;
-const PITCH_DEG = 58; // from straight down: high enough to see roofs, low enough to see walls
 
 export default function Google3dView({ start, onClose }: { start: Place; onClose: (p: Place | null) => void }) {
   const holder = useRef<HTMLDivElement>(null);

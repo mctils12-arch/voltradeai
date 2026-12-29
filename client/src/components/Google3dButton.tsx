@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type maplibregl from "maplibre-gl";
 import { apiRequest } from "@/lib/queryClient";
 import { groundElevationSync } from "@/lib/elevation";
-import { CITY3D_MIN_ZOOM, detailFor, endWay, firstError, isPhone, pauseMap, rangeForZoom, startWay } from "@/lib/google3d";
+import { CITY3D_MIN_ZOOM, detailFor, endWay, groundSeen, isPhone, pauseMap, rangeForZoom, startWay } from "@/lib/google3d";
 import type { Place } from "./Google3dView";
 import "./google3dView.css";
 
@@ -43,7 +43,8 @@ export default function Google3dButton({ map }: { map: maplibregl.Map }) {
   const begin = () => {
     const c = map.getCenter(), w = window.innerWidth, h = window.innerHeight, far = rangeForZoom(map.getZoom(), c.lat, h);
     const small = isPhone(w, h, window.matchMedia("(pointer: coarse)").matches);
-    startWay(fetch.bind(window), { lat: c.lat, lng: c.lng, ground: groundElevationSync(c.lng, c.lat) ?? 0 }, firstError(far, h, detailFor(small, w, h).errorTarget));
+    const at = { lat: c.lat, lng: c.lng, ground: groundElevationSync(c.lng, c.lat) ?? 0, bearing: map.getBearing() };
+    startWay(fetch.bind(window), at, groundSeen(at, far, w, h, detailFor(small, w, h).errorTarget));
   };
   const button = useRef<HTMLButtonElement>(null);
   const press = () => {

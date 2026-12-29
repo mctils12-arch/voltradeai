@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Copyrights, LoadSteps, LOAD_STEPS, boxHolds, endWay, firstError, startWay, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, isPhone, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
+import { Copyrights, LoadSteps, LOAD_STEPS, boxHolds, endWay, groundSeen, startWay, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, isPhone, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
 import { is3dTilesUrl } from "../../../server/tiles3dProxy";
 
 const ROOT = { root: { children: [{ children: [{ content: { uri: "/v1/3dtiles/datasets/CgA/files/x.json?session=S1" } }] }] } };
@@ -63,9 +63,10 @@ test("a busy answer for a tile is asked again, later each time, and is not a ref
 });
 
 // a made-up index: the root names a.json, that names b.json, and that names the city
-const HERE = { lat: 35.2271, lng: -80.8431, ground: 220 };
-const P = [830240, -5149590, 3658880]; // about there, in Earth-centred metres
-const boxAt = (c: number[], half: number) => ({ box: [...c, half, 0, 0, 0, half, 0, 0, 0, half] });
+const HERE = { lat: 35.2271, lng: -80.8431, ground: 220, bearing: 0 };
+const P = groundSeen(HERE, 845, 1422, 612, 8)[12].at; // the middle of the view, in Earth-centred metres
+const spot = (enough: number) => [{ at: P, enough }];
+const boxAt = (c: readonly number[], half: number) => ({ box: [...c, half, 0, 0, 0, half, 0, 0, 0, half] });
 const index = () => {
   const node = (half: number, uri?: string, geometricError = half) => ({ boundingVolume: boxAt(P, half), geometricError, ...(uri ? { content: { uri } } : {}) });
   const far = { boundingVolume: boxAt([-P[0], P[1], P[2]], 1e5), geometricError: 1e5, content: { uri: "/v1/3dtiles/datasets/C/files/elsewhere.json?session=S2" } };
@@ -87,13 +88,31 @@ function indexNet(calls: string[], signals: Array<AbortSignal | null | undefined
   }) as unknown as typeof fetch;
 }
 
+test("a tile that breaks off half-way is asked for again, never handed on in part; a stopped one is not", async () => {
+  __clearRoot();
+  let asked = 0;
+  const cut = () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(4)); }, pull(c) { c.error(new TypeError("network error")); } }));
+  const net = (async (u: string) => String(u).endsWith("/root") ? new Response(JSON.stringify(ROOT)) : ++asked < 3 ? cut() : new Response(new Uint8Array(8))) as unknown as typeof fetch;
+  const waits: number[] = [], go = google3dFetch(net, () => assert.fail("no refusal"), async (ms) => { waits.push(ms); });
+  const tile = "https://tile.googleapis.com/v1/3dtiles/datasets/CgA/files/y.glb";
+  assert.equal((await (await go(tile)).arrayBuffer()).byteLength, 8);
+  assert.deepEqual(waits, [1000, 3000]);
+  asked = -99;
+  await assert.rejects(go(tile), "it gives up in the end");
+  assert.equal(asked, -95);
+  asked = -99;
+  await assert.rejects(go(tile, { signal: AbortSignal.abort() }));
+  assert.equal(asked, -98, "the view is closed: once is enough");
+  __clearRoot();
+});
+
 test("a press goes down Google's index to the place, and no further than the first picture needs", async () => {
   __clearRoot(); endWay();
   const calls: string[] = [], net = indexNet(calls);
-  startWay(net, HERE, 20);
+  startWay(net, HERE, spot(20));
   await quiet();
   assert.deepEqual(calls, ["root", "a.json", "b.json"], "not elsewhere, no city pieces, nothing finer than 20 m");
-  startWay(net, { ...HERE }, 20); // the tap after the press
+  startWay(net, { ...HERE }, spot(20)); // the tap after the press
   const go = google3dFetch(net, () => assert.fail("no refusal"));
   await go(GOOGLE_ROOT);
   const a = await (await go("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json?session=S2")).json();
@@ -107,11 +126,11 @@ test("a press goes down Google's index to the place, and no further than the fir
 test("a press that slides off stops the way down; the one counted answer is kept for the next tap", async () => {
   __clearRoot(); endWay();
   const calls: string[] = [], signals: Array<AbortSignal | null | undefined> = [], net = indexNet(calls, signals);
-  startWay(net, HERE, 20);
+  startWay(net, HERE, spot(20));
   endWay();
   await quiet();
   assert.deepEqual(calls, ["root"], "nothing after the root");
-  startWay(net, HERE, 20);
+  startWay(net, HERE, spot(20));
   await quiet();
   assert.equal(calls.filter((c) => c === "root").length, 1);
   endWay();
@@ -126,7 +145,7 @@ test("a file that fails on the way down is asked for again by the view", async (
   let bad = true;
   const calls: string[] = [], good = indexNet(calls);
   const net = (async (u: string, o?: RequestInit) => { if (!u.endsWith("/root") && bad) return new Response("", { status: 502 }); return good(u, o); }) as unknown as typeof fetch;
-  startWay(net, HERE, 20);
+  startWay(net, HERE, spot(20));
   await quiet();
   bad = false;
   assert.equal((await google3dFetch(net, () => {})("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json")).status, 200);
@@ -156,7 +175,19 @@ test("the view loads rough first, and a move never skips the step with the neigh
   assert.equal(s.touched(), false, "still waiting for them");
   assert.equal(s.loaded(), true);
   assert.equal(t.errorTarget, 8);
-  assert.ok(Math.abs(firstError(1000, 612, 8) - 73) < 1);
+});
+
+test("the ground that the view shows: the middle is the place, the bottom is near and the top far, and it turns with the map", () => {
+  const far = 845, up = groundSeen(HERE, far, 1422, 612, 8), east = groundSeen({ ...HERE, bearing: 90 }, far, 1422, 612, 8);
+  const off = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  assert.ok(Math.abs(Math.hypot(...P) - 6_371_500) < 1500, "on the Earth's surface at 35 degrees north");
+  const mid = up[12], near = up[2], top = up[22];
+  assert.ok(Math.abs(mid.enough - (48 * far * 2 * Math.tan(Math.PI * 25 / 180)) / 612) < 0.5, String(mid.enough));
+  assert.ok(off(near.at, P) < 450 && off(top.at, P) > 2000, `${off(near.at, P)} and ${off(top.at, P)}`);
+  assert.ok(near.enough < mid.enough && top.enough > 3 * mid.enough);
+  assert.ok(top.at[2] > P[2] + 1500, "north is up");
+  assert.ok(Math.abs(east[22].at[2] - P[2]) < 50, "facing east, the top lies east");
+  assert.ok(up.every((s) => s.at.every(Number.isFinite)));
 });
 
 test("a phone is asked for detail that shows windows; a very big window accepts a little less", () => {

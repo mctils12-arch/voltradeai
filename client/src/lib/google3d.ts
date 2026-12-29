@@ -77,9 +77,10 @@ export function googleRoot(fetchImpl: typeof fetch, nowMs: number): Promise<Root
 
 // THE WAY DOWN. Google's index of the Earth is a chain of small files: each names the next one, and only the
 // last ones name the city. The renderer asks for the next only after it has started, unpacked the last one and
-// drawn a frame. So the page goes down the chain itself, from the moment the button is pressed. It holds the
-// files in memory until the renderer takes them, once each, and drops them when the press or the view ends.
-const WAY_FILES = 16; // boxes overlap: a place can lie in two of them
+// drawn a frame. So the page goes down the chain itself, from the moment the button is pressed, for every part
+// of the ground that the view will show: four rounds of 1, 3, 6 and 12 files over Charlotte. It holds the files
+// in memory until the renderer takes them, once each, and drops them when the press or the view ends.
+const WAY_FILES = 40;
 
 /** A place on the ground in the Earth-centred metres that Google's boxes are in. */
 function earthPoint(lat: number, lng: number, h: number): [number, number, number] {
@@ -99,11 +100,27 @@ export function boxHolds(box: number[] | undefined, p: readonly number[], slack 
   return true;
 }
 
-interface Spot { lat: number; lng: number; ground: number }
+export interface Spot { lat: number; lng: number; ground: number; bearing: number }
+/** Ground that the opening view shows, and the error in metres that its first picture accepts there. */
+export interface Seen { at: readonly [number, number, number]; enough: number }
+/** The view that opens at this place, as points on the ground: a grid over the screen, each ray followed down. */
+export function groundSeen(o: Spot, rangeM: number, w: number, h: number, finalError: number): Seen[] {
+  const tilt = (PITCH_DEG * Math.PI) / 180, lens = Math.tan((FOV_DEG * Math.PI) / 360), brg = (o.bearing * Math.PI) / 180;
+  const high = rangeM * Math.cos(tilt), back = rangeM * Math.sin(tilt), perPx = (finalError * LOAD_STEPS[0].error * 2 * lens) / h;
+  const mLat = (EARTH_EQ_RADIUS_M * Math.PI) / 180, mLng = mLat * Math.cos((o.lat * Math.PI) / 180), out: Seen[] = [];
+  for (const y of [-1, -0.5, 0, 0.5, 1]) for (const x of [-1, -0.5, 0, 0.5, 1]) {
+    const side = (x * lens * w) / h, along = Math.sin(tilt) + y * lens * Math.cos(tilt), down = Math.cos(tilt) - y * lens * Math.sin(tilt);
+    const k = high / Math.max(down, 0.05); // the top of the view can look over the horizon
+    const ahead = k * along - back, right = k * side;
+    const north = ahead * Math.cos(brg) - right * Math.sin(brg), east = ahead * Math.sin(brg) + right * Math.cos(brg);
+    out.push({ at: earthPoint(o.lat + north / mLat, o.lng + east / mLng, o.ground), enough: perPx * k * Math.hypot(side, along, down) });
+  }
+  return out;
+}
 class WayDown {
   readonly stop = new AbortController();
   private files = new Map<string, Promise<string | null>>();
-  constructor(private fetchImpl: typeof fetch, readonly at: Spot, private enough: number) { void this.go(); }
+  constructor(private fetchImpl: typeof fetch, readonly at: Spot, private seen: Seen[]) { void this.go(); }
   /** The file's text, given out once; undefined for a file that is not on the way. */
   take(path: string): Promise<string | null> | undefined {
     const f = this.files.get(path);
@@ -113,14 +130,17 @@ class WayDown {
   private async go(): Promise<void> {
     try {
       const root = await googleRoot(this.fetchImpl, Date.now()); // counted once, whatever happens to the press
-      this.follow((root.json as { root?: TileNode })?.root, GOOGLE_ROOT, root.session, earthPoint(this.at.lat, this.at.lng, this.at.ground), { left: WAY_FILES });
+      this.follow((root.json as { root?: TileNode })?.root, GOOGLE_ROOT, root.session, this.seen, { left: WAY_FILES });
     } catch { /* the view asks again and says why */ }
   }
-  private follow(t: TileNode | undefined, base: string, session: string | null, p: readonly number[], n: { left: number }): void {
+  private follow(t: TileNode | undefined, base: string, session: string | null, seen: Seen[], n: { left: number }): void {
     // a box inside a moved frame is not in Earth metres: the renderer finds that part alone
-    if (!t || t.transform || this.stop.signal.aborted || (t.boundingVolume?.box && !boxHolds(t.boundingVolume.box, p))) return;
-    if ((t.geometricError ?? Infinity) <= this.enough) return; // sharp enough here for the first picture
-    for (const c of t.children ?? []) this.follow(c, base, session, p, n);
+    if (!t || t.transform || this.stop.signal.aborted) return;
+    const box = t.boundingVolume?.box, err = t.geometricError ?? Infinity;
+    // the ground in this box that is not sharp enough yet for the first picture
+    const here = seen.filter((s) => err > s.enough && (!box || boxHolds(box, s.at)));
+    if (!here.length) return;
+    for (const c of t.children ?? []) this.follow(c, base, session, here, n);
     const url = t.content?.uri && new URL(t.content.uri, base);
     if (!url || !url.pathname.endsWith(".json") || this.files.has(url.pathname) || n.left-- <= 0) return;
     this.files.set(url.pathname, (async () => {
@@ -128,7 +148,7 @@ class WayDown {
         const r = await this.fetchImpl(tileProxyUrl(url.href, session), { credentials: "same-origin", signal: this.stop.signal });
         if (!r.ok) return null;
         const text = await r.text();
-        this.follow((JSON.parse(text) as { root?: TileNode }).root, url.href, session, p, n);
+        this.follow((JSON.parse(text) as { root?: TileNode }).root, url.href, session, here, n);
         return text;
       } catch { return null; }
     })());
@@ -136,18 +156,18 @@ class WayDown {
 }
 let way: WayDown | null = null;
 
-/** The button is pressed: start down to this place. `enough` is the error in metres that the first picture
- *  accepts. A second call for the same place keeps the first one's work. */
-export function startWay(fetchImpl: typeof fetch, at: Spot, enough: number): void {
+/** The button is pressed: start down to the ground that the view will show. A second call for the same place keeps the first one's work. */
+export function startWay(fetchImpl: typeof fetch, at: Spot, seen: Seen[]): void {
   if (way?.at.lat === at.lat && way.at.lng === at.lng) return;
   endWay();
-  way = new WayDown(fetchImpl, at, enough);
+  way = new WayDown(fetchImpl, at, seen);
 }
 /** The press slid off the button, or the view has closed: stop what is on its way and let go of the rest. */
 export function endWay(): void { way?.stop.abort(); way = null; }
 
 // The renderer gives up on a tile for good after one failed answer, and the ground above it then stays
-// the coarse far-away version. A busy answer (ours or Google's) is asked again instead, later each time.
+// the coarse far-away version. A busy answer (ours or Google's) and one that breaks off are asked again
+// instead, later each time.
 const RETRY_MS = [1000, 3000, 8000];
 const busy = (status: number) => status === 429 || status === 502 || status === 503 || status === 504;
 const pause = (ms: number, signal?: AbortSignal | null) => new Promise<void>((done, stop) => {
@@ -164,8 +184,13 @@ export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string
       const text = await way?.take(new URL(url).pathname);
       if (text) return new Response(text, { headers: { "content-type": "application/json" } });
       for (let i = 0; ; i++) {
-        const r = await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
-        if (!busy(r.status) || i === RETRY_MS.length) return r;
+        try {
+          const r = await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+          if (!busy(r.status) || i === RETRY_MS.length) {
+            // read to the end here: a tile that breaks off half-way counts as not answered
+            return r.ok ? new Response(await r.arrayBuffer(), { status: r.status, headers: r.headers }) : r;
+          }
+        } catch (e) { if (options.signal?.aborted || i === RETRY_MS.length) throw e; }
         await wait(RETRY_MS[i], options.signal);
       }
     } catch (e) {
@@ -229,17 +254,15 @@ export class LoadSteps {
     return true;
   }
 }
-export const FOV_DEG = 50; // the view's lens, top to bottom
-/** The error in metres that the first picture accepts at this distance, for the way down. */
-export function firstError(rangeM: number, viewportH: number, finalError: number): number {
-  return (finalError * LOAD_STEPS[0].error * rangeM * 2 * Math.tan((FOV_DEG * Math.PI) / 360)) / viewportH;
-}
+export const FOV_DEG = 50;   // the view's lens, top to bottom
+export const PITCH_DEG = 58; // its tilt from straight down: high enough to see roofs, low enough to see walls
 /** Pieces asked for at a time. The road to our server carries them side by side (HTTP/2), the server's limit is
  *  3,000 a minute and Google's 12,000; a whole view is under 1,000. */
 export const TOGETHER = 24;
 /** The view opens on the map's ground height. It moves to Google's own only when that is this share of the
- *  camera distance away: a move chooses and fetches the pieces again. */
-export const GROUND_OFF = 0.03;
+ *  camera distance away: a move chooses and fetches the pieces again. Our height is above the sea and
+ *  Google's above the ellipsoid, 31 m apart in Charlotte: at 0.03 every opening moved. */
+export const GROUND_OFF = 0.12;
 /** How far from the middle the ground is looked for, as a share of the camera distance: on a slope of
  *  30 percent that is still less than GROUND_OFF. */
 export const GROUND_LOOK = 0.08;
