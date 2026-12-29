@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BAKE_BATCH, countStacks, installTerrainBakeBatcher, planPhoto, planRebakes, type Queued, type TileIDLike } from './terrainBakeBatcher.js';
+import { BAKE_BATCH, countStacks, installTerrainBakeBatcher, nothingNew, planPhoto, planRebakes, type Queued, type TileIDLike } from './terrainBakeBatcher.js';
 import { bakeFreeDeferrable } from './terrainBakeKeeper.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -283,6 +283,7 @@ test('contract with the installed maplibre-gl: the bake internals the batcher re
   assert.match(rtt, /if \(!this\._prevType \|\| !LAYERS_TO_TEXTURES\[this\._prevType\]\) this\._stacks\.push\(\[\]\);/, 'a new stack starts at a draped layer after a non-draped one (countStacks)');
   assert.match(rtt, /this\._renderableTiles = this\.terrain\.tileManager\.getRenderableTiles\(\);/, 'it reads the terrain tiles from getRenderableTiles');
   assert.match(rtt, /if \(fingerprint && fingerprint !== tile\.rttFingerprint\[source\]\) tile\.rtt = \[\];/, 'a moved fingerprint clears tile.rtt inside prepareForRender');
+  assert.match(rtt, /= `\$\{this\._coordsAscending\[source\]\[key\]\.map\(c => c\.key\)\.sort\(\)\.join\(\)\}#\$\{revision\}`;/, 'how a fingerprint is written (nothingNew)');
   assert.match(rtt, /if \(tile\.rtt\[stack\]\) \{/, 'a tile with a bake for the stack reuses it');
   assert.match(rtt, /if \(obj\.stamp === tile\.rtt\[stack\]\.stamp\) \{/, 'reuse is checked by pool stamp (a restored bake whose slot was taken re-bakes safely)');
   assert.match(rtt, /if \(layer\.source\) tile\.rttFingerprint\[layer\.source\] = /, 'the fingerprint is only updated by a bake (a deferred tile stays stale until baked)');
@@ -339,4 +340,40 @@ test('a photo that has arrived is drawn on the next frames while the camera move
   assert.equal(f.tiles.c.fp, 'half', 'what there is of c, after PHOTO_PART_MS');
   assert.equal(f.tiles.b.fp, 'v0', 'b waits for the camera, as before');
   assert.equal(f.bakes(), start + 2, 'and nothing is drawn twice');
+});
+
+test('nothingNew: a tile that left the view is no news, one that came is, and so is a new revision', () => {
+  assert.equal(nothingNew('a,b#0', 'a,b#0'), true);
+  assert.equal(nothingNew('a#0', 'a,b#0'), true);
+  assert.equal(nothingNew('a,c#0', 'a,b#0'), false);
+  assert.equal(nothingNew('a#1', 'a,b#0'), false);
+  assert.equal(nothingNew('a#0', undefined), false);
+  assert.equal(nothingNew('a#0', ''), false);
+  assert.equal(nothingNew('zay1b#0', 'zay1bb#0'), false, 'whole names, not parts of them');
+});
+
+test('a photo tile that slides out of view and back while the camera moves draws the ground once, not every time', () => {
+  let now = 0;
+  const f = fakeMap(['a']);
+  let want = '1,2,3#0', painted: Record<string, string> = {};
+  installTerrainBakeBatcher(f.map, BAKE_BATCH, () => now, { source: 'imagery', whole: () => true });
+  const rtt = f.map.painter.renderToTexture as unknown as { _rttFingerprints?: Record<string, Record<string, string>> };
+  const t = f.tiles.a;
+  const frame = () => {
+    now += 16; f.transform.center.lng += 0.001;
+    t.want = want; rtt._rttFingerprints = { imagery: { a: want } };
+    const before = f.bakes();
+    f.frame();
+    if (f.bakes() !== before) painted = { imagery: want };
+    (t as unknown as { rttFingerprint: unknown }).rttFingerprint = painted;
+  };
+  frame();
+  const start = f.bakes();
+  for (let i = 0; i < 40; i++) { want = i % 2 ? '1,2,3#0' : i % 4 ? '2,3#0' : '1,2#0'; frame(); }
+  assert.equal(f.bakes(), start, 'the picture has them all');
+  assert.ok(t.rtt.length > 0, 'and stays on screen');
+  want = '2,3,4#0'; frame();
+  assert.equal(f.bakes(), start + 1, 'a photo tile that is not in it is drawn on the very next frame');
+  want = '1,2,3#0'; frame();
+  assert.equal(f.bakes(), start + 2, 'one that was painted over is new again');
 });
