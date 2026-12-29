@@ -94,6 +94,10 @@ test("a map page opened from its address goes to sign-in and comes back", async 
   assert.equal(r.status, 302);
   assert.equal(r.headers.get("location"), "/login?next=%2Fmoon.html");
   assert.equal((await s.get("//evil.example/..//tiles/x", { headers: { "sec-fetch-dest": "document" } })).headers.get("location"), "/login?next=%2Ftiles%2Fx");
+  const old = await s.get("/planeapp/", { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+  assert.deepEqual([old.status, old.headers.get("location")], [302, "/login?next=%2Fplaneapp"], "a browser too old to say what it opens");
+  assert.equal((await s.get("/planeapp/airports.json", { headers: { accept: "*/*" } })).status, 401);
+  assert.equal((await s.get("/api/data/aircraft", { headers: { accept: "text/html" } })).status, 401);
   s.close();
 });
 

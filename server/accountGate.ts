@@ -92,6 +92,13 @@ export interface AccountGateDeps {
   version: string;
 }
 
+/** A page being opened, not data being read. Older browsers (a wall tablet) don't say so
+ *  in Sec-Fetch-Dest; what they ask for does. */
+const opensAPage = (req: Request): boolean => {
+  const dest = req.headers["sec-fetch-dest"];
+  return dest === undefined ? /\btext\/html\b/.test(req.headers.accept ?? "") : dest === "document";
+};
+
 /** An answer meant for one account must not be kept by a shared cache on the way. */
 function keepPrivate(res: Response): void {
   const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => Response;
@@ -116,7 +123,7 @@ export function accountGate(deps: AccountGateDeps) {
     if (key === "busy") return res.setHeader("Retry-After", "60").status(429).json({ error: "Too many requests with this key" });
     if (key === "refused") return res.status(401).json({ error: "This key doesn't work", code: "plane_key_refused", server_version: deps.version });
     // a page opened from its address goes to the sign-in page and comes back
-    if (reading && !/^\/+api(\/|$)/i.test(req.path) && String(req.headers["sec-fetch-dest"] ?? "") === "document") {
+    if (reading && !/^\/+api(\/|$)/i.test(req.path) && opensAPage(req)) {
       return res.redirect(302, `/login?next=${encodeURIComponent(canonicalPath(req.path) ?? "/app")}`);
     }
     return res.status(401).json({ error: "Authentication required", sign_up: "/login?new=1", server_version: deps.version });
