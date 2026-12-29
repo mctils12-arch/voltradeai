@@ -33,6 +33,17 @@ const none: Restore = () => undefined;
 const EXTENT = 8192, ROUND = 512 / EXTENT / 2, SIDE = EXTENT * ROUND, MANY = 128;
 /** our own squares: 8 of those grid steps wide, 32 a side */
 const BITS = 3, SQUARES = SIDE >> BITS;
+/** more than any asText */
+const TEXTS = 2 ** 27;
+/** The symbols of one name by the grid point they stand on: the points, where each one's symbols start in `list`
+ *  (places in the group, in the order of their text), and in this round of matching the first that may be free. */
+interface Points { at: Int32Array; from: Int32Array; list: Int32Array; next: Int32Array; round: number }
+let rounds = 0;
+
+/** A number whose order is that of `i` written as text: "1" < "10" < "100" < "11" < "2". For i below 10 million. */
+export function asText(i: number): number {
+  return i < 10 ? i * 8e6 : i < 100 ? i * 8e5 + 1 : i < 1000 ? i * 8e4 + 2 : i < 10_000 ? i * 8000 + 3 : i < 100_000 ? i * 800 + 4 : i < 1_000_000 ? i * 80 + 5 : i * 8 + 6;
+}
 
 interface TileId { overscaledZ: number; key: string; canonical: { x: number; y: number; z: number }; isChildOf(o: TileId): boolean; scaledTo(z: number): TileId }
 /** one symbol each `bytesPerElement` bytes: anchor at +0 and +2, name at +16, its number at +48 (array_types.g.ts) */
@@ -61,6 +72,8 @@ export class TileSymbols {
   /** for a group of many: where each square's symbols start in `bySquare`, and their places in the group */
   private squares: (Int32Array | undefined)[] = [];
   private bySquare: (Int32Array | undefined)[] = [];
+  /** for a group of many: its symbols by grid point */
+  private points: (Points | undefined)[] = [];
   tileID: TileId; bucketInstanceId: number;
 
   constructor(tileID: TileId, s: Symbols, bucketInstanceId: number) {
@@ -94,11 +107,25 @@ export class TileSymbols {
     return this.squares[g] = start;
   }
 
+  private byPoints(g: number): Points {
+    const a = this.from[g], n = this.from[g + 1] - a, sorted = new Float64Array(n), at: number[] = [], from: number[] = [], list = new Int32Array(n);
+    for (let i = 0; i < n; i++) sorted[i] = (this.y[a + i] * SIDE + this.x[a + i]) * TEXTS + asText(i);
+    sorted.sort();
+    for (let i = 0, last = -1; i < n; i++) {
+      const point = Math.floor(sorted[i] / TEXTS), t = sorted[i] - point * TEXTS, digits = t % 8;
+      if (point !== last) { at.push(point); from.push(i); last = point; }
+      list[i] = (t - digits) / 8 / 10 ** (6 - digits);
+    }
+    from.push(n);
+    return this.points[g] = { at: Int32Array.from(at), from: Int32Array.from(from), list, next: new Int32Array(at.length), round: -1 };
+  }
+
   /** Give the symbols of a new tile that have no number yet the number of the symbol here at the same place. */
   match(s: Symbols, id: TileId, used: Set<number>): void {
     const here = this.tileID.canonical, there = id.canonical, scale = ROUND / Math.pow(2, there.z - here.z);
     const near = here.z < there.z ? 1 : Math.pow(2, here.z - there.z), dx = there.x * EXTENT * scale - here.x * SIDE, dy = there.y * EXTENT * scale - here.y * SIDE;
     const step2 = s.bytesPerElement >> 1, step4 = s.bytesPerElement >> 2, { int16, uint16, uint32 } = s, { x: xs, y: ys, numbers } = this, most = SIDE - 1 + near;
+    const round = ++rounds;
     let name = -1, g: number | undefined;
     for (let i = 0, p = 0, q = 12; i < s.length; i++, p += step2, q += step4) {
       if (uint32[q]) continue;
@@ -111,13 +138,37 @@ export class TileSymbols {
       let found = -1;
       if (b - a <= MANY) {
         for (let o = a; o < b; o++) if (Math.abs(xs[o] - x) <= near && Math.abs(ys[o] - y) <= near && !used.has(numbers[o])) { found = o; break; }
+      } else if (there.z - here.z > 2 && b - a > 512) {
+        // A wide tile holds the whole country's symbols on a few hundred grid points. Squares 8 points wide were still hundreds
+        // of candidates for each symbol, most of them taken (14,000 power plants: 50 ms for one new tile). By point, in the
+        // order of their text, only the first that is free counts; a number is only taken in here, never given back, so
+        // where that search stood is where it goes on.
+        const pts = this.points[g] ?? this.byPoints(g), { at, from, list, next } = pts, x0 = Math.max(0, x - near), x1 = Math.min(SIDE - 1, x + near), y1 = Math.min(SIDE - 1, y + near);
+        if (pts.round !== round) { pts.round = round; next.set(from.subarray(0, next.length)); }
+        let best = Infinity;
+        for (let row = Math.max(0, y - near); row <= y1; row++) {
+          const first = row * SIDE + x0, last = row * SIDE + x1;
+          let lo = 0, hi = at.length;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (at[mid] < first) lo = mid + 1; else hi = mid; }
+          for (; lo < at.length && at[lo] <= last; lo++) {
+            const end = from[lo + 1];
+            let c = next[lo];
+            while (c < end && used.has(numbers[a + list[c]])) c++;
+            next[lo] = c;
+            if (c === end) continue;
+            const t = asText(list[c]);
+            if (t < best) { best = t; found = a + list[c]; }
+          }
+        }
       } else {
+        let best = Infinity;
         const start = this.bySquares(g), list = this.bySquare[g]!;
         const x0 = Math.max(0, x - near) >> BITS, x1 = Math.min(SIDE - 1, x + near) >> BITS, y1 = Math.min(SIDE - 1, y + near) >> BITS;
         for (let row = Math.max(0, y - near) >> BITS; row <= y1; row++) for (let c = start[row * SQUARES + x0], end = start[row * SQUARES + x1 + 1]; c < end; c++) {
           const o = a + list[c];
           if (Math.abs(xs[o] - x) > near || Math.abs(ys[o] - y) > near || used.has(numbers[o])) continue;
-          if (found < 0 || `${o - a}` < `${found - a}`) found = o;
+          const t = asText(o - a);
+          if (t < best) { best = t; found = o; }
         }
       }
       if (found >= 0) { used.add(numbers[found]); uint32[q] = numbers[found]; }
