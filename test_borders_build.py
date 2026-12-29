@@ -85,13 +85,18 @@ def test_thinning_keeps_only_the_sources_own_points():
     rng = np.random.default_rng(1)
     pts = np.column_stack([np.linspace(0.2, 0.3, 400), 0.4 + np.cumsum(rng.normal(0, 2e-5, 400))])
     line = np.array([shapely.linestrings(pts)])
-    for z, deepest in ((4, 9), (9, 9)):
+    for z, deepest in ((2, 9), (3, 9), (4, 9), (9, 9)):
         out, keep = bb.thin(line, z, deepest)
         got = {tuple(p) for p in shapely.get_coordinates(out).tolist()}
         assert keep.all() and got <= {tuple(p) for p in pts.tolist()}
-        unit = 1 / ((1 << z) * (bb.EXTENT_DEEPEST if z == deepest else bb.EXTENT))
-        tol = bb.TOL_UNITS_DEEPEST if z == deepest else bb.TOL_UNITS
-        assert shapely.hausdorff_distance(line[0], out[0]) <= tol * unit * 1.0001
+        extent, tol, _ = bb.thin_units(z, deepest)
+        assert shapely.hausdorff_distance(line[0], out[0]) <= tol / ((1 << z) * extent) * 1.0001
+
+
+def test_no_zoom_is_thinned_by_more_than_three_quarters_of_a_pixel():
+    for z in range(bb.MIN_ZOOM, bb.MAX_ZOOM + 1):
+        extent, tol, ring = bb.thin_units(z, bb.MAX_ZOOM)
+        assert tol / extent * 512 <= 0.75 and ring / extent * 512 <= 4
 
 
 def test_committed_files_follow_the_coast_in_the_owners_photo():

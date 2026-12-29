@@ -32,7 +32,7 @@ drew them, and most are straight construction lines, not something visible.
 HONESTY
   * Nothing is smoothed, curved or snapped. A line is only ever THINNED
     (Douglas-Peucker: a subset of the source's own points), by at most half a
-    screen pixel at every zoom, and by at most ~20 m at the deepest tile (z9,
+    screen pixel at every zoom (0.75 at z2 and z3, WORLD_VIEW_UNITS), and by at most ~20 m at the deepest tile (z9,
     reused for every closer zoom). Islets under ~60 m across are left out.
   * A border that really is straight (the 49th parallel, the Western Sahara
     line) stays straight.
@@ -84,6 +84,9 @@ LAT_LIMIT = 85.0
 TOL_UNITS = 4.0
 TOL_UNITS_DEEPEST = 2.0      # deepest tile (8192 grid): 2 = 19 m at the equator, 11 m at 55 degrees
 MIN_RING_UNITS = 24.0        # an island under 3 px across at a zoom is left out of that zoom
+# The whole-Earth views, where half a px gave the graphics chip more corners than the coarse outline this
+# replaced (2026-12-29): {zoom: (thinning, smallest island)} = 0.6 and 0.75 px, islands from 4 px.
+WORLD_VIEW_UNITS = {2: (5.0, 32.0), 3: (6.0, 32.0)}
 MIN_RING_UNITS_DEEPEST = 6.0 # deepest tile (8192 grid): 57 m at the equator
 BUFFER = 1 / 64              # of a tile, so a line's round caps meet across tile edges
 STATE_PX = 28.0              # a state must average this many px across before its lines draw
@@ -249,12 +252,19 @@ def encode_tile(layer, feats, extent=EXTENT):
 
 # ---------------------------------------------------------------- tiling
 
+def thin_units(z, deepest):
+    """(grid steps across a tile, thinning, smallest island), the last two in grid steps."""
+    if z == deepest:
+        return EXTENT_DEEPEST, TOL_UNITS_DEEPEST, MIN_RING_UNITS_DEEPEST
+    return (EXTENT, *WORLD_VIEW_UNITS.get(z, (TOL_UNITS, MIN_RING_UNITS)))
+
+
 def thin(lines, z, deepest):
     """Drop what is under a pixel at zoom z and thin the rest (subset of the source's own points)."""
     import numpy as np
     import shapely
-    unit, tol, ring = ((1.0 / ((1 << z) * EXTENT_DEEPEST), TOL_UNITS_DEEPEST, MIN_RING_UNITS_DEEPEST) if z == deepest
-                       else (1.0 / ((1 << z) * EXTENT), TOL_UNITS, MIN_RING_UNITS))
+    extent, tol, ring = thin_units(z, deepest)
+    unit = 1.0 / ((1 << z) * extent)
     b = shapely.bounds(lines)
     big = np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]) >= ring * unit
     keep = big | ~shapely.is_closed(lines)

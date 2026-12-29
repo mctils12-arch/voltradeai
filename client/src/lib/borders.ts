@@ -10,7 +10,8 @@
 // download at once (Natural Earth 1:110m and 1:50m), so at z6 a border was one
 // straight stroke across 100+ km of coast. Detail and speed only go together
 // when the map reads the tiles on screen, thinned to half a pixel for each
-// zoom. Every line is a subset of the source's own points; nothing is smoothed
+// zoom (0.6 and 0.75 at z2 and z3, so the whole-Earth view is no heavier than
+// it was). Every line is a subset of the source's own points; nothing is smoothed
 // or curved, so a border that is straight on the ground stays straight.
 //
 // The two layers stay two files, so a visitor with only country borders on
