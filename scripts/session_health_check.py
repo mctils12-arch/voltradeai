@@ -1292,6 +1292,14 @@ def overall_exit_code(findings):
 
 # ── network fetch (thin, not unit-tested directly) ───────────────────────
 
+def _site_request(url):
+    """The site's data needs an account (server/accountGate.ts, 2026-12-28); the
+    operator's own read-only checks send DIAG_TOKEN instead. Without it a data
+    route answers 401."""
+    token = os.environ.get("DIAG_TOKEN")
+    return urllib.request.Request(url, headers={"x-diag-token": token}) if token else url
+
+
 def _fetch_json(url, timeout=DEFAULT_TIMEOUT_S):
     """Returns the decoded JSON body, or None when nothing usable came back.
 
@@ -1304,7 +1312,7 @@ def _fetch_json(url, timeout=DEFAULT_TIMEOUT_S):
     Railway's fallback carries `"status":"error"` and no `checks`, so the
     two remain told apart by check_deploy_gate below."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
+        with urllib.request.urlopen(_site_request(url), timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         body = None
@@ -1340,7 +1348,7 @@ def read_local_package_version(repo_root=None):
 def _timed_get_ms(url, timeout=DEFAULT_TIMEOUT_S):
     t0 = time.monotonic()
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
+        with urllib.request.urlopen(_site_request(url), timeout=timeout) as r:
             r.read()
         return (time.monotonic() - t0) * 1000
     except (urllib.error.URLError, TimeoutError, ValueError):

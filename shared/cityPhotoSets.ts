@@ -12,12 +12,16 @@ export interface CityPhoto {
   haze?: number; veil?: number; gain?: number; like?: number;
   /** right of this part of its width the photo is not used: a tree or a post stands in front there */
   right?: number;
+  /** how much of its own color it keeps, 1 all of it */
+  color?: number;
+  /** x, y, r in metres from the anchor: used inside this circle only */
+  within?: readonly [x: number, y: number, r: number];
 }
 /** a place that has changed since these photos: x, y, r in metres; `stands`: something stood there already that hid what is behind it */
 export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
 export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[];
   /** where a set needs other limits than Midtown's (PhotoMore in client/src/lib/city3d/photo.ts) */
-  rules?: { sharp?: readonly [number, number]; own?: number; across?: number } }
+  rules?: { sharp?: readonly [number, number]; own?: number; across?: number; ground?: number } }
 
 export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   id: "midtown", lng: -73.98566, lat: 40.74844, reach: 2600,
@@ -69,6 +73,42 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { id: "ws26", title: "Millwall Dock and Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "9/96/Millwall_Dock_and_Canary_Wharf_2026-07-08.jpg", width: 4032, height: 3024, cam: [192.1071, -2371.2518, 341.983, -3.8718, -10.1058, -2.4473, 7018.6088, -0.0018, -212.859, 91.8144], haze: 0.00005, veil: 0.6 },
   ],
   gaps: [],
+}, {
+  // four views from the rivers on three days of October 2023, and one from a helicopter
+  id: "downtown", lng: -74.0110, lat: 40.7080, reach: 2200, rules: { sharp: [1.3, 3.2], own: 0.12, across: 0.3 },
+  photos: [
+    { id: "dw23", title: "View of Manhattan from Liberty Island ferry, 1627 2026 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "8/87/View_of_Manhattan_from_Liberty_Island_ferry%2C_NYC%2C_20231003_1627_2026.jpg", width: 5820, height: 2756, cam: [-1362.0077, -1182.1343, 11.3762, 39.292, -0.5978, -0.4226, 6954.55, -0.0003, -385.4349, 647.3584], haze: 0.00005, veil: 0.6 },
+    { id: "ds23", title: "View of Manhattan from Staten Island Ferry, 1652 1818 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "7/79/View_of_Manhattan_from_Staten_Island_Ferry%2C_NYC%2C_20231002_1652_1818.jpg", width: 4790, height: 2385, cam: [-705.2936, -1375.0144, 19.9785, 19.0946, 0.5629, 0.5042, 4069.0289, -0.0065, -666.3686, 11.1369], haze: 0.00005, veil: 0.6 },
+    { id: "de23", title: "View of Manhattan from Brooklyn Bridge Park, 0856 2141 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "5/58/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0856_2141.jpg", width: 5340, height: 2528, cam: [1136.9675, -1278.8888, 4.5172, -44.7163, -2.0185, 0.223, 6075.9684, -0.0032, -171.457, 740.6962], haze: 0.00005, veil: 0.6 },
+    { id: "dn23", title: "View of Manhattan from Brooklyn Bridge Park, 0912 2144 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "6/60/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0912_2144.jpg", width: 5719, height: 3818, cam: [1183.6023, -794.7445, 2.8499, -65.4487, -1.7861, -0.1453, 5878.6822, 0.0106, -148.1157, 277.0743], haze: 0.00005, veil: 0.6, right: 0.79 },
+    { id: "dh18", title: "Downtown Manhattan, views (2018)", by: "subherwal", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2018, file: "9/92/Downtown_Manhattan%2C_views_%2840324359112%29.jpg", width: 5110, height: 3406, cam: [-408.4728, -1734.1501, 329.2879, 19.2233, -5.0096, -1.6002, 4129.6169, -0.0012, -117.1799, -5.2371], haze: 0.00005, veil: 0.6, like: 0.6 },
+  ],
+  gaps: [
+    { x: -241, y: 80, r: 22, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "8 Carlisle Street, 2026" },
+    { x: -13, y: 464, r: 40, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "2 World Trade Center, being built" },
+    { x: -150, y: 120, r: 22, photos: ["dh18"], what: "125 Greenwich Street, 2025" },
+    { x: 522, y: -274, r: 18, photos: ["dh18"], what: "161 Maiden Lane, built after the photo" },
+    { x: 400, y: 126, r: 24, photos: ["dh18"], what: "130 William Street, 2020" },
+    { x: -212, y: -66, r: 18, photos: ["dh18"], what: "77 Greenwich Street, 2022" },
+    // only their upper floors show from the water, between the crowns in front: too little to dress them from the north
+    { x: -90, y: 600, r: 52, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "7 World Trade Center" },
+    { x: 451, y: 322, r: 38, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "8 Spruce Street, whose steel waves smear when repeated" },
+    { x: 152, y: 540, r: 34, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "30 Park Place" },
+  ],
+}, {
+  // one view of the whole skyline from the east. What was built since stands in our own drawing
+  id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.3, across: 0.4, ground: 228 },
+  photos: [
+    { id: "ue16", title: "Skyline of Charlotte (2016)", by: "Brandon Walker", license: "CC0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/", year: 2016, file: "0/0b/Skyline_of_Charlotte_2016.jpg", width: 4217, height: 2433, cam: [1340.6638, -691.028, 237.5084, -67.5999, 0.6403, -1.1842, 7545.0233, -0.0003, -0.3983, 201.6417], haze: 0.00005, veil: 0.6, gain: 0.72, color: 0.62, right: 0.965 },
+    // the stadium from a drone: its whole bowl and the field. Its big screens and masts are not in our model, so the photo stops there
+    { id: "us25", title: "Aerial view of Bank of America Stadium in Charlotte", by: "Quintin Soloviev", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2025, file: "b/b9/Aerial_view_of_Bank_of_America_Stadium_in_Charlotte.jpg", width: 7950, height: 5963, cam: [-705.1594, -231.2997, 358.2681, -67.1693, -39.8594, -2.334, 5521.1195, 0.0212, -0.5903, 15.1111], haze: 0.00005, veil: 0.6, gain: 0.92, color: 0.85, within: [-882, -145, 146] },
+  ],
+  gaps: [
+    { x: -370, y: -434, r: 36, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: -414, y: -420, r: 40, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: -448, y: -399, r: 24, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: 530, y: -484, r: 62, photos: ["ue16"], what: "a block on McDowell Street, built after the photo" },
+  ],
 }];
 
 /** The photos for a camera that looks at this place. Those already on stay a good way past their reach, so that a look back never fetches them again, but give way once another set is clearly nearer. */

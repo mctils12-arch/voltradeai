@@ -40,7 +40,7 @@ harness_rules_checked    297       non-decreasing
 baseline_divergence      0        non-increasing
 dup_precise_literal      3        non-increasing
 orphaned_set_interval    0        non-increasing
-hardcoded_palette_hex    354      non-increasing
+hardcoded_palette_hex    339      non-increasing
 param_shadows_outer_binding 0     non-increasing
 duplicate_route_registration 0   non-increasing
 detectors_registered     15       non-decreasing
