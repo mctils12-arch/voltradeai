@@ -819,7 +819,11 @@ function forecastDailyFixture() {
       range_sources: { "har+vix": 1, "har+chain_iv30": 2, har: 6 }, forecasts: cur },
     live: { session: "2026-11-04", made_at: new Date(now - 6 * 60_000).toISOString(), et_minutes: 731 },
     accuracy: { ...a, by_timing: { pre_open: a, intraday: acc([]) }, by_group: { index: acc(past.filter((f) => f.group === "index")), position: acc(past.filter((f) => f.group === "position")), candidate: acc(past.filter((f) => f.group === "candidate")) },
-      by_range_source: { "har+vix": acc(past.filter((f) => f.range_source === "har+vix")), "har+chain_iv30": acc(past.filter((f) => f.range_source === "har+chain_iv30")), har: acc(past.filter((f) => f.range_source === "har")) } },
+      by_range_source: { "har+vix": acc(past.filter((f) => f.range_source === "har+vix")), "har+chain_iv30": acc(past.filter((f) => f.range_source === "har+chain_iv30")), har: acc(past.filter((f) => f.range_source === "har")) },
+      by_day: { hit: { rate: a.hit_rate, lo: 0.431, hi: 0.569, sessions: 25, n: past.length, effective_n: 88 }, in_range: null } },
+    rescore: { feed: "sip", n: past.length, newly_resolved: 0, unavailable: 0, direction_changed: 6, range_changed: 4, before: { ...a, hit_rate: 0.503, in_range_rate: 0.646 }, after: a,
+      base_gap: { n: past.length, median_pct: 0.06, over_1pct: 0.07, max_pct: 6.5 },
+      intraday_spot: { n: 40, median_gap_pct: 0.18, over_1pct: 0.12, max_pct: 5.1, hit_rate_from_real_price: 0.5, in_range_from_real_price: 0.62 } },
     calibration: { edges, bins: bins(past.map((f) => [f.p_up, f.score.outcome_up])) },
     sessions: sessions.map((s) => { const rs = past.filter((f) => f.session === s); const x = acc(rs);
       return { session: s, n: rs.length, resolved: x.n, hits: x.hits, hit_rate: x.hit_rate, brier: x.brier, in_range_rate: x.in_range_rate, interval_score_pct: x.interval_score_pct, range_skill_vs_constant: x.range_skill_vs_constant }; }),

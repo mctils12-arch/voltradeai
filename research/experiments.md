@@ -129134,3 +129134,20 @@ FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share
 NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 [RULE-REVIEW] — The forecast is scored on the consolidated tape, and the older scores are computed again beside the originals (forecast.py, shadow_portfolio.py, the forecast page)
+VERSION: set at release (main read v1.0.1973).
+TERRITORY: T-BOT (forecast.py, measurement) + T-CLIENT (forecast page). Nothing trades on these files; no order, size, threshold or trading price source changes.
+BACKTEST: N/A (measurement, no strategy change).
+ASK (owner, verbatim): "but how does it know that it was the call and not how we do someing or are metrix are off".
+NAMED BUG. `_default_fetch` asks for daily bars on `bars_feed()`, which is "iex" on this account's plan. An IEX daily close is the last trade on one exchange. On a thin name it is not the close. Stored d0 closes for 2026-12-28 against the consolidated close (Yahoo): VEEE 7.06 vs 7.55, SGLY 5.00 vs 5.09, USGG 13.35 vs 13.28, SPY 738.63 vs 738.58, BOXX 119.60 vs 119.58, NFE 5.56 and USAR 6.90 the same. Both ends of every scored move came from that tape.
+EXTERNAL GROUND TRUTH: the consolidated tape (feed=sip), which the same plan serves free for finished sessions; the price panel has read it nightly since 2026-10-29. Today's bar is asked for with an end 20 minutes ago; if the plan refuses, the call waits one day. It never falls back to IEX.
+CHANGED: (1) weekly and daily scores use consolidated closes and say so (`price_feed`). (2) An intraday call starts from a dollar price, so it is judged on the session's own unadjusted close, not on base_close x ratio, which carried the base close's error into the result. (3) Each older score gets one appended "rescore" line; the old line is never changed and travels with the new one as `first`. (4) A read-only check of the price each intraday call started from, against the consolidated minute. (5) The page shows before and after, and an interval for the hit rate that counts sessions, not calls.
+BEFORE vs AFTER on the same calls: only the server holds the 613 calls, so the numbers appear on the page after the first scoring run (22:00 UTC, or at the first poll after a later restart). Before: 310 of 613 hits, Brier 0.25013, 396 inside, range skill +4.0% (read 2026-12-29 10:56 ET).
+DIRECTION OF BIAS: none expected for hits. Stale one-exchange closes add noise to both ends, which hurts range coverage and the interval score, so range numbers may improve a little. That improvement comes from the external tape, not from a chosen threshold.
+PRIOR: 3 to 8% of up/down results flip; the hit rate stays within 2 points of 50.6% (P 0.9); coverage rises by 0 to 3 points (P 0.7); no direction skill appears (P 0.97).
+ALSO TRUE OF THE RECORD, not a bug: every call says "up", so the hit rate IS the share of names that rose. Names repeat one bet: on 12-29 IONX and IONL (2x long) and IONZ (2x inverse of the same stock) were all called up.
+NOT CHANGED: the calls themselves still start from the IEX close and the IEX last trade.
+FALSIFIED BY: `rescore.unavailable` above 5% of calls, or a rescored close that differs from the exchange's official close.
+ROLLBACK: revert; "rescore" and "spotcheck" lines are ignored by the older reader.
+STARVED: yes. Queued: the pre-registered small-stock direction study; the generator's own prices.

@@ -2600,8 +2600,13 @@ def _xa_bars_get(params: dict, deadline: Optional[float] = None):
 
 def _fetch_bars_paginated(tickers: List[str], start_date: str, end_date: str,
                           deadline: Optional[float] = None,
-                          unfetched: Optional[set] = None) -> Dict[str, List[dict]]:
+                          unfetched: Optional[set] = None, feed: Optional[str] = None,
+                          adjustment: str = "split", timeframe: str = "1Day") -> Dict[str, List[dict]]:
     """Daily bars for many tickers, FOLLOWING next_page_token.
+
+    feed / adjustment / timeframe (2026-12-29): None / "split" / "1Day" is the
+    request every caller made before they existed. forecast.py's scorer passes
+    feed="sip" for finished sessions (the consolidated tape).
 
     Separate from _fetch_historical_bars_batch on purpose: that helper sends
     limit=100 and never pages (Alpaca's multi-symbol limit counts data
@@ -2631,12 +2636,12 @@ def _fetch_bars_paginated(tickers: List[str], start_date: str, end_date: str,
                 break
             params = {
                 "symbols": ",".join(chunk),
-                "timeframe": "1Day",
+                "timeframe": timeframe,
                 "start": start_date,
                 "end": end_date,
                 "limit": XA_FETCH_LIMIT,
-                "adjustment": "split",
-                "feed": bars_feed(),
+                "adjustment": adjustment,
+                "feed": feed or bars_feed(),
             }
             if token:
                 params["page_token"] = token

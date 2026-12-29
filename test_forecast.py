@@ -604,6 +604,140 @@ class TestDailyScorer(DailyStore):
         self.assertEqual(sc["D:2026-10-26:ABC"]["status"], "no_price_data")
 
 
+class TestConsolidatedScoring(DailyStore):
+    """2026-12-29 [RULE-REVIEW]: scores come from the consolidated tape. The
+    numbers are the real case that exposed it: VEEE's 2026-12-28 close was
+    7.06 on IEX (one exchange's last trade) and 7.55 on the consolidated tape."""
+    NOW = datetime(2026, 12, 29, 22, 10, tzinfo=timezone.utc)                     # 17:10 ET, after the close
+    PRE = {**TestDailyScorer.PRE, "id": "D:2026-12-28:VEEE", "symbol": "VEEE", "session": "2026-12-28", "base_date": "2026-12-24",
+           "base_close": 6.40, "spot": 6.40, "range_lo": 6.40 * math.exp(-0.2), "range_hi": 6.40 * math.exp(0.2), "q": 0.2, "q_clim": 0.2}
+    INTRA = {**TestDailyScorer.PRE, "id": "D:2026-12-28:ZZZ", "symbol": "ZZZ", "session": "2026-12-28", "base_date": "2026-12-24",
+             "timing": "intraday", "on_time": False, "base_close": 10.0, "spot": 7.2, "range_lo": 7.2 * math.exp(-0.06),
+             "range_hi": 7.2 * math.exp(0.06), "q": 0.06, "made_at": "2026-12-28T16:04:10+00:00"}
+    SIP = {"VEEE": [_bar("2026-12-24", 6.06), _bar("2026-12-28", 7.55)], "ZZZ": [_bar("2026-12-24", 9.0), _bar("2026-12-28", 7.0)]}
+
+    def _sip(self, bad=(), gone=()):
+        def fetch(symbols, start, end, deadline):
+            return {s: self.SIP[s] for s in symbols if s not in bad and s not in gone}, {s for s in symbols if s in bad}
+        return fetch
+
+    def test_the_scoring_window_is_one_the_plan_serves_and_it_never_falls_back_to_iex(self):
+        import shadow_portfolio as sp
+        calls = []
+
+        def paginated(tickers, start, end, deadline=None, unfetched=None, feed=None, adjustment="split", timeframe="1Day"):
+            calls.append((tuple(tickers), end, feed, adjustment, timeframe))
+            if len(calls) == 1:                       # today's bar refused: every symbol of the chunk is unfetched
+                unfetched.update(tickers)
+                return {}
+            return {t: self.SIP[t] for t in tickers}
+        orig, sp._fetch_bars_paginated = sp._fetch_bars_paginated, paginated
+        try:
+            got, bad = fc.consolidated_fetch(self.NOW, "raw")(["VEEE", "ZZZ"], "2026-12-18", "2026-12-29", None)
+        finally:
+            sp._fetch_bars_paginated = orig
+        self.assertEqual([c[1] for c in calls], ["2026-12-29T21:50:00Z", "2026-12-28"])   # 20 minutes ago, then yesterday
+        self.assertEqual({c[2] for c in calls}, {"sip"})
+        self.assertEqual({(c[3], c[4]) for c in calls}, {("raw", "1Day")})
+        self.assertEqual((sorted(got), bad), (["VEEE", "ZZZ"], set()))
+
+    def test_every_other_caller_still_sends_the_request_it_always_sent(self):
+        import shadow_portfolio as sp
+        seen = {}
+
+        class R:
+            status_code = 200
+
+            def json(self):
+                return {"bars": {}}
+
+        def get(params, deadline=None):
+            seen.update(params)
+            return R()
+        orig, sp._xa_bars_get = sp._xa_bars_get, get
+        try:
+            sp._fetch_bars_paginated(["AAA"], "2026-04-01", "2026-07-30")
+        finally:
+            sp._xa_bars_get = orig
+        self.assertEqual((seen["timeframe"], seen["adjustment"], seen["feed"]), ("1Day", "split", sp.bars_feed()))
+
+    def test_an_intraday_call_is_judged_on_the_sessions_own_close_not_through_the_base_close(self):
+        # base_close 10.0 came from IEX; the consolidated base is 9.0. Through the ratio the close would read
+        # 10 * 7/9 = 7.78 (up, outside); the session really closed at 7.00 (down from 7.20, inside the band).
+        via_ratio = fc.score_daily_one(self.INTRA, self.SIP["ZZZ"])
+        self.assertEqual((via_ratio["outcome_up"], via_ratio["in_range"]), (1, 0))
+        s = fc.score_daily_one(self.INTRA, self.SIP["ZZZ"], self.SIP["ZZZ"])
+        self.assertEqual((s["realized_close"], s["outcome_up"], s["in_range"]), (7.0, 0, 1))
+        self.assertIsNone(fc.score_daily_one(self.INTRA, self.SIP["ZZZ"], self.SIP["ZZZ"][:1]))       # no close yet: pending
+
+    def _seed(self):
+        fc._append_lines(self.path, [self.PRE, self.INTRA])
+        iex = {"VEEE": [_bar("2026-12-24", 6.40), _bar("2026-12-28", 6.30)], "ZZZ": [_bar("2026-12-24", 10.0), _bar("2026-12-28", 7.3)]}
+        fc.score_daily(self.NOW, lambda sy, a, b, d: ({s: iex[s] for s in sy}, set()), None, self.path, self.spath)
+        with open(self.spath) as fh:
+            return fh.read()
+
+    def test_a_rescore_sits_beside_the_old_score_and_the_report_shows_both(self):
+        before = self._seed()
+        st = fc.rescore_consolidated(self.NOW, self._sip(), self._sip(), None, self.path, self.spath)
+        self.assertEqual((st["todo"], st["rescored"], st["unavailable"], st["fetch_errors"]), (2, 2, 0, 0))
+        with open(self.spath) as fh:
+            self.assertTrue(fh.read().startswith(before), "the old lines stay as they were")
+        _, _, sc = fc.load_store(self.path, self.spath, horizon="daily")
+        v = sc["D:2026-12-28:VEEE"]
+        self.assertEqual((v["hit"], v["first"]["hit"], v["price_feed"], v["kind"]), (1, 0, "sip", "score"))
+        self.assertAlmostEqual(v["base_gap_pct"], (6.40 / 6.06 - 1) * 100, places=3)
+        r = fc.daily_report(self.path, self.spath, self.live)
+        self.assertEqual(r["accuracy"]["hits"], 1)
+        rs = r["rescore"]
+        self.assertEqual((rs["n"], rs["direction_changed"], rs["before"]["hits"], rs["after"]["hits"]), (2, 2, 1, 1))
+        self.assertEqual(rs["base_gap"]["over_1pct"], 1.0)
+        again = fc.rescore_consolidated(self.NOW, self._sip(), self._sip(), None, self.path, self.spath)
+        self.assertEqual(again["todo"], 0, "each call is rescored once")
+
+    def test_a_missing_name_keeps_its_old_score_and_a_failed_fetch_is_retried(self):
+        self._seed()
+        st = fc.rescore_consolidated(self.NOW, self._sip(bad=("VEEE",), gone=("ZZZ",)), self._sip(gone=("ZZZ",)), None, self.path, self.spath)
+        self.assertEqual((st["fetch_errors"], st["unavailable"], st["rescored"]), (1, 1, 0))
+        _, _, sc = fc.load_store(self.path, self.spath, horizon="daily")
+        self.assertEqual((sc["D:2026-12-28:ZZZ"]["hit"], sc["D:2026-12-28:ZZZ"]["rescore_status"]), (1, "unavailable"))
+        st = fc.rescore_consolidated(self.NOW, self._sip(), self._sip(), None, self.path, self.spath)
+        self.assertEqual((st["todo"], st["rescored"]), (1, 1))
+
+    def test_new_scores_name_their_tape_and_are_not_rescored(self):
+        fc._append_lines(self.path, [self.PRE])
+        fc.score_daily(self.NOW, self._sip(), None, self.path, self.spath, self._sip(), "sip")
+        _, _, sc = fc.load_store(self.path, self.spath, horizon="daily")
+        self.assertEqual(sc["D:2026-12-28:VEEE"]["price_feed"], "sip")
+        self.assertEqual(fc.rescore_consolidated(self.NOW, self._sip(), self._sip(), None, self.path, self.spath)["todo"], 0)
+
+    def test_the_intraday_starting_price_is_checked_against_the_tape_without_touching_a_score(self):
+        self._seed()
+        fc.rescore_consolidated(self.NOW, self._sip(), self._sip(), None, self.path, self.spath)
+        asked = []
+
+        def minute(symbols, start, end, deadline):
+            asked.append((symbols, start, end))
+            return {"ZZZ": [{"t": "2026-12-28T15:50:00Z", "c": 6.7}, {"t": "2026-12-28T16:02:00Z", "c": 6.9}]}, set()
+        st = fc.check_intraday_spots(self.NOW, minute, None, self.path, self.spath)
+        self.assertEqual((st["todo"], st["checked"]), (1, 1))
+        self.assertEqual(asked, [(["ZZZ"], "2026-12-28T15:34:10Z", "2026-12-28T16:03:10Z")])
+        rs = fc.daily_report(self.path, self.spath, self.live)["rescore"]["intraday_spot"]
+        self.assertAlmostEqual(rs["median_gap_pct"], (7.2 / 6.9 - 1) * 100, places=3)
+        self.assertEqual((rs["hit_rate_from_real_price"], rs["in_range_from_real_price"]), (1.0, 1.0))      # 6.90 -> 7.00 is up
+        _, _, sc = fc.load_store(self.path, self.spath, horizon="daily")
+        self.assertEqual(sc["D:2026-12-28:ZZZ"]["hit"], 0, "the score itself is unchanged")
+        self.assertEqual(fc.check_intraday_spots(self.NOW, minute, None, self.path, self.spath)["todo"], 0)
+
+    def test_the_interval_counts_sessions_not_calls(self):
+        rows = [({"session": f"2026-11-{d:02d}"}, {"hit": d % 2}) for d in range(2, 28) for _ in range(20)]
+        iv = fc.by_day_interval(rows)
+        self.assertEqual((iv["n"], iv["sessions"], iv["rate"]), (520, 26, 0.5))
+        self.assertLess(iv["effective_n"], 30, "20 calls that always agree are one observation")
+        self.assertGreater(iv["hi"] - iv["lo"], 0.35)
+        self.assertIsNone(fc.by_day_interval(rows[:60]))
+
+
 class TestDailyReport(DailyStore):
     def test_empty_daily_report_shape(self):
         r = fc.report(self.path, self.spath, now=FRI_EVENING, live_path=self.live)

@@ -200,11 +200,23 @@ export interface DailyStudy {
   };
   direction: { doc: string; holdout: string; tests: number; passed: number; spy_base_rate: number; spy_brier_base_rate: number; spy_skill_vs_coinflip: number };
 }
+/** A 0/1 rate with a 95% interval over SESSIONS (forecast.py by_day_interval). */
+export interface ByDayInterval { rate: number; lo: number; hi: number; sessions: number; n: number; effective_n: number }
+export interface RescoreSide { n: number; hits: number; hit_rate: number | null; brier: number | null; in_range: number; in_range_rate: number | null; range_skill_vs_constant: number | null }
+/** The same calls before and after re-scoring on the consolidated tape (forecast.py rescore_summary). */
+export interface RescoreSummary {
+  feed: string; n: number; newly_resolved: number; unavailable: number; direction_changed: number; range_changed: number;
+  before: RescoreSide; after: RescoreSide;
+  base_gap: { n: number; median_pct: number | null; over_1pct: number | null; max_pct: number | null };
+  intraday_spot: { n: number; median_gap_pct: number | null; over_1pct: number | null; max_pct: number | null; hit_rate_from_real_price: number | null; in_range_from_real_price: number | null } | null;
+}
 export interface DailyReport {
   model_version: string; range_model_version: string; direction_model: string; direction_features: string[];
   horizon: string; band_coverage: number; latest: DailyBatch | null;
   live: { session: string; made_at: string; et_minutes: number } | null;
-  accuracy: DailyAccuracy & { by_timing: Record<string, DailyAccuracy>; by_group: Record<string, DailyAccuracy>; by_range_source: Record<string, DailyAccuracy> };
+  accuracy: DailyAccuracy & { by_timing: Record<string, DailyAccuracy>; by_group: Record<string, DailyAccuracy>; by_range_source: Record<string, DailyAccuracy>;
+    by_day?: { hit: ByDayInterval | null; in_range: ByDayInterval | null } };
+  rescore?: RescoreSummary | null;
   calibration: { edges: number[]; bins: CalBin[] }; sessions: DailySessionRow[]; open: number;
   study: DailyStudy; method: string; caveats: string[];
 }
@@ -259,6 +271,25 @@ export function timingNote(by: Record<string, DailyAccuracy> | undefined): strin
   const p = by?.pre_open, i = by?.intraday;
   const part = (a: DailyAccuracy | undefined, label: string) => (a && a.n ? `${label}: ${a.n} resolved, ${pct(a.in_range_rate)} inside, Brier ${a.brier ?? "—"}` : `${label}: none resolved`);
   return `${part(p, "Pre-open calls")} · ${part(i, "intraday calls (made at the live price for the rest of the day)")}.`;
+}
+
+/** How sure the hit rate is, counting sessions instead of calls; null until ten sessions resolved. */
+export function byDayNote(a: DailyReport["accuracy"] | undefined): string | null {
+  const h = a?.by_day?.hit;
+  if (!h) return null;
+  return `Calls for one close move together, so ${h.n} calls over ${h.sessions} sessions count for about ${h.effective_n}. The true hit rate is likely between ${pct(h.lo)} and ${pct(h.hi)}${h.lo < 0.5 && h.hi > 0.5 ? ", which still includes a coin flip" : ""}.`;
+}
+
+/** What re-scoring on every exchange's prices changed; null until a call was rescored. */
+export function rescoreNote(r: RescoreSummary | null | undefined): string | null {
+  if (!r || !r.n) return null;
+  const parts = [
+    `Closes now come from all US exchanges. ${r.n} earlier calls were scored on one exchange (IEX) and have been scored again: ${r.direction_changed} up/down result${r.direction_changed === 1 ? "" : "s"} and ${r.range_changed} range result${r.range_changed === 1 ? "" : "s"} changed`,
+    `hits ${pct(r.before.hit_rate, 1)} before, ${pct(r.after.hit_rate, 1)} now; inside the range ${pct(r.before.in_range_rate, 1)} before, ${pct(r.after.in_range_rate, 1)} now`,
+  ];
+  const i = r.intraday_spot;
+  if (i && i.n) parts.push(`${pct(i.over_1pct)} of ${i.n} intraday calls started from a price more than 1% off the real one; from the real price ${pct(i.hit_rate_from_real_price, 1)} rose and ${pct(i.in_range_from_real_price, 1)} stayed inside`);
+  return `${parts.join(". ").replace(/\. hits/, ". Hits")}.`;
 }
 
 /** The daily strip: calls for the target close, direction skill vs a coin
