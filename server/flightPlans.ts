@@ -40,8 +40,8 @@ import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraf
 import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, etaCounters, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
-import { isOwnerSession } from "./ownerAccess";
-import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
+import { isHidden, onHiddenChange } from "./hiddenAircraft";
+import { holdUnlistedPlan, ownerExempt, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { swimEnvVarNames, swimProductsEnvStatus } from "./swimConnector";
 import { registerSwimCaptureRoutes, startSwimCapture, startSwimStoreKeep, runFlightRestrictionTextCheck } from "./swimCapture";
 import { bootFaaTfrList } from "./faaTfrList";
@@ -592,6 +592,7 @@ export class HistoryIndex {
   lastScanMs: number | null = null;
   constructor(private deps: HistoryDeps = {}) {}
   get size(): number { return this.cache.size; }
+  clear(): void { this.cache.clear(); }
 
   /** trips for a callsign, or null when not available within budgetMs (the
    *  scan keeps running and fills the cache for the next poll) */
@@ -691,6 +692,7 @@ export class DeviationTracker {
   constructor(private opts: { max?: number; idleMs?: number; append?: (rec: FlightEventRecord) => void } = {}) {}
   get size(): number { return this.tracks.size; }
   get(hex: string): TrackState | undefined { return this.tracks.get(hex); }
+  dropHidden(): void { for (const t of Array.from(this.tracks.values())) if (isHidden({ hex: t.hex, callsign: t.callsign })) this.tracks.delete(t.hex); }
 
   /** get-or-create the track for hex; a changed plan resets the state machine
    *  (events are kept — they are history) */
@@ -1127,6 +1129,8 @@ export function capPoints(points: PlanPoint[]): PlanPoint[] {
   return points.filter((p) => keep.has(p));
 }
 
+const notKnown = (cs: string): string => `${cs} is not in the adsb.lol route DB and has no recent completed trip in our archive`;
+
 function noneResponse(q: PlanRequest, reason: string, now: number): FlightPlanResponse {
   return {
     hex: q.hex, callsign: q.callsign, source: "NONE",
@@ -1157,6 +1161,8 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
     ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" }
       : held ? { ...r, honesty: `${r.honesty} ${PLAN_HELD_NOTE}` } : r;
   if (!cs) return withLaddNote(noneResponse(q, "the aircraft broadcasts no callsign, so there is no route to look up", now));
+  // a hidden aircraft (hiddenAircraft.ts) answers like one nothing is known of
+  if (isHidden({ hex: q.hex, callsign: cs })) return withLaddNote(noneResponse(q, notKnown(cs), now));
   const pos: LatLon | null = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
   const obsAltM = q.altFt != null ? q.altFt / FT_PER_M : null;
 
@@ -1182,7 +1188,7 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
     else if (leg && !leg.plausible) noneReason = `${cs}'s route in the adsb.lol route DB (${leg.origin.icao}→${leg.destination.icao}) does not fit the aircraft's position (${leg.reason})`;
     else if (lookup.route && !leg) noneReason = `${cs} has a multi-leg route in the adsb.lol route DB and no position was supplied to choose the leg`;
     else if (lookup.error) noneReason = `the route lookup failed (${lookup.error}) and nothing is cached`;
-    else noneReason = `${cs} is not in the adsb.lol route DB and has no recent completed trip in our archive`;
+    else noneReason = notKnown(cs);
   }
   if (!cand) return withLaddNote(noneResponse(q, noneReason, now));
 
@@ -1410,7 +1416,7 @@ export function startPlanHistoryPersistence(
  *  those of a held plan must never reach a visitor's answer. */
 const ownerCtx = new WeakMap<PlanContext, PlanContext>();
 export function planContextFor(req: object, ctx: PlanContext): PlanContext {
-  return isOwnerSession(req) ? ownerPlanContext(ctx) : ctx;
+  return ownerExempt(req) ? ownerPlanContext(ctx) : ctx;
 }
 export function ownerPlanContext(ctx: PlanContext): PlanContext {
   let o = ownerCtx.get(ctx);
@@ -1459,6 +1465,11 @@ export function getFlightPlanContext(): PlanContext {
     versions,
     holdPlan: holdUnlistedPlan,
   };
+  const ctx = defaultCtx;
+  onHiddenChange(() => {
+    swim.dropHidden(); versions.dropHidden(); ctx.history.clear();
+    ctx.tracker.dropHidden(); ownerPlanContext(ctx).tracker.dropHidden();
+  });
   return defaultCtx;
 }
 

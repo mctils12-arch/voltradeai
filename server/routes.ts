@@ -40,7 +40,7 @@ import {
 } from "./datacoreArchive";
 import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
 import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
-import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
+import { startTrackedPoller, addTracked, removeTracked, normalizeReg, shownTracked, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
 import { dayTraceSource } from "./dayTraceSource";
@@ -51,6 +51,7 @@ import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
+import { clearOnHiddenChange } from "./hiddenAircraft";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
@@ -257,6 +258,7 @@ import { countLimiter, ipOf } from "./accountGuards";
 import { checkDiagToken } from "./diag";
 import { registerPublicGlobe } from "./publicGlobe";
 import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
+import { OwnerPlaneView, registerOwnerPlaneRoutes } from "./ownerPlaneView";
 
 const execAsync = promisify(exec);
 
@@ -325,6 +327,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }));
   profiles.register(app);
   registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
+  const ownerPlanes = new OwnerPlaneView(); // the owner's own switch for hidden aircraft, locked for now (ownerPlaneView.ts)
+  ownerPlanes.start();
+  registerOwnerPlaneRoutes(app, requireOwner, ownerPlanes);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────
@@ -1007,7 +1012,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
     res.json({
       // each tail's `log`: months, bytes, first/last fix, paused/why (null = the log status could not be read)
-      planes: r.planes.map((p) => ({ ...p, log: logStatus ? logStatus.by_reg[p.reg] ?? null : null })),
+      planes: shownTracked(r.planes).map((p) => ({ ...p, log: logStatus ? logStatus.by_reg[p.reg] ?? null : null })),
       log: logStatus ? { enabled: logStatus.enabled, ...logStatus.total, storage: logStatus.storage, rule: logStatus.rule, cap_rule: logStatus.cap_rule, note: logStatus.note } : null,
       count: r.planes.length, cap: TRACKED_CAP,
       poll_s: TRACKED_POLL_MS / 1000,
@@ -1038,13 +1043,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     const ok = trackedPoller.mutate((r) => addTracked(r, reg));
     if (!ok) return res.status(409).json({ error: `tracked list is full (${TRACKED_CAP}) — remove one first` });
-    res.json({ ok: true, reg, planes: trackedPoller.getRegistry().planes });
+    res.json({ ok: true, reg, planes: shownTracked(trackedPoller.getRegistry().planes) });
   });
   app.delete("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     trackedPoller.mutate((r) => removeTracked(r, reg));
-    res.json({ ok: true, planes: trackedPoller.getRegistry().planes });
+    res.json({ ok: true, planes: shownTracked(trackedPoller.getRegistry().planes) });
   });
 
   // GLOBAL SCOPES ARCHIVER (human directive 2026-08-08 "all over the
@@ -1076,7 +1081,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // GET /api/data/aircraft/find?q= — one plane, anywhere: live / heard / last_seen / unknown (server/aircraftFind.ts)
   registerAircraftFindRoute(app, {
     snapshot: globalAircraft.snapshot,
-    tracked: () => trackedPoller.getRegistry().planes,
+    tracked: () => shownTracked(trackedPoller.getRegistry().planes),
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
     filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c), Date.now, holdUnlistedPlan), // a not-live tail's FAA-filed plan + ETA (never LADD)
@@ -1092,7 +1097,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     archiveTail: (hex) => recentTrackCached("aircraft", hex),
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
-  registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  registerAircraftTrackDataRoutes(app, { tracked: () => shownTracked(trackedPoller.getRegistry().planes) }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
   registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
   // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
   registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));
@@ -1234,6 +1239,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // sessionized from the raw archive. Expensive whole-window scan -> 5-min
   // TTL per-hex cache (32-entry FIFO).
   const tripsCache = new Map<string, { at: number; data: any }>();
+  clearOnHiddenChange(windowCache, tripsCache);
   app.get("/api/data/aircraft/trips/:hex", async (req, res) => {
     const hex = String(req.params.hex || "").toLowerCase().slice(0, 6);
     if (!/^[0-9a-f]{6}$/.test(hex)) return res.status(400).json({ error: "icao24 hex required" });

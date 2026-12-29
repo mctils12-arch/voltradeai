@@ -81,6 +81,7 @@ import { foldIntentDays, intentDailyInventory } from "./aircraftIntentDaily";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { registerAircraftGroupRoute } from "./aircraftGroupFind";
+import { isHidden, onHiddenChange } from "./hiddenAircraft";
 
 export const GLOBAL_EVICT_TICK_MS = 30_000;
 /** sweep/OpenSky archive floor — 2x the shared MIN_FREE_BYTES (1 GiB) */
@@ -239,11 +240,17 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   // back at once, each at its own fix time (2026-12-28)
   const keepDir = deps.positionsDir === undefined ? (deps.fetchImpl ? null : undefined) : deps.positionsDir;
   const kept = keepDir === null ? null : keepLivePositions(snapshot, {
-    dir: keepDir, env, now, isPrivate: (hex, callsign) => (deps.ladd ?? laddRegistry()).isLadd(hex, callsign),
+    dir: keepDir, env, now, isPrivate: (hex, callsign, registration) => (deps.ladd ?? laddRegistry()).isLadd(hex, callsign) || isHidden({ hex, callsign, registration }),
   });
   // AIRCRAFT INTENT A (2026-10-14): mode bits / selected altitude / derived
   // state per aircraft, fed by the same bus — no extra provider calls
   const intent = new IntentStore();
+  // a new private list: what it names leaves the live map at once, not when it ages out
+  const offHidden = onHiddenChange(() => {
+    snapshot.drop((r) => { const gone = isHidden({ hex: r.hex, callsign: r.callsign, registration: r.reg }); if (gone) intent.drop((h) => h === r.hex); return gone; });
+    intent.drop((hex) => isHidden({ hex }));
+    bodyCache.clear();
+  });
   // flight plans fill a request that arrived without the aircraft's
   // callsign/position (a watched plane opened off-viewport) from this snapshot
   setPlanLiveLookup((hex) => {
@@ -636,6 +643,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       if (liveLookup === lookup) liveLookup = null;
       clearAircraftSourceReader(sourceReader);
       unsubscribe();
+      offHidden();
       kept?.stop();
       clearInterval(evictTimer);
       clearTimeout(foldBoot);

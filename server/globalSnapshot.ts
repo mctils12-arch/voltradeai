@@ -220,6 +220,14 @@ export class GlobalSnapshot {
     return n;
   }
 
+  /** Take rows out now (an aircraft that may no longer be shown); how many went. */
+  drop(gone: (r: SnapRow) => boolean): number {
+    let n = 0;
+    for (const [hex, r] of Array.from(this.rowsByHex.entries())) if (gone(r)) { this.rowsByHex.delete(hex); n++; }
+    if (n) this.version++;
+    return n;
+  }
+
   rows(opt: { bbox?: BBox | null; lawfulOnly?: boolean; sinceMs?: number | null; changedSinceMs?: number | null } = {}): SnapRow[] {
     const out: SnapRow[] = [];
     for (const r of this.rowsByHex.values()) {

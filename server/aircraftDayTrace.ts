@@ -18,6 +18,7 @@ import type { Express } from "express";
 import { createDayTraceSource, dayTraceSource, type DayTraceSource } from "./dayTraceSource";
 import { fetchDayTrace } from "./trackedPlanes";
 import { registerHeapGauge } from "./heapDiag";
+import { clearOnHiddenChange } from "./hiddenAircraft";
 
 export const DAY_TRACE_TTL_MS = 10 * 60_000;
 export const DAY_TRACE_EMPTY_TTL_MS = 60_000;
@@ -44,6 +45,7 @@ export function createDayTraces(deps: { fetchImpl: typeof fetch; now?: () => num
   const now = deps.now ?? Date.now;
   const held = new Map<string, DayTraceAnswer>(), pending = new Map<string, Promise<DayTraceAnswer>>();
   const source = deps.source ?? createDayTraceSource({ now });
+  clearOnHiddenChange(held);
   let sent: number[] = [];
   const get = (hex: string): Promise<DayTraceAnswer> => {
     const t = now(), hit = held.get(hex);
@@ -75,7 +77,11 @@ export function registerAircraftDayTraceRoute(app: Express, deps: Parameters<typ
     const hex = String(req.params.hex || "").toLowerCase();
     if (!HEX_RE.test(hex)) return res.status(400).json({ error: "icao24 hex required (6 hex digits)" });
     const a = await traces.get(hex);
+    // `upstream` = the shared source's last answer, whichever aircraft it was about. No rows: this one has none.
+    // The source's running counts are the owner's (GET /api/data/aircraft/tracked, day_trace).
+    const { host, state, http, at, paused_until } = traces.upstream(), none = a.status === "empty" && state === "ok";
+    const upstream = { host, state: none ? "none" : state, http: none ? 404 : http, at, paused_until };
     res.set("Cache-Control", "public, max-age=60");
-    res.json({ hex, kind: "raw", at: a.at, status: a.status, fields: DAY_TRACE_FIELDS, rows: a.rows, upstream: traces.upstream(), source: "adsb.lol receiver network, current day (ODbL)", honesty: "recorded fixes only: nothing is filled in between them" });
+    res.json({ hex, kind: "raw", at: a.at, status: a.status, fields: DAY_TRACE_FIELDS, rows: a.rows, upstream, source: "adsb.lol receiver network, current day (ODbL)", honesty: "recorded fixes only: nothing is filled in between them" });
   });
 }

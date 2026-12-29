@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [PRODUCT] — ONE RULE FOR AIRCRAFT ON THE FAA'S PRIVATE LIST, AND THE OWNER'S LOCKED SWITCH (v1.0.2006)
+TERRITORY: server/hiddenAircraft.ts (the rule), industryLadd.ts (the list's store), ownerPlaneView.ts (the owner's switch), and every reader of live, recorded and filed aircraft data. Draft: the list isn't in place and nothing is hidden until it is.
+WHY: the Service Access Agreement the filed plans come under: "no data (to include historical data) may be displayed or distributed for any aircraft registration or call sign while the aircraft registration or call sign is listed".
+RULE: a listed aircraft answers like one nobody ever heard, for every visitor, account and key, whichever receiver heard it. Rows are dropped as they arrive and again where recorded data is read. A mark taken off the list keeps its earlier flights hidden. The list itself is never in the repository, a log or an answer.
+FAIL-SAFE: a list out of date or unreadable goes on hiding what it named, and filed plans go back to scheduled airlines only. With no list ever put in place nothing changes.
+OWNER: a switch on the profile page, checked on the server, off by default and locked (FAA_ANSWER in ownerPlaneView.ts) until the FAA has answered whether a private view may show them. What it could show has a holder of its own that no other route, cache, export or link reads. An empty place holds marks whose owner has directed otherwise in writing.
+CHECKED: made-up marks only. 13 live, search, plan, track and day-track answers, past flights and recorded sky compared word for word with those of an aircraft never heard; landings board, area and hour questions, saved list, kept log, samples; all server tests.
+COST: none while no list is in place (one check per batch); with a list, a set look-up per row.
+LEFT: drawing the owner's own rows on the map, after the FAA's answer.
+ROLLBACK: revert; the store's files stay readable by the server's user only.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.

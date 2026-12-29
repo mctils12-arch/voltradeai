@@ -36,6 +36,7 @@ import {
 } from "./flightPlans";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
 import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
+import { isHidden } from "./hiddenAircraft";
 import {
   readArchivedVersions, FPV_READBACK_MAX_FILES, type ArchivedFlight, type FlightVersions, type PlanVersion,
 } from "./flightPlanVersionStore";
@@ -394,8 +395,10 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
   const store = ctx.versions ?? null;
   if (!store) return emptyResponse(q, now, "flight plan versions are not being recorded on this server");
 
-  const live = ctx.swim.lookup(cs, now);
-  const mem: FlightVersions | null = (live ? store.forKey(live.key) : null) ?? store.forCallsign(cs);
+  // a hidden aircraft (hiddenAircraft.ts) goes on as one with no plan: the answer below says "none held"
+  const gone = isHidden({ hex: q.hex, callsign: cs });
+  const live = gone ? null : ctx.swim.lookup(cs, now);
+  const mem: FlightVersions | null = gone ? null : (live ? store.forKey(live.key) : null) ?? store.forCallsign(cs);
 
   // ── versions: memory, plus the disk tier where it can add something ──
   let versions: PlanVersion[] = mem ? mem.versions.slice() : [];
@@ -413,6 +416,7 @@ export async function resolvePlanHistory(qIn: PlanRequest, ctx: PlanContext, opt
       archive.note = `the on-disk versions could not be read (${e instanceof Error ? e.message : String(e)})`;
       archive.complete = false;
     }
+    if (read && gone) read = { ...read, flights: [] };
     if (read) {
       archive.searched = true; archive.filesScanned = read.filesScanned; archive.complete = read.complete;
       let fl: ArchivedFlight | null = null;

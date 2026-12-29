@@ -285,7 +285,9 @@ let scratch = new Int32Array(4096);
 /** the aircraft of a block that touch the window (none given = all), each with the
  *  position either side of it. `shown` false = only its address is reported.
  *  Nothing is built for a position outside, so a wide question stays light. */
-export function scanBlock(raw: Buffer, base: number, win?: SkyWindow, shown?: (c: string, flags: number) => boolean): { pieces: SkyPiece[]; held: number[] } {
+export function scanBlock(raw: Buffer, base: number, win?: SkyWindow, shown?: (c: string, flags: number) => boolean,
+  /** this aircraft is left out as if it were not in the block: not drawn and not counted */
+  gone?: (key: number, rg: string, c: string) => boolean): { pieces: SkyPiece[]; held: number[] } {
   const r = new ByteReader(raw), pieces: SkyPiece[] = [], held: number[] = [];
   while (r.more) {
     const key = r.u(), flags = r.u(), rg = r.s(), ty = r.s(), c = r.s(), n = r.u();
@@ -311,7 +313,7 @@ export function scanBlock(raw: Buffer, base: number, win?: SkyWindow, shown?: (c
       }
       took = hit; pt = t; py = y; px = x; pz = z;
     }
-    if (!any) continue;
+    if (!any || gone?.(key, rg, c)) continue;
     if (!show) { held.push(key); continue; }
     const pts = scratch.slice(0, m);
     pieces.push({ key, flags, rg, ty, c, base, pts, t0: base + pts[0], t1: base + pts[m - 4], air });

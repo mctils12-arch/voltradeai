@@ -9,6 +9,7 @@
 // and a throwing subscriber can never break a publisher's fetch path.
 
 import type { AircraftPoint } from "./datacoreArchive";
+import { shownRows, withheldRows } from "./hiddenAircraft";
 
 export interface FixBatch {
   /** upstream provider key (adsblol | airplaneslive | adsbfi | opensky) —
@@ -65,8 +66,22 @@ export function subscribeFixes(fn: FixSubscriber): () => void {
   return () => { subscribers.delete(fn); };
 }
 
-export function publishFixes(b: FixBatch): void {
+/** Fixes of aircraft on the FAA's private list, which no other subscriber gets: for the
+ *  permanent log of the owner's saved planes and the owner's own view, both read-guarded. */
+const privateSubscribers = new Set<FixSubscriber>();
+export function subscribeWithheldFixes(fn: FixSubscriber): () => void {
+  privateSubscribers.add(fn);
+  return () => { privateSubscribers.delete(fn); };
+}
+
+export function publishFixes(batch: FixBatch): void {
+  // an aircraft on the FAA's private list reaches no subscriber, whichever path fetched it
+  const aircraft = shownRows(batch.aircraft), gone = withheldRows(aircraft);
+  if (gone.length) for (const fn of Array.from(privateSubscribers)) {
+    try { fn({ ...batch, aircraft: gone }); } catch (e) { console.error("[aircraft-fix-bus] private subscriber:", e instanceof Error ? e.message : String(e)); }
+  }
   if (!subscribers.size) return;
+  const b = aircraft === batch.aircraft ? batch : { ...batch, aircraft };
   for (const fn of Array.from(subscribers)) {
     try { fn(b); } catch (e) {
       console.error("[aircraft-fix-bus] subscriber:", e instanceof Error ? e.message : String(e));

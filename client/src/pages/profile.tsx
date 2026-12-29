@@ -172,6 +172,41 @@ function ApiKeys() {
   );
 }
 
+interface PrivatePlanes { locked: boolean; why: string | null; on: boolean; list: { ready: boolean; reason: string | null; published: string | null; good_through: string | null } }
+const PRIVATE = ["/api/account/private-planes/state"];
+/** The site owner only: planes on the FAA's private list, and the weekly file that names them. */
+function PrivatePlanesRow() {
+  const { data, isError } = useQuery<PrivatePlanes>({ queryKey: PRIVATE });
+  const [said, setSaid] = useState<Said>(null);
+  const [published, setPublished] = useState(""), [list, setList] = useState<File | null>(null), [removals, setRemovals] = useState<File | null>(null), [smaller, setSmaller] = useState(false);
+  const flip = useMutation({
+    mutationFn: (on: boolean) => call<PrivatePlanes>("POST", PRIVATE[0], { on }),
+    onSuccess: (d) => { queryClient.setQueryData(PRIVATE, d); setSaid(null); },
+    onError: (e) => setSaid({ ok: false, text: why(e) }),
+  });
+  const upload = useMutation({
+    mutationFn: async () => call<PrivatePlanes>("POST", "/api/account/private-planes/list", { published, list: await (list as File).text(), removals: removals ? await removals.text() : null, confirmSmaller: smaller }),
+    onSuccess: (d) => { queryClient.setQueryData(PRIVATE, d); setList(null); setRemovals(null); setSmaller(false); setSaid({ ok: true, text: "The list is in use." }); },
+    onError: (e) => setSaid({ ok: false, text: why(e) }),
+  });
+  if (isError) return <p className="vt-acct-bad">This part didn&rsquo;t load.</p>;
+  if (!data) return <p className="vt-acct-note">Loading…</p>;
+  return (
+    <div className="vt-acct-form">
+      <label className="vt-acct-check"><input type="checkbox" checked={data.on} disabled={data.locked || flip.isPending} onChange={(e) => flip.mutate(e.target.checked)} /> Show them on my account</label>
+      {data.why && <p className="vt-acct-note">{data.why}</p>}
+      <p className="vt-acct-note">{data.list.ready ? `The list from ${data.list.published} is in use, good through ${data.list.good_through}.` : `Not ready: ${data.list.reason ?? "no list yet"}.`}</p>
+      <form className="vt-acct-form" onSubmit={(e) => { e.preventDefault(); upload.mutate(); }}>
+        <label>Date of the new list<input type="date" required value={published} onChange={(e) => setPublished(e.target.value)} /></label>
+        <label>List file<input type="file" required accept=".txt,.csv,text/plain,text/csv" onChange={(e) => setList(e.target.files?.[0] ?? null)} /></label>
+        <label>Removals file, if there is one<input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => setRemovals(e.target.files?.[0] ?? null)} /></label>
+        <label className="vt-acct-check"><input type="checkbox" checked={smaller} onChange={(e) => setSmaller(e.target.checked)} /> This list is meant to be much shorter than the last one</label>
+        <div className="vt-acct-actions"><button className="vt-acct-btn" disabled={upload.isPending || !list || !published}>{upload.isPending ? "Checking…" : "Use this list"}</button><Said said={said} /></div>
+      </form>
+    </div>
+  );
+}
+
 function DeleteAccount({ allowed }: { allowed: boolean }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -234,6 +269,7 @@ export default function ProfilePage({ me }: { me: Me }) {
             <Row title="Devices" note={p.keptDevices ? `${p.keptDevices} ${p.keptDevices === 1 ? "device stays" : "devices stay"} signed in for up to 30 days.` : "No device is set to stay signed in."}><Devices /></Row>
             <Row title="Map settings" note="Your view, units and watched planes, to carry from one device to another."><MapSettings savedAt={p.mapSavedAt} /></Row>
             <Row title="API keys" note={<>Use the data in your own software{limits ? <>, up to {limits.perMinute} requests a minute and {limits.perDay.toLocaleString("en-US")} a day</> : null}. <a href="/developers" onClick={go("/developers")}>How it works</a></>}><ApiKeys /></Row>
+            {p.plan === "owner" && <Row title="Private planes" note="Planes whose owners asked the FAA to keep their flights private. Nobody sees them on the site."><PrivatePlanesRow /></Row>}
             <Row title="Delete account" note="Removes your account, name, watchlist, saved map and API keys. It can&rsquo;t be undone."><DeleteAccount allowed={p.canDelete} /></Row>
             <footer className="vt-acct-foot"><a href="/contact" onClick={go("/contact")}>Contact</a><a href="/terms">Terms</a></footer>
           </>

@@ -453,6 +453,8 @@ export class IntentStore {
   }
 
   get size(): number { return this.hexes.size; }
+  /** forget these addresses now */
+  drop(gone: (hex: string) => boolean): void { for (const h of Array.from(this.hexes.keys())) if (gone(h)) this.hexes.delete(h); }
 
   /** Observe one parsed row at time `t` (the fix's own time). Per field the
    *  freshest observation wins, so a late batch never overwrites newer data. */

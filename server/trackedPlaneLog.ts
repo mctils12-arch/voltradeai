@@ -68,9 +68,10 @@ import zlib from "zlib";
 import { pipeline } from "stream/promises";
 import { aircraftFixLine, archiveBaseDir, mergedHourBody, streamJsonlLines } from "./datacoreArchive";
 import { MIN_FREE_BYTES, readFreeBytes } from "./globalScopes";
-import { subscribeFixes, type FixBatch } from "./aircraftFixBus";
+import { subscribeFixes, subscribeWithheldFixes, type FixBatch } from "./aircraftFixBus";
 import { toSnapRow } from "./globalSnapshot";
 import { normalizeReg, type TrackedPlane } from "./trackedPlanes";
+import { isHidden } from "./hiddenAircraft";
 
 const MiB = 1024 * 1024;
 export const TRACKED_LOG_DIR = "aircraft_tracked";
@@ -213,7 +214,7 @@ async function fileRange(fp: string): Promise<{ first: number | null; last: numb
       if (t == null) return;
       if (first == null || t < first) first = t;
       if (last == null || t > last) last = t;
-    });
+    }, { whole: true }); // the file's own range, kept by size and time
   } else {
     const fh = await fs.promises.open(fp, "r");
     try {
@@ -263,7 +264,7 @@ async function summarize(base: string, p: LogPlane | undefined): Promise<PlaneLo
 
 /** What the permanent log holds for one aircraft (reads the disk; no writer needed). */
 export async function trackedLogSummary(base: string, hex: string): Promise<PlaneLogSummary> {
-  return summarize(base, scanPlaneLog(base, hex) ?? undefined);
+  return summarize(base, (isHidden({ hex }) ? null : scanPlaneLog(base, hex)) ?? undefined);
 }
 
 // ── read-back ───────────────────────────────────────────────────────────────
@@ -282,7 +283,7 @@ export async function readTrackedLogRows(
   onRow: (row: Record<string, unknown>) => void,
 ): Promise<TrackedLogReadStats> {
   const stats: TrackedLogReadStats = { months_held: 0, months_in_window: 0, files_read: 0, files_failed: 0, lines_unparsed: 0 };
-  const plane = scanPlaneLog(base, hex);
+  const plane = isHidden({ hex }) ? null : scanPlaneLog(base, hex);
   if (!plane) return stats;
   const h = plane.hex;
   stats.months_held = plane.months.length;
@@ -679,7 +680,8 @@ export class TrackedPlaneLog {
 
   /** Subscribe to the fix bus and run the maintenance pass; returns stop(). */
   start(): () => void {
-    const unsubscribe = subscribeFixes((b) => { this.ingest(b); });
+    const off = [subscribeFixes((b) => { this.ingest(b); }), subscribeWithheldFixes((b) => { this.ingest(b); })];
+    const unsubscribe = () => { off.forEach((f) => f()); };
     const run = () => { void this.maintain(); };
     const first = setTimeout(run, 60_000);
     const timer = setInterval(run, TRACKED_LOG_MAINTAIN_EVERY_MS);
@@ -714,6 +716,7 @@ export class TrackedPlaneLog {
     const untracked: UntrackedLogStatus[] = [];
     for (const p of inv.values()) {
       if (trackedHexes.has(p.hex)) continue;
+      if (isHidden({ hex: p.hex })) continue;
       untracked.push({ hex: p.hex, ...(await summarize(this.baseDir, p)) });
     }
     const bytes = totalBytes(inv);

@@ -30,6 +30,7 @@ import { pipeline } from "stream/promises";
 import { intentOf, IntentArchiveEncoder } from "./aircraftIntent";
 import { registerHeapGauge } from "./heapDiag";
 import { gunzipStream } from "./gunzipStream";
+import { hiddenVersion, isAircraftFile, lineFilter } from "./hiddenAircraft";
 
 // 7 -> 30 (human directive 2026-08-11: "store all the data some how for up
 // to a month for all planes... this should be for all thing track like
@@ -817,7 +818,7 @@ export async function rollupOldDaysAsync(baseDir?: string, nowMs?: number): Prom
         const tracks: RollupTracks = {};
         let allReadOk = true;
         for (const f of files) {
-          const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line));
+          const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line), { whole: true });
           if (!ok) allReadOk = false;
         }
         // Same fix as the sync path above: a file streamJsonlLines couldn't
@@ -867,7 +868,7 @@ export async function rollupDayAsync(kind: ArchiveKind, day: string, baseDir?: s
   if (!files.length) return [];
   const tracks: RollupTracks = {};
   for (const f of files) {
-    const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line));
+    const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line), { whole: true });
     if (!ok) return null;
   }
   const out = emitDaySummary(tracks, day);
@@ -933,8 +934,9 @@ export function recentTrack(kind: ArchiveKind, id: string,
     try {
       const fp = path.join(dir, f);
       const raw = f.endsWith(".gz") ? zlib.gunzipSync(fs.readFileSync(fp)).toString() : fs.readFileSync(fp, "utf8");
+      const may = isAircraftFile(fp) ? lineFilter() : null;
       for (const line of raw.split("\n")) {
-        if (!line) continue;
+        if (!line || (may && !may(line))) continue;
         try {
           const r = JSON.parse(line);
           if (r.i === id) pts.push({ t: r.t, la: r.la, lo: r.lo, al: r.al });
@@ -991,7 +993,10 @@ export async function recentTrackAsync(kind: ArchiveKind, id: string,
  * propagate through pipe() to the readline iterator and would crash the
  * process. Shared by recentTrackAsync + rollupOldDaysAsync.
  */
-export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: string) => void): Promise<boolean> {
+export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: string) => void, o: { whole?: boolean } = {}): Promise<boolean> {
+  // lines about an aircraft on the FAA's private list are not read (hiddenAircraft.ts).
+  // `whole` is for the writers that turn one of our files into another, which must not lose a line.
+  const may = !o.whole && isAircraftFile(fp) ? lineFilter() : null;
   return new Promise<boolean>((resolve) => {
     let src: fs.ReadStream;
     try { src = fs.createReadStream(fp); } catch { resolve(false); return; }
@@ -1021,7 +1026,7 @@ export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: strin
     // platformStats/queryEngine/shadowFleet(x2)/siteTimeline) — fixed there
     // too, same PR.
     rl.on("error", bail);
-    rl.on("line", (line) => { if (line) onLine(line); });
+    rl.on("line", (line) => { if (line && (!may || may(line))) onLine(line); });
     rl.on("close", () => resolve(true));
   });
 }
@@ -1037,7 +1042,7 @@ const TRACK_CACHE_MAX = 64;
 export async function recentTrackCached(kind: ArchiveKind, id: string,
                                         baseDir?: string, nowMs?: number): Promise<Array<{ t: number; la: number; lo: number; al?: number }>> {
   const now = nowMs ?? Date.now();
-  const key = `${kind}:${id}:${baseDir ?? ""}`;
+  const key = `${kind}:${id}:${baseDir ?? ""}:${hiddenVersion()}`;
   const hit = trackCache.get(key);
   if (hit && now - hit.at < TRACK_CACHE_TTL_MS) return hit.points;
   const points = await recentTrackAsync(kind, id, baseDir, nowMs);

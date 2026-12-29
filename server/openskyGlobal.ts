@@ -35,6 +35,7 @@
 
 import type { AircraftPoint } from "./datacoreArchive";
 import { publishFixes, type FixBatch } from "./aircraftFixBus";
+import { shownRows } from "./hiddenAircraft";
 import { attachIntent, parseOpenSkyIntent } from "./aircraftIntent";
 import { unrefTimer } from "./globalSweep";
 import { legacyCallDecision } from "./providers/aircraft/index";
@@ -118,7 +119,7 @@ export function mapOpenSkyStates(raw: unknown): Array<AircraftPoint & { seen_at_
     attachIntent(row, parseOpenSkyIntent(s));
     out.push(row);
   }
-  return out;
+  return shownRows(out);
 }
 
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);

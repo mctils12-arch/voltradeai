@@ -19,6 +19,7 @@ import fs from "fs";
 import path from "path";
 import readline from "readline";
 import { openFileStream } from "./gunzipStream";
+import { lineFilter } from "./hiddenAircraft";
 
 /** One parsed archive line. Visitors check the fields they need. */
 export type ArchiveRecord = Record<string, unknown>;
@@ -38,13 +39,14 @@ export function aircraftArchiveFiles(base: string): string[] {
 }
 
 function passFile(fp: string, visitors: ArchiveVisitor[], counts: { lines: number }): Promise<void> {
+  const may = lineFilter(); // planes on the FAA's private list are not in the lists built here
   return new Promise((resolve) => {
     try {
       // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
       const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => {
-        if (!l.trim()) return;
+        if (!l.trim() || (may && !may(l))) return;
         let r: unknown;
         try { r = JSON.parse(l); } catch { return; }
         if (!r || typeof r !== "object") return;

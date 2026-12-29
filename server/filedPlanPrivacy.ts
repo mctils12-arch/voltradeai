@@ -6,7 +6,7 @@
 // says no data, historical data included, may be displayed or distributed for
 // an aircraft on the Limiting Aircraft Data Displayed (LADD) list; that the
 // list to use is the "IndustryLADD" download, put into use within five business
-// days of its monthly publication; and that what must be blocked is general
+// days of its publication (weekly since December 2026); and that what must be blocked is general
 // aviation and on-demand aircraft, by registration, call sign or flight number.
 //
 // THE GAP. server/laddRegistry.ts knows a listed aircraft only from what
@@ -21,8 +21,8 @@
 // privacy, which is not known. When the list is ready this rule steps aside and
 // the list decides; when it goes out of date the rule is back.
 //
-// THE SIGNED-IN OWNER sees every plan except a listed aircraft's (owner's choice,
-// 2026-12-27: "Only for my account"): the agreement limits public display. Who the
+// THE SIGNED-IN OWNER, until a list has been put in place, sees every plan except a listed
+// aircraft's (owner's choice, 2026-12-27: "Only for my account"). Who the
 // owner is, is decided by ownerAccess.ts (auth.ts's own check), and every route
 // builds the two answers apart: nothing made for the owner is kept where a
 // visitor's answer is read from, and both leave with `no-store`.
@@ -30,6 +30,7 @@
 // An operator missing from the table is held back, never shown by mistake. Add
 // one only when it flies scheduled passenger or cargo service under that code.
 
+import { nothingHidden } from "./hiddenAircraft";
 import { industryLadd } from "./industryLadd";
 import { isOwnerSession } from "./ownerAccess";
 
@@ -62,11 +63,15 @@ export function planHold(listReady: () => boolean): PlanHold {
   return (callsign) => !isScheduledAirlineFlight(callsign) && !listReady();
 }
 
-/** the server's own rule: the monthly list decides once it is in place and in date */
+/** the server's own rule: the list decides once it is in place and in date */
 export const holdUnlistedPlan: PlanHold = planHold(() => industryLadd().state().ready);
 
-/** the rule for the one asking: none for the signed-in owner */
-export const holdFor = (req: object, hold: PlanHold | undefined): PlanHold | undefined => (isOwnerSession(req) ? undefined : hold);
+/** Is this the signed-in owner, and may the owner be shown held plans? Only until a list has
+ *  been put in place: from then on the list decides for everyone, and when it goes out of
+ *  date or can't be read, held plans are held for the owner too. */
+export const ownerExempt = (req: object): boolean => nothingHidden() && isOwnerSession(req);
+/** the rule for the one asking: none for the exempt owner */
+export const holdFor = (req: object, hold: PlanHold | undefined): PlanHold | undefined => (ownerExempt(req) ? undefined : hold);
 
 export const PLAN_HELD_NOTE =
-  "Filed plans are shown for scheduled airline flights only for now: private and charter flights are held back until the FAA's monthly privacy list is in place on this server. This says nothing about whether a plan exists.";
+  "Filed plans are shown for scheduled airline flights only for now: private and charter flights are held back until the FAA's privacy list is in place on this server. This says nothing about whether a plan exists.";

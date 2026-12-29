@@ -83,6 +83,7 @@ import {
   packRoute, planDiff, SWIM_STORE_MAX,
   type StoredSwimPlan, type SwimFlightMessage, type SwimRouteKind, type SwimRoutePoint,
 } from "./swimSfdps";
+import { isHidden } from "./hiddenAircraft";
 
 // ── caps (memory) ───────────────────────────────────────────────────────────
 // MEMORY MATH. One held version = a small object (about 160 B) + its own route
@@ -681,6 +682,9 @@ export class PlanVersionStore {
       this.evict(now);
     } else this.drop(rec, "plan_expired");
   }
+
+  /** a new private list: the versions of what it names go now */
+  dropHidden(): void { for (const r of Array.from(this.byKey.values())) if (isHidden({ callsign: r.callsign })) this.drop(r, "plan_expired"); }
 
   forKey(key: string): FlightVersions | null { return this.byKey.get(key) ?? null; }
 

@@ -403,3 +403,25 @@ test("the helper process: too slow is ended, a full queue is refused, the server
   h.stop();
   for (const k of ["ALPACA", "SESSION", "STRIPE", "OPENAI", "OWNER"]) assert.ok(!HELPER_ENV.some((e) => e.includes(k)), k);
 });
+
+test("an aircraft on the FAA's private list answers like one the day doesn't hold, for the owner too", async () => {
+  const { IndustryLadd, setIndustryLaddForTests } = await import("./industryLadd");
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "sky-ladd-")), at = Date.parse("2026-12-29T12:00:00Z");
+  const l = new IndustryLadd(d, () => at);
+  const words = (o: unknown, hex: string) => JSON.stringify(o).split(hex).join("#");
+  try {
+    setIndustryLaddForTests(l);
+    // the day file names this one N731L; the list holds its registration only
+    l.install({ published: "2026-12-29", list: [...Array.from({ length: 120 }, (_, i) => `ZZ9Q${i}`), "N731L"].join("\n") });
+    for (const owner of [true, false]) {
+      for (const q of [(h: string) => `past-track?hex=${h}&${MID}`, (h: string) => `past-flights?hex=${h}&${MID}`]) {
+        const a = await ask(q("a22222"), owner), b = await ask(q("a2222f"), owner);
+        assert.equal(a.status, b.status);
+        assert.equal(words(a.body, "a22222"), words(b.body, "a2222f"), q("a22222"));
+      }
+      const sky = await ask(`past-sky?${BOX}&${MID}&zoom=8`, owner);
+      assert.doesNotMatch(JSON.stringify(sky.body), /a22222|N731L/);
+    }
+    assert.match(JSON.stringify((await ask(`past-sky?${BOX}&${MID}&zoom=8`, true)).body), /a08021/);
+  } finally { setIndustryLaddForTests(null); fs.rmSync(d, { recursive: true, force: true }); }
+});

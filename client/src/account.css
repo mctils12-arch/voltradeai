@@ -47,6 +47,9 @@
 .vt-acct-form label { display: grid; gap: 8px; font-size: 14px; color: var(--text-secondary); }
 .vt-acct-form input { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--border-color); background: var(--bg-secondary);
   color: var(--text-primary); font: 400 16px var(--font-body); letter-spacing: normal; }
+.vt-acct-form .vt-acct-check { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 15px; }
+.vt-acct-form .vt-acct-check input { flex: none; width: 20px; min-height: 0; height: 20px; padding: 0; accent-color: var(--accent); }
+.vt-acct-form input[type="file"] { padding: 10px 14px; }
 .vt-acct-form input[readonly] { background: transparent; color: var(--text-secondary); }
 .vt-acct-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .vt-acct-note { font-size: 14px; color: var(--text-secondary); }
