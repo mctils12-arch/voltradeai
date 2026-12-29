@@ -127,3 +127,19 @@ test("space junk: a real screen, light, and honest about what is missing (owner,
   assert.match(part, /loading="lazy"/);
   assert.ok(fs.statSync(path.join(here, "../../public/landing/space-junk.webp")).size <= 180_000, "a phone downloads this");
 });
+
+test("the trading side says what each screen does, for any account, and promises nothing (owner, 2026-12-29)", () => {
+  assert.ok(!/only a picture|not live trades|bright land/i.test(visible), "the caption under the map is gone, on the owner's word");
+  const at = body.indexOf('id="markets"'), end = body.indexOf('id="api"');
+  const part = body.slice(at, end).replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ");
+  for (const re of [/your own broker/, /Trade planner/, /Puts gain when a stock falls/, /For information only/]) assert.match(part, re);
+  for (const re of [/\b(AI|engine|forecast|dossier|signal)s?\b/i, /beat the market|outperform|guarantee|winning|our returns/i, /\b(you should|time to) (buy|sell)\b/i]) {
+    assert.ok(!re.test(part), `the trading side must not match ${re}`);
+  }
+  // each thing it names is a Trade page panel or tab, and none of them is owner-only (home.tsx TABS)
+  const trade = read("../trade/TradePage.tsx"), home = read("home.tsx");
+  for (const s of ["FundamentalsPanel", "EarningsIntelPanel", "InsightsView", "ETFBuilderView", "PlannerBody", "TaxesBody", "ScannerBody", "WatchlistBody", "SpreadCard", "Put / call", "20-day RV"]) assert.ok(trade.includes(s), s);
+  for (const tab of ["analyze", "scanner", "watchlist", "planner", "taxes"]) {
+    assert.ok(!/requiresOwner/.test(new RegExp(`id: "${tab}",.*`).exec(home)?.[0] ?? "requiresOwner"), `${tab} is open to any account`);
+  }
+});

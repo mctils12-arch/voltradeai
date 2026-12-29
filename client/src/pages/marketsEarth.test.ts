@@ -83,13 +83,12 @@ test("streaks run, land and are cleared away, however long the page stays open",
   assert.ok(s.every((x) => x.t < 2 + TAIL));
 });
 
-test("the page loads it only when near, honors reduced motion, and says what is a picture", () => {
+test("the page loads it only when near, honors reduced motion, and stays out of a screen reader's way", () => {
   const src = read("marketsEarth.ts"), landing = read("landing.tsx"), body = read("_landing_body.html.txt");
   assert.match(landing, /import\("\.\/marketsEarth"\)/);
   assert.ok(!/from "\.\/marketsEarth"/.test(landing), "it must not ship with the first screen");
   assert.match(src, /prefers-reduced-motion: reduce/);
   assert.match(src, /frameCore\(\)\.register/);
   assert.ok(!/requestAnimationFrame/.test(src), "one shared frame loop");
-  assert.match(body, /only a picture, not live trades/);
   assert.match(body, /class="markets-earth" aria-hidden="true"/);
 });

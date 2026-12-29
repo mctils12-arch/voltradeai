@@ -129134,3 +129134,14 @@ FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share
 NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 [PRODUCT] — The front page explains the trading side (client/src/pages/_landing_body.html.txt, _landing_styles.css.txt)
+VERSION: set when it is released.
+TERRITORY: T-CLIENT, the front page. No bot code, no server file, no new request.
+BACKTEST: N/A.
+WHY (owner, 2026-12-29, on the caption "Bright land is where it's daytime now. The moving lines are only a picture, not live trades."): "i wouldnt say this but explain more on the trading side".
+CHANGED: the caption is gone. "Look into a stock before you trade it" says in plain words what the Trade page does: the company, who's buying, funds, trade planner, taxes, screener and watchlist. A second part, "What the options numbers tell you", explains expected and actual moves, puts and calls, and spreads. It says trades are placed at the reader's own broker. The moving Earth stays behind the first part.
+READ, NOT GUESSED: each line was checked against TradePage.tsx and the panels it mounts, and against home.tsx for who can open them. The owner-only pages are not named.
+FALSIFIED BY: a line on the page that an ordinary account can't open or that its panel doesn't show.
+ROLLBACK: revert.
+STARVED: no.
