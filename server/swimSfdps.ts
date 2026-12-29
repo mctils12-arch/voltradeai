@@ -822,7 +822,9 @@ type PlanTimes = Pick<StoredSwimPlan, "departureTime" | "departureTimeActual" | 
  *   - a reported departure is final: a later estimate does not replace it;
  *   - a new departure time that comes without a new ETA moves the old estimate by
  *     as much, so a flight that leaves an hour late does not keep its first ETA;
- *   - an estimate the flight could not make is dropped: no ETA is said instead. */
+ *   - a late departure can come with the first ETA still beside it (324 messages in three hours, 2026-12-29). When the
+ *     flight could not make that one, the time it was to fly before counts from the new departure;
+ *   - with no such time an ETA the flight could not make is dropped: no ETA is said instead. */
 function mergeTimes(m: SwimFlightMessage, prev: StoredSwimPlan | undefined): PlanTimes {
   const news = m.departureTime != null && (!!m.departureTimeActual || !prev?.departureTimeActual);
   const dep = news ? m.departureTime : prev?.departureTime ?? null;
@@ -833,9 +835,14 @@ function mergeTimes(m: SwimFlightMessage, prev: StoredSwimPlan | undefined): Pla
     arr += (dep as number) - prev.departureTime;
     etaCounters.movedWithDeparture++;
   }
-  if (arr != null && !actual && dep != null && !etaPossible(m.departure ?? prev?.departure ?? null, m.arrival ?? prev?.arrival ?? null, dep, arr)) {
-    arr = null;
-    etaCounters.impossibleDropped++;
+  const from = m.departure ?? prev?.departure ?? null, to = m.arrival ?? prev?.arrival ?? null;
+  // counted, not changed: the same ETA again though the flight left five minutes or more later
+  if (news && m.arrivalTime != null && !actual && m.arrivalTime === prev?.arrivalTime && prev.departureTime != null && (dep as number) - prev.departureTime >= 300_000) etaCounters.sameWithLaterDeparture++;
+  if (arr != null && !actual && dep != null && !etaPossible(from, to, dep, arr)) {
+    const planned = prev?.arrivalTime != null && !prev.arrivalTimeActual && prev.departureTime != null && prev.departure === from && prev.arrival === to
+      ? dep + prev.arrivalTime - prev.departureTime : null;
+    if (planned != null && etaPossible(from, to, dep, planned)) { arr = planned; etaCounters.impossibleReplaced++; }
+    else { arr = null; etaCounters.impossibleDropped++; }
   }
   return {
     departureTime: dep, ...(depActual ? { departureTimeActual: true } : {}),
@@ -843,7 +850,7 @@ function mergeTimes(m: SwimFlightMessage, prev: StoredSwimPlan | undefined): Pla
   };
 }
 /** how often each happens, on plan-status (messages, not flights) */
-export const etaCounters = { movedWithDeparture: 0, impossibleDropped: 0 };
+export const etaCounters = { movedWithDeparture: 0, impossibleDropped: 0, impossibleReplaced: 0, sameWithLaterDeparture: 0 };
 
 /** a plan as written to disk: the route's numbers as base64, left out when there are none */
 export type SavedSwimPlan = Omit<StoredSwimPlan, "route"> & { route?: string };

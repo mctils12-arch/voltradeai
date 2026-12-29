@@ -658,6 +658,28 @@ test("SwimPlanStore: an ETA the flight could not make is not kept, whatever sent
   assert.equal(etaCounters.impossibleDropped, n + 1);
 });
 
+test("SwimPlanStore: a late departure that still carries the first ETA gets the filed flight time instead of none", () => {
+  const store = new SwimPlanStore(), n = { ...etaCounters };
+  store.upsert(times({ departureTime: T("14:40"), arrivalTime: T("16:13") }), T("14:00"));
+  // it left at 15:55 and the message repeats 16:13: 500 nm in 18 minutes
+  store.upsert(times({ departureTime: T("15:55"), departureTimeActual: true, arrivalTime: T("16:13") }), T("15:56"));
+  assert.equal(store.lookup("AAL2486", T("15:57"))!.arrivalTime, T("17:28"), "an hour and 33 minutes after leaving, as first filed");
+  assert.deepEqual([etaCounters.impossibleReplaced - n.impossibleReplaced, etaCounters.impossibleDropped - n.impossibleDropped, etaCounters.sameWithLaterDeparture - n.sameWithLaterDeparture], [1, 0, 1]);
+  // the old ETA once more: the good one stays
+  store.upsert(times({ arrivalTime: T("16:13") }), T("16:05"));
+  assert.equal(store.lookup("AAL2486", T("16:06"))!.arrivalTime, T("17:28"));
+  // a real one replaces it as sent
+  store.upsert(times({ arrivalTime: T("17:12") }), T("16:10"));
+  assert.equal(store.lookup("AAL2486", T("16:11"))!.arrivalTime, T("17:12"));
+});
+
+test("SwimPlanStore: the filed flight time is not borrowed from another destination", () => {
+  const store = new SwimPlanStore();
+  store.upsert(times({ departureTime: T("14:40"), arrivalTime: T("16:13") }), T("14:00"));
+  store.upsert(times({ arrival: "KLAX", departureTime: T("15:55"), departureTimeActual: true, arrivalTime: T("16:13") }), T("15:56"));
+  assert.equal(store.lookup("AAL2486", T("15:57"))!.arrivalTime, undefined);
+});
+
 test("SwimPlanStore: an actual departure is read from the message and survives a restart", () => {
   const xml = FH.replace(/<estimated time="2026-09-28T14:\d\d:00Z"\/>/, '<actual time="2026-09-28T14:35:00Z"/>');
   assert.notEqual(xml, FH);

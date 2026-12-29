@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [REPAIR] — A FLIGHT THAT LEFT LATE KEEPS AN ETA (server/swimSfdps.ts) (v1.0.2003)
+TERRITORY: T-SERVER, filed flight plans; times only.
+FOUND on the live plan-status, 3.2 hours after a restart: `impossibleDropped` 324, `movedWithDeparture` 1, with 9,604 flights held. So the guess of v1.0.1874 (a departure moves and no ETA comes with it) is not what happens: the message has both, the new departure and the first ETA. Those flights showed no ETA at all.
+CHANGED: when the ETA sent is one the flight could not make, its flight time as filed before (ETA less departure, same two airports) counts from the new departure. Without one, or when that is impossible too, no ETA, as before. Repeats of the old ETA don't undo it; a possible new one is taken as sent.
+COUNTED, NOT CHANGED: `sameWithLaterDeparture`, the same ETA to the minute though the flight left 5 minutes or more later than filed. If it is common, those ETAs are too early too and want the same.
+PRIOR: 70% that `impossibleReplaced` is over half of the two together a day after release.
+TESTS: swimSfdps +2. ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
