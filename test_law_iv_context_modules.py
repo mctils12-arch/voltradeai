@@ -97,12 +97,6 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "airLayer.ts",
                 "arcLayer.ts",
                 "celestialSky.ts",
-                # 2026-12-29: spacecraft far out in the space view
-                # (lib/celestial/craftLayer.ts): symbols, names and paths on
-                # spaceFrame's own 2D canvas, no GPU memory of its own.
-                # Declares maxFeatures / vramBudget (0 MB); dispose() drops
-                # its kept paths
-                "craftLayer.ts",
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
                 # 2026-12-29: the target of the satellite's ground spot
