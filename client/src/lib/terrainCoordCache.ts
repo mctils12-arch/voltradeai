@@ -40,7 +40,10 @@ export function installTerrainCoordCache(tm: CoordTileManagerLike | null | undef
   if (!tm || typeof tm._getTerrainCoordsForRegularTile !== "function" || !Array.isArray(tm._renderableTilesKeys)) return null;
   const known = INSTALLED.get(tm);
   if (known) return known;
-  const stock = tm._getTerrainCoordsForRegularTile;
+  // the class's own method is looked up on each call: loadedMap.ts puts a cheaper one there once it sees the terrain,
+  // which can be after this
+  const own = Object.prototype.hasOwnProperty.call(tm, "_getTerrainCoordsForRegularTile") ? tm._getTerrainCoordsForRegularTile : null;
+  const stock = (): NonNullable<typeof own> => own ?? (Object.getPrototypeOf(tm) as Required<CoordTileManagerLike>)._getTerrainCoordsForRegularTile;
   const stats: CoordCacheStats = { hits: 0, misses: 0 };
   const kept = new Map<string, Coords>();
   let keysRef: string[] | undefined;
@@ -55,7 +58,7 @@ export function installTerrainCoordCache(tm: CoordTileManagerLike | null | undef
     const hit = kept.get(id.key);
     if (hit) { stats.hits++; return hit; }
     stats.misses++;
-    const fresh = stock.call(tm, id);
+    const fresh = stock().call(tm, id);
     if (kept.size >= COORD_CACHE_CAP) kept.clear();
     kept.set(id.key, fresh);
     return fresh;
