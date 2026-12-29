@@ -55,6 +55,7 @@ import { nearestAirport } from "./airportsIndex";
 import { loadEntitySpine } from "./aircraftEntities";
 import { normalizeReg, TRACKED_CAP, type TrackedPlane } from "./trackedPlanes";
 import { isOwnerSession } from "./ownerAccess";
+import { hasPlanePass } from "./planePass";
 import { TRACKED_OWNER_NOTE } from "./trackedAccess";
 import { HOT_TIER_FLOOR_DAYS, effectiveRetentionDays, retentionConfig } from "./archiveOffload";
 import { r2ConfigFromEnv } from "./r2Client";
@@ -930,7 +931,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
   const base = () => deps.baseDir || archiveBaseDir();
   const live = deps.live ?? aircraftLiveLookup;
   const tracked = deps.tracked ?? (() => []);
-  const isOwner = deps.isOwner ?? isOwnerSession;
+  const isOwner = deps.isOwner ?? ((req: object) => isOwnerSession(req) || hasPlanePass(req)); // the saved list, for reading
   // QC-2 rule of the trips route: fixed-wing fields only
   const nearest: NearestAirportFn = deps.nearest ?? ((la, lo) => nearestAirport(la, lo, 6, ["L", "M", "S", "W"]));
   const faaByReg = deps.faaByReg ?? ((reg: string) => faaHexForReg(reg));

@@ -7,7 +7,7 @@
 // in them opens the site's card. On a computer the bar is a strip at the top
 // and the lists a column at the left (planes.css).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Globe, Plane } from "lucide-react";
+import { CalendarDays, ChevronLeft, Globe, Plane } from "lucide-react";
 import type { Map as MlMap } from "maplibre-gl";
 import DataMapPage from "./datamap";
 import { PLANES_PATH, type PlanesHost, type PlanesMapApi } from "@/lib/planesPage";
@@ -29,7 +29,7 @@ const keep = (key: string, v: string): void => { try { localStorage.setItem(key,
 const isWide = () => window.innerWidth >= 1700;
 
 export default function PlanesPage() {
-  const [tab, setTab] = useState<Tab>("map");
+  const [tab, setTab] = useState<Tab>("map"), [lent, setLent] = useState(false);
   const root = useRef<HTMLDivElement>(null), screens = useRef<ReturnType<typeof startScreens> | null>(null), api = useRef<PlanesMapApi | null>(null);
   const open = useRef({ tab: "map" as Tab, card: 0 }), steps = useRef<ReturnType<typeof backSteps> | null>(null);
 
@@ -51,6 +51,7 @@ export default function PlanesPage() {
     const el = root.current!; el.innerHTML = SCREENS;
     const s = startScreens({
       root: el, get: httpGet, save: httpSave, kept, keep,
+      lent: setLent,
       signIn: () => window.location.assign(`/login?next=${encodeURIComponent(PLANES_PATH)}`),
       open: (p, trip) => { api.current?.open(p, trip?.start_t); if (!isWide()) goRef.current("map"); },
     });
@@ -64,8 +65,14 @@ export default function PlanesPage() {
     return () => { window.removeEventListener("popstate", popped); s.stop(); screens.current = null; steps.current = null; document.body.classList.remove("vt-planes"); };
   }, []);
 
+  // opened from the Flight Department app: a slim bar that goes back to it, past what is open here.
+  // Started from an icon of its own there is nothing to go back to, and no bar.
+  const toApp = lent && window.history.length > 1;
+  useEffect(() => { document.body.classList.toggle("vt-planes-lent", toApp); return () => document.body.classList.remove("vt-planes-lent"); }, [toApp]);
+
   return (
     <>
+      {toApp && <button className="vt-planes-toapp" onClick={() => window.history.go(-(steps.current?.held() ?? 0) - 1)}><ChevronLeft size={18} />Flight Department</button>}
       <main className="page-container tab-page"><DataMapPage planes={host} /></main>
       <div ref={root} className="vt-planes-screens" data-tab={tab} />
       <nav className="mobile-bottom-bar vt-planes-bar" aria-label="Plane tracker">

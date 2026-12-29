@@ -41,6 +41,7 @@ import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, etaCounters, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
 import { isOwnerSession } from "./ownerAccess";
+import { passReads } from "./planePass";
 import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { swimEnvVarNames, swimProductsEnvStatus } from "./swimConnector";
 import { registerSwimCaptureRoutes, startSwimCapture, startSwimStoreKeep, runFlightRestrictionTextCheck } from "./swimCapture";
@@ -1409,8 +1410,8 @@ export function startPlanHistoryPersistence(
  *  keeps its own deviation tracker: a tracker remembers a plan's events by aircraft, and
  *  those of a held plan must never reach a visitor's answer. */
 const ownerCtx = new WeakMap<PlanContext, PlanContext>();
-export function planContextFor(req: object, ctx: PlanContext): PlanContext {
-  return isOwnerSession(req) ? ownerPlanContext(ctx) : ctx;
+export function planContextFor(req: object, ctx: PlanContext, hex?: string): PlanContext {
+  return isOwnerSession(req) || (!!hex && passReads(req, { hex })) ? ownerPlanContext(ctx) : ctx;
 }
 export function ownerPlanContext(ctx: PlanContext): PlanContext {
   let o = ownerCtx.get(ctx);
@@ -1529,7 +1530,7 @@ export function registerFlightPlanRoutes(app: Express, ctx: PlanContext = getFli
     if ("error" in q) return res.status(400).json({ error: q.error });
     try {
       res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
-      res.json(await resolveFlightPlan(q, planContextFor(req, ctx)));
+      res.json(await resolveFlightPlan(q, planContextFor(req, ctx, q.hex)));
     } catch (e) {
       // a plan is decoration on a live aircraft: an internal failure degrades
       // to an honest NONE, never a 500 the client must special-case

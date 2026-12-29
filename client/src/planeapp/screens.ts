@@ -1,7 +1,7 @@
 // The plane page's own two screens, Fleet and Schedule. The map under them is the
 // site's (pages/planes.tsx); a tap here opens the site's own card.
 import { typeInfo } from "@/lib/air/planeIdentity";
-import { ApiError, list, record, type Fetcher, type Saver } from "./api";
+import { ApiError, httpLeave, list, record, type Fetcher, type Saver } from "./api";
 import { MY_FLEET_POLL_MS, filedAhead, legOf, legWords, myFleet, openTrip, pastFlights, portLabel, stops, tripState, tripTime, tripWords, type Filed, type Leg, type MyFleet, type MyPlane, type Stop, type Trip } from "./myFleet";
 import { typeOfModel } from "./pictures";
 import { ago, cleanQuery, esc, ic, ICON, picture } from "./parts";
@@ -31,6 +31,8 @@ export interface ScreensDeps {
   /** a plane was tapped: open it, with that flight when one was tapped */
   open(seed: PlaneSeed, trip?: Trip): void;
   signIn(): void;
+  /** whether the page was opened from the Flight Department app (server/planePass.ts) */
+  lent?(on: boolean): void;
   kept(key: string): string | null; keep(key: string, v: string): void;
 }
 const TYPES = "plane-types";
@@ -44,6 +46,8 @@ export function startScreens(d: ScreensDeps) {
 
   // ── the list ──
   let tracked: unknown = null, history: unknown = null;
+  /** opened from the Flight Department app: the list can be read here, not changed */
+  const readOnly = () => mine !== null && record(tracked).read_only === true;
   const build = () => { mine = myFleet(tracked, history, (hex) => types[hex] ?? ""); };
   const load = async (): Promise<void> => {
     clearTimeout(timer);
@@ -81,14 +85,15 @@ export function startScreens(d: ScreensDeps) {
     return row(picture(p.type), p.reg, spot ? `Last at ${spot}` : last ? tripWords(last) : name || (flightsIn ? "No flights seen yet" : ""), spot ? "Landed" : p.seenMs ? "Last seen" : name && flightsIn ? "No flights seen yet" : "", "", spot ? dayWord(last!.end_t * 1000, now) : seen, k);
   };
   const signIn = `<div class="empty"><b>Sign in to see your fleet</b><p>Your saved planes show only to you.</p><button class="big" data-signin>Sign in</button></div>`;
+  const lent = () => (readOnly() ? `<div class="lent"><p>Opened from the Flight Department app. Sign in to VolTradeAI to add or remove planes.</p><button data-signin>Sign in</button><button data-leave>Sign out here</button></div>` : "");
   function paint() {
     const now = Date.now();
-    $("add").hidden = !mine || !d.save; $("seg").hidden = !mine?.length;
+    $("add").hidden = !mine || !d.save || readOnly(); d.lent?.(readOnly()); $("seg").hidden = !mine?.length;
     for (const b of d.root.querySelectorAll<HTMLElement>("#seg button")) b.setAttribute("aria-pressed", String(b.dataset.seg === seg));
     const past = pastFlights(mine);
     html("planes", state === "loading" ? `<div class="msg">Loading your planes</div>` : state === "error" ? `<div class="msg">Can't reach your site. Trying again.</div>` : mine === null ? signIn
-      : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>Tap the plus to add a tail number.</p></div>`
-      : seg === "planes" ? mine.map((p) => line(p, now)).join("")
+      : !mine.length ? `<div class="empty"><b>No planes saved yet</b><p>${readOnly() ? "Sign in to VolTradeAI to add a tail number." : "Tap the plus to add a tail number."}</p></div>${lent()}`
+      : seg === "planes" ? mine.map((p) => line(p, now)).join("") + lent()
       : past.length ? past.map(({ plane: p, trip: t }, i) => `<button class="flight" data-past="${i}"><span class="day">${esc(dayWord(t.start_t * 1000, now))}</span><span class="who"><b>${esc(t === openTrip(p) && legs.get(p.reg) ? legWords(legs.get(p.reg)!) : tripWords(t))}</b><span class="num">${esc(p.reg)}</span></span><span class="when">${esc(t === openTrip(p) ? "Flying" : tripTime(t))}</span></button>`).join("")
       : `<div class="msg">${flightsIn ? "No flights recorded for these planes yet." : "Loading past flights"}</div>`);
     paintDay(now);
@@ -116,6 +121,7 @@ export function startScreens(d: ScreensDeps) {
   const tap = (e: Event) => {
     const b = (e.target as Element).closest<HTMLElement>("button"); if (!b) return; const x = b.dataset;
     if (x.signin != null) return d.signIn();
+    if (x.leave != null) return void httpLeave().then(load).catch((err) => console.warn("planes: signing out here failed", err));
     if (x.seg) { seg = x.seg as typeof seg; return paint(); }
     if (x.day) { day = Number(x.day); return paint(); }
     const f = x.past ? pastFlights(mine)[Number(x.past)] : null, s = x.stop ? shownStops[Number(x.stop)] : null, p = f?.plane ?? mine?.find((q) => q.reg === (x.reg ?? s?.reg)), seed = p && seedOf(p);

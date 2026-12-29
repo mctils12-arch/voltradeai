@@ -24,5 +24,5 @@ export function backSteps(h: Steps, depth: () => number, closeTop: () => void, l
     if (!going) for (let n = depth(); n > held; n--) closeTop();
     going = false; changed();
   };
-  return { changed, popped };
+  return { changed, popped, held: () => held };
 }

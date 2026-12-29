@@ -97,6 +97,14 @@
    "surfaced",
    "the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url"
   ],
+  "GET /planeapp/enter": [
+   "surfaced",
+   "where the Flight Department app's Plane Tracker card opens: it swaps the one-time note for a pass and goes on to /planeapp/ (server/planePass.ts)"
+  ],
+  "POST /api/planeapp/handover": [
+   "surfaced",
+   "called by the /planeapp/enter page above; off without PLANE_HANDOVER_KEY"
+  ],
   "GET /robots.txt": [
    "plumbing",
    "crawler file"

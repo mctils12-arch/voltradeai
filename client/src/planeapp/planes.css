@@ -48,6 +48,10 @@ body.vt-planes .vt-map-page { top: 0; } /* no top bar on this page */
 .vt-planes-screens .empty p { margin: 4px 0 16px; }
 .vt-planes-screens .big { text-align: center; }
 
+.vt-planes-screens .lent { margin: 14px 0 8px; font-size: 13px; color: var(--text-secondary); }
+.vt-planes-screens .lent p { margin: 0 0 6px; }
+.vt-planes-screens .lent button { height: 44px; margin-right: 22px; font-size: 14px; font-weight: 600; color: var(--accent-bright); }
+
 .vt-planes-screens #dayS { margin: 4px 0 0; font-size: 14px; color: var(--text-secondary); }
 .vt-planes-screens #days { display: flex; gap: 6px; margin: 16px 0; }
 .vt-planes-screens #days:empty { display: none; }
@@ -62,6 +66,15 @@ body.vt-planes .vt-map-page { top: 0; } /* no top bar on this page */
 @media (hover: hover) {
   .vt-planes-screens :is(.plane, .flight, .stop):hover { background: var(--bg-card-hover); }
 }
+
+/* opened from the Flight Department app: the way back to it, and the page moves down by it */
+.vt-planes-toapp {
+  position: fixed; z-index: 101; top: 0; left: 0; right: 0; height: calc(44px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 14px 0;
+  display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text-primary); background: var(--bg-primary); border-bottom: 1px solid var(--border);
+}
+.vt-planes-toapp svg { color: var(--accent-bright); }
+body.vt-planes-lent .vt-map-page { top: calc(44px + env(safe-area-inset-top, 0px)); }
+body.vt-planes-lent .vt-planes-screens #schedule { top: calc(44px + env(safe-area-inset-top, 0px)); padding-top: 16px; }
 
 /* a phone on its side: the bar is the site's rail at the left (phoneLayout.css) */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
@@ -82,6 +95,9 @@ body.vt-planes .vt-map-page { top: 0; } /* no top bar on this page */
     top: 48px; bottom: 0; right: auto; width: 380px; padding-top: 12px; border: 0; border-right: 1px solid var(--border); border-radius: 0; background: var(--bg-secondary); box-shadow: none;
   }
   .vt-planes-screens .stop { background: var(--bg-primary); }
+  /* the way back stands at the right end of the strip */
+  .vt-planes-toapp { left: auto; right: 12px; height: 48px; padding: 0 8px; border: 0; }
+  body.vt-planes-lent .vt-map-page, body.vt-planes-lent .vt-planes-screens #schedule { top: 48px; }
 }
 @media (min-width: 900px) {
   /* the map moves over for the list, so its search field stays in view */

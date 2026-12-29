@@ -83,6 +83,8 @@ import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
 import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
+import { hasPlanePass, passReadsOf } from "./planePass";
+import { isOwnerSession } from "./ownerAccess";
 import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
@@ -966,7 +968,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // The tracked tails' PERMANENT, capped flight log (owner 2026-11-17; server/trackedPlaneLog.ts):
   // every fix any path receives for a tracked tail, written once, off the fix bus.
   const trackedLog = startTrackedPlaneLog({ tracked: () => trackedPoller.getRegistry().planes });
-  app.get("/api/data/aircraft/tracked", trackedForVisitors, async (_req, res) => {
+  passReadsOf(() => trackedPoller.getRegistry().planes); // whose plans a plane pass may read (server/planePass.ts)
+  app.get("/api/data/aircraft/tracked", trackedForVisitors, async (req, res) => {
     const r = trackedPoller.getRegistry();
     const trackedPacing = trackedPoller.pacing();
     const trackedBackup = trackedPoller.backupStatus();
@@ -978,7 +981,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // each tail's `log`: months, bytes, first/last fix, paused/why (null = the log status could not be read)
       planes: r.planes.map((p) => ({ ...p, log: logStatus ? logStatus.by_reg[p.reg] ?? null : null })),
       log: logStatus ? { enabled: logStatus.enabled, ...logStatus.total, storage: logStatus.storage, rule: logStatus.rule, cap_rule: logStatus.cap_rule, note: logStatus.note } : null,
-      count: r.planes.length, cap: TRACKED_CAP,
+      count: r.planes.length, cap: TRACKED_CAP, ...(hasPlanePass(req) && !isOwnerSession(req) ? { read_only: true } : {}),
       poll_s: TRACKED_POLL_MS / 1000,
       // 2026-11-12: a plane heard in the last active_window_s is polled by
       // hex every fast_poll_s; `heard` / `last_heard` on a row = its
