@@ -336,7 +336,7 @@ export function uploadHeightsOnce(tile: HeightTile | null | undefined): Restore 
 
 // ── E. the sorted tile list of a source ─────────────────────────────────────
 
-interface OrderedTile { tileID: { key: string }; isRenderable(symbolLayer?: boolean): boolean }
+interface OrderedTile { tileID: { key: string; overscaledZ?: number; canonical?: { x: number; y: number } }; isRenderable(symbolLayer?: boolean): boolean }
 interface OrderedView {
   _tiles?: Record<string, OrderedTile>;
   getRenderableIds?(bearing?: number, symbolLayer?: boolean): string[];
@@ -360,6 +360,22 @@ export interface TileOrder {
   release(): void;
 }
 const noOrder: TileOrder = { restore: none, hold: none, release: none };
+
+/** Labels go from the top of the screen down, so a turn of the map made every
+ *  source sort its tiles again on every frame. A small turn rarely changes the
+ *  order: MapLibre's own comparison, of neighbours only, tells. */
+function turnedSame(v: OrderedView, keys: string[], bearing: number): boolean {
+  const cos = Math.cos(-bearing), sin = Math.sin(-bearing);
+  let z = 0, x = 0, y = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const id = v._tiles?.[keys[i]]?.tileID;
+    if (!id?.canonical || id.overscaledZ === undefined) return false;
+    const { x: cx, y: cy } = id.canonical, X = cos * cx - sin * cy, Y = sin * cx + cos * cy;
+    if (i && (z - id.overscaledZ || Y - y || X - x) > 0) return false;
+    z = id.overscaledZ; x = X; y = Y;
+  }
+  return true;
+}
 
 /** Patch the tile manager's class and the class of its list of tiles in view.
  *  The order depends on which tiles are renderable, their ids and, for labels,
@@ -388,15 +404,15 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
     let slots = memo.get(v);
     if (!slots) memo.set(v, slots = []);
     const slot = symbolLayer ? 1 : 0, m = slots[slot];
-    if (m && (!symbolLayer || m.bearing === bearing)) {
-      if (held && m.frame === frame) return m;
+    if (m) {
+      if (held && m.frame === frame && (!symbolLayer || m.bearing === bearing)) return m;
       let n = 0, same = true;
       for (const t of list) {
         if (!t.isRenderable(symbolLayer)) continue;
         if (m.tiles[n] !== t || m.ids[n] !== t.tileID) { same = false; break; }
         n++;
       }
-      if (same && n === m.tiles.length) { m.frame = held ? frame : -1; return m; }
+      if (same && n === m.tiles.length && (!symbolLayer || m.bearing === bearing || turnedSame(v, m.keys, bearing))) { m.bearing = bearing; m.frame = held ? frame : -1; return m; }
     }
     const tiles = list.filter((t) => t.isRenderable(symbolLayer));
     const keys = tiles.length ? stock.call(v, bearing, symbolLayer) : [];

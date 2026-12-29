@@ -288,8 +288,9 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
       else if (r < 0.35 && t) m._inViewTiles.deleteTileById(t.tileID.key);
       else if (r < 0.45 && t) t.ok = !t.ok;
       else if (r < 0.55 && t) t.fading = !t.fading;
-      else if (r < 0.6) m.bearing = rnd() * 6;
-      else if (r < 0.61) m._inViewTiles.handleWrapJump(rnd() < 0.5 ? 1 : -1);
+      else if (r < 0.57) m.bearing = rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1e-9 : rnd() * 6; // rows level with the screen, and a hair off
+      else if (r < 0.75) m.bearing += (rnd() - 0.5) * 0.05; // a small turn, as while flying
+      else if (r < 0.76) m._inViewTiles.handleWrapJump(rnd() < 0.5 ? 1 : -1);
       for (const s of [undefined, true]) {
         const want = stock.call(m._inViewTiles, m.bearing, s);
         assert.deepEqual(m._inViewTiles.getRenderableIds(m.bearing, s), want);
@@ -303,6 +304,25 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
     assert.match(ml("tile/tile_manager.ts"), /getRenderableIds\(symbolLayer\?: boolean\): string\[\] \{\s*return this\._inViewTiles\.getRenderableIds\(this\.transform\?\.bearingInRadians, symbolLayer\);/);
   } finally { order.restore(); }
   assert.equal(InViewTiles.prototype.getRenderableIds, stock);
+});
+
+test("tile order: a small turn of the map sorts nothing again", async () => {
+  const { InViewTiles } = await load("tile/tile_manager_in_view_tiles.ts");
+  const { OverscaledTileID } = await load("tile/tile_id.ts");
+  const m = Object.create({ getRenderableIds() { return []; }, getVisibleCoordinates() { return []; } });
+  m._inViewTiles = new InViewTiles();
+  for (let i = 0; i < 12; i++) { const z = 4 + (i & 1), tileID = new OverscaledTileID(z, 0, z, i % 4, i >> 2); m._inViewTiles.setTile(tileID.key, { tileID, isRenderable: () => true }); }
+  const order = rememberTileOrder(m), sort = Array.prototype.sort;
+  let sorted = 0;
+  Array.prototype.sort = function (this: unknown[], ...a) { sorted++; return sort.apply(this, a as never); } as typeof sort;
+  try {
+    m._inViewTiles.getRenderableIds(0.1, true);
+    assert.equal(sorted, 1);
+    for (let i = 1; i < 10; i++) m._inViewTiles.getRenderableIds(0.1 + i * 0.01, true);
+    assert.equal(sorted, 1);
+    m._inViewTiles.getRenderableIds(2, true);
+    assert.equal(sorted, 2, "turned round: another order");
+  } finally { Array.prototype.sort = sort; order.restore(); }
 });
 
 test("tile order: held from placement to the end of the draw, dropped when a tile is added", async () => {

@@ -128627,6 +128627,8 @@ STARVED: yes. Queued: the end of a round of label placement in small parts, and 
 
 **And a source that waits for tiles is left alone until something has come (settledTiles.ts).** The shortcut for a source that has everything did not hold for one that waits for a single tile, and after a zoom nearly all wait. What MapLibre keeps follows from the tiles in view, the tiles it has and whether each has loaded: with those as they were, it is not gone through again. 150 waiting sources on the bench: 10 ms a frame, now 0.5. Two maps on MapLibre's own class flown the same way for 700 steps in five kinds of view hold and ask for the same tiles in the same order.
 
+**And a turn of the map sorts nothing again (loadedMap.ts E).** Labels go from the top of the screen down, so every source sorted its tiles again on every frame of a turning map (the lists were 3.5 ms of a moving frame with 294 layers). The order stands until two neighbours change places, which MapLibre's own comparison tells. 230 sources on the bench: 1.16 to 0.45 ms a frame. Giving label placement its own order ready made was tried too: 0.37 to 0.30 ms, not worth the code, left out.
+
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
 **Not measured yet:** his browser.
