@@ -58,7 +58,7 @@
 import { installLabelStage } from "./labelStage.ts";
 import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
-import { installGroundPictures } from "./groundPictures.ts";
+import { fewerSpareTextures, installGroundPictures } from "./groundPictures.ts";
 import { BEFORE_BATCHER } from "./terrainBakeBatcher.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 import { skipEmptyLayers } from "./emptyLayers.ts";
@@ -897,7 +897,7 @@ export function installLoadedMap(map: unknown): Restore {
   const painter = m.painter, stock = painter.render;
   if (typeof stock !== "function") return () => undo.forEach((f) => f());
   const wrapped = function (this: PainterLike, ...args: unknown[]): unknown {
-    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture), depthsAtHalfSize(m.painter as never)); }
+    if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture), depthsAtHalfSize(m.painter as never), fewerSpareTextures(m.painter)); }
     if (!order) for (const id in m.style?.tileManagers) {
       if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore, quietTiles(m.style!.tileManagers![id])); break; }
     }
