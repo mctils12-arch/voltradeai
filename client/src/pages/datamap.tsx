@@ -418,7 +418,8 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
-import { Crosshair, Plus } from "lucide-react";
+import { shieldTap } from "@/lib/tapShield";
+import { ChartLine, Crosshair, Plus, SlidersHorizontal } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
@@ -3278,7 +3279,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // the page's one card, as for anything on the map; leaving space clears it
         onFocusBody: (id) => { if (id) openSpaceCardRef.current("spacebody", id); },
         onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
-        // SELECTION IS STICKY here too: a tap on nothing folds the card, "Clear selection" ends it
+        // SELECTION IS STICKY here too: a tap on nothing folds the card, its ✕ ends it
         onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
         onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
         bearingDeg: enteredAt,
@@ -3698,6 +3699,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // O6 minimize: collapse the card to a pill (focus keeps running); a NEW
   // detail always restores the full card so fresh clicks are never hidden.
   const [detailMin, setDetailMin] = useState(false);
+  // ONE BOX AT A TIME (owner 2026-12-29: "you press minimize, and it could just go to that small little one … it
+  // doesn't have to pop up the other one with the other one"): a shrunk card is one bar. What belongs to it, a
+  // plane's altitude chart or a satellite's camera buttons, shrinks with it unless he opened or used it himself.
+  const [toolsKept, setToolsKept] = useState(false);
   // DETAILS expander (design 1a↔1b): cards WITH a stat-chip row open compact;
   // cards without chips open with Details expanded (their content would
   // otherwise be a bare header) — either way the expanded body scrolls
@@ -3748,6 +3753,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetailsOpenKey(detailOpenKey);
     setDetailsOpen(!(detail?.stats && detail.stats.length > 0));
     setCardPage(false);
+    setToolsKept(false);
     setTripsShowAll(false);
     setFlownHidden(false);
   }
@@ -5075,13 +5081,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         case "card":
           // a past flight on the map: Escape goes back to the live plane first, and only the next one closes the card
           if (backToLiveRef.current()) return;
-          setDetail(null);
-          clearTrail();
-          // AUDIT FIX (drive-caught 2026-07-18): it closed the satellite card but left the FOLLOW camera
-          // running with no card on screen (no way left to end it; every later
-          // camera move got re-centered onto the craft each tick).
-          stopSatFocusRef.current?.();
-          setDetailMin(false);
+          endSelection();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -5143,7 +5143,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         if (!detailRef.current) return;           // nothing open
         // SELECTION IS STICKY (owner 2026-12-15): empty ground folds the card
         // to its bar — the selected feature stays highlighted with its track;
-        // only "Clear selection" (or Escape) ends it.
+        // only an ✕ (or Escape) ends it.
         setDetailMin(true);
       }, 60);
     };
@@ -5597,7 +5597,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // panel or the page changes size (ResizeObserver) and after a drag or a reset, never on a map event (Law I).
   // Declared after the card's two placement effects (applyPanelPos, far above) so it reads the card where they
   // put it.
-  const profileShown = detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
+  const profileKept = toolsKept || tripReplay != null; // a past flight is played with it
+  const profileShown = detail?.kind === "aircraft" && !!flightProfile && !spaceActive && (!detailMin || profileKept);
   useEffect(() => {
     const card = detailCardRef.current;
     // the map page positions both the card and the panel, so their offsetTop share one origin
@@ -5968,7 +5969,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           if (oe?.__vtFeatClaim || pick) { clearTrail(); return; } // curtain goes; the new card stays
           // SELECTION IS STICKY (owner 2026-12-15): empty ground folds the plane's
           // card to its bar; the plane, its curtain and its follow stay until
-          // "Clear selection"
+          // an ✕
           setDetailMin(true);
         } catch {}
       }, 0);
@@ -6864,6 +6865,15 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // refresh (probe-caught: ArcLayer held 2 quads instead of ~30). The
     // cache is read only under a {kind,id} match while that card is open —
     // a stale entry can never be misused.
+  };
+  /** THE X IS THE END OF IT (owner 2026-12-29: "I click X on the card … it still shows like a separate card
+   *  afterwards"): the card, its folded bar, the altitude chart, the track, the ring and the follow go in one press.
+   *  From 2026-12-15 to then the X only folded the card; folding is its own button now. Escape does the same. */
+  const endSelection = (e?: { currentTarget: Element }) => {
+    if (e) shieldTap(e.currentTarget);
+    setDetail(null); setDetailMin(false);
+    clearTrail();
+    stopSatFocusRef.current?.(); // else the camera goes on after a satellite that has no card
   };
 
   /** Paint/refresh the trail layers from a (possibly crumb-extended) point
@@ -8010,7 +8020,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   planesBackRef.current = () => {
     if (!detail) return;
     if (!detailMin) { setDetailMin(true); return; }
-    setDetail(null); setDetailMin(false); clearTrail(); stopSatFocusRef.current?.();
+    endSelection();
   };
   useEffect(() => {
     if (!planes || !mapReady) return;
@@ -19749,6 +19759,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           clockRef={flightClockRef}
           onClockChange={updateFlightMarker}
           onPhoneExpand={() => setDetailMin(true)}
+          hidden={!profileShown} onUsed={() => setToolsKept(true)}
           tzMarks={flightProfile.tzMarks}
           key={tripReplay ?? "live"}
           onBackToLive={tripReplay != null ? () => { backToLiveRef.current(); } : undefined} backLabel={pastFlying ? undefined : "BACK TO THE MAP"}
@@ -20577,7 +20588,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       {/* the credits and the scale of the space view: one short line, the rest in its popup */}
       {spaceActive && spaceCaption && <SpaceCredits caption={spaceCaption} />}
       {/* Detail card — side card on desktop, bottom sheet on phone */}
-      {satFollowing && (
+      {satFollowing && !(detail?.kind === "satellite" && detailMin && !toolsKept && satLockMode !== "board") && (
         // O6 follow tools (human-requested): minimizable cluster — re-lock
         // the camera on the object, zoom in/out AROUND it, toggle the exact
         // ground spot it's passing over.
@@ -20630,11 +20641,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       {detail && detailMin && (
         // O6 minimize (human-requested): the card collapses to a pill so the
         // globe shows through — the focus/follow keeps running underneath.
-        // SELECTION BAR (owner 2026-12-15): this is also where the card's ✕
-        // and "Show on map" land, so the picked feature is never lost — on a
-        // phone a bar along the bottom (name + its live numbers; tap reopens
-        // the full card), on desktop the remembered pill. Only "Clear
-        // selection" ends the selection.
+        // SELECTION BAR (owner 2026-12-15): this is also where "Show on map"
+        // and a tap on empty map land, so the picked feature is never lost —
+        // on a phone a bar along the bottom (name + its live numbers; tap
+        // reopens the full card), on desktop the remembered pill. An ✕, here
+        // or on the card, ends the selection.
         <div ref={detailCardRef} className={`vt-site-card vt-site-card-min${cardFull ? " vt-card-bar" : ""}`}
              role="dialog" aria-label={plainTitle(detail.title)} data-vt-selection-bar
              style={cardFull ? undefined : { cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
@@ -20672,9 +20683,17 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
               {cardLocked ? <Lock size={13} /> : <LockOpen size={13} />}
             </button>
           )}
-          <button className="vt-icon-btn vt-bar-clear" aria-label="Clear selection" title="Clear selection"
+          {((detail.kind === "aircraft" && flightProfile && tripReplay == null) || (detail.kind === "satellite" && satFollowing && satLockMode !== "board")) && (
+            <button className={`vt-icon-btn${toolsKept ? " on" : ""}`} aria-pressed={toolsKept} data-vt-bar-tools
+                    aria-label={detail.kind === "aircraft" ? "Altitude chart" : "Satellite camera buttons"}
+                    title={detail.kind === "aircraft" ? "Altitude chart" : "Camera buttons"}
+                    onClick={() => setToolsKept((v) => !v)}>
+              {detail.kind === "aircraft" ? <ChartLine size={15} aria-hidden /> : <SlidersHorizontal size={15} aria-hidden />}
+            </button>
+          )}
+          <button className="vt-icon-btn vt-bar-clear" aria-label="Clear selection" title="Close"
                   data-vt-clear-selection
-                  onClick={() => { setDetail(null); setDetailMin(false); clearTrail(); stopSatFocusRef.current?.(); }}>
+                  onClick={endSelection}>
             <X size={15} />
           </button>
         </div>
@@ -20756,11 +20775,19 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             <div className="vt-card-head-actions">
             {cardFull ? (
               // full-screen card: the map is behind it, so the way back to the
-              // map is a clear labelled button (the selection stays)
-              <button className="vt-card-showmap" data-vt-show-on-map aria-label="Show on map"
-                      onClick={() => setDetailMin(true)}>
-                <FlatMapIcon size={16} aria-hidden /> Show on map
-              </button>
+              // map is a clear labelled button (the selection stays); over
+              // half a map the same step is an arrow down
+              cardPage ? (
+                <button className="vt-card-showmap" data-vt-show-on-map aria-label="Show on map"
+                        onClick={() => setDetailMin(true)}>
+                  <FlatMapIcon size={16} aria-hidden /> Show on map
+                </button>
+              ) : (
+                <button className="vt-icon-btn" data-vt-card-fold aria-label="Shrink the card" title="Shrink the card to a bar"
+                        onClick={() => setDetailMin(true)}>
+                  <ChevronDown size={20} aria-hidden />
+                </button>
+              )
             ) : (
               <>
                 <button className="vt-icon-btn" data-vt-scale-down aria-label="Shrink card"
@@ -20778,18 +20805,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                   {cardLocked ? <Lock size={14} /> : <LockOpen size={14} />}
                 </button>
                 <button className="vt-icon-btn" aria-label="Minimize details" data-vt-show-on-map
-                        title="Fold the card — the selection stays on the map"
+                        title="Shrink the card — it stays selected on the map"
                         onClick={() => setDetailMin(true)}>
                   <Minus size={17} />
                 </button>
               </>
             )}
-            {/* ✕ closes the CARD, never the selection (owner 2026-12-15: "if
-                I'm following it on the map and I click X, I don't know where
-                the dang airplane is") — it folds to the selection bar, whose
-                own ✕ is "Clear selection". */}
-            <button className="vt-icon-btn" aria-label="Close details" title="Close the card — the selection stays on the map"
-                    onClick={() => setDetailMin(true)}>
+            <button className="vt-icon-btn" aria-label="Close details" title="Close" onClick={endSelection}>
               <X size={17} />
             </button>
             </div>

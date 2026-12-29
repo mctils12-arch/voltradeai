@@ -5038,6 +5038,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink); font-family: var(--font-body);
 }
 .vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: calc(var(--vt-layers-w, 320px) + 188px); }
+.vt-flight-profile[hidden] { display: none; }
 .vt-flight-profile-min { padding: 8px 12px; }
 .vt-flight-profile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .vt-flight-play {
@@ -5148,6 +5149,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* ── MOVABLE PANELS: grip / lock / mini chrome (layout memory, human
       2026-07-20 — every floating card & control drags, minimizes, locks,
       and remembers its spot; panelLayout lib owns persistence) ─────────── */
+.vt-icon-btn[data-vt-bar-tools].on { color: var(--accent); }
 .vt-lock-btn { opacity: 0.55; }
 .vt-lock-btn:hover { opacity: 0.95; }
 .vt-lock-btn.on { opacity: 1; color: var(--accent, #4d9fff); }
@@ -6511,6 +6513,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 /* the folded card is a ROW (its base rule comes before .vt-site-card's
    column, which used to win and stack the pill's buttons vertically) */
 .vt-site-card.vt-site-card-min { flex-direction: row; max-height: none; }
+/* the small box is as wide as what it says */
+.vt-site-card.vt-site-card-min:not(.vt-card-bar) { width: max-content; }
 /* the selection bar's text (desktop pill: the name alone) */
 .vt-site-card-restore .vt-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .vt-card-showmap {
