@@ -251,6 +251,13 @@ import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { flightRestrictionHistoryAnswer } from "./swimCapture";
 import { bootPolarImagery, registerPolarImageryRoutes } from "./polarImagery";
+import { createAccountSessions } from "./accountSession";
+import { createAccountProfile } from "./accountProfile";
+import { accountGate } from "./accountGate";
+import { countLimiter, ipOf } from "./accountGuards";
+import { checkDiagToken } from "./diag";
+import { registerPublicGlobe } from "./publicGlobe";
+import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
 
 const execAsync = promisify(exec);
 
@@ -296,7 +303,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // to live trading would show stale paper data on the dashboard forever.
   const ALPACA_BASE_URL = process.env.ALPACA_BASE_URL || "https://paper-api.alpaca.markets";
 
+  // ACCOUNTS (owner, 2026-12-28): everything but the front and information pages needs an
+  // account. Order matters: a kept device gets its day's session back, then the auth routes
+  // with their guards, then the gate, then every data route (and the files, static.ts).
+  const accounts = createAccountSessions(db);
+  const profiles = createAccountProfile(db, accounts);
+  const HOUR = 3600_000;
+  app.use(accounts.reopen);
+  app.use("/api/auth/login", accounts.keepOnSignIn);
+  app.use("/api/auth/logout", accounts.forgetOnSignOut);
+  // each new account sends a welcome e-mail, so a flood of them would use up the day's
+  // e-mails and stop password resets: a cap per visitor and one for the whole site
+  app.use("/api/auth/register", profiles.signUpGuard, countLimiter({ max: 10, windowMs: HOUR }, ipOf), countLimiter({ max: 60, windowMs: HOUR }, () => "all"));
+  app.use("/api/auth/reset-confirm", profiles.resetGuard);
   registerAuthRoutes(app);
+  const planeKeys = createPlaneKeys(db); // the Plane Tracker app on the owner's phone (planeKey.ts)
+  app.use(accountGate({
+    planeKey: planeKeys.check,
+    signedIn: (req) => accounts.accountOf(req) !== null,
+    operator: (req) => { const t = req.headers["x-diag-token"]; return typeof t === "string" && checkDiagToken(process.env, t); },
+    version: pkgVersion,
+  }));
+  profiles.register(app);
+  registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────
@@ -1040,6 +1069,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
   const globalAircraft = registerGlobalAircraftRoutes(app); // FLIGHT PROGRAM B1: GET /api/data/aircraft/global (sweep + snapshot, server/globalAircraft.ts)
+  // GET /api/public/globe: the front page's Earth, open to all and thinned (server/publicGlobe.ts)
+  registerPublicGlobe(app, {
+    aircraft: () => globalAircraft.snapshot.rows({}),
+    vessels: () => (vesselStreamEnabled() ? buildVesselSnapshot(vesselPositions, vesselStatics, expandBbox1dp(-85, 85, -180, 180), Date.now()).vessels : []),
+    sites: () => (datacoreSites as { sites?: { lat: number; lon: number; category?: string }[] }).sites ?? [],
+  });
   // GET /api/data/aircraft/find?q= — one plane, anywhere: live / heard / last_seen / unknown (server/aircraftFind.ts)
   registerAircraftFindRoute(app, {
     snapshot: globalAircraft.snapshot,

@@ -104,7 +104,7 @@ def http_fetch(base):
     def fetch(bb, t0, t1):
         q = {"kind": "vessels", "bbox": ",".join(map(str, bb)), "from": t0, "to": t1, "zoom": 11, "max": 2000}
         req = urllib.request.Request(base.rstrip("/") + "/api/data/aircraft/window?" + urllib.parse.urlencode(q),
-                                     headers={"User-Agent": USER_AGENT})
+                                     headers={"User-Agent": USER_AGENT, **({"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})})
         with urllib.request.urlopen(req, timeout=240) as r:
             body = json.loads(r.read())
         time.sleep(1)
