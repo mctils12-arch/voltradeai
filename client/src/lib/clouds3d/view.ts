@@ -41,7 +41,7 @@ export interface CloudTimes {
   skyMs: number | null; modelMs: number | null;
   close: { name: string; atMs: number } | null;
   rainMs: number | null; rainLevels: number;
-  basesMs: number | null;
+  basesMs: number | null; stations: number;
   /** what could not be read this time (the rest is still drawn) */
   failed: Partial<Record<"world" | "close" | "rain" | "bases", string>>;
 }
@@ -84,7 +84,7 @@ export class CloudView implements CustomLayerInterface {
   private rainFor = ""; private due = false;
   private spots = new Map<number, (r: SpotReading | null) => void>(); private spotId = 0;
   private disposed = false;
-  readonly times: CloudTimes = { skyMs: null, modelMs: null, close: null, rainMs: null, rainLevels: 0, basesMs: null, failed: {} };
+  readonly times: CloudTimes = { skyMs: null, modelMs: null, close: null, rainMs: null, rainLevels: 0, basesMs: null, stations: 0, failed: {} };
   error: string | null = null;
   drawMs = 0;
 
@@ -124,7 +124,7 @@ export class CloudView implements CustomLayerInterface {
     this.o.worker.postMessage({ type: "world", atMs: t, n: this.budget.world });
     void this.o.loadBases?.().then((report) => {
       if (this.disposed || !report) return;
-      this.times.basesMs = report.time; delete this.times.failed.bases;
+      this.times.basesMs = report.time; this.times.stations = report.rows.length; delete this.times.failed.bases;
       this.o.worker.postMessage({ type: "bases", report, nowMs: t }); this.said();
     }, () => { this.times.failed.bases = "airport reports did not answer"; this.said(); });
     if (this.frame) this.askClose(); this.rainFor = "";

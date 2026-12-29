@@ -83,7 +83,7 @@ export interface Column { topM: number; baseM: number; look: number; under: numb
  * `measured` says that an airport close by measured it.
  */
 export function columnOf(topM: number, depth: number, chance: number, lowBaseM: number, groundM: number, lowCover: number, measured: boolean): Column {
-  const seen = clamp((chance - 0.48) / 0.32, 0, 1);
+  const seen = clamp((chance - 0.55) / 0.3, 0, 1);
   if (seen <= 0) return { topM: 0, baseM: 0, look: 0, under: 0, from: BASE_FROM.none };
   const top = Math.max(topM, groundM + 250);
   let base = top - thicknessM(depth, top - groundM), from: number = BASE_FROM.satellite;

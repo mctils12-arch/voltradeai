@@ -11,8 +11,8 @@
 
 import { dirOf, kmBetween, type V3 } from "./geo.ts";
 import type { BaseField } from "./satellites.ts";
+import { M_PER_FT } from "../units.ts";
 
-export const M_PER_FT = 0.3048;
 /** id, lat, lon, base in ft above the airport (null = none reported), cover code, airport's height in m, time (ms) */
 export type BaseRow = [string, number, number, number | null, string | null, number, number];
 export interface BaseReport { time: number; rows: BaseRow[]; error?: string | null }

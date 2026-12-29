@@ -12,6 +12,7 @@
 // itself that lies inside the layer instead of asking at one point: a sheet of
 // 300 m is as dense from orbit as from below, in however few steps.
 
+import { GRAIN } from "../beltCloud/beltShader.ts";
 import { TAU_MAX, TOP_KM } from "./column.ts";
 import { EARTH_KM } from "./geo.ts";
 import { ECHO, VOLUME } from "./radar.ts";
@@ -21,7 +22,7 @@ export const SHELL_KM = 18.5;
 /** the most a cloud may hide of what is behind it: map layers stay readable through a storm */
 export const COVER = 0.84;
 
-export const VERT = `#version 300 es
+export const CLOUD_VERT = `#version 300 es
 out vec2 v_ndc;
 void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
@@ -72,7 +73,7 @@ vec2 between(vec3 rd, float top) {
 }
 `;
 
-export const FRAG = (flat: boolean): string => `#version 300 es
+export const CLOUD_FRAG = (flat: boolean): string => `#version 300 es
 ${flat ? "#define FLAT" : ""}
 precision highp float;
 precision highp sampler3D;
@@ -126,7 +127,7 @@ float echo(vec3 d, float h) {
 }
 // rain by strength: deep blue, sea green, gold, ember, violet. One hue a step, no traffic lights.
 vec3 rainColor(float dbz) {
-  vec3 c = mix(vec3(0.05, 0.22, 0.62), vec3(0.06, 0.60, 0.78), smoothstep(8.0, 24.0, dbz));
+  vec3 c = mix(vec3(0.16, 0.42, 0.86), vec3(0.10, 0.80, 0.90), smoothstep(8.0, 24.0, dbz));
   c = mix(c, vec3(0.98, 0.72, 0.22), smoothstep(26.0, 40.0, dbz));
   c = mix(c, vec3(1.00, 0.27, 0.10), smoothstep(40.0, 51.0, dbz));
   return mix(c, vec3(0.86, 0.20, 0.72), smoothstep(53.0, 63.0, dbz));
@@ -145,7 +146,7 @@ void main() {
   if (len <= 0.0) return;
   // steps grow with distance: fine where you are, coarse at the horizon
   float n = float(u_steps), a = clamp(log(len / (0.25 * span.x + 3.0) + 1.0), 0.05, 6.0), ea = exp(a) - 1.0;
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + u_seed, vec2(0.06711056, 0.00583715))));
+  float jitter = fract(${GRAIN} + u_seed);
   vec3 sum = vec3(0.0);
   float clear = 1.0, far = 0.0, weight = 0.0;
   float ahead = dot(rd, u_sunRay); // light thrown on: brightest toward the sun (silver edges), a little back at it
@@ -164,11 +165,11 @@ void main() {
     vec3 e = textureLod(u_low, d, 0.0).rgb * TOP; // low cloud's start, ground, freezing height
     // rain first: it hangs under the cloud as well as in it
     float dbz = p.w < 17.0 ? echo(d, clamp(p.w, lo, hi)) : 0.0;
-    float reach = c.x + 1.6, core2 = p.w < 17.0 && u_height > 5.0 ? smoothstep(5.0, 16.0, u_height) * smoothstep(10.0, 32.0, echo(d, 2.6)) : 0.0; // cloud over rain is thinned, so the rain shows through it
-    if ((c.y > 0.01 && lo < reach) || dbz > 6.0 || c.a > 0.02) {
+    float reach = c.x + 1.6, core2 = p.w < 17.0 && u_height > 5.0 ? smoothstep(5.0, 16.0, u_height) * smoothstep(14.0, 32.0, echo(d, 2.6)) : 0.0; // cloud over rain is thinned, so the rain shows through it
+    if ((c.y > 0.01 && lo < reach) || dbz > 9.0 || c.a > 0.02) {
       vec3 q = d * (R + p.w), q1 = TURN * q, q2 = q1.yzx * vec3(1.0, 0.94, 1.07);
       // the billows: big ones about 9 km across, small ones 2; gone where a pixel is wider than they are
-      float fine = onSquare(u_closeAt, d).z, big = 1.0 - smoothstep(mix(2.0, 0.7, fine), mix(9.0, 2.6, fine), px), small = 1.0 - smoothstep(0.35, 1.8, px), tiny = 1.0 - smoothstep(0.06, 0.4, px);
+      float fine = onSquare(u_closeAt, d).z, big = 1.0 - smoothstep(mix(1.0, 0.7, fine), mix(4.5, 2.6, fine), px), small = 1.0 - smoothstep(0.35, 1.8, px), tiny = 1.0 - smoothstep(0.06, 0.4, px);
       vec4 n0 = big > 0.0 ? textureLod(u_noise, q2.zxy * 0.0131, 0.0) : vec4(0.5); // bends the pattern, so it is never seen to repeat
       vec4 n1 = big > 0.0 ? textureLod(u_noise, q1 * 0.043 + (n0.gba - 0.5) * 0.9, 0.0) : vec4(0.5), n2 = small > 0.0 ? textureLod(u_noise, q2 * 0.171 + n1.gba * 0.35, 0.0) : vec4(0.5);
       vec4 n3 = tiny > 0.0 ? textureLod(u_noise, q1.zxy * 0.83 + n2.bga * 0.4, 0.0) : vec4(0.5);
@@ -190,12 +191,12 @@ void main() {
       float cloud = c.y / thick * in1 * wisp * u_dense;
       // tops of towers are denser than their middles look from outside
       float up = clamp((p.w - base) / thick, 0.0, 1.0);
-      cloud *= mix(1.0, 0.75 + 0.5 * up, heap) * (1.0 - 0.72 * core2);
+      cloud *= mix(1.0, 0.75 + 0.5 * up, heap) * (1.0 - 0.9 * core2);
       // low cloud the satellites can't see, from the model: always soft
       float under = c.a > 0.02 ? c.a * 0.9 * share(lo, hi, e.x, e.x + 0.7) * smoothstep(0.42, 0.68, puff) * 2.0 : 0.0;
-      float wet = dbz > 6.0 ? smoothstep(6.0, 48.0, dbz) : 0.0, streak = 1.0;
+      float wet = dbz > 9.0 ? smoothstep(9.0, 48.0, dbz) : 0.0, streak = 1.0;
       if (wet > 0.0 && small > 0.0 && p.w < base) streak = mix(1.0, 0.45 + 1.1 * textureLod(u_noise, vec3(q.xy * 0.45, q.z * 0.45) + n1.rgb * 0.1, 0.0).b, small);
-      float fall = wet * (0.07 + 0.42 * wet) * streak * (0.6 + 0.8 * puff);
+      float fall = wet * (0.08 + 0.75 * wet) * streak * (0.6 + 0.8 * puff);
       float near = smoothstep(0.0, 1.0, t / u_nearKm);
       float sig = (cloud + under + fall) * near * (1.0 - smoothstep(0.3, 0.95, t / u_reach));
       if (sig > 1e-4) {
@@ -210,21 +211,22 @@ void main() {
           over += max(0.0, min(c1.x - max(p.w, c1.z), 3.0) - reachKm * rise) * c1.y / max(c1.x - c1.z, 0.25) * 0.9;
           over += max(0.0, min(c2.x - max(p.w, c2.z), 5.0) - reachKm * 3.0 * rise) * c2.y / max(c2.x - c2.z, 0.25) * 0.6;
         }
+        over *= 1.0 + 0.35 * (u_dense - 1.0); // as solid as it is drawn
         over -= (puff - 0.5) * 2.4 * max(big, small); // the side of a billow that is turned out
         float sunlit = 0.50 * exp(-max(over, 0.0) * 1.25) + 0.50 * exp(-max(over, 0.0) * 0.20); // the second: light that has bounced about inside
         vec3 sun = mix(vec3(1.00, 0.985, 0.955), vec3(1.02, 0.56, 0.32), low * low);
         float sky = 0.35 + 0.65 * smoothstep(0.0, 1.0, up);
         sun *= mix(vec3(1.0), vec3(0.88, 0.95, 1.04), ice); // ice is cooler than water
         vec3 dark = mix(vec3(0.20, 0.27, 0.40), vec3(0.42, 0.53, 0.72), sky) * mix(vec3(1.0), vec3(0.95, 0.72, 0.68), low * low);
-        vec3 col = mix(dark, sun, clamp(sunlit * glow * 1.12, 0.0, 1.08)) * day + mix(vec3(0.050, 0.070, 0.125), vec3(0.145, 0.185, 0.29), sky) * (1.0 - day);
+        vec3 col = mix(dark, sun, clamp(sunlit * glow * 1.12, 0.0, 1.04)) * day + mix(vec3(0.27, 0.32, 0.46), vec3(0.50, 0.57, 0.74), sky * exp(-max(over, 0.0) * 0.5)) * (1.0 - day);
         // rain glows through the cloud it falls in, by day and by night
         float wetShare = fall / max(cloud + under + fall, 1e-5);
-        float core = clamp(wetShare * 1.25 + wet * 0.55, 0.0, 0.92) * step(6.0, dbz);
-        vec3 drop_ = mix(vec3(0.34, 0.41, 0.52), rainColor(dbz), mix(1.0, 0.25 + 0.75 * smoothstep(3.0, 26.0, t), smoothstep(14.0, 6.0, u_height))); // a shaft right in front of you is grey, not a chart
-        col = mix(col, drop_ * (0.42 + 0.50 * day * sunlit + 0.42 * wet), core);
+        float core = clamp(wetShare * 1.3 + wet * 0.5, 0.0, 0.94) * step(9.0, dbz);
+        vec3 drop_ = mix(vec3(0.34, 0.41, 0.52), rainColor(dbz), mix(1.0, 0.15 + 0.30 * smoothstep(8.0, 45.0, t), smoothstep(14.0, 6.0, u_height))); // a shaft right in front of you is grey, not a chart
+        col = mix(col, drop_ * (0.62 + 0.34 * day * sunlit + 0.26 * wet), core);
         // far off, air stands between
         float haze = (1.0 - exp(-t / 420.0)) * (1.0 - smoothstep(20.0, 160.0, u_height));
-        col = mix(col, mix(vec3(0.05, 0.07, 0.12), vec3(0.62, 0.72, 0.86), day), haze * 0.7);
+        col = mix(col, mix(vec3(0.24, 0.29, 0.42), vec3(0.62, 0.72, 0.86), day), haze * 0.7);
         float aStep = 1.0 - exp(-sig * ds);
         sum += clear * aStep * col;
         far += clear * aStep * t; weight += clear * aStep;
@@ -270,6 +272,8 @@ uniform vec3 u_moved;  // this camera less the one the clouds were walked from, 
 uniform vec3 u_fwd0, u_right0, u_up0; // that camera's; right and up over their length squared
 uniform vec3 u_deep0;
 uniform vec2 u_part;
+uniform vec3 u_top;     // straight up, globe
+uniform float u_lowDown; // 0 from 40 km up, 1 below 12
 uniform float u_alpha;
 uniform vec4 u_z, u_w; // clip z and w along a ray
 uniform float u_hills; // the end of the hills' own range of depths; 0 = no hills
@@ -285,7 +289,9 @@ void main() {
   }
   vec4 c = textureLod(u_colorIn, uv, 0.0);
   if (c.a < 0.003) discard;
-  o = c * (${COVER.toFixed(2)} * u_alpha);
+  // low down the ground stays readable through whatever you are in; the sky may be full of cloud
+  float lift = ${flat ? "rd.z" : "dot(rd, u_top)"}, cover = mix(${COVER.toFixed(2)}, mix(0.62, 0.90, smoothstep(-0.12, 0.0, lift)), u_lowDown);
+  o = c * (cover * u_alpha);
   gl_FragDepth = 0.0;
   if (u_hills > 0.0) { vec3 v = rd * km; float w = u_w.x + dot(u_w.yzw, v), z = u_z.x + dot(u_z.yzw, v); gl_FragDepth = clamp(z / max(w, 1e-6) * 0.5 + 0.5, 0.0, 1.0) * u_hills; }
 }`;

@@ -6,9 +6,12 @@
 // on the plane that touches the Earth at its middle, so a lookup is three
 // multiplications. Pure.
 
+import { EARTH_RADIUS_KM } from "../../../../shared/geodesic.ts";
+import { EARTH_EQUATORIAL_RADIUS_KM } from "../orbital/satDerived.ts";
+
 export type V3 = readonly [number, number, number];
 export const RAD = Math.PI / 180;
-export const EARTH_KM = 6371.0088;
+export const EARTH_KM = EARTH_RADIUS_KM;
 
 export const dirOf = (lonDeg: number, latDeg: number): V3 => { const c = Math.cos(latDeg * RAD); return [c * Math.cos(lonDeg * RAD), c * Math.sin(lonDeg * RAD), Math.sin(latDeg * RAD)]; };
 export const lonLatOf = (d: V3): [number, number] => [Math.atan2(d[1], d[0]) / RAD, Math.asin(Math.max(-1, Math.min(1, d[2] / Math.hypot(d[0], d[1], d[2])))) / RAD];
@@ -23,7 +26,7 @@ export const mosaicAt = (lon: number, lat: number): [number, number] => [((((lon
 
 // ── a geostationary satellite's own grid ────────────────────────────────────
 
-const GEO_H = 42164160, RE = 6378137, RP = 6356752.31414, E2 = 1 - (RP * RP) / (RE * RE);
+const GEO_H = 42164160, RE = EARTH_EQUATORIAL_RADIUS_KM * 1000, RP = 6356752.31414, E2 = 1 - (RP * RP) / (RE * RE);
 /**
  * The scan angles (radians, east and north) under which a satellite over
  * `subLon` sees a point at a height; null when the Earth is in the way. NOAA's

@@ -12,7 +12,7 @@ import { pool, readRange, type FetchLike } from "./bytes.ts";
 export const GFS_HOST = "https://noaa-gfs-bdp-pds.s3.amazonaws.com";
 const HOUR = 3_600_000;
 /** hPa, bottom up */
-export const LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 70] as const;
+export const AIR_LEVELS = [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 70] as const;
 const FIELDS = {
   tSkin: ["TMP", "surface"], ground: ["HGT", "surface"], z500: ["HGT", "500 mb"], land: ["LAND", "surface"],
   t2: ["TMP", "2 m above ground"], td2: ["DPT", "2 m above ground"],
@@ -67,7 +67,7 @@ async function readRun(runMs: number, fhour: number, get: FetchLike): Promise<Ai
   const url = gfsUrl(runMs, fhour), ir = await get(`${url}.idx`);
   if (!ir.ok) throw new Error(`GFS index: HTTP ${ir.status}`);
   const idx = await ir.text(), names = Object.keys(FIELDS) as AirField[];
-  const want: Array<readonly [string, string]> = [...LEVELS.map((p) => ["TMP", `${p} mb`] as const), ...names.map((n) => FIELDS[n])];
+  const want: Array<readonly [string, string]> = [...AIR_LEVELS.map((p) => ["TMP", `${p} mb`] as const), ...names.map((n) => FIELDS[n])];
   const grids = await pool(want, 6, async ([param, level]) => {
     const r = idxRange(idx, param, level);
     if (!r) throw new Error(`GFS index has no ${param} at ${level}`);
@@ -75,17 +75,17 @@ async function readRun(runMs: number, fhour: number, get: FetchLike): Promise<Ai
     if (g.ni !== NX || g.nj !== NY || !g.northFirst) throw new Error("GFS grid is not the one expected");
     return g.values;
   });
-  const t = grids.slice(0, LEVELS.length), fields = Object.fromEntries(names.map((n, i) => [n, grids[LEVELS.length + i]])) as Record<AirField, Float32Array>;
+  const t = grids.slice(0, AIR_LEVELS.length), fields = Object.fromEntries(names.map((n, i) => [n, grids[AIR_LEVELS.length + i]])) as Record<AirField, Float32Array>;
   return { runMs, validMs: runMs + fhour * HOUR, t, z: heights(t, fields.z500), fields };
 }
 
 /** Height of every pressure level, from the 500 hPa one and the air's own temperature between levels (hydrostatic balance). */
 export function heights(t: readonly Float32Array[], z500: Float32Array): Float32Array[] {
-  const mid = LEVELS.indexOf(500), out = LEVELS.map(() => new Float32Array(z500.length));
+  const mid = AIR_LEVELS.indexOf(500), out = AIR_LEVELS.map(() => new Float32Array(z500.length));
   out[mid].set(z500);
-  const thick = (a: number, i: number): number => 29.27 * 0.5 * (t[a][i] + t[a + 1][i]) * Math.log(LEVELS[a] / LEVELS[a + 1]);
+  const thick = (a: number, i: number): number => 29.27 * 0.5 * (t[a][i] + t[a + 1][i]) * Math.log(AIR_LEVELS[a] / AIR_LEVELS[a + 1]);
   for (let i = 0; i < z500.length; i++) {
-    for (let k = mid; k < LEVELS.length - 1; k++) out[k + 1][i] = out[k][i] + thick(k, i);
+    for (let k = mid; k < AIR_LEVELS.length - 1; k++) out[k + 1][i] = out[k][i] + thick(k, i);
     for (let k = mid - 1; k >= 0; k--) out[k][i] = out[k + 1][i] - thick(k, i);
   }
   return out;
@@ -99,7 +99,7 @@ export const TK0 = 180, TK_STEP = 2, TK_N = 66;
  * from the tropopause instead.
  */
 export function topTable(a: Air): Float32Array {
-  const n = NX * NY, L = LEVELS.length, out = new Float32Array(n * TK_N);
+  const n = NX * NY, L = AIR_LEVELS.length, out = new Float32Array(n * TK_N);
   const T = new Float64Array(L + 1), Z = new Float64Array(L + 1);
   for (let i = 0; i < n; i++) {
     const g = Math.max(0, a.fields.ground[i]);

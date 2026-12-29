@@ -6,10 +6,10 @@
 // It leaves the context's state as it likes; MapLibre resets its own after
 // every custom layer.
 
-import { FRAG, JOIN, SMOOTH, VERT } from "./shader.ts";
+import { CLOUD_FRAG, CLOUD_VERT, JOIN, SMOOTH } from "./shader.ts";
 import { NOISE_SIZE } from "./noise.ts";
 import { VOLUME } from "./radar.ts";
-import { dirOf, type Frame, type V3 } from "./geo.ts";
+import { EARTH_KM, dirOf, type Frame, type V3 } from "./geo.ts";
 import type { CloudPose } from "./camera.ts";
 
 type Gl = WebGL2RenderingContext;
@@ -24,7 +24,7 @@ export const BUDGET: Record<"wide" | "narrow", Budget> = {
 /** MB on the graphics chip with everything loaded, for the layer's declared budget (Law IV) */
 export const megabytes = (b: Budget): number => {
   const cube = b.world ** 2 * 6 * 4 * (4 / 3), close = b.close ** 2 * 5 * (4 / 3), rain = (b.rain[0] * b.rain[1] + b.rainNear ** 2) * VOLUME.nz;
-  return (cube + close + rain + NOISE_SIZE ** 3 * 4 + b.pixels * (2 * 4 + 4 * 8)) / 1048576;
+  return (cube + close + rain + NOISE_SIZE ** 3 * 4 + b.pixels * (2 * 4 + 4 * 8)) / 2 ** 20;
 };
 
 /** the walk goes this much past the edges, so there is some to slide in */
@@ -87,7 +87,7 @@ export class CloudRenderer {
 
   private setup(gl: Gl): void {
     // the flat map and the globe walk differently; each is compiled when it is first needed
-    this.smooth = this.pass(VERT, SMOOTH);
+    this.smooth = this.pass(CLOUD_VERT, SMOOTH);
     this.vao = gl.createVertexArray();
     this.fine = !!(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
     this.unpack();
@@ -184,7 +184,7 @@ export class CloudRenderer {
    */
   work(pose: CloudPose, w: number, h: number, sun: V3, sharp: boolean, keepOld: boolean, pass = 0): void {
     const gl = this.gl, b = this.budget, k = Math.min(1, Math.sqrt(b.pixels / Math.max(1, w * h))), W = Math.max(8, Math.round(w * k)), H = Math.max(8, Math.round(h * k)), v = pose.flat ? 1 : 0;
-    const p = (this.walk[v] ??= this.pass(VERT, FRAG(pose.flat)));
+    const p = (this.walk[v] ??= this.pass(CLOUD_VERT, CLOUD_FRAG(pose.flat)));
     this.begin(false); this.size(W, H);
     const side = sharp ? 1 : Math.min(1, Math.sqrt(b.moving / (W * H))), pw = Math.max(8, Math.round(W * side)), ph = Math.max(8, Math.round(H * side));
     const wide: CloudPose = { ...pose, right: pose.right.map((x) => x * MARGIN) as unknown as V3, up: pose.up.map((x) => x * MARGIN) as unknown as V3 }, jx = sharp ? (radical(pass + 1, 2) - 0.5) * 2 / W : 0, jy = sharp ? (radical(pass + 1, 3) - 0.5) * 2 / H : 0;
@@ -193,9 +193,9 @@ export class CloudRenderer {
     this.v3(p, "sun", sun); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun);
     gl.uniform1i(p.at("steps"), sharp ? b.steps : b.movingSteps);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
-    gl.uniform1f(p.at("nearKm"), Math.min(2.2, Math.max(0.5, pose.heightKm * 0.4)));
+    gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
     const over = pose.heightKm; gl.uniform1f(p.at("dense"), 1 + 3.5 * Math.min(1, Math.max(0, (40 - over) / 34))); gl.uniform1f(p.at("reach"), over > 400 ? 1e6 : Math.sqrt(12742 * over) + 480);
-    gl.uniform1f(p.at("seed"), sharp ? pass * 5.588238 : (this.seed = (this.seed + 7) % 64));
+    gl.uniform1f(p.at("seed"), sharp ? (pass * 0.618034) % 1 : (this.seed = (this.seed + 0.618034) % 1));
     this.square(p, "closeAt", this.squares.close); this.square(p, "rainAt", this.squares.rain); this.square(p, "rainNearAt", this.squares.rainNear);
     const units: Array<[string, number]> = [["world", gl.TEXTURE_CUBE_MAP], ["low", gl.TEXTURE_CUBE_MAP], ["close", gl.TEXTURE_2D], ["sure", gl.TEXTURE_2D], ["rain", gl.TEXTURE_3D], ["rainNear", gl.TEXTURE_3D], ["noise", gl.TEXTURE_3D]];
     units.forEach(([n, target], i) => { this.use(i, target, this.tex[n]); gl.uniform1i(p.at(n), i); });
@@ -232,7 +232,7 @@ export class CloudRenderer {
   private one(s: Shot, pose: CloudPose, vw: number, vh: number, alpha: number, hills: number): void {
     const m = s.pose, gl = this.gl;
     if (!m || m.flat !== pose.flat || alpha < 0.004) return;
-    const p = (this.join[pose.flat ? 1 : 0] ??= this.pass(VERT, JOIN(pose.flat)));
+    const p = (this.join[pose.flat ? 1 : 0] ??= this.pass(CLOUD_VERT, JOIN(pose.flat)));
     const sq = (v: V3): number => v[0] * v[0] + v[1] * v[1] + v[2] * v[2], r = m.right, u = m.up;
     const n: V3 = [r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]], deep = n[0] * m.fwd[0] + n[1] * m.fwd[1] + n[2] * m.fwd[2];
     this.begin(true);
@@ -240,7 +240,7 @@ export class CloudRenderer {
     gl.useProgram(p.program);
     this.v3(p, "fwd", pose.fwd); this.v3(p, "right", pose.right); this.v3(p, "up", pose.up);
     this.v3(p, "moved", movedKm(m, pose)); this.v3(p, "fwd0", m.fwd); this.v3(p, "right0", r, 1 / sq(r)); this.v3(p, "up0", u, 1 / sq(u)); this.v3(p, "deep0", n, DEEP / deep);
-    gl.uniform2f(p.at("part"), s.part[0], s.part[1]); gl.uniform1f(p.at("alpha"), alpha); gl.uniform1f(p.at("hills"), hills);
+    gl.uniform2f(p.at("part"), s.part[0], s.part[1]); gl.uniform1f(p.at("alpha"), alpha); this.v3(p, "top", pose.at); gl.uniform1f(p.at("lowDown"), Math.min(1, Math.max(0, (40 - pose.heightKm) / 28))); gl.uniform1f(p.at("hills"), hills);
     gl.uniform4f(p.at("z"), ...pose.z); gl.uniform4f(p.at("w"), ...pose.w);
     this.two(p, s);
     gl.viewport(0, 0, vw, vh);
@@ -262,11 +262,10 @@ export class CloudRenderer {
 export const PASSES = 8;
 const radical = (i: number, b: number): number => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
-const EARTH = 6371.0088;
 /** camera now less camera then, km, in the rays' axes */
 export function movedKm(then: CloudPose, now: CloudPose): V3 {
   if (now.flat) return [(now.at[0] - then.at[0]) * now.scale, (now.at[1] - then.at[1]) * now.scale, now.heightKm - then.heightKm];
-  const a = EARTH + now.heightKm, b = EARTH + then.heightKm;
+  const a = EARTH_KM + now.heightKm, b = EARTH_KM + then.heightKm;
   return [now.at[0] * a - then.at[0] * b, now.at[1] * a - then.at[1] * b, now.at[2] * a - then.at[2] * b];
 }
 /** the sun in the flat map's axes (east, south, up) where the camera is */
