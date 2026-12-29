@@ -17,6 +17,7 @@ import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
 import CameraWallPage from "@/pages/cameraWall";
+import PlanesPage from "@/pages/planes";
 import { Component, ReactNode, useState, useEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -168,6 +169,8 @@ function AppShell() {
       <Route path="/cameras" component={CameraWallPage} />
       <Route path="/app" component={AppDashboard} />
       <Route path="/app/:rest*" component={AppDashboard} />
+      <Route path="/planeapp" component={PlanesPage} />
+      <Route path="/planeapp/:rest*" component={PlanesPage} />
       {/* Fallback — anything else returns to landing */}
       <Route component={LandingPage} />
     </Switch>

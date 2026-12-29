@@ -50,7 +50,7 @@ test("every layer's description reads without our shorthand, and still says what
 test("line icons, not typed signs, in the panels, the Legend, the Time Machine and the viewers", () => {
   const files = ["AnalystPane", "TimeScrubber", "MapNavCluster", "MapSettings", "YearBar", "CameraViewer", "Google3dView", "LayerFinder", "RegionPicker"].map((f) => read(`../components/${f}.tsx`));
   const page = read("../pages/datamap.tsx");
-  const chrome = page.slice(page.indexOf("function TrackedPlanesPanel("), page.indexOf("export default function DataMapPage()"))
+  const chrome = page.slice(page.indexOf("function TrackedPlanesPanel("), page.indexOf("export default function DataMapPage("))
     + page.slice(page.indexOf("const renderLayerRow = "), page.indexOf("<MapNavCluster"));
   assert.ok(chrome.length > 100_000);
   for (const src of [...files, chrome]) assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""), /[▶❚⏸⟲✕▾]/);

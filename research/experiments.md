@@ -3,6 +3,20 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
+TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
+ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
+FOUND: the page of v1.0.1888 was an app of its own with its own map code, icons, card and look: 2,600 lines that copied the map page and fell behind it with every map release. Planes were icons at every zoom.
+CHANGED: /planeapp/ draws DataMapPage itself, so its search, layers button, 3D planes, card, height chart, past flights and phone sheet are the site's, and every later map fix arrives there by itself. What differs is lib/planesPage.ts: 17 layers that go with planes are listed, 5 are on at first, and its view is remembered under a key of its own (vt-planes-view), so the main map and this one never change each other.
+KEPT: the address and the home screen icon; Fleet and Schedule with their code and tests, now in the site's colors on the site's phone bar; names and dots for all 49,000 airfields (planeapp/airportNames.ts); the saved planes come only to the signed-in owner, as before; the phone's back button closes the list, then the card.
+ON A COMPUTER: the bar is a strip at the top and a list is a column beside the map.
+GONE: the look-alike map, its plane layer and worker, its card and its build. The features it had alone (labels on the owner's flying planes, arcs of past flights on the Fleet screen) go with it.
+WIRING PINS CHANGED: blackbox.test.ts and mapTidy.test.ts looked for "DataMapPage()" and now look for "DataMapPage(", because the page takes a prop.
+TESTS: planeapp 13 (5 new: the layer list, the two memories apart, a tapped flight found in the card's log, the home screen page, the airports).
+SEEN IN A BROWSER (the owner's, 18:42 ET, this build on live planes, 412 x 780): opens in 4 to 6 s, 3D planes, the card, Inspect, Fleet, a past flight from the list, Schedule, layers, back closes the list and then the card; no console error; 55 frames a second still, 24 while the map is dragged over Charlotte. At his window, 1280 x 551, it is not taken for a phone; FOUND there and changed since: the strip's buttons did not show, and an open list crowded the card, so a tap on a plane now closes the list on windows under 1700.
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert; the old page comes back with its build.
+
 ## 2026-12-28 (page check, 20:55 ET) [REPAIR] — The map gives its extra 3D surfaces back, and goes easy after two graphics failures (client/src/lib/glContexts.ts, graphicsState.ts, components/GraphicsLost.tsx new; celestialSky.ts, moonGlobe.ts, landing.tsx, datamap.tsx, deviceTier.ts) (v1.0.1975)
 TERRITORY: T-CLIENT, the map page's 3D surfaces. No layer, data source or server file.
 ASK: the owner: "Test everything in Chrome for issues like this and speed issues as well it should all run smooth". During that test his browser switched 3D off for every site until it was reopened.
