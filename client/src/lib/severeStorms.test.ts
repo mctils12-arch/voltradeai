@@ -121,4 +121,6 @@ test("a tap on a report over the outlook names the report; else the highest-risk
   assert.equal(pickStormReportHit([mrgl, slgt, rep]), rep);
   assert.equal(pickStormReportHit([mrgl, slgt]), slgt);
   assert.equal(pickStormReportHit([]), null);
+  const edge = { layer: { id: STORM_LAYER.outlookLine }, properties: { dn: 2 } };
+  assert.equal(pickStormReportHit([edge]), edge, "a tap on an area's edge opens the area");
 });

@@ -14063,7 +14063,7 @@ export default function DataMapPage() {
             const dossierKey = `borderwait:${p.port_number}:${Date.now()}`;
             setDetail({
               kind: "borderwait",
-              title: `${p.name} (${p.city}, ${p.state})`,
+              title: `${titleCaseName(p.name)} (${titleCaseName(p.city)}, ${p.state})`,
               subtitle: `${p.border || "US Border"} · worst lane: ${borderDelayLabel(p.worstDelay)}`,
               stats: lanes.slice(0, 4).map((l) => ({
                 label: borderLaneLabel(l.lane), value: borderDelayLabel(l.delay_min),
@@ -16471,9 +16471,9 @@ export default function DataMapPage() {
         const dropped = addStormLayers(map, d);
         if (!detach.length) {
           // a tap on a report also lands on the outlook under it: both handlers name the same feature
-          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook], (e: MapMouseEvent) => {
+          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook, STORM_LAYER.outlookLine], (e: MapMouseEvent & { features?: Array<{ layer?: { id?: string }; properties?: Record<string, unknown> | null }> }) => {
             const f = pickStormReportHit<{ layer?: { id?: string }; properties?: Record<string, unknown> | null }>(
-              map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }));
+              [...map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }), ...(e.features ?? [])]); // a tap on an area's edge finds nothing at the very spot
             if (!f) return;
             const c = f.layer?.id === STORM_LAYER.reports ? reportCard(Number(f.properties?.i), latest) : outlookCard(Number(f.properties?.i), latest);
             if (c) setDetail({ kind: "stormreport", ...c });

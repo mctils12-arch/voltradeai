@@ -84,7 +84,7 @@ export function reportFeatures(p: ReportsPayload | null | undefined): { type: "F
 export function outlookFeatures(p: ReportsPayload | null | undefined): { type: "FeatureCollection"; features: unknown[] } {
   return {
     type: "FeatureCollection",
-    features: (p?.outlook?.areas || []).map((a, i) => ({ type: "Feature", geometry: a.geometry, properties: { i, label: a.label, fill: a.fill, stroke: a.stroke, dn: a.dn } })),
+    features: (p?.outlook?.areas || []).map((a, i) => ({ type: "Feature", geometry: a.geometry, properties: { i, name: `Severe weather outlook: ${a.label2 || a.label}`, label: a.label, fill: a.fill, stroke: a.stroke, dn: a.dn } })),
   };
 }
 
@@ -227,7 +227,7 @@ export function pickStormReportHit<T extends { layer?: { id?: string }; properti
   let best: T | null = null;
   for (const h of hits || []) {
     if (h?.layer?.id === STORM_LAYER.reports) return h;
-    if (h?.layer?.id === STORM_LAYER.outlook && (best == null || Number(h.properties?.dn) > Number(best.properties?.dn))) best = h;
+    if ((h?.layer?.id === STORM_LAYER.outlook || h?.layer?.id === STORM_LAYER.outlookLine) && (best == null || Number(h.properties?.dn) > Number(best.properties?.dn))) best = h;
   }
   return best;
 }
