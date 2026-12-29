@@ -75,6 +75,14 @@ uniform sampler2D uHeightG, uHA, uHB;       // the planet-wide elevation, this p
 uniform vec4 uAtA, uAtB; uniform vec4 uHgt; // where the patch lies in each (offset, scale, how far it has risen); their base heights and levels of detail
 out vec2 vD; out vec3 vN; out vec3 vPos; out float vDist; out float vH;
 const float PX=${TILE_PX}., PAD=${HEIGHT_PAD}., ALL=${HEIGHT_PX}.;
+// A phone's chip may round what it blends out of these half floats to half floats again, steps of 0.2 to 0.8 m: a rover set
+// on the exact height would stand that deep in the ground. Close up (level of detail 0) the four are blended here instead,
+// in full numbers, as sampleTileM does for the rover.
+float high(sampler2D t, vec2 uv, float lod){
+  if(lod>0.) return textureLod(t,uv,lod).r;
+  vec2 p=clamp(uv*ALL-.5,0.,ALL-1.001), f=fract(p); ivec2 i=ivec2(p);
+  return mix(mix(texelFetch(t,i,0).r,texelFetch(t,i+ivec2(1,0),0).r,f.x),mix(texelFetch(t,i+ivec2(0,1),0).r,texelFetch(t,i+ivec2(1,1),0).r,f.x),f.y);
+}
 void main(){
   float dlon=aPos.x*uPatch.z, dlat=aPos.y*uPatch.z, lat=uPatch.y+dlat;
   float sh=sin(dlon*.5), sv=sin(dlat*.5), omc=2.*sh*sh;
@@ -82,8 +90,8 @@ void main(){
   vec3 up=vec3(o.xy, o.z+1.);
   vec2 g=vec2((uPatch.x+dlon)*.15915494309+.5, .5-lat*.31830988618), f=vec2(aPos.x,-aPos.y)*.5+.5;
   float hgt=uAtB.w<1.&&uAtA.w<1.?textureLod(uHeightG,g,uHLodG).r:0.;
-  if(uAtB.w>0.) hgt=mix(hgt,uHgt.y+textureLod(uHB,((uAtB.xy+f*uAtB.z)*PX+PAD)/ALL,uHgt.w).r,uAtB.w);
-  if(uAtA.w>0.) hgt=mix(hgt,uHgt.x+textureLod(uHA,((uAtA.xy+f*uAtA.z)*PX+PAD)/ALL,uHgt.z).r,uAtA.w);
+  if(uAtB.w>0.) hgt=mix(hgt,uHgt.y+high(uHB,((uAtB.xy+f*uAtB.z)*PX+PAD)/ALL,uHgt.w),uAtB.w);
+  if(uAtA.w>0.) hgt=mix(hgt,uHgt.x+high(uHA,((uAtA.xy+f*uAtA.z)*PX+PAD)/ALL,uHgt.z),uAtA.w);
   hgt*=uRelief; vH=hgt; hgt-=aPos.z*uPatch.w;
   vec3 p=o+up*hgt, c=uCam+uAxes*p;
   gl_Position=vec4(c.x*uProj.x+c.z*uProj.z, c.y*uProj.y+c.z*uProj.w, c.z*uDepth.x+uDepth.y, c.z);
@@ -351,9 +359,11 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     }
     return finishHeights(h, t);
   }
-  /** a request nobody has looked at for a moment (the camera flew on) makes way for the ones on screen. */
-  function dropStale(s: TileStreamer, t0: number): void {
-    s.nodes.forEach((n) => { if ((n.state === NodeState.REQUESTED || n.state === NodeState.DECODING) && t0 - n.lastUsedMs > 600) s.evict(n.key); });
+  /** a request nobody has looked at for a moment (the camera flew on) makes way for the ones on screen. Counted to the frame
+   *  before this one: where a frame takes longer than that moment, every request would be dropped and asked for again. */
+  let frameBefore = 0;
+  function dropStale(s: TileStreamer): void {
+    s.nodes.forEach((n) => { if ((n.state === NodeState.REQUESTED || n.state === NodeState.DECODING) && frameBefore - n.lastUsedMs > 600) s.evict(n.key); });
   }
 
   /** ground height, metres, from the finest elevation in place, as far as it has risen; `drawn` = as the chip holds it. */
@@ -429,7 +439,8 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
         if (hz > HEIGHT_LEVELS[0]) ask(wantH, "h", ancestor(t.id, hz - 2), t.screen * 0.35, t.dist);
       }
     }
-    dropStale(pictures, t0); dropStale(grounds, t0);
+    dropStale(pictures); dropStale(grounds);
+    frameBefore = t0;
     pictures.select({ wanted: Array.from(want.values()) });
     grounds.select({ wanted: Array.from(wantH.values()) });
     grounds.pumpUploads();
