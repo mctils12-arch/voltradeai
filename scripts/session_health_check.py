@@ -31,7 +31,9 @@ from the one true implementation RULE REVIEW would otherwise flag).
 Usage:
   python3 scripts/session_health_check.py [--base-url URL] [--json]
   DIAG_TOKEN must be set in the environment (silently no-ops the diag-only
-  checks if absent — /api/health alone still runs, keyless).
+  checks if absent). /api/health answers in full only with that token
+  (server/healthAnswer.ts); without it this script gets the short answer and
+  can say whether the bot runs, not why.
 
 Exit code: 0 = all clear, 1 = WARN present (non-blocking, log and move on),
 2 = ALARM present (top-of-report per CLAUDE.md Amendment 1 — surface first).
@@ -1266,8 +1268,35 @@ def alert_message(findings):
     return "\n".join(lines)
 
 
-def run_all_checks(health, daemon, diagnostic_entries, tier2_error_entries, ml,
-                    local_version=None, server_version=None, tier2_scans=None, tier2_since=None):
+def is_short_health(health):
+    """The answer /api/health gives without the operator's token
+    (server/healthAnswer.ts): status, version and bot_running, no `checks`."""
+    return isinstance(health, dict) and "bot_running" in health and "checks" not in health
+
+
+def check_short_health(health):
+    """What the short answer can and cannot say, never an OK for a check it does
+    not carry. A stopped bot with `degraded` is past the liveness limit or
+    latched, so it is an ALARM here as it is with the full answer."""
+    code = health.get("_http_status")
+    running, status = health.get("bot_running"), health.get("status")
+    out = []
+    if code is not None and not (200 <= int(code) < 300):
+        out.append(finding(ALARM, "deploy_gate", f"/api/health answered HTTP {code}: Railway would REJECT a new container; "
+                           "read it with DIAG_TOKEN for the failing gate"))
+    if running is True:
+        out.append(finding(OK, "liveness", f"bot running, status={status}"))
+    else:
+        out.append(finding(ALARM if status != "ok" else WARN, "liveness",
+                           f"BOT NOT RUNNING, status={status}; read /api/health with DIAG_TOKEN for how long and why"))
+    out.append(finding(WARN, "health_detail", "short /api/health answer: engine kill, subsystems, process faults and restarts were not read",
+                       "set DIAG_TOKEN (if it is set, the server did not accept it)"))
+    return out
+
+
+def check_health(health):
+    if is_short_health(health):
+        return check_short_health(health)
     return [
         check_deploy_gate(health),
         check_liveness(health),
@@ -1275,6 +1304,13 @@ def run_all_checks(health, daemon, diagnostic_entries, tier2_error_entries, ml,
         check_health_subsystems(health),
         check_process_faults(health),
         check_restarts(health),
+    ]
+
+
+def run_all_checks(health, daemon, diagnostic_entries, tier2_error_entries, ml,
+                    local_version=None, server_version=None, tier2_scans=None, tier2_since=None):
+    return [
+        *check_health(health),
         check_alt_data_enrichment(diagnostic_entries),
         check_daemon_memory(daemon),
         check_tier2_daemon_timeouts(
@@ -1320,7 +1356,7 @@ def _fetch_json(url, timeout=DEFAULT_TIMEOUT_S):
             body = json.loads(e.read().decode("utf-8"))
         except (ValueError, OSError, AttributeError):
             body = None
-        if isinstance(body, dict) and "checks" in body:
+        if isinstance(body, dict) and ("checks" in body or "bot_running" in body):
             print(f"[session_health_check] {url} answered HTTP {e.code} WITH a health payload — keeping it", file=sys.stderr)
             body["_http_status"] = e.code
             return body
@@ -1374,7 +1410,7 @@ def gather_ops(base_url, health, samples=5):
 def gather(base_url, diag_token, tier2_since=None):
     health = _fetch_json(f"{base_url}/api/health")
     layers = _fetch_json(f"{base_url}/api/data/layers")
-    server_version = (layers or {}).get("server_version")
+    server_version = (layers or {}).get("server_version") or (health or {}).get("server_version")
     daemon = diagnostic_entries = tier2_error_entries = ml = None
     if diag_token:
         daemon = _fetch_json(f"{base_url}/api/diag/daemon?token={diag_token}")

@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [PRODUCT] — T-DATACORE server (server/healthAnswer.ts + test, new; server/bot.ts, the /api/health answer only) — A SHORT HEALTH ANSWER, AND THE FULL ONE FOR THE OWNER AND THE OPERATOR'S CHECKS (v1.0.1971)
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+CHANGED: /api/health answers with status, server_version and bot_running. The full answer, unchanged plus those two fields, goes to the signed-in owner and to requests with header x-diag-token. The HTTP code is the same for both and is still healthGate.ts's, so Railway's probe reads what it read before. The hourly history is still written from the full checks.
+READERS, each checked: Railway (code only); the hourly sampler (code only); session_health_check.py (sends the token already; without it, it now says which checks it could not read); data_route_sweep.py (now sends the token, and never on to another host); the two boot smokes (their own token; the deploy smoke also pins what a plain probe is told); no page of the site reads it.
+FOR A SESSION: `curl -H "x-diag-token: $DIAG_TOKEN" .../api/health` for checks.*.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.

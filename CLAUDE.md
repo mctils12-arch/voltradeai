@@ -680,7 +680,9 @@ read-before-write review.
   boots the built bundle under latched-kill-switch + stale-liveness
   state and requires 200 within Railway's 60s. Diagnosing a 502 outage:
   build + boot locally FIRST (the smoke does it), never re-log "still
-  down" without the health payload's `serving.failing`.
+  down" without the health payload's `serving.failing`. The full payload
+  needs header x-diag-token (or the owner's session); without it the answer
+  is status, server_version and bot_running (server/healthAnswer.ts).
 
 - REFOCUS shipped 2026-11-05/06 (human spec: beat the S&P after tax,
   risk-adjusted, drawdown control as the edge; PRs #1633-#1684,

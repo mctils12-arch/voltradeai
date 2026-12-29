@@ -30,6 +30,7 @@
 // Exit 0 = the container would pass the gate. Exit 1 = it would be rejected.
 // Exit 2 = the smoke could not run (treated as failure by the gate script).
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -97,7 +98,9 @@ const port = await new Promise((resolve, reject) => {
 });
 
 log(`booting node dist/index.cjs on :${port} with kill switch ON + stale liveness, no broker creds, no daemon`);
-const env = { ...process.env, NODE_ENV: "production", PORT: String(port), VOLTRADE_DAEMON_ENABLED: "false" };
+// this boot's own operator token: the full /api/health answer is asked for with it (healthAnswer.ts)
+const DIAG = randomBytes(24).toString("hex");
+const env = { ...process.env, NODE_ENV: "production", PORT: String(port), VOLTRADE_DAEMON_ENABLED: "false", DIAG_TOKEN: DIAG };
 for (const k of ["ALPACA_KEY", "ALPACA_SECRET", "STRIPE_SECRET_KEY", "RESEND_KEY"]) delete env[k];
 const child = spawn("node", ["--max-old-space-size=1024", bundle], {
   cwd: repoRoot, env, detached: true, stdio: ["ignore", "pipe", "pipe"],
@@ -118,11 +121,12 @@ process.on("exit", restoreFixtures);
 process.on("SIGINT", () => { shutdown(); process.exit(2); });
 process.on("SIGTERM", () => { shutdown(); process.exit(2); });
 
-async function probe() {
+// With no headers it asks as Railway does; the full answer needs this boot's token.
+async function probe(headers = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 10_000);
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: ctrl.signal });
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: ctrl.signal, headers });
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch {}
@@ -153,9 +157,11 @@ while (Date.now() < deadline) {
 }
 
 const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+const railway = last; // what a probe with no token was told
+if (last && last.status !== 0) last = await probe({ "x-diag-token": DIAG });
 shutdown();
 
-if (last?.status === 200) {
+if (railway?.status === 200 && last?.status === 200) {
   const gates = last.json?.serving?.gates?.join("+") ?? "?";
   const status = last.json?.status ?? "?";
   const dark = last.json?.checks?.bot?.liveness?.dark;
@@ -172,6 +178,9 @@ if (last?.status === 200) {
   if (botStatus !== "killed") {
     fail(2, `fixture did not apply — checks.bot.status is ${JSON.stringify(botStatus)}, not "killed", so the latched kill switch the smoke planted was not read (did the state paths change?)`);
   }
+  const said = Object.keys(railway.json ?? {}).sort().join(",");
+  if (said !== "bot_running,server_version,status,timestamp") fail(1, `the answer without a token carries ${said}; only healthAnswer.ts's short one is expected`);
+  if (railway.json.bot_running !== false) fail(1, `bot_running is ${railway.json.bot_running} with the kill switch latched`);
   process.exit(0);
 }
 

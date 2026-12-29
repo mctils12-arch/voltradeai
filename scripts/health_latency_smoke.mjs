@@ -20,6 +20,7 @@
 // Run after deploy_gate_smoke.mjs: it reuses that build unless --build is passed.
 // Exit 0 = every answer inside the budget. 1 = an answer was late or not 200. 2 = could not run.
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -59,7 +60,9 @@ const port = await new Promise((resolve, reject) => {
 });
 // the same environment deploy_gate_smoke.mjs boots with: production mode, no broker or billing keys, no daemon
 const DROPPED_KEYS = ["ALPACA_KEY", "ALPACA_SECRET", "STRIPE_SECRET_KEY", "RESEND_KEY"];
-const env = { ...process.env, NODE_ENV: "production", PORT: String(port), VOLTRADE_DAEMON_ENABLED: "false" };
+// this boot's own operator token: the alpaca check read below is in the full answer only (healthAnswer.ts)
+const DIAG = randomBytes(24).toString("hex");
+const env = { ...process.env, NODE_ENV: "production", PORT: String(port), VOLTRADE_DAEMON_ENABLED: "false", DIAG_TOKEN: DIAG };
 for (const k of DROPPED_KEYS) delete env[k];
 log(`booting node dist/index.cjs on :${port} with the Alpaca account read made to hang`);
 const child = spawn("node", ["--max-old-space-size=1024", "--require", preload, bundle], { cwd: repoRoot, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -99,7 +102,7 @@ for (let i = 0; i < PROBES; i++) {
   const s = Date.now();
   let r;
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: ctrl.signal });
+    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: ctrl.signal, headers: { "x-diag-token": DIAG } });
     const json = await res.json().catch(() => null);
     r = { ms: Date.now() - s, status: res.status, alpaca: json?.checks?.alpaca ?? null, overall: json?.status ?? null };
   } catch (e) {

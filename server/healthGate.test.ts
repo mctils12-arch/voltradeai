@@ -155,7 +155,7 @@ test("the deadline is short next to Railway's probe: 3 s, and the handler's two 
   assert.equal(HEALTH_CHECK_DEADLINE_MS, 3000);
   const bot = fs.readFileSync(path.join(HERE, "bot.ts"), "utf8");
   const start = bot.indexOf('app.get("/api/health"');
-  const answered = bot.indexOf("res.status(httpCode).json(checks)", start);
+  const answered = bot.indexOf("res.status(httpCode).json(healthAnswer(checks,", start);
   assert.ok(start > 0 && answered > start, "health handler and its answer not found");
   const beforeAnswer = bot.slice(start, answered);
   // RATCHET: every await before the answer is one of the two deadline-bounded checks.

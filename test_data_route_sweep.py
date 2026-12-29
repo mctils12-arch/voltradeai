@@ -112,6 +112,18 @@ def test_verdicts_and_exit_code(base):
     assert [p for _, p, _ in HITS].count("/api/health") == 1
 
 
+def test_the_token_is_sent_to_the_site_and_not_to_a_redirects_other_host(monkeypatch):
+    monkeypatch.setenv("DIAG_TOKEN", "t" * 20)
+    assert sw._headers()["X-diag-token"] == "t" * 20
+    import urllib.request
+    req = urllib.request.Request("http://a.example/api/data/x", headers=sw._headers())
+    h = sw._OwnHostToken()
+    assert h.redirect_request(req, None, 302, "", {}, "http://a.example/y").has_header("X-diag-token")
+    assert not h.redirect_request(req, None, 302, "", {}, "http://b.example/y").has_header("X-diag-token")
+    monkeypatch.delenv("DIAG_TOKEN")
+    assert "X-diag-token" not in sw._headers()
+
+
 def test_a_503_with_retry_after_inside_15_min_of_boot_is_warming(base):
     UPTIME["s"] = 120
     out = run(base, [R("/api/data/warming"), R("/api/data/broken")])

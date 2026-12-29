@@ -831,6 +831,34 @@ def test_fetch_json_keeps_503_health_payload_with_status(monkeypatch):
     assert got["status"] == "degraded"
 
 
+def _short(**kw):
+    return {"timestamp": "t", "status": "ok", "server_version": "1.0.1", "bot_running": True, **kw}
+
+
+def test_short_health_says_what_it_carries_and_what_it_does_not():
+    f = {x["label"]: x for x in hc.check_health(_short())}
+    assert f["liveness"]["severity"] == hc.OK
+    assert f["health_detail"]["severity"] == hc.WARN  # never an OK for checks that were not read
+    assert "engine_kill" not in f and "restarts" not in f
+    sev = lambda h: {x["label"]: x["severity"] for x in hc.check_health(h)}
+    assert sev(_short(bot_running=False))["liveness"] == hc.WARN
+    assert sev(_short(bot_running=False, status="degraded"))["liveness"] == hc.ALARM
+    assert sev(_short(_http_status=503))["deploy_gate"] == hc.ALARM
+
+
+def test_full_health_with_the_short_fields_is_read_in_full():
+    f = [x["label"] for x in hc.check_health({**_health(), "server_version": "1", "bot_running": True})]
+    assert "engine_kill" in f and "health_detail" not in f
+
+
+def test_fetch_json_keeps_a_short_503(monkeypatch):
+    def fake_urlopen(url, timeout=0):
+        raise _FakeHTTPError(503, b'{"status":"degraded","server_version":"1.0.1","bot_running":false}')
+
+    monkeypatch.setattr(hc.urllib.request, "urlopen", fake_urlopen)
+    assert hc._fetch_json("http://x/api/health")["_http_status"] == 503
+
+
 def test_fetch_json_drops_railway_edge_fallback_502(monkeypatch):
     # Railway's own 502 page: {"status":"error","code":502,"message":...} — no
     # `checks`, so it is NOT a health payload and must stay None (the outage

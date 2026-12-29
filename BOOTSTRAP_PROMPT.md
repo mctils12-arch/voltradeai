@@ -81,7 +81,8 @@ DAILY PROMPT (most runs):
 
 "Read CLAUDE.md completely, then research/experiments.md,
 open_questions.md, and wishlist.md. Check the loop-health ratio (last 10
-session tags). Check system health via /api/health and the audit log.
+session tags). Check system health via /api/health (header
+x-diag-token: $DIAG_TOKEN for the full answer) and the audit log.
 Execute the SINGLE highest-value action per the SESSION BUDGET rules.
 Open one PR from a claude/ branch. Append a tagged session log to
 experiments.md before ending. If nothing needs doing, log [NO-ACTION]
