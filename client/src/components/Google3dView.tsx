@@ -12,7 +12,8 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, FIRST_PASS, GOOGLE_ROOT, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import "./google3dView.css";
@@ -36,7 +37,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     let renderer: WebGLRenderer;
     try { renderer = new WebGLRenderer({ antialias: surfacePixelRatio() < 2, powerPreference: "high-performance" }); }
     catch { setProblem("This device could not start 3D graphics."); return; }
-    const small = renderer.capabilities.maxTextureSize < 8192 || Math.min(el.clientWidth, el.clientHeight) < 700;
+    const small = renderer.capabilities.maxTextureSize < 8192 || isPhone(el.clientWidth, el.clientHeight, window.matchMedia("(pointer: coarse)").matches);
     const detail = detailFor(small, el.clientWidth, el.clientHeight);
     renderer.setPixelRatio(Math.min(surfacePixelRatio(), detail.pixelRatio));
     el.appendChild(renderer.domElement);
@@ -45,12 +46,12 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     scene.background = new Color(0x9cc3e6);
     const camera = new PerspectiveCamera(50, 1, 1, 1e8);
     const tiles = new TilesRenderer(GOOGLE_ROOT);
-    tiles.errorTarget = detail.errorTarget * FIRST_PASS; // the whole view first, sharp second
+    const steps = new LoadSteps(tiles, detail.errorTarget);
     tiles.lruCache.maxBytesSize = detail.maxMB * MB;
     tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
     tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
 
-    const draco = new DRACOLoader().setDecoderPath("/draco/");
+    const draco = new DRACOLoader().setDecoderPath("/draco/").preload(); // while the list of pieces is still on its way
     const copyrights = new Copyrights();
     let creditsDirty = false;
     tiles.registerPlugin({ name: "VOLTRADE_GOOGLE_PROXY", fetchData: google3dFetch(fetch.bind(window), setProblem) });
@@ -83,27 +84,32 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
 
     const controls = new GlobeControls(scene, camera, renderer.domElement);
     controls.enableDamping = true;
+    // The first pieces are whole states, whose flat faces lie kilometres above the city: the controls would
+    // lift the camera over them, everything would load for that height, and then again for the real view.
+    controls.adjustHeight = false;
     controls.setEllipsoid(tiles.ellipsoid, tiles.group);
     tiles.setCamera(camera);
 
     // the camera looks at the map's centre along the map's bearing
     const ell = tiles.ellipsoid;
     const east = new Vector3(), north = new Vector3(), up = new Vector3(), target = new Vector3(), dir = new Vector3();
+    const far = rangeForZoom(start.zoom, start.lat, el.clientHeight);
     const place = (groundM: number) => {
       const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), brg = MathUtils.degToRad(start.bearing);
-      const range = rangeForZoom(start.zoom, start.lat, el.clientHeight), tilt = MathUtils.degToRad(PITCH_DEG);
+      const tilt = MathUtils.degToRad(PITCH_DEG);
       ell.getEastNorthUpAxes(lat, lon, east, north, up);
       ell.getCartographicToPosition(lat, lon, groundM, target);
       dir.copy(north).multiplyScalar(Math.cos(brg)).addScaledVector(east, Math.sin(brg));
-      camera.position.copy(target).addScaledVector(up, range * Math.cos(tilt)).addScaledVector(dir, -range * Math.sin(tilt));
+      camera.position.copy(target).addScaledVector(up, far * Math.cos(tilt)).addScaledVector(dir, -far * Math.sin(tilt));
       camera.up.copy(up);
       camera.lookAt(target);
       camera.updateMatrixWorld();
     };
-    // ground height is unknown until tiles arrive: start from sea level, then settle once on the real ground
-    place(0);
+    // start on the map's own ground height, then settle once on Google's if that is well off
+    const ground = groundElevationSync(start.lng, start.lat) ?? 0;
+    place(ground);
     let touched = false, settled = false;
-    const onTouch = () => { touched = true; };
+    const onTouch = () => { touched = true; if (steps.touched()) choose.dirty = true; };
     renderer.domElement.addEventListener("pointerdown", onTouch);
     renderer.domElement.addEventListener("wheel", onTouch, { passive: true });
     const ray = new Raycaster();
@@ -117,10 +123,18 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     };
     tiles.addEventListener("tiles-load-end", () => {
       setReady(true);
-      if (tiles.errorTarget !== detail.errorTarget) { tiles.errorTarget = detail.errorTarget; choose.dirty = true; }
-      if (settled || touched) return;
-      const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
-      if (g != null) { settled = true; place(g); }
+      controls.adjustHeight = true;
+      choose.dirty = true;
+      if (!settled && !touched) {
+        // the lowest of five places close by: the middle of the map can be a tower's roof
+        const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), step = far * GROUND_LOOK / ell.radius.x;
+        const found = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([n, e]) => groundUnder(lat + n * step, lon + e * step / Math.cos(lat)));
+        const heights = found.filter((h): h is number => h != null), g = heights.length ? Math.min(...heights) : null;
+        settled = g != null;
+        // a new place has no rough picture under it yet: load that with the rest, not only what is on screen
+        if (g != null && Math.abs(g - ground) > far * GROUND_OFF) { place(g); steps.touched(); return; }
+      }
+      steps.loaded();
     });
     tiles.addEventListener("load-error", (e: unknown) => { if ((e as { tile?: unknown }).tile == null) setProblem((p) => p ?? "Google 3D did not load. Check your connection and try again."); });
 
@@ -141,6 +155,8 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     let resized = true;
     const size = () => {
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
+      if (camera.userData.size && camera.userData.size !== `${w}x${h}`) steps.touched(); // a turned phone shows new ground, as a move does
+      camera.userData.size = `${w}x${h}`;
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
