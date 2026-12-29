@@ -252,25 +252,30 @@ type Ctl = {
 };
 const CONTROLLERS = new WeakMap<object, Ctl>();
 const WRAPPED = Symbol.for('vt.terrainBakeBatcher.wrapped');
+/** On the wrapped function: `{ stock }`, what it runs before it decides. A module that
+ *  finishes MapLibre's own work (which ground tile shows what: loadedMap.ts J) goes in
+ *  there. Put around it instead, it would clear the pictures kept back here. */
+export const BEFORE_BATCHER = Symbol.for('vt.terrainBakeBatcher.before');
 
 /** Wrap RenderToTexture.prototype.prepareForRender once (idempotent). */
 function wrapPrototype(rtt: RttLike): boolean {
   const proto = Object.getPrototypeOf(rtt) as Record<string | symbol, unknown> | null;
   if (!proto || typeof proto.prepareForRender !== 'function') return false;
   if (proto[WRAPPED]) return true;
-  const orig = proto.prepareForRender as (this: RttLike, style: unknown, zoom: number) => void;
+  const orig = { stock: proto.prepareForRender as (this: RttLike, style: unknown, zoom: number) => void };
   proto.prepareForRender = function (this: RttLike, style: unknown, zoom: number) {
     const ctl = this.painter ? CONTROLLERS.get(this.painter as object) : undefined;
-    if (!ctl) return orig.call(this, style, zoom);
+    if (!ctl) return orig.stock.call(this, style, zoom);
     // bakes that exist going in: a tile that loses one inside prepareForRender
     // (fingerprint change) can be given it back
     const saved = new Map<TerrainTileLike, unknown[]>();
     for (const t of this.terrain.tileManager.getRenderableTiles()) {
       if (t && Array.isArray(t.rtt) && t.rtt.length > 0) saved.set(t, t.rtt);
     }
-    orig.call(this, style, zoom);
+    orig.stock.call(this, style, zoom);
     try { ctl.after(this, saved, style as StyleLike | null); } catch (e) { void e; /* never break MapLibre's frame */ }
   };
+  Object.assign(proto.prepareForRender as object, { [BEFORE_BATCHER]: orig });
   const draw = proto.renderLayer as ((this: RttLike, ...a: unknown[]) => unknown) | undefined;
   if (typeof draw === 'function') proto.renderLayer = function (this: RttLike, ...a: unknown[]) {
     const ctl = this.painter ? CONTROLLERS.get(this.painter as object) : undefined;
