@@ -129096,3 +129096,14 @@ NOT CHECKED: those three in a browser; their drawn walls are the ones on the liv
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 — [REPAIR] The 3D cities' trees cost about half as much, and look the same (v1.0.1997)
+TERRITORY: T-CLIENT, the 3D cities (treeRender.ts, one line of cityLayer.ts).
+ASK (owner, verbatim): "this should not as well slow down layers on top"; "how does it render fast smoothly?".
+FOUND (his PC, 43 layers, uptown Charlotte): the trees were the largest part of the 3D city's cost. Up to 600,000 leaves went out every frame, most under two dots wide, and which leaves and in what order was worked out again on every frame of a moving map.
+SHIPPED: leaves smaller than 2.5 dots are joined into one (`LEAF_DOTS`). While the map moves the leaves are sorted every 70 ms, not every frame (`SORT_MS`); the last move always gets a sort of its own.
+MEASURED: the owner's laptop, 43 layers on, 1280 x 551 at 1.5, 4:40 AM ET, old and new leaves in turn on one page, every frame finished (readPixels). Over uptown: 41.1 ms a frame without trees, 54.8 with the old ones, 48.7 with these, so the trees went from 13.7 to 7.6 ms. Over the houses of Fourth Ward: 39.6, 58.7 and 50.3, so from 19.1 to 10.7 ms. Two pictures of Fourth Ward, one with each, look the same (782,000 leaves drawn where 1,100,000 were).
+NOT SHOWN: more frames a second while the map moves. The laptop's screen shows a frame at every second or third of its own steps, and over uptown both land on the third (17 to 18 a second).
+FALSIFIED BY: a tree that looks thinner, blurred or flickers while the map moves.
+ROLLBACK: revert.
+STARVED: no.
