@@ -39,10 +39,13 @@ test("the head goes into the real index.html, escaped, and the front page keeps 
   assert.doesNotMatch(front, /noindex/);
 });
 
-test("the site map lists the open pages and the issues, not the account pages", () => {
+test("the site map lists the open pages and the issues, nothing behind the sign-in", () => {
   const xml = sitemapXml(ORIGIN, issues);
-  for (const p of ["/</loc>", "/app</loc>", "/developers</loc>", "/newsletter/first</loc><lastmod>2026-11-17</lastmod>"]) assert.ok(xml.includes(`${ORIGIN}${p}`), p);
-  assert.doesNotMatch(xml, /login|admin|apikeys|reset/);
+  for (const p of ["/</loc>", "/pricing</loc>", "/developers</loc>", "/newsletter/first</loc><lastmod>2026-11-17</lastmod>"]) assert.ok(xml.includes(`${ORIGIN}${p}`), p);
+  assert.doesNotMatch(xml, /login|admin|apikeys|reset|\/app<|\/map<|cameras|\/data\/|\/trade\//);
+  // what the site map offers is what a visitor without an account can open
+  for (const p of ["/app", "/map", "/cameras", "/data/drought", "/trade/taxes", "/trade/options/AAPL"]) assert.equal(head(p).noindex, true, p);
+  for (const p of ["/", "/pricing", "/developers", "/newsletter/first"]) assert.equal(head(p).noindex, undefined, p);
   for (const i of publishedIssues()) assert.match(i.date ?? "", /^\d{4}-\d{2}-\d{2}$/, i.slug);
 });
 
@@ -78,7 +81,4 @@ test("a short address says its own page's words; a symbol's page points at the p
   const t = head("/trade/options/aapl");
   assert.deepEqual([t.status, t.title, t.canonical], [200, "AAPL · Options | VolTradeAI", "/trade/options"]);
   for (const p of ["/data", "/data/nope", "/data/drought/x", "/trade", "/trade/options/not%20one", "/trade/options/%E0", "/trade/options/A/B", "/map/x", "/data/constructor"]) assert.equal(head(p).status, 404, p);
-  const xml = sitemapXml(ORIGIN, issues);
-  for (const p of ["/map", "/data/drought", "/trade/taxes"]) assert.ok(xml.includes(`<loc>${ORIGIN}${p}</loc>`), p);
-  assert.doesNotMatch(xml, /trade\/(options|watchlist)/);
 });

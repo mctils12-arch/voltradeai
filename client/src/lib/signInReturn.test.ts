@@ -61,7 +61,7 @@ test("home.tsx: the tab after sign-in comes from the rule, never a bare default"
 test("home.tsx: the browser's Back closes the sign-in view, and closing it forgets the tab that asked", () => {
   assert.match(home, /const onHash = \(\) => \{\s*closeSignIn\(\);/, "any change of address closes it before the address is read");
   assert.match(home, /const closeSignIn = \(\) => \{ setShowLogin\(false\); setSessionNotice\(null\); setPendingTab\(null\); \};/);
-  assert.match(home, /onClick=\{closeSignIn\}/, "BACK does the same");
+  assert.match(home, /if \(!authenticated\) \{ navigate\("\/"\); return; \} closeSignIn\(\);/, "BACK does the same; signed out there is no page behind it, so it leads to the front page");
 });
 
 test("home.tsx: over the map, the shell's own controls are inert and the view is drawn by SignInOverMap", () => {

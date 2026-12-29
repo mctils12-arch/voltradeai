@@ -29,6 +29,7 @@
 // the class implements dispose().
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
+import { craftShaderKind } from "../models/programCache.js";
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from "../glElev.js";
 import { mercatorToSphere, mercatorZFromAltitude } from "../orbital/occlusion.js";
 import { setGauge } from "../../render/perfMetrics.js";
@@ -401,7 +402,7 @@ export class FleetReplayLayer implements CustomLayerInterface {
   }
 
   private renderInner(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): void {
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       for (const b of [this.full, this.thin, this.conn]) b.dirty = b.verts != null;

@@ -417,7 +417,7 @@ export const API_NOTES = {
 export function apiMeta() {
   return {
     version: "v1",
-    auth: "x-api-key header (or ?api_key=). Any free account can make a preview key on /apikeys.",
+    auth: "x-api-key header (or ?api_key=). An account makes its own keys on its profile page.",
     endpoints: [
       { path: "/api/v1/tracks/:kind/:id", params: "kind=aircraft|vessels|trains; id=icao24|MMSI|train id; ?hours<=48 (default 24)", example: "/api/v1/tracks/aircraft/a1b2c3?hours=24", desc: "Recent position track from our own archive (recording since 2026-07-03). Each point is t (unix seconds, UTC), la and lo (latitude and longitude in degrees) and, for aircraft, al (altitude in metres; left out on the ground or when it was not sent). Positions are read from midnight UTC of the day before, so between 24 and 48 hours can be reached: `window` gives the stretch this answer covers. At most the newest 500 positions; `truncated` is true when older ones may be missing. For a vessel, positions from another transmitter using the same MMSI are listed apart in `other_transmitters`, and `sanity` says what was left out." },
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics (completed calls, in-port-now, medians, 3x-median anomaly flags) over the 9 imagery-verified port geofences.", preview: "/api/data/portdwell" },
@@ -1059,7 +1059,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     version: "v1",
     format: "Anthropic tool use. Send each tool's name, description and input_schema to the model; endpoint and returns_provenance are for the code that makes the call. Add ?format=openai or ?format=mcp for the other two shapes.",
     base_url: baseUrl,
-    auth: "Send x-api-key on every call (any free account can make a preview key on /apikeys). This spec is public; the data behind each tool requires a key.",
+    auth: "Send x-api-key on every call (a voltradeai.com account makes its own keys). This spec is public; the data behind each tool requires a key.",
     ground_truth_note: "Every tool returns observed, archived measurements carrying provenance and a generated_at timestamp — built to ground AI agents in what is physically true rather than model-generated plausibility.",
     tools,
     license_marks: LICENSE_MARKS,

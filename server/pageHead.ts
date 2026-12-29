@@ -4,7 +4,7 @@
 // address that does not exist answered with a success code.
 import type { Express, Request, Response } from "express";
 import { PAGES, SITE_NAME } from "../shared/pages";
-import { listedShortLinks, openShortLink } from "../shared/shortLinks";
+import { openShortLink } from "../shared/shortLinks";
 import { siteOrigin } from "./accountGuards";
 import { loadAllIssues } from "./newsletter";
 
@@ -16,20 +16,20 @@ const flat = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
 export function headFor(pathname: string, issues: () => readonly Issue[]): Head {
   const p = flat(pathname);
   if (p === "/") return { status: 200, canonical: "/" };
-  if (p === "/app" || p.startsWith("/app/")) return { status: 200, canonical: "/app" };
+  if (p === "/app" || p.startsWith("/app/")) return { status: 200, canonical: "/app", noindex: true };
   const own = p.startsWith("/planeapp/") ? "/planeapp" : p; // its lists have addresses of their own
   const page = Object.hasOwn(PAGES, own) ? PAGES[own] : undefined;
   if (page) {
-    return { status: 200, title: `${page.name} | ${SITE_NAME}`, description: page.about, canonical: own, ...(page.personal ? { noindex: true as const } : {}) };
+    return { status: 200, title: `${page.name} | ${SITE_NAME}`, description: page.about, canonical: own, ...(page.personal || page.account ? { noindex: true as const } : {}) };
   }
   const slug = /^\/newsletter\/([^/]+)$/.exec(p)?.[1];
   if (slug) {
     const issue = issues().find((i) => encodeURIComponent(i.slug) === slug || i.slug === slug);
     if (issue) return { status: 200, title: issue.title.includes(SITE_NAME) ? issue.title : `${issue.title} | ${SITE_NAME}`, description: issue.excerpt || issue.subtitle, canonical: p };
   }
-  // a symbol's page points search engines at the page itself: one entry, not one for every symbol
+  // the app's own pages need an account (server/accountGate.ts): a shared link still says what it opens
   const link = openShortLink(p);
-  if (link) return { status: 200, title: `${link.name} | ${SITE_NAME}`, description: link.about, canonical: link.page };
+  if (link) return { status: 200, title: `${link.name} | ${SITE_NAME}`, description: link.about, canonical: link.page, noindex: true };
   return { status: 404, title: `Page not found | ${SITE_NAME}`, noindex: true };
 }
 
@@ -60,8 +60,8 @@ export function withHead(html: string, head: Head, origin: string): string {
 }
 
 export function sitemapXml(origin: string, issues: readonly Issue[]): string {
-  const open = Object.entries(PAGES).filter(([, p]) => !p.personal).map(([path]) => path).concat(listedShortLinks()).map((path) => ({ path, day: undefined as string | undefined }));
-  const all = [{ path: "/", day: undefined as string | undefined }, { path: "/app", day: undefined as string | undefined }, ...open,
+  const open = Object.entries(PAGES).filter(([, p]) => !p.personal && !p.account).map(([path]) => ({ path, day: undefined as string | undefined }));
+  const all = [{ path: "/", day: undefined as string | undefined }, ...open,
     ...issues.map((i) => ({ path: `/newsletter/${encodeURIComponent(i.slug)}`, day: /^\d{4}-\d{2}-\d{2}$/.test(i.date ?? "") ? i.date : undefined }))];
   const rows = all.map((u) => `  <url><loc>${attr(origin + u.path)}</loc>${u.day ? `<lastmod>${u.day}</lastmod>` : ""}</url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${rows.join("\n")}\n</urlset>\n`;

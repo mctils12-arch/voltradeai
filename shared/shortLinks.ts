@@ -82,7 +82,7 @@ export const TRADE_PAGES: Readonly<Record<string, TradePageLink>> = {
   watchlist: { name: "Watchlist", at: "watchlist", about: "The stocks you follow, with their latest prices." },
 };
 
-export const MAP_PAGE: LinkedPage = { name: "Live map", about: "The world on one live 3D map: aircraft, ships, satellites, power, weather and more. Free to look at, no account needed." };
+export const MAP_PAGE: LinkedPage = { name: "Live map", about: "The world on one live 3D map: aircraft, ships, satellites, power, weather and more. You need an account, and some features are free." };
 
 // the same shape lib/activeTicker.ts accepts
 const SYMBOL = /^[A-Z][A-Z0-9.\-]{0,9}$/;
@@ -126,7 +126,7 @@ export function shortLinkFor(hash: string): string | null {
   return null;
 }
 
-/** The addresses the site map offers: every page that shows something as it opens. */
+/** Every short address whose page shows something as it opens. They need an account, so the site map leaves them out. */
 export const listedShortLinks = (): string[] => [
   "/map",
   ...Object.keys(DATA_PAGES).map((id) => `/data/${id}`),

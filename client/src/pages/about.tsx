@@ -107,8 +107,8 @@ export default function AboutPage() {
         <h2>How we make money</h2>
         <p>
           A flat monthly subscription. <strong>$30/month</strong> or
-          <strong> $300/year</strong> for Pro. The free tier
-          is genuinely free: no credit card, no data resale, no upsell traps.
+          <strong> $300/year</strong> for Pro. Some features
+          are free with an account, and they need no credit card.
           We make money when our paid users get enough value to stay.
         </p>
         <p>

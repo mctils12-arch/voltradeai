@@ -460,12 +460,7 @@
 "bull_pct": 70.0,
 "reddit_buzz": 0.5,
 "trend_spike": 1.0,
-"contrarian_flag": null,
-"sources": {
-"stocktwits": true,
-"reddit": false,
-"trends": false
-}
+"contrarian_flag": null
 },
 "earnings_intel": {
 "timing": "AMC",
@@ -930,12 +925,7 @@
 "bull_pct": 70.0,
 "reddit_buzz": 0.5,
 "trend_spike": 1.0,
-"contrarian_flag": null,
-"sources": {
-"stocktwits": true,
-"reddit": false,
-"trends": false
-}
+"contrarian_flag": null
 },
 "earnings_intel": {
 "timing": "AMC",

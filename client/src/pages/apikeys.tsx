@@ -5,6 +5,7 @@ import { extractErrorMessage } from "@/lib/errorText";
 import { Button, Figure, Notice } from "@/components/house";
 import "../house.account.css";
 import { dayWords } from "@/lib/dayWords";
+import { PlaneKeyPanel } from "./planeKey";
 
 /**
  * /account/api-keys — self-serve preview API key management (PLATFORM
@@ -15,7 +16,7 @@ import { dayWords } from "@/lib/dayWords";
  * the SAME limits, nothing more. Full docs live on /developers.
  */
 
-interface AuthMe { authenticated: boolean; email?: string }
+interface AuthMe { authenticated: boolean; email?: string; isOwner?: boolean }
 interface ApiKeySummary {
   id: number;
   label: string;
@@ -138,7 +139,7 @@ export default function ApiKeysPage() {
       <div className="vt-dev-page vt-h-acct">
         <header className="vt-h-acct-head">
           <h1>My API keys</h1>
-          <p>Log in to make preview API keys bound to your account. They are free during the preview, with no waitlist.</p>
+          <p>Log in to make preview API keys for your account. They are free during the preview.</p>
           <Link href="/login?next=/apikeys" className="vt-h-btn" data-kind="primary">Log in</Link>
         </header>
       </div>
@@ -265,6 +266,8 @@ export default function ApiKeysPage() {
           </p>
         )}
       </section>
+
+      {me.isOwner && <PlaneKeyPanel />}
 
       <section className="vt-h-acct-sec">
         <header><h2>Billing</h2></header>

@@ -77,7 +77,7 @@ class TestLiveRepoCount(unittest.TestCase):
     def test_live_tree_matches_pinned_baseline(self):
         result = compute()
         self.assertEqual(
-            result["count"], 163,  # 2026-12-27: 237 -> 163, the other pages take their colours from tokens; 2026-12-27: 352 -> 237, the Trade panels take their colours from tokens; 356 -> 354 with the twelve map layers; 2026-10-16 bot page v2: the legacy bot.tsx (41 off-token hexes) is gone (361); 2026-11-18 STALENESS AUDIT: unimported client modules removed (TradingActivity.tsx, not-found.tsx, ui/chart.tsx) (356)
+            result["count"], 148,  # 2026-12-29: 163 -> 148, the redrawn sign-in screen; 2026-12-27: 237 -> 163, the other pages take their colours from tokens; 2026-12-27: 352 -> 237, the Trade panels take their colours from tokens; 356 -> 354 with the twelve map layers; 2026-10-16 bot page v2: the legacy bot.tsx (41 off-token hexes) is gone (361); 2026-11-18 STALENESS AUDIT: unimported client modules removed (TradingActivity.tsx, not-found.tsx, ui/chart.tsx) (356)
             "hardcoded_palette_hex regressed or improved — if this is a real "
             "fix, lower ci/counter_baseline.txt's pin in the same PR; if it "
             "grew, remove the new hardcoded hex and reference the CSS var "

@@ -11,12 +11,13 @@ import "../house.account.css";
  * over the live /api/v1 surface: the endpoint reference and every "try it"
  * sample render straight off /api/v1/meta and the live cache each endpoint
  * actually serves — the page can't drift from reality because it never
- * hardcodes a response. Waitlist capture (email only) and the API pricing
- * draft stay clearly marked NOT FOR SALE YET.
+ * hardcodes a response. An account makes its own keys on /profile
+ * (2026-12-28); the API pricing draft stays clearly marked NOT FOR SALE YET.
+ * Data that may be passed on comes first, each endpoint saying which it is.
  *
  * MONETIZATION TRIPWIRE: nothing here bills, prices, or gates payment —
  * tiers render as a live preview of /api/v1/meta's own limits for human
- * review; anyone logged in makes free "dev" keys on /apikeys
+ * review; an account makes free "dev" keys on /profile or /apikeys
  * (server/apiKeyAccounts.ts), the higher tiers are set by hand
  * (API_PRODUCT_KEYS). DESIGN.md applies: theme tokens, three
  * widths, designed empty/error states, no bare spinners.
@@ -27,6 +28,7 @@ import "../house.account.css";
 // that document's shape is enforced in ONE validated gate instead of scattered
 // optional-chaining.
 import { ERROR_SAMPLE, WRAPPER_SAMPLE, curlLine, isNotReady, previewUrl, sampleText } from "@/lib/apiSamples";
+import { markOf, mayPassOn } from "@/lib/apiFamilies";
 import { parseApiMetaDoc, tierLimit, type ApiMetaDoc, type MetaEndpoint } from "@/lib/apiMetaGuard";
 
 type RunState =
@@ -90,8 +92,6 @@ export default function DevelopersPage() {
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [graphQueries, setGraphQueries] = useState<Record<string, GraphQuery>>({});
   const [copied, setCopied] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [wlState, setWlState] = useState<"idle" | "sending" | "done" | "dup" | "error">("idle");
 
   useEffect(() => {
     // parseApiMetaDoc rejects non-2xx responses and wrong shapes (JSON error
@@ -114,7 +114,11 @@ export default function DevelopersPage() {
       : previewUrl(e);
     setRuns((r) => ({ ...r, [e.path]: { status: "loading" } }));
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: "include" });
+      if (res.status === 401) { // live examples read the site's own data, which needs an account
+        setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "Sign in to run a live example." } }));
+        return;
+      }
       const data = await res.json();
       if (!res.ok && !isNotReady(data)) throw new Error(String(res.status)); // an error body is not a sample
       setRuns((r) => ({ ...r, [e.path]: { status: "done", data } }));
@@ -130,23 +134,6 @@ export default function DevelopersPage() {
     }).catch(() => {});
   };
 
-  const joinWaitlist = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWlState("sending");
-    try {
-      const r = await fetch("/api/waitlist", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, source: "developers" }),
-      });
-      const d = await r.json();
-      if (!r.ok) setWlState("error");
-      else setWlState(d.status === "duplicate" ? "dup" : "done");
-    } catch {
-      setWlState("error");
-    }
-  };
-
   return (
     <div className="vt-dev-page vt-h-acct">
       <header className="vt-h-acct-head">
@@ -155,8 +142,7 @@ export default function DevelopersPage() {
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
           SEC filings, fire detections, and satellite readings, continuously,
           from day one. The archive nobody can back-buy is opening as a data
-          API. <strong>Anyone with a free account can make a key</strong> on
-          the <Link href="/apikeys">API keys page</Link>. The key works right away.
+          API. <strong>Your account makes its own keys.</strong>
         </p>
         <p>
           We are not a basemap competitor: the atlas layers rest on the same
@@ -193,13 +179,13 @@ export default function DevelopersPage() {
             <Group title="What an answer looks like">
               <p className="vt-h-body">
                 Every keyed address answers in the same wrapper, and what you asked for is inside data.
-                The live examples below show that inside part, from the open copies this site uses.
+                The live examples below show that inside part, from the copies this site uses.
                 Those can carry a few extra fields, such as kind and source.
               </p>
               <pre className="vt-dev-code" style={{ margin: "10px 0" }}>{sampleText(WRAPPER_SAMPLE)}</pre>
             </Group>
             <div className="vt-h-acct-endpoints">
-              {meta.endpoints.map((e) => {
+              {[...meta.endpoints].sort((a, b) => Number(mayPassOn(b.path, meta.license_marks)) - Number(mayPassOn(a.path, meta.license_marks))).map((e) => {
                 const run = runs[e.path] || { status: "idle" as const };
                 const queryable = hasEntityParam(e);
                 const query = graphQueries[e.path] ?? { entity: "", hops: DEFAULT_HOPS };
@@ -207,6 +193,9 @@ export default function DevelopersPage() {
                 return (
                   <article className="vt-h-acct-endpoint" key={e.path}>
                     <h3><span>GET</span><code>{e.path}</code></h3>
+                    {markOf(e.path, meta.license_marks) && (
+                      <p className="vt-h-note">{mayPassOn(e.path, meta.license_marks) ? "You may pass this data on, with its credit line." : "For your own use, not to pass on."}</p>
+                    )}
                     <p>{endpointLine(e.path, e.desc)}</p>
                     {hasFullNotes(e.path, e.desc) && <Explain label="Full technical notes"><p>{stripPictographs(e.desc)}</p></Explain>}
                     {e.params !== "-" && <p className="vt-h-note">Parameters: <code>{e.params}</code></p>}
@@ -337,37 +326,18 @@ export default function DevelopersPage() {
         </div>
       </section>
 
-      <section className="vt-h-acct-sec" id="waitlist">
-        <header><h2>Get a free key, or leave your email</h2></header>
+      <section className="vt-h-acct-sec" id="keys">
+        <header><h2>Get a key</h2></header>
         <div className="vt-h-acct-text">
+          <ol>
+            <li><Link href="/login?new=1&next=/profile">Create an account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
+            <li>On <Link href="/profile">your profile</Link>, make a key and copy it. It&rsquo;s shown once.</li>
+            <li>Send it with each request as the <code>x-api-key</code> header.</li>
+          </ol>
           <p>
-            Log in or create a free account, then{" "}
-            <Link href="/apikeys">make your own key</Link>. It works right away,
-            at the Developer limits shown above. If you would rather hear from us
-            about the API, leave an email below. We collect nothing else here,
-            and no payment details.
+            Questions, or need more than these limits? Write to <a href="mailto:hello@voltradeai.com">hello@voltradeai.com</a>.
           </p>
         </div>
-        {wlState === "done" ? (
-          <p className="vt-h-acct-ok" role="status">Your email is on the list.</p>
-        ) : wlState === "dup" ? (
-          <p className="vt-h-acct-ok" role="status">Your email was already on the list.</p>
-        ) : (
-          <form className="vt-h-acct-form" onSubmit={joinWaitlist}>
-            <label className="vt-h-field">
-              Email
-              <input
-                type="email" required placeholder="you@company.com" value={email}
-                className="vt-h-input" aria-label="Email for API waitlist"
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </label>
-            <Button type="submit" kind="primary" disabled={wlState === "sending"}>
-              {wlState === "sending" ? "Joining…" : "Join waitlist"}
-            </Button>
-          </form>
-        )}
-        {wlState === "error" && <Notice tone="bad">Couldn't save that. Try again in a moment.</Notice>}
       </section>
 
       <footer className="vt-h-acct-foot">

@@ -59,10 +59,11 @@
  */
 import fs from "fs";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, heartbeatStore, zonedParts, type JobRun } from "./jobHeartbeat";
 import { catchupDecision, gateCatchupFlag } from "./gateCatchup";
 import { WATCHLIST, lookupGithubOrgHistory, type GithubActivityRecord } from "./githubOrgActivity";
-import { isoWeekKey, type RunOutcome } from "./walkforward";
+import { finishedWeek, isoWeekKey, type RunOutcome } from "./walkforward";
 import { BARS_FALLBACK_FEED, resolveHistoricalBarsFeed } from "./alpacaFeed";
 import { vendorMsgClass } from "./barsCoverage";
 import { clusterMeanTTest, survivesAtCrit005, type ClusterTTestResult } from "../scripts/statsUtils";
@@ -559,7 +560,7 @@ export function githubGate2Status(env: Record<string, string | undefined> = proc
 
 let booted = false;
 
-/** Weekly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Weekly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootGithubGate2(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -570,8 +571,10 @@ export function bootGithubGate2(env: NodeJS.ProcessEnv = process.env): void {
     const root = githubGate2Root(env);
     let free: number | null = null;
     try { const s = fs.statfsSync(root.startsWith("/data") ? "/data" : path.dirname(root)); free = Number(s.bavail) * Number(s.bsize); } catch { free = null; }
+    const latest = githubGate2Latest(root);
+    if (!lastAttemptWeek) lastAttemptWeek = finishedWeek(latest?.generated_at, Date.now());
     const d = decideGithubGate2(Date.now(), {
-      enabled: githubGate2Flag(env).on, latest: githubGate2Latest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
+      enabled: githubGate2Flag(env).on, latest, lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
       catchup: { enabled: gateCatchupFlag(env).on, runs: heartbeatStore().snapshot().jobs.github_gate2_weekly },
     });
     if (d.action === "idle") return;
@@ -592,5 +595,6 @@ export function bootGithubGate2(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("github_gate2_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, GITHUB_GATE2_TICK_MS).unref?.();
 }

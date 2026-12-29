@@ -54,7 +54,7 @@ test("the drop-downs are buttons a keyboard can work, and claim no menu keys the
 
 test("signing out drops every cached answer", () => {
   const out = home.slice(home.indexOf("const handleLogout"), home.indexOf("const isTradeTab"));
-  assert.match(out, /setQueryData\(\["\/api\/auth\/me"\], \{ authenticated: false \}\);\s*setActiveTab\("analyze"\);[\s\S]{0,160}queryClient\.removeQueries\(\{ predicate: \(q\) => q\.queryKey\[0\] !== "\/api\/auth\/me" \}\);/);
+  assert.match(out, /await apiRequest\("POST", "\/api\/auth\/logout"\);[\s\S]*return;\s*\}\s*forgetChat\(\);\s*window\.location\.assign\("\/"\);/, "a full load of the front page: nothing the account saw stays, and a refused sign-out keeps the page");
 });
 
 test("the four standalone owner buttons are gone from the desktop nav", () => {

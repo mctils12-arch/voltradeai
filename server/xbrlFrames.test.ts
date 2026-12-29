@@ -231,6 +231,17 @@ test("the tick runs the night once, marks the ET day, and stays off when switche
   assert.equal(xbrlFramesEnabled({}), true);
 });
 
+test("a night whose two reads were each cut by a release is read a third time", async () => {
+  const base = tmp();
+  const dir = xbrlDir(base);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "_run.json"), JSON.stringify({ attempt_day: "2026-11-21", attempts: XBRL_MAX_ATTEMPTS_PER_DAY, attempt_open: true, completed_day: null }));
+  const d = deps(sec({ [ROSTER[0].url]: [row(1, 10)] }, []), N1, { baseDir: base });
+  assert.equal((await xbrlTick(d, { DATA_DIR: base }))?.status, "ok");
+  const run = loadRunFile(dir);
+  assert.deepEqual([run.attempts, run.attempt_open, run.completed_day], [2, false, "2026-11-21"]);
+});
+
 test("old day files are compressed and still read back whole", async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "2026-11-10.jsonl"), '{"a":1}\n{"a":2}\n');

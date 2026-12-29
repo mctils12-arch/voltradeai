@@ -44,6 +44,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { SAT_STRIDE, readSatAt } from './satBuffer.js';
 import { cameraFromClippingPlane, type Vec3 } from './occlusion.js';
 import type { SatPositionsMessage } from './satWorker.js';
@@ -582,8 +583,9 @@ export class SatLayer implements CustomLayerInterface {
     this.endLabelRest?.();
     this.endLabelRest = restLabels(map, this.now);
     this.buffer = gl.createBuffer();
-    // Program is compiled lazily in render() — it needs the projection
-    // shaderData (prelude/variant), which is only available per-frame.
+    // The program is taken in render(). Begun now, it is there when the first
+    // zoom out needs it (a flat-only map builds it in render()).
+    beginGlobeProgram(gl, map, VERT_SRC, FRAG_SRC);
     this.uploadedFloats = -1;
     if (this.data) this.dataDirty = true; // data set before add -> upload on first render
   }
@@ -632,7 +634,7 @@ export class SatLayer implements CustomLayerInterface {
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (!this.data || this.total === 0) return; // re-narrow for TS (render() already guarded)
     const data = this.data;
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
     }
@@ -1095,22 +1097,25 @@ export class SatLayer implements CustomLayerInterface {
       gl.deleteProgram(this.program);
       this.program = null;
     }
-    const vs = this.mkShader(gl, gl.VERTEX_SHADER, VERT_SRC(prelude, define));
-    const fs = this.mkShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('SatLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('SatLayer: program link failed: ' + log);
+    let p = takeProgram(gl, VERT_SRC(prelude, define), FRAG_SRC);
+    if (!p) {
+      const vs = this.mkShader(gl, gl.VERTEX_SHADER, VERT_SRC(prelude, define));
+      const fs = this.mkShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('SatLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('SatLayer: program link failed: ' + log);
+      }
+      // Shaders can be freed once linked.
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    // Shaders can be freed once linked.
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-
     this.program = p;
     this.cachedVariant = variant;
     this.aData = gl.getAttribLocation(p, 'a_data');

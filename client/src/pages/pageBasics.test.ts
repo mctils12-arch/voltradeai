@@ -17,9 +17,11 @@ test("an address with no page says so, instead of showing the front page", () =>
 });
 
 test("every box on the sign-in page has a name, and says what a password manager should put in it", () => {
-  const inputs = read("login.tsx").match(/type="(?:email|password)"[^\n]*/g) ?? [];
-  assert.ok(inputs.length >= 8, `found ${inputs.length}`);
-  for (const i of inputs) { assert.match(i, /aria-label="/); assert.match(i, /autoComplete="(?:username|email|current-password|new-password)"/); }
+  const page = read("login.tsx"), inputs = page.match(/<Field [^\n]*type="(?:email|password)"[^\n]*/g) ?? [];
+  assert.ok(inputs.length >= 4, `found ${inputs.length}`);
+  assert.equal((page.match(/<input\b/g) ?? []).length, 2, "every box is a Field, apart from the tick for staying signed in");
+  assert.match(page, /<label htmlFor=\{`signin-\$\{input\.name\}`\}>\{label\}<\/label>[\s\S]*<input id=\{`signin-\$\{input\.name\}`\}/);
+  for (const i of inputs) { assert.match(i, /label="/); assert.match(i, /autoComplete="(?:username|email|current-password|new-password)"/); }
 });
 
 test("a Source link opens a page people can read, not the address our server reads from", () => {

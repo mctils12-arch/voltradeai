@@ -2460,7 +2460,7 @@ def analyze_ticker(ticker_symbol):
         "float_shares":   int(float_shares) if float_shares else None,
         "short_ratio":    short_ratio,
         "short_pct_float": short_pct_float,
-        "short_date":     page_figures.short_interest_date(info) if PAGE_READ else None,
+        **({"short_date": page_figures.short_interest_date(info)} if PAGE_READ else {}),
         # Calendar
         "earnings_date":  earnings_date,
     }
@@ -2472,11 +2472,13 @@ def analyze_ticker(ticker_symbol):
         sentiment_data = get_sentiment(ticker_symbol)
         if PAGE_READ:
             sentiment_data = rescore_sentiment(sentiment_data)
+        else:
+            sentiment_data.pop("sources", None)  # the bot's read keeps the fields it had
     except Exception:
         sentiment_data = {
             "score": 50, "signal": "Neutral", "bull_pct": 50.0,
             "reddit_buzz": 0.5, "trend_spike": 1.0, "contrarian_flag": None,
-            "sources": {"stocktwits": False, "reddit": False, "trends": False},
+            **({"sources": {"stocktwits": False, "reddit": False, "trends": False}} if PAGE_READ else {}),
         }
 
     # Apply contrarian flag now that short_pct_float is available

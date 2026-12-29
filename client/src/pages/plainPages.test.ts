@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { safeNext } from "../lib/account";
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\s+/g, " ");
 const contact = read("./contact.tsx");
 const apikeys = read("./apikeys.tsx");
@@ -20,8 +21,9 @@ test("the contact form never claims the message was sent, and shows the address"
 
 test("logging in from the API keys page comes back to it", () => {
   assert.match(apikeys, /<Link href="\/login\?next=\/apikeys"/);
-  const app = read("../App.tsx");
-  assert.match(app, /next && next\.startsWith\("\/"\) && !next\.startsWith\("\/\/"\) \? next : "\/app"/, "the login route follows internal paths only");
+  assert.match(read("../App.tsx"), /safeNext\(window\.location\.search\)/);
+  assert.equal(safeNext("?next=/apikeys"), "/apikeys");
+  for (const out of ["//evil.example", "/\\evil.example", "https://evil.example"]) assert.equal(safeNext(`?next=${encodeURIComponent(out)}`), "/app", "the login route follows internal paths only");
 });
 
 test("the API keys page carries no internal billing notes and no promise", () => {
@@ -29,10 +31,10 @@ test("the API keys page carries no internal billing notes and no promise", () =>
   assert.match(apikeys, /There is no charge for the keys on this page/);
 });
 
-test("the developers page says a free account can make a key, as the server does", () => {
+test("the developers page says an account can make a key, as the server does", () => {
   const visible = developers.replace(/\/\*\*.*?\*\//g, "");
   assert.doesNotMatch(visible, /invite-only|when preview keys open up|meta\.auth/);
-  assert.match(visible, /Anyone with a free account can make a key/);
+  assert.match(visible, /Your account makes its own keys/);
   const routes = read("../../../server/routes.ts");
   assert.match(routes, /app\.post\("\/api\/account\/api-keys", requireAuth\(/, "being logged in is the only condition");
   assert.match(read("../../../server/apiKeyAccounts.ts"), /SELF_SERVE_TIER = "dev"/, "at the Developer limits the page names");

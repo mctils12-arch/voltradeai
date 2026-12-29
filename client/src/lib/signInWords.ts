@@ -1,6 +1,4 @@
-// What the sign-in page says after "Send reset link".
-export const RESET_SENT = "If an account uses this email, a link is on its way.";
-
+// What the server said to "Send the link" on the sign-in page.
 /** Sent only when the server said so; any other answer is shown as what it is. */
 export function resetAnswer(httpOk: boolean, body: unknown): { sent: true } | { sent: false; error: string } {
   const b = (body ?? {}) as { ok?: unknown; error?: unknown };

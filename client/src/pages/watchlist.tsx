@@ -166,7 +166,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
 
   return (
     <div>
-      {!isLoggedIn && <Notice>Create a free account to save your watchlist across sessions.</Notice>}
+      {!isLoggedIn && <Notice>Create an account to save your watchlist across sessions.</Notice>}
 
       {/* Price error display (Bug 8) */}
       {priceError && (

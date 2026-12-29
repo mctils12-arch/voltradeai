@@ -65,7 +65,7 @@ test("wiring: the shell answers, both panels link, and signing out forgets the c
   assert.match(pane, /\{\.\.\.signInLinkProps\}/);
   assert.match(pane, /keepChat\(next\)/);
   const box = page.slice(page.indexOf("function TrackedPlanesPanel("), page.indexOf("function ServiceLegend("));
-  assert.equal((box.match(/\{\.\.\.signInLinkProps\}/g) || []).length, 2, "in the owner-only line and beside a refused change");
+  assert.equal((box.match(/\{\.\.\.signInLinkProps\}/g) || []).length, 1, "beside a refused change; everyone on the map is signed in, so the owner-only line offers none");
   assert.match(box, /setProblem\(trackedProblem\("remove", tail,/);
   assert.match(box, /onSignedIn\(\(\) => \{ setProblem\(null\); void load\(\); \}\)/);
 });
