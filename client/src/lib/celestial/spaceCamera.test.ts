@@ -459,6 +459,24 @@ test("OWNER 2026-12-29 (then what about mars): a rover is flown to on its lit si
   s.h.dispose();
 });
 
+test("Inspect after Fly to ends as far from the rover as Inspect alone, though finer ground came in while the view stood still", async () => {
+  const { craftSizeM, liftM, siteCraft } = await import("./moonCraft.ts"), { MARS_SET } = await import("./marsCraft.ts");
+  const c = siteCraft("curiosity", MARS_SET)!, size = craftSizeM(c, MARS_SET), lift = liftM(c.lon, c.lat, MARS_SET);
+  const up: number[] = [];
+  try {
+    for (const change of [0, -5]) {
+      ground.m = -3000; const s = await rig();
+      s.h.flyToSite("curiosity"); s.run(8000);
+      ground.m += change;                                                // no frame is drawn between this and the press
+      s.h.flyToSite("curiosity", "inspect"); s.run(7000);
+      up.push(marsKm(s.view()) * 1000 - ground.m);
+      s.h.dispose();
+    }
+    assert.ok(Math.abs(up[0] - up[1]) < 0.2, `${up.map((x) => x.toFixed(2))} m`);
+    assert.ok(up[0] > lift && up[0] < lift + size * 2.4);
+  } finally { ground.m = 0; }
+});
+
 test("on Mars Inspect goes as low as the pictures are sharp and no lower where nothing stands, and Orbit circles the site", async () => {
   const s = await rig();
   s.h.flyToSite("schiaparelli", "inspect"); s.run(7000);

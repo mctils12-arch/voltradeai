@@ -21,7 +21,7 @@ test("every craft on Mars has its model file, at the size the file says", () => 
     assert.ok(Math.abs(Math.max(...row.sizeM) - size) < 0.02, `${id} ${row.sizeM} vs ${size}`);
     assert.ok(Math.abs(row.sizeM[2] - height) < 0.02, `${id} height`);
     assert.ok(existsSync(new URL(`${id}.vtm`, dir)));
-    assert.ok(row.bytes < 400_000, `${id} is ${row.bytes} bytes`);
+    assert.ok(row.bytes < 550_000, `${id} is ${row.bytes} bytes`);
     assert.ok(/public domain|own work/.test(row.licence));
   }
   for (const c of MARS_SET.spots) assert.ok(MARS_SET.sizes[c.model], c.model);

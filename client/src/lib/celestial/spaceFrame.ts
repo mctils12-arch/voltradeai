@@ -4170,10 +4170,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   /** Finer ground arriving under a still camera raises or lowers it with the ground: beside a lander twenty metres are the
    *  difference between standing next to it and standing in it. A flight's goal moves the same way. */
+  const standHeight = (id: string, at: { lon: number; lat: number }): number =>
+    (globeOf(id)?.heightM(at.lon, at.lat) ?? 0) + (CRAFT[id] && apolloSitesOn && globeOn(id) ? liftM(at.lon, at.lat, CRAFT[id]) : 0);
   function rideGround(): void {
     const id = flight ? flight.toId : focusId, g = globeOf(id);
     if (!g) { rideAt = null; return; }
-    const high = (at: { lon: number; lat: number }): number => g.heightM(at.lon, at.lat) + (CRAFT[id] && apolloSitesOn && globeOn(id) ? liftM(at.lon, at.lat, CRAFT[id]) : 0);
+    const high = (at: { lon: number; lat: number }): number => standHeight(id, at);
     const ll = lonLatOf(id, flight ? flight.toDir : dir), at = { lon: ll.lonDeg, lat: ll.latDeg };
     const was = rideAt?.id === id ? rideAt : null, now = was ? high(was) : 0;
     if (was) {
@@ -4563,7 +4565,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const a = axesOf(body), n = normalFromLonLat(site.lon, site.lat, a.X, a.Y, a.Z, a.wDeg);
     selectedSite = siteId;
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    beginFlight(body, { toDir: n, ...siteArrival(body, site.id, site, n, view), siteClaim: true, view });
+    const arrival = siteArrival(body, site.id, site, n, view);
+    // the goal is over the ground as it is now: what came in while the view stood still is in it already, and must not be added again
+    if (globeOf(body)) rideAt = { id: body, lon: site.lon, lat: site.lat, h: standHeight(body, site) };
+    beginFlight(body, { toDir: n, ...arrival, siteClaim: true, view });
     opts.onFocusSite?.(siteId);
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body

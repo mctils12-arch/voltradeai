@@ -102,7 +102,7 @@ async function convert(id, o) {
     let idx = I0;
     for (const min of [0, 0.006, 0.012, 0.02, 0.035, 0.06]) {
       const I = min ? keep(min) : I0; if (I.length <= target * 3) { idx = I; break; }
-      for (const e of [0.004, 0.012, 0.03]) { idx = MeshoptSimplifier.simplifyWithAttributes(I, Pf, 3, Cf, 3, [0.5, 0.5, 0.5], null, target * 3, e, ["Prune"])[0]; if (idx.length <= target * 3.6) break; }
+      for (const e of o.fine ? [0.0006, 0.0012, 0.0025, 0.004, 0.012, 0.03] : [0.004, 0.012, 0.03]) { idx = MeshoptSimplifier.simplifyWithAttributes(I, Pf, 3, Cf, 3, [0.5, 0.5, 0.5], null, target * 3, e, ["Prune"])[0]; if (idx.length <= target * 3.6) break; }
       if (idx.length <= target * 3.6) break;
     }
     if (idx.length > target * 3.6) idx = MeshoptSimplifier.simplify(keep(0.02), Pf, 3, target * 3, 0.1, ["Prune"])[0];
@@ -117,6 +117,7 @@ async function convert(id, o) {
     }
     return b;
   };
+  // fine: looked at from arm's length, so round things have to stay round: the smallest error that fits the count is tried first
   // aoMin: open shells; a face turned inward by the simplifier would be a black hole
   let target = o.tris ?? 9000, hi, r;
   for (;;) { hi = make(target); const lo = make(900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); if (o.aoMin) for (const m of [hi, lo]) for (const v of m.v) v.ao = Math.max(v.ao, o.aoMin); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
