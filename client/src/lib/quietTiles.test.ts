@@ -24,7 +24,7 @@ const load = async (): Promise<Any> => import(`${join(dir, "ml.mjs")}?${++copies
 const rnd = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /** `sources` tile managers with made-up buckets; `log` hears everything that is sent */
-async function rig(ours: boolean, sources = 6, perSource = 5) {
+async function rig(ours: boolean, sources = 6, perSource = 5, listed = false) {
   const M = await load(), log: string[] = [], images: Any = { updatedImages: {}, dispatchRenderCallbacks(l: string[]) { for (const n of l) { log.push(`ask ${n}`); this.updatedImages[n] = true; } } };
   const programs = (up: boolean) => ({ needsUpload: up });
   const bucket = (name: string, kind: number, fresh = true): Any => {
@@ -45,7 +45,8 @@ async function rig(ours: boolean, sources = 6, perSource = 5) {
     for (let i = 0; i < perSource; i++) tiles[`k${i}`] = tile(`s${s}t${i}`, (s + i) % 4);
     return Object.assign(Object.create(M.TileManager.prototype), {
       _source: s === 1 ? { prepare: () => { log.push("source 1"); } } : {}, _state: new M.SourceFeatureState(), map: { painter: {}, style: { imageManager: images } },
-      _inViewTiles: { _tiles: tiles, getAllTiles() { return Object.values(this._tiles); }, setFeatureState(c: object) { for (const k in this._tiles) this._tiles[k].setFeatureState(c); } },
+      _inViewTiles: { _tiles: tiles, list: null, // loadedMap.ts keeps the list until a tile comes or goes
+        getAllTiles(this: Any) { return listed ? this.list ??= Object.values(this._tiles) : Object.values(this._tiles); }, setFeatureState(c: object) { for (const k in this._tiles) this._tiles[k].setFeatureState(c); } },
     });
   });
   const undo = ours ? quietTiles(managers[0]) : () => undefined;
@@ -54,16 +55,17 @@ async function rig(ours: boolean, sources = 6, perSource = 5) {
 }
 
 test("whatever changes in the tiles, the same is sent in the same frame and order as MapLibre sends it", async () => {
-  const run = async (ours: boolean) => {
-    const r = await rig(ours), dice = rnd(11);
+  const run = async (ours: boolean, listed = false) => {
+    const r = await rig(ours, 6, 5, listed), dice = rnd(11);
     for (let f = 0; f < 400; f++) {
       const m = r.managers[Math.floor(dice() * r.managers.length)], keys = Object.keys(m._inViewTiles._tiles), k = keys[Math.floor(dice() * keys.length)], t = m._inViewTiles._tiles[k], what = Math.floor(dice() * 10);
       if (what === 0 && t) t.buckets = r.tile(`${t.name}'`, 3).buckets; // the tile came again
-      else if (what === 1 && t) { const b = Object.values(t.buckets)[0] as Any; if (b) { if ("later" in b) b.later = true; else b.pc[b.pc.length - 1 - (b.text ? 0 : 1)].needsUpload = true; } }
+      // a highlight that was there before the tile: it is given as the tile comes back
+      else if (what === 1 && t) { m._inViewTiles.list = null; const b = Object.values(t.buckets)[0] as Any; if (b) { if ("later" in b) b.later = true; else b.pc[b.pc.length - 1 - (b.text ? 0 : 1)].needsUpload = true; } }
       else if (what === 2) m._state.updateState("roads", 7, { hover: f % 2 === 0 });
       else if (what === 3 && m._state.state.roads?.[7]) m._state.removeFeatureState("roads", 7, "hover");
-      else if (what === 4 && keys.length > 1) delete m._inViewTiles._tiles[k];
-      else if (what === 5) m._inViewTiles._tiles[`n${f}`] = r.tile(`n${f}`, f % 5);
+      else if (what === 4 && keys.length > 1) { delete m._inViewTiles._tiles[k]; m._inViewTiles.list = null; }
+      else if (what === 5) { m._inViewTiles._tiles[`n${f}`] = r.tile(`n${f}`, f % 5); m._inViewTiles.list = null; }
       else if (what === 6 && t) t.imageAtlas = { uploaded: true, haveRenderCallbacks: f % 2 ? ["pulse"] : [], patchUpdatedImages(im: Any) { im.dispatchRenderCallbacks(this.haveRenderCallbacks); for (const n in im.updatedImages) r.log.push(`patch ${t.name} ${n}`); } };
       else if (what === 7) r.images.updatedImages = { pin: true };
       else if (what === 8 && t) t.buckets = {};
@@ -71,9 +73,10 @@ test("whatever changes in the tiles, the same is sent in the same frame and orde
     }
     return r.log;
   };
-  const stock = await run(false), quiet = await run(true);
+  const stock = await run(false), quiet = await run(true), kept = await run(true, true);
   assert.ok(stock.filter((l) => /^(send|patch|state)/.test(l)).length > 500);
   assert.deepEqual(quiet, stock);
+  assert.deepEqual(kept, stock);
 });
 
 test("new pictures of a tile are sent once, its letters too", async () => {
@@ -88,7 +91,7 @@ test("new pictures of a tile are sent once, its letters too", async () => {
 
 test("a map at rest costs no more than it did", async () => {
   const time = async (ours: boolean) => {
-    const r = await rig(ours, 280, 7);
+    const r = await rig(ours, 280, 7, ours);
     for (let i = 0; i < 200; i++) r.frame();
     let best = Infinity;
     for (let k = 0; k < 5; k++) { const t0 = performance.now(); for (let i = 0; i < 100; i++) r.frame(); best = Math.min(best, performance.now() - t0); }
@@ -112,6 +115,10 @@ test("contract: what MapLibre does before a frame, and what tells that a part wa
   assert.match(ml("tile/tile_manager.ts"), /prepare\(context: Context\) \{\s*if\s+\(this\._source\.prepare\) \{\s*this\._source\.prepare\(\);\s*\}\s*this\._state\.coalesceChanges\(this\._inViewTiles, this\.map \? this\.map\.painter : null\);\s*for \(const tile of this\._inViewTiles\.getAllTiles\(\)\) \{\s*tile\.upload\(context\);\s*tile\.prepare\(this\.map\.style\.imageManager\);\s*\}\s*\}/);
   for (const f of ["fill", "line", "circle", "fill_extrusion"]) assert.match(ml(`data/bucket/${f}_bucket.ts`), /uploadPending\(\)(: boolean)? \{\s*return !this\.uploaded \|\| this\.programConfigurations\.needsUpload;/, f);
   assert.match(ml("data/bucket/symbol_bucket.ts"), /return !this\.uploaded \|\| this\.text\.programConfigurations\.needsUpload \|\| this\.icon\.programConfigurations\.needsUpload;/);
+  // a tile's parts are given a highlight in two places: with the source's own changes, and as the tile comes (new parts, or a new list)
+  assert.equal([...ml("tile/tile_manager.ts").matchAll(/this\._state\.initializeTileState\(tile, /g)].length, 2);
+  assert.match(ml("tile/tile_manager.ts"), /this\._state\.initializeTileState\(tile, this\.map \? this\.map\.painter : null\);\s*\}\s*const cached = tile;[^]*?this\._inViewTiles\.setTile\(tileID\.key, tile\);/);
+  assert.match(ml("tile/tile_manager.ts"), /if \(result\?\.unmodified\) return;[^]*?this\._state\.initializeTileState\(tile, /);
   const t = ml("tile/tile.ts");
   assert.equal(t.match(/this\.buckets = /g)?.length, 3, "a tile's parts are replaced as a whole");
   assert.doesNotMatch(t, /this\.buckets\[[^\]]*\] = |delete this\.buckets/);

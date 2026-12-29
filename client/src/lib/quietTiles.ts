@@ -4,7 +4,8 @@
 // tile is sent once, when it lands or when a feature in it is highlighted. Most of the time went into listing each source's
 // tiles afresh, walking each tile's parts by name, and making empty lists for "which features changed" per source.
 //
-// Here the parts of a tile are listed once, and only a tile with something to send goes MapLibre's own way (tile.upload,
+// Here the parts of a tile are listed once, a tile found with nothing left to send isn't looked through again while it keeps
+// its parts (new data comes as new parts, a highlight through the source's list of changes), and only a tile with something to send goes MapLibre's own way (tile.upload,
 // tile.prepare). The same things are sent, in the same frame, in the same order.
 //
 // Hermetic. `npx tsx --test client/src/lib/quietTiles.test.ts`.
@@ -50,17 +51,21 @@ export function quietTiles(manager: object | null | undefined): () => void {
   const one = manager as Manager;
   if (typeof stock !== "function" || proto.__vtQuiet || !one._inViewTiles?._tiles || typeof one._state?.coalesceChanges !== "function"
     || !one._state.stateChanges || !one._state.deletedStates) return none;
-  const parts = partsOf();
+  const parts = partsOf(), calm = new WeakMap<object, (object | undefined)[]>();
   const quiet = function (this: Manager, context: unknown): void {
     const state = this._state, tiles = this._inViewTiles?._tiles, images = this.map?.style.imageManager;
     if (!state?.stateChanges || !state.deletedStates || !tiles || !images?.updatedImages) { (stock as (c: unknown) => void).call(this, context); return; }
     this._source?.prepare?.();
-    if (any(state.stateChanges) || any(state.deletedStates)) state.coalesceChanges(this._inViewTiles, this.map?.painter ?? null);
-    for (const key in tiles) {
-      const t = tiles[key], atlas = t.imageAtlas;
+    const list = this._inViewTiles?.getAllTiles?.() ?? Object.values(tiles);
+    let sent = calm.get(list); // the parts each tile had when nothing of it was left to send
+    if (any(state.stateChanges) || any(state.deletedStates)) { state.coalesceChanges(this._inViewTiles, this.map?.painter ?? null); sent = undefined; }
+    if (!sent) calm.set(list, sent = []);
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i], atlas = t.imageAtlas;
+      if (!atlas && !t.glyphAtlasImage && t.buckets && t.buckets === sent[i]) continue;
       let send = !!t.glyphAtlasImage || (!!atlas && !atlas.uploaded);
       if (!send && t.buckets) for (const b of parts(t)) if (waits(b)) { send = true; break; }
-      if (send) t.upload(context);
+      if (send) t.upload(context); else if (t.buckets && parts(t).length) sent[i] = t.buckets;
       // a moving picture among its icons, or one that was changed
       if (atlas && (!atlas.haveRenderCallbacks || atlas.haveRenderCallbacks.length || any(images.updatedImages))) t.prepare(images);
     }
