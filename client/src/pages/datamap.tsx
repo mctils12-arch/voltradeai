@@ -226,6 +226,7 @@ import { chipStyles } from "@/lib/cardChips";
 import { backView, hasLandFacts, layerOfCard, plainTitle, trailIsFor } from "@/lib/cardRules";
 import { EscOrder } from "@/lib/escOrder";
 import { AIRPORT_ZOOM, airportOnlyCard, fetchAirportWx } from "@/lib/search/airportCard";
+import { airportOfCard } from "@/lib/air/airportCode";
 import { bestSat, type AirportPick } from "@/lib/search/mapSearch";
 import { ChevronDown, ChevronUp, ExternalLink, TriangleAlert } from "lucide-react";
 import type { ShipHit } from "@/lib/search/shipFind";
@@ -5012,6 +5013,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const layerNameRef = useRef(layerName);
   layerNameRef.current = layerName;
   const layerHeight = useMemo(() => layerHeights(layers), [layers]);
+  const openAirportRef = useRef<((a: AirportPick, stay?: boolean) => void) | null>(null);
   const tapPick = useTapPick({
     mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
     openLine: (c, e) => {
@@ -5034,6 +5036,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
     },
     card: detail ? `${detail.kind}|${detail.title}` : null,
+    airports: AIRPORT_COORDS,
+    // a tap on the field: the map stays where it is, and the open card of the same airport stays open
+    openAirport: (code) => {
+      const d = detailRef.current, a = AIRPORT_COORDS[code];
+      if (!(d && airportOfCard(d.dossierKey, AIRPORT_COORDS) === code)) openAirportRef.current?.({ code, lat: a.lat, lon: a.lon }, true);
+    },
   });
 
   // TAP-AWAY DISMISS (2026-07-18 directive §1): a map click that NO layer
@@ -6374,7 +6382,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // selected FAA airport (programs, restrictions, runways and rates). The card's dossier key carries the airport's
   // FAA code ("faaairport:<CODE>:<time>"). Fetch, refresh, teardown and the row live in components/AirportTraffic.tsx.
   const airportTraffic = useAirportTraffic({
-    code: detail?.kind === "faaairport" ? (/^faaairport:([A-Z0-9]{3,4}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
+    code: detail?.kind === "faaairport" || detail?.kind === "airportwx" ? airportOfCard(detail.dossierKey, AIRPORT_COORDS) : null,
   });
   // AIRPORT WEATHER (2026-12-16): the METAR/trend/TAF row — full on the airport-weather card, compact on the
   // FAA airport card (the tie: its Weather button opens the weather card and turns the layer on).
@@ -7626,14 +7634,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   }, []);
   /** A picked airport: the map goes there and its card opens, its weather report or else its FAA card. */
   const airportAskRef = useRef<AbortController | null>(null);
-  const openAirportCb = useCallback((a: AirportPick) => {
+  const openAirportCb = useCallback((a: AirportPick, stay = false) => { // stay: the airport is already under the finger
     airportAskRef.current?.abort();
     const ac = new AbortController();
     airportAskRef.current = ac;
     stopSatFocusRef.current?.();
     setDetail(null);
     clearTrail();
-    fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
+    if (!stay) fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
     void (async () => {
       const det = await fetchAirportWx(a.code, { signal: ac.signal });
       if (ac.signal.aborted || detailRef.current) return; // another pick, or another card, came first
@@ -7643,6 +7651,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setDetail]);
+  openAirportRef.current = openAirportCb;
   /** Satellites are off and the search wants one: the layer goes on, and its best match opens once the list is here. */
   const satAskRef = useRef<{ q: string; note: (n: string | null) => void } | null>(null);
   const turnOnSatsCb = useCallback((q: string, note: (n: string | null) => void): string => {
@@ -20884,6 +20893,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             </div>
             </NoSignalPlan>
           )}
+          {/* the landing itself, while it is news: which runway, and when it should be in (components/RunwayStatus.tsx) */}
+          {detail.kind === "aircraft" && tripReplay == null && runwayStatus.landingRow}
           {detail.kind === "oceansensor" && detail.argoId && (
             <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
               <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
@@ -20995,7 +21006,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {detail.kind === "aircraft" && tripReplay == null && planChanges.row}
           {/* an FAA airport: ground stops and delay programs, restrictions, runways and rates from the FAA's
               traffic-management feed — components/AirportTraffic.tsx */}
-          {detail.kind === "faaairport" && airportTraffic.row}
+          {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportTraffic.row}
           {/* METAR, recent trend and TAF — components/AirportWeather.tsx (compact on the FAA card, full on its own) */}
           {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportWeather.row}
           {/* instrument procedures: filed DP/STAR, suggested approaches, CIFP
