@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { BOT_JOBS, END_BELOW_MB, NEED_FREE_MB, RESUME_MS, SKY_NIGHT_JOB, SKY_TICK_MS, STOPPED_BY_US, bootSkyNight, DAYS_A_NIGHT, chooseNight, inSkyNightWindow, runChild, runNight, skyNightEnabled, type NightDeps } from "./skyNight";
+import { BOT_JOBS, END_BELOW_MB, NEED_FREE_MB, RESUME_MS, RETRY_MS, SKY_NIGHT_JOB, SKY_TICK_MS, STOPPED_BY_US, bootSkyNight, DAYS_A_NIGHT, chooseNight, inSkyNightWindow, runChild, runNight, skyNightEnabled, type NightDeps } from "./skyNight";
 import { HEARTBEAT_FILENAME, JOB_REGISTRY, createHeartbeatStore, readHeartbeatFile, type JobRun } from "./jobHeartbeat";
 import { OTHER_BYTES, STOP_AT_BYTES, planNight, runDay, type DayResult } from "./skyNightJob";
 import { DAY_SLOTS, countSlots, fadedWindows, heldTrace, holdTrace, mergeCopies, mergeTraces } from "./skyFill";
@@ -17,7 +17,7 @@ import { buildDay } from "./skyBuild";
 import { PastSky, type FetchLike } from "./pastSky";
 import { SkyStore, localSource } from "./skyStore";
 import type { MemoryCeiling } from "./memoryCeiling";
-import type { R2Client, R2ListObject } from "./r2Client";
+import { createR2Client, type R2Client, type R2ListObject } from "./r2Client";
 import type { SourceTrace } from "./skyDay";
 
 const mem = (free: number | null): MemoryCeiling => ({ heapLimitMB: 4000, cgroupLimitMB: 22_000, cgroupUsageMB: free == null ? null : 22_000 - free, cgroupSource: "v2", cgroupHeadroomMB: free });
@@ -53,13 +53,16 @@ test("it waits while any of the bot's jobs is running, and for memory", () => {
   assert.equal(chooseNight(AT, {}, mem(9000), 3900).do, "wait", "the server's own heap near its limit");
 });
 
-test("once a night; a failed or cut-off run gets one more try, then the night is left", () => {
+test("once a night; a failed run comes round again half an hour later, one that ended with the server only once", () => {
   const J = (...r: JobRun[]) => ({ [SKY_NIGHT_JOB]: r });
   assert.equal(chooseNight(AT, J(run(AT - 20 * 3600_000, "ok")), mem(9000), 500).do, "run", "last night's");
   assert.equal(chooseNight(AT, J(run(AT - 1800_000, "ok")), mem(9000), 500).do, "idle");
-  assert.equal(chooseNight(AT, J(run(AT - 1800_000, "skipped")), mem(9000), 500).do, "idle");
-  assert.equal(chooseNight(AT, J(run(AT - 1800_000, "error")), mem(9000), 500).do, "run");
-  assert.equal(chooseNight(AT, J(run(AT - 2400_000, "error"), run(AT - 1200_000, "error")), mem(9000), 500).do, "idle");
+  assert.equal(chooseNight(AT, J(run(Date.parse("2026-12-29T05:11:24Z"), "skipped")), mem(9000), 500).do, "run", "the first night's empty run");
+  assert.equal(chooseNight(AT, J(run(AT - 60_000)), mem(9000), 500).do, "idle", "still running");
+  assert.equal(chooseNight(AT, J(run(AT - RETRY_MS + 60_000, "error")), mem(9000), 500).do, "idle", "not at once");
+  assert.equal(chooseNight(AT, J(run(AT - RETRY_MS - 60_000, "error")), mem(9000), 500).do, "run");
+  assert.equal(chooseNight(AT + 3600_000, J(...[0.8, 1.9, 2.9].map((k) => run(AT - 1200_000 + k * 1200_000, "error"))), mem(9000), 500).do, "idle", "the last one was 22 minutes ago");
+  assert.equal(chooseNight(AT + 3600_000, J(...[0.8, 1.2, 2.4].map((k) => run(AT - 1200_000 + k * 1200_000, "error"))), mem(9000), 500).do, "run", "a third time, for as long as the night is open");
 });
 
 /** the job log as the next start reads it, after `ends`: how each run of the night ended */
@@ -79,9 +82,10 @@ test("a run cut by our own release is not a try, however often; one that crashed
   const does = (...ends: Parameters<typeof log>) => chooseNight(AT, log(...ends), mem(9000), 500).do;
   assert.equal(does("release"), "run");
   assert.equal(does("release", "release", "release", "release"), "run");
-  assert.equal(does("release", "error", "release"), "run", "one failure");
-  assert.equal(does("error", "release", "error"), "idle", "two failures, whatever came between");
-  assert.equal(does("crash", "release", "crash"), "idle", "a run that takes the server down with it does not go round for ever");
+  assert.equal(does("error", "release", "release", "release"), "run", "a failure 40 minutes ago");
+  assert.equal(does("crash", "release", "release", "release"), "run", "one crash");
+  assert.equal(does("error", "release", "error"), "idle", "it waits after the failure, whatever came between");
+  assert.equal(does("crash", "crash", "release", "release", "release"), "idle", "a run that takes the server down with it does not go round for ever");
   assert.equal(does("release", "ok"), "idle", "the night was finished after it");
   assert.equal(does("release", "ok", "release"), "idle");
   assert.equal(chooseNight(Date.parse("2026-12-29T08:01:00Z"), log("release"), mem(9000), 500).do, "idle", "never past 03:00");
@@ -118,13 +122,11 @@ test("for real: three releases in a row stop the server in the middle of a day, 
 const DAY = 86_400_000, name = (k: number) => `sky/${new Date(AT - k * DAY).toISOString().slice(0, 10)}.sky`;
 test("it deletes its own day files older than 30 days and nothing else", () => {
   const other = ["archive/aircraft/2026-10-01/00.jsonl.gz", "sky/readme.txt", "sky/2026-10-01.sky.part", "skyx/2026-10-01.sky", "old/sky/2026-10-01.sky", "permanent/sky/2026-10-01.sky"];
-  const p = planNight([...[1, 2, 3, 29, 30, 31, 60].map((k) => ({ key: name(k), size: 1e8 })), ...other.map((key) => ({ key, size: 1e8 }))], AT);
+  const p = planNight([...[1, 2, 3, 29, 30, 31, 60].map((k) => ({ key: name(k), size: 1e8 })), ...other.map((key) => ({ key, size: 1e8 }))], AT, [], 7e8);
   assert.deepEqual(p.drop, [name(31), name(60)]);
-  assert.equal(p.used, OTHER_BYTES + 11e8, "what goes no longer counts");
+  assert.equal(p.used, OTHER_BYTES + 18e8, "what goes no longer counts, all the rest does");
   assert.equal(p.make, name(4).slice(4, 14), "the newest one missing");
   assert.equal(p.more, true);
-  const cut = planNight([{ key: name(60), size: 1 }], AT, [], false);
-  assert.deepEqual([cut.drop, cut.make, !!cut.stop], [[], null, true], "a list cut short: hands off");
 });
 test("missing days are filled newest first, back to 29 days; one already tried tonight is passed over", () => {
   const d = (k: number) => name(k).slice(4, 14), have = (from: number) => Array.from({ length: 30 }, (_, k) => k + 1).filter((k) => k >= from).map((k) => ({ key: name(k), size: 1 }));
@@ -135,11 +137,11 @@ test("missing days are filled newest first, back to 29 days; one already tried t
   assert.equal(planNight([], AT, Array.from({ length: 29 }, (_, k) => d(k + 1))).make, null, "never one that tomorrow would delete");
 });
 
-function bucket(have: Array<[string, number]>, o: { short?: boolean } = {}) {
+function bucket(have: Array<[string, number]>, o: { short?: boolean; cut?: boolean } = {}) {
   const at = new Map(have), log: string[] = [];
   const c = {
     configured: true,
-    listObjects: async () => ({ ok: true, objects: Array.from(at, ([key, size]) => ({ key, size }) as R2ListObject), prefixes: [], truncated: false, pages: 1 }),
+    listObjects: async (prefix: string) => { log.push(`list ${prefix || "all"}`); return { ok: true, objects: Array.from(at, ([key, size]) => ({ key, size }) as R2ListObject).filter((x) => x.key.startsWith(prefix)), prefixes: [], truncated: !prefix && !!o.cut, pages: 1 }; },
     putObject: async (k: string, b: Buffer) => { log.push(`put ${k}`); at.set(k, b.length - (o.short ? 1 : 0)); return { ok: true }; },
     headObject: async (k: string) => ({ ok: true, exists: at.has(k), size: at.get(k) }),
     deleteObjects: async (ks: string[]) => { ks.forEach((k) => { log.push(`del ${k}`); at.delete(k); }); return { ok: true, requested: ks.length, errors: [] }; },
@@ -154,15 +156,47 @@ test("a day: old one out, yesterday in and checked", async () => {
   const b = bucket([...allBut(1), [name(40), 5], ["archive/x", 5]]);
   const r = await runDay(b.client, { nowMs: AT, build: made });
   assert.equal(r.status, "ok");
-  assert.deepEqual(b.log, [`del ${name(40)}`, `put ${name(1)}`]);
+  assert.deepEqual(b.log, ["list sky/", "list all", `del ${name(40)}`, `put ${name(1)}`]);
+  assert.match(r.line, /1 other files hold 0\.00 GB/);
+  assert.equal(r.rest, 5);
+  const again = bucket(allBut(1)); // the night's next day: told what the first one counted
+  assert.equal((await runDay(again.client, { nowMs: AT, rest: 5, build: made })).status, "ok");
+  assert.deepEqual(again.log, ["list sky/", `put ${name(1)}`]);
   assert.ok(!r.line.includes("\n") && /2026-12-28 stored/.test(r.line) && /1 older than 30 days removed/.test(r.line), r.line);
 });
 test("near 10 GB it stops on its own, before the day is even read", async () => {
   const b = bucket([["archive/x", STOP_AT_BYTES - OTHER_BYTES - 1e8]]);
   const r = await runDay(b.client, { nowMs: AT, build: async () => assert.fail("read") });
   assert.equal(r.status, "skipped");
-  assert.deepEqual(b.log, []);
+  assert.deepEqual(b.log, ["list sky/", "list all"]);
   assert.match(r.line, /of 10 GB/);
+  assert.equal((await runDay(bucket([]).client, { nowMs: AT, rest: STOP_AT_BYTES - OTHER_BYTES - 1e8, build: async () => assert.fail("read") })).status, "skipped", "told what the rest holds, it still counts it");
+});
+test("a bucket that cannot be counted to the end is a failure, not a quiet night", async () => {
+  const b = bucket([[name(40), 5], ["archive/x", 5]], { cut: true }), r = await runDay(b.client, { nowMs: AT, build: async () => assert.fail("read") });
+  assert.equal(r.status, "error");
+  assert.deepEqual(b.log, ["list sky/", "list all"], "and nothing was touched");
+});
+test("the bucket at its real size, over the real client: 131,000 files, 1,000 names a page", async () => {
+  const files = [...Array.from({ length: 128_000 }, (_, k) => [`aero/sectional/2026-10-29/9/${k >> 8}/${k & 255}`, 20_000] as const), ...Array.from({ length: 2_995 }, (_, k) => [`archive/${k}.gz`, 1_200_000] as const), [name(3), 139_000_000] as const, [name(35), 139_000_000] as const].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const calls: string[] = [], put = new Map<string, number>();
+  const s3: FetchLike = async (url, init) => {
+    const u = new URL(url), q = u.searchParams, method = (init as RequestInit).method ?? "GET", key = decodeURIComponent(u.pathname).replace(/^\/b\//, "");
+    if (method === "PUT") { put.set(key, (init as unknown as { body: Buffer }).body.length); calls.push(`put ${key}`); return new Response(null, { status: 200 }); }
+    if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(put.get(key)) } });
+    if (method === "POST") { calls.push("delete"); return new Response("<DeleteResult></DeleteResult>", { status: 200 }); }
+    const of = files.filter((f) => f[0].startsWith(q.get("prefix") ?? "")), from = Number(q.get("continuation-token") ?? 0), page = of.slice(from, from + 1000), more = from + 1000 < of.length;
+    calls.push(`page ${q.get("prefix")}`);
+    return new Response(`<ListBucketResult><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${from + 1000}</NextContinuationToken>` : ""}${page.map((f) => `<Contents><Key>${f[0]}</Key><LastModified>2026-12-01T00:00:00.000Z</LastModified><ETag>&quot;0123456789abcdef0123456789abcdef&quot;</ETag><Size>${f[1]}</Size></Contents>`).join("")}</ListBucketResult>`, { status: 200 });
+  };
+  const client = createR2Client({ accountId: "a", accessKeyId: "k", secretAccessKey: "s", bucket: "b", host: "r2.test" }, { fetchImpl: s3 as unknown as typeof fetch });
+  const r = await runDay(client, { nowMs: AT, build: made });
+  assert.equal(r.status, "ok", r.line);
+  assert.equal(calls.filter((c) => c === "page ").length, 131, "every page, to the last");
+  assert.equal(r.rest, 128_000 * 20_000 + 2_995 * 1_200_000);
+  assert.match(r.line, /130995 other files hold 6\.15 GB, 1 older than 30 days removed/);
+  assert.match(r.line, /storage 7\.8 of 10 GB/);
+  assert.deepEqual(calls.filter((c) => !c.startsWith("page")), ["delete", `put ${name(1)}`]);
 });
 test("a day that did not arrive whole is taken back; an unpublished one is left for the next night", async () => {
   const b = bucket([], { short: true }), r = await runDay(b.client, { nowMs: AT, build: made });
@@ -175,12 +209,14 @@ test("a day that did not arrive whole is taken back; an unpublished one is left 
   assert.equal((await runDay({ configured: false } as R2Client, { nowMs: AT })).status, "skipped");
 });
 
-function night(o: { days: number; fails?: (n: number) => boolean; busyFor?: number; closesAfter?: number; stop?: number }) {
+function night(o: { days: number; fails?: (n: number) => boolean; unpublished?: number; busyFor?: number; closesAfter?: number; stop?: number }) {
   const runs: string[][] = [];
   let waits = 0, looks = 0;
   const d: NightDeps = {
-    run: async (tried): Promise<DayResult> => {
-      const n = runs.push([...tried]) - 1, at = { day: `d${n}`, more: n + 1 < o.days };
+    run: async (tried, rest): Promise<DayResult> => {
+      const n = runs.push([...tried]) - 1, at = { day: `d${n}`, more: n + 1 < o.days, rest: 77 };
+      assert.equal(rest, n ? 77 : undefined, "counted once a night");
+      if (o.unpublished === n) return { ...at, status: "skipped", line: `d${n} is not published` };
       if (o.stop === n) return { status: "skipped", line: "full" };
       return o.fails?.(n) ? { ...at, status: "error", line: `d${n} failed` } : { ...at, stored: true, status: "ok", line: `d${n} stored` };
     },
@@ -218,7 +254,15 @@ test("a failed day is passed over once; a second failure or a full bucket ends t
   assert.equal(b.runs.length, 2);
   const c = night({ days: 6, stop: 1 });
   assert.equal((await runNight(c.d)).line, "d0 stored; full");
-  assert.equal((await runNight(night({ days: 6, stop: 0 }).d)).status, "skipped");
+  assert.equal((await runNight(night({ days: 6, stop: 0 }).d)).status, "error", "nothing stored: it shows, and is looked at again");
+});
+test("a night is done only with its newest day in", async () => {
+  const s = async (o: Parameters<typeof night>[0]) => (await runNight(night(o).d)).status;
+  assert.equal(await s({ days: 3, unpublished: 0 }), "error", "yesterday is not out yet: the older ones are stored, and it comes round again");
+  assert.equal(await s({ days: 3, fails: (n) => n === 0 }), "error");
+  assert.equal(await s({ days: 1, unpublished: 0 }), "error");
+  assert.equal(await s({ days: 3, unpublished: 2 }), "ok", "an old day the archive does not have is no fault of the night");
+  assert.equal((await runNight({ ...night({ days: 1 }).d, run: async () => ({ status: "ok", line: "every day is stored" }) })).status, "ok");
 });
 
 const child = (code: string) => () => spawn(process.execPath, ["-e", code], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
