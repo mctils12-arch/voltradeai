@@ -128743,7 +128743,7 @@ FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the ai
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (edge routine, 21:37 ET) [PIPELINE] — Cushing tank-fill v1 archive caught up (5th stall, 24 days); thrash alarm diagnosed (not thrash); 13 bot restarts inside today's market hours, no measured harm; regime replay: still CRISIS / 0 with SPY 5% off its high (datacore/sentinel2/readings.jsonl only) (v1.0.1958)
+## 2026-12-28 (edge routine, 21:37 ET) [PIPELINE] — Cushing tank-fill v1 archive caught up (5th stall, 24 days); thrash alarm diagnosed (not thrash); 13 bot restarts inside today's market hours, no measured harm; regime replay: still CRISIS / 0 with SPY 5% off its high (datacore/sentinel2/readings.jsonl only) (v1.0.1963)
 TERRITORY: T-DATACORE data only (datacore/sentinel2/readings.jsonl) + shared (package.json, research/experiments.md). No code changed; no trading or measurement code touched.
 SESSION START (~02:40Z 12-29): /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.7% from the $99,962 peak; jobs degraded = sky_day_nightly missing, charts degraded = FAA editions, both product-side). Open PRs: 55, oldest #2165 at ~31 h, none past 48 h, none in files this touches; manual-review ones are Mike's (counted, not touched). No DIAG_TOKEN (thirteenth night). Railway connector read-only (RailQL logs, deployment list).
 LOOP HEALTH (CLAUDE.md HEALTH OF THE LOOP rule 2): research_state_check raised the thrash ALARM, 7/10 [REPAIR]. THE SEVEN (all 12-28, all T-CLIENT, all owner-asked): airport landings by code, following a plane (12:43 ET), satellites after v1.0.1887, 63 card faults, a tap in space, 3D models, filed-plan ETA (plus following a plane over terrain 09:24 ET and the tilted map just outside the window). RECURRENCE (rule 4): checked the one pair on one symptom — the 09:24 entry's fix (ground-height walk cached) held and was measured; the 12:43 entry found different causes (zoom drift, layout reads, depth walk per frame, GPU pixel reads, tap query). No fix marked done broke again. RATCHET (rule 3): each shipped tests. VERDICT: not repair thrash — a day of owner-driven speed and polish passes on the map, labeled [REPAIR]. Same verdict and shape as 2026-12-09. Normal work continues.
@@ -128835,3 +128835,21 @@ STARVED: no — the queue left waits on Mike's calls, the token and dates.
 **Rollback:** revert.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast"; "It need to render way faster and not show tiles") [REPAIR] — New pieces of 3D ground are drawn a few a frame; until then they show what was there (client/src/lib/groundStandIn.ts new; terrainBakeBatcher.ts) (v1.0.1962)
+
+**Measured, the owner's PC, 295 layers, 1280 x 551 at 1.5, map moving.** Each piece of 3D ground shows a picture made of the photo and every area and line on it: 4.8 ms of the page's time per picture. A piece that comes into view has none, so MapLibre draws it in that very frame. At a change of zoom level that is up to ten in one frame, 50 to 60 ms.
+
+**Built.** As many new pieces as fit in 8 ms are drawn at once, by what one costs on this machine (two at least; three times the time when the map stands still). The others get a copy of what covered their place: the pieces they are made of, or their part of a larger one up to three levels up. The chip copies it from one picture to the other. Where nothing covers the place, the piece starts with the photo alone, one layer instead of hundreds. Their own pictures follow in turn, nearest first, photo updates under the same limit. A copied piece waits for its whole photo first (0.8 s at most), so it is not drawn twice. With nothing to stand in it is drawn at once, as before: there is never a hole.
+
+**Bench.** groundStandIn.test.ts runs MapLibre's own render-to-texture class, tile ids and picture pool; the chip is played by arrays in which every dot knows which place on Earth it shows. Six zoom levels in 18 frames, 20 pieces in view, 5 ms a picture: the longest frame goes from 102 to 13 ms, the work in all from 615 to 259 ms, and the last view is complete 6 frames after the zoom ends. In every frame each piece is full and every dot shows its own place, at most three levels coarser. The pool of pictures stays the size it was. With 4 layers on a view is drawn in the frame it comes into view, as before.
+
+**His browser** (own build, all 295 layers, 1280 x 551 at 1.5, map moving): 20.1 frames a second, 13.4 two hours earlier with draft #2294 and 8 live. The page's work is 41.8 ms a frame (55.6), the ground 4.7 (12.7), 0.8 pictures a frame (2.7). No frame over 0.1 s in eight seconds. That build had this step on top of draft #2294, which now also keeps back the pictures it had handed out too early; the two were not timed apart.
+
+**His browser, few layers** (3D ground, five layers, live v1.0.1952 against this with v1.0.1957 under it, 10:36 to 10:49 PM ET Dec 28, two rounds each in swapped order): bare ground in a zoom from 16.5 to 9 in 1.2 s, mean of eight cities, 3.6 % against 3.9 % live (0 to 8 % a city on both); 54 frames a second in those zooms against 51; sharp again within 0.7 s on both. Turning: 43 to 44 on both. The first turn after opening was 34 to 37 against 39 and 41 live, and just as slow in test builds without this change (33 to 37): it is the test build, one large script new to the browser, not the change.
+
+**Not measured yet:** all layers on without draft #2294 under it.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
