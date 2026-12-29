@@ -360,7 +360,10 @@ interface OrderedView {
   deleteTileById?(...a: unknown[]): unknown;
   handleWrapJump?(...a: unknown[]): unknown;
 }
-interface OrderMemo { coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
+interface OrderMemo { names?: LabelList; coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
+/** What MapLibre's placement does with a source's label tiles: .map(to the tile).sort(near ones first) */
+interface LabelList { map(f: unknown): { sort(f: Nearer): OrderedTile[] } }
+type Nearer = (a: OrderedTile, b: OrderedTile) => number;
 interface OrderedManager {
   transform?: { bearingInRadians?: number };
   _inViewTiles?: OrderedView;
@@ -374,8 +377,11 @@ export interface TileOrder {
    *  run in one go): an answer is not even checked again. */
   hold(): void;
   release(): void;
+  /** Run a round of label placement. It asks every source for its label tiles in
+   *  one order of its own, whatever the camera; the list is made once per set of tiles. */
+  placing<T>(round: () => T): T;
 }
-const noOrder: TileOrder = { restore: none, hold: none, release: none };
+const noOrder: TileOrder = { restore: none, hold: none, release: none, placing: (round) => round() };
 
 /** Labels go from the top of the screen down, so a turn of the map made every
  *  source sort its tiles again on every frame. A small turn rarely changes the
@@ -409,30 +415,39 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   // itself was most of the cost
   const lists = new WeakMap<object, OrderedTile[]>();
   const memo = new WeakMap<object, [OrderMemo?, OrderMemo?]>();
-  let frame = 0, held = false;
+  let frame = 0, held = false, round = false;
   const changed = (v: object) => { lists.delete(v); held = false; };
   proto.setTile = function (this: OrderedView, ...a) { changed(this); return setTile.apply(this, a); };
   proto.deleteTileById = function (this: OrderedView, ...a) { changed(this); return deleteTileById.apply(this, a); };
   proto.handleWrapJump = function (this: OrderedView, ...a) { changed(this); return handleWrapJump.apply(this, a); };
-  const order = (v: OrderedView, bearing: number, symbolLayer: boolean | undefined): OrderMemo => {
+  /** `bearing` null: any order will do */
+  const order = (v: OrderedView, bearing: number | null, symbolLayer: boolean | undefined): OrderMemo => {
     let list = lists.get(v);
     if (!list) lists.set(v, list = Object.values(v._tiles ?? {}));
     let slots = memo.get(v);
     if (!slots) memo.set(v, slots = []);
     const slot = symbolLayer ? 1 : 0, m = slots[slot];
     if (m) {
-      if (held && m.frame === frame && (!symbolLayer || m.bearing === bearing)) return m;
+      const looked = held && m.frame === frame;
+      if (looked && (!symbolLayer || m.bearing === bearing)) return m;
       let n = 0, same = true;
-      for (const t of list) {
+      if (!looked) for (const t of list) {
         if (!t.isRenderable(symbolLayer)) continue;
         if (m.tiles[n] !== t || m.ids[n] !== t.tileID) { same = false; break; }
         n++;
       }
-      if (same && n === m.tiles.length && (!symbolLayer || m.bearing === bearing || turnedSame(v, m.keys, bearing))) { m.bearing = bearing; m.frame = held ? frame : -1; return m; }
+      if (looked || (same && n === m.tiles.length)) {
+        m.frame = held ? frame : -1;
+        if (!symbolLayer || bearing === null || m.bearing === bearing) return m;
+        if (turnedSame(v, m.keys, bearing)) { m.bearing = bearing; return m; }
+      }
     }
-    const tiles = list.filter((t) => t.isRenderable(symbolLayer));
-    const keys = tiles.length ? stock.call(v, bearing, symbolLayer) : [];
-    return slots[slot] = { tiles, ids: tiles.map((t) => t.tileID), bearing, keys, frame: held ? frame : -1 };
+    const tiles = list.filter((t) => t.isRenderable(symbolLayer)), at = bearing ?? m?.bearing ?? 0;
+    const keys = tiles.length ? stock.call(v, at, symbolLayer) : [];
+    const next: OrderMemo = { tiles, ids: tiles.map((t) => t.tileID), bearing: at, keys, frame: held ? frame : -1 };
+    // the same tiles in another order: what doesn't go by the order stays
+    if (m?.names && m.tiles.length === tiles.length && tiles.every((t, i) => t === m.tiles[i] && t.tileID === m.ids[i])) next.names = m.names;
+    return slots[slot] = next;
   };
   proto.getRenderableIds = function (this: OrderedView, bearing = 0, symbolLayer?: boolean): string[] {
     return order(this, bearing, symbolLayer).keys.slice();
@@ -442,18 +457,33 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   mgr.getVisibleCoordinates = function (this: OrderedManager, symbolLayer?: boolean): object[] {
     const v = this._inViewTiles, tiles = v?._tiles;
     if (!tiles || typeof this.getRenderableIds !== "function") return stockCoords.call(this, symbolLayer);
-    if (this.getRenderableIds !== stockIds) return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
+    if (this.getRenderableIds !== ids && this.getRenderableIds !== stockIds) return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
     // asked four times a frame for every source; the list handed out is the caller's own to turn round
     const m = order(v, this.transform?.bearingInRadians ?? 0, symbolLayer);
     return (m.coords ??= m.keys.map((id) => tiles[id].tileID)).slice();
   };
+  /** style._updatePlacement: getRenderableIds(true).map(id => its tile).sort(nearest zoom first, then by name).
+   *  No two tiles are level in that order, so which way the list came in doesn't matter. */
+  const named = (m: OrderMemo): LabelList => {
+    let sorted: OrderedTile[] | null = null;
+    return { map: () => ({ sort: (nearer) => (sorted ??= m.tiles.slice().sort(nearer)) }) };
+  };
+  const ids = function (this: OrderedManager, symbolLayer?: boolean): string[] {
+    const v = this._inViewTiles;
+    if (!round || symbolLayer !== true || !v?._tiles) return stockIds!.call(this, symbolLayer);
+    const m = order(v, null, true);
+    return (m.names ??= named(m)) as unknown as string[];
+  };
+  if (typeof stockIds === "function") mgr.getRenderableIds = ids;
   proto.__vtOrder = true;
   return {
+    placing: (go) => { round = true; try { return go(); } finally { round = false; } },
     hold: () => { frame++; held = true; },
     release: () => { held = false; },
     restore: () => {
       Object.assign(proto, { getRenderableIds: stock, setTile, deleteTileById, handleWrapJump });
       mgr.getVisibleCoordinates = stockCoords;
+      if (mgr.getRenderableIds === ids) mgr.getRenderableIds = stockIds;
       delete proto.__vtOrder;
     },
   };
@@ -634,7 +664,7 @@ interface LayerIndexLike { lng: number; handleWrapJump?(lng: number): void; addB
 type AddLayer = (layer: { id: string }, tiles: LabelTile[], lng: number) => boolean;
 interface LabelStyle {
   placement?: PlacementLike;
-  crossTileSymbolIndex?: { layerIndexes?: Record<string, LayerIndexLike>; addLayer?: AddLayer };
+  crossTileSymbolIndex?: { layerIndexes?: Record<string, LayerIndexLike>; addLayer?: AddLayer; pruneUnusedLayers?(used: string[]): void };
 }
 
 /** F: skip the label index of a layer whose tiles, and their contents, are the
@@ -645,6 +675,14 @@ export function rememberLabelTiles(map: unknown): Restore {
   const stock = index?.addLayer;
   if (!index?.layerIndexes || typeof stock !== "function") return none;
   const seen = new WeakMap<LayerIndexLike, { tiles: LabelTile[]; ids: object[]; buckets: (object | undefined)[] }>();
+  // each frame every layer of the map was also written down by name, to find indexes of layers that are gone
+  const prune = index.pruneUnusedLayers;
+  let had: string[] = [];
+  const pruneOnce: typeof prune = typeof prune !== "function" ? prune : function (this: NonNullable<typeof index>, used) {
+    if (used.length === had.length && used.every((id, i) => id === had[i])) return;
+    had = used.slice();
+    prune.call(this, used);
+  };
   const add: AddLayer = function (this: NonNullable<typeof index>, layer, tiles, lng) {
     const li = this.layerIndexes?.[layer.id], m = li && seen.get(li);
     if (li && m && m.tiles.length === tiles.length && Math.round((lng - li.lng) / 360) === 0
@@ -658,7 +696,11 @@ export function rememberLabelTiles(map: unknown): Restore {
     return r;
   };
   index.addLayer = add;
-  return () => { if (index.addLayer === add) index.addLayer = stock; };
+  if (pruneOnce) index.pruneUnusedLayers = pruneOnce;
+  return () => {
+    if (index.addLayer === add) index.addLayer = stock;
+    if (prune && index.pruneUnusedLayers === pruneOnce) index.pruneUnusedLayers = prune;
+  };
 }
 
 const sameState = (a: OpacityState, b: OpacityState) => a.opacity === b.opacity && a.placed === b.placed;
@@ -839,7 +881,8 @@ export function installLoadedMap(map: unknown): Restore {
   if (typeof place === "function") {
     const placing = function (this: unknown, ...args: unknown[]): unknown {
       order?.hold();
-      try { return ground ? ground.drawing(() => place.apply(this, args)) : place.apply(this, args); } catch (e) { order?.release(); throw e; }
+      const round = () => order ? order.placing(() => place.apply(this, args)) : place.apply(this, args);
+      try { return ground ? ground.drawing(round) : round(); } catch (e) { order?.release(); throw e; }
     };
     st._updatePlacement = placing;
     undo.push(() => { if (st._updatePlacement === placing) st._updatePlacement = place; });
