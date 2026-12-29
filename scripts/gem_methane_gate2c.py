@@ -245,7 +245,7 @@ def load_coal_entity_ids(gem_dir: str) -> dict[str, tuple[str | None, str | None
 
 
 def load_plumes(api_url: str) -> list[dict]:
-    req = urllib.request.Request(api_url, headers={"User-Agent": "voltradeai-research/1.0"})
+    req = urllib.request.Request(api_url, headers={"User-Agent": "voltradeai-research/1.0", **({"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})})
     with urllib.request.urlopen(req, timeout=30) as r:
         payload = json.loads(r.read())
     return payload.get("plumes", [])

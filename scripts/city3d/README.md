@@ -72,3 +72,9 @@ keep their real roof shapes (`VTM1`, `solid_tile.py`, read by `solidTile.ts`). T
 `/tiles-r2/city3d/nl/` (`server/cityTiles.ts`) and reads the list in pieces (`regions.ts`). Until `index_parts.json` is in
 the bucket nothing shows, and nothing is broken. A trial writes `test_index_parts.json`, which the site never reads.
 Sources: 3DBAG (CC BY 4.0), Beeldmateriaal photos (CC BY 4.0), AHN heights (CC0). Wall colors and windows are estimated.
+
+## The sign-in page's night city
+
+`night/` draws Uptown Charlotte after dark from the same tiles: `render.mjs` draws, `finish.py` adds the glow and writes
+`client/src/assets/night-city-*.webp`, and prints the window list kept in `client/src/lib/nightCity.ts`. Only the county and
+laser-scan buildings are used, not the OpenStreetMap ones. Which windows are lit is made up.
