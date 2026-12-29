@@ -105,6 +105,7 @@ export function buildAircraft(sp0, hi = 1) {
   const PI2 = Math.PI * 2, gap = ws.gap ?? Math.min(0.1, 0.05 + f.H * 0.012), mid = Math.min(0.055, gap * 0.6);
   /** distance behind the profile at which the skin at height z is `x` metres off the centreline: the edge of the centre post */
   const post = (z, x = mid) => { const s0 = sAt(z); let lo = 0, h2 = f.H; for (let i = 0; i < 26; i++) { const m = (lo + h2) / 2; if (skin(s0 + m, thAt(s0 + m, z))[0] < x) lo = m; else h2 = m; } return h2; };
+  for (const p of ws.panes ?? []) if (p.length !== 4) throw new Error(`${sp.id ?? ""} pane with ${p.length} corners: panes take 4`);
   const panes = ws.panes ? ws.panes.map((p) => p.map(([s, z]) => [s == null ? post(z * zk) : s * qk - sAt(z * zk), z * zk])) : ws.posts.map(([q0, q1, dl = 0, dh = 0], i) => {
     const a = i ? q0 * qk + gap / 2 : post((zLo + zHi) / 2), c = q1 * qk - gap / 2, k = i ? 0.5 : 0;
     return [[a, zLo + dl * R0 * k], [c, zLo + dl * R0], [c, zHi + dh * R0], [a, zHi + dh * R0 * k]];
