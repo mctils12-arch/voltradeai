@@ -5,7 +5,7 @@
 
 Outlines, parts (setbacks, spires) and heights come from Overture's buildings theme, which is mostly OpenStreetMap
 (ODbL, share-alike), so every building goes into the "o" files, apart from other areas' own data. No roof photos and
-no trees: roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
+no trees (scan_trees.py adds those where there is a scan): roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
 Needs numpy, scipy, pillow, shapely, and the outlines from Overture's downloader (it prints the two commands).
 """
 import argparse
@@ -33,6 +33,37 @@ RELEASE = "2026-12-16.0"
 DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
 FLOOR_M, BURY_M, PODIUM_M = 3.3, 3.0, 20
+# Towers at Canary Wharf whose height is missing or wrong in the source, metres over the street: published by the Council on Vertical
+# Urbanism ("published"), else read off Matt Brown's aerial photos of July 8, 2026 (within about 3 m of the published ones).
+HEIGHTS = {
+    "48368bf5-55ba-41c3-a258-75d51b54dc60": 233.2,  # Landmark Pinnacle, published
+    "b0939932-881e-4c5c-8797-8a0a91c38f5c": 219.8,  # Newfoundland, published
+    "892661e0-dc5c-4c0f-b70f-d590a1f41377": 215.8,  # Aspen, published
+    "e18d7e8a-1633-4c46-abd3-bcdb5e9aab29": 214.5,  # Valiant Tower, published, and its two parts
+    "3c35398a-daef-3b2e-8893-3e4dd713c70a": 214.5,
+    "9df1696d-ac87-3a2f-8832-82e95f4248f7": 208,
+    "926104a9-6e3c-4c0e-847e-4ce89ca1005e": 187.2,  # Wardian, published, and the lower of the pair
+    "c1aa1eca-62fe-49cc-86ac-ca2f06d625ec": 169,
+    "0f1d8bfa-654a-40b3-a4a1-624eec65d071": 194,
+    "207561e0-862a-4afb-9e96-615ffffec8ba": 145,
+    "df7ce21f-41f6-4c43-8338-0361af031f86": 121,
+    "55529b60-0de4-477d-957f-8278f55a225f": 119,
+    "abbf168e-bd47-4658-80c5-cb0f5d2da0e2": 104,
+    "362eb072-7da0-4b30-a066-b34b7036398f": 83,
+    "44d6fcce-172b-4d76-a1c9-013d90c0a0fa": 20,  # the foot of 8 Canada Square, whose tower is an outline of its own
+    "3fd45293-7399-325f-96b3-64c1646046be": 328.9,  # 3 World Trade Center's top, published: the source counts masts that were never built
+    "162a9010-f6fe-3ff8-80ff-83ab6b320221": 297.7,  # 4 World Trade Center, published
+    # New York towers still going up, listed at their finished height: about how high they stood in December 2026. Look again each release of the source.
+    "6b866d52-0bec-433a-b189-aa300a8b8426": 25,  # 2 World Trade Center (373.7 when done, 2031)
+    "a1f728b8-882a-4323-8845-5a9001a0472f": 165,  # 740 Eighth Avenue (314 when done, 2028)
+    "ffec60a8-2077-431d-ae3b-56758ef8f776": 60,  # 343 Madison Avenue (257 when done)
+}
+# Towers drawn in the source as wide as their whole block: where the tower itself stands (lng, lat), and how high the rest is, off the same photos.
+WINGS = {
+    "12b707fc-a45c-4558-98fc-88e1146fd0ad": ([(-0.018194, 51.503688), (-0.017661, 51.503631), (-0.017466, 51.504339), (-0.018, 51.504396)], 113),  # 25 Canada Square
+    "25c810fb-17d0-4331-9c9a-6cc5f5bb8042": ([(-0.021221, 51.503022), (-0.020201, 51.502915), (-0.020085, 51.503341), (-0.021106, 51.503448)], 42),  # 25 Bank Street
+}
+GUESS_MAX = 30  # what stands taller is nearly always listed: a guess taken from the towers next door makes a tower that is not there
 # west, south, east, north; pal: wall colours by height class
 PLACES = {
     "new-york": {
@@ -82,10 +113,19 @@ def rgb(s):
     return [round(v * 255) for v in colorsys.hls_to_rgb(h, min(max(l, .22), .88), min(a, .5))]
 
 
+def misread(r, h, n):
+    """A height nobody measured on the spot, against floors somebody counted. Heights a program read off a satellite picture come
+    out far too low for towers (27 m for the 75 floors of Landmark Pinnacle); a scan can be older than what stands there now."""
+    by = next((s.get("dataset") for s in r.get("sources") or [] if s.get("property") == "/properties/height"), None)
+    return bool(by) and 6 <= n <= 200 and (by == "Microsoft ML Buildings" or h < 2 * n)
+
+
 def height_of(r):
     """(metres, how it is known) of one row: its height, else its floors, else (None, 'guess')."""
     h, n = r.get("height"), r.get("num_floors")
-    if h and 1.5 <= h <= 900:
+    if r.get("id") in HEIGHTS:
+        return HEIGHTS[r["id"]], "height"
+    if h and 1.5 <= h <= 900 and not misread(r, h, n or 0):
         return float(h), "height"
     if n and 0 < n <= 200:
         return n * FLOOR_M + 1.0, "floors"
@@ -112,7 +152,7 @@ def guess_heights(xy, area, known):
         n = (~np.isnan(v)).sum(1)
         with np.errstate(all="ignore"):
             near = np.array([np.nanmedian(q) if k >= 3 else plain for q, k in zip(v, n)])
-        out[want] = near
+        out[want] = np.minimum(near, GUESS_MAX)
     return out
 
 
@@ -325,6 +365,10 @@ def shapes(buildings, parts):
                 top = PODIUM_M  # a tower is drawn and its foot is not: a typical podium, never the tower's height
             if top > .5:
                 draw.append((b, flat[i], 0 if draw else b.get("min_height") or 0, top))
+        if b["id"] in WINGS:
+            at, low = WINGS[b["id"]]
+            tower = shapely.transform(Polygon(at), to_m)
+            draw = [(b, flat[i].intersection(tower), 0, h[i]), (b, flat[i].difference(tower), 0, low)]
         out.append((b, flat[i], draw))
     return out, how, k
 

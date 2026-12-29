@@ -16,7 +16,7 @@ export const REGIONS: readonly Region[] = [{
 const OPEN = "Outlines, heights and setbacks: Overture Maps, mostly from OpenStreetMap contributors. Wall colors are the source's where it gives them, else estimated. Windows are estimated. Roof color: the map's own aerial photo. Detail adjusts to this device.";
 /** Places built from open outlines and served with the site (scripts/city3d/open_buildings.py): what the settings row says there. */
 export const PLACES: readonly (Pick<Region, "box" | "about"> & { city: City })[] = [
-  { city: "ny", box: [9645, 12_300, 9657, 12_324], about: `New York. ${OPEN}` },
+  { city: "ny", box: [9645, 12_300, 9657, 12_324], about: `New York. ${OPEN} Trees: USGS laser scan, 2013 to 2014, public domain.` },
   { city: "london", box: [16_364, 10_889, 16_385, 10_902], about: `London. About half the heights are typical ones for the area, not measured. ${OPEN}` },
 ];
 const placeAt = (x: number, y: number) => PLACES.find(({ box: [w, n, e, s] }) => x >= w && x <= e && y >= n && y <= s);
