@@ -8,6 +8,7 @@ ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Visio
 CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
 MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
 FIXED: in the owner's laptop window (1280 x 551, his screen at 150%) Inspect put the plane behind the button column, because the open Legend pushed the middle of the view over there. The Legend now folds to its bar while a craft is inspected in a window under 640 px high, and opens again after; the saved choice stays as it was. The craftmodels page check holds it.
+FIXED BEFORE RELEASE: the plane page's cards ask for a small picture of each model, and these nine had none, so a P-51 or a DC-3 there would have shown a broken picture. Drawn with scripts/planeapp_pictures.ts; planeapp.test.ts now fails when any model lacks its picture.
 TRIED, LEFT OFF: drawing a close plane's depth first, so hidden parts are never coloured. The same picture, but 690 to 1,260 ms without a graphics chip. `window.__vtDepthFirst = true` turns it on to time it on a real chip.
 PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
 NOT CHECKED: time on the owner's laptop.
