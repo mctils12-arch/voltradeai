@@ -12,6 +12,7 @@
  * Horizons says "no" with HTTP 200 and a sentence. The one it says most is that its positions end on some date: then the
  * stretch is cut there and asked for once more. Any other no, or a server that is down, ends the round.
  */
+import { errText } from "./r2Client";
 import fs from "fs";
 import path from "path";
 import { archiveBaseDir } from "./datacoreArchive";
@@ -26,7 +27,7 @@ const FIRST_LOOK_MS = 90_000;            // after a restart the site itself come
 /** Horizons counts in TDB, 69.184 s ahead of UTC (no leap second is announced). */
 const TDB_AHEAD_MS = 69_184;
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 interface Kept { craft: Record<string, CraftTrack>; missing: Record<string, string>; askedAt: Record<string, number> }
 
 const when = (ms: number): string => new Date(ms + TDB_AHEAD_MS).toISOString().slice(0, 16).replace("T", " ");
@@ -41,13 +42,17 @@ export function horizonsUrl(o: CraftOrbit, fromMs: number, toMs: number): string
   return `${HORIZONS_URL}?${Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")}`;
 }
 
-/** The table between $$SOE and $$EOE as rows from `t0`; the reason in words when there is none. */
-export function parseVectors(body: string, t0: number): { rows: number[][] } | { no: string; endsAt?: number; startsAt?: number } {
-  let text = body;
+/** The words of an answer: JPL's own from its JSON, else the page as it came (a proxy, an error page). */
+function said(body: string): string {
   try {
     const j = JSON.parse(body);
-    if (j?.error) text = `${j.error}\n${j.result ?? ""}`; else text = String(j?.result ?? "");
-  } catch { /* plain text: a proxy or an error page */ }
+    return j?.error ? `${j.error}\n${j.result ?? ""}` : String(j?.result ?? "");
+  } catch { return body; }
+}
+
+/** The table between $$SOE and $$EOE as rows from `t0`; the reason in words when there is none. */
+export function parseVectors(body: string, t0: number): { rows: number[][] } | { no: string; endsAt?: number; startsAt?: number } {
+  const text = said(body);
   const a = text.indexOf("$$SOE"), b = text.indexOf("$$EOE");
   if (a < 0 || b < a) {
     // "No ephemeris for target "X" after A.D. 2026-DEC-07 21:28:50.8169 TDB" (and "prior to A.D. ...")
@@ -88,7 +93,7 @@ export async function askHorizons(o: CraftOrbit, nowMs: number, fetchImpl: Fetch
     try {
       r = await fetchImpl(horizonsUrl(o, from, to), { headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" }, signal: AbortSignal.timeout(60_000) });
       body = await r.text();
-    } catch (e: any) { return { no: `not reached: ${String(e?.cause?.code ?? e?.message ?? e).slice(0, 80)}`, down: true }; }
+    } catch (e) { return { no: `not reached: ${errText(e).slice(0, 80)}`, down: true }; }
     if (!r.ok) return { no: `http ${r.status}`, down: true };
     const got = parseVectors(body, t0);
     if ("rows" in got) return { track: { t0, rows: shorten(thinTrack(got.rows)), gotAt: nowMs } };
@@ -107,11 +112,12 @@ const file = (baseDir?: string): string => path.join(baseDir || archiveBaseDir()
 function load(baseDir?: string): Kept {
   if (!kept) {
     kept = { craft: {}, missing: {}, askedAt: {} };
-    try {
-      const j = JSON.parse(fs.readFileSync(file(baseDir), "utf8"));
+    const f = file(baseDir);
+    if (fs.existsSync(f)) try {
+      const j = JSON.parse(fs.readFileSync(f, "utf8"));
       const listed = new Set(CRAFT_ORBITS.map((o) => o.id));
-      for (const k of ["craft", "missing", "askedAt"] as const) for (const [id, v] of Object.entries(j?.[k] ?? {})) if (listed.has(id)) (kept[k] as any)[id] = v;
-    } catch { /* first run */ }
+      for (const k of ["craft", "missing", "askedAt"] as const) for (const [id, v] of Object.entries(j?.[k] ?? {})) if (listed.has(id)) Object.assign(kept[k], { [id]: v });
+    } catch (e) { console.error("[datacore] deep space: the kept copy could not be read, asking again:", errText(e)); }
   }
   return kept;
 }
@@ -121,7 +127,7 @@ function save(k: Kept, baseDir?: string): void {
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(`${f}.tmp`, JSON.stringify(k));
     fs.renameSync(`${f}.tmp`, f);
-  } catch (e: any) { console.error("[datacore] deep space: could not keep the copy:", e?.message || e); }
+  } catch (e) { console.error("[datacore] deep space: could not keep the copy:", errText(e)); }
 }
 
 /** Due when never asked, older than its plan, or when its rows run out within a day. A no is asked again after a day. */
@@ -171,7 +177,7 @@ let polling = false;
 export function bootDeepSpacePoll(): void {
   if (polling) return;
   polling = true;
-  const look = (): void => { void refreshDeepSpace().catch((e) => console.error("[datacore] deep space:", e?.message || e)); };
+  const look = (): void => { void refreshDeepSpace().catch((e) => console.error("[datacore] deep space:", errText(e))); };
   setTimeout(look, FIRST_LOOK_MS).unref?.();
   setInterval(look, LOOK_EVERY_MS).unref?.();
 }

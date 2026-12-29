@@ -3312,7 +3312,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       // B3: orbit-paths toggle applies live
       const offOrbits = subscribeOrbitPathsPref(() => { try { handle.setOrbitPaths(getOrbitPathsPref()); } catch {} });
       // Apollo landing-site markers toggle applies live (2026-08-12)
-      const offCraft = subscribeCraftPref(() => { try { handle.setCraftOn(getCraftPref()); } catch {} });
+      const offCraft = subscribeCraftPref(() => handle.setCraftOn(getCraftPref()));
       const offApollo = subscribeApolloSitesPref(() => { try { handle.setApolloSites(getApolloSitesPref()); } catch {} });
       // B6 realistic-lighting toggle applies live to EVERY body (2026-08-13)
       const offRealistic = subscribeRealisticLightingPref(() => { try { handle.setRealisticLighting(getRealisticLightingPref()); } catch {} });
