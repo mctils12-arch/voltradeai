@@ -3,6 +3,37 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1971)
+TERRITORY: T-CLIENT, the 3D map's camera.
+FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
+WHY: MapLibre 5.24 works out how far the map is drawn (the far plane) from the angle up to the horizon, and scales that angle by how far the middle of the view is moved up. An open time bar moves it up. On the installed MapLibre, 1280 x 551, bar 199 px: 3 times nearer at 70 degrees, 5.6 at 80, 8.6 at 84 than with the bar closed. The haze is measured on that plane, so it covered everything.
+CHANGED: a middle moved up counts as not moved for this one number. Bar closed, or a middle moved down: as before. Nothing else in the picture's geometry changes.
+CHECKED: the same line put into the running map in Chrome: whole ground to the mountains at Denver and Charlotte, tilt 84, pictures of both kept with the test notes. The built version has the unit test on MapLibre's own transform; the build itself hasn't been looked at in Chrome yet.
+COST: one comparison per camera change. More ground is now drawn toward the horizon at these tilts, the same as with the bar closed.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1970)
+ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
+CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
+MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
+FIXED: in the owner's laptop window (1280 x 551, his screen at 150%) Inspect put the plane behind the button column, because the open Legend pushed the middle of the view over there. The Legend now folds to its bar while a craft is inspected in a window under 640 px high, and opens again after; the saved choice stays as it was. The craftmodels page check holds it.
+FIXED BEFORE RELEASE: the plane page's cards ask for a small picture of each model, and these nine had none, so a P-51 or a DC-3 there would have shown a broken picture. Drawn with scripts/planeapp_pictures.ts; planeapp.test.ts now fails when any model lacks its picture.
+TRIED, LEFT OFF: drawing a close plane's depth first, so hidden parts are never coloured. The same picture, but 690 to 1,260 ms without a graphics chip. `window.__vtDepthFirst = true` turns it on to time it on a real chip.
+PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
+NOT CHECKED: time on the owner's laptop.
+TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint).
+
+## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
+ASK: from the speed measurements of the live map: planes cost 4 to 6 ms a frame with about 158,000 triangles, most smaller than a pixel. Draw simpler shapes for planes that small and keep the close ones, "so nothing looks different".
+COUNTED: below zoom 12 a plane is drawn 23 to 60 pixels long and took its light shape, 1,534 triangles on average.
+CHANGED: every aircraft file carries a third list of triangles over the same corners, 620 on average: the light shape with all that moves an outline by less than about half a pixel at 60 pixels taken out (plane sums of Garland and Heckbert). Wing tips, nose, tail, fin top, blades and paint edges stay. airLayer takes it when the plane is at most 60 of the screen's own pixels long, so a sharp phone screen keeps the light shape where it shows. Zoom 12 and closer is unchanged: the full shape's windows and rotor disc are visible there. Ships and satellites are unchanged.
+MEASURED (test browser, 32 planes of 16 types, before and after): zoom 9.2: 52,412 to 20,458 triangles; 11.5: 52,412 to 26,276; 13: 190,272 to 185,477. Pixels that differ clearly (over 60 of 255): 120 of 7,932 at 9.2, 216 of 14,251 at 11.5, on outlines.
+NOTE: the allowance of 240,000 triangles is the same, so a view with more than about 170 planes now shows more of them as models, not fewer triangles.
+PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and planes cost at most half the time a frame.
+NOT CHECKED: time on the owner's laptop.
+COST: 8.4 MB of model files change once; 236 KB more in all.
+TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
@@ -129054,6 +129085,30 @@ STARVED: no.
 **Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
 
 STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.
+
+## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1969)
+TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+FOUND in the third look: 7 World Trade Center, seen from the north, wore the orange roof of a tower in front of it, over and over down its glass. Our model ends at that tower's flat roof; its crown is 20 to 30 m more. Trees on the walls by the East River came from the test page alone: it left out the photo's own right-hand limit, which the site applies.
+SHIPPED: from across the water a wall piece is taken only when a place 34 m under it is in sight too (17 m before), so nothing just above a roof in front is used. The rows above it are repeated instead.
+LOOKED AT (Chrome on a laptop, 9:08 PM ET): the trees and most borrowed roofs are gone, the harbor side is good. 7 World Trade Center still wore an orange crown, 8 Spruce Street smeared, 30 Park Place had a blurred top. All three keep our drawn walls now; they still hide what stands behind them.
+NOT CHECKED: those three in a browser; their drawn walls are the ones on the live site.
+FALSIFIED BY: a tower that wears a neighbor's crown.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (follow-up to v1.0.1914) [REPAIR] — The plane you clicked waits for its turn instead of being skipped (server/coverageGapFill.ts, server/providerLaneReplay.ts, server/aircraftProviderBudget.test.ts)
+VERSION: v1.0.1972 (main read v1.0.1971).
+TERRITORY: T-SERVER, the live planes. No bot code, no new source, no client file.
+BACKTEST: N/A.
+FOUND: live, 25 minutes of v1.0.1904: of 155 questions about a clicked or followed plane, 91 were never sent. That path took a turn only if one was free that instant, and the worldwide pass takes most of the free ones. The plane then stands on an old position until a later question gets through.
+CHANGED: such a question joins the line and waits up to 1.5 s for the next turn. It goes ahead of the areas of a view at most every 4 s, and behind them in between. The provider's ceiling and the one lane are as before; when it told us to wait, nothing is asked and no turn is used.
+REPLAYED on the real paths, 12 runs of ten minutes, one plane followed: time between two answers 8.5 s to 2.9 s (median), 16.5 to 3.8 s (95th percentile). Requests in ten minutes 326 to 408 (the ceiling is 540), none refused.
+COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to 154 in ten minutes); a wide view opened at the same time is whole after 12.8 s instead of 11.1.
+FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
+NOT CHECKED: the live site.
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-29 (owner: "What about more than that just 20"; "if they're static and they don't move, then why redraw them?") [PRODUCT] — The power grid's 165 region files reach the map as 19 sources (v1.0.1993)
 

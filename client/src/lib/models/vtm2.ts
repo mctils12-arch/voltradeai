@@ -6,8 +6,8 @@
 //   8  i8x3 normal    11 u8 material
 //   12 u8x3 colour    15 u8 baked ambient occlusion
 // On disk the same numbers are kept as columns of differences (VTM3), see unpackVtm.
-// Two index ranges share the vertices: the full model, then a light one for
-// craft drawn small.
+// Index ranges share the vertices: the full model, a light one for craft drawn
+// small and, behind an aircraft's file, one for craft of a few dozen pixels.
 
 export const VTM2_VERTEX_BYTES = 16;
 const HEADER = 48;
@@ -21,6 +21,8 @@ export interface CraftMesh {
   /** index ranges in elements (not triangles) */
   hi: { start: number; count: number };
   lo: { start: number; count: number };
+  /** simpler still, for aircraft up to FAR_MAX_PX long (scripts/models/far.mjs); `lo` where a file has none */
+  far: { start: number; count: number };
   bboxMin: [number, number, number];
   bboxMax: [number, number, number];
   /** the craft itself, without the foam sheets around a ship: what size and
@@ -87,6 +89,20 @@ export function unpackVtm(buf: ArrayBuffer): ArrayBuffer {
 }
 
 /** Pure: decode an inflated .vtm buffer, stored or v2. Throws on malformed input. */
+/** a craft up to this long on the screen (its own pixels, not CSS ones) is drawn with the far shape */
+export const FAR_MAX_PX = 60;
+
+/** Pure: the far shape behind a stored model (scripts/models/far.mjs), or null: a ship, a satellite, an older file. */
+function readFar(stored: ArrayBuffer, at: number, V: number): Uint16Array | null {
+  if (stored.byteLength < at + 8) return null;
+  const dv = new DataView(stored), n = dv.getUint32(at + 4, true) * 3;
+  if (dv.getUint32(at, false) !== 0x46415231 || !n) return null;
+  if (stored.byteLength < at + 8 + n * 2) throw new Error("vtm2: truncated far shape");
+  const a = new Uint8Array(stored, at + 8), out = new Uint16Array(n);
+  for (let i = 0, p = 0; i < n; i++) { const z = a[i] | (a[n + i] << 8); p = (p + ((z >>> 1) ^ -(z & 1))) & 65535; if (p >= V) throw new Error("vtm2: index out of range"); out[i] = p; }
+  return out;
+}
+
 export function decodeVtm2(stored: ArrayBuffer): CraftMesh {
   const buf = unpackVtm(stored);
   if (buf.byteLength < HEADER) throw new Error("vtm2: truncated header");
@@ -97,8 +113,8 @@ export function decodeVtm2(stored: ArrayBuffer): CraftMesh {
   const need = HEADER + V * VTM2_VERTEX_BYTES + (hi + lo) * 6;
   if (buf.byteLength < need) throw new Error("vtm2: truncated body");
   const f = (o: number) => dv.getFloat32(o, true);
-  const indices = new Uint16Array(buf, HEADER + V * VTM2_VERTEX_BYTES, (hi + lo) * 3);
-  for (let i = 0; i < indices.length; i++) if (indices[i] >= V) throw new Error("vtm2: index out of range");
+  const stored16 = new Uint16Array(buf, HEADER + V * VTM2_VERTEX_BYTES, (hi + lo) * 3);
+  for (let i = 0; i < stored16.length; i++) if (stored16[i] >= V) throw new Error("vtm2: index out of range");
   const bboxMin: [number, number, number] = [f(16), f(20), f(24)], bboxMax: [number, number, number] = [f(28), f(32), f(36)];
   const lo16 = [65535, 65535, 65535], hi16 = [0, 0, 0];
   for (let i = 0; i < V; i++) {
@@ -106,21 +122,25 @@ export function decodeVtm2(stored: ArrayBuffer): CraftMesh {
     if (dv.getInt8(o + 11) === MAT_FOAM) continue;
     for (let k = 0; k < 3; k++) { const q = dv.getUint16(o + k * 2, true); if (q < lo16[k]) lo16[k] = q; if (q > hi16[k]) hi16[k] = q; }
   }
+  const vertices = new Uint8Array(buf, HEADER, V * VTM2_VERTEX_BYTES), loAt = lo ? hi * 3 : 0;
+  const far = readFar(stored, need, V), indices = far ? new Uint16Array(stored16.length + far.length) : stored16;
+  if (far) { indices.set(stored16); indices.set(far, stored16.length); }
   const un = (q: number[]) => q.map((v, k) => bboxMin[k] + (v / 65535) * (bboxMax[k] - bboxMin[k])) as [number, number, number];
   return {
     vertexCount: V,
-    vertices: new Uint8Array(buf, HEADER, V * VTM2_VERTEX_BYTES),
+    vertices,
     indices,
     hi: { start: 0, count: hi * 3 },
-    lo: lo ? { start: hi * 3, count: lo * 3 } : { start: 0, count: hi * 3 },
+    lo: { start: loAt, count: (lo || hi) * 3 },
+    far: far ? { start: stored16.length, count: far.length } : { start: loAt, count: (lo || hi) * 3 },
     bboxMin,
     bboxMax,
     solidMin: un(lo16),
     solidMax: un(hi16),
     lengthM: f(40),
     groundM: f(44),
-    bytes: need,
-    paintBox: measurePaintBox(new Uint8Array(buf, HEADER, V * VTM2_VERTEX_BYTES), V, bboxMin, bboxMax),
+    bytes: need + (far ? far.length * 2 : 0),
+    paintBox: measurePaintBox(vertices, V, bboxMin, bboxMax),
   };
 }
 
