@@ -57,7 +57,7 @@ export function useChoices(): [Choices, (next: Partial<Choices>) => void] {
   const [c, set] = useState<Choices>(() => { try { return readChoices(localStorage.getItem(KEY)); } catch { return SIMPLE; } });
   const change = useCallback((next: Partial<Choices>) => set((was) => {
     const now = { ...was, ...next };
-    try { localStorage.setItem(KEY, JSON.stringify(now)); } catch { /* a private window: the choice lasts for this visit */ }
+    try { localStorage.setItem(KEY, JSON.stringify(now)); } catch { return now; } // a private window: the choice lasts for this visit
     return now;
   }), []);
   return [c, change];

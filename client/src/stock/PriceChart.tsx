@@ -163,7 +163,7 @@ export default function PriceChart({ sym, insiders, sites, prevClose, nowMs }: {
       const g = G();
       if (!g.vp || (e.pointerType === "mouse" && e.button !== 0)) return;
       cancelAnimationFrame(glide.current); goal.current = null; clearTimeout(hold);
-      try { el.setPointerCapture(e.pointerId); } catch { /* the pointer has already left */ }
+      try { el.setPointerCapture(e.pointerId); } catch { return; } // the pointer has already left
       const p = P(e); down.set(e.pointerId, p);
       if (down.size === 2) { const [a, b] = [...down.values()]; pinch = { d: Math.max(20, spread(a, b)), cx: centroid(a, b).x, vp: g.vp }; drag = null; ask({ cross: null }); return; }
       if (down.size > 2) return;
