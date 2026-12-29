@@ -1241,6 +1241,11 @@
    "row": "archive:spaceweather",
    "note": "/api/data/spaceweather -> spaceWeather.ts latestSpaceWeather; archiveSpaceWeather"
   },
+  "radiation_belts": {
+   "source": "server-live",
+   "route": "/api/data/spaceweather/belts",
+   "note": "NOAA SWPC GOES integral electrons, read on request at most every 10 min (server/goesBelts.ts), and NOAA NCEI MetOp-B/-C daily belt indices, at most every 6 h (server/metopBelts.ts); the shape is baked in the client from NASA AE-8/AP-8 (scripts/radiation_belts_build.py)"
+  },
   "meteors": {
    "source": "server-live",
    "route": "/api/data/meteors",
