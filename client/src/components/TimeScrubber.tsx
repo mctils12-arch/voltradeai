@@ -26,6 +26,7 @@ import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerSt
 import {
   StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, UNDER_REVIEW_COLOR, UNDER_REVIEW_LABEL, type StraitsFollowerState,
 } from "@/lib/replay/straitsReplay";
+import { LatestRead, sliderAt } from "@/lib/replay/snapshotRead";
 import { subscribeOpenReplay, takePendingReplay, replayLine, focusTrackLine, type PendingReplay } from "@/lib/replay/openReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
@@ -186,7 +187,7 @@ export default function TimeScrubber({ map, onClose }: {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inFlight = useRef(false);
+  const reads = useRef(new LatestRead()); // single-moment layers: the latest read wins (lib/replay/snapshotRead)
   const nowRef = useRef(Date.now()); // stable "now" for one panel session — a scrub session should not silently redefine hour 0 mid-drag
 
   const clearMapLayer = () => {
@@ -230,8 +231,8 @@ export default function TimeScrubber({ map, onClose }: {
   };
 
   const fetchSnapshot = async (hb: number, lyr: string) => {
-    if (!map || inFlight.current) return;
-    inFlight.current = true;
+    if (!map) return;
+    const signal = reads.current.start();
     setLoading(true);
     setError(null);
     // E1 global time axis: every committed scrub position moves the WORLD's
@@ -241,18 +242,20 @@ export default function TimeScrubber({ map, onClose }: {
       const at = new Date(nowRef.current - hb * 3600_000).toISOString();
       const b = map.getBounds();
       const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(",");
-      const r = await fetch(`/api/data/snapshot?layer=${encodeURIComponent(lyr)}&at=${encodeURIComponent(at)}&bbox=${encodeURIComponent(bbox)}`);
+      const r = await fetch(`/api/data/snapshot?layer=${encodeURIComponent(lyr)}&at=${encodeURIComponent(at)}&bbox=${encodeURIComponent(bbox)}`, { signal });
       const d: SnapshotEnvelope = await r.json();
+      if (!reads.current.wanted(signal)) return;
       if (!r.ok) { setError(d.error || `request failed (${r.status})`); setSnap(null); paint([]); return; }
       setSnap(d);
       setMaxHours(d.window.days * 24);
       paint(d.data);
-    } catch (e: any) {
-      setError(e?.message || "network error");
+    } catch (e: unknown) {
+      if (!reads.current.wanted(signal)) return;
+      setError(e instanceof Error && e.message ? e.message : "network error");
       setSnap(null);
+      paint([]);
     } finally {
-      setLoading(false);
-      inFlight.current = false;
+      if (reads.current.wanted(signal)) { setLoading(false); reads.current.end(signal); }
     }
   };
 
@@ -442,8 +445,11 @@ export default function TimeScrubber({ map, onClose }: {
   // Snapshot mode: initial fetch on open + whenever the layer changes.
   useEffect(() => {
     setPlaying(false);
+    // the dots of the layer just left never stand under the new one's name
+    setSnap(null);
+    clearMapLayer();
     if (!isWindowMode) fetchSnapshot(hoursBack, layer);
-    else clearMapLayer();
+    else reads.current.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer, isWindowMode]);
 
@@ -452,7 +458,7 @@ export default function TimeScrubber({ map, onClose }: {
   useEffect(() => {
     if (!playing || isWindowMode) return;
     const iv = setInterval(() => {
-      if (inFlight.current) return;
+      if (reads.current.busy) return;
       setHoursBack((prev) => {
         const next = Math.max(0, prev - 1);
         fetchSnapshot(next, layer);
@@ -467,13 +473,15 @@ export default function TimeScrubber({ map, onClose }: {
   // Cleanup the map layer when the panel closes (unmounts) — and return the
   // global time axis to LIVE: the panel is the axis's only UI, so a closed
   // panel must never leave the world silently stuck in the past.
-  useEffect(() => () => { clearMapLayer(); setTimeAxis({ mode: "live" }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { reads.current.stop(); clearMapLayer(); setTimeAxis({ mode: "live" }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSliderCommit = (hb: number) => {
     setHoursBack(hb);
     setPlaying(false);
     fetchSnapshot(hb, layer);
   };
+
+  const commit = (e: { currentTarget: HTMLInputElement }) => onSliderCommit(sliderAt(Number(e.currentTarget.value), maxHours));
 
   const onCursor = (cur: number) => {
     const c = ctrlRef.current;
@@ -554,22 +562,22 @@ export default function TimeScrubber({ map, onClose }: {
         <div className="vt-timescrub-overlays" data-vt-timescrub-overlays role="group" aria-label="Overlays on the replay clock">
           <span className="vt-timescrub-overlays-label">On the clock</span>
           <button className="vt-timescrub-chip" data-vt-timescrub-gnss aria-pressed={gnssOn}
-                  title="GPS integrity: aircraft broadcasting zero GPS integrity (NIC 0) at the playhead, from our archive"
+                  title="GPS interference: aircraft that reported no usable GPS position accuracy at the moment shown, from our archive"
                   onClick={() => setGnssOn((v) => !v)}>
             <Satellite size={13} /> GPS
           </button>
           <button className="vt-timescrub-chip" data-vt-timescrub-tfr aria-pressed={tfrOn}
-                  title="Flight restrictions: the FAA's list as our record held it at the playhead"
+                  title="Flight restrictions: the FAA's list as our record held it at the moment shown"
                   onClick={() => setTfrOn((v) => !v)}>
-            <ShieldAlert size={13} /> TFR
+            <ShieldAlert size={13} /> Restrictions
           </button>
           <button className="vt-timescrub-chip" data-vt-timescrub-grid aria-pressed={gridOn}
-                  title="Grid demand: EIA-930 demand and forecast per balancing authority at the playhead"
+                  title="Power demand: US electricity demand by grid operator at the moment shown (EIA-930)"
                   onClick={() => setGridOn((v) => !v)}>
             <Zap size={13} /> Grid
           </button>
           <button className="vt-timescrub-chip" data-vt-timescrub-straits aria-pressed={straitsOn}
-                  title="Strait crossings: vessels crossing six strait limit lines at the playhead, counted from our vessel archive"
+                  title="Strait crossings: ships crossing the lines of six straits at the moment shown, counted from our ship archive"
                   onClick={() => setStraitsOn((v) => !v)}>
             <Ship size={13} /> Straits
           </button>
@@ -602,12 +610,11 @@ export default function TimeScrubber({ map, onClose }: {
         ) : (
           <input type="range" data-vt-timescrub-slider
                  min={0} max={maxHours} step={1}
-                 value={hoursBack}
-                 aria-label="Hours back from now"
-                 onChange={(e) => setHoursBack(Number(e.target.value))}
-                 onMouseUp={(e) => onSliderCommit(Number((e.target as HTMLInputElement).value))}
-                 onTouchEnd={(e) => onSliderCommit(Number((e.target as HTMLInputElement).value))}
-                 onKeyUp={(e) => onSliderCommit(Number((e.target as HTMLInputElement).value))} />
+                 value={sliderAt(hoursBack, maxHours)}
+                 aria-label="Time shown, now at the right"
+                 aria-valuetext={hoursBack === 0 ? "Now" : `${hoursBack} hours ago`}
+                 onChange={(e) => setHoursBack(sliderAt(Number(e.target.value), maxHours))}
+                 onMouseUp={commit} onTouchEnd={commit} onKeyUp={commit} />
         )}
       </div>
 
@@ -644,7 +651,7 @@ export default function TimeScrubber({ map, onClose }: {
             ))}
           </div>
           <div className="vt-timescrub-cov-note">
-            Counts from our aircraft archive in the 15 minutes before the playhead; broadcast positions only. Raw counts, not a jamming verdict.
+            Counts from our aircraft archive in the 15 minutes before the moment shown; broadcast positions only. A count, not proof of jamming.
           </div>
         </div>
       )}
@@ -724,8 +731,8 @@ export default function TimeScrubber({ map, onClose }: {
             {isWorld
               ? worldCountsText([data, ...followerData].map((d, i) => d && kinds[i] ? { kind: kinds[i], shown: d.hexes.length, seen: d.hexes_seen } : null))
               : <>{data.hexes.length} {data.kind === "vessels" ? "vessels" : "aircraft"}{data.hexes_seen > data.hexes.length && ` (of ${data.hexes_seen})`}</>} in view
-            {" · "}{data.step_sec === 0 ? "full fidelity" : `${data.step_sec / 60}min step`}
-            {lod && lod.tracks > 0 && ` · ${lod.full} curtains, ${lod.thin} lines, ${lod.headOnly} heads-only`}
+            {" · "}{data.step_sec === 0 ? "every recorded position" : `one position each ${data.step_sec / 60} min`}
+            {lod && lod.tracks > 0 && ` · ${lod.full} drawn with their height, ${lod.thin} as lines, ${lod.headOnly} as points`}
             {" · "}{ageText(replay?.fetchedAtMs ?? null, nowTick)}{replay?.loading && " · updating view…"}
             {data.note && ` · ${data.note}`}
           </>
@@ -735,7 +742,7 @@ export default function TimeScrubber({ map, onClose }: {
         {!loading && !isWindowMode && !error && snap && (
           <>
             {snap.count} point{snap.count === 1 ? "" : "s"}
-            {snap.capped && " (capped)"}
+            {snap.capped && " (the most we show at once)"}
             {snap.viewport_filtered && snap.count_dropped_offscreen > 0 && ` · ${snap.count_dropped_offscreen} off-screen`}
             {" · "}{snap.provenance}
           </>
@@ -782,9 +789,9 @@ export default function TimeScrubber({ map, onClose }: {
           {caExpanded && focusKey && (
             <div className="vt-timescrub-ca-focus">
               <span>
-                {replay?.focusFullRes === "loading" && "Loading the pair's full-fidelity archived tracks…"}
-                {replay?.focusFullRes === "ok" && "Pair shown at full archived fidelity; other aircraft dimmed."}
-                {replay?.focusFullRes === "failed" && "Full-fidelity tracks unavailable — showing the window's decimated tracks."}
+                {replay?.focusFullRes === "loading" && "Loading the complete tracks of both…"}
+                {replay?.focusFullRes === "ok" && "Both shown with every recorded position; other aircraft dimmed."}
+                {replay?.focusFullRes === "failed" && "The complete tracks are unavailable — showing the simplified ones."}
               </span>
               <button onClick={() => ctrlRef.current?.focusApproach(null)}>Show all</button>
             </div>
@@ -801,7 +808,7 @@ export default function TimeScrubber({ map, onClose }: {
 
       <div className="vt-timescrub-note">
         {isWindowMode
-          ? (isWorld ? "Planes and ships play on one clock. " : "") + (manifest ? "The bars under the slider show the hours our archive recorded anywhere in the world; gaps are hours with nothing recorded. " : "") + "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and re-reads only when you leave the loaded area; heads move linearly between real recorded fixes and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
+          ? (isWorld ? "Planes and ships play on one clock. " : "") + (manifest ? "The bars under the slider show the hours our archive recorded anywhere in the world; gaps are hours with nothing recorded. " : "") + "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and loads again only when you leave the loaded area; markers move in straight lines between real recorded positions and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
           : <>Historical replay from our own archive — not live. Window: last {Math.round(maxHours / 24)} days.
              Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day.</>}
       </div>

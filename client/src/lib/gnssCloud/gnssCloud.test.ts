@@ -90,7 +90,7 @@ test("card: counts, share, band, window, thresholds and caveats", () => {
   assert.match(c.facts.find((x) => x.label === "Window")!.value, /15 min/);
   assert.match(c.facts.find((x) => x.label === "Not enough data below")!.value, /3 aircraft/);
   assert.match(c.body, /equipment faults, spoofing/);
-  assert.match(c.body, /no predictive claim/);
+  assert.match(c.body, /a reported reading, not a forecast/);
   assert.match(c.body, /no altitude/);
   const thin = slabCard(s[2], answer(), T0);
   assert.equal(thin.stats[0].value, "too few");

@@ -57,6 +57,7 @@ import type {
 import {
   buildQuadIndices, canvasDpr, FT_VERTS_PER_SEG, FT_INDICES_PER_SEG, ribbonMinWidthPx, selectedTrackDepthTest,
 } from './flightTrackLayer.js';
+import { craftShaderKind } from "../models/programCache.js";
 import { TRACE_ABOVE_TERRAIN_M, distMeters } from './trackModel.js';
 import { M_PER_NM } from '../units.js';
 import { lonLatToMercator, mercatorToLonLat } from '../orbital/satBuffer.js';
@@ -66,6 +67,7 @@ import {
   mercatorToSphere,
   mercatorZFromAltitude,
 } from '../orbital/occlusion.js';
+import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { metersPerPixel } from '../lod.js';
 import { bump, setGauge } from '../../render/perfMetrics.js';
@@ -789,6 +791,7 @@ in float a_along; // great-circle meters from the plan start
 uniform vec2 u_viewport;
 uniform float u_minWidthPx; // ribbon floor, drawing-buffer px (flightTrackLayer TRACK_MIN_LINE_CSS_PX × DPR)
 uniform float u_alpha;     // crossfade multiplier
+uniform float u_farW;      // from this view depth on a line thins out (0 = never)
 uniform float u_alongRef;  // the plane's along-route meters (keeps the dash phase small)
 out vec4 v_color;
 out float v_cull;
@@ -818,6 +821,7 @@ void main() {
   dirPx = len < 1e-6 ? vec2(1.0, 0.0) : dirPx / len;
   vec2 normalPx = vec2(-dirPx.y, dirPx.x) * a_ext.x;
   float widthPx = max(abs(a_ext.z), u_minWidthPx);
+  if (u_farW > 0.0) widthPx *= clamp(u_farW / max(self.w, 1e-9), 0.5, 1.0); // thins out with distance, as the flown track does
   vec2 offs = normalPx * (widthPx * 0.5) * 2.0 / u_viewport;
   gl_Position = self + vec4(offs * self.w, 0.0, 0.0);
   v_color = vec4(a_color.rgb, a_color.a * u_alpha);
@@ -828,7 +832,7 @@ void main() {
 
 /** FT_FRAG_SRC + screen-scaled dashing for estimated top edges. */
 export const PC_FRAG_SRC = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec4 v_color;
 in float v_cull;
 in float v_edge;
@@ -836,10 +840,11 @@ in highp float v_along;
 in float v_dash;
 uniform highp float u_dashM; // dash period in meters at the view center
 out vec4 o;
+${VT_HAZE_GLSL}
 void main() {
   if (v_cull > 0.01) discard;
   if (v_dash > 0.5 && fract(v_along / u_dashM) > ${PLAN_DASH_ON.toFixed(2)}) discard;
-  o = v_color;
+  o = vtHaze(v_color);
   o.a *= mix(1.0, 0.55, abs(v_edge));
 }`;
 
@@ -927,6 +932,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
   readonly renderingMode = '2d' as const;
 
   private map: MapLibreMap | null = null;
+  private uHaze: HazeUniforms | null = null;
   /** this frame's projection as drawn (band-blended), for the labels */
   private readonly frameProj = new FrameProjection();
   private glRef: AnyGl | null = null;
@@ -1272,7 +1278,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       this.garbage = [];
     }
     if (!curOn && !this.prev) { this.hideLabel(); this.hideFixLabels(); return; }
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       for (const s of [this.cur, this.prev]) if (s) s.dirty = true;
@@ -1531,6 +1537,8 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     // B1: MapLibre's own globeness through the globe→mercator band (glElev)
     const t = customLayerTransition(this.map, pd);
     this.frameProj.capture(pd, t);
+    bindHaze(gl, this.uHaze, hazeOf(this.map, t, args.farZ));
+    if (this.u.farW) gl.uniform1f(this.u.farW, farWidth(this.map, t));
     if (u.trans) gl.uniform1f(u.trans, t);
     if (u.fallback) gl.uniformMatrix4fv(u.fallback, false, pd.fallbackMatrix);
   }
@@ -1584,7 +1592,9 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       alpha: gl.getUniformLocation(p, 'u_alpha'),
       alongRef: gl.getUniformLocation(p, 'u_alongRef'),
       dashM: gl.getUniformLocation(p, 'u_dashM'),
+      farW: gl.getUniformLocation(p, 'u_farW'),
     };
+    this.uHaze = hazeUniforms(gl, p);
     this.proj = {
       matrix: gl.getUniformLocation(p, 'u_projection_matrix'),
       tile: gl.getUniformLocation(p, 'u_projection_tile_mercator_coords'),

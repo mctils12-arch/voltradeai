@@ -10,7 +10,7 @@
 //
 // Hermetic: npx tsx --test client/src/lib/lineTrace.test.ts
 
-import type { CableExtraDoc } from "./submarineCables.ts";
+import { TG_JOIN_WORDS, type CableExtraDoc } from "./submarineCables.ts";
 import type { TraceResolver, TraceFilterTarget } from "./lineTrace.ts";
 
 const CABLE_SOURCES = { osm: "submarine-cables", extra: "submarine-cables-extra", approx: "submarine-cables-approx" } as const;
@@ -57,7 +57,7 @@ export function cableTraceResolver(getExtra: () => CableExtraDoc | null | undefi
     const landings = (extra?.landing || []).filter((r) => Array.isArray(r[4]) && r[4].includes(j.tg)).map((r) => r[3]);
     return {
       label: rec?.n || String(props.n || j.tg),
-      basis: `every mapped piece joined to TeleGeography cable "${rec?.n || j.tg}" (merge join: ${j.basis}) across OSM, EMODnet and TeleGeography`,
+      basis: `every mapped piece joined to TeleGeography cable "${rec?.n || j.tg}" by ${TG_JOIN_WORDS[j.basis] || j.basis}, in OpenStreetMap, EMODnet and TeleGeography`,
       filters,
       catalogued: landings.length ? landings.slice(0, 24).map((n) => `${n} (TeleGeography 2022 landing list)`) : undefined,
     };

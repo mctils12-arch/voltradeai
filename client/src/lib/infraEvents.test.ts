@@ -100,3 +100,12 @@ test("status line says reported, not detected, and counts by the axis", () => {
   assert.match(infraStatusNote(committed, at("2022-10-01")), /^1 of \d+ by the Time Machine date/);
   assert.equal(infraStatusNote(null, LIVE), "");
 });
+
+test("only what was hit is counted: Nord Stream's fourth line came through, a repaired cable was hit", () => {
+  const ns = infraEventCard("nord-stream-2022", committed)!;
+  assert.match(ns.peek, /3 assets hit/);
+  assert.equal(ns.stats.find((s) => s.label === "Assets hit")!.value, "3");
+  assert.deepEqual(ns.facts.filter((f) => /hit/i.test(f.label)).map((f) => f.label), ["Hit 1", "Hit 2", "Hit 3", "Not hit"]);
+  assert.match(ns.facts.find((f) => f.label === "Not hit")!.value, /line B .*intact/);
+  assert.equal(infraEventCard("baltic-cables-2024-11", committed)!.stats.find((s) => s.label === "Assets hit")!.value, "2");
+});

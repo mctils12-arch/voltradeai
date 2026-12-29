@@ -1,0 +1,70 @@
+/* THE MAP'S CONTROLS, TIDIED (2026-12-28 audit). Loaded after index.css, phoneLayout.css and mapClear.css.
+   Places, sizes and small text only; colours are tokens (DESIGN.md requirement 5). */
+
+/* ── fullscreen (lib/mapFullscreen.ts): the site's bars are away, so their button has nothing to open ── */
+body.vt-map-fullscreen .vt-map-search-menu { display: none; }
+
+/* ── top middle: the chart card under the search field, wherever the two would meet (the field ends at 372 px, the card
+   is 380 px wide in the middle); lib/panelArbiter.ts keeps it apart from what else stands there ── */
+@media (max-width: 1147px) {
+  .vt-aero-card, .vt-aero-card-below-axis { top: 66px; }
+}
+/* a phone: the search field has the top edge, unless the Time Machine is open (its own line is there then) */
+@media (max-width: 639px) {
+  .vt-sim-clock-chip:not(.vt-sim-clock-chip-stacked) { top: 66px; }
+}
+
+/* ── bottom middle: at 768 px and up the arbiter keeps the satellite buttons above the year bar; below that boxes are
+   not moved, so the room is made here ── */
+@media (min-width: 640px) and (max-width: 767px) {
+  .vt-map-page:has(.vt-nuke-timebar) .vt-sat-tools { bottom: 72px; }
+}
+
+/* ── the layers panel's search box (components/LayerFinder) ── */
+.vt-layer-find {
+  display: flex; align-items: center; gap: 8px; height: 36px; margin: 4px 10px 8px; padding: 0 2px 0 10px;
+  border: 1px solid var(--border); border-radius: 9px; color: var(--text-tertiary);
+}
+.vt-layer-find:focus-within { border-color: var(--accent); }
+.vt-layer-find > svg { flex: none; }
+.vt-layer-find input {
+  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: none;
+  color: var(--text-primary); font-family: var(--font-body); font-size: 13.5px;
+}
+.vt-layer-find input::placeholder { color: var(--text-tertiary); }
+.vt-layer-find-count { padding: 2px 12px 6px; font-size: 12px; color: var(--text-secondary); }
+/* while something is typed the panel is its results and nothing else */
+.vt-layer-panel:has(> .vt-layer-found) > :is(.vt-layer-group, .vt-layer-onnow, .vt-layer-countline) { display: none; }
+@media (max-width: 767px), (pointer: coarse) {
+  .vt-layer-find { height: 44px; }
+  .vt-layer-find input { font-size: 16px; } /* smaller, and an iPhone zooms the page in on a tap */
+}
+
+/* ── line icons where a typed sign stood: centred on the words beside them ── */
+.vt-layer-group-chev { display: inline-flex; align-items: center; flex: none; }
+.vt-map-page :is(.vt-preset-pill, .vt-satfinder-chip, .vt-time-axis-badge-live):has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.vt-g3d-close, .vt-cam-btn:has(> svg), .vt-wall-cap button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+
+/* ── TEXT FLOOR ON A LARGE SCREEN: 11 px. index.css raises these on a phone only; at a desk they were 8.5 to 10.5 px.
+   One plain class each, so the bigger sizes phoneLayout.css sets on a phone stand. ── */
+.vt-kind-badge, .vt-cost-note, .vt-layer-status, .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src,
+.vt-layer-group-head, .vt-layer-group-count, .vt-layer-onnow-head, .vt-streams-launch-sub, .vt-field-note, .vt-gibs-scrubber-date,
+.vt-legend-note, .vt-legend-sec-head, .vt-legend-basis, .vt-legend-fullcov-head, .vt-satfinder-chip, .vt-satfinder-id,
+.vt-map-statusbar, .vt-time-axis-badge, .vt-time-axis-badge-live, .vt-aero-card, .vt-aero-card-note, .vt-nav-lbl, .vt-rp-sub, .vt-rp-inset,
+.vt-analyst-title-sub, .vt-analyst-chip, .vt-analyst-trace-btn, .vt-analyst-trace-row, .vt-analyst-foot, .vt-analyst-state-sub, .vt-analyst-skel-note, .vt-analyst-charcount,
+.vt-timescrub-cov-label, .vt-timescrub-overlays-label, .vt-timescrub-gnss-legend, .vt-timescrub-note, .vt-timescrub-ca-empty, .vt-timescrub-ca-basis, .vt-ca-conf { font-size: 11px; }
+.vt-legend-sst-ticks span, .vt-field-slider span, .vt-restriction-history .vt-legend-note, .vt-restriction-history-list strong { font-size: 11px; }
+.vt-legend-sst-ticks span { line-height: 1.1; }
+.vt-legend-note a { color: var(--accent); }
+/* words now, not a code: no wide letters */
+.vt-kind-badge { font-weight: 600; letter-spacing: 0.01em; }
+/* the cluster keeps its height (lib/viewSwitch.test.ts has the sums): 11 px on the line the 9 px had */
+.vt-nav-lbl { line-height: 14.4px; letter-spacing: 0.6px; }
+/* the longest of these names needs the gap beside the play button too */
+.vt-timescrub-cov-label { margin-left: -8px; }
+
+/* ── the map controls' own small buttons under a finger: 32 px each, inside the box that is drawn ── */
+@media (pointer: coarse) {
+  .vt-nav-grip { gap: 0; padding: 2px; }
+  .vt-nav-gripbtn { width: 32px; height: 32px; margin-block: -7px; }
+}
