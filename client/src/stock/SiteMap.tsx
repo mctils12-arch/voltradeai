@@ -38,7 +38,7 @@ export default function SiteMap({ sites, picked, onPick }: { sites: readonly Sit
               onClick={() => onPick(d.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(d.id); } }}>
               <circle cx={d.x} cy={d.y} r={16 * k} fill="transparent" />
               {picked === d.id && <circle cx={d.x} cy={d.y} r={9.5 * k} className="sp-ring" strokeWidth={2 * k} />}
-              <circle cx={d.x} cy={d.y} r={(d.site.units.length || dots.length < 40 ? 5.5 : 4) * k} fill={FILL[toneOf(d.site)]} stroke="#050a13" strokeWidth={1.4 * k} />
+              <circle cx={d.x} cy={d.y} r={(d.site.units.length || dots.length < 40 ? 5.5 : 4) * k} fill={FILL[toneOf(d.site)]} className="sp-pip" strokeWidth={1.4 * k} />
             </g>
           ))}
           {labels.map((l) => <text key={l.id} x={l.x + l.dx} y={l.y + l.dy} textAnchor={l.anchor} fontSize={13 * k} strokeWidth={3 * k} className="sp-name">{dots.find((d) => d.id === l.id)?.name}</text>)}

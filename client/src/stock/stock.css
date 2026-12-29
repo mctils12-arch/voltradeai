@@ -52,11 +52,11 @@
 .sp-chartmsg { display: grid; place-items: center; height: 270px; border-block: 1px solid var(--sp-line); color: var(--sp-quiet); text-align: center; }
 .sp-grid { stroke: var(--sp-line); } .sp-axis { fill: var(--sp-quiet); font-size: 13px; font-variant-numeric: tabular-nums; }
 .sp-line { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; } .sp-area { fill: rgba(77, 159, 255, .08); }
-.sp-mark { fill: #eef3fb; stroke: #050a13; stroke-width: 2; } .sp-mark.buy { fill: var(--accent-green); }
+.sp-mark { fill: var(--text-primary); stroke: var(--bg-primary); stroke-width: 2; } .sp-mark.buy { fill: var(--accent-green); }
 .sp-cursor { stroke: var(--sp-line2); } .sp-dot { fill: var(--accent-bright); }
 .sp-tip { position: absolute; top: -6px; transform: translate(-50%, -100%); padding: 5px 10px; border: 1px solid var(--sp-line2); border-radius: 8px; background: #0d1b30; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
 .sp-tip i { margin-left: 8px; font-style: normal; font-weight: 400; color: var(--sp-quiet); }
-.sp-key { display: inline-block; width: 9px; height: 9px; margin: 0 6px 0 12px; border-radius: 50%; background: #eef3fb; } .sp-key.buy { background: var(--accent-green); margin-left: 0; }
+.sp-key { display: inline-block; width: 9px; height: 9px; margin: 0 6px 0 12px; border-radius: 50%; background: var(--text-primary); } .sp-key.buy { background: var(--accent-green); margin-left: 0; }
 
 .sp-page .sp-brief h2 { font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -.03em; font-weight: 700; line-height: 1.1; margin: 8px 0 14px; }
 .sp-brief li { padding: 14px 0; border-top: 1px solid var(--sp-line); }
@@ -66,7 +66,7 @@
 .sp-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .sp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 1px solid var(--sp-line2); border-radius: 9px; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 .sp-page .sp-btn { color: var(--text-primary); } .sp-page .sp-btn:hover { border-color: var(--text-secondary); color: var(--text-primary); }
-.sp-page .sp-btn.pri, .sp-page .sp-btn.pri:hover { background: var(--accent); border-color: transparent; color: #050a13; } .sp-page .sp-btn.pri:hover { background: var(--accent-bright); }
+.sp-page .sp-btn.pri, .sp-page .sp-btn.pri:hover { background: var(--accent); border-color: transparent; color: var(--bg-primary); } .sp-page .sp-btn.pri:hover { background: var(--accent-bright); }
 
 .sp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 32px; border-top: 1px solid var(--sp-line2); }
 .sp-page .sp-stats { padding: 24px 0 28px; }
@@ -89,9 +89,10 @@
 .sp-map svg { display: block; width: 100%; height: 100%; touch-action: manipulation; }
 .sp-land { fill: #123a6e; stroke: #5fa9f5; stroke-width: 1.1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .sp-states { fill: none; stroke: rgba(150, 195, 250, .22); vector-effect: non-scaling-stroke; }
-.sp-pt { cursor: pointer; } .sp-pt:focus { outline: 0; } .sp-pt:focus-visible circle:last-of-type { stroke: #fff; }
+.sp-pt { cursor: pointer; } .sp-pt:focus { outline: 0; } .sp-pt:focus-visible .sp-pip { stroke: #fff; }
+.sp-pip { stroke: var(--bg-primary); }
 .sp-ring { fill: none; stroke: #fff; }
-.sp-map .sp-name { fill: #eef3fb; font-weight: 500; paint-order: stroke; stroke: #081427; stroke-linejoin: round; pointer-events: none; }
+.sp-map .sp-name { fill: var(--text-primary); font-weight: 500; paint-order: stroke; stroke: #081427; stroke-linejoin: round; pointer-events: none; }
 .sp-keys { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--sp-quiet); }
 .sp-page .sp-keys { margin-top: 12px; }
 .sp-keys i { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
