@@ -90,6 +90,10 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: 522, y: -274, r: 18, photos: ["dh18"], what: "161 Maiden Lane, built after the photo" },
     { x: 400, y: 126, r: 24, photos: ["dh18"], what: "130 William Street, 2020" },
     { x: -212, y: -66, r: 18, photos: ["dh18"], what: "77 Greenwich Street, 2022" },
+    // only their upper floors show from the water, between the crowns in front: too little to dress them from the north
+    { x: -90, y: 600, r: 52, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "7 World Trade Center" },
+    { x: 451, y: 322, r: 38, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "8 Spruce Street, whose steel waves smear when repeated" },
+    { x: 152, y: 540, r: 34, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], stands: true, what: "30 Park Place" },
   ],
 }, {
   // one view of the whole skyline from the east. What was built since stands in our own drawing

@@ -128634,7 +128634,8 @@ TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brin
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
 FOUND in the third look: 7 World Trade Center, seen from the north, wore the orange roof of a tower in front of it, over and over down its glass. Our model ends at that tower's flat roof; its crown is 20 to 30 m more. Trees on the walls by the East River came from the test page alone: it left out the photo's own right-hand limit, which the site applies.
 SHIPPED: from across the water a wall piece is taken only when a place 34 m under it is in sight too (17 m before), so nothing just above a roof in front is used. The rows above it are repeated instead.
-NOT CHECKED: a browser.
+LOOKED AT (Chrome on a laptop, 9:08 PM ET): the trees and most borrowed roofs are gone, the harbor side is good. 7 World Trade Center still wore an orange crown, 8 Spruce Street smeared, 30 Park Place had a blurred top. All three keep our drawn walls now; they still hide what stands behind them.
+NOT CHECKED: those three in a browser; their drawn walls are the ones on the live site.
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.

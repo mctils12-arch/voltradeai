@@ -31,5 +31,7 @@ test("photos taken from the water: what boats, piers and trees hide near the gro
 test("towers newer than the photos keep our own drawing; Midtown and Lower Manhattan each get their own photos", () => {
   const newer = (lng: number, lat: number) => not.filter((q) => Math.hypot((lng - set.lng) * M - q.x, (lat - set.lat) * 111_319.5 - q.y) < q.r).flatMap((q) => q.photos).sort();
   assert.deepEqual(newer(-74.01392, 40.70878), [0, 1, 2, 3, 4], "8 Carlisle Street, 2026"); assert.deepEqual(newer(-74.01276, 40.70911), [4], "125 Greenwich Street"); assert.deepEqual(newer(-74.01319, 40.713), [], "One World Trade Center");
+  for (const [lng, lat, name] of [[-74.01205, 40.71331, "7 World Trade Center"], [-74.00553, 40.71085, "8 Spruce Street"], [-74.0092, 40.71285, "30 Park Place"]] as const) assert.deepEqual(newer(lng, lat), [0, 1, 2, 3, 4], name);
+  assert.equal(not.filter((q) => q.blocks).length, 3, "they stood there already and hide what is behind them");
   const mid = CITY_PHOTO_SETS.find((s) => s.id === "midtown")!; assert.equal(photoSetFor(set.lng, set.lat), set); assert.equal(photoSetFor(mid.lng, mid.lat), mid); assert.equal(photoSetFor(mid.lng, mid.lat, set), mid);
 });
