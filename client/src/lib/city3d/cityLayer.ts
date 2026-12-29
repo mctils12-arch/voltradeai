@@ -304,8 +304,8 @@ export class CityLayer implements CustomLayerInterface {
     // only frames in which the camera really moved say how fast this device is
     const cam = `${m[0]},${m[5]},${m[12]},${m[13]}`;
     if (cam !== this.lastCam && this.governor.frame(dt, now)) this.say();
-    this.lastCam = cam;
-    this.draw.simple = this.governor.step < 2;
+    const moved = cam !== this.lastCam; this.lastCam = cam;
+    this.draw.simple = this.governor.step < 2; this.trees?.pace(moved, now);
     const c = this.at();
     if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(c.lng, c.lat))) this.repaint();
   }

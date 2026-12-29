@@ -238,3 +238,8 @@ test("leaving the map page never crashes the site: the layer lets go of a map th
   layer.dispose(); layer.dispose();
   assert.deepEqual(removed, [CITY_LAYER_ID]);
 });
+
+test("leaves: small ones are joined, and while the map moves they are sorted a few times a second, with a last time at the end", () => {
+  const src = readFileSync(new URL("./treeRender.ts", import.meta.url), "utf8"); assert.match(src, /lodRenderScale: LEAF_DOTS/);
+  assert.match(src, /const due = !moving \|\| now - this\.sorted >= SORT_MS; this\.spark\.autoUpdate = due;/); assert.match(src, /else this\.again \?\?= setTimeout/);
+});
