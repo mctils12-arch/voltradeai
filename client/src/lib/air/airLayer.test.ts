@@ -556,8 +556,3 @@ test('wiring: every fresh payload re-anchors the glide beside setInstances', () 
   // the 2D icons: a fresh payload restarts their glide from truth too
   assert.match(page, /glideAnchor = performance\.now\(\); \/\/ fresh REAL positions/);
 });
-
-test("the plane layer keeps one program across the flat map and the globe", () => {
-  const src = readFileSync(new URL("./airLayer.ts", import.meta.url), "utf8");
-  assert.match(src, /const sd = craftShaderKind\(gl, this\.map, args\.shaderData\);\s*if \(this\.program == null \|\| this\.cachedVariant !== sd\.variantName\)/);
-});

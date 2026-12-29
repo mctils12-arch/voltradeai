@@ -42,7 +42,6 @@ import { applyFeatureCap } from '../../render/layerContract.js';
 import { isOverloaded, type TierReading } from '../deviceTier.js';
 import { FAR_MAX_PX } from '../models/vtm2.js';
 import { CraftField, chooseClose, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, planCraft, requestCraft, type CraftCandidate, type CraftItem } from '../models/craftField.js';
-import { craftShaderKind } from '../models/programCache.js';
 import { paintedModelFor, type AirModel } from '../models/airTypes.js';
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
 
@@ -1016,9 +1015,7 @@ export class AirLayer implements CustomLayerInterface {
   }
 
   private renderInner(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): void {
-    // one program for the flat map and the globe: with one each, every crossing
-    // (about zoom 12) built it again and stopped the map for 0.12 s
-    const sd = craftShaderKind(gl, this.map, args.shaderData);
+    const sd = args.shaderData;
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.geomUploaded = false;
