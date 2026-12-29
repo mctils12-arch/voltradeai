@@ -27,6 +27,12 @@ export const AIRLINE_PRESETS: AirlinePreset[] = [
   { key: 'ups', label: 'UPS', prefix: 'UPS' },
 ];
 
+/** The filter in words, for the chip in the search field: "Delta only". */
+export function airlineOnlyLabel(prefix: string): string {
+  const name = AIRLINE_PRESETS.find((a) => a.prefix === prefix)?.label;
+  return name ? `${name} only` : `${prefix} flights only`;
+}
+
 export function filterAircraftByPrefix<T extends { callsign?: string | null }>(
   rows: T[],
   prefix: string | null,

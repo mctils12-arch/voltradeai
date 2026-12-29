@@ -2,11 +2,15 @@
 // has been. Pure: the server's answers in, plain values out.
 import { flightEta } from "@/lib/air/flightEta";
 import { airportCode, normalizePlan } from "@/lib/air/flightPlan";
-import { M_PER_FT } from "@/lib/units";
+import { M_PER_FT, M_PER_NM } from "@/lib/units";
 import { airportName, filedEnds } from "./airports";
 import { list, record } from "./api";
-import { KT_PER_MS, duration } from "./data";
-import type { Trip, TripPort } from "./plane";
+import { duration } from "./parts";
+
+const KT_PER_MS = 3600 / M_PER_NM;
+export interface TripPort { id?: string; n?: string; la?: number; lo?: number }
+/** began, ended: false when the recording starts or stops in the air, so that end's time is only when the plane was seen */
+export interface Trip { start_t: number; end_t: number; duration_s: number; from_airport: TripPort | null; to_airport: TripPort | null; is_flight?: boolean; callsigns?: string[]; began?: boolean; ended?: boolean }
 
 export const MY_FLEET_POLL_MS = 60_000;
 export interface MyPlane {
@@ -69,7 +73,6 @@ export function myFleet(trackedAnswer: unknown, fleetAnswer: unknown, typeOf: (h
 /** the recorded flight a plane in the air is still on. Under the same flight number it may have been
  *  silent for hours: over the sea nobody hears it */
 export const openTrip = (p: MyPlane): Trip | null => { const t = p.flights[0]; return p.state === "air" && t && !t.to_airport && (p.seenMs ?? 0) / 1000 - t.end_t < (p.callsign && (t.callsigns ?? []).includes(p.callsign) ? JOIN_S : OPEN_S) ? t : null; };
-export const flying = (f: MyFleet): MyPlane[] => (f ?? []).filter((p) => p.state === "air");
 
 /** "Teterboro to Charlotte Douglas", as much of it as was seen */
 export function tripWords(t: Trip): string {
@@ -86,17 +89,6 @@ export interface PastFlight { plane: MyPlane; trip: Trip }
 export const pastFlights = (f: MyFleet, max = 60): PastFlight[] => (f ?? []).flatMap((plane) => plane.flights.map((trip) => ({ plane, trip }))).sort((a, b) => b.trip.start_t - a.trip.start_t).slice(0, max);
 type Spot = { lat: number; lon: number };
 const portAt = (p: TripPort | null | undefined): Spot | null => { const lat = num(p?.la), lon = num(p?.lo); return lat == null || lon == null ? null : { lat, lon }; };
-/** the trips between two known airports, each pair once: what the Past flights map draws */
-export const pastEnds = (f: MyFleet): { from: Spot; to: Spot }[] => {
-  const seen = new Set<string>();
-  return pastFlights(f, 40).flatMap(({ trip: t }) => {
-    const from = portAt(t.from_airport), to = portAt(t.to_airport), key = `${t.from_airport?.id}|${t.to_airport?.id}`;
-    if (!from || !to || t.from_airport!.id === t.to_airport!.id || seen.has(key)) return []; seen.add(key); return [{ from, to }];
-  });
-};
-/** where a plane that isn't flying is, or was last seen to land */
-export const restsAt = (p: MyPlane): Spot | null => (p.lat != null && p.lon != null ? { lat: p.lat, lon: p.lon } : portAt(p.flights[0]?.to_airport));
-
 const planPort = (v: unknown): string => { const a = record(v); return airportName(String(a.icao ?? a.iata ?? ""), String(a.name ?? "")); };
 
 /** where a flying plane is going, from GET /api/data/aircraft/plan/:hex. sure: filed, not guessed */
@@ -109,13 +101,6 @@ export function legOf(p: MyPlane, answer: unknown, now: number): Leg | null {
   return { from: plan.origin ? planPort(plan.origin) : a, to: plan.destination ? planPort(plan.destination) : b, toCode: airportCode(plan.destination) ?? b, landsMs: at?.etaMs ?? null, sure: plan.source === "FILED_FAA" };
 }
 export const legWords = (l: Leg): string => (l.from && l.to ? `${l.from} to ${l.to}` : l.to ? `To ${l.to}` : `From ${l.from}`);
-/** where a plane is about now: its last fix carried on at its own speed */
-export function carried(p: MyPlane, now: number): { lat: number; lon: number } | null {
-  if (p.lat == null || p.lon == null) return null;
-  const s = p.state === "air" && p.seenMs ? Math.max(0, Math.min(180, (now - p.seenMs) / 1000)) : 0, m = s * (p.gsMs ?? 0), a = ((p.trackDeg ?? 0) * Math.PI) / 180;
-  return { lat: p.lat + (m * Math.cos(a)) / 111_320, lon: p.lon + (m * Math.sin(a)) / (111_320 * Math.cos((p.lat * Math.PI) / 180)) };
-}
-
 /** a plane's filed flight that has not left yet, from GET /api/data/aircraft/filed/:tail */
 export function filedAhead(p: Pick<MyPlane, "reg" | "hex">, answer: unknown, now: number): Filed | null {
   const d = record(answer), f = record(d.filed), leavesMs = num(f.departureMs);

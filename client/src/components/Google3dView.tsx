@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color, type Mesh, type MeshBasicMaterial, type Object3D } from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
@@ -16,6 +17,7 @@ import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, deta
 import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
+import { onEscapeFirst } from "@/lib/escOrder";
 import "./google3dView.css";
 
 export interface Place { lat: number; lng: number; zoom: number; bearing: number }
@@ -200,12 +202,11 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
   useEffect(() => {
     const close = () => closeRef.current(whereRef.current());
     window.history.pushState({ ...window.history.state, vtGoogle3d: true }, "");
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     window.addEventListener("popstate", close);
-    window.addEventListener("keydown", onKey);
+    const offEscape = onEscapeFirst(close); // this view only: what is open on the map under it stays
     return () => {
       window.removeEventListener("popstate", close);
-      window.removeEventListener("keydown", onKey);
+      offEscape();
       if (window.history.state?.vtGoogle3d) window.history.back();
     };
   }, []);
@@ -213,7 +214,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
   return createPortal(
     <div className="vt-g3d" role="dialog" aria-label="Google 3D view" data-vt-google3d={problem ? "refused" : ready ? "ready" : "loading"}>
       <div className="vt-g3d-canvas" ref={holder} />
-      <button type="button" className="vt-g3d-close" onClick={() => onClose(whereRef.current())} aria-label="Close 3D and go back to the map">✕ Map</button>
+      <button type="button" className="vt-g3d-close" onClick={() => onClose(whereRef.current())} aria-label="Close 3D and go back to the map"><X size={16} aria-hidden /> Map</button>
       {problem ? (
         <div className="vt-g3d-msg" role="alert"><b>3D is not available</b><span>{problem}</span></div>
       ) : !ready ? (

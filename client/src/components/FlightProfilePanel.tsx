@@ -26,6 +26,7 @@ import { M_PER_FT, fmtAltitudeCompact, getUnits, subscribeUnits } from "@/lib/un
 import { fmtClock, fmtZuluClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
+import { mapTakesKey } from "@/lib/mapKeys";
 
 export interface FlightClock {
   /** epoch seconds the marker/card/profile display right now. */
@@ -417,8 +418,7 @@ export default function FlightProfilePanel({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== " " && e.code !== "Space") return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (!mapTakesKey(e, window.location.hash)) return;
       e.preventDefault();
       togglePlay();
     };
