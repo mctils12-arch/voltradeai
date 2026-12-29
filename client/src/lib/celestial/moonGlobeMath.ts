@@ -247,9 +247,11 @@ export function selectTiles(view: MoonView, opts: {
     const cosView = Math.max(0.3, Math.min(1, (eyeLen * Math.cos(gap) - 1) / dist));
     const texelPx = (((degPerTile(t.level) * D2R) / 256) / dist) * v.k * v.dpr * Math.sqrt(cosView);
     const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && canSplit(t))
-      || (t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * GROUND_CUT);
+      || (t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * GROUND_CUT * (split / splitPx));   // (eased with the rest when over the budget, or the walk's last tiles stay whole: 40 km pieces under a lander near the pole)
     if (kids && out.length >= maxTiles) full = true;
-    if (kids && !full) {
+    // near the pole the pieces are thin and many, and no easing fits them all in: those the eye is right beside are cut anyway
+    const beside = kids && t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * GROUND_CUT * 10;
+    if (kids && (!full || beside)) {
       for (let i = 0; i < 4; i++) visit({ level: t.level + 1, x: t.x * 2 + (i & 1), y: t.y * 2 + (i >> 1) });
       return;
     }

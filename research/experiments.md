@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, on his phone at Apollo 12: "the feet are embedded in it's not like they're on the surface of the moon") [REPAIR] — THE LANDERS' FEET STAND ON THE GROUND ON EVERY CHIP (client/src/lib/celestial/{moonGlobe,moonGlobeMath,moonCraft,moonLanders}.ts) (v1.0.2018)
+- **Cause 1, reproduced.** Ground heights are half floats on the chip. Where a chip also rounds what it blends out of them, the ground goes in steps of 1.7 m while the craft was set on the exact height, so it stood up to 0.8 m deep or over the ground. Drawn with that rounding put in by hand, Apollo 14's feet and shadow vanished into the ground. That a phone does this is inferred, not measured on one.
+- **Cause 2, reproduced.** Near the pole (IM-1, IM-2) the phone's budget of ground pieces ran out before the ones under the lander were cut fine, and it stood on a piece 40 km wide.
+- **Fix.** Under a craft the ground is the very plane the craft was set on, handed to the chip in full numbers, out past its feet and then blended into the elevation. Pieces right beside the eye are always cut fine.
+- **Size, checked:** the Apollo lander is drawn at its real 7.4 m (24 ft) height and 9.45 m across the legs. The pictures of the ground are placed by their published coordinates. Our elevation has one point every 333 m, so a crater like the one beside Apollo 12 (about 200 m wide) is in the picture but not in the shape of the ground, and the smallest dips close up are drawn, as the card says.
+- Tests: for all craft, on three screens and from five sides, every corner of the ground pieces under the feet is held to the craft's plane (red before at IM-1 and IM-2).
+- **Not checked:** a real phone's chip.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, on his phone: "when I click X on the moon card, it shoots me off the moon") [REPAIR] — A TAP ON THE SKY NO LONGER THROWS YOU OFF THE BODY YOU ARE AT (client/src/lib/celestial/spaceFrame.ts, datamap.tsx, mapClear.css) (v1.0.2017)
 - **Cause, reproduced in a test.** A tap on empty space let go of the body and turned the camera to the Sun. On a phone the card's X stands over the sky, so a second tap on it, or one just beside it, did that. The same for the folded card's X: once it was gone the "home" button slid down into its place, so a second tap flew back to the Earth. X itself never moved the camera, which is why it only happened sometimes.
 - **Fix.** Empty space moves nothing, for every body. A tap within 0.35 s of a card opening or closing is not for the view. On a phone the home button stands above the compass, clear of the X. With no card open, a tap on the ground brings the body's card back.
