@@ -2,6 +2,7 @@
 // space. Until 2026-12-29 these two had cards of their own on the right of the screen, with none of the plane card's
 // functions (owner: "can I get the pop-up card on the left of the screen like the plane cards and the same functions").
 // Every figure is a published one or worked out from the ephemeris; how well a place is known stays on the card.
+import { craftNote } from "./moonCraft.ts";
 import { fmtKm, fmtMeters } from "../units";
 import type { CardFace, CardRow } from "../liveCard";
 import { APOLLO_SITE_IDS, LUNAR_SITES, lrocFeaturedUrl, type LunarSite } from "./lunarMissions";
@@ -69,7 +70,7 @@ export function moonSiteCard(id: string): SpaceCard | null {
     ],
     peek: `${siteDate(s)} · ${KIND_LABEL[s.kind]}`,
     facts,
-    body: `${s.note}\n\n${siteCertainty(s)} ${siteSharpness(s)}`,
+    body: [s.note, `${siteCertainty(s)} ${siteSharpness(s)}`, craftNote(s.id, s.coord_confidence !== "surveyed_lro")].filter(Boolean).join("\n\n"),
     technical: [
       { label: "Coordinates", value: `${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° E` },
       ...(s.date_is_day_only ? [] : [{ label: "Time (UTC)", value: `${s.date_utc.slice(0, 10)} ${s.date_utc.slice(11, 16)}` }]),

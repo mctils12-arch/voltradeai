@@ -167,3 +167,13 @@ test("onStrip: a coarse tile over a landing site is on a strip, one on the far s
   assert.equal(onStrip(at(10, 30.77, 20.19)), true);
   assert.equal(onStrip(at(10, 120, -40)), false);
 });
+
+test("beside a lander the ground is cut finer than its photo, near the camera only, and a camera metres up still finds it", () => {
+  const groundM = -1900, R = 1 + groundM / MOON_RADIUS_M, c = surfaceCamera({ n: lonLatToBody(23.473, 0.674), dist: R + 22 / MOON_RADIUS_M, tiltDeg: 74, headingDeg: 0 }, R, UP);
+  const v: MoonView = { ...view(23.473, 0.674, 100, 0, 1200, 800), eye: c.off, r: c.basis.r, u: c.basis.u, f: c.basis.f };   // 6 m over the ground, looking across it
+  const o = { groundM, range: () => [-1950, -1850] as [number, number], maxTiles: 260 };
+  const plain = selectTiles(v, o), cut = selectTiles(v, { ...o, groundTo: 16 });
+  assert.ok(Math.min(...cut.map((t) => t.dist)) * MOON_RADIUS_M < 60, `nearest ${(Math.min(...cut.map((t) => t.dist)) * MOON_RADIUS_M).toFixed(0)} m`);
+  assert.ok(Math.max(...cut.map((t) => t.id.level)) === 16 && cut.length <= 330, `${cut.length} patches`);
+  assert.ok(Math.max(...plain.map((t) => t.id.level)) < 16);
+});
