@@ -667,7 +667,9 @@ read-before-write review.
   still always check `server_version` via `/api/data/layers` before
   assuming a merged PR's fix is observable live (deploy lag after a merge
   is normal, a few minutes) — just no more standing "CI may still be down"
-  caveat is needed. Full outage history + evidence trail kept intact
+  caveat is needed. SINCE 2026-12-29 a merge that touches only notes, tests
+  or session tools (ops/railway_watch_patterns.txt) starts no deploy, so
+  `server_version` stays at the last release that did: not a failure. Full outage history + evidence trail kept intact
   (append-only) in wishlist.md.
 - /api/health DEPLOY GATE (2026-09-16, v1.0.915, KNOWN BROKEN #41): the
   HTTP code Railway's healthcheck reads is decided ONLY by
