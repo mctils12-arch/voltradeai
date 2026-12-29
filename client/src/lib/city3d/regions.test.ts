@@ -64,6 +64,14 @@ test("a phone is a phone however wide it says its page is, and a touch laptop is
   assert.ok(!handheld(2560, 1305, false) && !handheld(1280, 720, false));
 });
 
+test("a computer stays a computer in a short or narrow window: the map asks for the screen's size, not the window's", () => {
+  assert.ok(!handheld(1280, 720, false), "a 1920 x 1080 laptop at 150%, whose window is 551 high");
+  assert.ok(!handheld(911, 512, false), "a 1366 x 768 laptop at 150%");
+  assert.ok(handheld(360, 780, false) && handheld(480, 1040, false), "phones, whatever their pointer says");
+  const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8"), call = page.match(/phone: handheld\(([^)]*\)?[^)]*)/)![1];
+  assert.match(call, /window\.screen\.width, window\.screen\.height/); assert.doesNotMatch(call, /inner(Width|Height)/);
+});
+
 test("New York and London: every tile with only open outlines says so in the settings row, and no other tile does", () => {
   const { tiles } = JSON.parse(readFileSync(new URL("../../../public/city3d/index.json", import.meta.url), "utf8")) as GridIndex;
   let open = 0;

@@ -8,7 +8,7 @@ import { splitCamera, type Origin } from "./camera.ts";
 import { CityLight } from "./cityLight.ts";
 import { KITS } from "./kits.ts";
 import type { Looks } from "./looks.ts";
-import { LAY_FRAG, noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoNot } from "./photo.ts";
+import { LAY_FRAG, noPlan, PhotoSet, photoUniforms, planTarget, PLAN_FRAG, PLAN_VERT, PLAN_W, SEEN_FRAG, SEEN_VERT, type PhotoCam, type PhotoMore, type PhotoNot, type PhotoPictures } from "./photo.ts";
 import type { Chunk, MeshTile } from "./meshTile.ts";
 
 const GROW_MS = 450, DETAIL_M = 600, FAR_M = 2400, FIRST_M = 500, MIRROR_M = 1100;
@@ -67,6 +67,8 @@ export class CityRender {
   }
 
   get anisotropy(): number { return Math.min(4, this.renderer.capabilities.getMaxAnisotropy()); }
+  /** can the graphics card draw from packed pictures (bc7.ts)? Computers can; most phones cannot */
+  get packs(): boolean { return this.renderer.extensions.has("EXT_texture_compression_bptc"); }
   /** a slow device keeps the light and the walls, and lets go of the mirrored skyline */
   set simple(on: boolean) { this.mirrorM.value = on ? -600 : MIRROR_M; }
   /** the pictures of the walls have arrived */
@@ -174,10 +176,10 @@ export class CityRender {
     }
   }
 
-  /** Real photos for the walls. x, y: the set's anchor in the scene, metres; pixels: every photo at px x px, one after another. */
-  setPhotos(photos: PhotoCam[], not: PhotoNot[], x: number, y: number, px: number, pixels: Uint8Array): void {
+  /** Real photos for the walls. x, y: the set's anchor in the scene, metres. */
+  setPhotos(photos: PhotoCam[], not: PhotoNot[], x: number, y: number, pictures: PhotoPictures, more: PhotoMore = {}): void {
     if (this.disposed) return;
-    this.photos?.dispose(); this.photos = new PhotoSet(photos, not, x, y, px, pixels, this.photoU); this.planned = -1;
+    this.photos?.dispose(); this.photos = new PhotoSet(photos, not, x, y, pictures, this.photoU, more); this.planned = -1;
   }
   /** back to drawn walls */
   dropPhotos(): void { if (!this.photos) return; this.photos.dispose(); this.photos = null; this.toPlan = []; this.planned = -1; this.photoOn.value = 0; for (const d of this.drawn) { d.plan?.dispose(); d.plan = null; d.material.uniforms.uPlan.value = this.none; } }
@@ -190,6 +192,7 @@ export class CityRender {
     if (this.planned === v && !this.toPlan.length) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext, fb = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, vp = gl.getParameter(gl.VIEWPORT) as Int32Array;
     this.renderer.resetState();
+    if (this.photos!.send(this.renderer)) { this.renderer.resetState(); return; }
     if (this.planned !== v) {
       for (const d of this.drawn) for (const o of d.meshes) { const k = o.userData.chunk as Chunk; o.geometry.setDrawRange(k.from, k.plain - k.from); }
       this.casters.overrideMaterial = this.seen; this.photos!.look(this.renderer, this.casters, v, this.which); this.casters.overrideMaterial = this.ground.overrideMaterial = this.lay; this.photos!.layDown(this.renderer, this.ground, this.casters); this.casters.overrideMaterial = this.ground.overrideMaterial = null; this.planned = v;

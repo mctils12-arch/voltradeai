@@ -147,7 +147,7 @@ const FAR = Symbol.for("vt.farPlane");
  * How far the flat map is drawn, when the middle of the view stands above the middle of the window (the time bar is
  * open). MapLibre 5.24 scales the angle up to the horizon by that shift (_calculateNearFarZIfNeeded), so at a steep tilt
  * the far plane stood 3 to 9 times nearer than with the bar closed: the ground was cut short of the horizon, and the
- * haze, which is measured on the far plane, painted it white or in stripes of black, blue and white (Mike's Chrome,
+ * haze, which is measured on the far plane, painted it white or in stripes of black, blue and white (the owner's Chrome,
  * Charlotte and Denver, tilt 70 to 84, 2026-12-28). A shift upward now counts as none: the far plane is where it is with the bar closed. A shift
  * down is MapLibre's own.
  */

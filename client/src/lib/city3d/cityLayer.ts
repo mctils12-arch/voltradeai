@@ -13,14 +13,14 @@ import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { originAt } from "./camera.ts";
 import type { CityRender, Drawn } from "./cityRender.ts";
-import { gunzip } from "./meshTile.ts";
+import type { MeshTile } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import type { LookFiles } from "./looks.ts";
 import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
-import { buildAnyMesh } from "./solidTile.ts";
+import { TileHelper } from "./tileHelper.ts";
 import type { TreeRender } from "./treeRender.ts";
-import { growTrees, gzip, parseTrees } from "./treeTile.ts";
-import { CITY_PHOTO_SETS, type CityPhotoSet } from "@shared/cityPhotoSets";
+import type { TreePhoto } from "./treeTile.ts";
+import { photoSetFor, type CityPhotoSet } from "@shared/cityPhotoSets";
 import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
 export const CITY_LAYER_ID = "vt-city3d";
@@ -33,14 +33,15 @@ const LOOK_EVERY_MS = 160;
 const PARALLEL = 4;
 const RETRY_MS = 30_000;
 const KEEP_AWAY_MS = 45_000;
-const PHOTO_PX = 2048;
 
 /** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it.
  * Photos on the walls come on top of a computer's share, never of a phone's: inside it they left no room for half of the buildings */
 export function memoryFor(phone: boolean, photoBytes = PHOTO_MB * 1e6): number { return phone ? 200e6 : CITY_MB * 1e6 + Math.min(photoBytes, PHOTO_MB * 1e6); }
 
-/** A phone or a tablet: a small screen, or a finger as the main pointer. A phone that asks for the desktop page reports a wide one, and its graphics memory is no larger for it. */
-export function handheld(width: number, height: number, finger: boolean): boolean { return finger || Math.min(width, height) < 700; }
+/** A phone or a tablet: a small screen, or a finger as the main pointer. `width`, `height`: the whole screen's, never the window's.
+ * A laptop at 150% keeps 551 of its 720 dots under the browser's bars, and counted as a phone by its window it lost the photos on the walls.
+ * A phone that asks for the desktop page reports a wide one, and its graphics memory is no larger for it: the finger tells. */
+export function handheld(width: number, height: number, finger: boolean): boolean { return finger || Math.min(width, height) < 500; }
 
 export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number; about: string }
 interface Held { want: Want; files: GridIndex["tiles"][string]; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
@@ -76,6 +77,8 @@ export class CityLayer implements CustomLayerInterface {
   private error = "";
   private readonly phone: boolean;
   private readonly lookCtl = new AbortController();
+  /** builds the tiles away from the page: two on a computer, one on a phone */
+  private helper: TileHelper;
   private photos: { set: CityPhotoSet; ctl: AbortController; on: boolean; failedAt: number } | null = null;
   status: CityStatus = { state: "off", note: "", step: 0, about: "" };
 
@@ -84,6 +87,7 @@ export class CityLayer implements CustomLayerInterface {
     this.indexUrl = opts.indexUrl ?? "/city3d/index.json";
     this.onStatus = opts.onStatus ?? (() => undefined);
     this.phone = opts.phone;
+    this.helper = this.helpers();
     this.governor = new Governor(opts);
     this.off.push(
       (opts.loop ?? frameCore()).register((dt) => this.look(dt), PRIORITY.STREAM, { label: "city3d.look" }),
@@ -207,24 +211,24 @@ export class CityLayer implements CustomLayerInterface {
   /** Real photos for the walls, where a set was taken. Drawn walls stand until they are here, and stay if they never come. Not on phones: they take more memory than a phone's share. */
   private lookPhotos(lng: number, lat: number): void {
     if (this.phone || !this.draw) return;
-    const far = (s: CityPhotoSet) => Math.hypot((lng - s.lng) * Math.cos((s.lat * Math.PI) / 180), lat - s.lat) * 111_320, p = this.photos;
-    if (p && far(p.set) > p.set.reach * 1.5) { p.ctl.abort(); this.draw.dropPhotos(); this.photos = null; }
+    const p = this.photos, set = photoSetFor(lng, lat, p?.set);
+    if (p && set !== p.set) { p.ctl.abort(); this.draw.dropPhotos(); this.photos = null; }
     if (this.photos) { const q = this.photos; if (q.failedAt && this.clock - q.failedAt > RETRY_MS * 10) this.photos = null; return; }
-    const set = CITY_PHOTO_SETS.find((s) => far(s) < s.reach);
     if (set) void this.loadPhotos((this.photos = { set, ctl: new AbortController(), on: false, failedAt: 0 }));
   }
   private async loadPhotos(p: NonNullable<CityLayer["photos"]>): Promise<void> {
     try {
-      const { loadPhotos, photoCams } = await import("./photo.ts"), { cams, not } = photoCams(p.set, PHOTO_PX), pixels = await loadPhotos(cams, PHOTO_PX, p.ctl.signal);
+      const [{ loadPhotos, packPhotos, photoCams, PACKED_PX, PLAIN_PX }, { PHOTO_WATER }] = await Promise.all([import("./photo.ts"), import("./photoWater.ts")]), packs = this.draw!.packs, px = packs ? PACKED_PX : PLAIN_PX, { cams, not, more } = photoCams(p.set, px);
+      const pictures = packs ? { px, packed: await packPhotos(cams, px, p.ctl.signal) } : { px, plain: await loadPhotos(cams, px, p.ctl.signal) };
       if (p.ctl.signal.aborted || !this.draw) return;
       const o = this.draw.origin, at = originAt(p.set.lng, p.set.lat);
-      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, PHOTO_PX, pixels); p.on = true; this.repaint();
+      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, pictures, { ...more, water: PHOTO_WATER[p.set.id] }); p.on = true; this.repaint();
     } catch (e) { if (!p.ctl.signal.aborted) { p.failedAt = this.clock; console.warn(`[3D city] photos did not load, walls stay drawn: ${e instanceof Error ? e.message : String(e)}`); } }
   }
 
   private async loadBuildings(h: Held): Promise<void> {
     const t = h.files, names = [t.b, t.o, t.s].flatMap((f) => (f ? [f[0]] : []));
-    const parts = await Promise.all(names.map(async (n) => buildAnyMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()), cityAt(h.want.x, h.want.y))));
+    const parts = await Promise.all(names.map(async (n) => this.helper.build({ walls: await (await this.read(n, h.ctl.signal)).arrayBuffer(), city: cityAt(h.want.x, h.want.y) }) as Promise<MeshTile>));
     if (h.ctl.signal.aborted || !this.draw) return;
     if (parts.length) h.drawn = this.draw.add(h.want.x, h.want.y, parts);
     h.ready = true;
@@ -257,14 +261,23 @@ export class CityLayer implements CustomLayerInterface {
       if (this.disposed || !this.draw) return;
       this.trees = new TreeRender(this.draw, STEPS[this.governor.step].treeSplats, () => this.repaint());
     }
-    const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer()));
-    const spz = await gzip(growTrees(t, exag));
+    const exag = this.exag, trees = await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer(), photo = await this.treePhoto(h);
+    if (h.ctl.signal.aborted) return;
+    const { spz, unitsPerM } = (await this.helper.build({ trees, exag, photo })) as { spz: Uint8Array; unitsPerM: number };
     if (h.ctl.signal.aborted || !this.trees) return;
-    const m = await this.trees.add(h.want.x, h.want.y, t.unitsPerM, spz);
+    const m = await this.trees.add(h.want.x, h.want.y, unitsPerM, spz);
     if (!m) return;
     if (h.ctl.signal.aborted) { this.trees.remove(m); return; }
     if (h.trees) this.trees.remove(h.trees);
     h.trees = m; h.treeExag = exag;
+  }
+
+  /** what the ground under the trees looks like from above: the leaves take their greens from it, or keep their own when it does not come */
+  private async treePhoto(h: Held): Promise<TreePhoto | undefined> {
+    try {
+      const img = await this.mapPhoto(h, 448), size = img.width, g = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true })!; g.drawImage(img, 0, 0); img.close();
+      return { size, rgba: g.getImageData(0, 0, size, size).data };
+    } catch { return undefined; /* a picture that did not come is no reason to leave the trees out */ }
   }
 
   private repaint(): void { if (!this.disposed) this.map.triggerRepaint(); }
@@ -297,8 +310,10 @@ export class CityLayer implements CustomLayerInterface {
     if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(c.lng, c.lat))) this.repaint();
   }
 
+  private helpers(): TileHelper { return new TileHelper(this.phone ? 1 : 2); }
   private free(): void {
     this.dropAll();
+    this.helper.dispose(); this.helper = this.helpers();
     this.photos?.ctl.abort(); this.photos = null;
     this.trees?.dispose(); this.trees = null; this.treesAsked = false;
     this.draw?.dispose(); this.draw = null; this.drawAsked = false;

@@ -40,8 +40,10 @@
 //   * A previous bake is only kept if it can be trusted: same bake pool and
 //     the same number of render stacks as this frame (a style change that
 //     splits or merges stacks re-bakes at once).
-//   * A terrain tile with NO bake (new in view) is always baked at once —
-//     that is not deferrable, it would be a hole.
+//   * A terrain tile with NO bake (new in view) is never left empty. As many as
+//     fit in the frame are baked at once; the others show a copy of what was at
+//     their place, or the photo alone, until their turn a few frames later
+//     (groundStandIn.ts). With nothing to stand in it is baked at once.
 //   * Image-source frees and a rebuilt bake pool pass straight through.
 //   * THE PHOTO IS NOT LATE DATA (2026-12-28, owner: "render way faster and not
 //     show tiles"). The rules above also held back the ground itself: a photo
@@ -64,6 +66,7 @@
 // installed build; if any is missing the map behaves as stock.
 
 import { bump, setGauge } from '../render/perfMetrics.js';
+import { createStandIns, newPictures, planNew, type GroundTile, type NewPiece } from './groundStandIn.js';
 
 /** Budget constants. PER_FRAME caps settled re-bakes in one frame; an
  *  OVERDUE re-bake (the stream never went quiet) is one tile at most every
@@ -106,6 +109,8 @@ export interface Queued {
   last: number;
   /** queued by a style change: re-baked with every other full tile at once */
   full?: boolean;
+  /** new in view and shown by a copy or by its photo alone: its own picture is due */
+  fresh?: 'copy' | 'light';
 }
 
 export interface PlanInput {
@@ -196,10 +201,11 @@ interface RttLike {
   pool?: unknown;
   terrain: { tileManager: TerrainTileManagerLike };
   _renderableLayerIds?: string[];
+  _coordsAscending?: Record<string, Record<string, unknown> | undefined>;
   _rttFingerprints?: Record<string, Record<string, string | undefined> | undefined>;
   prepareForRender(style: unknown, zoom: number): void;
 }
-interface StyleLike { _layers?: Record<string, { type?: string } | undefined> }
+interface StyleLike { _layers?: Record<string, { type?: string; source?: string; paint?: { get(name: string): unknown } } | undefined> }
 interface BatcherMapLike {
   painter?: { renderToTexture?: RttLike | null; transform?: TransformLike } | null;
   on(ev: string, fn: () => void): unknown;
@@ -216,6 +222,11 @@ export interface BakeBatchStats {
    *  batcher's control (a full free, a pool slot reused) */
   lost: number;
   granted: number;
+  /** new tiles that waited for their turn behind a copy, or behind their photo */
+  copied: number;
+  light: number;
+  /** what one new bake costs here, ms (null: not measured yet) */
+  each: number | null;
   /** invalidations held back (per tile per frame) */
   deferred: number;
   /** tiles queued right now */
@@ -234,7 +245,11 @@ export interface TerrainBakeBatcher {
   dispose(): void;
 }
 
-type Ctl = { after(rtt: RttLike, saved: Map<TerrainTileLike, unknown[]>, style: StyleLike | null): void };
+type Ctl = {
+  after(rtt: RttLike, saved: Map<TerrainTileLike, unknown[]>, style: StyleLike | null): void;
+  /** bakes MapLibre will draw in this frame, and the time they took so far */
+  baking: number; ms: number; clock(): number;
+};
 const CONTROLLERS = new WeakMap<object, Ctl>();
 const WRAPPED = Symbol.for('vt.terrainBakeBatcher.wrapped');
 
@@ -256,8 +271,44 @@ function wrapPrototype(rtt: RttLike): boolean {
     orig.call(this, style, zoom);
     try { ctl.after(this, saved, style as StyleLike | null); } catch (e) { void e; /* never break MapLibre's frame */ }
   };
+  const draw = proto.renderLayer as ((this: RttLike, ...a: unknown[]) => unknown) | undefined;
+  if (typeof draw === 'function') proto.renderLayer = function (this: RttLike, ...a: unknown[]) {
+    const ctl = this.painter ? CONTROLLERS.get(this.painter as object) : undefined;
+    if (!ctl?.baking) return draw.apply(this, a);
+    const t = ctl.clock();
+    try { return draw.apply(this, a); } finally { ctl.ms += ctl.clock() - t; }
+  };
   proto[WRAPPED] = true;
   return true;
+}
+
+/** What a bake of the photo alone costs next to a full one, about. */
+const LIGHT = 0.2;
+
+/** The photo is on and fully opaque: alone, it covers what it has arrived for. */
+function hasPhoto(rtt: RttLike, style: StyleLike | null, source: string | undefined): boolean {
+  if (!source || !rtt._coordsAscending) return false;
+  return (rtt._renderableLayerIds ?? []).some((id) => {
+    const l = style?._layers?.[id];
+    return l?.type === 'raster' && l.source === source && l.paint?.get('raster-opacity') === 1;
+  });
+}
+
+/** the photo, and the coarse one pinned under it (imagery-pin) */
+const ofPhoto = (id: string, source: string) => id === source || id === `${source}-pin`;
+const photoHere = (rtt: RttLike, key: string, source: string) => !!(rtt._coordsAscending?.[source]?.[key] as unknown[] | undefined)?.length;
+
+/** Have MapLibre draw only the photo into these tiles' bakes in this frame: the tiles of
+ *  the other sources are taken off its lists, and with them the note that they were drawn. */
+function photoAlone(rtt: RttLike, keys: readonly string[], source: string): void {
+  if (keys.length) for (const lists of [rtt._coordsAscending, rtt._rttFingerprints]) for (const id in lists) {
+    const list = lists[id];
+    if (ofPhoto(id, source) || !list || !keys.some((k) => k in list)) continue;
+    // a new list, never the one at hand: that is kept from frame to frame (loadedMap.ts J)
+    const left = { ...list };
+    for (const k of keys) delete left[k];
+    lists[id] = left as never;
+  }
 }
 
 const matches = (a: TileIDLike, b: TileIDLike) => a.equals(b) || a.isChildOf(b) || b.isChildOf(a);
@@ -275,17 +326,22 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
   let fMove = 0, fInval = 0, fStyle = 0; // frames since each
   let cam = '';
   let framesSinceOverdue = 0;
-  const st: BakeBatchStats = { frames: 0, mandatory: 0, lost: 0, granted: 0, deferred: 0, queued: 0, wrapped: false };
+  const standIns = createStandIns();
+  let each: number | null = null; // ms of one full bake here, smoothed
+  const st: BakeBatchStats = { frames: 0, mandatory: 0, lost: 0, granted: 0, copied: 0, light: 0, each: null, deferred: 0, queued: 0, wrapped: false };
   let repaintAsked = false;
 
   const ctl: Ctl = {
+    baking: 0, ms: 0, clock,
     after(rtt, saved, style) {
       const now = clock();
       st.frames++;
+      if (this.baking > 0) { const ms = this.ms / this.baking; each = each === null ? ms : each + (ms - each) * 0.2; st.each = each; }
+      this.baking = 0; this.ms = 0;
       // a rebuilt pool (bake quality switch) invalidates every saved bake
       const poolSame = rtt.pool === lastPool;
       lastPool = rtt.pool;
-      if (!poolSame) { queue.clear(); pendingAll = false; pending.length = 0; }
+      if (!poolSame) { standIns.forget(); queue.clear(); pendingAll = false; pending.length = 0; }
       const stacks = countStacks(rtt._renderableLayerIds ?? [], (id) => style?._layers?.[id]?.type);
       const tr = map.painter?.transform;
       const c = tr ? `${tr.zoom}|${tr.pitch}|${tr.bearing}|${tr.center?.lng}|${tr.center?.lat}` : '';
@@ -318,6 +374,9 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
         }
       }
       const live = new Set<string>();
+      const bare: TerrainTileLike[] = []; // no bake at all: new in view
+      const fresh: { key: string; q: Queued; whole: boolean }[] = [];
+      const whole = (t: TerrainTileLike) => !photo || photo.whole(t.tileID);
       const stale = new Map<string, Queued>();
       for (const t of tiles) {
         if (!t) continue;
@@ -325,8 +384,7 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
         live.add(key);
         const had = saved.get(t);
         if (!had) {
-          // no bake going in: baked now whatever happens (never a hole)
-          if (t.rtt.length === 0) { st.mandatory++; if (lastBake.has(key)) st.lost++; lastBake.set(key, now); }
+          if (t.rtt.length === 0) bare.push(t);
           queue.delete(key);
           continue;
         }
@@ -346,6 +404,27 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
           continue;
         }
         stale.set(key, q);
+        if (q.fresh) fresh.push({ key, q, whole: whole(t) });
+      }
+      // how many bakes fit in this frame; the new tiles take theirs first
+      let room = newPictures(each, now - lastMoveMs >= budget.QUIET_MS);
+      const look = String(stacks);
+      if (bare.length) {
+        const byKey = new Map(bare.map((t) => [t.tileID.key, t]));
+        const canCopy = stacks > 0 && poolSame;
+        const pieces: NewPiece[] = bare.map((t) => ({ key: t.tileID.key, whole: whole(t), copy: canCopy && standIns.has(rtt.pool, t as GroundTile, look) }));
+        const plan = planNew(pieces, room, canCopy && hasPhoto(rtt, style, photo?.source));
+        const got = plan.copy.length ? standIns.give(rtt.pool, plan.copy.map((k) => byKey.get(k) as GroundTile), look) : new Set<GroundTile>();
+        for (const key of plan.copy) {
+          if (!got.has(byKey.get(key) as GroundTile)) { plan.draw.push(key); continue; }
+          queue.set(key, { since: now, last: now, fresh: 'copy' });
+          st.copied++;
+        }
+        const light = plan.light.filter((key) => photoHere(rtt, key, photo!.source) || (plan.draw.push(key), false));
+        photoAlone(rtt, light, photo?.source ?? '');
+        for (const key of light) { queue.set(key, { since: now, last: now, fresh: 'light' }); st.light++; }
+        // baked now: with nothing to stand in for them, whatever it costs (never a hole)
+        for (const key of plan.draw) { st.mandatory++; if (lastBake.has(key)) st.lost++; lastBake.set(key, now); room--; }
       }
       framesSinceOverdue++;
       const plan = planRebakes({
@@ -354,15 +433,20 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
       });
       if (plan.overdue) framesSinceOverdue = 0;
       const grant = new Set(plan.keys);
+      // the turn of the new tiles: without their lines first, then those whose photo is
+      // there, then those that waited for it long enough
+      const turn = [...fresh.filter((f) => f.q.fresh === 'light'), ...fresh.filter((f) => f.q.fresh === 'copy' && f.whole),
+        ...fresh.filter((f) => f.q.fresh === 'copy' && !f.whole && now - f.q.since >= 2 * budget.PHOTO_PART_MS)];
+      for (const f of turn) { if (room <= 0) break; grant.add(f.key); room--; }
       const drawn = photo ? rtt._rttFingerprints?.[photo.source] : undefined;
       if (photo && drawn) {
         const late: { key: string; whole: boolean }[] = [];
         for (const t of tiles) {
           const key = t?.tileID.key;
-          if (!key || !stale.has(key) || !drawn[key] || drawn[key] === t.rttFingerprint?.[photo.source]) continue;
+          if (!key || !stale.has(key) || stale.get(key)?.fresh || !drawn[key] || drawn[key] === t.rttFingerprint?.[photo.source]) continue;
           late.push({ key, whole: photo.whole(t.tileID) });
         }
-        for (const key of planPhoto(late, lastBake, now, budget)) grant.add(key);
+        for (const key of planPhoto(late, lastBake, now, budget)) { if (room <= 0) break; grant.add(key); room--; }
       }
       for (const t of tiles) {
         if (!t) continue;
@@ -379,6 +463,8 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
           st.deferred++;
         }
       }
+      this.baking = tiles.reduce((n, t) => n + (t && t.rtt.length === 0 ? queue.get(t.tileID.key)?.fresh === 'light' ? LIGHT : 1 : 0), 0);
+      if (stacks > 0) standIns.remember(tiles.filter((t) => t && !queue.get(t.tileID.key)?.fresh) as GroundTile[], look);
       // queued tiles that left the view: they re-bake as new tiles if they return
       for (const key of [...queue.keys()]) if (!live.has(key)) queue.delete(key);
       for (const key of [...lastBake.keys()]) if (!live.has(key) && now - (lastBake.get(key) ?? 0) > budget.MAX_DEFER_MS) lastBake.delete(key);
@@ -413,7 +499,7 @@ export function installTerrainBakeBatcher(map: BatcherMapLike, budget: typeof BA
       map.off('terrain', onTerrain);
       const p = map.painter;
       if (p && CONTROLLERS.get(p as object) === ctl) CONTROLLERS.delete(p as object);
-      queue.clear(); pending.length = 0; st.wrapped = false;
+      queue.clear(); pending.length = 0; standIns.forget(); st.wrapped = false;
     },
   };
 }

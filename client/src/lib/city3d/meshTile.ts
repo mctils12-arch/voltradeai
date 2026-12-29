@@ -5,7 +5,7 @@
 // from the tile's middle; x east, y north). Outer rings run counter-clockwise, holes clockwise.
 import earcut from "earcut";
 import { KITS, kitAt, kitFor, kitOf, Made, type City } from "./kits.ts";
-import { COL_M, PLAN_W, ROW_M } from "./photo.ts";
+import { COL_M, PLAN_W, ROW_M } from "./plan.ts";
 import { rnd } from "./treeTile.ts";
 
 export const STYLE_ROOF = 128;   // vertex belongs to a roof
