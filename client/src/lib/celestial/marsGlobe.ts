@@ -118,13 +118,14 @@ vec3 grade(vec3 c,float lat){
 ${NOISE_GLSL}
 vec3 stones(vec2 m, float cell, float px, vec2 sun, float reach){       // slope east, slope north, light and dark
   float w=1.-smoothstep(.02,.09,px/cell); if(w<=0.) return vec3(0.);
-  vec2 q=m/cell, i=floor(q); vec3 s=vec3(0.);
-  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+  vec2 q=m/cell, i=floor(q+sun*.35-.5); vec3 s=vec3(0.);   // four cells: the one it is in and those toward the Sun, whose shadows reach here
+  for(int y=0;y<=1;y++) for(int x=0;x<=1;x++){
     vec2 g=i+vec2(x,y); float k=h1(g+3.3); if(k<.55) continue;
-    vec2 d=q-g-.2-.6*vec2(h1(g+1.7),h1(g+4.1)); float R=.03+.13*pow(h1(g+9.2),5.), l=length(d); float a=atan(d.y,d.x);
-    float r=R*(1.+.22*sin(a*3.+k*41.)+.12*sin(a*5.+k*97.)), along=-dot(d,sun), side=abs(d.x*sun.y-d.y*sun.x);
-    if(l<r) s+=vec3(-d/max(l,1e-4)*(.25+1.5*pow(l/r,2.)), (k-.75)*.5-.10);
-    else if(along>0.&&side<R*.9&&along<R*(1.+reach)) s.z-=.34*(1.-smoothstep(.55,1.,side/(R*.9)))*(1.-smoothstep(.6,1.,along/(R*(1.+reach))));
+    vec2 d=q-g-.2-.6*vec2(h1(g+1.7),h1(g+4.1)); float R=.03+.13*pow(h1(g+9.2),5.), l=length(d), far=min(R*(1.+reach),.8); if(l>max(far,R*1.4)) continue;
+    vec2 c=d/max(l,1e-4), t=vec2(fract(k*41.),fract(k*97.))-.5;                       // uneven outline: two and three bumps round it, at angles of its own
+    float r=R*(1.+dot(vec2(c.x*c.y*2.,c.x*c.x-c.y*c.y),t)*.7+c.x*(4.*c.x*c.x-3.)*(k-.77)*.8), along=-dot(d,sun), side=abs(d.x*sun.y-d.y*sun.x);
+    if(l<r) s+=vec3(-c*(.25+1.5*l*l/(r*r)), (k-.75)*.5-.10);
+    else if(along>0.&&side<R*.9&&along<far) s.z-=.34*(1.-smoothstep(.55,1.,side/(R*.9)))*(1.-smoothstep(.6,1.,along/far));
   }
   return s*w;
 }
