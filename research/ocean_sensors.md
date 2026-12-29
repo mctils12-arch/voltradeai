@@ -50,3 +50,4 @@ The "buoys" layer draws NOAA NDBC `latest_obs.txt` (about 890 surface buoys and 
 1. OOI Regional Cabled Array backbone in our cable layers: does OSM or EMODnet chart the Pacific City cable? Test: query the cable files within 5 km of the RCA nodes; if absent, it is a candidate OSM contribution, not something to draw from OOI's schematic.
 2. Live refresh: Argo floats and gliders move daily; a server poller (ar_index_this_week_prof.txt, 1.7 MB) would replace the daily snapshot. Ladder: RAW overlay, no gates; cost one fetch a day.
 3. ONC token (free) would add ~10 cabled nodes with CC BY 4.0 data.
+4. Salinity (2026-12-28): the map has an estimated field (NASA SMAP + NOAA CFSv2, server/oceanSalinity.ts) and the floats' measured values on their cards. Open: a field made from the floats themselves (about 4,000 dives in 10 days, far too sparse for 0.25 degree) would check the estimate daily; test on the month's dives, report the error by sea.

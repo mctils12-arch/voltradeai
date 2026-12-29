@@ -16,6 +16,8 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/plateReaders.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
+
 export type ReaderMaker = "flock" | "motorola" | "other" | "none";
 export type ReaderFacing = "one" | "several" | "none";
 
@@ -106,7 +108,7 @@ export function addReaderLayer(map: ReaderMap, tileUrl: string): void {
   if (!map.getSource(PLATE_READERS_SOURCE_ID)) {
     map.addSource(PLATE_READERS_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: PLATE_READERS_ATTRIBUTION });
   }
-  if (!map.getLayer(PLATE_READERS_LAYER_ID)) map.addLayer(readerLayerDef());
+  if (!map.getLayer(PLATE_READERS_LAYER_ID)) map.addLayer(zoomedInOnly(readerLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */

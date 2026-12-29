@@ -13,6 +13,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/airMonitors.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { EPA_AQI_CATEGORIES, epaAqiCategory, airNowUnitSymbol } from "./aqIndex.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { fmtClock, fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
@@ -93,7 +94,7 @@ export function addMonitorLayer(map: MonitorMap, doc: MonitorDoc): void {
   const src = map.getSource(AIR_MONITORS_SOURCE_ID) as { setData?: (d: unknown) => void } | undefined;
   if (src?.setData) src.setData(monitorFeatures(doc));
   else if (!src) map.addSource(AIR_MONITORS_SOURCE_ID, { type: "geojson", data: monitorFeatures(doc), attribution: "U.S. EPA AirNow (preliminary)" });
-  if (!map.getLayer(AIR_MONITORS_LAYER_ID)) map.addLayer(monitorLayerDef());
+  if (!map.getLayer(AIR_MONITORS_LAYER_ID)) map.addLayer(zoomedInOnly(monitorLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
