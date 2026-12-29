@@ -96,6 +96,7 @@ MEASURED in the owner's Chrome on real buildings, uptown Charlotte at zoom 15.5,
 LOOKED AT: a drag as soon as it is sharp, and one in the middle of loading: rough at the new edge for a moment, no hole.
 TRIED AND DROPPED: fetching only what is on screen whenever the camera rests. Sharp in 7 s, but every move after it turned the whole view to mush. Unpacking 12 pieces at a time instead of 5: no gain.
 TESTS: 1 new (the real tile renderer on a made-up city: pieces and time until sharp, bare ground while moving).
+ALSO (coordinator's check, 18:47 ET): the owner's PC window is 1280 x 551 inside, and any short side under 700 counted as a phone, so his PC got the phone's softer picture and half the memory. A phone now also needs a finger (`isPhone`, 1 test).
 THIS BUILD IN A BROWSER (Chromium with software graphics, a made-up city): opens, draws, Back, the close button, a second opening and a refusal, at 390 and 1440 px. With a coarse piece 5 km up that arrives first, v1.0.1889 moves the camera 4,948 m and then shows nothing; this one does not move. Over a roof v1.0.1889 moves 317 m, this one 0.
 NOT CHECKED: this build on Google's own pieces (the times are from the live page changed in place), and a real phone.
 ## 2026-12-28 (owner-asked) [REPAIR] — PHONE: THE LOOK-UP BOX ON NEWS AND RESEARCH, AND LAYER NAMES ON TWO LINES (client/src/phoneLayout.css, lib/phoneLayout.test.ts) (v1.0.1914)

@@ -12,7 +12,7 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
@@ -37,7 +37,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     let renderer: WebGLRenderer;
     try { renderer = new WebGLRenderer({ antialias: surfacePixelRatio() < 2, powerPreference: "high-performance" }); }
     catch { setProblem("This device could not start 3D graphics."); return; }
-    const small = renderer.capabilities.maxTextureSize < 8192 || Math.min(el.clientWidth, el.clientHeight) < 700;
+    const small = renderer.capabilities.maxTextureSize < 8192 || isPhone(el.clientWidth, el.clientHeight, window.matchMedia("(pointer: coarse)").matches);
     const detail = detailFor(small, el.clientWidth, el.clientHeight);
     renderer.setPixelRatio(Math.min(surfacePixelRatio(), detail.pixelRatio));
     el.appendChild(renderer.domElement);

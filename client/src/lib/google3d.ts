@@ -111,6 +111,8 @@ export class Copyrights {
   toString(): string { return Array.from(this.n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c).join("; "); }
 }
 
+/** A phone: a finger and a short side under 700. A mouse means a computer, however low its window is. */
+export function isPhone(w: number, h: number, finger: boolean): boolean { return finger && Math.min(w, h) < 700; }
 /** How sharp the view is and what it may hold. The renderer measures `errorTarget` in CSS pixels, not
  *  screen pixels: at 28 a phone was sent towers with no windows and stopped there. The count of pieces
  *  grows with the window's area: at 8 a 2844x1450 window wanted about 2,500 and was half built after
