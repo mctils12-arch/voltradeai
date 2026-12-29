@@ -62,12 +62,12 @@ export interface Side { to: Uint32Array; marks: Uint8Array; step: number; at: nu
 export interface Written { textChanged: boolean; iconChanged: boolean; textSeen: boolean; iconSeen: boolean }
 /** The bucket's own lists, sized for its letters. `fresh`: they were not, so nothing in them counts. */
 export function ownLists(b: Bucket): { text: Side; icon: Side; textFresh: boolean; iconFresh: boolean } {
-  const side = (l: Letters) => { const n = l.layoutVertexArray.length / 4, fresh = l.opacityVertexArray.length !== n; l.opacityVertexArray.resize(n); return { fresh, side: { to: l.opacityVertexArray.uint32, marks: l.placedSymbolArray.uint8, step: PLACED, at: HIDDEN_AT } }; };
+  const side = (l: Letters) => { const n = l.layoutVertexArray.length / 4, fresh = l.opacityVertexArray.length !== n; l.opacityVertexArray.resize(n); if (fresh) l.opacityVertexArray.uint32.fill(0); return { fresh, side: { to: l.opacityVertexArray.uint32, marks: l.placedSymbolArray.uint8, step: PLACED, at: HIDDEN_AT } }; };
   const t = side(b.text), k = side(b.icon);
   return { text: t.side, icon: k.side, textFresh: t.fresh, iconFresh: k.fresh };
 }
 
-/** Every visibility of one tile's labels, in MapLibre's order. "changed" is against `textWas` and `iconWas`, which may be the lists written to. */
+/** Every visibility of one tile's labels, in MapLibre's order. A label's letters all have the same number, in every list here. "changed" is against `textWas` and `iconWas`, which may be the lists written to. */
 export function fillLabels(bucket: Bucket, opacities: Record<number, Joint>, make: MakeState, seen: Record<number, boolean>, text: Side, icon: Side, textWas: Uint32Array, iconWas: Uint32Array): Written {
   const hasText = bucket.hasTextData(), hasIcon = bucket.hasIconData(), layer = bucket.layers[0], get = (n: string) => layer.layout.get(n);
   const tn = bucket.text.layoutVertexArray.length / 4, kn = bucket.icon.layoutVertexArray.length / 4;
@@ -88,14 +88,18 @@ export function fillLabels(bucket: Bucket, opacities: Record<number, Joint>, mak
     const letters = U[at + 18] + U[at + 19];
     if (letters > 0) {
       const v = twice ? 0 : pack(state!.text), gone = twice || hidden(state!.text) ? 1 : 0;
-      for (const end = t + letters / 4; t < end; t++) { if (textWas[t] !== v) tSent = true; T[t] = v; }
+      const end = t + letters / 4; // one number for all letters of a label: where the first is right, all are
+      if (T[t] === v && textWas[t] === v) t = end;
+      else for (; t < end; t++) { if (textWas[t] !== v) tSent = true; T[t] = v; }
       if (v !== 0) tSeen = true;
       for (let j = 2; j < 6; j++) if (I[at + j] >= 0) TP[I[at + j] * tStep + tAt] = gone;
     }
     if (U[at + 20] > 0) {
       const v = twice ? 0 : pack(state!.icon), gone = twice || hidden(state!.icon) ? 1 : 0;
       if (I[at + 6] >= 0) {
-        for (const end = k + U[at + 20] / 4; k < end; k++) { if (iconWas[k] !== v) kSent = true; K[k] = v; }
+        const end = k + U[at + 20] / 4;
+        if (K[k] === v && iconWas[k] === v) k = end;
+        else for (; k < end; k++) { if (iconWas[k] !== v) kSent = true; K[k] = v; }
         if (v !== 0) kSeen = true;
         KP[I[at + 6] * kStep + kAt] = gone;
       }

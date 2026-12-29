@@ -128589,6 +128589,8 @@ STARVED: yes. Queued: the end of a round of label placement in small parts, and 
 
 **Also: a layer with nothing in the piece of map being drawn is passed over (client/src/lib/emptyLayers.ts).** With 294 layers a moving frame spent 13.4 ms drawing layers into the pictures of the 3D ground and 2.8 ms on the masks around each source's tiles. A set of data about one region has a blank tile in every other region, and MapLibre drew its mask and worked out its settings before it found nothing in the tile. Now the tiles are asked first. emptyLayers.test.ts pins that each of MapLibre's draw functions does nothing for a tile without its data. How much of the 13.4 ms goes is what the next run in his browser counts.
 
+**And a label whose visibility is what it was is passed over whole (labelWrite.ts).** All corners of a label's letters have one number, so the first tells for the rest: 0.63 to 0.44 ms for 8,000 labels on the bench.
+
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
 **Not measured yet:** his browser.
