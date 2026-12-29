@@ -128648,7 +128648,7 @@ OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
 
 ## 2026-12-28 (follow-up to v1.0.1901, Charlotte's landings) [REPAIR] — The way to an airport's landings: from search by either code, by a tap on the airport, and on both of its cards (client/src/lib/air/airportCode.ts new; useTapPick.tsx, mapSearch.ts, RunwayStatus.tsx, datamap.tsx)
-VERSION: v1.0.1937, on top of joined fixes 2 (#2275, v1.0.1925).
+VERSION: v1.0.1938, on top of joined fixes 2 (#2275, v1.0.1925).
 TERRITORY: T-CLIENT, the map page. No server file, data source or bot code.
 BACKTEST: N/A.
 FOUND, on the live page in the owner's Chrome at 7:45 PM ET: the landing runways, the FAA plate and the taxi times at CLT could not be opened. They are drawn on the FAA airport card, and that card opened only from a symbol the map shows while the FAA reports a delay there; that evening there was none. Search flew to the airport and opened nothing; #2275 makes it open the weather card, which had no landings on it. "KCLT" found nothing. The feature had been checked on a test page that opened the card itself, which is why it was missed.
