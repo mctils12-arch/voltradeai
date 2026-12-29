@@ -129223,3 +129223,24 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 STARVED: no.
 
 CI NOTE on the borders change above (2026-12-27): 13 tests of test_dtcc_trs_panel_job.py went red on that branch. The job stops at a 600 MB process peak, and under pytest the process is the whole run, whose peak had reached 616 MB. Measured on the suite up to that file: main 473 MB, this branch 466 MB here, so the borders tests did not raise it. Reproduced by holding 700 MB first (13 failed), fixed in the test helper (21 pass with the same 700 MB); the job's own 600 MB default is unchanged and now has a test.
+
+## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
+TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
+FOUND on the site's own page run in node (302 layers on, a graphics chip that only counts): each fast zoom out and in has one frame far longer than the rest on each way. The map turns from flat to round at zoom 10 on 3D ground (12 without), and there MapLibre works out which labels fit for every layer in that one frame, in place of a few ms a frame. It does the same whenever a layer is switched on, off or moved.
+CHANGED: both go over several frames, as while the map moves. The two pictures are the same where the map turns, so the labels of a frame ago still fit. With layers coming in all the time a round is still done at once after 0.7 s without one. The switch between globe and flat map by hand and the first labels of a visit are as before.
+TIMED, page work only, 1280 x 551, 3D ground, six cities one after another, zoom 10.5 to 5.5 and back in 41 frames, live v1.0.1972 and this in turn, twice: mean frame 74.5 and 64.0 ms, with this 63.0 and 60.2; 95th percentile 164 and 153, with this 113 and 103. On top of the drafts #2321 to #2327: mean 50.4 and 46.1 to 34.8 and 39.8, longest frames 232 to 395 before and 148 to 280 after. The bench's own times swing by a tenth.
+NOT CHECKED: a browser. The graphics chip's time doesn't change.
+FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
+ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
+STARVED: no.
+
+## 2026-12-29 (owner okayed the borders 2026-12-27; leveled for the evening line, 14:10 ET) [PRODUCT] — The detailed borders, level with v1.0.1980, and what they cost now (client/src/lib/tapPick.ts, farEarth.ts, linePick.ts) (v1.0.2017)
+FOUND WHILE LEVELING, two rules main gained since that went by the old layers' names: borders stay drawn when the whole Earth is in view (farEarth.ts), and a tap near something else never picks a border (tapPick.ts). Both now name the new layers; without the second, every coast in reach of a finger would have won taps from what is on it. KEPT after all: /api/data/boundaries_admin1 and its file, which the installed plane app reads.
+SPEED (the site's own page on a computer without a screen, map-sweep/speed-test/siteless; page work in ms a frame, median of 3 interleaved rounds; country and state lines both on, against v1.0.1979):
+  3D ground, 1280x551: moving near 1.88 old, 1.87 new; country 1.43, 1.38. Fast zoom near 3.61, 3.37; country 2.82, 2.31.
+  flat, 1280x551: moving near 1.89, 1.86; country 1.75, 1.80; Swedish coast 1.28, 1.32. Zoom 3.21, 2.95; 2.98, 2.45; 1.61, 1.73.
+  flat, 2560x1440: moving near 4.46, 4.17; country 5.23, 4.79; coast 2.29, 2.38. Zoom 9.35, 8.36; 4.99, 4.47; 4.91, 4.47.
+  On screen in a small window: first ready 1.2 s old, 0.9 s new, because the page no longer cuts two whole-world files itself.
+  Differences under 0.2 (small) and 1 (large) are noise there, so: not slower, and quicker in a fast zoom over a country. NOT in these numbers: the graphics chip. Its part was timed on 2026-12-27 (entry above).
+BASE LAYER: the lines still go in under every other line, icon and name.
