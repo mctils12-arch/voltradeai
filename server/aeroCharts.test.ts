@@ -94,6 +94,10 @@ test("edition parsing from the service's documentInfo.subject", () => {
   assert.equal(parseEditionFromSubject("Updated with the latest charts on 07-09-2026."), "2026-07-09");
   assert.equal(parseEditionFromSubject("Updated with the latest charts on 05-14-2026"), "2026-05-14");
   assert.equal(parseEditionFromSubject("updated 5/14/2026"), "2026-05-14");
+  // the IFR High service writes a two-digit year (read live 2026-12-27)
+  assert.equal(parseEditionFromSubject("Updated with the latest charts on 10-29-26."), "2026-10-29");
+  assert.equal(parseEditionFromSubject("Updated 02-31-26"), null);
+  assert.equal(parseEditionFromSubject("part 110-29-261"), null, "digits inside a longer number are not a date");
   assert.equal(parseEditionFromSubject("Updated 02-31-2026"), null);
   assert.equal(parseEditionFromSubject(""), null);
   assert.equal(parseEditionFromSubject(null), null);

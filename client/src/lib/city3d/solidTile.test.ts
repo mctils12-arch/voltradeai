@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gunzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { kitAt } from "./kits.ts";
 import { STYLE_ROOF } from "./meshTile.ts";
 import { buildAnyMesh, buildSolidMesh } from "./solidTile.ts";
 
@@ -58,6 +59,13 @@ test("solid tile: roofs take the photo, walls get windows, undersides and window
   assert.equal(m.uv[(roof + 8) * 2], -1, "no windows in an underside");
   const shed = buildSolidMesh(pack([{ ground: 0, look: [120, 80, 60, 0, 80, 90, 100, 0, 9], faces: gable() }]));
   assert.ok([0, 5, 10].every((i) => shed.uv[i * 2] === -1));
+});
+
+test("solid tile: a landmark's own wall type, and no roof-edge band on its windowless pieces", () => {
+  const steel = kitAt("ribs"), m = buildSolidMesh(pack([{ ground: 0, look: [90, 95, 100, 0, steel + 1, 4, 1, 8, 9], faces: gable() }]));
+  assert.equal(m.glass[0], steel);
+  assert.equal(m.glass[3] & 8, 0, "the file's own flag does not reach the renderer");
+  assert.ok(m.high[0] > 250);
 });
 
 test("solid tile: a wall with an opening", () => {

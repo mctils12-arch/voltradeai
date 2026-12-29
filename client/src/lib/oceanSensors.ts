@@ -13,7 +13,9 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
-import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { cardTime, titleCaseName } from "./cardText.ts";
+import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
+import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
 
@@ -28,6 +30,19 @@ export const SENSOR_KIND_LABEL: Readonly<Record<SensorKind, string>> = {
   mooring: "Research mooring with sea-floor / sub-surface instruments",
   sosus: "Cold War SOSUS shore station (historical, declassified)",
 };
+
+/** What the map writes under a symbol once zoomed in. */
+export const SENSOR_KIND_NAME: Readonly<Record<SensorKind, string>> = {
+  float: "Float", glider: "Glider", pressure: "Tsunami sensor", hydrophone: "Listening station",
+  observatory: "Sea-floor lab", mooring: "Mooring", sosus: "Cold War station",
+};
+/** The legend: the same name first, then what it is. */
+export const SENSOR_KIND_LEGEND: Readonly<Record<SensorKind, string>> = {
+  float: "Float (Argo, where it last surfaced)", glider: "Glider (last report)", pressure: "Tsunami sensor (DART, on the sea floor)",
+  hydrophone: "Listening station (CTBTO, nominal place)", observatory: "Sea-floor lab (cabled observatory)",
+  mooring: "Mooring (research instruments on a line)", sosus: "Cold War station (SOSUS, closed, declassified)",
+};
+export const SENSOR_NAMES_FROM = 6.5;
 
 export const SENSOR_KIND_ICON: Readonly<Record<SensorKind, string>> = {
   float: "vt-argo-float",
@@ -90,20 +105,25 @@ export function sensorColorExpression(): unknown[] {
   return ["match", ["get", "k"], ...SENSOR_KIND_ORDER.flatMap((k) => [k, SENSOR_KIND_COLOR[k]]), SENSOR_KIND_COLOR.float];
 }
 
-/** One symbol layer. Floats (~4,400) are small and let collide below z4 so
- *  the fixed stations stay readable; the fixed kinds always draw. */
+/** One symbol layer, hidden from far out (farPoints.ts), named from SENSOR_NAMES_FROM. Floats (~4,400) are smaller and thin out where they crowd, so
+ *  the ocean under them stays readable; the fixed stations are placed first. */
 export function sensorLayerDef(): Record<string, unknown> {
   return {
     id: OCEAN_SENSORS_LAYER_ID, type: "symbol", source: OCEAN_SENSORS_SOURCE_ID,
     layout: {
       "icon-image": sensorIconExpression(),
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 1, ["match", ["get", "k"], "float", 0.22, 0.34], 6, ["match", ["get", "k"], "float", 0.38, 0.5], 10, 0.62],
-      // placement (not data-driven in the style spec): below z4 symbols may not overlap, and the sort key places
-      // the fixed stations before the floats, so a float yields where they collide; from z4 everything draws
-      "icon-allow-overlap": ["step", ["zoom"], false, 4, true],
-      "symbol-sort-key": ["match", ["get", "k"], "float", 2, 1],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "k"], "float", 0.4, 0.52], 6, ["match", ["get", "k"], "float", 0.52, 0.64], 10, 0.72],
+      // placement (not data-driven in the style spec): symbols keep a gap that closes as you zoom in, and the sort key
+      // places the fixed stations before the floats, so a float yields where they collide; from z6.5 everything draws
+      "icon-padding": ["interpolate", ["linear"], ["zoom"], 3, 14, 5, 6, 6.5, 0],
+      "icon-allow-overlap": ["step", ["zoom"], false, 6.5, true],
+      // a key of its own for each symbol makes maplibre draw them one by one where they may overlap, outline then plate,
+      // so a plate lying on another keeps its dark picture instead of showing the plate below through it
+      "symbol-sort-key": ["+", ["match", ["get", "k"], "float", 2, 1], ["/", ["get", "i"], 10000]],
+      "text-field": ["step", ["zoom"], "", SENSOR_NAMES_FROM, ["match", ["get", "k"], ...SENSOR_KIND_ORDER.flatMap((k) => [k, SENSOR_KIND_NAME[k]]), ""]],
+      "text-font": ["Open Sans Semibold"], "text-size": 11.5, "text-anchor": "top", "text-offset": [0, 1.25], "text-optional": true,
     },
-    paint: { "icon-color": sensorColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
+    paint: { "icon-color": sensorColorExpression(), "icon-halo-color": "#07101f", "icon-halo-width": 2, "text-color": "#e6f0fb", "text-halo-color": "rgba(5,10,19,0.92)", "text-halo-width": 1.3 },
   };
 }
 
@@ -114,7 +134,7 @@ export interface SensorMap {
 
 export function addSensorLayer(map: SensorMap, doc: SensorDoc): void {
   if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { type: "geojson", data: sensorFeatures(doc), attribution: OCEAN_SENSORS_ATTRIBUTION });
-  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(sensorLayerDef());
+  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef(), AT_SEA));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
@@ -139,8 +159,7 @@ export function ageWords(iso: string | null | undefined, now: number = Date.now(
   return `${Math.round(h / 24)} d ago`;
 }
 
-const WHAT: Readonly<Record<SensorKind, string>> = {
-  float: "An autonomous float that drifts at about 1,000 m, dives to 2,000 m, and rises to the surface about every 10 days to send a temperature and salinity profile by satellite.",
+const WHAT: Readonly<Record<Exclude<SensorKind, "float">, string>> = {
   glider: "A buoyancy-driven underwater glider that dives and climbs along a planned track, reporting its position when it surfaces.",
   pressure: "A bottom-pressure recorder on the sea floor that detects tsunami waves passing overhead, relayed through a surface buoy by acoustic link and satellite.",
   hydrophone: "A station of the CTBTO International Monitoring System that listens for underwater explosions: hydrophones moored in the ocean's sound channel, cabled to shore, or an island seismometer that picks up the T-phase.",
@@ -159,6 +178,14 @@ export interface SensorCard {
   argoId?: string;
 }
 
+/** What this kind of instrument does; an Argo float's parking and profile depths (1,000 m and 2,000 m) in the reader's units. */
+export function whatItIs(k: SensorKind, units: UnitSystem = getUnits()): string {
+  const depth = (m: number) => { const { num, unit } = splitUnit(fmtMeters(m, 0, units)); return `${(Math.round(Number(num) / 100) * 100).toLocaleString("en-US")} ${unit ?? ""}`.trim(); };
+  return k === "float"
+    ? `A float that drifts at about ${depth(1000)} deep, dives to ${depth(2000)}, and comes up about every 10 days to send the temperature and salinity it measured by satellite.`
+    : WHAT[k];
+}
+
 /** The click card, from the row the clicked feature points at (`i`). */
 export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits()): SensorCard | null {
   const r = doc?.rows?.[i];
@@ -166,13 +193,13 @@ export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: 
   const src = doc?.sources?.[r.src];
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  add("What it is", WHAT[r.k]);
+  add("What it is", whatItIs(r.k, units));
   if (r.k === "hydrophone") add("Station type", r.sub === "t-phase" ? "T-phase station (island seismometer)" : "Hydrophone station (underwater, cabled to shore)");
   add("Operator", r.org || NOT_IN_SOURCES);
   add("Identifier", r.k === "float" ? `WMO ${r.id}` : r.k === "pressure" ? `NDBC ${r.id}` : r.id);
   const age = ageWords(r.t, now);
-  if (r.k === "float") add("Last surfaced", r.t ? `${r.t.replace("T", " ").replace("Z", " UTC")}${age ? ` (${age})` : ""}: it has drifted since` : NOT_IN_SOURCES);
-  else if (r.k === "glider" || r.k === "observatory" || r.k === "mooring") add("Last data", r.t ? `${r.t.replace("T", " ").replace("Z", " UTC")}${age ? ` (${age})` : ""}` : null);
+  if (r.k === "float") add("Last surfaced", r.t ? `${cardTime(r.t) ?? r.t}${age ? ` (${age})` : ""}: it has drifted since` : NOT_IN_SOURCES);
+  else if (r.k === "glider" || r.k === "observatory" || r.k === "mooring") add("Last data", r.t ? `${cardTime(r.t) ?? r.t}${age ? ` (${age})` : ""}` : null);
   if (r.k === "pressure") add("Live data feed", r.feed ? "NDBC lists a DART data feed for this station" : "NDBC lists no DART data feed for this station now");
   if (r.k === "sosus") add("In service", r.years || null);
   if (r.depth_m) add("Depth", fmtMeters(r.depth_m, 0, units));
@@ -189,7 +216,7 @@ export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: 
   if (r.loc_src) links.push({ label: "Location source", href: r.loc_src });
   if (r.k === "float") links.push({ label: "Float on Argo Fleet Monitoring", href: `https://fleetmonitoring.euro-argo.eu/float/${encodeURIComponent(r.id)}` });
   if (r.k === "pressure") links.push({ label: "NDBC station page", href: `https://www.ndbc.noaa.gov/station_page.php?station=${encodeURIComponent(r.id)}` });
-  const title = (r.n || "").trim() || (r.k === "float" ? `Argo float ${r.id}` : r.k === "glider" ? `Glider ${r.id}` : r.id);
+  const title = titleCaseName(r.n) || (r.k === "float" ? `Argo float ${r.id}` : r.k === "glider" ? `Glider ${r.id}` : r.id);
   return {
     title,
     subtitle: SENSOR_KIND_LABEL[r.k],

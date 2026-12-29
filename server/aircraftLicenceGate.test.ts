@@ -95,7 +95,10 @@ test("rule: non-commercial mode asks every provider a path names; commercial mod
   }
   for (const e of COMMERCIAL) {
     assert.equal(legacyCallAllowed("adsblol", env(e)), true, "adsb.lol (ODbL) is cleared");
-    for (const key of ["airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "adsbexchange"]) {
+    // CHANGED ASSERTION 2026-12-27: before, FlyItalyADSB was refused here because only its marketing page had been
+    // read / after, its terms were read and allow commercial use on every plan, so it is cleared like adsb.lol
+    assert.equal(legacyCallAllowed("flyitalyadsb", env(e)), true, "FlyItalyADSB (CC BY-SA 4.0, terms read) is cleared");
+    for (const key of ["airplaneslive", "adsbfi", "opensky", "adsbexchange"]) {
       assert.equal(legacyCallAllowed(key, env(e)), false, `${key} ${JSON.stringify(e)}`);
     }
     // a provider with no row in the register is not asked: fails closed
@@ -111,12 +114,16 @@ test("rule: non-commercial mode asks every provider a path names; commercial mod
   const held = AIRCRAFT_PROVIDERS.map((p) => (p.key === "opensky" ? { ...os, licence: { ...os.licence, held: true } } : p));
   assert.equal(legacyCallDecision("opensky", env(), held).allowed, true);
   assert.equal(legacyCallDecision("opensky", env({ BILLING_ENABLED: "true" }), held).allowed, true);
-  assert.match(legacyCallDecision("flyitalyadsb", env({ AIRCRAFT_MODE: "commercial" })).reason, /not read in its own terms/);
+  // a commercial claim that was NOT read in the provider's own terms still does not count
+  const claimOnly = AIRCRAFT_PROVIDERS.map((p) => (p.key === "flyitalyadsb" ? { ...p, licence: { ...p.licence, termsRead: false } } : p));
+  const claim = legacyCallDecision("flyitalyadsb", env({ AIRCRAFT_MODE: "commercial" }), claimOnly);
+  assert.equal(claim.allowed, false);
+  assert.match(claim.reason, /not read in its own terms/);
 });
 
-test("rule: cleared means read-in-the-terms commercial, or a held licence; today that is adsb.lol alone", () => {
-  assert.deepEqual(AIRCRAFT_PROVIDERS.filter(clearedForCommercialUse).map((p) => p.key), ["adsblol"]);
-  assert.deepEqual(notAskedInCommercialMode().map((p) => p.key), ["airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "adsbexchange"]);
+test("rule: cleared means read-in-the-terms commercial, or a held licence; today that is adsb.lol and FlyItalyADSB", () => {
+  assert.deepEqual(AIRCRAFT_PROVIDERS.filter(clearedForCommercialUse).map((p) => p.key), ["adsblol", "flyitalyadsb"]);
+  assert.deepEqual(notAskedInCommercialMode().map((p) => p.key), ["airplaneslive", "adsbfi", "opensky", "adsbexchange"]);
   const os = AIRCRAFT_PROVIDERS.find((p) => p.key === "opensky")!;
   assert.equal(clearedForCommercialUse({ ...os, licence: { ...os.licence, held: true } }), true, "a held licence clears it");
 });
@@ -300,15 +307,17 @@ test("OpenSky: with credentials set it starts nothing in EITHER mode until a lic
   assert.ok(src.indexOf("legacyCallDecision(OPENSKY_PROVIDER_KEY, env)") < src.indexOf("new TokenCache("), "the licence is asked before any token is requested");
 });
 
-test("every server module that names an uncleared provider's host is one of the five gated paths", () => {
+test("every server module that names an uncleared provider's host is one of the six gated paths", () => {
   const hostRe = /api\.airplanes\.live|opendata\.adsb\.fi|opensky-network\.org/;
   const naming = fs.readdirSync(HERE)
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .filter((f) => hostRe.test(fs.readFileSync(path.join(HERE, f), "utf8")))
     .sort();
-  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "coverageGapFill.ts", "openskyGlobal.ts", "sweepFailover.ts", "trackedBackup.ts"],
+  // CHANGED ASSERTION 2026-12-28: cltGround.ts (one airport, for its landings) is the sixth, behind the same gate
+  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "cltGround.ts", "coverageGapFill.ts", "openskyGlobal.ts", "sweepFailover.ts", "trackedBackup.ts"],
     "a new caller of airplanes.live, adsb.fi or OpenSky must go through the licence gate and be added here");
   const gate: Record<string, RegExp> = {
+    "cltGround.ts": /legacyCallAllowed\(GROUND_PROVIDER, env\)/,
     "coverageGapFill.ts": /licenceGate\(GAPFILL_PROVIDER, path, deps\.env\)/,
     "openskyGlobal.ts": /legacyCallDecision\(OPENSKY_PROVIDER_KEY, env\)/,
     "aircraftViewportRoute.ts": /await fetchDiscs\(plan, \{/, // gated inside fetchDiscs (test above)
@@ -367,7 +376,7 @@ test("readout: production's snapshot of 2026-12-06 would lose 100% and 90.6% of 
   assert.equal(b.rows_from_not_asked, 5012);
   assert.equal(Math.round(b.share_from_not_asked! * 1000) / 10, 90.6);
   assert.match(b.statement, /^In commercial mode 5012 of the 5535 aircraft now in the worldwide snapshot \(90\.6%\) would not be shown/);
-  assert.deepEqual(b.not_asked.map((p) => p.key), ["airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "adsbexchange"]);
+  assert.deepEqual(b.not_asked.map((p) => p.key), ["airplaneslive", "adsbfi", "opensky", "adsbexchange"]);
   assert.deepEqual(b.rows_by_source, { adsbfi: 5012, adsblol: 523 });
 });
 

@@ -31,7 +31,7 @@
 // ADSB.LOL'S DAILY QUOTA (2026-11-17, adsbGovernor.ts). adsb.lol counts
 // requests per day (500 without a key); this poller alone sent 2,880. Every
 // request here carries the API key when one is configured (ADSBLOL_API_KEY,
-// to api.adsb.lol only — not to the globe.adsb.lol trace backfill) and
+// to api.adsb.lol only) and
 // reports the response's quota headers to the governor. The tracked planes
 // are what a small quota is spent on:
 //   - limit under QUOTA_FULL_MIN_DAILY ("watched_only"): the other lanes stop
@@ -67,6 +67,7 @@ import { mapPointAircraft } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { TRACKED_QUOTA_SHARE, TRACKED_QUOTA_SHARE_FULL, adsbLolGovernor, adsbLolKeyHeader, parseRetryAfter, type HeaderSource, type QuotaMode, type UpstreamGovernor } from "./adsbGovernor";
 // trackedBackup.ts imports this module too: both use the other only inside functions
+import { DAY_TRACE_HOST, KEEP_BACKFILL, dayTraceSource, type DayTraceSource } from "./dayTraceSource";
 import { TRACKED_BACKUP_PROVIDER, TRACKED_BACKUP_START_DELAY_MS, createTrackedBackup, type TrackedBackupStatus } from "./trackedBackup";
 
 /** the provider key of this file's own (adsb.lol) requests */
@@ -74,17 +75,23 @@ export const TRACKED_PRIMARY_PROVIDER = "adsblol";
 
 // ── TRACE BACKFILL (phase 2, same 2026-08-08 directive: "every time a plane
 // turn on we have the data all over the world not just the 250nm") ─────────
-// globe.adsb.lol serves each aircraft's COMPLETE current-day track as heard
+// adsb.lol serves each aircraft's COMPLETE current-day track as heard
 // by the whole worldwide receiver network (tar1090 trace_full — verified
 // live: N843S = 1,252 points vs our 30s poll samples). Every backfill cycle
 // merges that global-fidelity trace into our archive, so a tracked plane's
 // day is complete from its first broadcast ANYWHERE — not just while inside
 // our polls. Read-side t-dedupe (fullTrackAsync) makes overlap harmless.
+// 2026-12-28: asked of the provider's documented API, on the same daily quota as
+// the polls above (its live map's files are not for programs); how it is asked,
+// what is left for the others and what a refusal does is dayTraceSource.ts.
 export const TRACE_BACKFILL_MS = 15 * 60_000;
+/** a plane nothing was heard from since its last answered trace is asked again only this often */
+export const TRACE_QUIET_MS = 6 * 3_600_000;
+/** ... and one that is flying no more often than this: the answer is always the whole day */
+export const TRACE_FLYING_MS = 3_600_000;
 
 export function traceUrl(hex: string): string {
-  const h = hex.toLowerCase();
-  return `https://globe.adsb.lol/data/traces/${h.slice(-2)}/trace_full_${h}.json`;
+  return `https://${DAY_TRACE_HOST}/1/trace/full/${hex.toLowerCase()}`;
 }
 
 /** Parse a tar1090 trace payload into timestamped fixes. Trace point layout
@@ -119,18 +126,22 @@ export function parseTrace(d: any): Array<AircraftPoint & { tSec: number }> {
   return out;
 }
 
-/** Fetch + parse one hex's current-day global trace. Returns [] on any
- *  failure (a missed backfill is just retried next cycle). */
+/** Fetch + parse one hex's current-day global trace. [] when there is none or it
+ *  could not be had; `source` keeps which, and logs a change (dayTraceSource.ts). */
 export async function fetchDayTrace(
-  hex: string, fetchImpl: typeof fetch, headers: Record<string, string>,
+  hex: string, fetchImpl: typeof fetch, source: DayTraceSource = dayTraceSource,
 ): Promise<Array<AircraftPoint & { tSec: number }>> {
-  try {
-    const res = await fetchImpl(traceUrl(hex), {
-      headers: { ...headers, Referer: "https://globe.adsb.lol/" },
-    });
-    if (!res.ok) return [];
-    return parseTrace(await res.json());
-  } catch { return []; }
+  return parseTrace((await source.get(traceUrl(hex), fetchImpl)).body);
+}
+
+/** Pure: is this plane's day worth asking for now? Yes when it was never answered
+ *  or was heard since (at most once an hour), and otherwise every TRACE_QUIET_MS: our polls can miss a
+ *  flight the provider's network heard. `askedAt` = the last answered request. */
+export function traceDue(tp: TrackedPlane, askedAt: number | undefined, nowMs: number): boolean {
+  if (!tp.hex) return false; // no hex learned yet: nothing to trace
+  if (askedAt == null) return true;
+  if (nowMs - askedAt < TRACE_FLYING_MS) return false;
+  return Math.max(tp.last_seen ?? 0, tp.last_heard ?? 0) > askedAt || nowMs - askedAt >= TRACE_QUIET_MS;
 }
 
 export const TRACKED_CAP = 20;
@@ -713,8 +724,12 @@ export function startTrackedPoller(deps: {
   saveRegistry(registry, deps.baseDir); // persist the seed on first boot
   let stopped = false;
   const cycle = createTrackedCycle({ fetchImpl: deps.fetchImpl, headers: deps.headers, governor: deps.governor, env: deps.env });
-  // the same planes asked of adsb.fi by hex, in a loop of its own (trackedBackup.ts)
-  const backup = createTrackedBackup({ fetchImpl: deps.fetchImpl, env: deps.env });
+  // the same planes asked of adsb.fi by hex, in a loop of its own (trackedBackup.ts).
+  // An INJECTED fetch means a test, and gets neither adsb.fi's shared budget nor
+  // its one send lane. routes.ts passes the real `fetch` here, which was taken for
+  // one: until 2026-12-28 this loop asked adsb.fi beside the lane, every 30 s, and
+  // the refusal that followed paused every other path for half a minute.
+  const backup = createTrackedBackup({ fetchImpl: deps.fetchImpl === fetch ? undefined : deps.fetchImpl, env: deps.env });
   let timer: ReturnType<typeof setTimeout> | null = null;
   let backupTimer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
@@ -805,12 +820,21 @@ export function startTrackedPoller(deps: {
   unrefTimer(backupTimer);
   void tick(); // first cycle immediately — "when their signal pops up"
   // day-trace backfill: global-network fidelity for every tracked plane
+  const traceAskedAt = new Map<string, number>(); // by hex, at most TRACKED_CAP; pruned below
   const backfill = async () => {
     if (stopped) return;
+    const held = new Set(registry.planes.map((p) => p.hex));
+    for (const h of Array.from(traceAskedAt.keys())) if (!held.has(h)) traceAskedAt.delete(h);
     for (const tp of registry.planes) {
-      if (!tp.hex) continue; // no hex learned yet — nothing to trace
+      const askAt = Date.now();
+      if (!tp.hex || !traceDue(tp, traceAskedAt.get(tp.hex), askAt)) continue;
       try {
-        const fixes = await fetchDayTrace(tp.hex, deps.fetchImpl, deps.headers);
+        const got = await dayTraceSource.get(traceUrl(tp.hex), deps.fetchImpl, KEEP_BACKFILL);
+        // the provider said no, or what is left of the day's quota is the polls': nobody is asked
+        if (got.state === "paused" || got.state === "refused" || got.state === "held") return;
+        if (got.state === "failed") continue; // asked again next cycle
+        traceAskedAt.set(tp.hex, askAt);
+        const fixes = parseTrace(got.body);
         const mark = tp.backfilled_to ?? 0;
         const fresh = fixes.filter((f) => f.tSec > mark - 60); // 60s overlap; read-dedupe collapses
         if (!fresh.length) continue;

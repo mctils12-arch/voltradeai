@@ -23,6 +23,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { hashIp } from "./requestLog";
 import { registerHeapGauge } from "./heapDiag";
+import { isOwnerSession } from "./ownerAccess";
 
 // ── Route classes & generous global limits ─────────────────────────────────
 // Window is 60s. Limits are per (ipHash, class). Rationale for generosity:
@@ -50,6 +51,9 @@ export const GLOBAL_LIMITS: Record<string, RouteClassLimit> = {
 };
 
 export function routeClass(path: string): keyof typeof GLOBAL_LIMITS {
+  // "who is signed in" is read by every page now that pages need an account (2026-12-29): in the
+  // sign-in lane, a few people behind one address would use it up and lock everybody out of signing in
+  if (path === "/api/auth/me") return "api";
   if (path.startsWith("/api/auth/")) return "auth";
   if (path.startsWith("/tiles") || path === "/api/data/3dtiles/proxy") return "tiles"; // a 3D city is hundreds of small tiles
   if (path.startsWith("/api")) return "api";
@@ -114,6 +118,7 @@ export function globalRateLimit(
   limits: Record<string, RouteClassLimit> = GLOBAL_LIMITS,
 ) {
   return function globalRateLimitMw(req: Request, res: Response, next: NextFunction) {
+    if (isOwnerSession(req)) return next(); // never true under /api/auth/
     const now = nowFn();
     if (now - lastSweep > 120_000) {
       lastSweep = now;

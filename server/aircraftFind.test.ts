@@ -391,6 +391,7 @@ test("NOT LIVE + a filed plan: the FAA plan and ETA ride along; the state is nev
   assert.deepEqual(out.filed_plan, {
     callsign: "N843S", departure: "KCLT", arrival: "KTEB", departure_time: T0 + 30 * 60_000,
     arrival_time: T0 + 125 * 60_000, arrival_actual: false, cruise_alt_ft: 41000, status: "PROPOSED",
+    phase: "upcoming", // additive 2026-12-27 (aircraftFindFiled.ts filedPhase)
     updated_at: T0 - 60_000, source: FILED_SOURCE,
   });
 });
@@ -425,5 +426,5 @@ test("filed plan: none, cancelled, live answers and no feed are each said honest
 
 test("routes.ts wires the filed-plan reader with the LADD check", () => {
   const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
-  assert.match(src, /filedPlan: filedPlanFromSwim\(\(\) => getFlightPlanContext\(\)\.swim, \(h, c\) => laddRegistry\(\)\.isLadd\(h, c\)\)/);
+  assert.match(src, /filedPlan: filedPlanFromSwim\(\(\) => getFlightPlanContext\(\)\.swim, \(h, c\) => laddRegistry\(\)\.isLadd\(h, c\), Date\.now, holdUnlistedPlan\)/);
 });

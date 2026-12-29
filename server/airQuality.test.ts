@@ -2,24 +2,25 @@
 // every test drives an injected FetchFn against fixtures mirrored from the
 // DOCUMENTED contract (developers.google.com/maps/documentation/air-quality).
 // Covers: key gate (awaiting_key = zero calls), awaiting_enable (403
-// SERVICE_DISABLED → honest state, no throw, no archive), happy-path extract
-// (uaqi/usa_epa/pm25/no2), dedup siteId|dateTime, day-file append + gz-merge,
-// free-tier budget guard (rotating subset, never over budget), key-scrub, and
-// the required manifest envelope.
+// SERVICE_DISABLED → honest state, no throw), happy-path extract
+// (uaqi/usa_epa/pm25/no2), Google's one-hour limit (nothing on disk, gone from
+// memory at 60 min), the shared on-demand refresh, the free-tier guard (day
+// cap that survives a restart, rotating subset), key-scrub, and the required
+// manifest envelope.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
   airQualityEnabled, airQualityKey, SITES,
-  cyclesPerDay, maxSitesPerCycle, selectCycleSites, callBudgetState,
+  selectCycleSites, callBudgetState,
   currentConditionsUrl, currentConditionsBody, heatmapTileUrl, isServiceDisabled,
-  parseCurrentConditions, scrubKey,
-  archiveAirQuality, gzipOldAqDays, refreshAirQuality, latestAirQuality,
-  seedFileInWindow, SEED_WINDOW_DAYS, DAILY_CALL_BUDGET,
+  parseCurrentConditions, scrubKey, AQ_ATTRIBUTION,
+  refreshAirQuality, currentAirQuality, latestAirQuality, dropExpired, callsToday,
+  resetAirQualityForTests,
+  DAILY_CALL_BUDGET, MONTHLY_FREE_TIER, MAX_SITES_PER_REFRESH, HOLD_MS, REFRESH_AFTER_MS, DISABLED_HOLD_MS,
 } from "./airQuality";
 
 const KEY = "AIzaSyFAKE_TESTKEY_0123456789abcdef";
@@ -56,6 +57,10 @@ const DISABLED_BODY = JSON.stringify({
 });
 
 const okResp = (obj: any) => ({ ok: true, status: 200, text: async () => JSON.stringify(obj) });
+const ENV = { GOOGLE_MAPS_API_KEY: KEY } as any;
+const MIN = 60_000;
+/** a throwaway call ledger, and a clean module, per test */
+const freshLedger = () => { resetAirQualityForTests(); return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "aq-")), "calls.json"); };
 const twoSites = [{ id: "site_a", lat: 35.9, lon: -96.7 }, { id: "site_b", lat: 33.7, lon: -118.2 }];
 
 test("key gate: GOOGLE_MAPS_API_KEY activates; keyless = awaiting_key, zero network calls", async () => {
@@ -64,8 +69,9 @@ test("key gate: GOOGLE_MAPS_API_KEY activates; keyless = awaiting_key, zero netw
   assert.equal(airQualityKey({ GOOGLE_MAPS_API_KEY: KEY } as any), KEY);
   let called = 0;
   const spy = async () => { called++; return okResp(CURRENT("2026-07-07T15:00:00Z")); };
-  await refreshAirQuality(spy as any, {} as any, Date.parse("2026-07-07T15:30:00Z"),
-    fs.mkdtempSync(path.join(os.tmpdir(), "aq-")), 0, twoSites);
+  const file = freshLedger();
+  await refreshAirQuality(spy as any, {} as any, Date.parse("2026-07-07T15:30:00Z"), twoSites, file);
+  assert.equal(await currentAirQuality(spy as any, {} as any, Date.parse("2026-07-07T15:30:00Z"), twoSites, file), null);
   assert.equal(called, 0, "no key ⇒ never calls the network");
 });
 
@@ -98,123 +104,142 @@ test("parse: extracts universal + US EPA AQI and pm25/no2 concentrations; no dat
   assert.equal(parseCurrentConditions({ indexes: [], pollutants: [] }, "x", "y"), null, "no dateTime ⇒ null, never fabricated");
 });
 
-test("awaiting_enable: 403 SERVICE_DISABLED ⇒ honest state, no throw, no archive write", async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
+test("awaiting_enable: 403 SERVICE_DISABLED ⇒ honest state, no throw, one call, asked again after the hold", async () => {
+  const file = freshLedger();
+  const t0 = Date.parse("2026-07-07T15:30:00Z");
   let called = 0;
   const fake = async () => { called++; return { ok: false, status: 403, text: async () => DISABLED_BODY }; };
-  await refreshAirQuality(fake as any, { GOOGLE_MAPS_API_KEY: KEY } as any,
-    Date.parse("2026-07-07T15:30:00Z"), base, 0, twoSites);
-  const hit = latestAirQuality()!;
-  assert.ok(hit, "cache set even when disabled");
+  const hit = (await currentAirQuality(fake as any, ENV, t0, twoSites, file))!;
+  assert.ok(hit, "answer set even when disabled");
   assert.equal(hit.awaiting_enable, true, "awaiting_enable surfaced");
   assert.equal(called, 1, "disabled is project-wide — stops after the first call, doesn't burn the budget");
+  assert.equal(callsToday(t0, file), 1);
   assert.ok(String(hit.issues.site_a).includes("api_not_enabled"));
-  assert.ok(!fs.existsSync(path.join(base, "airquality")), "nothing archived while disabled");
+  await currentAirQuality(fake as any, ENV, t0 + DISABLED_HOLD_MS - 1, twoSites, file);
+  assert.equal(called, 1, "a disabled API is not asked on every page view");
+  // switched on in the console: the next look after the hold gets readings
+  const on = (await currentAirQuality((async () => okResp(CURRENT("2026-07-07T15:00:00Z"))) as any, ENV, t0 + DISABLED_HOLD_MS, twoSites, file))!;
+  assert.equal(on.awaiting_enable, false);
+  assert.equal(on.readings.length, 2);
   assert.ok(isServiceDisabled(403, DISABLED_BODY));
   assert.ok(!isServiceDisabled(200, DISABLED_BODY), "only 403 counts");
   assert.ok(!isServiceDisabled(403, "{}"), "a plain 403 without the reason is not treated as disabled");
 });
 
-test("happy path: fixture ⇒ archived reading with correct extracted fields; awaiting_enable clears", async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
-  const fake = async (_u: string, init: any) => {
-    // body carries the polled coordinate — return a per-site reading
-    const body = JSON.parse(init.body);
-    const isA = body.location.latitude === twoSites[0].lat;
-    return okResp(CURRENT("2026-07-07T15:00:00Z", isA ? { pm25: 30.1, no2: 44.0 } : { pm25: 5.0, no2: 8.0 }));
-  };
-  await refreshAirQuality(fake as any, { GOOGLE_MAPS_API_KEY: KEY } as any,
-    Date.parse("2026-07-07T15:30:00Z"), base, 0, twoSites);
-  const hit = latestAirQuality()!;
+test("one site refused as switched off among answers is that site's issue, not the API being off (2026-12-28)", async () => {
+  const file = freshLedger();
+  const t0 = Date.parse("2026-12-28T00:13:04Z");
+  const fake = async (_u: string, init: { body: string }) =>
+    JSON.parse(init.body).location.latitude === twoSites[1].lat
+      ? { ok: false, status: 403, text: async () => DISABLED_BODY }
+      : okResp(CURRENT("2026-12-28T00:00:00Z"));
+  const hit = (await currentAirQuality(fake as unknown as typeof fetch, ENV, t0, twoSites, file))!;
+  assert.equal(hit.readings.length, 1);
   assert.equal(hit.awaiting_enable, false);
-  const a = hit.readings.find((r) => r.siteId === "site_a")!;
-  assert.equal(a.pm25, 30.1);
-  assert.equal(a.no2, 44.0);
-  assert.equal(a.epa_aqi, 54);
-  const dir = path.join(base, "airquality");
-  const lines = fs.readFileSync(path.join(dir, "2026-07-07.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.equal(lines.length, 2, "both sites archived");
-  assert.ok(lines.every((r) => r.siteId && r.dateTime === "2026-07-07T15:00:00Z" && r.rt === "2026-07-07"));
+  assert.match(hit.issues.site_b, /^api_not_enabled/);
 });
 
-test("dedup siteId|dateTime across polls: same reading re-served ⇒ archived once", () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
-  const mk = (siteId: string) => parseCurrentConditions(CURRENT("2026-05-01T09:00:00Z"), siteId, "2026-05-01")!;
-  const first = [mk("dd_a"), mk("dd_b")];
-  assert.equal(archiveAirQuality(first, base), 2, "two fresh readings");
-  assert.equal(archiveAirQuality(first, base), 0, "identical siteId|dateTime never re-archived (next poll)");
-  // a genuinely new hour for the same site DOES append
-  const nextHour = parseCurrentConditions(CURRENT("2026-05-01T10:00:00Z"), "dd_a", "2026-05-01")!;
-  assert.equal(archiveAirQuality([nextHour], base), 1, "new dateTime for same site appends");
-  const lines = fs.readFileSync(path.join(base, "airquality", "2026-05-01.jsonl"), "utf8").trim().split("\n");
-  assert.equal(lines.length, 3);
+test("happy path: fixture ⇒ readings with correct extracted fields, and NOTHING on disk but the call count", async () => {
+  const file = freshLedger();
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "aq-data-"));
+  const prior = process.env.DATA_DIR;
+  process.env.DATA_DIR = dataDir;
+  try {
+    const fake = async (_u: string, init: any) => {
+      const isA = JSON.parse(init.body).location.latitude === twoSites[0].lat;
+      return okResp(CURRENT("2026-07-07T15:00:00Z", isA ? { pm25: 30.1, no2: 44.0 } : { pm25: 5.0, no2: 8.0 }));
+    };
+    const hit = (await currentAirQuality(fake as any, ENV, Date.parse("2026-07-07T15:30:00Z"), twoSites, file))!;
+    assert.equal(hit.awaiting_enable, false);
+    assert.equal(hit.readings.length, 2);
+    const a = hit.readings.find((r) => r.siteId === "site_a")!;
+    assert.equal(a.pm25, 30.1);
+    assert.equal(a.no2, 44.0);
+    assert.equal(a.epa_aqi, 54);
+    assert.equal(a.rt, "2026-07-07");
+    assert.deepEqual(fs.readdirSync(dataDir), [], "no reading reaches the data volume");
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { day: "2026-07-07", calls: 2 }, "the only file is a count");
+  } finally {
+    if (prior === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = prior;
+  }
 });
 
-test("day-file append + gz merge: late reading after gz merges, never overwrites", () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
-  const dir = path.join(base, "airquality");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "2026-04-01.jsonl"), '{"siteId":"z","dateTime":"2026-04-01T00:00:00Z"}\n');
-  assert.equal(gzipOldAqDays(base, Date.parse("2026-07-07")), 1, "old day gz'd");
-  assert.ok(fs.existsSync(path.join(dir, "2026-04-01.jsonl.gz")) && !fs.existsSync(path.join(dir, "2026-04-01.jsonl")));
-  // a late reading appends a fresh plain file after the gz already exists
-  fs.writeFileSync(path.join(dir, "2026-04-01.jsonl"), '{"siteId":"z","dateTime":"2026-04-01T01:00:00Z"}\n');
-  assert.equal(gzipOldAqDays(base, Date.parse("2026-07-07")), 1);
-  const merged = zlib.gunzipSync(fs.readFileSync(path.join(dir, "2026-04-01.jsonl.gz"))).toString();
-  assert.equal(merged.trim().split("\n").length, 2, "prior gz rows survive the late-reading re-gz");
-  assert.ok(seedFileInWindow("2026-06-20.jsonl", Date.parse("2026-07-07")));
-  assert.ok(!seedFileInWindow("2020-01-01.jsonl.gz", Date.parse("2026-07-07")), `seed window bounded to ${SEED_WINDOW_DAYS}d`);
+test("Google's hour: a reading is refreshed before it lapses and deleted when it does", async () => {
+  const file = freshLedger();
+  const t0 = Date.parse("2026-05-01T09:10:00Z");
+  let calls = 0;
+  const good = async () => { calls++; return okResp(CURRENT("2026-05-01T09:00:00Z")); };
+  await currentAirQuality(good as any, ENV, t0, twoSites, file);
+  await currentAirQuality(good as any, ENV, t0 + REFRESH_AFTER_MS - 1, twoSites, file);
+  assert.equal(calls, 2, "inside the window every look shares the held readings");
+  await currentAirQuality(good as any, ENV, t0 + REFRESH_AFTER_MS, twoSites, file);
+  assert.equal(calls, 4, "asked again before the hour is out");
+  const t1 = t0 + REFRESH_AFTER_MS;
+  assert.equal(latestAirQuality(t1 + HOLD_MS - 1)!.readings.length, 2);
+  dropExpired(t1 + HOLD_MS);
+  assert.equal(latestAirQuality(t1)!.readings.length, 0, "deleted at 60 minutes, not merely hidden");
+  // a failed refresh never stretches the old readings past their hour
+  await currentAirQuality(good as any, ENV, t1 + 2 * HOLD_MS, twoSites, file);
+  const down = async () => ({ ok: false, status: 500, text: async () => "" });
+  const late = (await currentAirQuality(down as any, ENV, t1 + 3 * HOLD_MS, twoSites, file))!;
+  assert.deepEqual(late.readings, []);
+  assert.equal(late.issues.site_a, "http 500");
 });
 
-test("budget guard: 16 real sites fit; a large list self-limits to a rotating subset, never over budget", async () => {
-  // math: 3h poll ⇒ 8 cycles/day; budget 150 ⇒ ≤18 sites/cycle
-  assert.equal(cyclesPerDay(), 8);
-  assert.equal(maxSitesPerCycle(), 18);
-  assert.ok(SITES.length <= 18, `real site list (${SITES.length}) polls fully every cycle`);
-  const full = callBudgetState(SITES.length, SITES.length, false);
-  assert.equal(full.rotating_subset, false);
-  assert.ok(full.projected_calls_per_day <= DAILY_CALL_BUDGET, `${full.projected_calls_per_day} ≤ ${DAILY_CALL_BUDGET}`);
+test("many people looking at once share one refresh", async () => {
+  const file = freshLedger();
+  let calls = 0;
+  const slow = async () => { calls++; await new Promise((r) => setTimeout(r, 5)); return okResp(CURRENT("2026-05-01T09:00:00Z")); };
+  const t = Date.parse("2026-05-01T09:10:00Z");
+  const all = await Promise.all(Array.from({ length: 10 }, () => currentAirQuality(slow as any, ENV, t, twoSites, file)));
+  assert.equal(calls, 2);
+  assert.ok(all.every((h) => h!.readings.length === 2));
+});
 
-  // synthetic large list ⇒ rotation
+test("budget guard: the day cap keeps the longest month free, survives a restart, and a large list rotates", async () => {
+  assert.ok(DAILY_CALL_BUDGET * 31 < MONTHLY_FREE_TIER, `${DAILY_CALL_BUDGET * 31} < ${MONTHLY_FREE_TIER}`);
+  assert.ok(SITES.length <= MAX_SITES_PER_REFRESH, `real site list (${SITES.length}) is read whole every time`);
+  assert.equal(callBudgetState(SITES.length, SITES.length, false, 0).exhausted, false);
+
   const big = Array.from({ length: 40 }, (_, i) => ({ id: `s${i}`, lat: 0, lon: 0 }));
   const c0 = selectCycleSites(big, 0, 18), c1 = selectCycleSites(big, 1, 18), c2 = selectCycleSites(big, 2, 18);
   assert.equal(c0.batch.length, 18);
   assert.equal(c0.limited, true);
   const covered = new Set([...c0.batch, ...c1.batch, ...c2.batch].map((s) => s.id));
-  assert.equal(covered.size, 40, "three cycles visit every site (no starvation)");
-  const st = callBudgetState(40, 18, true);
-  assert.equal(st.rotating_subset, true);
-  assert.ok(st.projected_calls_per_day <= DAILY_CALL_BUDGET, `${st.projected_calls_per_day} ≤ ${DAILY_CALL_BUDGET} even with 40 sites`);
+  assert.equal(covered.size, 40, "three refreshes visit every site (no starvation)");
 
-  // end-to-end: refresh over 40 sites issues at most maxSitesPerCycle calls
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
+  // end-to-end over 40 sites: one refresh asks for the cap, the day stops at the budget
+  const file = freshLedger();
   let calls = 0;
-  const fake = async () => { calls++; return okResp(CURRENT("2026-07-07T16:00:00Z")); };
-  await refreshAirQuality(fake as any, { GOOGLE_MAPS_API_KEY: KEY } as any,
-    Date.parse("2026-07-07T16:30:00Z"), base, 0, big);
-  assert.equal(calls, 18, "poller self-limits to the per-cycle cap");
-  const hit = latestAirQuality()!;
-  assert.equal(hit.budget.rotating_subset, true);
-  assert.ok(hit.budget.projected_calls_per_day <= DAILY_CALL_BUDGET);
+  const fake = async () => { calls++; return okResp(CURRENT("2026-07-07T00:00:00Z")); };
+  const t = Date.parse("2026-07-07T00:30:00Z");
+  await refreshAirQuality(fake as any, ENV, t, big, file);
+  assert.equal(calls, 18, "one refresh self-limits to the per-refresh cap");
+  assert.equal(latestAirQuality(t)!.budget.rotating_subset, true);
+  for (let i = 0; i < 40; i++) {
+    resetAirQualityForTests(); // a deploy: only the file remembers what was spent
+    await refreshAirQuality(fake as any, ENV, t, big, file);
+  }
+  assert.ok(calls <= DAILY_CALL_BUDGET, `${calls} <= ${DAILY_CALL_BUDGET}`);
+  assert.equal(callsToday(t, file), calls);
+  assert.match(latestAirQuality(t)!.issues.budget, /free calls are used/, "said, not silent");
+  await refreshAirQuality(fake as any, ENV, t + 24 * 60 * MIN, big, file);
+  assert.equal(callsToday(t + 24 * 60 * MIN, file), 18, "a new UTC day starts a new count");
 });
 
-test("key scrub: the API key never lands in an archived record or an issue string", async () => {
+test("key scrub: the API key never lands in an answer or an issue string", async () => {
   assert.equal(scrubKey(`GET https://x/?key=${KEY}&a=1`, KEY), "GET https://x/?key=REDACTED&a=1");
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aq-"));
+  const file = freshLedger();
+  const t = Date.parse("2026-07-07T15:30:00Z");
   // a fetch that throws an error echoing the full URL (key in the query)
   const throwing = async (url: string) => { throw new Error(`connect ECONNREFUSED ${url}`); };
-  await refreshAirQuality(throwing as any, { GOOGLE_MAPS_API_KEY: KEY } as any,
-    Date.parse("2026-07-07T15:30:00Z"), base, 0, twoSites);
-  const hit = latestAirQuality()!;
-  const issueBlob = JSON.stringify(hit.issues);
+  await refreshAirQuality(throwing as any, ENV, t, twoSites, file);
+  const issueBlob = JSON.stringify(latestAirQuality(t)!.issues);
   assert.ok(!issueBlob.includes(KEY), "key scrubbed from issue strings");
   assert.ok(issueBlob.includes("REDACTED"), "scrubbed placeholder present");
-  // and a real archived reading carries no key
-  const good = async (_u: string, init: any) => okResp(CURRENT("2026-07-07T17:00:00Z"));
-  await refreshAirQuality(good as any, { GOOGLE_MAPS_API_KEY: KEY } as any,
-    Date.parse("2026-07-07T17:30:00Z"), base, 0, twoSites);
-  const text = fs.readFileSync(path.join(base, "airquality", "2026-07-07.jsonl"), "utf8");
-  assert.ok(!text.includes(KEY), "no archived record contains the key");
+  await refreshAirQuality((async () => okResp(CURRENT("2026-07-07T15:00:00Z"))) as any, ENV, t, twoSites, file);
+  assert.ok(!JSON.stringify(latestAirQuality(t)).includes(KEY), "no answer contains the key");
+  assert.ok(!fs.readFileSync(file, "utf8").includes(KEY));
 });
 
 test("manifest: airquality.json carries the full universal envelope", () => {
@@ -226,4 +251,5 @@ test("manifest: airquality.json carries the full universal envelope", () => {
   assert.equal(doc.stream, "airquality");
   assert.ok(Object.keys(doc.field_map).length >= 3);
   assert.match(doc.attribution, /Google/);
+  assert.equal(doc.attribution, AQ_ATTRIBUTION, "Google's required wording, one source for page and manifest");
 });

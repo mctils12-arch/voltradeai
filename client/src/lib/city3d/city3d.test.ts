@@ -5,21 +5,23 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { originAt, invert, mul, splitCamera } from "./camera.ts";
 import { CITY_LAYER_ID, CityLayer, maxFeatures, vramBudget } from "./cityLayer.ts";
+import { KITS, kitAt, kitFor, kitOf, Made } from "./kits.ts";
 import { buildMesh, STYLE_ROOF } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
-import { growTrees, parseTrees } from "./treeTile.ts";
-import { MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
+import { buildAnyMesh } from "./solidTile.ts";
+import { crownLight, growTrees, parseTrees, SUN_WAY } from "./treeTile.ts";
+import { lookedAt, MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
 import { verifyLayerContract } from "../../render/layerContract.ts";
 
 const dir = new URL("../../../public/city3d/", import.meta.url);
 const ab = (b: Buffer): ArrayBuffer => new Uint8Array(b).buffer;
 
 /** a 2 x 2 ground grid and the given parts, as scripts/city3d/build.py packs them */
-function tileOf(parts: Array<{ z0: number; z1: number; zr?: number; rings: number[][][]; style?: number }>): ArrayBuffer {
+function tileOf(parts: Array<{ z0: number; z1: number; zr?: number; rings: number[][][]; style?: number; known?: [number, number, number] }>): ArrayBuffer {
   const n = parts.length, rings = parts.flatMap((p) => p.rings), pts = rings.flat(), head = Buffer.alloc(28);
   head.write("VTB2", 0, "latin1"); head.writeUInt16LE(2, 4); head.writeDoubleLE(1 / 32_700_000, 8); head.writeUInt32LE(n, 16); head.writeUInt32LE(rings.length, 20); head.writeUInt32LE(pts.length, 24);
   const i16 = (a: number[]) => Buffer.from(Int16Array.from(a).buffer), by: number[] = [];
-  const cols = parts.map((p) => [200, 100, 50, 128, 90, 100, 110, p.style ?? 0, 7, p.rings.length]);
+  const cols = parts.map((p) => [200, 100, 50, 128, 90, 100, 110, p.style ?? 0, 7, p.rings.length].map((v, k) => (p.known && k > 3 && k < 7 ? p.known[k - 4] : v)));
   for (let k = 0; k < 10; k++) for (const c of cols) by.push(c[k]);
   return ab(Buffer.concat([head, i16([0, 0, 0, 0]), i16(parts.map((p) => p.z0 * 10)), i16(parts.map((p) => p.z1 * 10)), i16(parts.map((p) => (p.zr ?? 0) * 10)), i16(parts.map(() => 2000)),
     Buffer.from(by), Buffer.from(Uint16Array.from(rings.map((r) => r.length)).buffer), i16(pts.map((p) => p[0] * 32)), i16(pts.map((p) => p[1] * 32))]));
@@ -39,6 +41,49 @@ test("a flat building with a courtyard: outward faces, right volume, roof and wa
   const roof = [...m.glass].filter((_, i) => i % 4 === 3 && m.glass[i] & STYLE_ROOF).length;
   assert.equal(roof, 8);
   assert.equal(m.ground[0], 200);
+});
+
+test("a taller flat roof lies a parapet's height below the wall's top", () => {
+  const m = buildMesh(tileOf([{ z0: 0, z1: 30, rings: [SQ] }]));
+  assert.equal(m.top, 230);
+  const roof = [...m.position].filter((_, i) => i % 3 === 2 && m.glass[((i / 3) | 0) * 4 + 3] === (STYLE_ROOF | 0));
+  assert.ok(roof.length >= 4 && roof.every((z) => Math.abs(z - 29.1) < 1e-4), `${roof}`);
+});
+
+test("a tile's pieces: every triangle in exactly one of them, tall before low before what stands on roofs", () => {
+  const at = (x: number, y: number) => SQ.map(([a, b]) => [a + x, b + y]);
+  const m = buildMesh(tileOf([{ z0: 0, z1: 40, rings: [at(100, 100)] }, { z0: 0, z1: 6, rings: [at(130, 100)] }, { z0: 0, z1: 9, rings: [at(-200, -90)] }]));
+  assert.equal(m.chunks.reduce((n, c) => n + c.all - c.from, 0), m.index.length);
+  const next = [...m.chunks].sort((a, b) => a.from - b.from); let end = 0;
+  for (const c of next) { assert.equal(c.from, end); assert.ok(c.from <= c.tall && c.tall <= c.plain && c.plain <= c.all); end = c.all; }
+  const ne = next.find((c) => c.x > 0)!; let low = 0;
+  for (let i = ne.from; i < ne.tall; i++) if (m.position[m.index[i] * 3] > 125) low++;
+  assert.equal(low, 0, "the low house is not among the tall ones");
+  assert.ok(ne.tall > ne.from && next.find((c) => c.x < 0)!.tall === next.find((c) => c.x < 0)!.from);
+});
+
+test("a part that names its wall type and material gets them; one that does not gets a guess that exists", () => {
+  const wall = (known: [number, number, number]) => { const m = buildMesh(tileOf([{ z0: 0, z1: 60, rings: [SQ], style: 8 | 1, known }])); return [m.glass[0], m.glass[1]]; };
+  assert.equal(wall([kitAt("empire") + 1, 0, 0])[0], kitAt("empire"));
+  assert.equal(wall([0, Made.Stone, 0])[0], kitAt("limestone"));
+  assert.ok(wall([0, Made.Stone, 1])[1] > wall([0, Made.Stone, 0])[1], "the source's own color is laid on more fully than a guessed one");
+  assert.ok(wall([255, 0, 0])[0] < KITS.length, "a wall type from a newer file than this page falls back");
+  for (const city of ["ny", "london", ""] as const) for (let era = 0; era < 4; era++) for (let seed = 0; seed < 24; seed++) for (const c of [[150, 80, 60], [220, 215, 205], [90, 110, 140]] as const) assert.ok(KITS[kitOf(city, era, era === 3 ? 0 : 0.78, 40, seed, ...c)]);
+  for (let made = 1; made <= Made.Plaster; made++) for (let seed = 0; seed < 8; seed++) assert.ok(KITS[kitFor(made, 40, seed, 150, 80, 60)]);
+  assert.equal(kitFor(Made.Unknown, 40, 1, 150, 80, 60), -1);
+});
+
+test("the wall pictures: one square a wall type, content-named, in the same order as the renderer draws them", () => {
+  const looks = (JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as { looks: { walls: string; relief: string; sky: string; mean: number[][] } }).looks;
+  assert.equal(new Set(KITS.map((k) => k.id)).size, KITS.length);
+  assert.equal(looks.mean.length, KITS.length);
+  assert.ok(KITS.length <= 31, "a WebP picture is at most 16,383 px tall: 31 squares of 512");
+  for (const k of ["walls", "relief", "sky"] as const) { const raw = readFileSync(new URL(looks[k], dir)); assert.ok(looks[k].includes(createHash("sha256").update(raw).digest("hex").slice(0, 10)), looks[k]); }
+  const size = (f: string) => { const b = readFileSync(new URL(f, dir)); return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff]; };
+  const vp8 = readFileSync(new URL(looks.walls, dir)).toString("latin1", 12, 16);
+  if (vp8 === "VP8 ") assert.deepEqual(size(looks.walls), [512, 512 * KITS.length]);
+  const made = [...readFileSync(new URL("../../../../scripts/city3d/facades.py", import.meta.url), "utf8").matchAll(/^@kit\ndef (\w+)\(/gm)].map((m) => m[1]);
+  assert.deepEqual(KITS.map((k) => k.id).filter((id) => !made.includes(id)), [], "every wall type can be rendered again");
 });
 
 test("a pitched roof stands on the eaves, closed, along the outline's first side", () => {
@@ -65,6 +110,25 @@ test("trees: one leaf a measured cell (two under a tall crown), on the ground ti
   assert.deepEqual(growTrees(t, 2), growTrees(t, 2));
 });
 
+test("a crown is bright towards the sun and dark behind it, takes its green from the picture, and costs no leaf more", () => {
+  const cells = 12, height = new Uint8Array(cells * cells); for (let j = 0; j < cells; j++) for (let k = 0; k < cells; k++) { const d = Math.hypot(k - 5.5, j - 5.5); if (d < 5) height[j * cells + k] = Math.round((8 + 1.2 * Math.sqrt(25 - d * d)) * 5); }
+  const t = { n: 2, cells, unitsPerM: 1 / 2 ** 15 / (cells * 2), ground: new Int16Array(4), height }, light = crownLight(t, 2), at = (k: number, j: number) => light(j * cells + k);
+  assert.ok(Math.abs(Math.hypot(...SUN_WAY) - 1) < 1e-9 && SUN_WAY[0] < 0 && SUN_WAY[1] < 0, "one sun for walls and trees, in the south-west");
+  assert.ok(at(2, 3) > at(5, 5) && at(5, 5) > at(9, 8), "the sun stands in the south-west"); for (let i = 0; i < height.length; i++) if (height[i]) assert.ok(light(i) >= 0.3 && light(i) <= 1.2);
+  const green = { size: 2, rgba: [10, 60, 10, 255, 10, 60, 10, 255, 120, 110, 40, 255, 120, 110, 40, 255] }, plain = growTrees(t, 1), painted = growTrees(t, 1, green), n = new DataView(plain.buffer).getUint32(8, true), C = 16 + n * 10;
+  assert.equal(n, 2 * height.filter(Boolean).length); assert.equal(painted.length, plain.length); assert.deepEqual(painted.slice(16, C), plain.slice(16, C)); // same leaves, same places
+  const red = (a: Uint8Array, north: boolean) => { let sum = 0, m = 0; for (let i = 0; i < n; i++) { const y = Buffer.from(a).readIntLE(16 + i * 9 + 3, 3); if (y > 0 === north) { sum += a[C + i * 3] - a[C + i * 3 + 1]; m++; } } return sum / m; };
+  assert.ok(red(painted, true) < red(painted, false) - 10, "north row first: green there, tan in the south");
+});
+
+test("tree tiles packed tight read back the same: a step of height, the cells west and south as the guess", () => {
+  const head = (kind: string, rest: number[]) => { const b = Buffer.alloc(16 + 8 + rest.length); b.write(kind, 0, "latin1"); b.writeUInt16LE(2, 4); b.writeUInt16LE(3, 6); b.writeDoubleLE(1e-8, 8); b.set(rest, 24); return ab(b); };
+  // 3 x 3 cells, 2 m a step: 6 7 . | 4 . 5 | . . 1   south row first; guesses 6, 6, 6, 6, 6
+  const t = parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7])); // +0 +1 -2 -1 -4
+  assert.deepEqual([...t.height].map((h) => h / 10), [6, 7, 0, 4, 0, 5, 0, 0, 1]);
+  assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2])), /cut short/); assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7, 9])), /cut short/);
+});
+
 const f = (n: string): TileFile => [n, 1, 1];
 const grid: GridIndex = { base: "/", tiles: {} };
 const home = originAt(-80.8431, 35.2271), TX = Math.floor(home.x * 2 ** 15), TY = Math.floor(home.y * 2 ** 15);
@@ -79,6 +143,15 @@ test("what is asked for: nearest first, inside the step's limits, nothing when z
   }
   assert.deepEqual(wanted(grid, { ...v, zoom: MIN_ZOOM - 0.1 }, STEPS[4]), []);
   assert.deepEqual(wanted({ base: "/", tiles: {} }, v, STEPS[4]), []);
+});
+
+test("a low camera that looks along the streets keeps the city it stands in", () => {
+  const eye = { lng: -73.985, lat: 40.75, altM: 230 }, mid = { lng: -73.985, lat: 40.79 }, a = lookedAt(mid, 14, eye);
+  assert.ok(Math.abs((a.lat - eye.lat) * 111_320 - 800) < 1 && a.lng === mid.lng && a.zoom > 16 && a.zoom < 17);
+  const near = { lng: -73.985, lat: 40.754 };
+  assert.deepEqual(lookedAt(near, 15, eye), { ...near, zoom: 15 });
+  assert.deepEqual(lookedAt(mid, 14), { ...mid, zoom: 14 });
+  assert.deepEqual(lookedAt({ lng: -73.985, lat: 40.765 }, 14, { ...eye, altM: 1000 }), { lng: -73.985, lat: 40.765, zoom: 14 }); // an ordinary tilt is left as it is
 });
 
 test("nothing off the screen is asked for", () => {
@@ -117,12 +190,22 @@ test("the tiles on disk: content-named, whole, readable, and OpenStreetMap's par
     assert.ok(file![0].includes(`-${createHash("sha256").update(raw).digest("hex").slice(0, 10)}.`), file![0]);
     assert.ok(file![0].startsWith(key.replace("/", "_") + "_" + kind));
     assert.equal(raw.length, file![2]); bytes += raw.length;
-    if (kind === "b" || kind === "o") { const m = buildMesh(ab(gunzipSync(raw))); parts += m.parts; densest = Math.max(densest, m.parts); assert.ok(m.index.length > 0 && m.top < 1200); }
+    if (kind === "b" || kind === "o" || kind === "s") { const m = buildAnyMesh(ab(gunzipSync(raw))); parts += m.parts; densest = Math.max(densest, m.parts); assert.ok(m.index.length > 0 && m.top < 1200); }
     else if (kind === "t") assert.ok(parseTrees(ab(gunzipSync(raw))).height.some((h) => h > 0));
   }
   assert.ok(parts > 50_000 && bytes < 60e6, `${parts} parts, ${bytes} bytes`);
   assert.ok(parts / Object.keys(index.tiles).length * 150 < maxFeatures);
   assert.deepEqual(verifyLayerContract("city3d", { maxFeatures, vramBudget, dispose: () => undefined }), []);
+});
+
+test("the tall towers of Canary Wharf stand at their real height in the tiles, not as stubs, and a tower still being built is not drawn finished", () => {
+  const index = JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as GridIndex, w = 2 ** 15;
+  for (const [name, lng, lat, metres] of [["Landmark Pinnacle", -0.02548, 51.50271, 233.2], ["Newfoundland", -0.02508, 51.50424, 219.8], ["Aspen", -0.02273, 51.50095, 215.8], ["2 World Trade Center, still being built", -74.01115, 40.71217, 25]] as const) {
+    const x = ((lng + 180) / 360) * w, y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * w, t = index.tiles[`${Math.floor(x)}/${Math.floor(y)}`];
+    const m = buildAnyMesh(ab(gunzipSync(readFileSync(new URL(t.o![0], dir))))), px = ((x % 1) - 0.5) / w / m.unitsPerM, py = (0.5 - (y % 1)) / w / m.unitsPerM;
+    let top = 0; for (let i = 0; i < m.position.length / 3; i++) if (Math.hypot(m.position[3 * i] - px, m.position[3 * i + 1] - py) < 45) top = Math.max(top, m.position[3 * i + 2]);
+    assert.ok(Math.abs(top - metres) < 12, `${name}: ${top}`);
+  }
 });
 
 test("the 3D view alone shows the city: it does not wait for the terrain layer (Mike, 2026-12-25: 3D on, no buildings)", () => {

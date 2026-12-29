@@ -5,7 +5,9 @@
  * A merge to main deploys and restarts the server; a run in progress is cut
  * ("interrupted"). Nightly jobs recover on their next tick inside their
  * window; a weekly job whose window closes before the new process's first
- * tick waits a WEEK (2026-12-06: earnings_qoq_weekly, cut at 18:57 ET).
+ * tick (about 2 min after boot since 2026-12-29, server/firstTick.ts) waits a
+ * WEEK (2026-12-06: earnings_qoq_weekly, cut at 18:57 ET). A run that a deploy
+ * cuts earlier starts again from the beginning in the same window.
  *
  *   npx tsx scripts/job_windows.ts [--at ISO] [--deploy-min 20] [--base URL] [--strict] [--json]
  *
@@ -34,6 +36,7 @@ import { inCompletenessWindow as inForm4Window } from "../server/edgarForm4Compl
 import { in13FCompletenessWindow } from "../server/edgar13fCompleteness";
 import { inFilings13fClustersWindow } from "../server/filings13fClusters";
 import { inSnapshotRefreshWindow } from "../server/snapshotRefresh";
+import { inSkyNightWindow } from "../server/skyNight";
 import { inNasrRefreshWindow } from "../server/nasrRefresh";
 import { inPlateNightWindow } from "../server/plateRolloverFlags";
 import { inBuildWindow as inPricePanelWindow } from "../server/pricePanel";
@@ -60,7 +63,7 @@ export const LOSES_A_WEEK: Readonly<Record<string, string>> = {
   lazy_prices_weekly: "lazyPrices.ts: in-memory lastAttemptWeek, Sun 16:00-18:00 ET",
   event_study_weekly: "eventStudy.ts: in-memory lastAttemptWeek, Sat 07:00-15:00 ET",
   dtcc_trs_gate2_weekly: "dtccTrsGate2.ts: in-memory lastAttemptWeek, Sun 18:00-19:15 ET",
-  earnings_qoq_weekly: "earningsQoq.ts: in-memory lastAttemptWeek, Sun 18:00-19:00 ET, first tick 30 min after boot (cut 2026-12-06)",
+  earnings_qoq_weekly: "earningsQoq.ts: in-memory lastAttemptWeek, Sun 18:00-19:00 ET, cut 2026-12-06",
 };
 
 export const WEEK_MS = 7 * 24 * 60 * MIN;
@@ -103,6 +106,7 @@ const MODULE_WINDOWS: Readonly<Record<string, { open: (ms: number) => boolean; w
   filings13f_completeness_nightly: { open: in13FCompletenessWindow, where: "edgar13fCompleteness.in13FCompletenessWindow" },
   filings13f_clusters_nightly: { open: inFilings13fClustersWindow, where: "filings13fClusters.inFilings13fClustersWindow" },
   snapshot_refresh_nightly: { open: inSnapshotRefreshWindow, where: "snapshotRefresh.inSnapshotRefreshWindow" },
+  sky_day_nightly: { open: inSkyNightWindow, where: "skyNight.inSkyNightWindow" },
   nasr_refresh_nightly: { open: inNasrRefreshWindow, where: "nasrRefresh.inNasrRefreshWindow" },
   plate_rollover_nightly: { open: inPlateNightWindow, where: "plateRolloverFlags.inPlateNightWindow" },
   price_panel_build: { open: inPricePanelWindow, where: "pricePanel.inBuildWindow" },

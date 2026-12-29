@@ -95,8 +95,8 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
     resell: "share-alike",
   },
   "tracks/vessels": {
-    license: "aisstream.io terms (redistribution CONDITIONAL — re-verify at monetization switch)",
-    attribution: "aisstream.io",
+    license: "aisstream.io terms (redistribution CONDITIONAL — re-verify at monetization switch); Fintraffic/Digitraffic CC BY 4.0; Kystverket NLOD 2.0",
+    attribution: "aisstream.io; Fintraffic / digitraffic.fi, CC BY 4.0; Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Kystverket",
     resell: "conditional",
   },
   "tracks/trains": {
@@ -366,7 +366,7 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
 export function apiMeta() {
   return {
     version: "v1",
-    auth: "x-api-key header (or ?api_key=). Keys are invite-only during the preview — join the waitlist on /developers.",
+    auth: "x-api-key header (or ?api_key=). An account makes its own keys on its profile page.",
     endpoints: [
       { path: "/api/v1/tracks/:kind/:id", params: "kind=aircraft|vessels|trains; id=icao24|MMSI|train id; ?hours<=168", desc: "Recent position track from our own archive (recording since 2026-07-03)." },
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics (completed calls, in-port-now, medians, 3x-median anomaly flags) over the 9 imagery-verified port geofences.", preview: "/api/data/portdwell" },
@@ -1006,7 +1006,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     version: "v1",
     format: "JSON-Schema tool definitions — drop-in for Anthropic tool use, OpenAI function calling, or an MCP server.",
     base_url: baseUrl,
-    auth: "Send x-api-key on every call (invite-only during the preview — join the waitlist on /developers). This spec is public; the data behind each tool requires a key.",
+    auth: "Send x-api-key on every call (a voltradeai.com account makes its own keys). This spec is public; the data behind each tool requires a key.",
     ground_truth_note: "Every tool returns observed, archived measurements carrying provenance and a generated_at timestamp — built to ground AI agents in what is physically true rather than model-generated plausibility.",
     tools,
     license_marks: LICENSE_MARKS,

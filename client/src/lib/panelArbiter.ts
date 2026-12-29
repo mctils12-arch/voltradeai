@@ -21,6 +21,9 @@
 // the obstacle closes. The displacement is never saved: the user's own
 // position stays the user's. A panel with nowhere to go and `hide` set (the
 // Legend) steps aside (data-vt-crowded, CSS hides it) instead of covering.
+// A box the user opened (a card, the analyst, the Time Machine) that finds no
+// room at all folds to its bar instead of covering; pressing the bar gives it
+// the room and another one folds (2026-12-27).
 // Below the drag width (phones) the sheets are pinned and only the Legend
 // gives way, as it already did for the layers panel.
 //
@@ -89,8 +92,13 @@ export interface ArbitratedPanel {
   move?: boolean;
   /** may be made shorter (it scrolls inside) so it ends above what is under it */
   shrink?: boolean;
+  /** where even that finds no room, may be made narrower too, down to this */
+  narrowTo?: number;
   /** with nowhere to go, step aside (hidden) instead of covering */
   hide?: boolean;
+  /** moved by its place alone: its width keeps following its own text (the
+   *  status line's scale changes length with every zoom) */
+  fit?: boolean;
   /** children whose union is the panel's visible box (a transparent
    *  full-height wrapper such as the nav cluster) */
   partsSelector?: string;
@@ -100,6 +108,13 @@ export interface ArbitratedPanel {
   /** moved / shrunk / hidden on phones too (else pinned below the drag width,
    *  where panels are bottom sheets) */
   phone?: boolean;
+  /** this entry counts only at drag width and up ("wide") or only below it
+   *  ("phone"): a panel that is a box on one and a sheet on the other */
+  only?: "wide" | "phone";
+  /** a box the user opened: with no room at all it folds to its bar, never
+   *  covers and never disappears; opening it, or pressing the bar, gives it
+   *  the room and another box of this kind folds instead */
+  float?: boolean;
 }
 
 /** a shrunk panel keeps at least this much height (else it moves or stays) */
@@ -111,33 +126,75 @@ export const SHRINK_MIN_PX = 160;
  * bottom; the open card is what the user is reading (it only ever gets
  * shorter); the layers button, the phone compass, the closed search field and the
  * scale/date status bar stay where they are, and are not drawn while a card
- * sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
- * or moves; a folded card's pill moves; the map controls, then the Legend,
+ * sheet lies over them (the status bar first looks for a clear spot); the layers panel is the docked control column; the Time Machine gets shorter
+ * or moves; the analyst pane and the satellite tools too; a folded card's pill moves; the map controls, then the Legend,
  * move or step aside when there is no room (the map controls are what the
  * page's self-check requires reachable with the layers panel open).
  */
 export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page[data-vt-search-open="true"] .vt-map-search' },
   { selector: "[data-vt-flight-profile]" },
+  // Where cards are boxes (owner 2026-12-27: "pin to the edges"), a card pinned to the right edge or to a top corner
+  // stands beside the layers sheet, under the layers button and under the search field: it gives way to those three,
+  // which are fixed, and goes back to its edge when they do. On a phone the card is a sheet and they give way to it.
+  { selector: ".vt-layer-panel", only: "wide" },
+  { selector: ".vt-map-fab", only: "wide" },
+  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', only: "wide" },
+  // "HISTORICAL" over the map: nothing lies on it, and it makes way only for what is fixed
+  { selector: ".vt-time-axis-badge", move: true, only: "wide" },
+  // the simulated clock's chip, when it stands under that badge (alone, it is the badge above)
+  { selector: ".vt-time-axis-badge ~ .vt-sim-clock-chip", move: true, only: "wide" },
+  // the line over the map while a past flight shows, with its way back: it finds a clear spot, and never hides
+  { selector: '[data-vt-past-flight="map"]', move: true, only: "wide" },
+  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, move: true, only: "wide", narrowTo: 280, float: true },
   // A phone's card is a FULL-SCREEN PAGE (owner 2026-12-15; .vt-card-full): it fills the map area and the profile
   // dock lies under it by design ("Show on map" folds the page to show the map and the dock). It is never made
   // shorter: before 2026-12-17 the next entry matched it too and cut 55 px off its foot to clear the dock beneath
   // it (dc-1: the detail-card battery, "the card does not fill the map area"). It still counts as a sheet, so the
   // buttons under it are not drawn.
   { selector: ".vt-site-card.vt-card-full:not(.vt-site-card-min)" },
-  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true },
-  { selector: ".vt-map-fab", hide: true, phone: true },
-  { selector: "[data-vt-nav-fab]", hide: true, phone: true },
-  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true },
-  { selector: ".vt-map-statusbar", hide: true, phone: true },
-  { selector: ".vt-layer-panel" },
-  { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true },
-  { selector: ".vt-site-card-min", move: true, phone: true },
+  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true, only: "phone" },
+  { selector: ".vt-map-fab", hide: true, phone: true, only: "phone" },
+  { selector: "[data-vt-nav-fab]", hide: true, phone: true, only: "phone" },
+  { selector: ".vt-nav-viewfab", hide: true, phone: true, only: "phone" },
+  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },
+  // a phone's selection bar keeps the bottom edge; the line below finds its clear spot around it
+  { selector: ".vt-card-bar", phone: true, only: "phone" },
+  // a phone's top line: the past flight's bar keeps its place under the search field, a simulated clock goes under it
+  { selector: '[data-vt-past-flight="map"]', only: "phone" },
+  { selector: ".vt-time-axis-badge", move: true, phone: true, only: "phone" },
+  { selector: ".vt-time-axis-badge ~ .vt-sim-clock-chip", move: true, phone: true, only: "phone" },
+  // the year bar: the satellite buttons lay on it, and it lay on the scale line. Both give way to it.
+  { selector: ".vt-nuke-timebar", move: true },
+  // the scale / zoom / date line: it stood under the timeline and was hidden for as long as a flight was open
+  // (production, 2026-12-27). It moves to the nearest clear spot now and only hides when there is none.
+  { selector: ".vt-map-statusbar", move: true, fit: true, hide: true, phone: true },
+  { selector: ".vt-layer-panel", only: "phone" },
+  { selector: "[data-vt-analyst-panel]", shrink: true, move: true, narrowTo: 240, float: true },
+  { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true, narrowTo: 220, float: true },
+  // the FAA chart's own card (its edition also stands in the Legend, so it may step aside)
+  { selector: "[data-vt-aero-card]", move: true, hide: true, phone: true },
+  { selector: "[data-vt-nav-fab]", move: true, hide: true, only: "wide" },
+  { selector: ".vt-nav-viewfab", move: true, hide: true, only: "wide" },
+  { selector: ".vt-site-card-min:not(.vt-card-bar)", move: true, phone: true },
+  { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
+  // "See this in Google 3D" lay on the altitude chart: it stands above the dock while one is open
+  { selector: ".vt-g3d-open", move: true, hide: true, phone: true },
+  { selector: ".vt-device-notice", move: true, hide: true, phone: true },
 ];
 
 const DISPLACED = "data-vt-displaced";
+/** a box with no room, held to its bar (mapClear.css hides the rest) */
+export const FOLDED = "data-vt-folded";
+/** the height of a folded box: its bar */
+export const FOLD_PX = 44;
+/** boxes the user gave the room to, the latest highest; and those already seen */
+let raises = 0;
+const raised = new WeakMap<Element, number>();
+const seen = new WeakSet<Element>();
+export function raisePanel(el: Element): void { raised.set(el, ++raises); }
 const CROWDED = "data-vt-crowded";
 
 function visibleBox(el: HTMLElement, partsSelector?: string): Box | null {
@@ -188,6 +245,7 @@ function restoreHome(el: HTMLElement): void {
     el.removeAttribute(DISPLACED);
   }
   el.removeAttribute(CROWDED);
+  el.removeAttribute(FOLDED);
 }
 
 /** a hand grabs a moved panel: its place stays where it is now (no longer
@@ -220,9 +278,9 @@ function put(el: HTMLElement, k: Prop, v: string): void {
  *  edges — the phone Legend — would otherwise collapse); its height only for
  *  a panel held by top and bottom (the full-height nav column): a panel sized
  *  by its content must keep growing with it. */
-function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean): void {
+function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean, fit = false): void {
   const ol = el.offsetLeft, ot = el.offsetTop, ow = el.offsetWidth, oh = el.offsetHeight;
-  put(el, "width", `${ow}px`);
+  if (!fit) put(el, "width", `${ow}px`);
   if (freezeHeight) put(el, "height", `${oh}px`);
   put(el, "left", `${ol + dx}px`);
   put(el, "top", `${ot + dy}px`);
@@ -235,15 +293,15 @@ function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean)
  * placed that it overlaps BELOW it (and inside the bounds), or null when an
  * overlap is not below it (shrinking cannot clear that). Pure.
  */
-export function shrinkToClear(box: Box, placed: readonly Box[], bounds: Box, gap = PANEL_GAP): number | null {
+export function shrinkToClear(box: Box, placed: readonly Box[], bounds: Box, gap = PANEL_GAP, min = SHRINK_MIN_PX): number | null {
   let bottom = Math.min(box.top + box.height, bounds.top + bounds.height);
   for (const o of placed) {
     if (!boxesIntersect(box, o)) continue;
-    if (o.top <= box.top + SHRINK_MIN_PX) return null;
+    if (o.top <= box.top + min) return null;
     bottom = Math.min(bottom, o.top - gap);
   }
   const h = bottom - box.top;
-  return h >= SHRINK_MIN_PX ? h : null;
+  return h >= min ? h : null;
 }
 
 /** make the panel end at `box.top + h`, keeping its top (a bottom-anchored
@@ -262,9 +320,31 @@ function shrinkTo(el: HTMLElement, box: Box, h: number): Box {
   return { left: f.left, top: f.top, width: f.width, height: f.height };
 }
 
+/** The boxes the user opened take the room in the order they were raised; every other panel keeps its rank. Pure. */
+export function floatOrder<T extends { float?: boolean }>(panels: readonly T[], raisedAt: (i: number) => number): number[] {
+  const order = panels.map((_, i) => i);
+  const slots = order.filter((i) => panels[i].float);
+  const byRaise = [...slots].sort((x, y) => raisedAt(y) - raisedAt(x) || x - y);
+  slots.forEach((slot, k) => { order[slot] = byRaise[k]; });
+  return order;
+}
+
 /** one pass over the page's panels; returns how many were moved, shrunk or hidden */
 export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPanel[] = DATA_PANELS): number {
   if (isPanelDragging()) return 0;
+  // With no room for one of the user's boxes, the others end a bar's height higher and it folds into that room.
+  let r = pass(root, panels, 0);
+  if (r.opened.length) {
+    // the box just opened is the one wanted: it gets the room and an older one folds
+    r.opened.forEach(raisePanel);
+    r = pass(root, panels, 0);
+  }
+  for (let bars = 1; r.homeless && bars <= 2; bars++) r = pass(root, panels, bars * (FOLD_PX + PANEL_GAP));
+  root.querySelectorAll(panels.filter((p) => p.float).map((p) => p.selector).join(", ") || "none").forEach((el) => seen.add(el));
+  return r.acted;
+}
+
+function pass(root: HTMLElement, panels: readonly ArbitratedPanel[], reserve: number): { acted: number; homeless: boolean; opened: Element[] } {
   const phone = window.innerWidth < PANEL_DRAG_MIN_W;
   const rootBox = root.getBoundingClientRect();
   // the part of the map page inside the window
@@ -274,72 +354,116 @@ export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPa
     width: Math.min(window.innerWidth, rootBox.right) - left,
     height: Math.min(window.innerHeight, rootBox.bottom) - top,
   };
-  if (!(bounds.width > 0 && bounds.height > 0)) return 0;
-  const els = panels.map((p) => root.querySelector<HTMLElement>(p.selector));
-  const groups = panels.map((p) => (p.group ? [...root.querySelectorAll<HTMLElement>(p.selector)] : []));
+  const out = { acted: 0, homeless: false, opened: [] as Element[] };
+  if (!(bounds.width > 0 && bounds.height > 0)) return out;
+  const here = (p: ArbitratedPanel) => !p.only || (p.only === "phone") === phone;
+  const els = panels.map((p) => (here(p) ? root.querySelector<HTMLElement>(p.selector) : null));
+  const groups = panels.map((p) => (p.group && here(p) ? [...root.querySelectorAll<HTMLElement>(p.selector)] : []));
   // every pass starts from home
   els.forEach((el) => { if (el) restoreHome(el); });
   groups.forEach((g) => g.forEach(restoreHome));
   const placed: Box[] = [];
-  let acted = 0;
-  panels.forEach((p, i) => {
+  for (const i of floatOrder(panels, (k) => (els[k] ? raised.get(els[k]!) ?? 0 : 0))) {
+    const p = panels[i];
     if (p.group) {
       const bs = groups[i].map((e) => visibleBox(e)).filter((b): b is Box => !!b);
-      if (!bs.length) return;
+      if (!bs.length) continue;
       const l = Math.min(...bs.map((b) => b.left)), t = Math.min(...bs.map((b) => b.top));
       const u = { left: l, top: t, width: Math.max(...bs.map((b) => b.left + b.width)) - l, height: Math.max(...bs.map((b) => b.top + b.height)) - t };
       if (p.hide && (!phone || !!p.phone) && placed.some((o) => boxesIntersect(u, o))) {
         groups[i].forEach((e) => e.setAttribute(CROWDED, "true"));
-        acted++;
-        return;
+        out.acted++;
+        continue;
       }
       placed.push(u);
-      return;
+      continue;
     }
     const el = els[i];
-    if (!el) return;
+    if (!el) continue;
     const box = visibleBox(el, p.partsSelector);
-    if (!box) return;
-    const clash = placed.some((o) => boxesIntersect(box, o)) || !boxInside(box, bounds);
-    const free = !phone || !!p.phone;
-    if (!clash || !free) { placed.push(box); return; }
-    // 1. shorter, in place (it scrolls inside)
-    if (p.shrink) {
-      const h = shrinkToClear(box, placed, bounds);
-      if (h != null) {
-        const nb = shrinkTo(el, box, h);
-        if (!placed.some((o) => boxesIntersect(nb, o))) { placed.push(nb); acted++; return; }
-        restoreHome(el);
-      }
-    }
-    // 2. the nearest clear spot
-    if (p.move) {
-      const spot = placeClear(box, placed, bounds);
-      if (spot) {
-        shiftBy(el, spot.left - box.left, spot.top - box.top, !!p.partsSelector);
-        placed.push({ ...box, left: spot.left, top: spot.top });
-        acted++;
-        return;
-      }
-    }
-    // 3. the nearest spot with room for it shorter, then as tall as that spot allows
-    if (p.move && p.shrink && box.height > SHRINK_MIN_PX) {
-      const spot = placeClear({ ...box, height: SHRINK_MIN_PX }, placed, bounds);
-      const at = spot ? { ...box, left: spot.left, top: spot.top } : null;
-      const h = at ? shrinkToClear(at, placed, bounds) : null;
-      if (at && h != null) {
-        shiftBy(el, at.left - box.left, at.top - box.top, !!p.partsSelector);
-        const nb = shrinkTo(el, at, h);
-        if (!placed.some((o) => boxesIntersect(nb, o))) { placed.push(nb); acted++; return; }
-        restoreHome(el);
-      }
-    }
-    // 4. step aside
-    if (p.hide) { el.setAttribute(CROWDED, "true"); acted++; return; }
-    placed.push(box);
-  });
-  return acted;
+    if (!box) continue;
+    if (settle(el, p, box, placed, bounds, phone, p.float && !phone ? reserve : 0, out)) out.acted++;
+  }
+  return out;
 }
+
+/** Find the place for one panel and put it there; true when it was not simply left at home. */
+function settle(el: HTMLElement, p: ArbitratedPanel, box: Box, placed: Box[], bounds: Box, phone: boolean, below: number,
+  out: { homeless: boolean; opened: Element[] }): boolean {
+  // `below`: room kept free under it for the bar of a box that has none
+  const with_ = (b: Box): Box => (below ? { ...b, height: b.height + below } : b);
+  const least = SHRINK_MIN_PX + below;
+  const clears = (b: Box) => !placed.some((o) => boxesIntersect(b, o));
+  const take = (b: Box) => { placed.push(b); return true; };
+  const clash = !clears(with_(box)) || !boxInside(with_(box), bounds);
+  if (!clash || (phone && !p.phone)) { placed.push(box); return false; }
+  // 1. shorter, in place (it scrolls inside)
+  if (p.shrink) {
+    const h = shrinkToClear(with_(box), placed, bounds, PANEL_GAP, least);
+    if (h != null) {
+      const nb = shrinkTo(el, box, h - below);
+      if (clears(nb)) return take(nb);
+      restoreHome(el);
+    }
+  }
+  // 2. the nearest clear spot
+  if (p.move) {
+    const spot = placeClear(with_(box), placed, bounds);
+    if (spot) {
+      shiftBy(el, spot.left - box.left, spot.top - box.top, !!p.partsSelector, !!p.fit);
+      return take({ ...box, left: spot.left, top: spot.top });
+    }
+  }
+  // 3. the nearest spot with room for it shorter, then as tall as that spot allows
+  if (p.move && p.shrink && box.height > SHRINK_MIN_PX) {
+    const spot = placeClear({ ...box, height: least }, placed, bounds);
+    const at = spot ? { ...box, left: spot.left, top: spot.top } : null;
+    const h = at ? shrinkToClear(with_(at), placed, bounds, PANEL_GAP, least) : null;
+    if (at && h != null) {
+      shiftBy(el, at.left - box.left, at.top - box.top, !!p.partsSelector);
+      const nb = shrinkTo(el, at, h - below);
+      if (clears(nb)) return take(nb);
+      restoreHome(el);
+    }
+  }
+  // 4. the same, narrower (a pane beside a card and the layers sheet on a small screen)
+  if (p.move && p.shrink && p.narrowTo) {
+    for (let w = box.width - 24; w >= p.narrowTo; w -= 24) {
+      const spot = placeClear({ ...box, width: w, height: Math.min(box.height + below, least) }, placed, bounds);
+      if (!spot) continue;
+      shiftBy(el, spot.left - box.left, spot.top - box.top, false);
+      put(el, "width", `${w}px`);
+      const r = el.getBoundingClientRect();
+      const at = { left: spot.left, top: spot.top, width: r.width, height: r.height }; // narrower may be taller
+      const h = shrinkToClear(with_(at), placed, bounds, PANEL_GAP, least);
+      const nb = h != null ? shrinkTo(el, at, h - below) : at;
+      if (clears(nb)) return take(nb);
+      restoreHome(el);
+      break;
+    }
+  }
+  // 5. a box of the user's folds to its bar
+  if (p.float && !phone) {
+    if (!seen.has(el)) out.opened.push(el);
+    for (let w = box.width; w >= Math.min(box.width, p.narrowTo ?? box.width); w -= 24) {
+      const spot = placeClear({ ...box, width: w, height: FOLD_PX }, placed, bounds);
+      if (!spot) continue;
+      shiftBy(el, spot.left - box.left, spot.top - box.top, false);
+      put(el, "width", `${w}px`);
+      put(el, "max-height", `${FOLD_PX}px`);
+      el.setAttribute(FOLDED, "");
+      return take({ left: spot.left, top: spot.top, width: w, height: FOLD_PX });
+    }
+    out.homeless = true;
+    el.setAttribute(CROWDED, "true");
+    return true;
+  }
+  // 6. step aside
+  if (p.hide) { el.setAttribute(CROWDED, "true"); return true; }
+  placed.push(box);
+  return false;
+}
+
 /** what watchPanels needs from the browser (injectable: the unit test runs it
  *  against a counting fake DOM) */
 export interface WatchEnv {
@@ -439,7 +563,12 @@ export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[
   // a hand on a moved panel takes it from where it is now
   const grab = (e: PointerEvent) => {
     const el = (e.target as Element | null)?.closest?.(`[${DISPLACED}]`) as HTMLElement | null;
-    if (el && root.contains(el)) handOver(el);
+    if (!el || !root.contains(el)) return;
+    // a phone's selection bar is pressed, never dragged: let go of, it shrank to its text and its x slid under the
+    // finger, so the press did not open the card (page check `detailcard`, 2026-12-28)
+    if (el.classList.contains("vt-card-bar")) return;
+    if (el.hasAttribute(FOLDED)) { raisePanel(el); return; } // pressed: it opens where it belongs (the pass on pointerup)
+    handOver(el);
   };
   tree.observe(root, { childList: true, subtree: true });
   sync();

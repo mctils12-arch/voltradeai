@@ -1,5 +1,5 @@
 /**
- * airQuality.ts — Google Air Quality API, current conditions archived at our
+ * airQuality.ts — Google Air Quality API, current conditions at our
  * strategic sites (EDGE-DOCTRINE data root; T-DATACORE).
  *
  * Source: Google Maps Platform Air Quality API
@@ -16,42 +16,45 @@
  * "usa_epa"; pollutant codes "pm25"/"no2".
  *
  * TWO honest gate states (never a crash, never fabricated data):
- *  - awaiting_key  : GOOGLE_MAPS_API_KEY absent (poll loop never starts).
+ *  - awaiting_key  : GOOGLE_MAPS_API_KEY absent (nothing is ever fetched).
  *  - awaiting_enable: key present but the Air Quality API is NOT enabled on
  *    the GCP project — a live call returns HTTP 403 with
  *    status PERMISSION_DENIED / reason SERVICE_DISABLED. Surfaced as a
- *    first-class state on the route; activates automatically the moment the
- *    human flips the console toggle and the next poll succeeds.
+ *    first-class state on the route; activates by itself once the
+ *    human flips the console toggle: a refused answer is held for
+ *    DISABLED_HOLD_MS, then the next look asks again.
  *
- * FREE-TIER BUDGET GUARD (5,000 calls/month free ≈ 166/day):
- *   16 strategic sites × current-conditions poll every 3h
- *     = 8 calls/day/site = 128 calls/day ≈ 3,968/month  → fits with headroom.
- *   DAILY_CALL_BUDGET = 150 (cap below the 166/day free-tier line).
- *   cyclesPerDay = 24h / 3h = 8;  maxSitesPerCycle = floor(150/8) = 18.
- *   With ≤18 sites every site is polled every cycle (limited=false). If the
- *   site list GROWS past 18, the poller self-limits to a ROTATING subset of
- *   18 sites/cycle (projected 18×8 = 144 calls/day < 150) and SAYS SO in the
- *   route envelope (budget.rotating_subset=true) — never silently exceeds,
- *   never fabricates a reading for an unpolled site (its last reading stands).
+ * NOTHING IS SAVED (2026-12-27). Google's service-specific terms let a caller
+ * hold current conditions for one hour and then require them deleted. This
+ * module used to append every reading to a permanent archive, and its page
+ * and manifest said so; it no longer writes a reading to disk at all, and
+ * drops them from memory an hour after they were fetched. The readings are
+ * shown for the risk picture they were built for (strategic sites), with
+ * Google's required attribution. The July-October 2026 files written before
+ * this change are left where they are for the owner to decide on.
  *
- * HYPOTHESIS (gate-locked; drafted in open_questions.md): NO2/PM2.5 over an
- * industrial site is a combustion/activity proxy that fuses with our
- * power-plant, strategic-site and grid layers. We ARCHIVE readings over time
- * — accumulation is the moat (Google exposes only 30d of history; every day
- * we don't record is permanently lost). RAW archive only until ladder gates.
+ * FETCHED WHEN SOMEBODY LOOKS. With no archive to fill there is nothing to
+ * poll for: a page or analyst request refreshes when the readings held are
+ * older than REFRESH_AFTER_MS, one refresh at a time, shared by everyone
+ * waiting. 16 sites = 16 calls a refresh, at most one refresh every 55 min.
  *
- * Boundary: pure fetch/parse/archive — no imports from trading logic
- * (datacore spinout rule). Key never logged, never written into any archived
+ * FREE-TIER GUARD: Google gives 10,000 calls a month, then bills. A UTC day
+ * may spend DAILY_CALL_BUDGET = 300, so the longest month cannot pass 9,300.
+ * The day's count is kept on the volume so a deploy cannot reset it. Out of
+ * budget, the route says so and serves what is still inside its hour. If the
+ * site list outgrows one refresh, sites rotate and the envelope says so.
+ *
+ * Boundary: pure fetch/parse — no imports from trading logic
+ * (datacore spinout rule). Key never logged, never written into any
  * record or issue string (it travels in the URL query per Google's contract,
  * so every recorded URL/error is scrubbed).
  */
 
 import fs from "fs";
 import path from "path";
-import zlib from "zlib";
-import { archiveBaseDir } from "./datacoreArchive";
 import strategicSites from "../datacore/sites/strategic_sites.json";
-import { trackMap, trackSet } from "./heapDiag";
+import { trackMap } from "./heapDiag";
+import { tiles3dStateDir } from "./tiles3dBudget";
 
 // ── key gate ─────────────────────────────────────────────────────────────────
 export function airQualityKey(env: NodeJS.ProcessEnv = process.env): string {
@@ -63,21 +66,48 @@ export function airQualityEnabled(env: NodeJS.ProcessEnv = process.env): boolean
 
 // ── strategic sites (the same list siteTimeline/analyst import) ──────────────
 export interface AqSite { id: string; lat: number; lon: number; name?: string }
+export const AQ_ATTRIBUTION = "Source: Includes air quality data from Google";
 export const SITES: AqSite[] = ((strategicSites as any).sites || [])
   .filter((s: any) => typeof s?.lat === "number" && typeof s?.lon === "number" && s?.id)
   .map((s: any) => ({ id: String(s.id), lat: s.lat, lon: s.lon, name: s.name }));
 
-// ── budget guard (see header math) ───────────────────────────────────────────
-export const POLL_INTERVAL_MS = 3 * 60 * 60_000; // 3h
-export const DAILY_CALL_BUDGET = 150;            // < 166/day free-tier line
-export const MONTHLY_FREE_TIER = 5000;
-const CALL_SPACING_MS = 250;                     // politeness spacing between calls
+// ── budget guard (see header) ────────────────────────────────────────────────
+export const HOLD_MS = 60 * 60_000;             // Google's limit on keeping a reading
+export const REFRESH_AFTER_MS = 55 * 60_000;    // ask again just before it lapses
+export const DISABLED_HOLD_MS = 10 * 60_000;    // after a refusal or a failed sweep
+export const DAILY_CALL_BUDGET = 300;           // x 31 days = 9,300
+export const MONTHLY_FREE_TIER = 10_000;
+export const MAX_SITES_PER_REFRESH = 18;
+const CALL_CONCURRENCY = 4;
 
-export function cyclesPerDay(intervalMs = POLL_INTERVAL_MS): number {
-  return Math.max(1, Math.round(86400_000 / intervalMs));
+// An ops counter, not a data stream, so not in the archive: it sits beside the
+// 3D-tiles ledger, on the volume (DATA_DIR, or /data/voltrade).
+export const callLedgerFile = () => path.join(tiles3dStateDir(), "airquality_calls.json");
+interface CallDay { day: string; calls: number }
+let ledger: CallDay | null = null;
+
+/** Calls already spent on this UTC day (the volume's count, or ours if higher). */
+export function callsToday(nowMs: number, file = callLedgerFile()): number {
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  let onDisk = 0;
+  try {
+    const j = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (j?.day === day && Number.isFinite(j.calls)) onDisk = j.calls;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") console.error("[datacore] airquality call ledger:", e instanceof Error ? e.message : e);
+  }
+  return Math.max(onDisk, ledger?.day === day ? ledger.calls : 0);
 }
-export function maxSitesPerCycle(budget = DAILY_CALL_BUDGET, intervalMs = POLL_INTERVAL_MS): number {
-  return Math.max(1, Math.floor(budget / cyclesPerDay(intervalMs)));
+/** Counted BEFORE the calls go out, so a crash mid-refresh cannot under-count. */
+function spendCalls(n: number, nowMs: number, file: string): void {
+  const day = new Date(nowMs).toISOString().slice(0, 10);
+  ledger = { day, calls: callsToday(nowMs, file) + n };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(ledger));
+  } catch (e) {
+    console.error("[datacore] airquality call ledger:", e instanceof Error ? e.message : e);
+  }
 }
 
 /** Pick this cycle's sites. ≤maxPerCycle → poll all (limited=false); more →
@@ -92,23 +122,17 @@ export function selectCycleSites<T>(sites: T[], cycleIndex: number, maxPerCycle:
   return { batch, limited: true };
 }
 
-export function callBudgetState(numSites: number, sitesThisCycle: number, limited: boolean): {
-  monthly_free_tier: number; daily_call_budget: number; poll_interval_hours: number;
-  cycles_per_day: number; site_count: number; max_sites_per_cycle: number;
-  sites_this_cycle: number; rotating_subset: boolean; projected_calls_per_day: number;
-} {
-  const cpd = cyclesPerDay();
-  const perCycle = limited ? maxSitesPerCycle() : numSites;
+export function callBudgetState(numSites: number, sitesThisRefresh: number, limited: boolean, spentToday: number) {
   return {
     monthly_free_tier: MONTHLY_FREE_TIER,
     daily_call_budget: DAILY_CALL_BUDGET,
-    poll_interval_hours: POLL_INTERVAL_MS / 3600_000,
-    cycles_per_day: cpd,
+    calls_today: spentToday,
+    refresh_minutes: REFRESH_AFTER_MS / 60_000,
     site_count: numSites,
-    max_sites_per_cycle: maxSitesPerCycle(),
-    sites_this_cycle: sitesThisCycle,
+    max_sites_per_refresh: MAX_SITES_PER_REFRESH,
+    sites_this_cycle: sitesThisRefresh,
     rotating_subset: limited,
-    projected_calls_per_day: perCycle * cpd,
+    exhausted: spentToday + Math.min(numSites, MAX_SITES_PER_REFRESH) > DAILY_CALL_BUDGET,
   };
 }
 
@@ -198,7 +222,7 @@ export function parseCurrentConditions(json: any, siteId: string, rt: string): A
   };
 }
 
-// ── key scrub (the key rides the URL query — never let it land in a record,
+// ── key scrub (the key rides the URL query — never let it land in a reading,
 //    issue string, or log line) ────────────────────────────────────────────────
 export function scrubKey(s: string, key: string): string {
   let out = s;
@@ -206,188 +230,129 @@ export function scrubKey(s: string, key: string): string {
   return out.replace(/([?&]key=)[^&\s"']+/gi, "$1REDACTED");
 }
 
-// ── archive (append-only JSONL day-file per UTC day; dedup siteId|dateTime) ───
-const seenAq = new Set<string>();
-trackSet("airQuality.seenAq", seenAq); // memory audit 2026-11-03 A0
-let seeded = false;
-const aqKey = (r: AqReading) => `${r.siteId}|${r.dateTime}`;
-
-function aqDir(baseDir?: string): string {
-  return path.join(baseDir || archiveBaseDir(), "airquality");
-}
-
-export const SEED_WINDOW_DAYS = 45; // > the API's 30-day history; heap bound
-
-export function seedFileInWindow(fileName: string, nowMs: number): boolean {
-  const day = Date.parse(fileName.slice(0, 10));
-  return Number.isFinite(day) && nowMs - day <= SEED_WINDOW_DAYS * 86400_000;
-}
-
-function seedSeen(dir: string): void {
-  try {
-    const nowMs = Date.now();
-    for (const f of fs.readdirSync(dir)) {
-      if (!/^\d{4}-\d{2}-\d{2}\.jsonl(\.gz)?$/.test(f)) continue;
-      if (!seedFileInWindow(f, nowMs)) continue;
-      const fp = path.join(dir, f);
-      let text: string;
-      try {
-        text = f.endsWith(".gz")
-          ? zlib.gunzipSync(fs.readFileSync(fp)).toString("utf8")
-          : fs.readFileSync(fp, "utf8");
-      } catch { continue; }
-      for (const line of text.split("\n")) {
-        if (!line) continue;
-        try {
-          const r = JSON.parse(line);
-          if (r?.siteId && r?.dateTime) seenAq.add(`${r.siteId}|${r.dateTime}`);
-        } catch {}
-      }
-    }
-  } catch {}
-}
-
-/** Appends UNSEEN readings to day-files keyed by the reading's UTC day. */
-export function archiveAirQuality(readings: AqReading[], baseDir?: string): number {
-  if (!readings.length) return 0;
-  const dir = aqDir(baseDir);
-  if (!seeded) { seedSeen(dir); seeded = true; }
-  const fresh = readings.filter((r) => r.dateTime && !seenAq.has(aqKey(r)));
-  if (!fresh.length) return 0;
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    const byDay = new Map<string, AqReading[]>();
-    for (const r of fresh) {
-      const day = r.dateTime.slice(0, 10);
-      if (!byDay.has(day)) byDay.set(day, []);
-      byDay.get(day)!.push(r);
-    }
-    byDay.forEach((rows, day) => {
-      fs.appendFileSync(path.join(dir, `${day}.jsonl`),
-                        rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    });
-    fresh.forEach((r) => seenAq.add(aqKey(r)));
-    return fresh.length;
-  } catch (e: any) {
-    console.error("[datacore] airquality archive:", e?.message || e);
-    return 0;
-  }
-}
-
-/** gz day-files older than 3 days; a late reading can append a plain file
- *  AFTER the day was gz'd — merge, never overwrite. */
-export function gzipOldAqDays(baseDir?: string, nowMs?: number): number {
-  const dir = aqDir(baseDir);
-  const now = nowMs ?? Date.now();
-  let n = 0;
-  try {
-    for (const f of fs.readdirSync(dir)) {
-      if (!f.endsWith(".jsonl")) continue;
-      if (now - Date.parse(f.slice(0, 10)) < 3 * 86400_000) continue;
-      const fp = path.join(dir, f);
-      const gzPath = `${fp}.gz`;
-      const prior = fs.existsSync(gzPath) ? zlib.gunzipSync(fs.readFileSync(gzPath)) : Buffer.alloc(0);
-      fs.writeFileSync(gzPath, zlib.gzipSync(Buffer.concat([prior, fs.readFileSync(fp)])));
-      fs.unlinkSync(fp);
-      n++;
-    }
-  } catch {}
-  return n;
-}
-
-// ── fetch + poll ─────────────────────────────────────────────────────────────
+// ── fetch on demand ──────────────────────────────────────────────────────────
 type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 const UA = { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface AqCache {
-  at: number;
-  readings: AqReading[];                  // latest reading per site (sorted by siteId)
+  at: number;                             // when we last asked Google
+  readings: AqReading[];                  // readings still inside their hour, sorted by siteId
   issues: Record<string, string>;
   awaiting_enable: boolean;
   budget: ReturnType<typeof callBudgetState>;
 }
 
-const latestBySite = new Map<string, AqReading>();
+const latestBySite = new Map<string, { reading: AqReading; fetchedAt: number }>();
 trackMap("airQuality.latestBySite", latestBySite); // memory audit 2026-11-03 A0
-const lastIssues: Record<string, string> = {};
 let cycleIndex = 0;
-let cache: AqCache | null = null;
-let polling = false;
+let last: { at: number; issues: Record<string, string>; disabled: boolean; fresh: number; batch: number; limited: boolean; sites: number } | null = null;
+let inFlight: Promise<void> | null = null;
 
-export function latestAirQuality(): AqCache | null { return cache; }
+/** Deletes every reading Google's hour has run out on. */
+export function dropExpired(nowMs = Date.now()): void {
+  latestBySite.forEach((v, id) => { if (nowMs - v.fetchedAt >= HOLD_MS) latestBySite.delete(id); });
+}
 
+/** What is held right now: never a reading older than an hour, never a fetch. */
+export function latestAirQuality(nowMs = Date.now()): AqCache | null {
+  dropExpired(nowMs);
+  if (!last) return null;
+  return {
+    at: last.at,
+    readings: Array.from(latestBySite.values(), (v) => v.reading).sort((a, b) => a.siteId.localeCompare(b.siteId)),
+    issues: { ...last.issues },
+    awaiting_enable: last.disabled,
+    budget: callBudgetState(last.sites, last.batch, last.limited, callsToday(nowMs)),
+  };
+}
+
+/** One sweep of the sites, inside the day's budget. */
 export async function refreshAirQuality(
   fetchImpl: FetchFn = fetch as any,
   env: NodeJS.ProcessEnv = process.env,
-  nowMs?: number, baseDir?: string,
-  spacingMs = CALL_SPACING_MS,
+  nowMs = Date.now(),
   sites: AqSite[] = SITES,
+  ledgerFile = callLedgerFile(),
 ): Promise<void> {
-  try {
-    if (!airQualityEnabled(env)) return;
-    const key = airQualityKey(env);
-    const now = nowMs ?? Date.now();
-    const rt = new Date(now).toISOString().slice(0, 10);
-    const { batch, limited } = selectCycleSites(sites, cycleIndex, maxSitesPerCycle());
-    cycleIndex++;
-    for (const k of Object.keys(lastIssues)) delete lastIssues[k];
-    const fresh: AqReading[] = [];
-    let disabled = false;
-
-    for (const site of batch) {
-      try {
-        const r = await fetchImpl(currentConditionsUrl(key), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...UA },
-          body: JSON.stringify(currentConditionsBody(site.lat, site.lon)),
-          signal: AbortSignal.timeout(30000) as any,
-        });
-        const text = await r.text();
-        if (isServiceDisabled(r.status, text)) {
-          // API not enabled on the project — every site would return the same;
-          // stop the cycle (don't burn calls), record an honest issue, archive
-          // nothing. Activates automatically once the human enables the API.
-          disabled = true;
-          lastIssues[site.id] = "api_not_enabled: Air Quality API disabled on the GCP project (enable it in the Google Cloud console; PERMISSION_DENIED/SERVICE_DISABLED)";
-          break;
-        }
-        if (!r.ok) {
-          lastIssues[site.id] = scrubKey(`http ${r.status}`, key).slice(0, 200);
-          continue;
-        }
-        let json: any;
-        try { json = JSON.parse(text); } catch { lastIssues[site.id] = "unparseable response"; continue; }
-        const reading = parseCurrentConditions(json, site.id, rt);
-        if (!reading) { lastIssues[site.id] = "response carried no dateTime"; continue; }
-        fresh.push(reading);
-        latestBySite.set(site.id, reading);
-      } catch (e: any) {
-        lastIssues[site.id] = scrubKey(String(e?.message || e), key).slice(0, 200);
-      }
-      if (spacingMs > 0) await sleep(spacingMs);
-    }
-
-    if (fresh.length) archiveAirQuality(fresh, baseDir);
-    const readings = Array.from(latestBySite.values()).sort((a, b) => a.siteId.localeCompare(b.siteId));
-    cache = {
-      at: now,
-      readings,
-      issues: { ...lastIssues },
-      awaiting_enable: disabled,
-      budget: callBudgetState(sites.length, batch.length, limited),
-    };
-    gzipOldAqDays(baseDir, now);
-  } catch (e: any) {
-    console.error("[datacore] airquality refresh:", scrubKey(String(e?.message || e), airQualityKey(env)));
+  if (!airQualityEnabled(env)) return;
+  const key = airQualityKey(env);
+  const rt = new Date(nowMs).toISOString().slice(0, 10);
+  const { batch, limited } = selectCycleSites(sites, cycleIndex, MAX_SITES_PER_REFRESH);
+  const issues: Record<string, string> = {};
+  const done = (fresh: number, disabled: boolean) => { last = { at: nowMs, issues, disabled, fresh, batch: batch.length, limited, sites: sites.length }; };
+  const spent = callsToday(nowMs, ledgerFile);
+  if (spent + batch.length > DAILY_CALL_BUDGET) {
+    issues.budget = `today's free calls are used (${spent} of ${DAILY_CALL_BUDGET}); readings return after 00:00 UTC`;
+    done(0, false);
+    return;
   }
+  cycleIndex++;
+  let fresh = 0;
+  let disabled = false;
+
+  const ask = async (site: AqSite): Promise<void> => {
+    try {
+      const r = await fetchImpl(currentConditionsUrl(key), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...UA },
+        body: JSON.stringify(currentConditionsBody(site.lat, site.lon)),
+        signal: AbortSignal.timeout(15000) as any,
+      });
+      const text = await r.text();
+      if (isServiceDisabled(r.status, text)) {
+        disabled = true;
+        issues[site.id] = "api_not_enabled: Google refused this site as if the Air Quality API were off (PERMISSION_DENIED/SERVICE_DISABLED)";
+        return;
+      }
+      if (!r.ok) { issues[site.id] = `http ${r.status}`; return; }
+      let json: unknown;
+      try { json = JSON.parse(text); } catch { issues[site.id] = "unparseable response"; return; }
+      const reading = parseCurrentConditions(json, site.id, rt);
+      if (!reading) { issues[site.id] = "response carried no dateTime"; return; }
+      latestBySite.set(site.id, { reading, fetchedAt: nowMs });
+      fresh++;
+    } catch (e: any) {
+      issues[site.id] = scrubKey(String(e?.message || e), key).slice(0, 200);
+    }
+  };
+
+  // The first site alone: a disabled API answers every site the same way, so
+  // one call finds that out and the other fifteen are never made.
+  if (batch.length) { spendCalls(1, nowMs, ledgerFile); await ask(batch[0]); }
+  if (!disabled && batch.length > 1) {
+    spendCalls(batch.length - 1, nowMs, ledgerFile);
+    for (let i = 1; i < batch.length; i += CALL_CONCURRENCY) await Promise.all(batch.slice(i, i + CALL_CONCURRENCY).map(ask));
+  }
+  dropExpired(nowMs);
+  // Google switches a project on server by server: one refused site among
+  // answers is that site's issue, not "the API is off" (2026-12-28).
+  done(fresh, disabled && fresh === 0);
 }
 
-/** Eager boot, key-gated (no point polling with no key). 3h cadence keeps us
- *  well under the free tier — see header math. */
-export function bootAirQualityPoll(intervalMs = POLL_INTERVAL_MS, env: NodeJS.ProcessEnv = process.env): void {
-  if (polling || !airQualityEnabled(env)) return;
-  polling = true;
-  refreshAirQuality();
-  setInterval(() => { refreshAirQuality(); }, intervalMs).unref?.();
+/** What the page and the analyst call: the readings held, refreshed first when
+ *  they are about to lapse. A refused or empty sweep is held DISABLED_HOLD_MS
+ *  so a broken key is not asked on every page view. */
+export async function currentAirQuality(
+  fetchImpl: FetchFn = fetch as any, env: NodeJS.ProcessEnv = process.env,
+  nowMs = Date.now(), sites: AqSite[] = SITES, ledgerFile = callLedgerFile(),
+): Promise<AqCache | null> {
+  if (!airQualityEnabled(env)) return null;
+  const wait = last && last.fresh > 0 ? REFRESH_AFTER_MS : DISABLED_HOLD_MS;
+  if (!last || nowMs - last.at >= wait) {
+    inFlight ??= refreshAirQuality(fetchImpl, env, nowMs, sites, ledgerFile)
+      .catch((e: any) => { console.error("[datacore] airquality refresh:", scrubKey(String(e?.message || e), airQualityKey(env))); })
+      .finally(() => { inFlight = null; });
+    await inFlight;
+  }
+  return latestAirQuality(nowMs);
+}
+
+/** Readings are deleted on time even when nobody looks again. */
+export function bootAirQualityExpiry(): void {
+  setInterval(() => dropExpired(), 60_000).unref?.();
+}
+
+/** Test seam: forget everything held in memory. */
+export function resetAirQualityForTests(): void {
+  latestBySite.clear(); last = null; inFlight = null; ledger = null; cycleIndex = 0;
 }

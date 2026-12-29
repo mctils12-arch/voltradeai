@@ -9,14 +9,14 @@
 // HONESTY CONTRACT: adaptation NEVER drops data — every layer stays on and
 // every number stays real. The only lever is canvas pixel density
 // (map.setPixelRatio): smooth-but-softer beats sharp-but-dead. Every step
-// is surfaced to the user (the notice chip), never silent.
+// is surfaced to the user (one small mark, see DEVICE_NOTES), never silent.
 //
 // Two halves, both pure and unit-tested:
 //   classifyDevice  — static reading of the machine at startup (GPU class
 //                     from the renderer string, RAM, cores) → starting cap.
 //   frame governor  — runtime feedback loop on real rAF frame times with
-//                     hysteresis; steps the ratio down under sustained
-//                     overload, back up after sustained calm.
+//                     hysteresis; pixels are the last resort, given up only
+//                     while that helps, and given back in one step.
 
 export type DeviceTier = "full" | "reduced" | "minimal";
 
@@ -98,8 +98,8 @@ export function classifyDevice(input: {
 // ── frame governor ─────────────────────────────────────────────────────────
 // Feedback loop with hysteresis. Inputs are rolling MEDIAN frame times from
 // real requestAnimationFrame deltas (what jank feels like), not GPU timers.
-// Steps down fast (a machine at 10fps is drowning), steps up slowly (only
-// after sustained calm), and never flaps: one step per cooldown window.
+// Steps down late and only while it helps, goes back up in one step as soon
+// as the map runs well enough, and never flaps: the hold doubles each time.
 
 /** ratio ladder — steps the governor walks; floor 1 keeps text readable */
 export const GOV_LADDER = [2, 1.75, 1.5, 1.25, 1] as const;
@@ -109,47 +109,65 @@ export const GOV_OVERLOAD_MS = 90;
 export const GOV_OVERLOAD_HOLD_MS = 8_000;
 /** median frame time that counts as calm (~30+ fps) */
 export const GOV_CALM_MS = 30;
-/** calm must persist this long before a step back up */
-export const GOV_CALM_HOLD_MS = 60_000;
 /** minimum spacing between any two steps */
 export const GOV_COOLDOWN_MS = 10_000;
-/** LEVER ORDER (human 2026-07-21 round 16: "not reduce quality … of the
- *  terrain"): the overload FLAG (animation tick-stretch — smoothness
- *  lever, zero quality cost) engages at GOV_OVERLOAD_HOLD_MS; RESOLUTION
- *  steps wait this much longer, so pixels are only sacrificed when idle
- *  gaps alone couldn't save the machine. */
-export const GOV_STRETCH_GRACE_MS = 22_000;
+/** SHARPNESS IS THE LAST RESORT (owner 2026-12-27: "Get rid of this resolution
+ *  thing here not a good fix … this would be a last resort"). The overload FLAG
+ *  (animation tick-stretch, lean terrain bake) engages at GOV_OVERLOAD_HOLD_MS.
+ *  Canvas pixels are touched only when the map is STILL under ~11 fps this much
+ *  later, and never during the first load, whose jank is loading, not fill. */
+export const GOV_STRETCH_GRACE_MS = 52_000;
+export const GOV_BOOT_GRACE_MS = 90_000;
+/** a step down is a TRIAL: fewer pixels only help when drawing pixels is what is
+ *  slow. After this long the frame time is compared with the one before it … */
+export const GOV_TRIAL_MS = 12_000;
+/** … and unless it fell to this share of it, the sharpness goes straight back … */
+export const GOV_TRIAL_KEEP = 0.8;
+/** … and is left alone for this long. */
+export const GOV_FUTILE_MS = 600_000;
+/** good enough to be sharp again (~22 fps): full sharpness, in one step, after a
+ *  hold that doubles each time the map has to come down again (no flapping). The
+ *  old rule wanted 33 fps for a minute per notch, so a map running at 20 to 30 fps
+ *  stayed soft for good. */
+export const GOV_SHARP_MS = 45;
+export const GOV_SHARP_HOLD_MS = 15_000;
+export const GOV_SHARP_HOLD_MAX_MS = 240_000;
 
 export interface GovState {
   /** current applied ratio */
   ratio: number;
   /** ceiling: the device's classified cap — never exceeded on step-up */
   ceil: number;
+  startedAt: number;
   overloadSince: number | null;
   calmSince: number | null;
+  /** when the frame time last became good enough to be sharp */
+  sharpSince: number | null;
   lastStepAt: number;
+  /** the step down being judged */
+  trial: { from: number; medianMs: number; at: number } | null;
+  /** no step down before this (the last one did not help) */
+  futileUntil: number;
+  /** the hold the next return to full sharpness needs */
+  sharpHoldMs: number;
 }
 
 export function govInit(startRatio: number, now = 0): GovState {
-  return { ratio: startRatio, ceil: startRatio, overloadSince: null, calmSince: null, lastStepAt: now };
+  return {
+    ratio: startRatio, ceil: startRatio, startedAt: now, overloadSince: null, calmSince: null, sharpSince: null,
+    lastStepAt: now, trial: null, futileUntil: 0, sharpHoldMs: GOV_SHARP_HOLD_MS,
+  };
 }
 
 export interface GovDecision {
   state: GovState;
-  /** when set, apply this ratio to the map and surface `note` */
+  /** when set, apply this ratio to the map and start a fresh sample window */
   apply?: number;
-  note?: string;
+  why?: "overload" | "no help" | "sharp again";
 }
 
 const nextDown = (r: number): number | null => {
   for (const step of GOV_LADDER) if (step < r - 1e-6) return step;
-  return null;
-};
-const nextUp = (r: number, ceil: number): number | null => {
-  for (let i = GOV_LADDER.length - 1; i >= 0; i--) {
-    const step = GOV_LADDER[i];
-    if (step > r + 1e-6) return Math.min(step, ceil);
-  }
   return null;
 };
 
@@ -167,34 +185,55 @@ export function govStep(st: GovState, medianFrameMs: number, now: number): GovDe
     s.overloadSince = null;
     s.calmSince = null;
   }
+  s.sharpSince = medianFrameMs < GOV_SHARP_MS ? s.sharpSince ?? now : null;
+  const to = (ratio: number, why: GovDecision["why"]): GovDecision => {
+    s.ratio = ratio;
+    s.lastStepAt = now;
+    s.overloadSince = null; // each further step waits out its own full hold
+    return { state: s, apply: ratio, why };
+  };
+  if (s.trial && now - s.trial.at >= GOV_TRIAL_MS) {
+    const { from, medianMs } = s.trial;
+    s.trial = null;
+    if (medianFrameMs > medianMs * GOV_TRIAL_KEEP) {
+      s.futileUntil = now + GOV_FUTILE_MS;
+      return to(from, "no help");
+    }
+  }
   const cooled = now - s.lastStepAt >= GOV_COOLDOWN_MS;
-  if (s.overloadSince != null && now - s.overloadSince >= GOV_OVERLOAD_HOLD_MS + GOV_STRETCH_GRACE_MS && cooled) {
+  if (!cooled || s.trial) return { state: s };
+  if (s.overloadSince != null && now - s.overloadSince >= GOV_OVERLOAD_HOLD_MS + GOV_STRETCH_GRACE_MS
+    && now - s.startedAt >= GOV_BOOT_GRACE_MS && now >= s.futileUntil) {
     const down = nextDown(s.ratio);
     if (down != null) {
-      const from = s.ratio;
-      s.ratio = down;
-      s.lastStepAt = now;
-      s.overloadSince = null;
-      return {
-        state: s, apply: down,
-        note: `Render resolution lowered (${from.toFixed(2).replace(/\.?0+$/, "")}× → ${down.toFixed(2).replace(/\.?0+$/, "")}×) to keep the map smooth on this device — all layers and data stay on`,
-      };
+      s.trial = { from: s.ratio, medianMs: medianFrameMs, at: now };
+      return to(down, "overload");
     }
   }
-  if (s.calmSince != null && now - s.calmSince >= GOV_CALM_HOLD_MS && cooled) {
-    const up = nextUp(s.ratio, s.ceil);
-    if (up != null && up > s.ratio + 1e-6) {
-      const from = s.ratio;
-      s.ratio = up;
-      s.lastStepAt = now;
-      s.calmSince = null;
-      return {
-        state: s, apply: up,
-        note: `Render resolution restored (${from.toFixed(2).replace(/\.?0+$/, "")}× → ${up.toFixed(2).replace(/\.?0+$/, "")}×) — this device has headroom again`,
-      };
-    }
+  if (s.ratio < s.ceil - 1e-6 && s.sharpSince != null && now - s.sharpSince >= s.sharpHoldMs) {
+    s.sharpHoldMs = Math.min(s.sharpHoldMs * 2, GOV_SHARP_HOLD_MAX_MS);
+    return to(s.ceil, "sharp again");
   }
   return { state: s };
+}
+
+// ── what the map says about itself ──────────────────────────────────────────
+// Every adaptation stays visible (the honesty contract above), as one small mark
+// that explains itself when pressed. Nothing pops up over the map by itself.
+export const DEVICE_NOTES = {
+  recovered: "The 3D view crashed and restarted. Terrain height went back to normal to keep it steady; you can raise it again in Map settings.",
+  strained: "The 3D view failed twice in a few minutes, so the 3D ground and the sky are off for now to keep the map running. You can turn the 3D ground on again under Layers.",
+  software: "This browser is drawing the map without the graphics chip, so heavy layers feel slow. Turning on hardware acceleration in the browser fixes that.",
+  capped: "The map is drawn a little softer on this device, which has less graphics power or memory.",
+  soft: "The map is drawn a little softer for now, because nothing else kept it moving. It goes back to full sharpness by itself.",
+  lean: "What lies on the 3D ground is drawn softer for now to keep the map moving.",
+  eased: "Moving objects update less often for now to keep the map moving.",
+} as const;
+export type DeviceNote = keyof typeof DEVICE_NOTES;
+/** the lines the mark shows, in a fixed order; the data line only when something was eased */
+export function deviceNoteLines(notes: readonly DeviceNote[]): string[] {
+  const on = (Object.keys(DEVICE_NOTES) as DeviceNote[]).filter((k) => notes.includes(k)).map((k) => DEVICE_NOTES[k]);
+  return on.length ? [...on, ...(notes.includes("strained") ? [] : ["Every layer and all the data stay on."])] : [];
 }
 
 /** median of an array (probe/governor shared helper) */

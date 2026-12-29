@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { originAt } from "./camera.ts";
-import { memoryFor, vramBudget } from "./cityLayer.ts";
-import { REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
+import { handheld, memoryFor, vramBudget } from "./cityLayer.ts";
+import { cityAt, PLACES, placeAbout, REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
+import { buildAnyMesh } from "./solidTile.ts";
 import type { GridIndex } from "./worldGrid.ts";
 
 const tile = (lng: number, lat: number): [number, number] => { const o = originAt(lng, lat); return [Math.floor(o.x * 2 ** 15), Math.floor(o.y * 2 ** 15)]; };
@@ -52,4 +55,40 @@ test("a country that is not built is quiet and rarely asked about; a real failur
 
 test("the city's graphics memory: a phone gets less than the phone budget of the Rendering Law, a computer the declared one", () => {
   assert.ok(memoryFor(true) <= 256e6 && memoryFor(false) === vramBudget * 1e6 && vramBudget <= 768);
+  assert.equal(memoryFor(true, 250e6), memoryFor(true, 0), "photos never raise a phone's share");
+  assert.equal(memoryFor(false, 236e6) - memoryFor(false, 0), 236e6, "on a computer the photos leave the buildings their whole share");
+});
+
+test("a phone is a phone however wide it says its page is, and a touch laptop is a computer", () => {
+  assert.ok(handheld(412, 915, true) && handheld(980, 2100, true) && handheld(412, 915, false));
+  assert.ok(!handheld(2560, 1305, false) && !handheld(1280, 720, false));
+});
+
+test("a computer stays a computer in a short or narrow window: the map asks for the screen's size, not the window's", () => {
+  assert.ok(!handheld(1280, 720, false), "a 1920 x 1080 laptop at 150%, whose window is 551 high");
+  assert.ok(!handheld(911, 512, false), "a 1366 x 768 laptop at 150%");
+  assert.ok(handheld(360, 780, false) && handheld(480, 1040, false), "phones, whatever their pointer says");
+  const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8"), call = page.match(/phone: handheld\(([^)]*\)?[^)]*)/)![1];
+  assert.match(call, /window\.screen\.width, window\.screen\.height/); assert.doesNotMatch(call, /inner(Width|Height)/);
+});
+
+test("New York and London: every tile with only open outlines says so in the settings row, and no other tile does", () => {
+  const { tiles } = JSON.parse(readFileSync(new URL("../../../public/city3d/index.json", import.meta.url), "utf8")) as GridIndex;
+  let open = 0;
+  for (const [key, t] of Object.entries(tiles)) {
+    const [x, y] = key.split("/").map(Number), only = !!t.o && !t.b && x !== 9013 && !(x > 9013 && x < 9040);
+    if (only) { open++; assert.match(placeAbout(x, y), /OpenStreetMap/, key); } else assert.equal(placeAbout(x, y), "", key);
+  }
+  assert.ok(open > 600, `${open}`);
+  assert.match(placeAbout(...tile(-73.9857, 40.7484)), /^New York/); assert.match(placeAbout(...tile(-0.1246, 51.5007)), /^London/); assert.equal(placeAbout(...tile(-80.8431, 35.2271)), "");
+  assert.equal(PLACES.length, 2);
+});
+
+test("every building tile that ships can be built, with what its own city puts on the roofs", () => {
+  const dir = new URL("../../../public/city3d/", import.meta.url), tiles = (JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as { tiles: GridIndex["tiles"] }).tiles, failed: string[] = []; let n = 0;
+  for (const [key, t] of Object.entries(tiles)) for (const f of [t.b, t.o, t.s]) {
+    if (!f) continue; const [x, y] = key.split("/").map(Number); n++;
+    try { buildAnyMesh(new Uint8Array(gunzipSync(readFileSync(new URL(f[0], dir)))).buffer, cityAt(x, y)); } catch (e) { failed.push(`${f[0]}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  assert.ok(n > 900); assert.deepEqual(failed, []);
 });

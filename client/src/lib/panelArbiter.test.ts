@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { boxesIntersect, boxInside, placeClear, shrinkToClear, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
+import { boxesIntersect, boxInside, floatOrder, placeClear, shrinkToClear, FOLD_PX, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
 import { isPanelDragging, panelDragProps } from "./panelLayout.ts";
 
 const B = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
@@ -61,23 +61,75 @@ test("shrinkToClear: a panel ends above what is below it; never under the minimu
   assert.ok(SHRINK_MIN_PX >= 120);
 });
 
-test("the ranking: the profile dock and the open card first; buttons under a sheet step aside; the Legend last", () => {
-  const sel = DATA_PANELS.map((p) => p.selector);
+test("the ranking on a phone: the profile dock and the open card first; buttons under a sheet step aside; the Legend, then a passing notice, last", () => {
+  // 2026-12-27: panels that are boxes on a wide screen and sheets on a phone have an entry for each (`only`)
+  const phone = DATA_PANELS.filter((p) => p.only !== "wide");
+  const sel = phone.map((p) => p.selector);
   // 2026-12-17 (dc-1): the open card is two entries now. A phone's full-screen page (.vt-card-full) is a sheet
   // that is never touched; every other open card is the one that gets shorter. Was one entry,
   // ".vt-site-card:not(.vt-site-card-min)", which also cut the full page short above the dock lying under it.
   assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]",
-    ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]",
-    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-map-statusbar", ".vt-layer-panel",
-    "[data-vt-timescrub-panel]", ".vt-site-card-min", "[data-vt-nav]", "[data-vt-legend-float]"]);
-  const at = (q: string) => DATA_PANELS.find((p) => p.selector === q)!;
-  assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").move, undefined, "the card the user reads is never moved");
+    ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]", ".vt-nav-viewfab",
+    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-card-bar",
+    // 2026-12-28: what stands top middle, the year bar, the chart card and the Google 3D button are known to it too
+    '[data-vt-past-flight="map"]', ".vt-time-axis-badge", ".vt-time-axis-badge ~ .vt-sim-clock-chip", ".vt-nuke-timebar",
+    ".vt-map-statusbar", ".vt-layer-panel", "[data-vt-analyst-panel]",
+    "[data-vt-timescrub-panel]", "[data-vt-aero-card]", ".vt-site-card-min:not(.vt-card-bar)", ".vt-sat-tools", "[data-vt-nav]", "[data-vt-legend-float]", ".vt-g3d-open", ".vt-device-notice"]);
+  const at = (q: string) => phone.find((p) => p.selector === q)!;
+  assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").move, undefined, "a phone's sheet is never moved");
   assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").shrink, true, "it gets shorter and scrolls inside");
   const page = at(".vt-site-card.vt-card-full:not(.vt-site-card-min)");
   assert.deepEqual([page.shrink, page.move, page.hide], [undefined, undefined, undefined], "a phone's full-screen page is never shortened, moved or hidden");
-  assert.equal(at(".vt-site-card-min").move, true, "its folded pill is");
+  assert.equal(at(".vt-site-card-min:not(.vt-card-bar)").move, true, "its folded pill is");
+  assert.equal(at(".vt-card-bar").move, undefined, "a phone's selection bar keeps the bottom edge");
   assert.equal(at("[data-vt-legend-float]").hide, true);
+  // the scale / zoom line stood under the timeline and was hidden while a flight was open: it moves aside now
+  assert.deepEqual([at(".vt-map-statusbar").move, at(".vt-map-statusbar").fit, at(".vt-map-statusbar").hide], [true, true, true]);
   assert.equal(at("[data-vt-nav]").phone, undefined, "the map controls are not moved on phones");
+});
+
+test("the ranking where cards are boxes: what is fixed stands, a pinned card makes way for it, and the user's boxes never disappear", () => {
+  const wide = DATA_PANELS.filter((p) => p.only !== "phone");
+  const rank = (q: string) => wide.findIndex((p) => p.selector === q);
+  const CARD = ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)";
+  for (const q of ["[data-vt-flight-profile]", ".vt-layer-panel", ".vt-map-fab", '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-time-axis-badge"]) {
+    assert.ok(rank(q) >= 0 && rank(q) < rank(CARD), `${q} outranks the card`);
+  }
+  for (const q of [CARD, "[data-vt-analyst-panel]", "[data-vt-timescrub-panel]"]) {
+    const p = wide[rank(q)];
+    assert.equal(p.float && p.move && p.shrink && !p.hide, true, `${q} moves, shortens and folds; it is never hidden for lack of room`);
+    assert.ok(p.narrowTo! >= 220);
+  }
+  assert.ok(FOLD_PX >= 44, "a folded box's bar can be pressed with a finger");
+});
+
+test("top middle and bottom middle: what met there is ranked, so one makes way for the other", () => {
+  const wide = DATA_PANELS.filter((p) => p.only !== "phone");
+  const rank = (q: string) => { const i = wide.findIndex((p) => p.selector === q); assert.ok(i >= 0, q); return i; };
+  const under = (low: string, high: string) => { assert.ok(rank(high) < rank(low), `${low} makes way for ${high}`); assert.equal(wide[rank(low)].move, true, low); };
+  const CHART = "[data-vt-aero-card]", SIM = ".vt-time-axis-badge ~ .vt-sim-clock-chip";
+  for (const top of ['[data-vt-past-flight="map"]', ".vt-time-axis-badge", SIM, '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-layer-panel"]) under(CHART, top);
+  under(SIM, ".vt-time-axis-badge");
+  under(".vt-sat-tools", ".vt-nuke-timebar");
+  under(".vt-map-statusbar", ".vt-nuke-timebar");
+  for (const dock of ["[data-vt-flight-profile]", ".vt-nuke-timebar", ".vt-sat-tools"]) under(".vt-g3d-open", dock);
+  // the search field ends at 372 px, the 380 px chart card is centred: at 1147 px and less it stands under the field
+  assert.ok(1148 / 2 - 190 >= 372 + 8);
+  const css = readFileSync(new URL("../mapTidy.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 1147px\) \{\s*\.vt-aero-card, \.vt-aero-card-below-axis \{ top: 66px; \}/);
+  assert.match(css, /\.vt-map-page:has\(\.vt-nuke-timebar\) \.vt-sat-tools \{ bottom: 72px; \}/);
+});
+
+test("floatOrder: a raised box takes the room first; everything else keeps its rank", () => {
+  const ps = [{ float: false }, { float: true }, {}, { float: true }, { float: true }];
+  assert.deepEqual(floatOrder(ps, () => 0), [0, 1, 2, 3, 4]);
+  assert.deepEqual(floatOrder(ps, (i) => (i === 4 ? 2 : i === 3 ? 1 : 0)), [0, 4, 2, 3, 1]);
+});
+
+test("shrinkToClear: room can be kept free under a box for the bar of one that has none", () => {
+  const dock = B(0, 700, 1440, 200);
+  assert.equal(shrinkToClear(B(68, 100, 300, 650), [dock], PAGE, PANEL_GAP, SHRINK_MIN_PX + 48), 700 - PANEL_GAP - 100);
+  assert.equal(shrinkToClear(B(68, 500, 300, 400), [dock], PAGE, PANEL_GAP, SHRINK_MIN_PX + 48), null, "less than the least height plus the bar");
 });
 
 test("isPanelDragging: true from a grip press until release (the arbiter waits for the hand)", () => {
@@ -85,7 +137,7 @@ test("isPanelDragging: true from a grip press until release (the arbiter waits f
   const had = "window" in g;
   g.window = { innerWidth: 1440 };
   try {
-    const el = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), offsetParent: null, style: {} } as unknown as HTMLElement;
+    const el = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), offsetParent: null, style: {}, setAttribute() {}, removeAttribute() {} } as unknown as HTMLElement;
     const d = panelDragProps("t", () => el, () => false);
     const ev = { clientX: 1, clientY: 1, pointerId: 1, target: null, preventDefault() {} };
     assert.equal(isPanelDragging(), false);

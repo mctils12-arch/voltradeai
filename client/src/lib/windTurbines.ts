@@ -19,6 +19,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/windTurbines.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type TurbineKind = "onshore" | "offshore" | "unconfirmed";
@@ -137,7 +138,7 @@ export function addTurbineLayer(map: TurbineMap, tileUrl: string): void {
   if (!map.getSource(WIND_TURBINES_SOURCE_ID)) {
     map.addSource(WIND_TURBINES_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: WIND_TURBINES_ATTRIBUTION });
   }
-  if (!map.getLayer(WIND_TURBINES_LAYER_ID)) map.addLayer(turbineLayerDef());
+  if (!map.getLayer(WIND_TURBINES_LAYER_ID)) map.addLayer(zoomedInOnly(turbineLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
