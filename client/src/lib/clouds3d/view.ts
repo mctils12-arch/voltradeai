@@ -31,6 +31,8 @@ export const vramBudget = Math.ceil(megabytes(BUDGET.wide));
 const FADE_MS = 160, SETTLE_MS = 170, REFRESH_MS = 5 * 60_000, SWAP_MS = 260;
 /** how often the clouds are walked while the view moves; in between they are slid */
 const MOVING_MS = 33;
+/** from this height down one gets the satellites' full sharpness where one looks */
+const CLOSE_KM = 3400;
 /** the sun moves a quarter of a degree a minute: light worked out again this often at most */
 const SUN_MS = 4 * 60_000;
 
@@ -138,18 +140,18 @@ export class CloudView implements CustomLayerInterface {
     // the middle of the ground in view: a low camera looking far ahead keeps the ground before it, not the horizon
     for (const y of [0, -0.35, -0.7, -1]) { at = groundAt(p, 0, y); if (at) break; }
     at ??= eye;
-    const half = Math.min(1000, Math.max(330, p.heightKm * 0.95)), d = kmBetween(at, eye), most = half * 0.55;
+    const half = Math.min(1300, Math.max(330, p.heightKm * 0.95)), d = kmBetween(at, eye), most = half * 0.55;
     if (d > most) { const k = most / d; at = [0, 1, 2].map((i) => eye[i] + (at![i] - eye[i]) * k) as unknown as V3; const l = Math.hypot(at[0], at[1], at[2]); at = [at[0] / l, at[1] / l, at[2] / l]; }
     const [lon, lat] = lonLatOf(at), was = this.frame, halfWas = was ? was.halfX * EARTH_KM : 0;
-    if (p.heightKm > 2600) { if (was) { this.frame = null; this.r?.drop("close"); this.r?.drop("rainNear"); this.kept.delete("close"); this.kept.delete("rainNear"); this.times.close = null; this.redraw(); this.said(); } }
+    if (p.heightKm > CLOSE_KM) { if (was) { this.frame = null; this.r?.drop("close"); this.r?.drop("rainNear"); this.kept.delete("close"); this.kept.delete("rainNear"); this.times.close = null; this.redraw(); this.said(); } }
     else if (!was || kmBetween(at, was.c) > halfWas * 0.3 || half > halfWas * 1.5 || half < halfWas * 0.55) { this.frame = frameAt(lon, lat, half); this.frameAtLonLat = [lon, lat]; this.askClose(); }
     this.aimRain(lon, lat, p.heightKm);
   }
   private aimRain(lon: number, lat: number, heightKm: number): void {
     const over = lon > GRID.west - 6 && lon < GRID.west + GRID.w * GRID.step + 6 && lat > GRID.north - GRID.h * GRID.step - 5 && lat < GRID.north + 5;
-    const seen = heightKm < 2600 ? over : heightKm < 30000 && lon > -150 && lon < -45 && lat > 0 && lat < 65;
+    const seen = heightKm < CLOSE_KM ? over : heightKm < 30000 && lon > -150 && lon < -45 && lat > 0 && lat < 65;
     if (!seen) return;
-    const close = heightKm < 2600 && !!this.frame, half = Math.min(this.budget.rainNear, Math.max(260, heightKm * 0.8));
+    const close = heightKm < CLOSE_KM && !!this.frame, half = Math.min(this.budget.rainNear, Math.max(260, heightKm * 0.8));
     const levels = this.o.lean ? 6 : close ? HEIGHTS.first.length + HEIGHTS.more.length : 6;
     const near = close ? { frame: frameAt(lon, lat, half), n: this.budget.rainNear } : null, slot = Math.floor(this.now() / (this.o.lean ? 900_000 : 300_000));
     const key = `${slot},${levels},${near ? `${this.frame!.c.map((v) => v.toFixed(3)).join()}` : ""}`;

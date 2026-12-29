@@ -194,7 +194,7 @@ export class CloudRenderer {
     gl.uniform1i(p.at("steps"), sharp ? b.steps : b.movingSteps);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
     gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
-    const over = pose.heightKm; gl.uniform1f(p.at("dense"), 1 + 3.5 * Math.min(1, Math.max(0, (40 - over) / 34))); gl.uniform1f(p.at("reach"), over > 400 ? 1e6 : Math.sqrt(12742 * over) + 480);
+    const over = pose.heightKm; gl.uniform1f(p.at("dense"), 1 + 3.5 * Math.min(1, Math.max(0, (40 - over) / 34))); gl.uniform1f(p.at("rim"), pose.flat ? 0 : 0.42 * Math.min(1, Math.max(0, (over - 80) / 400))); gl.uniform1f(p.at("reach"), over > 400 ? 1e6 : Math.sqrt(12742 * over) + 480);
     gl.uniform1f(p.at("seed"), sharp ? (pass * 0.618034) % 1 : (this.seed = (this.seed + 0.618034) % 1));
     this.square(p, "closeAt", this.squares.close); this.square(p, "rainAt", this.squares.rain); this.square(p, "rainNearAt", this.squares.rainNear);
     const units: Array<[string, number]> = [["world", gl.TEXTURE_CUBE_MAP], ["low", gl.TEXTURE_CUBE_MAP], ["close", gl.TEXTURE_2D], ["sure", gl.TEXTURE_2D], ["rain", gl.TEXTURE_3D], ["rainNear", gl.TEXTURE_3D], ["noise", gl.TEXTURE_3D]];

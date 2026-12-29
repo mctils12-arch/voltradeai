@@ -89,6 +89,7 @@ uniform float u_pixel;    // how wide a small pixel is per km of distance
 uniform float u_nearKm;   // cloud nearer than this is thinned: no view is ever plain fog
 uniform float u_seed;
 uniform float u_dense;    // seen from close by, a cloud is as solid as from below: more than its thinness from space says
+uniform float u_rim;      // how much darker cloud is at the Earth's edge
 uniform float u_reach;    // the horizon, km: cloud there melts into the air
 uniform samplerCube u_world; // top, density, base, low cloud underneath
 uniform samplerCube u_low;   // where low cloud starts, the ground, the freezing height
@@ -227,6 +228,8 @@ void main() {
         // far off, air stands between
         float haze = (1.0 - exp(-t / 420.0)) * (1.0 - smoothstep(20.0, 160.0, u_height));
         col = mix(col, mix(vec3(0.24, 0.29, 0.42), vec3(0.62, 0.72, 0.86), day), haze * 0.7);
+        // the map lays its own bright air over the Earth's edge: cloud there leaves room for it
+        col *= 1.0 - u_rim * smoothstep(0.55, 1.0, 1.0 - abs(dot(d, rd)));
         float aStep = 1.0 - exp(-sig * ds);
         sum += clear * aStep * col;
         far += clear * aStep * t; weight += clear * aStep;
@@ -236,8 +239,9 @@ void main() {
     }
     t0 = t1; here = next;
   }
-  float hidden = 1.0 - clear;
-  o_color = vec4(sum, hidden);
+  // a little more contrast than a plain sum: veils stay veils, thick cloud is cloud
+  float seen = 1.0 - clear, hidden = mix(seen, seen * seen * (3.0 - 2.0 * seen), 0.65);
+  o_color = vec4(sum * (hidden / max(seen, 1e-4)), hidden);
   o_far = vec4(weight > 0.0 ? clamp(log2(far / weight * 16.0 + 1.0) / 20.0, 0.0, 1.0) : 1.0, 0.0, 0.0, 1.0);
 }`;
 

@@ -47,7 +47,7 @@ export function cloudCard(s: SpotReading, lon: number, lat: number, units: UnitS
   const rain = s.rain && s.rain.dbz >= 10 ? s.rain : null, low = Math.max(0, s.baseM);
   return {
     kind: "weather",
-    title: s.cloud ? `Cloud from ${s.from === BASE_FROM.airport ? "" : "about "}${h(low)} up to about ${h(s.topM)}` : rain ? "Rain, with little cloud seen above it" : "Little or no cloud here",
+    title: s.cloud ? `Cloud, ${h(low).replace(/ \D+$/, "")} to ${h(s.topM)}` : rain ? "Rain, with little cloud seen above it" : "Little or no cloud here",
     subtitle: rain ? `${rainWords(rain.dbz)[0].toUpperCase()}${rainWords(rain.dbz).slice(1)} at ${at(rain.atMs)}` : `Seen from space at ${at(s.skyAtMs)}`,
     peek: s.cloud ? `Base ${s.from === BASE_FROM.airport ? "measured" : "estimated"}, seen ${fmtClock(s.skyAtMs, clock)}` : `Seen ${fmtClock(s.skyAtMs, clock)}`,
     stats: s.cloud ? [{ label: "BASE", value: h(low) }, { label: "TOP", value: h(s.topM) }, { label: "BASE IS", value: s.from === BASE_FROM.airport ? "measured" : "estimated" }] : [],
