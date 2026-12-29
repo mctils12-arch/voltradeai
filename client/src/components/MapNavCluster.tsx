@@ -136,8 +136,8 @@ interface MapNavClusterProps {
    *  zoom or the tilt */
   heldGlide?: { current: HeldGlide | null };
   /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
-   *  step (lib/air/planeTag) */
-  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
+   *  step (lib/air/planeTag). `craftZoom`: how close it is to the craft, as a zoom */
+  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }, craftZoom: number) => void;
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -494,7 +494,7 @@ export default function MapNavCluster({
           ...(fc ? { elevation: fc.elevM } : {}),
           ...(pad ? { padding: pad } : {}),
         } as any);
-        if (ft) aimedRef.current?.(ft);
+        if (ft) aimedRef.current?.(ft, rig.cur.zoom);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):
         // maplibre's _applyUpdatedTransform elevates a camera that would
         // land inside the mesh by CORRECTING pitch/zoom — but this rig

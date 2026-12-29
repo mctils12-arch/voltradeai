@@ -290,6 +290,18 @@ test("a zoom that is one is passed on exactly", () => {
   assert.equal(rideZoom(11, 11), 11);
 });
 
+test("Inspect lasts through a tilt beside a plane in the air: the distance is the camera's own word, not worked back from the map", () => {
+  // 60 m from a light plane 700 m up, tilted to 84: the way to the ground behind it is a hundred times longer, and what
+  // the map's zoom gives back is a third of that way, five levels off
+  const camPx = 709, lat = 35, near = zoomAtCamMeters(60, lat, camPx);
+  const c = planeCamera({ lng: -81, lat, altM: 700, bearing: 0, pitch: 84, craftZoom: near, camPx, globeAt: () => 0 });
+  assert.ok(near - planeZoomFromMap(c.zoom, lat, 700, 84, camPx) > 5);
+  const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(page, /const planeCloseness = \(\): number \| null => \(performance\.now\(\) - craftZoomRef\.current\.atMs < 1000 \? craftZoomRef\.current\.zoom : null\);/);
+  assert.match(page, /const onFollowFrame = \(at: PlaneTarget, craftZoom: number\) => \{\s*craftZoomRef\.current = \{ zoom: craftZoom/);
+  assert.match(page, /if \(!on \|\| heldGlideRef\.current\) return; \/\/ on its way/);
+});
+
 test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
   const body = (from: string, to: string) => {

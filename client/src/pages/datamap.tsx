@@ -480,7 +480,7 @@ import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPaddi
 import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
 import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
-import { centreHeight, CLOSEST_LENGTH_M, groundBehind, planeZoomFromMap, zoomAtLength, type HeldGlide } from "@/lib/planeCamera";
+import { centreHeight, CLOSEST_LENGTH_M, groundBehind, zoomAtLength, type HeldGlide } from "@/lib/planeCamera";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
@@ -5896,7 +5896,7 @@ export default function DataMapPage() {
   // INSPECT for the open plane or ship, as a satellite's card has it: the camera moves in until the craft fills what the
   // cards leave free; pressed again it stands back. The craft keeps its real size against the ground (Mike, 2026-12-28)
   const shipLayerRef = useRef<VesselLayer | null>(null);
-  const inspectRef = useRef<{ id: string; back: number; craftBack?: number; pitch: number } | null>(null);
+  const inspectRef = useRef<{ id: string; back: number; pitch: number; /** the way in to a plane; from where, once it has begun */ way?: HeldGlide } | null>(null);
   const heldGlideRef = useRef<HeldGlide | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const selectedShip = () => (detailRef.current?.kind === "vessel" ? String(detailRef.current.trailId ?? "") || null : null);
@@ -5906,18 +5906,17 @@ export default function DataMapPage() {
     if (!v) heldGlideRef.current = null;
     shipLayerRef.current?.setSelected(selectedShip());
   };
-  /** how close the camera is to the selected plane, as a zoom: tilting leaves it alone, though the map's own zoom falls with it */
-  const planeCloseness = (): number | null => {
-    const map = mapRef.current, p = planeTargetRef.current();
-    const camPx = (map?.transform as { cameraToCenterDistance?: number } | undefined)?.cameraToCenterDistance || 1000;
-    return map && p ? planeZoomFromMap(map.getZoom(), p.lat, (p.elevM ?? 0) - centreHeight(map as never), map.getPitch(), camPx) : null;
-  };
+  /** how close the held camera is to its plane, as a zoom, by its own word: tilting leaves it alone, though the map's own
+   *  zoom falls with it. Null when no camera holds a plane. Worked back from the map's zoom it is lost beside a plane in
+   *  the air: a few parts in ten thousand of the way to the ground */
+  const craftZoomRef = useRef({ zoom: NaN, atMs: -Infinity });
+  const planeCloseness = (): number | null => (performance.now() - craftZoomRef.current.atMs < 1000 ? craftZoomRef.current.zoom : null);
   const toggleInspect = () => {
     const map = mapRef.current, d = detailRef.current, pos = selectedLonLat() ?? shipLayerRef.current?.getSelectedLonLat();
     if (!map || !d || !pos) return;
     const plane = d.kind === "aircraft", on = inspectRef.current;
     const zoom = map.getZoom(), pitch = Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
-    const now: NonNullable<typeof inspectRef.current> = on ?? { id: String(d.trailId), back: zoom, craftBack: plane ? planeCloseness() ?? undefined : undefined, pitch: map.getPitch() };
+    const now: NonNullable<typeof inspectRef.current> = on ?? { id: String(d.trailId), back: zoom, pitch: map.getPitch() };
     if (!on) setInspect(now);
     if (plane) {
       // the rig rides the plane all the way in: at 500 knots a flight to where it was arrives beside it
@@ -5925,8 +5924,8 @@ export default function DataMapPage() {
       map.stop();
       if (!flightFollowRef.current) setCentred({ plane: true });
       heldGlideRef.current = on
-        ? { zoom: on.craftBack ?? on.back, pitch: on.pitch, ms: 1200, done: () => { if (inspectRef.current === on) setInspect(null); } }
-        : { fill: INSPECT_FILL, pitch, ms: 1600, done: (g) => { now.craftBack = g.from!.zoom; } };
+        ? { zoom: on.way?.from?.zoom ?? on.back, pitch: on.pitch, ms: 1200, done: () => { if (inspectRef.current === on) setInspect(null); } }
+        : (now.way = { fill: INSPECT_FILL, pitch, ms: 1600 });
       return;
     }
     const at = { lng: pos.lon, lat: pos.lat }, camPx = (map.transform as { cameraToCenterDistance?: number }).cameraToCenterDistance || 1000;
@@ -5947,8 +5946,9 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current; if (!map || !inspecting) return;
     const over = () => {
-      const on = inspectRef.current, close = on?.craftBack != null ? planeCloseness() : null;
-      if (on && (close != null ? close < on.craftBack! - 0.5 : map.getZoom() < on.back - 0.5)) setInspect(null);
+      const on = inspectRef.current, from = on?.way?.from?.zoom, close = from != null ? planeCloseness() : null;
+      if (!on || heldGlideRef.current) return; // on its way
+      if (close != null ? close < from! - 0.5 : map.getZoom() < on.back - 0.5) setInspect(null);
     };
     map.on("zoomend", over);
     return () => { map.off("zoomend", over); };
@@ -6346,7 +6346,8 @@ export default function DataMapPage() {
   };
   /** the camera moves a held plane: one step puts both where they belong (lib/air/planeTag) */
   const heldPlaneRef = useRef(new HeldPlane<PlaneTarget>());
-  const onFollowFrame = (at: PlaneTarget) => {
+  const onFollowFrame = (at: PlaneTarget, craftZoom: number) => {
+    craftZoomRef.current = { zoom: craftZoom, atMs: performance.now() };
     if (at.replay) updateFlightMarker();
     else if (at.drawn) { heldPlaneRef.current.set(at); updateFlightTail(); }
   };

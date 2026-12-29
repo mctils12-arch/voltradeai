@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, third Chrome round; 20:58 ET) [REPAIR] — Inspect holds while tilting beside a plane in the air, and a card's name stays beside its grip (datamap.tsx, MapNavCluster.tsx, index.css)
+SEEN IN CHROME, live v1.0.1943 (#2275): a CRJ-900 on a taxiway and an A321 on final at Charlotte stand and fly at the right height, card and tag agree; a trail starts at its takeoff. This branch's build: an H135 and a Cherokee in the air, a Learjet 31 on the ground, still, in Inspect and tilted to 84 degrees: whole ground with the time bar open, 32 to 48 frames a second.
+FOUND: 1. Inspect ended by itself when the map was tilted beside a plane in the air. The repair of the first round had only been tried on parked planes: the distance was worked back from the map's zoom, and beside a plane that is lost against the way to the ground. The camera now says how close it is. 2. On cards with a long second line the grip stood alone above the name.
+MEMORY, live v1.0.1930, following one jet for 3 minutes, every graphics object counted: buffers 6.6 to 8.2 MB (the wall under the track included, 1,199 to 1,221 points), so the wall is not what grows. Pictures: 154 MB on opening, 495 when the 3D ground is up, 650 after 100 s, then level. Of these 288 MB are the 18 ground pictures of 2,048 x 2,048 (MapLibre keeps up to 30: 480 MB). No context lost.
+ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, landings without a signal, by calculation; 20:36 ET) [REPAIR] — A landing nobody hears ends on its field, also on a hilltop (client/src/lib/air/gapFlight.ts, fleetMotion.ts)
 ASK (coordinator, 20:31 ET): the lost signal landing had only been tried at one shape of airport.
 TRIED: 15 made-up approaches in the shape of real fields (over water, on a hilltop, at 2,400 to 4,000 m, short city runways, a grass strip, hills at the legal limit, a runway going uphill), a report every 5 or 15 s, heights 10 m too low or too high, the last report at every second from 70 s before touchdown to 2 s after: 8,760 landings through the site's own code. Made-up flights, not recorded ones: it finds wrong logic, not how good the numbers are.
