@@ -40,6 +40,7 @@ import { VT_HAZE_GLSL, bindHaze, hazeOf, hazeUniforms, type HazeUniforms } from 
 import { VT_NEAR_GLSL, NearFrame, bindNear, nearUniforms, type NearUniforms, inDoubles, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
 import { isOverloaded, type TierReading } from '../deviceTier.js';
+import { FAR_MAX_PX } from '../models/vtm2.js';
 import { CraftField, chooseClose, viewMargin, metresPerPx, craftFloorPx, craftTriangleBudget, craftTris, cssPixelRatio, planCraft, requestCraft, type CraftCandidate, type CraftItem } from '../models/craftField.js';
 import { paintedModelFor, type AirModel } from '../models/airTypes.js';
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
@@ -931,7 +932,7 @@ export class AirLayer implements CustomLayerInterface {
     // while the planes are stepped, each step asks for its own plan: none in between
     if (t - this.craftPlanAt < (t - this.steppedAt < 2 * AIR_GLIDE_STEP_MS ? 2 * AIR_GLIDE_STEP_MS : CRAFT_PLAN_MS)) return;
     this.craftPlanAt = t;
-    const zoom = this.map.getZoom(), cands: CraftCandidate[] = [];
+    const zoom = this.map.getZoom(), ratio = cssPixelRatio(this.map, bufferW), cands: CraftCandidate[] = [];
     for (let i = 0; i < this.count; i++) {
       const m = this.models[i]; if (!m) continue;
       const b = i * AIR_INST_STRIDE, c = projectFrameClip(this.frame, glidedX(inst, b, dtSec), glidedY(inst, b, dtSec), inst[b + 2] * this.altScale, _pickClip);
@@ -939,20 +940,21 @@ export class AirLayer implements CustomLayerInterface {
       const x = c[0] / c[2], y = c[1] / c[2];
       const el = this.map.getCanvas(), px = metresPerPx(zoom, this.map.getCenter().lat);
       if (Math.abs(x) > viewMargin(m.lengthM, px, el.clientWidth) || Math.abs(y) > viewMargin(m.lengthM, px, el.clientHeight)) continue;
-      cands.push({ model: m.model, lengthM: m.lengthM, index: i, d2: x * x + y * y, ground: inst[b + 4] === AIR_BAND.GROUND });
+      const ground = inst[b + 4] === AIR_BAND.GROUND;
+      cands.push({ model: m.model, lengthM: m.lengthM, index: i, d2: x * x + y * y, ground, far: Math.max(craftFloorPx(zoom, m.lengthM, ground ? "ground" : "air", px), m.lengthM / px) * ratio <= FAR_MAX_PX });
     }
     cands.sort((p, q) => p.d2 - q.d2);
     const loaded = cands.filter((c) => requestCraft(c.model, wake));
     const ready = loaded.length && this.craft.prepare(gl, args, this.map, wake) ? loaded : [];
     const tier = ((globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier) ?? 'full';
     const plan = planCraft(ready, craftTriangleBudget(tier, isOverloaded()), zoom >= CRAFT_HI_ZOOM, craftTris);
-    const ratio = cssPixelRatio(this.map, bufferW), centre = this.map.getCenter(), ref = lonLatToMercator(centre.lng, centre.lat);
+    const centre = this.map.getCenter(), ref = lonLatToMercator(centre.lng, centre.lat);
     const skip = new Uint8Array(this.count), items: CraftItem[] = [], mpp = metresPerPx(zoom, centre.lat);
     const close = chooseClose(plan, (i) => (this.models[i] as AirModel).lengthM / mpp, (i) => (this.models[i] as AirModel).model, tier === 'minimal' || isOverloaded(), wake);
-    for (const { index: i, hi } of plan) {
+    for (const { index: i, hi, far } of plan) {
       const b = i * AIR_INST_STRIDE, m = this.models[i] as AirModel, ground = inst[b + 4] === AIR_BAND.GROUND;
       skip[i] = 1;
-      items.push({ model: m.model, mercX: inst[b], mercY: inst[b + 1], altM: inst[b + 2], headingDeg: inst[b + 3], climb: inst[b + 8], velX: inst[b + 6], velY: inst[b + 7], ground, scaleX: 1, scaleY: 1, floorPx: craftFloorPx(zoom, m.lengthM, ground ? "ground" : "air", mpp) * ratio, band: inst[b + 4], paint: m.painted?.paint, hi, close: close.has(i) });
+      items.push({ model: m.model, mercX: inst[b], mercY: inst[b + 1], altM: inst[b + 2], headingDeg: inst[b + 3], climb: inst[b + 8], velX: inst[b + 6], velY: inst[b + 7], ground, scaleX: 1, scaleY: 1, floorPx: craftFloorPx(zoom, m.lengthM, ground ? "ground" : "air", mpp) * ratio, band: inst[b + 4], paint: m.painted?.paint, hi, far, close: close.has(i) });
     }
     this.craft.setItems(items, ref.x, ref.y);
     this.craftDrawn = items.length;

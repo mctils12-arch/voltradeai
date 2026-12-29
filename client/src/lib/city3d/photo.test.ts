@@ -64,7 +64,7 @@ test("photos stop at open water: every place beside a river has its outlines, an
     assert.ok(want > 5e5 && Math.abs(tri - want) < want * 0.01, `${set.id}: ${Math.round(tri)} of ${Math.round(want)} square metres`);
   }
   const wet = (id: string, x: number, y: number) => { const { at, index } = waterMesh(PHOTO_WATER[id]); for (let i = 0; i < index.length; i += 3) { const s = [0, 1, 2].map((k) => { const a = index[i + k] * 3, b = index[i + ((k + 1) % 3)] * 3; return Math.sign((at[b] - at[a]) * (y - at[a + 1]) - (at[b + 1] - at[a + 1]) * (x - at[a])); }); if (s[0] === s[1] && s[1] === s[2]) return true; } return false; };
-  assert.ok(wet("canary", -800, 0) && !wet("canary", 0, 100) && wet("london", 0, -500) && !wet("london", 0, 100), "the Thames twice, and the streets beside them");
+  assert.ok(wet("downtown", 0, -1500) && !wet("downtown", 0, 0) && wet("canary", -800, 0) && !wet("canary", 0, 100) && wet("london", 0, -500) && !wet("london", 0, 100), "the harbor, the Thames twice, and the streets beside them");
 });
 
 test("a lens never folds back into its own picture, and slanted faces pick their photo pixel by pixel", () => {
