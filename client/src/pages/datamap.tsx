@@ -3279,7 +3279,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         onFocusBody: (id) => { if (id) openSpaceCardRef.current("spacebody", id); },
         onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
         // SELECTION IS STICKY here too: a tap on nothing folds the card, "Clear selection" ends it
-        onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
+        // (with no card there is nothing to fold: the ground you are over brings its own back)
+        onEmptyTap: (ground) => { if (detailRef.current) setDetailMin(true); else if (ground) openSpaceCardRef.current("spacebody", ground); },
         onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
         bearingDeg: enteredAt,
         onView: setSpaceView,

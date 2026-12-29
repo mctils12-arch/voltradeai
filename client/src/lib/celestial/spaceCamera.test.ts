@@ -31,7 +31,7 @@ test.before(() => {
 test.after(() => { for (const [k, d] of Object.entries(kept)) if (d) Object.defineProperty(G, k, d as PropertyDescriptor); else delete G[k]; });
 
 const W = 1440, H = 900, DEG = Math.PI / 180;
-interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number, button?: number): void; twice(x: number, y: number, shift?: boolean): void; tap(x: number, y: number, type?: string): void; said: { site: string[]; body: string[]; empty: number; views: (SpaceView | null)[]; captions: SpaceCaption[] } }
+interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number, button?: number): void; twice(x: number, y: number, shift?: boolean): void; tap(x: number, y: number, type?: string): void; said: { site: string[]; body: string[]; empty: number; ground?: string; views: (SpaceView | null)[]; captions: SpaceCaption[] } }
 /** the stand-in's ground height, metres, and how tall it says a lander stands, CSS px. */
 const ground = { m: 0, tall: 0, tell: () => { /* the Moon says it has changed */ } };
 async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig> {
@@ -45,7 +45,7 @@ async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig>
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
     timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never,
     getMapSeam: () => ({ zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() { /* */ }, recenterMap() { /* */ }, onExitToMap() { /* */ },
-    onFocusSite: (id) => { if (id) said.site.push(id); }, onFocusBody: (id) => { if (id) said.body.push(id); }, onEmptyTap: () => { said.empty++; },
+    onFocusSite: (id) => { if (id) said.site.push(id); }, onFocusBody: (id) => { if (id) said.body.push(id); }, onEmptyTap: (g) => { said.empty++; said.ground = g; },
     onView: (v) => { said.views.push(v); }, onCaption: (c) => { said.captions.push(c); },
     ...more,
   });
@@ -180,6 +180,33 @@ test("a tap on bare ground or empty space opens nothing and says so; on the body
   s.said.body.length = 0; s.said.site.length = 0; s.said.empty = 0;
   s.tap(W / 2 - 300, H / 2 + 260);
   assert.deepEqual([s.said.body.length, s.said.site.length, s.said.empty], [0, 0, 1], "low over it, the ground is ground");
+  s.h.dispose();
+});
+
+test("OWNER 2026-12-29 (click X on the moon card, it shoots me off the moon): no tap on the sky moves the camera", async () => {
+  const s = await rig();
+  for (const go of ["moon", "mars"]) {
+    s.h.flyTo(go); s.run(8000);
+    const seen = (): number[] => { const st = s.h.getState(), b = st.bodies.find((q) => q.id === go)!; return [b.screenX, b.screenY, b.discPx, st.distM].map(Math.round); };
+    const was = seen(), st = s.h.getState();
+    s.said.body.length = s.said.site.length = s.said.empty = 0;
+    for (const [x, y] of [[W - 6, 6], [6, H - 6], [W - 6, H - 6]]) { s.tap(x, y, "touch"); s.run(400); }
+    assert.equal(s.said.empty, 3, `${go}: each was a tap on the sky (${JSON.stringify(st.labelRects.length)} names)`);
+    assert.equal(s.said.ground, undefined);
+    assert.equal(s.h.getState().focusId, go);
+    assert.deepEqual(seen(), was, `${go} stays where it is`);
+  }
+  // the second half of a double tap on a card's X is not for what lies under the card
+  s.h.flyTo("moon"); s.run(8000);
+  const m = s.h.getState().bodies.find((b) => b.id === "moon")!;
+  s.h.setPadding({ left: 0, top: 0, right: 0, bottom: 200 });
+  s.said.body.length = s.said.site.length = s.said.empty = 0;
+  s.tap(m.screenX, m.screenY); s.run(200);
+  assert.deepEqual([s.said.body.length, s.said.site.length, s.said.empty], [0, 0, 0]);
+  // low over it, the ground says whose it is, so the page can bring its card back
+  s.h.flyToSite("luna9"); s.run(8000);
+  s.tap(W / 2 - 300, H / 2 + 200);
+  assert.equal(s.said.ground, "moon");
   s.h.dispose();
 });
 

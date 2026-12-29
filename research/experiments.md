@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, on his phone: "when I click X on the moon card, it shoots me off the moon") [REPAIR] — A TAP ON THE SKY NO LONGER THROWS YOU OFF THE BODY YOU ARE AT (client/src/lib/celestial/spaceFrame.ts, datamap.tsx, mapClear.css) (v1.0.2017)
+- **Cause, reproduced in a test.** A tap on empty space let go of the body and turned the camera to the Sun. On a phone the card's X stands over the sky, so a second tap on it, or one just beside it, did that. The same for the folded card's X: once it was gone the "home" button slid down into its place, so a second tap flew back to the Earth. X itself never moved the camera, which is why it only happened sometimes.
+- **Fix.** Empty space moves nothing, for every body. A tap within 0.35 s of a card opening or closing is not for the view. On a phone the home button stands above the compass, clear of the X. With no card open, a tap on the ground brings the body's card back.
+- **Leaving** is the home button, Escape on a keyboard, or a tap on the Earth.
+- Tests: the sky tap on the Moon and Mars (red before: focus went to the Sun), the second half of a double tap, the ground's own body.
+- **Not checked:** a real phone.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
