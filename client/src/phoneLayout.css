@@ -168,6 +168,16 @@
   }
   .vt-trade-lookup .vt-lookup-box .vt-help { width: 44px; min-width: 44px; height: 44px; margin: 0; border: 0; font-size: 18px; }
   .vt-trade-lookup .vt-lookup-box button[type="submit"]:disabled { opacity: 0.5; }
+  /* one panel on its own (News, Research): the look-up box, squeezed to 22 px at the end of that panel's bar,
+     has a line to itself. The bar's words name the panel, which its own head does, and the Escape key. */
+  .vt-bot-area-centre > .vt-bot-row > span:has(> .vt-lookup-box) { flex: 1 1 100%; margin-left: 0 !important; }
+  .vt-bot-area-centre > .vt-bot-row:has(.vt-lookup-box) > span:not(:has(.vt-lookup-box)) { display: none; }
+  .vt-bot-area-centre > .vt-bot-row .vt-lookup-box { display: flex; gap: 8px; }
+  .vt-bot-page[data-world="trade"] .vt-bot-area-centre > .vt-bot-row .vt-lookup-box input {
+    flex: 1 1 0; min-width: 0; width: auto; max-width: none; height: 44px; padding: 0 12px; font-size: 16px;
+    background: var(--bg-card); border: 1px solid var(--border); }
+  .vt-bot-area-centre > .vt-bot-row .vt-lookup-box :is(button[type="submit"], .vt-help) {
+    min-width: 44px; height: 44px; margin: 0; border: 0; font-size: 18px; }
   :is(.vt-bot-stack, .vt-bot-grid) > .vt-bot-kpi[data-empty="true"] { display: none; }
 
   /* THE LAYERS PANEL: its labels were 8.5 to 10.5 px and a layer's name, which

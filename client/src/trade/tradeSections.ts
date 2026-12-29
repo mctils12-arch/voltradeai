@@ -49,7 +49,8 @@ export function readTradeAddress(hash: string): TradeAddress | null {
   const tab = SECTIONS.find((s) => s.tab === root)?.tab;
   if (!tab) return null;
   if (tab !== "analyze") return { tab, section: null, sym: normalizeTicker(a) };
-  return { tab, section: SECTIONS.find((s) => s.tab === "analyze" && s.section === a)?.section ?? null, sym: normalizeTicker(b) };
+  const section = SECTIONS.find((s) => s.tab === "analyze" && s.section === a)?.section ?? null;
+  return { tab, section, sym: normalizeTicker(section || b ? b : a) }; // "#/analyze/AAPL" names a stock, no section
 }
 
 /** The address names the section on the screen (whatever its symbol). */

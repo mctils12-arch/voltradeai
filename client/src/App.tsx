@@ -21,6 +21,7 @@ import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
 import CameraWallPage from "@/pages/cameraWall";
 import { openShortLink } from "../../shared/shortLinks";
+import PlanesPage from "@/pages/planes";
 import { Component, ReactNode, useState, useEffect, useLayoutEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -172,6 +173,8 @@ function AppShell() {
       <Route path="/trade/:id/:sym" component={ShortLinkRoute} />
       <Route path="/app" component={AppDashboard} />
       <Route path="/app/:rest*" component={AppDashboard} />
+      <Route path="/planeapp" component={PlanesPage} />
+      <Route path="/planeapp/:rest*" component={PlanesPage} />
       {/* Anything else says so; it used to show the front page with no word */}
       <Route component={NotFoundPage} />
     </Switch>

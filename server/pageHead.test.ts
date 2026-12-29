@@ -33,8 +33,8 @@ test("the head goes into the real index.html, escaped, and the front page keeps 
   assert.match(issue, /<link rel="canonical" href="https:\/\/example\.test\/newsletter\/first">/);
   const front = withHead(INDEX, head("/"), ORIGIN);
   assert.equal(/<title>[^<]*/.exec(front)?.[0], /<title>[^<]*/.exec(INDEX)?.[0]);
-  assert.match(front, /og:image" content="https:\/\/example\.test\/landing\/share\.jpg"/);
-  assert.ok(fs.existsSync(new URL("../client/public/landing/share.jpg", import.meta.url)));
+  assert.match(front, /og:image" content="https:\/\/example\.test\/share\.jpg"/);
+  assert.ok(fs.existsSync(new URL("../client/public/share.jpg", import.meta.url)));
   for (const p of ["/login", "/admin", "/nope"]) assert.match(withHead(INDEX, head(p), ORIGIN), /<meta name="robots" content="noindex">/, p);
   assert.doesNotMatch(front, /noindex/);
 });

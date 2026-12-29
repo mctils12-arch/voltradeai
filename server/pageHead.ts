@@ -17,9 +17,10 @@ export function headFor(pathname: string, issues: () => readonly Issue[]): Head 
   const p = flat(pathname);
   if (p === "/") return { status: 200, canonical: "/" };
   if (p === "/app" || p.startsWith("/app/")) return { status: 200, canonical: "/app" };
-  const page = Object.hasOwn(PAGES, p) ? PAGES[p] : undefined;
+  const own = p.startsWith("/planeapp/") ? "/planeapp" : p; // its lists have addresses of their own
+  const page = Object.hasOwn(PAGES, own) ? PAGES[own] : undefined;
   if (page) {
-    return { status: 200, title: `${page.name} | ${SITE_NAME}`, description: page.about, canonical: p, ...(page.personal ? { noindex: true as const } : {}) };
+    return { status: 200, title: `${page.name} | ${SITE_NAME}`, description: page.about, canonical: own, ...(page.personal ? { noindex: true as const } : {}) };
   }
   const slug = /^\/newsletter\/([^/]+)$/.exec(p)?.[1];
   if (slug) {
@@ -50,7 +51,7 @@ export function withHead(html: string, head: Head, origin: string): string {
   }
   own.push(
     `<meta property="og:site_name" content="${SITE_NAME}">`, '<meta property="og:type" content="website">',
-    `<meta property="og:image" content="${attr(origin)}/landing/share.jpg">`,
+    `<meta property="og:image" content="${attr(origin)}/share.jpg">`,
     '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">',
     '<meta property="og:image:alt" content="Live satellites over the Earth on the VolTradeAI map">',
     '<meta name="twitter:card" content="summary_large_image">',

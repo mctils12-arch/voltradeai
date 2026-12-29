@@ -14,7 +14,7 @@ export function holdGl(gl: Gl, what: string): void { held.set(gl, what); }
 export function releaseGl(gl: Gl | null | undefined): void {
   if (!gl) return;
   held.delete(gl);
-  try { gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch { /* already gone */ }
+  gl.getExtension("WEBGL_lose_context")?.loseContext(); // null once it is gone
 }
 /** What this page holds beside the map itself. */
 export const heldGl = (): string[] => Array.from(held.values());

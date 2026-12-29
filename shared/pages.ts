@@ -20,6 +20,7 @@ export const PAGES: Readonly<Record<string, SitePage>> = {
   "/careers": { name: "Careers", about: "Open roles, and how to reach us when there are none." },
   "/cameras": { name: "Camera wall", about: "Public traffic and weather cameras you picked on the map, side by side." },
   "/terms": { name: "Terms" },
+  "/planeapp": { name: "Plane tracker", personal: true },
   "/login": { name: "Sign in", personal: true },
   "/reset": { name: "Set a new password", personal: true },
   "/apikeys": { name: "API keys", personal: true },

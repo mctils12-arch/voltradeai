@@ -2,7 +2,8 @@
 // by the nearest known mine or oil and gas site (server/gemMethaneProximity.ts).
 // A count and a rate per site, not a claim that the site is the source.
 import { CopyLink } from "@/components/CopyLink";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { fmtKm, getUnits, subscribeUnits } from "@/lib/units";
 import { ArrowLeft, Cloud, ExternalLink } from "lucide-react";
 import { FeedBody, useFeed } from "@/lib/feed";
 import { dayWords } from "@/lib/dayWords";
@@ -40,6 +41,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
   const feed = useFeed<AssetStatsPayload>("/api/data/methane-plumes/asset-stats");
   const stats = feed.data?.assetStats ?? null;
   const radius = feed.data?.match_radius_km;
+  const units = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
   const [sortKey, setSortKey] = useState<SortKey>("detectionCount");
 
   const ranked = useMemo(() => {
@@ -74,7 +76,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
       {stats && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            A plume is matched to a site only when the site is close{radius ? ` (within ${radius} km)` : ""} and there is no
+            A plume is matched to a site only when the site is close{radius ? ` (within ${fmtKm(radius, 1, units)})` : ""} and there is no
             other candidate nearby. A match means the two are near each other. It does not prove that the site is the source.
           </div>
           <div className="vt-filings-sub">

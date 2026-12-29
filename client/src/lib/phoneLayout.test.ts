@@ -98,3 +98,10 @@ test("the map's layers panel on a phone: readable labels, a name a finger can hi
   assert.equal(name?.[1], name?.[2] ?? "none", "a name on two lines takes its two lines, and its tag stands under them");
   assert.match(read("../index.css"), /\.vt-layer-name \{[^}]*flex-direction: column; align-items: flex-start;/);
 });
+
+test("one trade panel on its own on a phone: the look-up box has a line and a finger's height", () => {
+  const shared = css.slice(css.indexOf(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`));
+  assert.match(read("../trade/TradePage.tsx"), /<div className="vt-bot-col vt-bot-area-centre">\s*<div className="vt-bot-row"[^\n]*\{lookupBox\}<\/span><\/div>/);
+  assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row > span:has\(> \.vt-lookup-box\) \{ flex: 1 1 100%;/);
+  assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row \.vt-lookup-box input \{[^}]*height: 44px;[^}]*font-size: 16px;/);
+});

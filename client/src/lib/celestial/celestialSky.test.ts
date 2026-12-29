@@ -389,7 +389,7 @@ function makeFakeGl() {
     getProgramParameter: () => true, getProgramInfoLog: () => "", deleteProgram: noop,
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
     createBuffer: () => ({}), bindBuffer: noop, bufferData: noop, deleteBuffer: noop,
-    viewport: noop, clearColor: noop,
+    viewport: noop, clearColor: noop, getExtension: () => null,
     clear: () => { clearCalls++; },
     disable: noop, enable: noop, blendFunc: noop, useProgram: noop,
     uniformMatrix4fv: noop, uniform3f: noop, uniform1f: noop,

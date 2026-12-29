@@ -55,6 +55,7 @@ test("the addresses people already have keep working, and other pages' are left 
   assert.deepEqual(readTradeAddress("#/analyze/smart-money/BRK.B"), { tab: "analyze", section: "smart-money", sym: "BRK.B" });
   assert.deepEqual(readTradeAddress("#/analyze"), { tab: "analyze", section: null, sym: null });
   assert.deepEqual(readTradeAddress("#/analyze/scan/spy"), { tab: "analyze", section: null, sym: "SPY" });
+  assert.deepEqual(readTradeAddress("#/analyze/AAPL"), { tab: "analyze", section: null, sym: "AAPL" }, "a stock with no section is still that stock");
   assert.deepEqual(readTradeAddress("#/scanner"), { tab: "scanner", section: null, sym: null });
   assert.deepEqual(readTradeAddress("#/news/not a symbol"), { tab: "news", section: null, sym: null });
   for (const h of ["", "#/", "#/data/filings", "#/bot/pane/x", "#/dossier/RKLB"]) assert.equal(readTradeAddress(h), null, h);
