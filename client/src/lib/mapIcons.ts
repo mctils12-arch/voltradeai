@@ -21,15 +21,34 @@ export type AircraftClass = "jet" | "turboprop" | "piston" | "helicopter" | "unk
 export type VesselClass = "tanker" | "cargo" | "passenger" | "fishing" | "tug" | "other";
 
 const JET_PREFIX = /^(B7|A3|A2|A1[0-9]|E1|E2|CRJ|GLF|G[2-6]|C25|C5[0-9]|C68|FA|F2TH|F900|LJ|H25|BD|CL3|CL6|MD8|MD9|DC9|B73|B74|B75|B76|B77|B78)/;
-const TURBOPROP_PREFIX = /^(AT4|AT7|DH8|PC12|PC24|TBM|B350|BE20|BE30|BE9|C208|D228|D328|E110|F50|SF34|SW[34]|C130|P180)/;
+const TURBOPROP_PREFIX = /^(AT4|AT7|DH8|PC12|TBM|B350|BE20|BE30|BE9|C208|D228|D328|E110|F50|SF34|SW[34]|C130|P180)/;
 const PISTON_PREFIX = /^(C1[0-9]{2}|C2[0-9]{2}|P28|PA[0-9]|BE3[0-6]|BE5[0-9]|BE76|DA4|DA6|DV20|M20|SR2|RV[0-9]|GLST|LNC)/;
 const HELI_PREFIX = /^(R22|R44|R66|EC[0-9]|H4[0-9]|H60|H64|H47|UH|AS[0-9]|AW[0-9]|B06|B407|B412|B429|S76|S92|MI[0-9]|KA[0-9])/;
+
+/** Types the prefixes above get wrong or miss, by their exact code. Without this a missed type falls to its weight
+ *  category, where every small jet is a "turboprop" (a Phenom 300 was, Chrome 2026-12-28) and a Vision Jet a "piston". */
+const EXACT: [AircraftClass, string][] = [
+  ["jet", "E50P E55P E35L E545 E550 E45X E75L E75S E390 BE40 MU30 PRM1 PC24 SF50 EA50 HDJT C700 C750 S550 GLEX GL5T GL6T GL7T GL8T " +
+    "GALX ASTR G150 GA5C GA6C GA7C GA8C HA4T WW24 SBR1 J328 BCS1 BCS3 B37M B38M B39M B3XM B461 B462 B463 RJ1H RJ70 RJ85 F28 F70 F100 " +
+    "SU95 C919 AJ27 A148 A158 AN72 DC10 DC85 DC86 DC87 MD11 L101 IL62 IL76 IL96 T154 T204 C17 C141 C5 C5M E3CF E3TF E6 P8 K35A K35E K35R " +
+    "B1 B2 B52 F4 F5 F14 F15 F16 F18 F18H F18S F22 F35 T38 HAWK L39 EUFI RFAL TOR U2"],
+  ["turboprop", "A400 AC80 AC90 AC95 AN12 AN22 AN24 AN26 AN28 AN30 AN32 AT3T AT5T AT6T AT8T B190 BE10 BE99 C2 C212 C27J C295 C30J C425 C441 CN35 " +
+    "D28T DC3T DH2T DH3T DHC6 DHC7 E120 E121 E2 E314 EPIC F27 G159 IL18 JS31 JS32 JS41 KODI L410 M600 MU2 P3 P46T PAY1 PAY2 PAY3 PAY4 " +
+    "PC21 PC6T PC7 PC9 SB20 SC7 SH33 SH36 STAR SW2 TEX2 TUCA Y12"],
+  ["piston", "AA1 AA5 AC11 AEST AN2 BE17 BE18 BE19 BE23 BE24 BE60 BE77 BL8 C310 C320 C335 C336 C337 C340 C402 C404 C411 C414 C421 C72R C77R C82R C82S C82T " +
+    "CC11 CC18 CH7A CH7B COL3 COL4 DA20 DC3 DC4 DC6 DHC2 DHC3 GA7 GA8 HUSK J3 J5 L4 NAVI P210 P32R P32T S22T T206 T210 TB20 TB21 TOBA"],
+  ["helicopter", "A109 A119 A129 A139 A149 A169 A189 ALO2 ALO3 B105 B212 B222 B230 B427 B430 B47G B505 BK17 EH10 EN28 EN48 EXPL G2CA GAZL H269 " +
+    "H500 H53 H53S LYNX NH90 PUMA S61 S64 TIGR"],
+];
+const EXACT_CLASS = new Map<string, AircraftClass>(EXACT.flatMap(([cls, codes]) => codes.split(" ").map((c) => [c, cls] as [string, AircraftClass])));
 
 export function classifyAircraft(type?: string | null, category?: string | null): AircraftClass {
   const cat = String(category || "").toUpperCase();
   if (cat === "A7") return "helicopter";
   const t = String(type || "").toUpperCase();
   if (t) {
+    const exact = EXACT_CLASS.get(t);
+    if (exact) return exact;
     if (HELI_PREFIX.test(t)) return "helicopter";
     if (TURBOPROP_PREFIX.test(t)) return "turboprop";
     if (PISTON_PREFIX.test(t)) return "piston";
