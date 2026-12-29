@@ -17,10 +17,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/offshorePlatforms.test.ts`.
 
-<<<<<<< HEAD
 import { notPublishedRow } from "./cardText.ts";
-=======
->>>>>>> 366fbf4a0bb4a14dbbbe9497e7af2fe1c37c4185
 import { zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, statusIconExpression, statusIconName, type AssetStatus } from "./assetStatus.ts";
