@@ -3,6 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "when i zoon into the moon it does this weird turny thing"; "how are we drawing the lines in space are they like that not curved ?") [REPAIR] — ZOOMING INTO THE MOON NO LONGER TURNS THE VIEW, AND ORBITS ARE CURVES AT ANY ZOOM (client/src/lib/celestial/{surfaceNav,spaceFrame,orbitPath}.ts, orbitCurve.ts new) (v1.0.1983)
+TERRITORY: T-CLIENT, the space view, and one number of the satellite track. No server file, no data source.
+FOUND by driving the real space view in node with a stand-in Moon that writes down its camera (now spaceCamera.test.ts):
+1. A landing site is reached leaning 48 degrees. That lean was kept and only faded with height, so every later zoom in, anywhere, leaned over by itself again: 0 to 46 degrees, with the ground under the camera moving 20 degrees of latitude.
+2. "Level" is measured from the ecliptic pole. Over a pole that has no direction: tapping Intuitive Machines 2 or zooming there spun the ground, 50 degrees in one frame at worst.
+3. The flight from Earth went past the Moon and looked back: the Moon was off the screen for 85% of it and arrived over the far side, where almost nothing landed.
+4. A cursor near the edge of the disc rolled the globe 15 degrees a wheel notch.
+5. On a phone any small twist in a pinch turned the view.
+CHANGED: the lean has a ceiling that falls with height and what it takes is gone; near a pole the heading takes up the turn, so the ground keeps its direction (north stays up below 35 degrees); drags go over a pole; the flight goes straight to the lit near side with the Moon on screen up to 56% of the way; the cursor's hold stops at 75% of the disc; a pinch turns only after 25 px of twist, as on the map.
+MEASURED, same drive: lean on the way back in 46 degrees to 0; worst turn in a frame near the pole 49.9 to 1.9.
+LINES: orbits were 96 or 192 points joined by straight lines, up to 206 km off the Moon's real path. orbitCurve.ts halves a piece at the real position for that moment while it would show more than a third of a pixel, only on screen. The line now runs half a period each way from the moment shown, so it goes exactly through the body and the trail is where the body came from; the join (the Moon misses its own start by 9,600 km a month) is on the far side. Trails and the grid's rings use it too.
+COST in node, 2560 x 1440, median a frame: his view of the Moon 0.2 to 0.6 ms, whole solar system 0.25 to 0.45, Jupiter at a day a second 0.27 to 0.7 to 1.0.
+SATELLITE TRACKS (lib/orbital/orbitArc.ts), drawn by the map: 181 points a turn cut the curve by 1.2 km, 7 km near the poles; 1,441 points, 20 m and 110 m, for 1.5 ms once per picked satellite. A whole group's orbits stay at 121.
+NOT CHECKED YET: on a real screen and a real phone.
+TESTS: orbitCurve 7, spaceCamera 5, surfaceNav 4 new. orbitPath's sampling functions and their tests are gone with the code.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, following FLYLAB2: "the dot at the bottom lags on the ground spot look at this") [REPAIR] — THE GROUND SPOT'S DOT MOVES WITH THE SATELLITE AND ITS LINE (client/src/lib/orbital/groundDotLayer.ts new, groundMark.ts) (v1.0.1979)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
 WHY IT LAGGED: the dot, its ring and its shade were circle layers on a geojson source given a new position every frame. In MapLibre 5.24 (geojson_source.ts, _dispatchWorkerUpdate) that is a trip to the worker and back, then a second one to build the tiles again, and newer positions are held until the first is through. The satellite and the dashed line are drawn from the frame's own position. So the dot stood where the satellite had been, longer ago on a busy map. The comment in smoothFollowFrame that none can lag another was not true for the dot.
