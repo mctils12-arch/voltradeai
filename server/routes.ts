@@ -249,6 +249,7 @@ import { accountGate } from "./accountGate";
 import { countLimiter, ipOf } from "./accountGuards";
 import { checkDiagToken } from "./diag";
 import { registerPublicGlobe } from "./publicGlobe";
+import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
 
 const execAsync = promisify(exec);
 
@@ -308,12 +309,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.use("/api/auth/register", profiles.signUpGuard, countLimiter({ max: 10, windowMs: HOUR }, ipOf), countLimiter({ max: 60, windowMs: HOUR }, () => "all"));
   app.use("/api/auth/reset-confirm", profiles.resetGuard);
   registerAuthRoutes(app);
+  const planeKeys = createPlaneKeys(db); // the Plane Tracker app on the owner's phone (planeKey.ts)
   app.use(accountGate({
+    planeKey: planeKeys.check,
     signedIn: (req) => accounts.accountOf(req) !== null,
     operator: (req) => { const t = req.headers["x-diag-token"]; return typeof t === "string" && checkDiagToken(process.env, t); },
     version: pkgVersion,
   }));
   profiles.register(app);
+  registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────

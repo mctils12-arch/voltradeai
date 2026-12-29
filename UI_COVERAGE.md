@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 330 | 4 | 2 | 25 | 11 |
+| HTTP routes | 334 | 4 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -128,7 +128,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (374)
+## Surfaced (378)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -219,6 +219,10 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/newsletter/issues` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/data/hurricanes` | `server/nhcStorms.ts` | a page calls it |
+| route | `GET /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `POST /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `DELETE /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `GET /api/data/aircraft/key` | `server/planeKey.ts` | The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys). |
 | route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage` | `server/portAnchorage.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage/areas` | `server/portAnchorage.ts` | a page calls it |

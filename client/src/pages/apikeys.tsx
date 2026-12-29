@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
+import { PlaneKeyPanel } from "./planeKey";
 
 /**
  * /account/api-keys — self-serve preview API key management (PLATFORM
@@ -246,6 +247,8 @@ export default function ApiKeysPage() {
           </div>
         )}
       </section>
+
+      <PlaneKeyPanel />
 
       <section className="vt-dev-section">
         <h2>Billing</h2>

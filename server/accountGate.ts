@@ -74,6 +74,8 @@ export interface AccountGateDeps {
   signedIn: (req: Request) => boolean;
   /** the operator's own read-only checks (x-diag-token, diag.ts) */
   operator: (req: Request) => boolean;
+  /** the Plane Tracker app's key: reading the plane feeds and nothing else (planeKey.ts) */
+  planeKey?: (req: Request) => "none" | "ok" | "refused" | "busy";
   /** release checks read the running version from an answer; a refusal still says it */
   version: string;
 }
@@ -96,7 +98,11 @@ export function accountGate(deps: AccountGateDeps) {
       keepPrivate(res);
       return next();
     }
+    const key = deps.planeKey?.(req) ?? "none";
+    if (key === "ok") { keepPrivate(res); return next(); }
     res.setHeader("Cache-Control", "no-store");
+    if (key === "busy") return res.setHeader("Retry-After", "60").status(429).json({ error: "Too many requests with this key" });
+    if (key === "refused") return res.status(401).json({ error: "This key doesn't work", code: "plane_key_refused", server_version: deps.version });
     // a page opened from its address goes to the sign-in page and comes back
     if (reading && !/^\/+api(\/|$)/i.test(req.path) && String(req.headers["sec-fetch-dest"] ?? "") === "document") {
       return res.redirect(302, `/login?next=${encodeURIComponent(canonicalPath(req.path) ?? "/app")}`);
