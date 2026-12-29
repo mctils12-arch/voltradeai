@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1913)
+## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1927)
 ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
 CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
 MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
