@@ -128963,4 +128963,15 @@ THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky i
 
 **Rollback:** revert; or SKY_NIGHT off.
 
+## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1966)
+TERRITORY: T-CLIENT, the 3D cities. Stands on the four photo places (v1.0.1921).
+ASK (owner, verbatim, through the main chat): "everything has to have a speed thing".
+FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 to 6:50 PM ET): of the stops over 100 ms while moving over Midtown most were one thing, a tile's walls worked out on the page the moment its file arrived: 70 to 157 ms each, two in one frame at worst (156 ms).
+SHIPPED: tileWorker.ts unpacks a tile and builds its walls or grows its trees in a helper; two on a computer, one on a phone. The result's memory is handed over, not copied. Where a helper cannot start or breaks, the page builds as before.
+ALSO: the three numbers of the wall plan sit in plan.ts, so the tile builder no longer pulls the renderer behind photo.ts along.
+TESTS: a tile from a helper equals the page's own number for number; two helpers share four tiles; no start, a break, a bad tile and a hidden city each end as they should.
+MEASURED (Chrome on a laptop, 1280 x 551 at 150%, the same 10 s flight over Manhattan twice each way, without and with): the slowest frame 284 and 232 ms, one frame in twenty over 112 and 81 to 93 ms, the middle one 24.4 and 23.2 ms, frames 279 and 320 to 339. The very first flight, with nothing in memory yet, ran without and is left out (702 ms).
+KNOWN: handing the finished walls to the graphics card stays on the page.
+FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile that looks different.
+ROLLBACK: revert.
 STARVED: no.

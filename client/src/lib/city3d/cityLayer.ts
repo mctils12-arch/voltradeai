@@ -13,13 +13,13 @@ import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { originAt } from "./camera.ts";
 import type { CityRender, Drawn } from "./cityRender.ts";
-import { gunzip } from "./meshTile.ts";
+import type { MeshTile } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import type { LookFiles } from "./looks.ts";
 import { cityAt, placeAbout, RegionTiles } from "./regions.ts";
-import { buildAnyMesh } from "./solidTile.ts";
+import { TileHelper } from "./tileHelper.ts";
 import type { TreeRender } from "./treeRender.ts";
-import { growTrees, gzip, parseTrees, type TreePhoto } from "./treeTile.ts";
+import type { TreePhoto } from "./treeTile.ts";
 import { photoSetFor, type CityPhotoSet } from "@shared/cityPhotoSets";
 import { lookedAt, MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
@@ -77,6 +77,8 @@ export class CityLayer implements CustomLayerInterface {
   private error = "";
   private readonly phone: boolean;
   private readonly lookCtl = new AbortController();
+  /** builds the tiles away from the page: two on a computer, one on a phone */
+  private helper: TileHelper;
   private photos: { set: CityPhotoSet; ctl: AbortController; on: boolean; failedAt: number } | null = null;
   status: CityStatus = { state: "off", note: "", step: 0, about: "" };
 
@@ -85,6 +87,7 @@ export class CityLayer implements CustomLayerInterface {
     this.indexUrl = opts.indexUrl ?? "/city3d/index.json";
     this.onStatus = opts.onStatus ?? (() => undefined);
     this.phone = opts.phone;
+    this.helper = this.helpers();
     this.governor = new Governor(opts);
     this.off.push(
       (opts.loop ?? frameCore()).register((dt) => this.look(dt), PRIORITY.STREAM, { label: "city3d.look" }),
@@ -225,7 +228,7 @@ export class CityLayer implements CustomLayerInterface {
 
   private async loadBuildings(h: Held): Promise<void> {
     const t = h.files, names = [t.b, t.o, t.s].flatMap((f) => (f ? [f[0]] : []));
-    const parts = await Promise.all(names.map(async (n) => buildAnyMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()), cityAt(h.want.x, h.want.y))));
+    const parts = await Promise.all(names.map(async (n) => this.helper.build({ walls: await (await this.read(n, h.ctl.signal)).arrayBuffer(), city: cityAt(h.want.x, h.want.y) }) as Promise<MeshTile>));
     if (h.ctl.signal.aborted || !this.draw) return;
     if (parts.length) h.drawn = this.draw.add(h.want.x, h.want.y, parts);
     h.ready = true;
@@ -258,10 +261,11 @@ export class CityLayer implements CustomLayerInterface {
       if (this.disposed || !this.draw) return;
       this.trees = new TreeRender(this.draw, STEPS[this.governor.step].treeSplats, () => this.repaint());
     }
-    const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer()));
-    const spz = await gzip(growTrees(t, exag, await this.treePhoto(h)));
+    const exag = this.exag, trees = await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer(), photo = await this.treePhoto(h);
+    if (h.ctl.signal.aborted) return;
+    const { spz, unitsPerM } = (await this.helper.build({ trees, exag, photo })) as { spz: Uint8Array; unitsPerM: number };
     if (h.ctl.signal.aborted || !this.trees) return;
-    const m = await this.trees.add(h.want.x, h.want.y, t.unitsPerM, spz);
+    const m = await this.trees.add(h.want.x, h.want.y, unitsPerM, spz);
     if (!m) return;
     if (h.ctl.signal.aborted) { this.trees.remove(m); return; }
     if (h.trees) this.trees.remove(h.trees);
@@ -306,8 +310,10 @@ export class CityLayer implements CustomLayerInterface {
     if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt), originAt(c.lng, c.lat))) this.repaint();
   }
 
+  private helpers(): TileHelper { return new TileHelper(this.phone ? 1 : 2); }
   private free(): void {
     this.dropAll();
+    this.helper.dispose(); this.helper = this.helpers();
     this.photos?.ctl.abort(); this.photos = null;
     this.trees?.dispose(); this.trees = null; this.treesAsked = false;
     this.draw?.dispose(); this.draw = null; this.drawAsked = false;
