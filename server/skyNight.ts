@@ -10,7 +10,7 @@
 // of the bot's jobs is running or memory is short; it ends the job if memory gets
 // short under it, and stops at 03:00 or after two failures. A night that stored nothing,
 // or could not make yesterday, is an error in the job log (so the health page shows it)
-// and is tried again RETRY_MS later. Its
+// and is tried again NIGHT_AGAIN_MS later. Its
 // record is the server's own job log (jobHeartbeat.ts), read and never changed for
 // other jobs, so a restart does not start the night over. One line a night is logged.
 //
@@ -39,7 +39,7 @@ export const CLOSE_MIN = 3 * 60;
 /** failed days that end a run, and runs a night that ended with the server */
 export const MAX_TRIES = 2;
 /** from a failed run to the next, until 03:00 */
-export const RETRY_MS = 30 * 60_000;
+export const NIGHT_AGAIN_MS = 30 * 60_000;
 /** the 30 days fill in five nights */
 export const DAYS_A_NIGHT = 6;
 /** between two days, while the bot is busy or memory is short */
@@ -80,7 +80,7 @@ export function chooseNight(nowMs: number, jobs: HeartbeatFile["jobs"], mem: Mem
   const tonight = (jobs[SKY_NIGHT_JOB] ?? []).filter((r) => r.startedAt >= since && !cutByRelease(r)), last = tonight.at(-1);
   // done, or running; "skipped" = no day made (written until 2026-12-29), which is not done
   if (tonight.some((r) => r.status !== "error" && r.status !== "skipped") || tonight.filter(ended).length >= MAX_TRIES) return { do: "idle" };
-  if (last && nowMs - (last.finishedAt ?? last.startedAt) < RETRY_MS) return { do: "idle" };
+  if (last && nowMs - (last.finishedAt ?? last.startedAt) < NIGHT_AGAIN_MS) return { do: "idle" };
   const why = notNow(nowMs, jobs, mem, heapUsedMB);
   if (why) return { do: "wait", why };
   return { do: "run" };
