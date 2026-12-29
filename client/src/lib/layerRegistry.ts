@@ -17,7 +17,8 @@
 
 export interface LayerRegistryPayload<T> {
   layers: T[];
-  /** the server's package version; null when the response omits it */
+  /** the release a tab is compared with: the page visitors get now (page_version), else
+   *  the server's own version; null when the response has neither */
   serverVersion: string | null;
 }
 
@@ -25,12 +26,13 @@ export interface LayerRegistryPayload<T> {
  *  leave the panel empty — an empty registry is never a real state (the
  *  static datacore/layers.json always has rows), so it is retried, not shown. */
 export function parseLayerRegistry<T = unknown>(body: unknown): LayerRegistryPayload<T> {
-  const b = body as { layers?: unknown; server_version?: unknown } | null;
+  const b = body as { layers?: unknown; server_version?: unknown; page_version?: unknown } | null;
   if (!b || !Array.isArray(b.layers)) throw new Error("layer registry: no layers array");
   if (b.layers.length === 0) throw new Error("layer registry: empty layers array");
+  const release = b.page_version || b.server_version;
   return {
     layers: b.layers as T[],
-    serverVersion: b.server_version != null && b.server_version !== "" ? String(b.server_version) : null,
+    serverVersion: release != null && release !== "" ? String(release) : null,
   };
 }
 
