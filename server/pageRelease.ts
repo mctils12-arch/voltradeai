@@ -140,8 +140,11 @@ export function createPageFollower(o: FollowerOpts): PageFollower {
     await fs.promises.rm(dir, { recursive: true, force: true });
     await fs.promises.mkdir(part, { recursive: true });
     const queue = [...changed];
-    // two at a time: this process also runs the bot
-    await Promise.all([0, 1].map(async () => { for (let f = queue.pop(); f; f = queue.pop()) { try { await fetchFile(r, f, path.join(part, f)); } catch (e) { queue.length = 0; throw e; } } }));
+    // two at a time: this process also runs the bot. After a failure wait for the other one to end:
+    // it still writes into this folder, which the next look clears and fills again
+    const ended = await Promise.allSettled([0, 1].map(async () => { for (let f = queue.pop(); f; f = queue.pop()) { try { await fetchFile(r, f, path.join(part, f)); } catch (e) { queue.length = 0; throw e; } } }));
+    const bad = ended.find((e) => e.status === "rejected");
+    if (bad) throw bad.reason;
     await fs.promises.rename(part, dir);
     const gone = new Set(Object.keys(o.own.files).filter((f) => !r.files[f] && !f.startsWith("assets/")).map((f) => `/${f}`));
     if (current) earlier = [current, ...earlier];

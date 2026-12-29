@@ -128,14 +128,27 @@ test("when anything goes wrong the page that is up stays up, and the next look t
   assert.equal(await s.follower.check(), "failed");
   assert.equal(s.follower.current(), null);
   fs.writeFileSync(path.join(next.dir, "public/tiles/a.json"), "the new file");
-  // the server looks every 30 s. Looking at once can meet the failed look's other download, still ending
-  let last = await s.follower.check();
-  for (let i = 0; i < 50 && last === "failed"; i++) { await new Promise((ok) => setTimeout(ok, 20)); last = await s.follower.check(); }
-  assert.equal(last, "switched");
+  assert.equal(await s.follower.check(), "switched");
   assert.equal(await s.text("/tiles/a.json"), "200 the new file");
   s.build(null);
   assert.equal(await s.follower.check(), "failed");
   assert.equal(await s.text("/tiles/a.json"), "200 the new file", "the page server going away changes nothing");
+});
+
+test("a failed look ends only when its other download has: the next one, at once, finds nobody else in its folder", async () => {
+  const own = dist("1.0.1", { "tiles/a.json": "a" }), next = dist("1.0.2", { "tiles/a.json": "new" });
+  const p = await listen(createPageServer(next.dir));
+  let broken = true, slow = 0;
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    if (broken && url.endsWith("/tiles/a.json")) return new Response("", { status: 500 });
+    if (broken && url.endsWith("/index.html")) { slow++; await new Promise((ok) => setTimeout(ok, 100)); slow--; }
+    return fetch(url, init);
+  }) as typeof fetch;
+  const f = createPageFollower({ base: p.base, own: own.release, workDir: path.join(tmp, `work${n++}`), fetchFn, log: () => {} });
+  assert.equal(await f.check(), "failed");
+  assert.equal(slow, 0, "a download of the failed look is still running");
+  broken = false;
+  assert.equal(await f.check(), "switched");
 });
 
 test("page after page: going back works, and the scripts of the last few stay", async () => {

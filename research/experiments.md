@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [REPAIR] — A FAILED LOOK AT THE PAGE SERVER ENDS ONLY WHEN BOTH ITS DOWNLOADS HAVE (server/pageRelease.ts) (version set at its turn)
+SERVER CODE, one restart.
+WHY: new page files are fetched two at a time. When one failed, the look ended while the other still wrote into the folder that the next look clears and fills again. On the site the next look comes 30 s later, so this needs a download slower than that; it has not been seen there. In a test that looks again at once it failed 23 of 400 runs under load.
+NOW: the look waits for both, then reports the failure. One page is still never half switched: files are checked against their hash and moved in one step, as before.
+TEST: a look with one failed and one slow download; it fails on the old code. 0 of 640 runs fail under load, with the wait taken out of the older test.
+COST: a failed look can take as long as its slower download, two minutes at most; the page that is up stays up.
+ROLLBACK: revert.
+
 ## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (version set at its turn)
 TESTS ONLY, no restart.
 SEEN: the test job of #2352 stood still for 13 minutes after its last line and was cut off at 25.
