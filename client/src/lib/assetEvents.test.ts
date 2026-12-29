@@ -65,10 +65,11 @@ test("change card: dated by the two builds, never a claim about the asset when a
   const f = facts(c);
   assert.equal(f.Before, "Shut in, disused or mothballed");
   assert.equal(f.After, "Abandoned or decommissioned");
-  assert.equal(f["Between our builds"], "2026-11-08 and 2026-12-08");
+  assert.equal(f["Between our copies of"], "2026-11-08 and 2026-12-08");
   const r = changeDetail({ layer: "wells", change: "removed", from_status: "completed", prev_build: "a", this_build: "b" });
   assert.match(r.body, /not a claim about the asset/);
   assert.equal(facts(r).After, undefined);
+  assert.equal(c.sourceUrl, undefined, "no link to our own code");
 });
 
 test("Law IV exports, module dispose(), status line from the served meta file", async () => {

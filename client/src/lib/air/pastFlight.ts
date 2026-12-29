@@ -156,6 +156,12 @@ export function standOnGround(points: readonly RawTrackPoint[], groundM: (lon: n
   return points.map((p) => (p.ground ? { ...p, al: groundM(p.lo, p.la) ?? near(p.t ?? 0) } : p));
 }
 
+/** Our own feeds and archive keep a plane on the ground as height 0: marked as what it is, so that standOnGround gives it
+ *  the field's height. Read as a height, a landing in Charlotte ended with 748 ft in seconds, nose down, at -3746 fpm. */
+export function groundMarks(points: RawTrackPoint[]): RawTrackPoint[] {
+  return points.some((p) => p.al === 0) ? points.map((p) => (p.al === 0 ? { ...p, al: null, ground: true } : p)) : points;
+}
+
 /** What was last heard at this moment: the position before it, whether the plane stood on the ground there, and
  *  whether the record is silent now. In a silence the plane is held where it was last heard, never moved along a
  *  line nobody recorded. */
