@@ -38,6 +38,7 @@
  */
 import fs from "fs";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { busyPanelReader, PANEL_READER_JOBS } from "./eventStudy";
 import { beat, heartbeatStore, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
@@ -192,7 +193,7 @@ export function dtccTrsGate2Status(env: Record<string, string | undefined> = pro
 
 let booted = false;
 
-/** 10-minute tick (unref'd; first tick one interval after boot). One run at a time. */
+/** 10-minute tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootDtccTrsGate2(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -226,5 +227,6 @@ export function bootDtccTrsGate2(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("dtcc_trs_gate2_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, DTCC_TRS_GATE2_TICK_MS).unref?.();
 }

@@ -23,11 +23,12 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { pricePanelRoot } from "./pricePanel";
 import {
-  WALKFORWARD_ENV_CAPS, currentPanelBuild, isoWeekKey, type RunOutcome, type WalkforwardExec,
+  WALKFORWARD_ENV_CAPS, currentPanelBuild, finishedWeek, isoWeekKey, type RunOutcome, type WalkforwardExec,
 } from "./walkforward";
 import { version as pkgVersion } from "../package.json";
 
@@ -186,7 +187,7 @@ export function edgeP2Status(env: Record<string, string | undefined> = process.e
 
 let booted = false;
 
-/** Weekly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Weekly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootEdgeP2(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -197,9 +198,11 @@ export function bootEdgeP2(env: NodeJS.ProcessEnv = process.env): void {
     const root = edgeP2Root(env);
     let free: number | null = null;
     try { const s = fs.statfsSync(root.startsWith("/data") ? "/data" : path.dirname(root)); free = Number(s.bavail) * Number(s.bsize); } catch { free = null; }
+    const latest = edgeP2Latest(root);
+    if (!lastAttemptWeek) lastAttemptWeek = finishedWeek(latest?.generated_at, Date.now());
     const d = decideEdgeP2(Date.now(), {
       enabled: edgeP2Flag(env).on, panelBuildId: currentPanelBuild(pricePanelRoot(env)),
-      latest: edgeP2Latest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
+      latest, lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
     });
     if (d.action === "idle") return;
     lastAttemptWeek = d.week;
@@ -218,5 +221,6 @@ export function bootEdgeP2(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("edge_p2_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, EDGE_P2_TICK_MS).unref?.();
 }
