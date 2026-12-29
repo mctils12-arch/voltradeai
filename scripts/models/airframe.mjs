@@ -12,7 +12,7 @@ export const WHITE = hex("#eef0f2"), LIGHT = hex("#c3c8ce"), GREY = hex("#9aa1a9
 const NOSES = {
   airbus: { D: 1.6, top: [[0, -0.38], [0.02, -0.235], [0.086, -0.063], [0.171, 0.068], [0.256, 0.135], [0.343, 0.195], [0.428, 0.375], [0.514, 0.5], [0.6, 0.62], [0.77, 0.79], [0.94, 0.88], [1.11, 0.94], [1.28, 0.977], [1.6, 1]], bot: [[0, -0.38], [0.024, -0.517], [0.088, -0.66], [0.21, -0.81], [0.405, -0.918], [0.65, -0.976], [1, -1]], win: { panes: [[[null, 0.165], [0.47, 0.155], [0.545, 0.4], [null, 0.4]], [[0.49, 0.15], [0.635, 0.135], [0.645, 0.4], [0.565, 0.4]], [[0.665, 0.135], [0.785, 0.15], [0.775, 0.37], [0.672, 0.395]]] } },
   boeing: { D: 1.6, top: [[0, -0.19], [0.006, -0.109], [0.031, -0.035], [0.072, 0.037], [0.156, 0.137], [0.241, 0.222], [0.32, 0.285], [0.375, 0.345], [0.45, 0.5], [0.576, 0.655], [0.747, 0.778], [0.92, 0.872], [1.182, 0.96], [1.58, 1]], bot: [[0, -0.19], [0.009, -0.255], [0.044, -0.34], [0.092, -0.415], [0.185, -0.515], [0.32, -0.64], [0.5, -0.775], [0.72, -0.89], [1.0, -0.965], [1.4, -1]], win: { panes: [[[null, 0.35], [0.565, 0.395], [0.605, 0.6], [null, 0.56]], [[0.585, 0.39], [0.722, 0.345], [0.735, 0.6], [0.628, 0.605]], [[0.745, 0.35], [0.88, 0.45], [0.87, 0.6], [0.758, 0.6]]] } },
-  wide: { D: 1.6, top: [[0, -0.402], [0.007, -0.294], [0.037, -0.196], [0.081, -0.105], [0.142, 0.005], [0.228, 0.145], [0.313, 0.284], [0.411, 0.425], [0.497, 0.539], [0.62, 0.672], [0.742, 0.772], [0.864, 0.85], [0.987, 0.906], [1.158, 0.96], [1.354, 0.989], [1.6, 1]], bot: [[0, -0.402], [0.007, -0.465], [0.022, -0.51], [0.069, -0.585], [0.154, -0.676], [0.277, -0.754], [0.424, -0.823], [0.644, -0.89], [0.864, -0.938], [1.1, -0.975], [1.45, -1]], win: { panes: [[[null, 0.225], [0.35, 0.225], [0.43, 0.45], [null, 0.455]], [[0.37, 0.225], [0.475, 0.25], [0.52, 0.45], [0.45, 0.455]]] } },
+  wide: { D: 1.6, top: [[0, -0.402], [0.007, -0.294], [0.037, -0.196], [0.081, -0.105], [0.142, 0.005], [0.228, 0.145], [0.313, 0.284], [0.411, 0.425], [0.497, 0.539], [0.62, 0.672], [0.742, 0.772], [0.864, 0.85], [0.987, 0.906], [1.158, 0.96], [1.354, 0.989], [1.6, 1]], bot: [[0, -0.402], [0.007, -0.465], [0.022, -0.51], [0.069, -0.585], [0.154, -0.676], [0.277, -0.754], [0.424, -0.823], [0.644, -0.89], [0.864, -0.938], [1.1, -0.975], [1.45, -1]], win: { panes: [[[null, 0.225], [0.37, 0.225], [0.505, 0.47], [null, 0.475]], [[0.4, 0.225], [0.565, 0.215], [0.6, 0.46], [0.535, 0.47]]] } },
   ejet: { D: 1.6, top: [[0, -0.53], [0.017, -0.411], [0.066, -0.29], [0.138, -0.172], [0.235, -0.032], [0.357, 0.128], [0.462, 0.258], [0.507, 0.355], [0.575, 0.469], [0.684, 0.611], [0.794, 0.74], [0.915, 0.849], [1.036, 0.925], [1.182, 0.973], [1.376, 0.997], [1.57, 1]], bot: [[0, -0.53], [0.012, -0.626], [0.066, -0.728], [0.187, -0.83], [0.332, -0.895], [0.551, -0.95], [0.769, -0.982], [1.0, -1]], win: { panes: [[[null, 0.265], [0.765, 0.25], [0.855, 0.565], [null, 0.57]], [[0.828, 0.255], [1.07, 0.25], [1.048, 0.54], [0.905, 0.555]]] } },
   cessna: { D: 1.7, top: [[0, -0.549], [0.008, -0.462], [0.041, -0.385], [0.118, -0.297], [0.209, -0.215], [0.402, -0.044], [0.608, 0.122], [0.755, 0.24], [0.865, 0.399], [1.046, 0.637], [1.175, 0.782], [1.303, 0.885], [1.458, 0.956], [1.638, 0.992], [1.85, 1]], bot: [[0, -0.549], [0.021, -0.688], [0.08, -0.785], [0.209, -0.845], [0.428, -0.89], [0.814, -0.935], [1.2, -0.97], [1.587, -1]], win: { mask: "#4b5565", panes: [[[null, 0.255], [1.135, 0.225], [1.25, 0.57], [null, 0.58]], [[1.22, 0.235], [1.535, 0.27], [1.525, 0.54], [1.325, 0.57]]] } },
   challenger: { D: 1.7, top: [[0, -0.578], [0.012, -0.488], [0.051, -0.413], [0.11, -0.33], [0.188, -0.233], [0.286, -0.11], [0.404, 0.037], [0.521, 0.175], [0.639, 0.306], [0.756, 0.435], [0.874, 0.601], [0.991, 0.735], [1.07, 0.809], [1.187, 0.888], [1.305, 0.942], [1.462, 0.984], [1.66, 1]], bot: [[0, -0.578], [0.016, -0.641], [0.071, -0.719], [0.149, -0.774], [0.247, -0.822], [0.384, -0.872], [0.58, -0.923], [0.776, -0.958], [0.991, -0.982], [1.27, -1]], win: { panes: [[[null, 0.445], [0.915, 0.47], [1.05, 0.745], [null, 0.745]], [[0.985, 0.52], [1.275, 0.6], [1.293, 0.755], [1.095, 0.755]]] } },
@@ -114,13 +114,14 @@ export function buildAircraft(sp0, hi = 1) {
   if (ws.panes) for (const c of panes) c.abs = c.map(([q, z]) => sAt(z) + q); // measured panes have straight edges seen from the side
   /** a pane with rounded corners laid on the skin, grown by `grow` metres; the front one crowds its points
    *  toward the centre post, where the skin turns fastest */
-  const pane = (c, grow, off, rings, per) => {
+  const pane = (c, grow, off, rings, per, band = false) => {
     const uv = (u0, v) => { const u = c.front ? u0 * Math.abs(u0) : u0, z = lerp(lerp(c[0][1], c[1][1], u), lerp(c[3][1], c[2][1], u), v); if (c.abs) { const [a0, a1, a2, a3] = c.abs; const zf = ws.all ? Math.max(c[0][1], lerp(c[0][1], c[3][1], v)) : z; return [lerp(c.front ? sAt(zf) + post(zf) : lerp(a0, a3, v), lerp(a1, a2, v), u) - sAt(z), z]; } return [lerp(c.front ? post(z) : lerp(c[0][0], c[3][0], v), lerp(c[1][0], c[2][0], v), u), z]; };
     const w = Math.hypot(c.abs && !c.front ? c.abs[1] - c.abs[0] : c[1][0] - c[0][0], 0.001) + 0.001, h = Math.abs(c[3][1] - c[0][1]) + 0.001, r = Math.min(0.075, w * 0.3, h * 0.24), G = [], rim = [];
     // quarter arcs joined by straight runs, both cut fine enough to follow the skin; a one-piece windshield keeps
-    // its corners square on the centreline, where its two halves meet, or a notch shows in the middle of its edge
+    // its corners square on the centreline, where its two halves meet, or a notch shows in the middle of its edge;
+    // so does the dark surround (band), which runs on from pane to pane
     const arcs = [0, 1, 2, 3].map((e) => {
-      const rr = c.front && ws.all && (e === 1 || e === 2) ? 0.001 : r, cx = e === 0 || e === 3 ? w - rr : rr, cy = e < 2 ? h - rr : rr;
+      const rr = (c.front && ws.all && (e === 1 || e === 2)) || (band && !(c === panes.at(-1) && (e === 0 || e === 3))) ? 0.001 : r, cx = e === 0 || e === 3 ? w - rr : rr, cy = e < 2 ? h - rr : rr;
       return [0, 1, 2, 3].map((i) => [cx + Math.cos((e + i / 3) * Math.PI / 2) * (rr + grow), cy + Math.sin((e + i / 3) * Math.PI / 2) * (rr + grow)]);
     });
     for (let e = 0; e < 4; e++) {
@@ -135,7 +136,7 @@ export function buildAircraft(sp0, hi = 1) {
         let pt = lay(x, y);
         // on a flat roof a little more height is a long way round: walk the seal back until it is as wide there as elsewhere
         const x0 = Math.max(0, Math.min(w, x)), y0 = Math.max(0, Math.min(h, y)), d = Math.hypot(x - x0, y - y0);
-        if (ws.all && d > 1e-4) {
+        if (d > 1e-4) {
           const p0 = lay(x0, y0), far = (p) => Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > d * 1.15;
           if (far(pt)) { let lo = 0, h2 = 1; for (let i = 0; i < 12; i++) { const m = (lo + h2) / 2; pt = lay(x0 + (x - x0) * m, y0 + (y - y0) * m); if (far(pt)) h2 = m; else lo = m; } }
         }
@@ -145,7 +146,7 @@ export function buildAircraft(sp0, hi = 1) {
     }
     b.grid(G.reverse(), { wrapV: true });
   };
-  if (ws.mask && hi) b.with({ c: hex(ws.mask), flags: FLAG.DECAL }, () => b.mirror(() => panes.forEach((c) => pane(c, gap * 0.9 * (ws.maskGrow ?? 1), 0.012, xh ? 6 : 2, xh ? 10 : 3)))); // dark surround
+  if (ws.mask && hi) b.with({ c: hex(ws.mask), flags: FLAG.DECAL }, () => b.mirror(() => panes.forEach((c) => pane(c, gap * 0.9 * (ws.maskGrow ?? 1), 0.012, xh ? 6 : 2, xh ? 10 : 3, true)))); // dark surround
   if (xh) b.with({ c: hex("#565c64"), mat: MAT.MATTE, flags: FLAG.DECAL }, () => b.mirror(() => panes.forEach((c) => pane(c, 0.022, 0.018, 6, 10)))); // rubber seal
   b.with({ c: GLASSC, mat: MAT.GLASS, flags: FLAG.DECAL }, () => b.mirror(() => panes.forEach((c, i) => {
     if (hi) pane(c, 0, 0.024, xh ? 6 : 2, xh ? 10 : 3);
