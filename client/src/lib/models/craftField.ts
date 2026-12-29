@@ -33,7 +33,7 @@ import { VTM2_VERTEX_BYTES, craftMeshNow, loadCraftMesh, type CraftMesh } from "
  *  model (the line under its main wheels and its tail wheel); a test checks both
  *  wheels against the ground. */
 export const TAIL_SIT: Readonly<Record<string, readonly [number, number]>> = {
-  c140: [0.1994, 1.87], c170: [0.2161, 2.19], c180: [0.2091, 2.13], c185: [0.2091, 2.13], pa18: [0.2365, 1.9], j3: [0.2365, 1.88], dhc2: [0.1655, 2.16], an2: [0.1557, 3.15], at8t: [0.105, 2.41], p51: [0.2337, 1.95], dc3: [0.1864, 4.02], be18: [0.1991, 2.865], c195: [0.2795, 2.465], t6: [0.23, 2.369], pts2: [0.2055, 1.454], b17: [0.0947, 5.4],
+  c140: [0.1994, 1.87], c170: [0.2161, 2.19], c180: [0.2091, 2.13], c185: [0.2091, 2.13], pa18: [0.2365, 1.9], j3: [0.2365, 1.88], dhc2: [0.1655, 2.16], an2: [0.1557, 3.15], at8t: [0.105, 2.41], p51: [0.2337, 1.95], dc3: [0.1864, 4.02], be18: [0.1991, 2.865], c195: [0.2795, 2.465], t6: [0.23, 2.369], pts2: [0.2055, 1.454], b17: [0.0947, 5.4], pa25: [0.1588, 1.776], c46: [0.1689, 4.585], g21: [0.2047, 2.225],
 };
 const sitOf = (it: CraftItem): readonly [number, number] | undefined => (it.ground ? TAIL_SIT[it.model.replace(/-x$/, "")] : undefined);
 
