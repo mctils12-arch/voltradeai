@@ -86,3 +86,21 @@ test("MapLibre still holds its globe where craftShaderKind looks, and a flat fra
   assert.match(src("webgl/draw/draw_custom.ts"), /vertexShaderPrelude: `const float PI = 3\.141592653589793;\\nuniform mat4 u_projection_matrix;\\n\$\{projection\.shaderPreludeCode\.vertexSource\}`/);
   assert.match(src("geo/projection/mercator_transform.ts"), /projectionData\.fallbackMatrix = projectionMatrixScaled;\s*projectionData\.mainMatrix = projectionMatrixScaled;/);
 });
+
+test("a 3D layer builds its program once for globe and flat: a fast zoom across never waits for the graphics chip", async () => {
+  const globe = { variantName: "globe", define: "#define GLOBE", vertexShaderPrelude: "g" }, flat = { variantName: "mercator", define: "#define PROJECTION_MERCATOR", vertexShaderPrelude: "m" };
+  const { VolumeMesh } = await import("../volume/volumeRenderer.js");
+  let built = 0, drawn = 0;
+  const gl = new Proxy({ canvas: {} } as Record<string, unknown>, { get: (t, k: string) => k in t ? t[k] : k === "createProgram" ? () => ({ n: ++built }) : k === "drawElements" ? () => { drawn++; } : /^[A-Z_0-9]+$/.test(k) ? k : k === "getAttribLocation" ? () => 0 : /^get.*InfoLog/.test(k) ? () => "" : () => ({}) });
+  const map = { getContainer: () => ({ clientWidth: 100, clientHeight: 100 }) } as never, mesh = new VolumeMesh("T", map);
+  mesh.setGeometry(new Float32Array(21), new Uint32Array([0, 1, 2]));
+  const M = Array.from({ length: 16 }, (_, i) => (i % 5 ? 0 : 1)), pd = (t: number) => ({ mainMatrix: M, fallbackMatrix: M, tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: t });
+  for (const k of [globe, flat, globe, flat]) mesh.render(gl as never, { shaderData: k, defaultProjectionData: pd(k === globe ? 1 : 0) } as never, 1);
+  assert.equal(mesh.renderErrors, 0); assert.equal(drawn, 4); assert.equal(built, 1);
+  // every other layer of ours that is drawn with MapLibre's shader head does the same (3D planes and flight tracks: their own tasks carry it)
+
+  for (const f of ["orbital/arcLayer.ts", "orbital/satLayer.ts", "orbital/modelLayer.ts", "air/planCurtainLayer.ts", "air/fleetReplayLayer.ts", "volume/volumeRenderer.ts"]) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+    assert.match(src, /craftShaderKind\(gl, this\.map, args\.shaderData\)/, f);
+  }
+});
