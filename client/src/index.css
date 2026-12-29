@@ -2559,6 +2559,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-legend-sst-ticks span:last-child { transform: translateX(-100%); }
 .vt-legend-sst-ticks span { position: absolute; transform: translateX(-50%); font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+/* ocean salinity colour bar (components/SalinityLegend.tsx) */
+.vt-sal-legend { display: grid; gap: 3px; width: 100%; }
+.vt-sal-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
+.vt-sal-bar { height: 8px; border-radius: 2px; }
+.vt-sal-ticks { position: relative; height: 16px; }
+.vt-sal-ticks span { position: absolute; top: 2px; transform: translateX(-50%); font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.vt-sal-ticks span:first-child { transform: none; }
+.vt-sal-ticks span:last-child { transform: translateX(-100%); }
+
 /* O6 follow tools — minimizable cluster shown while a satellite is focused.
    Round 7: whole cluster drags; default spot bottom-CENTER so it never shares
    the left column with the detail card (the two were stacking). */
