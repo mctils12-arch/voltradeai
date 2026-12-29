@@ -4895,12 +4895,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   align-items: center; justify-content: center;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
-/* NORTH-LOCK pill in space mode: same FAB slot, wide (FLY HOME text) */
-.vt-nav-fab.vt-nav-flyhome {
-  width: auto; padding: 0 16px; border-radius: 22px;
-  font-family: var(--font-mono); font-size: 11px; letter-spacing: 1px;
-  font-weight: 600;
-}
 /* the 2D / 3D view switch in its round form: the same button, in the same
    column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
    share the footprint the layers sheet already keeps clear for that button
@@ -4943,7 +4937,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 /* phone: the cluster is TOO MUCH (human 2026-07-20) — no expandable
    controls at all; the FAB *is* the control (north lock: tap = face
-   north, then 90° steps; in space it is the FLY HOME pill). */
+   north, then 90° steps; in space the north of the body you are at, and
+   the switch's round button is the way home). */
 @media (max-width: 639px) {
   .vt-nav-fab { display: flex; }
   .vt-nav-cluster { display: none; }
@@ -7054,9 +7049,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
      leaves, under the 2D / 3D switch (12,68): 12,120. The sheet is 320px
      wide and leaves that strip from 388px up; on a narrower phone it gives
      up the difference, so the strip is 68px at every width (at 360 the two
-     buttons stood 16px into the sheet). In space the same button is the
-     FLY HOME pill, too wide for that strip: there it is a round button
-     with its two words on two lines. Not while the search's own sheet is
+     buttons stood 16px into the sheet). Not while the search's own sheet is
      open (that sheet covers the strip): the pair then rests on the layers
      sheet's own 152px of scroll room, as before. This rule outranks the
      Time Machine's and the analyst's, so with one of them open beside the
@@ -7086,7 +7079,4 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 
   .vt-layer-panel { width: min(320px, calc(100vw - 68px)); }
   .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) [data-vt-nav-fab] { top: 120px; right: auto; bottom: auto; left: 12px; }
-  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-flyhome {
-    width: 44px; padding: 0; border-radius: 50%; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0.5px;
-  }
 }
