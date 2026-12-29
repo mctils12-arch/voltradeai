@@ -810,8 +810,8 @@ export function mountCelestialSky(
 
   // Both of these make the page wait: the chip's name asks the graphics process,
   // the size makes the browser lay the page out there and then. They were asked
-  // on every frame, and on a flight with the city's tiles coming in one such
-  // wait took 393 ms. The name can't change, and the ResizeObserver below says
+  // on every frame. On a flight with the city's tiles coming in one frame of
+  // this sky took 393 ms, most likely such a wait. The name can't change, and the ResizeObserver below says
   // when the size does.
   let rendererStr: string | null = null;
   let boxW = 0, boxH = 0, boxKnown = false;
