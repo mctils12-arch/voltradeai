@@ -130,8 +130,16 @@ export function buildAircraft(sp0, hi = 1) {
     for (let k = 0; k <= rings; k++) {
       const row = [], t = k / rings;
       for (const [px, py] of rim) {
-        const x = w / 2 + (px - w / 2) * t, y = h / 2 + (py - h / 2) * t, [q, z] = uv(x / w, y / h), st = sAt(z) + Math.max(q, 0);
-        row.push(skin(st, q < 1e-5 ? 0 : thAt(st, z), off));
+        const x = w / 2 + (px - w / 2) * t, y = h / 2 + (py - h / 2) * t;
+        const lay = (x, y) => { const [q, z] = uv(x / w, y / h), st = sAt(z) + Math.max(q, 0); return skin(st, q < 1e-5 ? 0 : thAt(st, z), off); };
+        let pt = lay(x, y);
+        // on a flat roof a little more height is a long way round: walk the seal back until it is as wide there as elsewhere
+        const x0 = Math.max(0, Math.min(w, x)), y0 = Math.max(0, Math.min(h, y)), d = Math.hypot(x - x0, y - y0);
+        if (ws.all && d > 1e-4) {
+          const p0 = lay(x0, y0), far = (p) => Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]) > d * 1.15;
+          if (far(pt)) { let lo = 0, h2 = 1; for (let i = 0; i < 12; i++) { const m = (lo + h2) / 2; pt = lay(x0 + (x - x0) * m, y0 + (y - y0) * m); if (far(pt)) h2 = m; else lo = m; } }
+        }
+        row.push(pt);
       }
       G.push(row);
     }
