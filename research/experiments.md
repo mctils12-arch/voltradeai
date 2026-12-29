@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "then what about mars"; for the Moon he asked for "the pop-up card on the left of the screen like the plane cards and the same functions") [PRODUCT] — THE LANDING SITES AND ROVERS OF MARS, EACH WITH A SYMBOL, A NAME AND THE CARD ON THE LEFT (client/src/lib/celestial/marsMissions.ts new, spaceFrame.ts, spaceCards.ts, lunarSymbols.ts, lunarMissions.ts, client/src/pages/datamap.tsx) (v1.0.2021)
+- **What is there.** 17 missions, 1971 to today: Perseverance, Ingenuity, Curiosity, InSight, Zhurong, Opportunity, Spirit, Phoenix, Beagle 2, Pathfinder with Sojourner, both Vikings, Schiaparelli, Mars Polar Lander, Mars 2, 3 and 6. Same symbols as on the Moon, one new one for the helicopter. Symbol and name both open the card, with Fly to, Inspect and Orbit.
+- **Where the places come from.** Each has its source on the card: NASA's own traverse data for the rovers, published positions for the rest. Places on Mars fit a map to within 100 to 300 m, and the card says so.
+- **Two rovers still drive.** Their card gives the day NASA last reported the place and says they may have driven on. It is typed in for now; asking NASA for it needs our server, so that is the last Mars draft.
+- **Never found:** Mars 2, 3, 6 and Mars Polar Lander. They are drawn as an area and the card says how far off it may be.
+- **The list** under Layers > Celestial is now "Missions on the Moon and Mars", with a button for each.
+- **Test:** every place is on Mars and has a source; what was never found says so; a working rover names its day; the Moon's and Mars's ids never meet; a rover is flown to north up and in the middle, Inspect stops where the pictures stop being sharp, and Orbit turns.
+- **Cost:** none that could be measured: 17 more points, looked at only while Mars is in view.
+- **Not checked yet:** a real screen and phone.
+- ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "then what about mars", "can we build off of all the info to build a better map? All that's available") [PRODUCT] — MARS HAS REAL GROUND: EVERY ORBITER PICTURE IN ONE MAP, WITH HEIGHT, DRAWN LIKE THE MOON (client/src/lib/celestial/{globeKit,marsGlobe,marsTiles,marsTileWorker}.ts new, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, client/src/lib/fileVersions.ts, scripts/mars_bake.py new, client/public/space/mars/ new) (v1.0.2020)
 - **Before.** Mars was a ball with a 2,000 pixel picture; close up it was a blur with no relief.
 - **After.** 5 m a pixel nearly everywhere (Context Camera, 48,000 pictures), heights every 18 m, Viking's colour, a thin sky at the edge. The Moon's controls, compass and credits work there unchanged. You come in on the lit side with Mars's own north up, and only one ground is kept at a time.

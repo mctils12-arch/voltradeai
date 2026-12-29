@@ -2,6 +2,7 @@
 // a stand-in that writes down the camera it was asked to draw with, and the clock and frames are ours.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { MARS_SITES } from "./marsMissions.ts";
 import type { MoonView } from "./moonGlobeMath.ts";
 import type { SpaceCaption, SpaceFrameHandle, SpaceFrameOptions, SpaceView } from "./spaceFrame.ts";
 
@@ -508,17 +509,35 @@ test("the Moon seen whole: no two names lie over each other or over a symbol, an
 
 // ── Mars: the same ground, controls and sites as the Moon (owner, 2026-12-29: "then what about mars") ──
 const marsKm = (v: MoonView): number => (Math.hypot(v.eye.x, v.eye.y, v.eye.z) - 1) * 3396.19;
+const marsIds = new Set(MARS_SITES.map((x) => x.id));
 
-test("OWNER 2026-12-29 (then what about mars): Mars is reached on its lit side, north up, and no lower than its pictures are sharp", async () => {
+test("OWNER 2026-12-29 (then what about mars): a rover is flown to on its lit side, north up, and its name opens it", async () => {
   let dial: [number | null, string] = [null, ""];
   const s = await rig(0, { onTurn: (b, name) => { dial = [b, name]; } });
   s.h.flyTo("mars"); s.run(6000);
   assert.equal(dial[1], "Mars");
   assert.ok(off(dial[0]!, 0) < 0.3, `arrives with Mars's own north up: ${dial[0]}`);
   assert.ok(s.h.getState().bodies.find((b) => b.id === "mars")!.litFraction > 0.6, "on the side the Sun lights");
-  for (let i = 0; i < 80; i++) { s.wheel(-300); s.run(120); }
+  assert.ok(s.h.getState().siteRects.length > 3 && s.h.getState().siteRects.every((r) => marsIds.has(r.id)), "its own sites, not the Moon's");
+  s.h.flyToSite("curiosity"); s.run(7000);
+  const p = spotOf(s, "curiosity");
+  assert.ok(Math.hypot(p.x - W / 2, p.y - H / 2) < 12, `${p.x},${p.y}`);
+  assert.ok(off(northOnScreen(s.view()), 0) < 1);
+  assert.ok(marsKm(s.view()) > 5 && marsKm(s.view()) < 400, `${marsKm(s.view()).toFixed(1)} km up`);
   assert.equal(s.h.getState().nearId, "mars");
-  assert.ok(marsKm(s.view()) > 0.3 && marsKm(s.view()) < 60, `${marsKm(s.view()).toFixed(2)} km up`);
+  s.h.dispose();
+});
+
+test("on Mars Inspect goes as low as the pictures are sharp and no lower, and Orbit circles the site", async () => {
+  const s = await rig();
+  s.h.flyToSite("perseverance", "inspect"); s.run(7000);
+  const low = marsKm(s.view());
+  assert.ok(low > 0.3 && low < 60, `${low.toFixed(2)} km up`);
+  for (let i = 0; i < 40; i++) { s.wheel(-300); s.run(120); }
+  assert.ok(marsKm(s.view()) > 0.3, `never into the ground: ${marsKm(s.view()).toFixed(3)} km`);
+  s.h.flyToSite("perseverance", "orbit"); s.run(6000);
+  const h0 = s.h.getState().headingDeg; s.run(4000);
+  assert.ok(off(s.h.getState().headingDeg, h0) > 15);
   s.h.dispose();
 });
 

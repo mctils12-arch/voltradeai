@@ -6,6 +6,8 @@ import { craftNote } from "./moonCraft.ts";
 import { fmtKm, fmtMeters } from "../units";
 import type { CardFace, CardRow } from "../liveCard";
 import { APOLLO_SITE_IDS, LUNAR_SITES, lrocFeaturedUrl, type LunarSite } from "./lunarMissions";
+import { marsSite, type MarsSite } from "./marsMissions";
+import { marsMetresPerTexel } from "./marsTiles";
 import { KIND_LABEL, OUTCOME_LABEL } from "./lunarSymbols";
 import { finestMetresPerTexel } from "./moonGlobeMath";
 import type { BodyCardInfo, SpaceView } from "./spaceFrame";
@@ -84,6 +86,44 @@ export function moonSiteCard(id: string): SpaceCard | null {
     ],
   };
 }
+
+const MARS_HOW: Record<MarsSite["outcome"], string> = { landed: "Landed", partial: "Landed, then silent,", crashed: "Crashed", impact_intentional: "Steered into the ground" };
+const dayOf = (iso: string): string => siteDate({ date_utc: iso });
+
+/** How well a place on Mars is known, and how old it is for a rover that drives on. */
+export function marsCertainty(s: MarsSite): string {
+  if (s.coord_confidence === "estimated") return `Only the area is known${s.about_km ? `, give or take ${fmtKm(s.about_km)}` : ""}. It has never been found for certain.`;
+  const at = s.asOf ? `This is where NASA last reported it, on ${dayOf(s.asOf.date)}, its Martian day ${s.asOf.sol.toLocaleString("en-US")}. It may have driven on since.` : "The craft itself was found in pictures from orbit.";
+  return `${at} A place on Mars fits a map to within ${fmtMeters(100)} to ${fmtMeters(300)}, so the craft in the picture may stand a little way from the symbol.`;
+}
+
+export function marsSiteCard(id: string): SpaceCard | null {
+  const s = marsSite(id);
+  if (!s) return null;
+  const m = marsMetresPerTexel(s.lon, s.lat);
+  return {
+    title: s.mission,
+    subtitle: `${s.kind === "helicopter" ? "First flew" : MARS_HOW[s.outcome]} ${siteDate(s)} · ${s.region}`,
+    stats: [
+      { label: "Country", value: s.country },
+      { label: "Kind", value: KIND_LABEL[s.kind] },
+      { label: "State", value: s.active ? "Working" : s.outcome === "crashed" ? "Lost" : "Ended" },
+    ],
+    peek: `${siteDate(s)} · ${KIND_LABEL[s.kind]}`,
+    facts: [{ label: "Sent by", value: s.agency }, { label: "What became of it", value: s.status }],
+    body: [s.note, `${marsCertainty(s)} Our sharpest pictures here show ${small(m)} to a dot${m < 1 ? ", fine enough to make out a rover." : ", too coarse to show the craft itself."}`].join("\n\n"),
+    technical: [
+      { label: "Coordinates", value: `${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° E` },
+      ...(s.date_is_day_only ? [] : [{ label: "Time (UTC)", value: `${s.date_utc.slice(0, 10)} ${s.date_utc.slice(11, 16)}` }]),
+      ...(s.hardware ?? []).map((h) => ({ label: h.label, value: `${h.lat.toFixed(4)}°, ${h.lon.toFixed(4)}° E` })),
+      { label: "Ground heights", value: "A computer's estimate from orbiter pictures, set to NASA's laser heights" },
+    ],
+    sourceUrl: s.source_url,
+    links: s.second_source_url ? [{ label: "Second source", href: s.second_source_url }] : [],
+  };
+}
+/** the card of a landing site on whichever body has one by that id. */
+export const surfaceSiteCard = (id: string): SpaceCard | null => moonSiteCard(id) ?? marsSiteCard(id);
 
 const row = (b: BodyCardInfo, label: string): string => b.rows.find((r) => r.label === label)?.value ?? "—";
 

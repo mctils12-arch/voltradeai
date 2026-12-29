@@ -279,6 +279,7 @@ import {
 // the limb/occlusion/projection gates below were already lat/lon-general, so
 // far-side sites (Chang'e 4/6, LADEE) cull correctly with no gate change.
 import { LUNAR_SITES, type LunarSite } from "./lunarMissions.js";
+import { MARS_SITES, type MarsSite } from "./marsMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { edgedText, spaceFont } from "./spaceText.js";
@@ -1725,9 +1726,9 @@ interface FlightState {
   turnDeg: number;
 }
 
-type SurfaceSite = LunarSite;
+type SurfaceSite = LunarSite | MarsSite;
 /** the landing sites of each body; an id is used once among all of them. */
-const SITES: Readonly<Record<string, readonly SurfaceSite[]>> = { moon: LUNAR_SITES };
+const SITES: Readonly<Record<string, readonly SurfaceSite[]>> = { moon: LUNAR_SITES, mars: MARS_SITES };
 
 export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions): SpaceFrameHandle {
   const fovDeg = opts.fovDeg ?? DEFAULT_FOV_DEG;
@@ -3662,7 +3663,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
 
     // ── THE LANDING SITES of the Moon and of Mars (2026-08-12: "points like we have on the earth... click them, info +
-    // zoom"). Published places only (lunarMissions.ts). Drawn over both ways a body is shown: projected
+    // zoom"). Published places only (lunarMissions.ts, marsMissions.ts). Drawn over both ways a body is shown: projected
     // from the ground near it, on the disc's own sphere from far. Hidden behind the limb, when the body is behind the
     // camera or a nearer disc, and while its disc is too small for them to mean anything. Hit targets go to siteRects.
     const siteRects: SpaceFrameState["siteRects"] = [];
@@ -3712,10 +3713,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           // function, shared with the legend, so the key cannot drift.
           // Where its 3D model stands big enough to see, the symbol steps aside and the name goes over the craft.
           const model = onChip && siteBody === "moon" ? siteCraft(site.id) : undefined, tall = model ? globeOf(siteBody)!.standing!(model) : 0, big = tall > MODEL_ALONE_PX;
+          if (siteBody === "mars") { ctx.shadowColor = "rgba(6,8,14,0.9)"; ctx.shadowBlur = 4; }    // a red or orange symbol on orange ground
           if (!big) drawSiteGlyph(ctx as any, sx, sy, {
             kind: site.kind, outcome: site.outcome, country: site.country,
             coord_confidence: site.coord_confidence,
           });
+          ctx.shadowBlur = 0;
           const wide = big ? (tall * craftSizeM(model!)) / MODEL_M[model!.model][1] : 0;
           const spot: NamedSpot = { id: site.id, x: sx, y: big ? sy - tall / 2 : sy, r: big ? Math.max(GLYPH_HIT_R, wide / 2) : GLYPH_HIT_R };
           siteRects.push(spot);
@@ -3730,7 +3733,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         }
         // their names, once every symbol is down: beside it, on whichever side is clear of the other symbols and names. The
         // open one first, then where people stood, then what landed whole. Each is part of the tap target (spaceTargets.ts).
-        const rank = (o: (typeof toName)[number]): number => (o.site.id === selectedSite ? 0 : o.site.kind === "crewed" ? 1 : o.site.outcome === "landed" ? 2 : 3);
+        const rank = (o: (typeof toName)[number]): number => (o.site.id === selectedSite ? 0 : o.site.kind === "crewed" || ("active" in o.site && o.site.active) ? 1 : o.site.outcome === "landed" ? 2 : 3);
         toName.sort((a, b) => rank(a) - rank(b));
         ctx.save();
         ctx.font = SITE_NAME_FONT;
