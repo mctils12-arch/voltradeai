@@ -32,6 +32,7 @@
  */
 import { createServer } from "http";
 import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync } from "fs";
+import { gunzipSync } from "zlib";
 import path from "path";
 import { fileURLToPath } from "url";
 import pngjs from "pngjs";
@@ -908,6 +909,7 @@ function brainFixture() {
 // voltradeai.com that day, trimmed, so the screenshots show the moving-map
 // backdrop with loaded cards rather than empty states.
 const tradeFx = (name) => JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", name), "utf8"));
+const SIGNED_OUT = { authenticated: false };
 const OWNER_ME = { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } };
 const TRADE_LOADED = { "/api/analyze/SPY": tradeFx("trade_analyze_spy.json"), "/api/research/SPY": tradeFx("trade_research_spy.json"), "/api/insights/SPY": tradeFx("trade_insights_spy.json"), "/api/market/scanner": tradeFx("trade_scanner.json"), "/api/market/news": tradeFx("trade_news.json"), "/api/watchlist": tradeFx("trade_watchlist_empty.json") };
 
@@ -1373,10 +1375,14 @@ const PAGES = {
   xbrlfundamentals: { route: "/app#/data/xbrl-fundamentals", map: false },
   developers: { route: "/developers", map: false },
   // Self-serve preview key management (PLATFORM P3, 2026-07-11) — same
-  // Phase 5 ratchet rule as streams/gridstress above. /api/auth/me's
-  // fixture defaults to authenticated:false, so this exercises the
-  // logged-out "log in to manage keys" state — the most common visitor.
-  apikeys: { route: "/apikeys", map: false },
+  // Phase 5 ratchet rule as streams/gridstress above, signed out: the
+  // "log in to manage keys" state.
+  apikeys: { route: "/apikeys", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
+  // Accounts (2026-12-28): the profile page, and the map's address opened signed out, which must
+  // come to the sign-in page and remember where it was going (assertions in the page loop).
+  profile: { route: "/profile", map: false },
+  signin: { route: "/app#/data", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
+  signup: { route: "/login?new=1", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
   // Contact + Careers (2026-10-13): the site's public email addresses were
   // consolidated to hello@voltradeai.com; registered so the one-card Contact
   // layout passes 390/768/1440 like every other page.
@@ -1429,7 +1435,7 @@ const PAGES = {
     "/api/bot/lookup": { ...botFixtures({ latched: true })["/api/bot/lookup"], symbol: "RKLB", quick: { price: 27.42, change_pct: 1.2, volume: 21_000_000, dollar_volume: 575_820_000, quick_score: 31.2, above_open: true }, deep: { score: 58.2, side: "buy", action_label: "BUY", sector: "Unknown", reasons: ["Momentum 1m +16%", "Volume 1.4× average"], factors: { momentum: 22, mean_reversion: -6, vrp: 3, squeeze: 4, volume: 1.4, sentiment: 2 } } } }) },
   // the empty state (no symbol yet) and a name whose options feed is down
   dossierempty: { route: "/app#/dossier", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } } } },
-  landing: { route: "/", map: false },
+  landing: { route: "/", map: false, fixtures: () => ({ "/api/auth/me": SIGNED_OUT, "/api/public/globe": publicGlobeFixture() }) },
   // MULTI-SEGMENT ROUTE REGRESSION (found 2026-07-11 PLATFORM P3 session,
   // fixed this PR): vite.config.ts's base:"./" baked a relative script src
   // that only resolved correctly for single-segment routes; any 2+-segment
@@ -2126,8 +2132,19 @@ const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 let PAGE_FIXTURES = {};
 /** fleetutilization battery: whether the fixture answers the warming 503 (reset per width). */
 const FLEET_WARM = { on: true };
+/** /api/public/globe (server/publicGlobe.ts): the same fixture traffic, without identities */
+const publicGlobeFixture = () => ({ at: Date.now(),
+  aircraft: FIXTURES["/api/data/aircraft"].aircraft.slice(0, 1200).map((a) => ({ lat: a.lat, lon: a.lon, heading: a.heading ?? 0, type: a.type ?? null, category: a.category ?? null })),
+  vessels: (FIXTURES["/api/data/vessels"]?.vessels ?? []).slice(0, 800).map((v) => ({ lat: v.lat, lon: v.lon, cog: v.cog ?? 0, shiptype: v.shiptype ?? null })),
+  sites: FIXTURES["/api/data/sites"].sites.map((x) => ({ lat: x.lat, lon: x.lon, category: x.category })) });
 const FIXTURES = {
-  "/api/auth/me": { authenticated: false },
+  // Everything under /app needs an account (server/accountGate.ts, 2026-12-28), so a page is read signed in, as an
+  // ordinary member, unless its entry says otherwise. The front page and the sign-in page are read signed out.
+  "/api/auth/me": { authenticated: true, isOwner: false, email: "reader@example.com", role: "user", tier: "free" },
+  "/api/account/profile": { email: "reader@example.com", name: "Ada Lovelace", joinedAt: "2026-09-14T17:05:00.000Z", plan: "free", subscriptionStatus: null,
+    activeApiKeys: 1, keptDevices: 2, mapSavedAt: 1798329600000, canDelete: true },
+  "/api/account/api-keys": { keys: [{ id: 1, label: "My laptop", keyPreview: "vt_live_0a1b2c3d…", createdAt: 1798329600000, lastUsedAt: null, revokedAt: null, usageToday: 0 }],
+    max_keys: 3, tier: "dev", limits: { perMinute: 60, perDay: 10000 } },
   // /admin owner report (server/siteReport.ts shape). Fixture people only.
   "/api/admin/site-report": {
     generatedAt: "2026-10-13T12:00:00.000Z",
@@ -2204,6 +2221,8 @@ const FIXTURES = {
       { id: "nucleartests", name: "Nuclear tests 1945–1998 (time machine)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "SIPRI / Johnston archive nuclear explosions catalog", description: "2,027 located tests, emplacement symbols, year-slider scrub." },
       { id: "radiation", name: "Ambient radiation (gamma)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "BfS · Health Canada · STUK/FMI · EPA RadNet", description: "Observed gamma dose-rate monitors, four national networks." },
       { id: "nukeaccidents", name: "Nuclear accidents & incidents", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "Wikidata (CC0 1.0), curated", description: "46 accident/incident sites 1949–2024, INES-tinted." },
+      // historic infrastructure events (2026-12-28, lib/infraEvents.ts): served from dist/public/infra, no mock route
+      { id: "infra_events", name: "Infrastructure events (sabotage, cuts, ruptures)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "Curated published reports and official notices; Wikidata (CC0)", description: "Reported sabotage, cuts and ruptures of pipelines and undersea cables since 2022, following the Time Machine." },
       { id: "pfas", name: "PFAS drinking-water detections (EPA UCMR 5)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "U.S. EPA UCMR 5, public domain", description: "3,417 water systems with a detected PFAS compound." },
       { id: "cancerrates", name: "County cancer rates (NCI State Cancer Profiles)", kind: "raw", status: "live", field: true, group: "hazards", costTier: "moderate", source: "National Cancer Institute, State Cancer Profiles, public domain", description: "County-level incidence/mortality choropleth, 3,143 US counties." },
       { id: "methane_plumes", name: "Methane plumes (GEM GMET)", kind: "raw", status: "live", group: "environmental", costTier: "moderate", source: "Global Energy Monitor GMET (CC BY 4.0)", description: "Satellite methane-plume detections, nearest-asset match." },
@@ -2525,7 +2544,7 @@ const FIXTURES = {
   },
   "/api/v1/meta": {
     version: "v1",
-    auth: "x-api-key header (or ?api_key=). Keys are invite-only during the preview — join the waitlist on /developers.",
+    auth: "x-api-key header (or ?api_key=). An account makes its own keys on its profile page.",
     endpoints: [
       { path: "/api/v1/tracks/:kind/:id", params: "kind; id; ?hours<=168", desc: "Recent position track from our archive." },
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics.", preview: "/api/data/portdwell" },
@@ -4343,6 +4362,7 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
 // The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
 // page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
 // category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/altimeter"] = { kind: "raw", s: [] }; // plane heights as sent
 FIXTURES["/api/data/airport-wx"] = (req) => {
   const now = Date.now(), M = 60_000;
   const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
@@ -5216,6 +5236,18 @@ async function main() {
       args: GL_ARGS,
     });
   }
+  // Where several things sit under one click the page asks which one is meant (hooks/useTapPick.tsx). A battery about
+  // one layer means the nearest, the first in that list; the tap battery sets __vtKeepPickList and reads the list.
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (o) => {
+    const ctx = await newContext(o);
+    await ctx.addInitScript(() => {
+      new MutationObserver(() => {
+        if (!window.__vtKeepPickList) document.querySelector(".vt-pick-menu button")?.click();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    return ctx;
+  };
   const srv = await startServer();
   const port = srv.address().port;
   mkdirSync(OUT, { recursive: true });
@@ -5922,6 +5954,26 @@ async function main() {
         if (rr !== 6) fail(`${rr} railroad rows, expected 6`);
         const txt = await page.evaluate(() => document.body.innerText);
         if (!/GATE 2 \(signal\) REJECTED/.test(txt)) fail("the rejected signal test is not stated on the page");
+      }
+      if (name === "signin" || name === "signup") {
+        const fail = (m) => checks.failures.push(`${name}: ` + m);
+        const url = new URL(page.url());
+        if (url.pathname !== "/login") fail(`a signed-out visitor is at ${url.pathname}, not on the sign-in page`);
+        if (name === "signin" && url.searchParams.get("next") !== "/app#/data") fail(`the page asked for is not remembered (${url.search})`);
+        if (await page.locator("[data-vt-map]").count()) fail("the map is on the page of a signed-out visitor");
+        const boxes = await page.locator('input[type="password"]').count();
+        if (boxes !== 1) fail(`${boxes} password boxes`);
+        const city = await page.evaluate(() => { const i = document.querySelector(".vt-signin-city img"), r = i?.getBoundingClientRect(); return !!i && i.naturalWidth > 0 && r.width >= innerWidth - 1 && r.height >= 190; });
+        if (!city) fail("the city picture is missing or too small");
+        if (name === "signup" && !(await page.locator('input[autocomplete="name"]').count())) fail("no box for a name");
+      }
+      if (name === "profile") {
+        const fail = (m) => checks.failures.push("profile: " + m);
+        const heads = await page.$$eval(".vt-acct h2", (els) => els.map((e) => e.textContent));
+        for (const h of ["About you", "Plan", "Password", "Devices", "Map settings", "API keys", "Delete account"]) if (!heads.includes(h)) fail(`no "${h}" section`);
+        if ((await page.locator(".vt-acct h1").innerText()) !== "Ada Lovelace") fail("the name is not the heading");
+        const low = await page.$$eval(".vt-acct button, .vt-acct a.vt-acct-btn, .vt-acct input:not([hidden])", (els) => els.filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.textContent || e.type));
+        if (low.length) fail(`under 44 px high: ${low.join(", ")}`);
       }
       if (name === "forecastexpired") {
         const fail = (m) => checks.failures.push("session-expired: " + m);
@@ -8464,6 +8516,8 @@ async function main() {
               const ii = (l.layout || {})["icon-image"];
               if (!ii) continue;
               if (typeof ii === "string") { used.add(ii); continue; }
+              // two-tone symbols: ["concat", <name>, "~", <colour>] (mapIcons twoToneIcon)
+              if (Array.isArray(ii) && ii[0] === "concat" && typeof ii[1] === "string") { used.add(ii[1]); continue; }
               if (Array.isArray(ii) && ii[0] === "get") {
                 const prop = ii[1];
                 try {
@@ -8806,8 +8860,8 @@ async function main() {
         await page.waitForTimeout(200);
         const costNote = await page.evaluate(() => document.querySelector(".vt-cost-note")?.textContent?.trim() || null);
         checks.info.costBudgetBadge = costNote;
-        if (costNote !== "heavy load") {
-          checks.failures.push(`cost-budget: expected 'heavy load' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
+        if (costNote !== "may be slow") {
+          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
         }
         // ── DRAPE-ORDER RATCHET (terrain-lag root cause, probe-proven
         // 2026-07-20): with terrain ON (it is, in this battery), a custom GL
@@ -9822,7 +9876,7 @@ async function main() {
         }
         const note = document.querySelector('[data-testid="plane-estimate"]');
         return { t: performance.now(), zoom: map.getZoom(), plane, by, head, gapPx, gapM, count3d,
-                 dim: mk ? !!mk.estimated : null, note: note ? note.textContent : null };
+                 dim: mk ? !!mk.estimated : null, note: note ? `${note.textContent} (${note.title})` : null };
       };
       // sample every animation frame for ms: [t, lon, lat, gapPx]
       window.__pgSample = (index, ms) => new Promise((resolve) => {
@@ -9880,7 +9934,8 @@ async function main() {
       }
       if (!spot) { pgFailures.push(`planeglide: fixture plane ${hex} never rendered as a clickable symbol`); return false; }
       await page.mouse.click(spot.x, spot.y);
-      const chip = await page.waitForSelector('[data-testid="trail-freshness"]', { timeout: 10000 }).catch(() => null);
+      // a plane with no new report shows its estimate line in place of the age of its last position
+      const chip = await page.waitForSelector('[data-testid="trail-freshness"], [data-testid="plane-estimate"]', { timeout: 10000 }).catch(() => null);
       if (!chip) { pgFailures.push(`planeglide: selecting ${hex} opened no flight card`); return false; }
       // the click eases the camera in (zoom >= 9.2, pitch 55) and locks the follow
       for (let i = 0; i < 30; i++) {
@@ -9966,7 +10021,7 @@ async function main() {
         pgInfo.abc003 = { ageSec: Math.round(age()), movedM: Math.round(movedM), reachM: Math.round(reachM), note: r1.note };
         if (movedM < 0 || movedM > 5) pgFailures.push(`planeglide hold: ${Math.round(age())} s after its last fix the drawn plane still moved ${Math.round(movedM)} m in 2 s (it must hold past 120 s)`);
         if (reachM > V * 121) pgFailures.push(`planeglide hold: the plane is drawn ${Math.round(reachM)} m past its last real fix (limit ${V * 120} m = 120 s straight ahead)`);
-        if (!/held|hold/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
+        if (!/last known position.*held/i.test(r1.note || "")) pgFailures.push(`planeglide hold: the card does not say the position is held (text: ${JSON.stringify(r1.note)})`);
         // phone width: the same plane must still sit at the head of its track
         // (card minimized and layers panel closed so the map is what is shot)
         await page.setViewportSize({ width: 768, height: 1024 });
@@ -10368,6 +10423,163 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-portanchorage", width: 1440, label: "port-anchorage", screenshot: path.join(OUT, "data-portanchorage-1440.png"),
                    tti: null, perf: {}, failures: paFailures, warnings: [], info: { portAnchorage: paInfo } });
+  }
+
+  // ── CRAFT MODELS battery (2026-12-27; client/src/lib/models/*, vesselLayer.ts, airLayer.ts) ──
+  // Planes, ships and one satellite as real 3D models through the real map, over fixture feeds. Asserts what the
+  // models must never get wrong: a typed plane is drawn as its type and its card says so; a plane of a type we have
+  // no model for keeps the plain symbol; a ship's symbol is hidden only while its model is drawn, comes back when
+  // zoomed out, and stays for a ship that sends no type; a ship's card says "general shape" and gives the broadcast
+  // size; switching the ships off removes the layer. `--page craftmodels` runs this battery alone.
+  if (!only || only === "data" || only === "craftmodels") {
+    const cmFailures = [], cmInfo = {}, fail = (m) => cmFailures.push("craft models: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    page.on("pageerror", (e) => fail("pageerror: " + e.message));
+    page.on("console", (m) => { if (/render failure|compile failed|link failed/.test(m.text())) fail("console: " + m.text().slice(0, 200)); });
+    try {
+      const reg = FIXTURES["/api/data/layers"];
+      const json = (route, body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+      await page.route("**/api/data/layers", (r) => json(r, { ...reg, layers: reg.layers.map((l) => (l.id === "vessels" ? { ...l, status: "live" } : l)) }));
+      const C = [24.95, 60.15];
+      const ships = [
+        { mmsi: "230000001", name: "MSC FIXTURE", lat: 60.15, lon: 24.95, sog: 9, cog: 60, hdg: 62, shiptype: 70, len: 300, beam: 48, destination: "HELSINKI" },
+        { mmsi: "230000002", name: "FIXTURE TANKER", lat: 60.1565, lon: 24.962, sog: 7, cog: 160, shiptype: 80, len: 180, beam: 30, destination: null },
+        { mmsi: "230000003", name: "FIXTURE TUG", lat: 60.144, lon: 24.955, sog: 3, cog: 300, shiptype: 52, len: 30, beam: 10, destination: null },
+        { mmsi: "230000004", name: "FIXTURE FERRY", lat: 60.146, lon: 24.92, sog: 0, cog: null, hdg: 90, shiptype: 60, len: 203, beam: 31, destination: null },
+        { mmsi: "230000005", name: "NO TYPE", lat: 60.156, lon: 24.925, sog: 0, cog: null, shiptype: null, destination: null },
+      ];
+      const planes = [["fa0001", "FALCON", "FA7X", 60.17, 24.95, 900, 40], ["fa0002", "GULF", "GA6C", 60.135, 24.99, 1200, 220], ["fa0003", "BOEING", "B738", 60.165, 24.90, 1500, 120], ["fa0004", "NOMODEL", "ZZZZ", 60.135, 24.915, 1500, 20], ["fa0005", "RESCUE", "EC35", 60.150, 25.02, 700, 300]]
+        .map(([icao24, callsign, type, lat, lon, altitude_m, heading]) => ({ icao24, callsign, type, lat, lon, altitude_m, heading, velocity_ms: 0, on_ground: false, category: "A3", registration: "", origin_country: "US" }));
+      await page.route("**/api/data/vessels**", (r) => json(r, { enabled: true, time: "1", count: ships.length, total_in_view: ships.length, vessels: ships }));
+      await page.route("**/api/data/aircraft?**", (r) => json(r, { source: "fixture", kind: "raw", time: Date.now(), count: planes.length, aircraft: planes }));
+      // one program draws the craft on the flat map and on the globe; a second one takes seconds to build, with the tapped craft gone meanwhile
+      await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, own = P.shaderSource; window.__vtCraftBuilds = []; P.shaderSource = function (sh, src) { if (/in vec4 .*i_engine/.test(src)) window.__vtCraftBuilds.push(/#define GLOBE\b(?!_)/.test(src) ? "globe" : "flat"); return own.call(this, sh, src); }; });
+      await page.reload({ waitUntil: "load" });
+      for (let i = 0; i < 60 && !(await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)); i++) await page.waitForTimeout(250);
+      await page.waitForTimeout(1500);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      for (let k = 0; k < 8 && (await page.locator('.vt-layer-group-head[aria-expanded="false"]').count()); k++) await page.locator('.vt-layer-group-head[aria-expanded="false"]').first().click().catch(() => {});
+      const view = (zoom, pitch = 55) => page.evaluate(([c, z, p]) => window.__vtMap.jumpTo({ center: c, zoom: z, pitch: p, bearing: 15 }), [C, zoom, pitch]);
+      await view(13);
+      for (const id of ["vessels", "aircraft"]) if (!(await flip(id, true))) fail(`the ${id} toggle never landed`);
+      const state = () => page.evaluate(() => {
+        const m = window.__vtMap, impl = (id) => m.getLayer(id)?.implementation;
+        return { ships: impl("vessels-3d")?.getDrawn?.() ?? -1, planes: window.__vtAir?.getCraftDrawn?.() ?? -1, marker: impl("flight-track-3d")?.isMarkerModelShown?.() ?? null,
+          big: Math.round(impl("flight-track-3d")?.getMarkerPx?.() ?? 0), ship: impl("vessels-3d")?.getSelectedShown?.() ?? null, z: m.getZoom(),
+          symbols: m.getLayer("vessels-sym") ? m.getPaintProperty("vessels-sym", "icon-opacity") : null };
+      });
+      const until = async (ok, ms = 20000) => { let s = await state(); for (const t = Date.now(); !ok(s) && Date.now() - t < ms;) { await page.waitForTimeout(300); s = await state(); } return s; };
+      const drawn = await until((s) => s.ships === 4 && s.planes === 4 && Array.isArray(s.symbols));
+      cmInfo.drawn = drawn;
+      if (drawn.ships !== 4) fail(`${drawn.ships} ships drawn as models, not the 4 that send a type`);
+      if (drawn.planes !== 4) fail(`${drawn.planes} planes drawn as models, not the 4 whose type has one`);
+      if (!Array.isArray(drawn.symbols)) fail(`the ship symbols are not handed over: icon-opacity ${JSON.stringify(drawn.symbols)}`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, "data-craftmodels-1440.png") }).catch(() => {});
+      await view(9.5);
+      const out = await until((s) => s.symbols === 0.95);
+      if (out.symbols !== 0.95) fail(`zoomed out, the ship symbols did not come back: ${JSON.stringify(out.symbols)}`);
+      const card = async () => page.evaluate(() => document.querySelector('.vt-site-card[role="dialog"]')?.textContent || "");
+      const clickAt = async (lon, lat, alt, want, what) => {
+        await page.keyboard.press("Escape").catch(() => {});
+        await view(alt ? 10 : 13, 0); await until((s) => s.planes >= 3 && (alt || s.ships === 4)); await page.waitForTimeout(500); // planes from higher up: their altitude shifts them off the ground point
+        const p = await page.evaluate(([x, y]) => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(), q = m.project([x, y]); return { x: r.left + q.x, y: r.top + q.y }; }, [lon, lat]);
+        let text = "";
+        for (const dy of alt ? [0, -6, 6, -12, 12] : [0]) {
+          await page.mouse.click(p.x, p.y + dy);
+          for (let i = 0; i < 12 && !want.test(text); i++) { await page.waitForTimeout(250); text = await card(); if (text && !want.test(text)) await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 400 }).catch(() => {}); }
+          if (want.test(text)) break;
+        }
+        if (!want.test(text)) fail(`${what}: the card does not say what the shape is: ${JSON.stringify(text.slice(0, 260))}`);
+      };
+      await clickAt(ships[1].lon, ships[1].lat, 0, /General tanker shape, sized to this ship's broadcast 591 ft; not this ship's own design/, "ship");
+      // a tapped craft is drawn large, and Inspect moves in on it and back out (Mike, 2026-12-28: "it should show like the sats")
+      // look once the view has landed: without a graphics chip a frame can take most of a second, so the flight ends late (12 s at most)
+      const landed = async (least) => {
+        const t0 = Date.now(); await page.waitForTimeout(least); let s = await state(), ms = Date.now() - t0;
+        for (let same = 0; same < 2 && ms < 12000;) { await page.waitForTimeout(400); const n = await state(); same = Math.abs(n.z - s.z) < 0.01 && n.big === s.big ? same + 1 : 0; if (!same) ms = Date.now() - t0; s = n; }
+        return { ...s, ms };
+      };
+      const inspect = async (what, size) => {
+        const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
+        await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
+        await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
+        await press("Inspect"); const back = await landed(2200);
+        cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
+        if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
+        return { tapped, near, back };
+      };
+      const shipLook = await inspect("ship", (s) => s.ship);
+      if (shipLook.tapped.ship !== ships[1].mmsi) fail(`the tapped ship is not drawn large: ${JSON.stringify(shipLook.tapped.ship)}`);
+      await page.screenshot({ path: path.join(OUT, "data-craftmodels-shipcard.png") }).catch(() => {});
+      await clickAt(planes[4].lon, planes[4].lat, 1, /3D model of the [^,]*(EC135|H135)/, "helicopter");
+      await inspect("helicopter", (s) => s.big);
+      await clickAt(planes[0].lon, planes[0].lat, 1, /3D model of the Dassault Falcon 7X, in a paint scheme of ours/, "plane");
+      const sel = await until((s) => s.marker === true, 10000);
+      if (sel.marker !== true) fail("the selected plane is not drawn as its own type's model");
+      const look = await inspect("plane", (s) => s.big);
+      if (!(look.tapped.big >= 150) || !(look.near.big >= look.tapped.big * 1.8) || look.back.big > look.near.big * 0.6) fail(`the tapped plane's size: ${JSON.stringify(cmInfo.inspect_plane)}`);
+      // the tapped plane stays a model from the flat map to the globe and back (2026-12-28: it was gone for 10 seconds at about zoom 12)
+      const gone = [];
+      for (const z of [13, 11.5, 9.5, 11.5, 13]) { await view(z, 40); for (let i = 0; i < 8; i++) { await page.waitForTimeout(120); if (!(await state()).marker) gone.push(z); } }
+      if (gone.length) fail(`the tapped plane's model went away while zooming across the globe's edge: ${gone.length} of 40 looks, at zoom ${[...new Set(gone)].join(", ")}`);
+      cmInfo.builds = await page.evaluate(() => window.__vtCraftBuilds);
+      if (cmInfo.builds.length !== 1) fail(`the craft program was built ${cmInfo.builds.length} times (${cmInfo.builds.join(", ")}), not once for both maps`);
+      // Watch, Follow and Inspect stay on one row under the header, their words whole, also at their longest
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [360, 780]]) {
+        await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(1200);
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        if (over > 1) fail(`${w}: the page is ${over}px too wide`);
+        const row = await page.evaluate(() => {
+          const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
+          const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
+          const now = cut(); ["Watching", "Following", "Inspect"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
+          const at = (xs) => { ["Watch", "Follow"].forEach((x, i) => { if (t[i]) t[i].textContent = xs ? xs[i] : x; }); return b.map((e) => Math.round(e.getBoundingClientRect().left)); };
+          const long = cut(), shift = at(["Watching", "Following"]).map((x, i) => x - at()[i]); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
+          return { was, y, now, long, shift };
+        });
+        (cmInfo.row ??= {})[w] = row;
+        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1) || row.shift.some((d) => Math.abs(d) > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
+        await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
+      }
+      // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
+      await page.setViewportSize({ width: 1280, height: 551 }); await page.waitForTimeout(1200);
+      const pressInspect = () => page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("1280 x 551: no Inspect on the plane card"));
+      const room = () => page.evaluate(() => {
+        const p = window.__vtMap.getPadding(), c = window.__vtMap.getContainer(), x = (p.left + c.clientWidth - p.right) / 2, y = (p.top + c.clientHeight - p.bottom) / 2;
+        const over = ['.vt-site-card[role="dialog"]', ".vt-legend-float", ".vt-nav-cluster", ".vt-layer-panel"].filter((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && r.width && x > r.left - 60 && x < r.right + 60 && y > r.top - 40 && y < r.bottom + 40; });
+        return { x: Math.round(x), y: Math.round(y), over, legend: !!document.querySelector(".vt-legend-float .vt-legend-body") };
+      });
+      const legendWas = (await room()).legend; await pressInspect(); await page.waitForTimeout(3000);
+      cmInfo.laptop = await room(); await page.screenshot({ path: path.join(OUT, "data-craftmodels-inspect-1280x551.png") }).catch(() => {});
+      if (cmInfo.laptop.over.length) fail(`1280 x 551: the inspected plane stands behind ${cmInfo.laptop.over.join(" and ")}: ${JSON.stringify(cmInfo.laptop)}`);
+      await pressInspect(); await page.waitForTimeout(2200);
+      if ((await room()).legend !== legendWas) fail("1280 x 551: the Legend did not come back after Inspect");
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
+      // a plane the camera holds, or is still moving in on, is let go by ONE press of Reset view, and that ends Inspect
+      cmInfo.reset = [];
+      for (const wait of [2600, 1000, 600]) {
+        // the last flight home comes to rest: on a slow machine that takes longer, and a camera still moving takes the view back
+        for (let i = 0, was = NaN, still = 0; i < 40 && still < 3; i++) { await page.waitForTimeout(500); const z = (await state()).z; still = z === was ? still + 1 : 0; was = z; }
+        await view(12.5, 40); await page.waitForTimeout(700);
+        await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
+        const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
+        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), lit = await page.locator("[data-vt-plane-inspect]").getAttribute("aria-pressed", { timeout: 2000 }).catch(() => "none");
+        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), lit]);
+        if (Math.abs(home.z - 3.6) > 0.3 || lit !== "false") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and Inspect lit is ${lit}`);
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("vessels", false))) fail("the ships never switched off");
+      await page.waitForTimeout(700);
+      if (await page.evaluate(() => !!window.__vtMap.getLayer("vessels-3d"))) fail("switched off, the ship models are still on the map");
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    console.log("\n[CRAFT MODELS] " + JSON.stringify(cmInfo));
+    await ctx.close();
+    results.push({ page: "data-craftmodels", width: 1440, label: "craft-models", screenshot: path.join(OUT, "data-craftmodels-1440.png"),
+                   tti: null, perf: {}, failures: cmFailures, warnings: [], info: { craftModels: cmInfo } });
   }
 
   // ── CABLE SHIPS battery (2026-12-09; client/src/lib/cableShips.ts over GET /api/data/cable_ships) ──
@@ -12643,7 +12855,7 @@ async function main() {
       // the legend is read above; collapsed here so on a phone it does not lie over the symbol being tapped
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-155, 30], zoom: 3.4, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-150, 51], zoom: 4.3, pitch: 0, bearing: 0 }));
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
@@ -14087,7 +14299,7 @@ async function main() {
   // client/public/tiles/comm_towers.pmtiles + .meta.json via lib/commTowers.ts) ────────────────────────────
   // FCC Antenna Structure Registration, real committed archive: nothing fetched or drawn while off; switched on,
   // ONE symbol layer on a vector source whose icon expression draws a distinct registry glyph per structure class,
-  // the tallest towers drawn over the US at z3, and a legend that lists the seven classes from the same registry
+  // the tallest towers drawn over the US at z3.8 (hidden farther out, lib/farPoints.ts), and a legend that lists the seven classes from the same registry
   // plus the four height colours; a tower in Texas at z10 opens the one card with its owner, heights, FAA study,
   // marking, position confidence and source, no filler, inside the window at 1440, 768 and 390 (and the S24).
   // Switched off, layer and source go. `--page commtowers` runs this battery alone.
@@ -14199,10 +14411,11 @@ async function main() {
       ctInfo.layer = st?.layer?.type; ctInfo.source = st?.src;
       if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one symbol layer on a vector source)`);
       for (const icon of ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3.8, pitch: 0, bearing: 0 }));
       await settle();
-      ctInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["comm-towers"] }).length);
-      if (!(ctInfo.renderedZ3 > 0)) fail("no tall tower drawn over the US at z3");
+      // the first tile is asked for only now: the layer has nothing to load from farther out
+      for (let i = 0; i < 20 && !(ctInfo.renderedZ3 > 0); i++) { ctInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["comm-towers"] }).length); await page.waitForTimeout(300); }
+      if (!(ctInfo.renderedZ3 > 0)) fail("no tall tower drawn over the US at z3.8");
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
       const legend = await page.evaluate((icons) => ({
@@ -15545,6 +15758,144 @@ async function main() {
                    tti: null, perf: {}, failures: rgFailures, warnings: [], info: { riverGauges: rgInfo } });
   }
 
+  // ── OCEAN SALINITY + ZOOMED-IN STATIONS battery ([PRODUCT] 2026-12-28; lib/salinity, lib/farPoints.ts) ───────────
+  // Owner 2026-12-28: "You should be able th see the ocean salinity those floating sensors in the ocean i can see them
+  // from space need to be a zoom level". Salinity on: ONE raster layer from our own field, under the symbols, painted
+  // over open water and not over land; the legend carries the scale and both dates; a tap on water opens the value
+  // there, a tap on land does not. The sensors: none drawn from far out and their row says to zoom in; drawn over an
+  // ocean, and the row's line goes. Off again, nothing is left. Legend and card fit at 1440, 768 and 390.
+  // `--page salinity` runs it alone; VT_SALINITY_FIELD=<file> uses a real baked field (gzip) in place of the made one.
+  if (!only || only === "data" || only === "salinity") {
+    const salFailures = [], salInfo = {}, salErrors = [];
+    const fail = (m) => salFailures.push("ocean salinity: " + m);
+    // the server's format (shared/salinityField.ts): 34 g/kg at the south pole to 37 at the north, no blanks
+    const madeField = () => {
+      const head = Buffer.from(JSON.stringify({ satelliteDate: "2026-12-15", modelRun: "2026-12-27T18:00:00.000Z", modelValid: "2026-12-28T00:00:00.000Z", modelDepthM: 5, bakedAt: "2026-12-28T02:00:00.000Z" }));
+      const h = head.length % 2 ? Buffer.concat([head, Buffer.from(" ")]) : head, len = Buffer.alloc(4), body = Buffer.alloc(1440 * 720 * 2);
+      len.writeUInt32LE(h.length);
+      for (let y = 0; y < 720; y++) body.writeUInt16LE(Math.round((37 - (3 * y) / 719) * 50), y * 1440 * 2); // the rest of a row is differences of 0
+      return Buffer.concat([len, h, body, Buffer.alloc(360 * 180, 100)]);
+    };
+    const field = process.env.VT_SALINITY_FIELD ? gunzipSync(readFileSync(process.env.VT_SALINITY_FIELD)) : madeField();
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    page.on("pageerror", (e) => salErrors.push(e.message));
+    if (process.env.VT_SALINITY_DEBUG) page.on("console", async (m) => { if (m.type() !== "error" || /ERR_FAILED/.test(m.text())) return; const a = await m.args()[0]?.evaluate((e) => String(e?.stack || e)).catch(() => ""); console.log("  [console] " + (a || m.text()).slice(0, 900)); });
+    const entries = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.filter((l) => l.id === "ocean_salinity" || l.id === "ocean_sensors");
+    const lvl = [2, 25, 50, 100, 200, 300, 500, 800, 1000, 1500, 2000], dive = (c, t) => ({ c, t, lat: 30, lon: -155 + c / 9, p: lvl, temp: [21.4, 21.4, 21, 18.2, 14, 11.1, 7.2, 4.9, 4.1, 2.9, 2.2].map((v) => v + c / 40), sal: [35.2, 35.2, 35.22, 35, 34.4, 34.1, 34.02, 34.3, 34.45, 34.58, 34.64] });
+    const dives = [dive(-2, "2026-12-07T04:00:00Z"), dive(-1, "2026-12-17T04:00:00Z"), dive(0, "2026-12-27T04:00:00Z")];
+    await page.route("**/api/data/argo/*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ wmo: "1", track: dives.map(({ c, t, lat, lon }) => ({ c, t, lat, lon })), profiles: dives, fetched_at: "2026-12-28T00:00:00Z" }) }));
+    await page.route("**/api/data/ocean-salinity", (route) => route.fulfill({ contentType: "application/octet-stream", body: field }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, ...entries] }) }));
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => !document.querySelector(".vt-map-skeleton"), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2000);
+    const openPanel = async () => {
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (const sel of ['.vt-layer-group-head[aria-expanded="false"]', ".vt-layer-showmore"]) for (let i = 0; i < 8 && (await page.locator(sel).count()); i++) { await page.locator(sel).first().click().catch(() => {}); await page.waitForTimeout(100); }
+    };
+    const look = (center, zoom) => page.evaluate(([c, z]) => new Promise((done) => {
+      const m = window.__vtMap; m.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 });
+      const t = setTimeout(done, 9000); m.once("idle", () => { clearTimeout(t); done(); });
+    }), [center, zoom]);
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap, ls = m.getStyle().layers, i = ls.findIndex((l) => l.id === "ocean-salinity"), first = ls.findIndex((l) => ["symbol", "circle", "line"].includes(l.type));
+      return { salt: i < 0 ? null : { type: ls[i].type, under: first < 0 || i < first }, src: !!m.getSource("ocean-salinity"), sensors: m.getLayer("ocean-sensors") ? m.queryRenderedFeatures({ layers: ["ocean-sensors"] }).length : null,
+        row: document.querySelector('[data-testid="zoom-in-ocean_sensors"]')?.textContent || null };
+    });
+    const pixel = (lng, lat) => page.evaluate(([x, y]) => new Promise((done) => {
+      const m = window.__vtMap; m.once("render", () => { const c = m.getCanvas(), gl = c.getContext("webgl2"), p = m.project([x, y]), k = c.width / c.clientWidth, px = new Uint8Array(4); gl.readPixels(Math.round(p.x * k), Math.round(c.height - p.y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); done([...px]); }); m.triggerRepaint();
+    }), [lng, lat]);
+    const card = () => page.evaluate(() => { const c = document.querySelector('.vt-site-card[role="dialog"]'); if (!c) return null; const r = c.getBoundingClientRect(); return { title: c.getAttribute("aria-label"), text: c.textContent, out: r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 }; });
+    const tap = async (lng, lat) => {
+      const p = await page.evaluate(([x, y]) => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(), q = m.project([x, y]); return { x: r.left + q.x, y: r.top + q.y }; }, [lng, lat]);
+      await page.mouse.click(p.x, p.y); await page.waitForTimeout(900); return card();
+    };
+    // X folds a card to the selection bar; the bar's own X lets the selection go
+    const clear = async () => { for (const l of ["Close details", "Clear selection"]) await page.locator(`[aria-label="${l}"]`).first().click({ timeout: 1000 }).catch(() => {}); await page.waitForTimeout(200); };
+    const shot = (n) => page.screenshot({ path: path.join(OUT, `data-salinity-${n}.png`) }).catch(() => {});
+    try {
+      await openPanel();
+      const before = await state();
+      if (before.salt || before.src) fail("drawn before it was switched on");
+      await look([-150, 10], 1.6);
+      const bare = await pixel(-150, 10), bareLand = await pixel(-100, 40);
+      if (!(await flip("ocean_salinity", true)) || !(await flip("ocean_sensors", true))) fail("a layer toggle never landed");
+      await page.waitForFunction(() => window.__vtMap.getLayer("ocean-salinity") && window.__vtMap.getSource("ocean-sensors"), null, { timeout: 15000 }).catch(async () => fail("the layers never arrived: " + JSON.stringify(await page.evaluate(() => ["ocean_salinity", "ocean_sensors"].map((id) => document.querySelector(`[data-vt-layer="${id}"]`)?.textContent)))));
+      await look([-150, 10], 1.6);
+      await page.waitForTimeout(1200);
+      const far = (salInfo.far = await state());
+      if (far.salt?.type !== "raster" || !far.salt.under) fail(`expected one raster under the symbols, got ${JSON.stringify(far.salt)}`);
+      if (far.sensors !== 0) fail(`${far.sensors} sensors drawn from far out`);
+      if (!/zoom in/.test(far.row || "")) fail("the sensors' row does not say to zoom in");
+      const wet = await pixel(-150, 10), dry = await pixel(-100, 40), apart = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+      salInfo.pixels = { bare, wet, bareLand, dry };
+      if (apart(bare, wet) < 60) fail("the water is not painted");
+      if (apart(bareLand, dry) > 12) fail("the land is painted");
+      await shot("panel-1440");
+      await page.locator(".vt-layer-panel-head button").last().click({ timeout: 2000 }).catch(() => {});
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(500);
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const lg = await page.evaluate(() => { const el = document.querySelector('[data-testid="legend-salinity"]'); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(), t = [...el.querySelectorAll(".vt-sal-ticks span")].map((s) => s.getBoundingClientRect());
+          return { text: el.textContent, out: t.some((b) => b.left < r.left - 1 || b.right > r.right + 1), hit: t.some((b, i) => i && b.left < t[i - 1].right + 1), over: document.documentElement.scrollWidth - innerWidth }; });
+        if (!lg) fail(`${w}: no legend`);
+        else { if ((!process.env.VT_SALINITY_FIELD && !/Dec 15/.test(lg.text)) || !/Dec 28/.test(lg.text)) fail(`${w}: the legend does not give both dates`); if (lg.out || lg.hit) fail(`${w}: legend ticks ${lg.out ? "spill out" : "run into each other"}`); if (lg.over > 0) fail(`${w}: the page scrolls sideways`); }
+        await shot(`far-${w}`);
+        await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+        await look([-150, 10], w < 500 ? 3 : 2.2);
+        const c = (salInfo[`card${w}`] = await tap(-150, 14));
+        if (!/^Salinity \d\d\.\d g\/kg$/.test(c?.title || "")) fail(`${w}: tapping water gave ${JSON.stringify(c?.title)}`);
+        else { if (w !== 768 && !/estimate/i.test(c.text)) fail(`${w}: the card does not say estimate`); if (c.out) fail(`${w}: the card leaves the window`); }
+        await shot(`card-${w}`);
+        await clear();
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await look([-100, 40], 3);
+      const land = await tap(-100, 40);
+      if (/Salinity/.test(land?.title || "")) fail("a tap on land opened a salinity card");
+      await clear();
+      await openPanel();
+      await look([-155, 30], 3.3); // a computer screen still shows the round Earth here
+      await page.waitForTimeout(500);
+      if ((await state()).sensors !== 0) fail("sensors drawn while the round Earth still shows");
+      await look([-155, 30], 4.8);
+      await page.waitForTimeout(800);
+      const near = (salInfo.near = await state());
+      if (!(near.sensors > 20)) fail(`${near.sensors} sensors drawn over the Pacific at zoom 4.8`);
+      if (near.row) fail("the row still says to zoom in");
+      await shot("near-1440");
+      // a float's card: what it measured, newest dive first, by depth
+      const at = await page.evaluate(() => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(); for (const f of m.queryRenderedFeatures({ layers: ["ocean-sensors"] })) { const p = m.project(f.geometry.coordinates), u = document.elementFromPoint(r.left + p.x, r.top + p.y); if (f.properties.k === "float" && p.x > 420 && p.x < 900 && u?.closest(".maplibregl-canvas-container")) return { x: r.left + p.x, y: r.top + p.y }; } return null; });
+      if (!at) fail("no float to tap");
+      else {
+        await page.mouse.click(at.x, at.y);
+        await page.waitForSelector('[data-testid="argo-latest"]', { state: "attached", timeout: 5000 }).catch(() => {});
+        if (!(await page.locator(".vt-card-detbody").count())) await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        const rows = (salInfo.float = await page.locator('[data-testid="argo-latest"] tr').allTextContents());
+        if (rows.length !== 6 || !/35\.20 PSU/.test(rows[1] || "")) fail(`the float's latest reading shows ${JSON.stringify(rows)}`);
+        await page.locator('[data-testid="argo-latest"]').scrollIntoViewIfNeeded().catch(() => {});
+        await page.evaluate(() => { for (let e = document.querySelector('[data-testid="argo-latest"]'); e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4) e.scrollTop = 0; });
+        await shot("float-1440");
+        await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(700); await shot("float-390"); await page.setViewportSize({ width: 1440, height: 900 });
+        await clear();
+        await openPanel();
+      }
+      if (!(await flip("ocean_salinity", false)) || !(await flip("ocean_sensors", false))) fail("a layer would not switch off");
+      await page.waitForTimeout(600);
+      const off = await state();
+      if (off.salt || off.src || off.sensors !== null) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of salErrors) fail("pageerror: " + e);
+    console.log("\n[OCEAN SALINITY] " + JSON.stringify(salInfo).slice(0, 1500) + (salFailures.length ? "\n  ✗ " + salFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-salinity", width: 1440, label: "ocean-salinity", screenshot: path.join(OUT, "data-salinity-far-1440.png"),
+                   tti: null, perf: {}, failures: salFailures, warnings: [], info: { salinity: salInfo } });
+  }
+
   // ── SEA SURFACE TEMPERATURE battery ([PRODUCT] 2026-12-16; the /data map's sst layer — NASA GIBS GHRSST MUR L4
   // through gibs.ts + lib/seaSurfaceTemp.ts) ─────────────────────────────────────────────────────────────────────
   // Nothing drawn while off; switched on, ONE raster layer on the GIBS MUR tile template at the layer's verified
@@ -15797,10 +16148,11 @@ async function main() {
       if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st && { t: st.layer?.type, s: st.src })} (one symbol layer on a vector source)`);
       for (const icon of DAM_ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
       for (const h of ["H", "S", "L", "U"]) if (!(st?.layer?.color || "").includes(`"${h}"`)) fail(`the colour expression has no hazard ${h}`);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3.8, pitch: 0, bearing: 0 }));
       await settle();
-      dmInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["dams-symbol"] }).length);
-      if (!(dmInfo.renderedZ3 > 0)) fail("no dam drawn over the US at z3");
+      // the first tile is asked for only now: the layer has nothing to load from farther out
+      for (let i = 0; i < 20 && !(dmInfo.renderedZ3 > 0); i++) { dmInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["dams-symbol"] }).length); await page.waitForTimeout(300); }
+      if (!(dmInfo.renderedZ3 > 0)) fail("no dam drawn over the US at z3.8");
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
       const legend = await page.evaluate((icons) => ({
@@ -16787,7 +17139,7 @@ async function main() {
     // ── "Replay this voyage" (2026-12-10): the ship half, beside the plane ─────────────────────────────
     // One ship (MMSI 366999001) whose card read holds an older leg, a 7 h hole, then today's voyage:
     // 72 archived positions at the archive's 10-min open-water cadence with a 2 h coverage dropout
-    // inside, the newest fix 2 min ago (still reporting). The ship card must show "▶ Replay this
+    // inside, the newest fix 2 min ago (still reporting). The ship card must show "Replay this
     // voyage" (inside the card and the window; 44 px on a phone); a click opens the Time Machine on
     // the VOYAGE's range (its first fix → now), with that ship focused, every one of its 72 positions
     // drawn, the dropout left a gap (1), and the panel saying "whole voyage shown: 72 archived positions".
@@ -16920,7 +17272,7 @@ async function main() {
             fail(`@${tag}: no enabled "Replay this voyage" on the ship card (${JSON.stringify(card)})`);
             throw new Error("no control");
           }
-          if (card.text !== "▶ Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
+          if (card.text !== "Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
           if (!new RegExp(`${VN} archived positions`).test(card.title || "")) fail(`@${tag}: the control's title does not count the voyage's ${VN} positions ("${card.title}")`);
           const insideC = card.btn && card.card && card.btn.l >= card.card.l - 1 && card.btn.r <= card.card.r + 1;
           if (!insideC || card.btn.r > card.vw + 1 || card.btn.b > card.vh + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card })}`);
@@ -16956,6 +17308,8 @@ async function main() {
           }
           const rc = trackCalls.filter((c) => c.ranged).slice(rangedBefore);
           if (!rc.length || rc[0].from !== V_START) fail(`@${tag}: the ship's own track was not read over the voyage's range (${JSON.stringify(rc[0] || null)})`);
+          // the panel repaints a moment after the track lands in the fleet: give its words two seconds
+          await page.waitForFunction(() => /voyage shown/.test(document.querySelector("[data-vt-timescrub-replaying]")?.textContent || ""), null, { timeout: 2000 }).catch(() => {});
           const line = await page.evaluate(() => document.querySelector("[data-vt-timescrub-replaying]")?.textContent || "");
           rfInfo[`line_${tag}`] = line.slice(0, 220);
           if (!line.includes(`vessel ${SHIP}`)) fail(`@${tag}: the panel does not say which ship it replays ("${line.slice(0, 160)}")`);
@@ -17362,7 +17716,7 @@ async function main() {
         let fol = false;
         for (let i = 0; i < 30 && !(fol = await following()); i++) await page.waitForTimeout(200);
         if (!fol) fail(`@${tag}: the Follow button did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
-        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: q.left + q.width * (ph ? 0.5 : 0.72), y: q.top + q.height * 0.4, w: q.width, h: q.height }; }, phone);
+        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(), x = q.left + q.width * (ph ? 0.5 : 0.72); const y = [0.4, 0.2, 0.6].map((f) => q.top + q.height * f).find((y) => document.elementFromPoint(x, y)?.classList.contains("maplibregl-canvas")) ?? q.top + q.height * 0.4; return { x, y, w: q.width, h: q.height }; }, phone); // a spot no panel covers
         // a PAN: one finger on a phone (CDP touch → pointerType "touch"); on a desktop the plane view's mouse
         // pan, a right-button drag (its left drag orbits the plane)
         const cdp = phone ? await ctx.newCDPSession(page) : null;
@@ -17459,7 +17813,7 @@ async function main() {
         if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
         const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
         dcInfo[`firstRow_${tag}`] = firstRow;
-        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        if (!/PHX to LAS/.test(firstRow) || !/1 h 30 min/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected PHX to LAS, 1 h 30 min)`);
         await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
         await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(250);
@@ -17491,6 +17845,32 @@ async function main() {
         if (phone && !(await page.locator("[data-vt-selection-bar]").count())) fail(`@${tag}: after tapping a log row the full card still covers the map`);
         if (await page.locator("[data-vt-selection-bar]").count()) await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(300);
+        // THE WAY BACK (Mike, 2026-12-28: "how do I go back to normal the live plane after the flight log there is no way"):
+        // the past flight is named over the map and on the card, and one press, or one Escape, puts the live plane back
+        const past = () => page.evaluate(() => {
+          const line = (w) => document.querySelector(`[data-vt-past-flight="${w}"]`)?.getBoundingClientRect(), r = document.querySelector("[data-vt-card-actionrow]")?.getBoundingClientRect(), m = line("map"), c = line("card");
+          const btn = document.querySelector('[data-vt-past-flight="card"] [data-vt-back-to-live]')?.getBoundingClientRect(), cam = window.__vtMap.getCenter();
+          return { map: !!m, card: !!c, text: (document.querySelector('[data-vt-past-flight="map"]')?.textContent || "").replace(/\s+/g, " "), underRow: !!(c && r && c.top >= r.bottom - 1), inside: !!(btn && btn.right <= innerWidth && btn.width > 60), mapIn: !!m && m.left >= 0 && m.right <= innerWidth,
+            open: !!document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)'), lng: cam.lng, row: [...document.querySelectorAll("[data-vt-card-actionrow] button")].map((b) => b.textContent.trim()) };
+        });
+        const nearPlane = async () => { let q; for (let i = 0; i < 24; i++) { q = await past(); if (Math.abs(q.lng - head.lo) < 1.5) return true; await page.waitForTimeout(250); } return q.lng; };
+        const p1 = await past(); (dcInfo.past ??= {})[tag] = [p1];
+        if (!p1.map || !p1.card || !/^Past flight · N685GD /.test(p1.text) || !p1.underRow || !p1.inside || !p1.mapIn) fail(`@${tag}: the past flight is not named on the map and under the card's buttons: ${JSON.stringify(p1)}`);
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-past-${tag}.png`) }).catch(() => {});
+        await page.click('[data-vt-past-flight="card"] [data-vt-back-to-live]', { timeout: 3000 }).catch(() => fail(`@${tag}: no Back to live to press`));
+        await page.waitForTimeout(500);
+        const p2 = await past(); dcInfo.past[tag].push(p2);
+        if (p2.map || p2.card) fail(`@${tag}: Back to live left the past flight's line up`);
+        if (phone === p2.open) fail(`@${tag}: after Back to live the card is ${p2.open ? "still over a phone's map" : "gone"}`);
+        const home = await nearPlane(); if (home !== true) fail(`@${tag}: Back to live did not bring the camera to the plane (longitude ${home}, plane ${head.lo})`);
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-live-${tag}.png`) }).catch(() => {});
+        if (!phone) {
+          await page.locator("[data-vt-trip-row]").nth(1).scrollIntoViewIfNeeded().catch(() => {}); await page.locator("[data-vt-trip-row]").nth(1).click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(900);
+          if (!(await past()).card) fail(`@${tag}: the row did not bring the past flight back`);
+          await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+          const p3 = await past(); if (p3.map || p3.card || !p3.open) fail(`@${tag}: the first Escape has to leave the past flight and keep the card: ${JSON.stringify(p3)}`);
+          await nearPlane();
+        }
         // replay off again (tap the same row)
         const onRow = page.locator('[data-vt-trip-row][aria-pressed="true"]').first();
         if (await onRow.count()) { await onRow.scrollIntoViewIfNeeded().catch(() => {}); await onRow.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); }
@@ -18285,6 +18665,206 @@ async function main() {
     console.log("\n[PANELS APART] " + JSON.stringify(paInfo) + (paFailures.length ? "\n  ✗ " + paFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-panels", width: 1440, label: "panels", screenshot: path.join(OUT, "data-panels-card-legend-open-1440.png"),
                    tti: null, perf: {}, failures: paFailures, warnings: [], info: { panels: paInfo } });
+  }
+
+  // ── SPACE PINCH battery (2026-12-27, owner on his phone: "I can go to space maxes out on the earth") ──
+  // Real touches (CDP), because a browser that takes a pinch for the page only does so for real ones: MapLibre lets go
+  // of touch-action when its own zoom is switched off, and every pinch in the space view then grew the page instead.
+  //   one pinch closes from the whole Earth into space, the next goes on, the fingers opening come back to the map;
+  //   the marks on the ground are faded before the Earth is small, and are back after it;
+  //   a page left open over an update of the site (its space file is gone) takes the new version and goes on.
+  // And, with scroll bars drawn (this harness hides them otherwise): a box is resized by the edge its bar stands on.
+  // `--page spacepinch` alone.
+  if (!only || only === "data" || only === "spacepinch") {
+    const spFailures = [], spInfo = {};
+    const fail = (m) => spFailures.push("space pinch: " + m);
+    const ready = async (page) => {
+      for (let i = 0; i < 80 && !(await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap).catch(() => false)); i++) await page.waitForTimeout(250);
+      await page.waitForTimeout(1500);
+    };
+    const own = async (page) => page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+    for (const stale of [false, true]) {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 760 }, hasTouch: true, isMobile: true });
+      const page = await ctx.newPage();
+      try {
+        await own(page);
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        await ready(page);
+        const cdp = await ctx.newCDPSession(page);
+        const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+        const pinch = async (from, to) => {
+          const at = (d) => [{ x: 206 - d, y: 360 - d, id: 1 }, { x: 206 + d, y: 360 + d, id: 2 }];
+          await touch("touchStart", at(from).slice(0, 1)); await touch("touchStart", at(from));
+          for (let i = 1; i <= 12; i++) { await touch("touchMove", at(from + ((to - from) * i) / 12)); await page.waitForTimeout(30); }
+          await touch("touchEnd", []); await page.waitForTimeout(1200);
+        };
+        const state = () => page.evaluate(() => {
+          const m = window.__vtMap;
+          return {
+            z: m.getZoom(), grown: visualViewport.scale, dist: window.__vtSpace?.getState?.()?.bodies?.find((b) => b.id === "earth")?.distM ?? null,
+            plane: m.getLayer("aircraft-sym-lo") ? m.getPaintProperty("aircraft-sym-lo", "icon-opacity") : null,
+          };
+        });
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90, 35], zoom: -1.9 }));
+        await page.waitForTimeout(1200);
+        const far = await state();
+        if (far.plane !== null && far.plane !== 0) fail(`the plane icons still cover the far Earth (opacity ${far.plane})`);
+        if (stale) {
+          await page.route(/\/assets\/spaceFrame/, (r) => r.fulfill({ status: 404, body: "gone" }));
+          // the entry named by the server is another one until the page is loaded again
+          await page.route(/\/app$/, (r) => (r.request().isNavigationRequest() ? r.fallback() : r.fulfill({ contentType: "text/html", body: '<script src="/assets/index-NEWBUILD.js"></script>' })));
+          let loads = 0;
+          page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) { loads++; void page.unroute(/\/assets\/spaceFrame/); } });
+          // (the file was fetched ahead when the Earth got small; this visit must not have it)
+          await page.reload({ waitUntil: "commit" }); await page.route(/\/assets\/spaceFrame/, (r) => r.fulfill({ status: 404, body: "gone" }));
+          loads = 0;
+          await ready(page);
+          await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90, 35], zoom: -2 })); await page.waitForTimeout(600);
+          await pinch(120, 40);
+          for (let i = 0; i < 40 && !(await state().catch(() => ({}))).dist; i++) await page.waitForTimeout(500);
+          const after = await state();
+          spInfo.updated = { loads, ...after };
+          if (loads !== 1) fail(`a page left open over an update loaded ${loads} times on the way to space (1 wanted)`);
+          if (!after.dist) fail("a page left open over an update did not go on into space");
+          continue;
+        }
+        await pinch(120, 40);
+        const one = await state();
+        await pinch(120, 40);
+        const two = await state();
+        await page.screenshot({ path: path.join(OUT, "data-spacepinch-412.png") });
+        if (!one.dist) fail(`a pinch at the whole Earth did not go on into space (zoom ${one.z})`);
+        if (!(two.dist > one.dist * 2)) fail(`the next pinch did not go further out (${one.dist} to ${two.dist} m)`);
+        for (let i = 0; i < 6 && (await state()).dist; i++) await pinch(40, 120);
+        const back = await state();
+        if (back.dist) fail("the fingers opening did not come back to the map");
+        if (!(back.z > two.z + 0.05)) fail(`the pinch that came back did not go on over the map (zoom ${two.z} to ${back.z})`);
+        for (const [k, v] of Object.entries({ one, two, back })) if (v.grown !== 1) fail(`the browser took the pinch for the page (${k}: page grown ${v.grown})`);
+        spInfo.pinch = { far, one, two, back };
+      } catch (e) {
+        fail(`${stale ? "updated site" : "pinch"}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      } finally { await ctx.close(); }
+    }
+    const bars = await chromium.launch({ headless: true, args: GL_ARGS, ignoreDefaultArgs: ["--hide-scrollbars"], executablePath: existsSync(exePath) ? exePath : undefined });
+    try {
+      const page = await (await bars.newContext({ viewport: { width: 1280, height: 620 } })).newPage();
+      await own(page);
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      await ready(page);
+      await openTimeMachineFromSearch(page, { ordinary: true });
+      await page.waitForSelector(".vt-timescrub-panel", { timeout: 8000 });
+      await page.waitForTimeout(800);
+      const box = () => page.evaluate(() => { const e = document.querySelector(".vt-timescrub-panel"), r = e.getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom, bar: e.offsetWidth - e.clientWidth }; });
+      const drag = async (x, y, dx, dy) => {
+        await page.mouse.move(x - 40, y - 40); await page.mouse.move(x, y); await page.mouse.down();
+        await page.mouse.move(x + dx / 2, y + dy / 2); await page.mouse.move(x + dx, y + dy); await page.mouse.up(); await page.waitForTimeout(500);
+      };
+      const a = await box();
+      if (a.bar < 6) fail(`no scroll bar on the box to try (${a.bar} px)`);
+      await drag(a.r - 6, a.b - 6, -40, -60);
+      const c = await box();
+      spInfo.bars = { a, c };
+      if (Math.abs(a.r - 40 - c.r) > 3 || Math.abs(a.b - 60 - c.b) > 3) fail(`a box with a scroll bar did not follow its corner (${JSON.stringify({ a, c })})`);
+    } catch (e) {
+      fail("scroll bars: battery stopped: " + String(e?.message || e).split("\n")[0]);
+    } finally { await bars.close(); }
+    console.log("\n[SPACE PINCH] " + JSON.stringify(spInfo) + (spFailures.length ? "\n  ✗ " + spFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-spacepinch", width: 412, label: "space pinch", screenshot: path.join(OUT, "data-spacepinch-412.png"), tti: null, perf: {}, failures: spFailures, warnings: [], info: { spacepinch: spInfo } });
+  }
+
+  // ── TAP battery (2026-12-27, owner: "hard to tell what ur click on and then it click on the wrong thing") ──
+  // Two test sites and a test plane over one test alert area: a tap beside the lone one opens it (not the area it stands on) and rings
+  // it; a tap between the two that stand close (two layers) asks which, and the second choice opens the second; a tap on open ground of the
+  // area opens the area and outlines it; closing the card takes the mark away. With a mouse, the name is there before
+  // the click. `--page tappick` alone.
+  if (!only || only === "data" || only === "tappick") {
+    const tkFailures = [], tkInfo = {};
+    for (const w of [412, 1280]) {
+      const fail = (m) => tkFailures.push(`tap ${w}: ` + m);
+      const phone = w < 768;
+      const ctx = await browser.newContext(phone ? { viewport: { width: w, height: 760 }, hasTouch: true, isMobile: true } : { viewport: { width: w, height: 800 } });
+      const page = await ctx.newPage();
+      try {
+        const zoom = phone ? 5 : 6;
+        await page.addInitScript((zoom) => {
+          window.__vtKeepPickList = true;
+          localStorage.setItem("vt-map-globe", "1");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["superfund", "aircraft", "alerts", "boundaries"], camera: { lng: -98, lat: 39, zoom, bearing: 0, pitch: 0 } }));
+        }, zoom);
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        const edit = (re, change) => page.route(re, async (route) => {
+          try { const res = await route.fetch(), body = await res.json();
+            change(body);
+            await route.fulfill({ response: res, json: body });
+          } catch { await route.abort().catch(() => {}); } // a lost read is asked again by the page
+        });
+        await edit(/\/api\/data\/superfund/, (d) => { d.sites = [["Lone site", -98, 40.5], ["Left site", -98, 38.5], ["Far site", -80, 30], ["Low site", -98, 37.3]].map(([name, lon, lat], i) => ({ ...d.sites[0], name, lon, lat, epa_id: "FXT" + i })); });
+        // the row is made here: the harness answers a small view with no row to copy, and a plane without an address is not drawn
+        await edit(/\/api\/data\/aircraft(\?|$)/, (d) => { if (d.aircraft) { const near = { ...FIXTURES["/api/data/aircraft"].aircraft[1], callsign: "NEAR1", lat: 38.5, lon: phone ? -97.8 : -97.85, velocity_ms: 0, on_ground: false }; d.aircraft = [near, { ...near, icao24: "abc0f1", callsign: "PARK1", lat: 37.3, on_ground: true, altitude_m: 0 }]; d.count = 2; } });
+        await page.route(/\/api\/data\/aircraft\/global/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+        await edit(/\/api\/data\/alerts(\?|$)/, (d) => { d.alerts = [{ id: "fx.area", event: "Flood Watch", severity: "Moderate", area: "Test area", ends: null, rings: [[[-101, 36], [-95, 36], [-95, 42], [-101, 42], [-101, 36]]] }]; d.count = 1; });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        const drawn = () => page.evaluate(() => { const m = window.__vtMap; const n = (id) => (m?.getLayer(id) ? m.queryRenderedFeatures({ layers: [id] }).length : 0); return n("superfund-pts") >= 2 && n("aircraft-sym") >= 1 && m.getPaintProperty("aircraft-sym", "icon-opacity") !== 0 && n("alerts-fill") >= 1 && m.loaded() && !m.isMoving(); }).catch(() => false);
+        let up = false;
+        for (let i = 0; i < 80 && !(up = await drawn()); i++) await page.waitForTimeout(300);
+        if (!up) { fail("the test sites and the test area were not drawn"); continue; }
+        const at = (lng, lat, dx = 0, dy = 0) => page.evaluate(([lng, lat, dx, dy]) => { const m = window.__vtMap, p = m.project([lng, lat]), r = m.getCanvas().getBoundingClientRect(); return { x: r.left + p.x + dx, y: r.top + p.y + dy }; }, [lng, lat, dx, dy]);
+        const tap = async (p) => { if (phone) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y); await page.waitForTimeout(700); };
+        const see = () => page.evaluate(() => ({
+          card: document.querySelector('.vt-site-card[role="dialog"]')?.innerText.replace(/\s+/g, " ").slice(0, 60) ?? null,
+          list: [...document.querySelectorAll(".vt-pick-menu button b")].map((b) => b.textContent),
+          ring: document.querySelector(".vt-pick-ring:not([hidden])")?.getAttribute("data-on") ?? null,
+          tip: document.querySelector(".vt-pick-tip:not([hidden])")?.textContent ?? null,
+          outline: !!window.__vtMap.getLayer("vt-picked-area"),
+        }));
+        const back = async () => {
+          await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+          await page.evaluate((zoom) => { const m = window.__vtMap; m.stop(); m.setPadding({ top: 0, right: 0, bottom: 0, left: 0 }); m.jumpTo({ center: [-98, 39], zoom }); }, zoom);
+          await page.waitForTimeout(700);
+        };
+        const info = (tkInfo[w] = {});
+        const beside = await at(-98, 40.5, 0, phone ? 16 : 8);
+        if (!phone) {
+          await page.mouse.move(beside.x - 30, beside.y + 30); await page.mouse.move(beside.x, beside.y); await page.waitForTimeout(300);
+          info.hover = await see();
+          if (!/^Lone site · /.test(info.hover.tip ?? "") || info.hover.ring !== "near") fail(`the mouse beside a site shows ${JSON.stringify(info.hover)}`);
+        }
+        await tap(beside);
+        info.beside = await see();
+        if (!/Lone site/.test(info.beside.card ?? "") || info.beside.ring !== "picked") fail(`a tap beside the lone site gave ${JSON.stringify(info.beside)}`);
+        await page.screenshot({ path: path.join(OUT, `data-tappick-${w}.png`) });
+        const ringAt = await page.evaluate(() => { const b = document.querySelector(".vt-pick-ring:not([hidden])")?.getBoundingClientRect(); return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+        if (ringAt) await tap(ringAt);
+        info.again = await see();
+        if (info.again.list.join() !== "Lone site,Flood Watch") fail(`a second tap on the picked site gave ${JSON.stringify(info.again)}`);
+        await back();
+        if ((await see()).ring) fail("the ring outlived its card");
+        // after a jump the map finds icons by where they stood before it, until it has placed them again (a few frames)
+        await page.waitForFunction((lng) => { const m = window.__vtMap, p = m.project([lng, 38.5]); return m.queryRenderedFeatures([[p.x - 9, p.y - 9], [p.x + 9, p.y + 9]], { layers: ["aircraft-sym"] }).length; }, phone ? -97.915 : -97.93, { timeout: 8000, polling: 100 }).catch(() => {});
+        await tap(await at(phone ? -97.915 : -97.93, 38.5)); // midway: 9 and 14 px apart
+        info.over = await see();
+        if (!/NEAR1/.test(info.over.card ?? "")) fail(`a tap between a site and the plane above it gave ${JSON.stringify(info.over)}`);
+        await back();
+        await tap(await at(phone ? -97.915 : -97.93, 37.3));
+        info.two = await see();
+        if (info.two.card || !["Low site", "PARK1"].every((n) => info.two.list.slice(0, 2).includes(n)) || info.two.list[2] !== "Flood Watch") fail(`a tap between a site and a parked plane gave ${JSON.stringify(info.two)}`);
+        const second = page.locator(".vt-pick-menu button").nth(1);
+        if (phone && ((await second.boundingBox())?.height ?? 0) < 44) fail("a row of the list is too low for a finger");
+        await second.click({ timeout: 2000 }); await page.waitForTimeout(700);
+        info.chosen = await see();
+        if (!(info.chosen.card ?? "").includes(info.two.list[1]) || info.chosen.list.length) fail(`the second choice gave ${JSON.stringify(info.chosen)}`);
+        await back();
+        await tap(await at(-96.5, 39.6));
+        info.area = await see();
+        if (!/Flood Watch/.test(info.area.card ?? "") || !info.area.outline) fail(`a tap on open ground of the area gave ${JSON.stringify(info.area)}`);
+        await back();
+        if ((await see()).outline) fail("the outline outlived its card");
+      } catch (e) {
+        fail("battery stopped: " + String(e?.message || e).split("\n")[0]);
+      } finally { await ctx.close(); }
+    }
+    console.log("\n[TAP PICK] " + JSON.stringify(tkInfo) + (tkFailures.length ? "\n  ✗ " + tkFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-tappick", width: 412, label: "tap pick", screenshot: path.join(OUT, "data-tappick-412.png"), tti: null, perf: {}, failures: tkFailures, warnings: [], info: { tappick: tkInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
@@ -19790,7 +20370,7 @@ async function main() {
         // variable it awaits; a stale-sourced layer carries its freshness-contract chip (server/layerContract.ts)
         const vRow = await page.$eval('[data-vt-layer="vessels"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.vesselRow = vRow;
-        if (!/awaiting API key/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
+        if (!/waiting for access to the source/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
           vmFailures.push(`viewmemory: the keyless ships row does not say it awaits AISSTREAM_KEY: "${vRow}"`);
         const ppChip = await page.$eval('[data-testid="layer-contract-powerplants"]', (el) => el.textContent || "").catch(() => "");
         vmInfo.powerplantsChip = ppChip;
@@ -22809,9 +23389,11 @@ async function main() {
   // Read on the running page: the SAME map object, the same card, the same
   // Follow state and the same camera after opening the view, after BACK and
   // after signing in; keys pressed while the view is open never reach the
-  // map's shortcuts; signing in from the Data tab stays on the Data tab; and
-  // every other tab behaves as before (the view replaces the shell, a plain
-  // sign-in lands on the bot page).
+  // map's shortcuts; signing in from the Data tab stays on the Data tab.
+  // Since 2026-12-28 the page needs an account, so the view no longer opens
+  // from a Sign in button: it opens by itself when a sign-in ends while the page
+  // is open. Every other tab: the view replaces the shell and signing in returns
+  // to that tab. BACK, signed out, leads to the front page.
   // `--page signinreturn` runs this battery alone.
   if (!only || only === "data" || only === "signinreturn") {
     PAGE_FIXTURES = {};
@@ -22821,7 +23403,7 @@ async function main() {
     const PLANE = { hex: "abc001", lon: -97.0, lat: 36.0 };
     const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
     const SIGNED_IN = { authenticated: true, isOwner: false, user: { email: "reader@example.com", tier: "free", role: "user" } };
-    /** one page of the app at `hash`, signed out until its own sign-in succeeds */
+    /** one page of the app at `hash`, signed in until page.__end() ends its sign-in */
     const openApp = async (ctx, hash, errors) => {
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
@@ -22830,7 +23412,7 @@ async function main() {
         if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
         return route.abort();
       });
-      let signedIn = false;
+      let signedIn = true;
       await page.route("**/api/auth/me", (route) => json(route, signedIn ? SIGNED_IN : { authenticated: false }));
       await page.route("**/api/auth/login", (route) => { signedIn = true; return json(route, { ok: true }); });
       const FIELDS = ["hex", "lon", "lat", "altFt", "gsKt", "trk", "callsign", "type", "seenAt", "cat", "gnd", "reg", "src"];
@@ -22852,6 +23434,8 @@ async function main() {
         return json(route, { kind: "aircraft", id: PLANE.hex, points, count: points.length });
       });
       await page.goto(`http://127.0.0.1:${port}/app${hash}`, { waitUntil: "load", timeout: 30000 });
+      // the server's side of a sign-in that ran out, then what coming back to the tab does
+      page.__end = async () => { signedIn = false; await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange"))); };
       return page;
     };
     const mapUp = async (page) => {
@@ -22921,18 +23505,23 @@ async function main() {
       const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
       if (!card) throw new Error("selecting the fixture plane opened no card");
       await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 8000 }).catch(() => {});
-      await page.waitForTimeout(1500);
+      // the last few meters of the way in end after isMoving() does: wait until the camera has stood still for a second
+      await page.waitForFunction(() => {
+        const c = window.__vtMap.getCenter(), at = `${c.lng},${c.lat},${window.__vtMap.getZoom()}`, w = (window.__vtStill ??= { at: "", t: 0 });
+        if (w.at !== at) { w.at = at; w.t = performance.now(); }
+        return performance.now() - w.t > 1000;
+      }, null, { timeout: 15000, polling: 100 });
       await page.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
       const before = await read(page);
       siInfo.before = { card: before.card, follow: before.follow, camera: before.camera };
 
-      // open the view from the header
-      await page.click('.desktop-nav button[aria-label="Sign in"]');
+      // the sign-in ends: the view opens by itself
+      await page.__end();
       await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(400);
       const open = await read(page);
       siInfo.open = { viewOpen: open.viewOpen, viewRect: open.viewRect, sameMap: open.sameMap, card: open.card, follow: open.follow, shellInert: open.shellInert, focusInView: open.focusInView };
-      if (!open.viewOpen || !open.loginForm) siFailures.push(`signinreturn: pressing Sign in on the Data tab did not open the sign-in view over the map (view ${open.viewOpen}, form ${open.loginForm})`);
+      if (!open.viewOpen || !open.loginForm) siFailures.push(`signinreturn: a sign-in that ended on the Data tab did not open the sign-in view over the map (view ${open.viewOpen}, form ${open.loginForm})`);
       if (!open.shell || !open.sameMap || !open.canvasOnPage) siFailures.push(`signinreturn: the map did not survive opening the sign-in view (shell ${open.shell}, same map ${open.sameMap}, canvas on the page ${open.canvasOnPage})`);
       if (open.viewRect && (open.viewRect.x !== 0 || open.viewRect.y !== 0 || open.viewRect.width !== 1440 || open.viewRect.height !== 900)) siFailures.push(`signinreturn: the sign-in view does not cover the window: ${JSON.stringify(open.viewRect)}`);
       if (open.shellInert !== true) siFailures.push("signinreturn: the page behind the sign-in view is not inert (its controls can still be reached)");
@@ -22954,23 +23543,7 @@ async function main() {
       if (keyed.searchOpen) siFailures.push('signinreturn: "/" pressed while the sign-in view was open opened the map search behind it');
       if (!keyed.viewOpen) siFailures.push("signinreturn: a key closed the sign-in view (only BACK and a sign-in do)");
 
-      // BACK
-      await page.click("[data-vt-signin-over] button:has-text('BACK')");
-      await page.waitForTimeout(600);
-      const back = await read(page);
-      siInfo.back = { viewOpen: back.viewOpen, sameMap: back.sameMap, card: back.card, follow: back.follow, cameraMoved: camMoved(before.camera, back.camera), shellInert: back.shellInert, focus: back.focusLabel, hash: back.hash };
-      if (back.viewOpen) siFailures.push("signinreturn: BACK did not close the sign-in view");
-      if (!back.sameMap || !back.canvasOnPage) siFailures.push("signinreturn: back from the sign-in view the map is a new object (the page was rebuilt)");
-      if (!back.card || back.cardText !== before.cardText) siFailures.push(`signinreturn: back from the sign-in view the card is not the one left open ("${before.cardText}" -> "${back.cardText}")`);
-      if (back.follow !== before.follow) siFailures.push(`signinreturn: back from the sign-in view Follow changed (${before.follow} -> ${back.follow})`);
-      if (camMoved(before.camera, back.camera) > 1e-6) siFailures.push(`signinreturn: back from the sign-in view the camera moved (${JSON.stringify(before.camera)} -> ${JSON.stringify(back.camera)})`);
-      if (back.shellInert !== false) siFailures.push("signinreturn: back from the sign-in view the page is still inert");
-      if (back.focusLabel !== "Sign in") siFailures.push(`signinreturn: back from the sign-in view focus is on "${back.focusLabel}", not on the Sign in button that opened it`);
-      if (back.hash !== "#/data") siFailures.push(`signinreturn: back from the sign-in view the address is ${back.hash}`);
-
       // sign in
-      await page.click('.desktop-nav button[aria-label="Sign in"]');
-      await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await page.fill('[data-vt-signin-over] input[type="email"]', "reader@example.com");
       await page.fill('[data-vt-signin-over] input[type="password"]', "fixture-only");
       await page.click("[data-vt-signin-over] button[type='submit']");
@@ -22987,10 +23560,10 @@ async function main() {
       if (!inn.signOutShown) siFailures.push("signinreturn: after signing in the header still offers Sign in");
       await page.close();
 
-      // 2 ── every other tab behaves as before: the view replaces the shell, a plain sign-in lands on the bot page
+      // 2 ── every other tab: the view replaces the shell, and signing in returns to the tab
       const other = await openApp(ctx, "#/scanner", siErrors);
-      await other.waitForSelector('.desktop-nav button[aria-label="Sign in"]', { timeout: 15000 });
-      await other.click('.desktop-nav button[aria-label="Sign in"]');
+      await other.waitForSelector('.desktop-nav button[aria-label="Sign out"]', { timeout: 15000 });
+      await other.__end();
       await other.waitForSelector('input[type="email"]', { timeout: 5000 }).catch(() => {});
       const o1 = await read(other);
       siInfo.otherTab = { shell: o1.shell, viewOpen: o1.viewOpen };
@@ -23001,14 +23574,14 @@ async function main() {
       await other.waitForSelector("main.page-container", { timeout: 8000 }).catch(() => {});
       await other.waitForTimeout(600);
       siInfo.otherTabAfter = await other.evaluate(() => location.hash);
-      if (siInfo.otherTabAfter !== "#/bot") siFailures.push(`signinreturn: a plain sign-in from the Scanner tab landed on ${siInfo.otherTabAfter} (it lands on the bot page, as before)`);
+      if (siInfo.otherTabAfter !== "#/scanner") siFailures.push(`signinreturn: signing in again from the Scanner tab landed on ${siInfo.otherTabAfter}, not back on it`);
       await other.close();
     } catch (e) {
       siFailures.push("signinreturn: battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
     await ctx.close();
 
-    // 3 ── a phone: the view covers the window, the bottom bar is inert, BACK returns to the same map
+    // 3 ── a phone: the view covers the window, the bottom bar is inert, BACK leads to the front page
     const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     try {
       await pctx.addInitScript(() => { try { localStorage.setItem("vt-map-globe", "0"); } catch {} });
@@ -23016,24 +23589,21 @@ async function main() {
       if (!(await mapUp(phone))) throw new Error("the map never came up at 390");
       await phone.waitForTimeout(1500);
       await phone.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
-      const p0 = await read(phone);
-      await phone.tap('.mobile-top-bar button[aria-label="Sign in"]');
+      await phone.__end();
       await phone.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await phone.waitForTimeout(400);
       const p1 = await read(phone);
       const barInert = await phone.evaluate(() => { const b = document.querySelector("nav.mobile-bottom-bar"); return b ? b.inert === true : null; });
       await phone.screenshot({ path: path.join(OUT, "data-signinreturn-390.png") });
       siInfo.phone = { viewOpen: p1.viewOpen, viewRect: p1.viewRect, sameMap: p1.sameMap, barInert };
-      if (!p1.viewOpen || !p1.loginForm) siFailures.push("signinreturn @390: pressing Sign in on the Data tab did not open the sign-in view over the map");
+      if (!p1.viewOpen || !p1.loginForm) siFailures.push("signinreturn @390: a sign-in that ended on the Data tab did not open the sign-in view over the map");
       if (p1.viewRect && (p1.viewRect.x !== 0 || p1.viewRect.y !== 0 || p1.viewRect.width !== 390 || p1.viewRect.height !== 844)) siFailures.push(`signinreturn @390: the sign-in view does not cover the screen: ${JSON.stringify(p1.viewRect)}`);
       if (!p1.sameMap) siFailures.push("signinreturn @390: the map did not survive opening the sign-in view");
       if (barInert !== true) siFailures.push("signinreturn @390: the bottom tab bar behind the sign-in view is not inert");
       await phone.tap("[data-vt-signin-over] button:has-text('BACK')");
       await phone.waitForTimeout(600);
-      const p2 = await read(phone);
-      siInfo.phoneBack = { viewOpen: p2.viewOpen, sameMap: p2.sameMap, cameraMoved: camMoved(p0.camera, p2.camera) };
-      if (p2.viewOpen || !p2.sameMap) siFailures.push(`signinreturn @390: BACK did not return to the same map (view ${p2.viewOpen}, same map ${p2.sameMap})`);
-      if (camMoved(p0.camera, p2.camera) > 1e-6) siFailures.push("signinreturn @390: back from the sign-in view the camera moved");
+      siInfo.phoneBack = await phone.evaluate(() => ({ path: location.pathname, map: !!document.querySelector("[data-vt-map]") }));
+      if (siInfo.phoneBack.path !== "/" || siInfo.phoneBack.map) siFailures.push(`signinreturn @390: BACK, signed out, led to ${siInfo.phoneBack.path} (map on the page: ${siInfo.phoneBack.map}), not to the front page`);
       await phone.close();
     } catch (e) {
       siFailures.push("signinreturn @390: battery crashed: " + String(e?.message || e).split("\n")[0]);

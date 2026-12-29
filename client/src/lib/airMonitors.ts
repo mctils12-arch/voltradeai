@@ -13,6 +13,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/airMonitors.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { EPA_AQI_CATEGORIES, epaAqiCategory, airNowUnitSymbol } from "./aqIndex.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { fmtClock, fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
@@ -75,7 +76,8 @@ export function monitorLayerDef(): Record<string, unknown> {
       "icon-image": ["case", ["<", ["get", "a"], 0], AIR_MONITOR_ICON_NONE, AIR_MONITOR_ICON],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.32, 6, 0.48, 10, 0.62],
       // worst air is placed first (wins collisions); below z5 symbols may not overlap so dense metros stay readable
-      "symbol-sort-key": ["-", 0, ["get", "a"]],
+      // in steps of 25: MapLibre draws every distinct key separately
+      "symbol-sort-key": ["-", 0, ["round", ["/", ["get", "a"], 25]]],
       "icon-allow-overlap": ["step", ["zoom"], false, 5, true],
     },
     paint: { "icon-color": monitorColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1.1 },
@@ -92,7 +94,7 @@ export function addMonitorLayer(map: MonitorMap, doc: MonitorDoc): void {
   const src = map.getSource(AIR_MONITORS_SOURCE_ID) as { setData?: (d: unknown) => void } | undefined;
   if (src?.setData) src.setData(monitorFeatures(doc));
   else if (!src) map.addSource(AIR_MONITORS_SOURCE_ID, { type: "geojson", data: monitorFeatures(doc), attribution: "U.S. EPA AirNow (preliminary)" });
-  if (!map.getLayer(AIR_MONITORS_LAYER_ID)) map.addLayer(monitorLayerDef());
+  if (!map.getLayer(AIR_MONITORS_LAYER_ID)) map.addLayer(zoomedInOnly(monitorLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */

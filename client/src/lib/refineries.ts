@@ -18,6 +18,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/refineries.test.ts`.
 
+import { titleCaseName } from "./cardText.ts";
 import { fmtKm, getUnits, type UnitSystem } from "./units.ts";
 
 export type RefineryKind = "conversion" | "simple" | "downstream";
@@ -86,7 +87,8 @@ export function refineryLayerDef(): Record<string, unknown> {
       "icon-allow-overlap": true,
       "icon-ignore-placement": true,
       // bigger plants draw on top where symbols touch (Gulf Coast clusters)
-      "symbol-sort-key": ["-", 0, ["coalesce", ["get", "cd"], ["get", "sd"], 0]],
+      // (half decades of capacity: MapLibre draws every distinct key separately)
+      "symbol-sort-key": ["-", 0, ["round", ["*", 2, ["log10", ["+", 1, ["coalesce", ["get", "cd"], ["get", "sd"], 0]]]]]],
     },
     paint: { "icon-color": refineryColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
   };
@@ -147,6 +149,9 @@ export function productionUnit(p: string): string {
   return "barrels/stream day";
 }
 
+/** The five US petroleum districts by their names (EIA numbers them "PADD 1" to "PADD 5"). */
+const PADD_NAME: Readonly<Record<string, string>> = { "1": "East Coast", "2": "Midwest", "3": "Gulf Coast", "4": "Rocky Mountain", "5": "West Coast" };
+
 export interface RefineryCard {
   title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; stats: { label: string; value: string }[];
   sourceTag: string; sourceUrl: string;
@@ -161,18 +166,18 @@ export function refineryDetail(p: RefineryProps, asOf: string | null, units: Uni
   const cd = num(p.cd), sd = num(p.sd), oc = num(p.oc), ocsd = num(p.ocsd), ic = num(p.ic), nsd = num(p.nsd);
 
   add("What it is", REFINERY_KIND_LABEL[kind]);
-  add("Operator (as EIA lists it)", str(p.co) || NOT_PUBLISHED_BY_EIA);
-  add("Parent corporation", str(p.corp) || NOT_PUBLISHED_BY_EIA);
-  add("Site", [str(p.site), str(p.st)].filter(Boolean).join(", "));
-  add("PADD / refining district", [str(p.padd) ? `PADD ${str(p.padd)}` : null, str(p.rd)].filter(Boolean).join(" · ") || null);
+  add("Operator", titleCaseName(str(p.co)) || NOT_PUBLISHED_BY_EIA);
+  add("Parent company", titleCaseName(str(p.corp)) || NOT_PUBLISHED_BY_EIA);
+  add("Site", [titleCaseName(str(p.site)), str(p.st)].filter(Boolean).join(", "));
+  add("Region", [PADD_NAME[str(p.padd) ?? ""], str(p.rd)].filter((x, i, a) => x && a.indexOf(x) === i).join(" · ") || null);
   if (cd != null || sd != null) {
     add("Crude distillation, operable", [cd != null ? `${bbl(cd)} barrels/calendar day` : null, sd != null ? `${bbl(sd)} barrels/stream day` : null].filter(Boolean).join(" · ") + ` (${yr})`);
   } else {
     add("Crude distillation", `none published (${yr})`);
   }
-  if (oc != null || ocsd != null) add("Operating on 1 January", [oc != null ? `${bbl(oc)} b/cd` : null, ocsd != null ? `${bbl(ocsd)} b/sd` : null].filter(Boolean).join(" · "));
-  if (ic != null && ic > 0) add("Idle on 1 January", `${bbl(ic)} b/cd`);
-  if (nsd != null) add("Projected operable, next year", `${bbl(nsd)} b/sd (EIA-820 respondent projection)`);
+  if (oc != null || ocsd != null) add("Operating on 1 January", [oc != null ? `${bbl(oc)} barrels/calendar day` : null, ocsd != null ? `${bbl(ocsd)} barrels/stream day` : null].filter(Boolean).join(" · "));
+  if (ic != null && ic > 0) add("Idle on 1 January", `${bbl(ic)} barrels/calendar day`);
+  if (nsd != null) add("Projected operable, next year", `${bbl(nsd)} barrels/stream day (the operator's own projection)`);
   add("Throughput / utilisation", NOT_PUBLISHED_BY_EIA + " per refinery");
 
   const unitRows = arr(p.u).map((r) => arr(r)).filter((r) => typeof r[0] === "string");
@@ -181,7 +186,7 @@ export function refineryDetail(p: RefineryProps, asOf: string | null, units: Uni
 
   const unitLines = unitRows.map((r) => {
     const c = num(r[1]), s = num(r[2]);
-    return `  ${processLabel(String(r[0]))}: ${[c != null ? `${bbl(c)} b/cd` : null, s != null ? `${bbl(s)} b/sd` : null].filter(Boolean).join(" · ")}`;
+    return `  ${processLabel(String(r[0]))}: ${[c != null ? `${bbl(c)} barrels/calendar day` : null, s != null ? `${bbl(s)} barrels/stream day` : null].filter(Boolean).join(" · ")}`;
   });
   const prodLines = prodRows.map((r) => {
     const q = num(r[1]);
@@ -190,36 +195,33 @@ export function refineryDetail(p: RefineryProps, asOf: string | null, units: Uni
   const pipeLines = pipes.map((t) => {
     const km = num(t.km);
     const cls = PIPE_CLASS_LABEL[String(t.c)] || String(t.c);
-    const who = [str(t.nm), str(t.op)].filter(Boolean).join(", ");
+    const who = [str(t.nm), titleCaseName(str(t.op))].filter(Boolean).join(", ");
     return `  ${cls}${who ? ` (${who})` : ""}: ${km != null ? fmtKm(km, km < 10 ? 1 : 0, units) : "distance not computed"}`;
   });
   add("Process units published", unitRows.length ? `${unitRows.length} (listed below)` : "none beyond crude distillation");
 
-  const locSrc = str(p.ls) === "epa_ghgrp" ? "EPA GHGRP facility location" : "EIA Energy Atlas refinery layer (2021 edition)";
+  const locSrc = str(p.ls) === "epa_ghgrp" ? "EPA facility location" : "EIA Energy Atlas refinery layer (2021 edition)";
   add("Location from", locSrc + (str(p.lp) === "complex" ? ", complex-level point (the site holds several plants)" : ""));
   add("Source", `EIA Refinery Capacity Report, Form EIA-820 (${yr})`);
 
   const stats: { label: string; value: string }[] = [];
-  if (cd != null) stats.push({ label: "Crude b/cd", value: bbl(cd) });
-  else if (sd != null) stats.push({ label: "Crude b/sd", value: bbl(sd) });
+  if (cd != null || sd != null) stats.push({ label: "Barrels a day", value: bbl((cd ?? sd)!) });
   stats.push({ label: "Units", value: String(unitRows.length) });
   if (str(p.st)) stats.push({ label: "State", value: String(p.st) });
 
   const body = [
-    unitLines.length ? `Downstream charge capacity (EIA-820, ${yr}):\n${unitLines.join("\n")}` : null,
-    prodLines.length ? `Production capacity (EIA-820):\n${prodLines.join("\n")}` : null,
+    unitLines.length ? `Capacity of its other units (${yr}):\n${unitLines.join("\n")}` : null,
+    prodLines.length ? `Production capacity:\n${prodLines.join("\n")}` : null,
     pipeLines.length
       ? `Nearest EIA-mapped pipeline of each class within ${fmtKm(25, 0, units)}:\n${pipeLines.join("\n")}\nDistance is to EIA's generalised line, not a surveyed pipe; it does not say the line serves this refinery.`
       : `No EIA-mapped pipeline within ${fmtKm(25, 0, units)}.`,
     `SO2: turn on the Sulfur dioxide layer to see the satellite SO2 column over this site. No emissions figure is inferred here.`,
-    str(p.lr) ? `Location record: ${str(p.lr)}` : null,
     REFINERY_NOT_SHOWN_NOTE,
     "Source: U.S. Energy Information Administration (public domain).",
   ].filter(Boolean).join("\n\n");
 
-  const site = str(p.site) ? String(p.site).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : "Refinery";
-  const title = `${site} refinery`;
-  const subtitle = [str(p.co), REFINERY_CAP_LABEL[cc].replace(/^Crude capacity /, "")].filter(Boolean).join(" · ");
+  const title = str(p.site) ? `${titleCaseName(str(p.site))} refinery` : "Refinery";
+  const subtitle = [titleCaseName(str(p.co)), REFINERY_CAP_LABEL[cc].replace(/^Crude capacity /, "")].filter(Boolean).join(" · ");
   return { title, subtitle, body, facts, stats, sourceTag: "EIA-820", sourceUrl: REFINERY_SOURCE_URL };
 }
 

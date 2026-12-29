@@ -3,7 +3,7 @@
 // npx tsx --test client/src/lib/mapIcons.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { camdQuarterHours, camdUtilizationPct, camdUtilizationColor, volcanoAlertColor, ironOreStatusColor, ironSteelTechColor, chemicalFeedstockColor, lngShipyardCountryTier, summarizeFurnaceUnits, registerIcons, iconDataURL, iconNames, ICON_CANVAS_2D } from "./mapIcons.ts";
+import { camdQuarterHours, camdUtilizationPct, camdUtilizationColor, volcanoAlertColor, ironOreStatusColor, ironSteelTechColor, chemicalFeedstockColor, lngShipyardCountryTier, summarizeFurnaceUnits, registerIcons, serveIcons, toDistanceField, tracePath, twoToneIcon, ICON_SCALE, iconDataURL, iconNames, ICON_CANVAS_2D } from "./mapIcons.ts";
 
 test("camdQuarterHours: real calendar length per quarter, not a fixed 91-day assumption", () => {
   assert.equal(camdQuarterHours(2026, 1), 90 * 24); // Jan(31)+Feb(28, non-leap)+Mar(31)
@@ -93,8 +93,8 @@ test("summarizeFurnaceUnits: groups by furnace type, one line per type, with a s
     { furnaceType: "bof", status: "retired", capacityTtpa: 1950 },
   ]);
   assert.equal(lines.length, 2);
-  assert.equal(lines[0], "2x EAF (2 operating), 2,000 ttpa");
-  assert.equal(lines[1], "1x BOF (1 retired), 1,950 ttpa");
+  assert.equal(lines[0], "2x Electric arc furnace (2 operating), 2 million tonnes a year");
+  assert.equal(lines[1], "1x Basic oxygen furnace (1 retired), 1.95 million tonnes a year");
 });
 
 test("summarizeFurnaceUnits: mixed statuses within one furnace type are broken out, never collapsed", () => {
@@ -172,7 +172,7 @@ test("icon canvases: every one is CPU-backed (willReadFrequently), and a shape i
     const map = { hasImage: (n: string) => added.has(n), addImage: (n: string, img: FakeImage, o: unknown) => { added.set(n, { img, o }); } };
     registerIcons(map);
     assert.deepEqual([...added.keys()].sort(), [...names].sort(), "every shape is registered");
-    for (const { o } of added.values()) assert.deepEqual(o, { sdf: true });
+    for (const { o } of added.values()) assert.deepEqual(o, { sdf: true, pixelRatio: ICON_SCALE });
     const drawn = canvases.length;
     assert.equal(drawn, names.length, "one canvas per shape, no more");
     assert.ok(canvases.every((c) => c.kind === "2d" && c.settings?.willReadFrequently === true),
@@ -192,6 +192,54 @@ test("icon canvases: every one is CPU-backed (willReadFrequently), and a shape i
     assert.equal(iconDataURL("vt-jet", "#4d9fff"), url);
     assert.equal(canvases.length, drawn + 2, "a repeated legend render is a cache hit");
     assert.equal(iconDataURL("vt-not-a-shape", "#fff"), "", "an unknown shape renders nothing rather than throwing");
+  } finally {
+    if (prevDoc === undefined) delete g.document; else g.document = prevDoc;
+  }
+});
+
+test("tracePath: every command it knows, and a malformed path throws instead of drawing something else", () => {
+  const log: string[] = [];
+  const ctx = new Proxy({}, { get: (_t, k) => (...a: number[]) => { log.push(`${String(k)} ${a.slice(0, 6).join(",")}`.trim()); } }) as unknown as CanvasRenderingContext2D;
+  tracePath(ctx, "M1 2L3 4H5V6Q7 8 9 10C1 2 3 4 5 6Z");
+  assert.deepEqual(log, ["beginPath", "moveTo 1,2", "lineTo 3,4", "lineTo 5,4", "lineTo 5,6", "quadraticCurveTo 7,8,9,10", "bezierCurveTo 1,2,3,4,5,6", "closePath"]);
+  for (const bad of ["M1", "L1 2 3", "X1 2", "Z4"]) assert.throws(() => tracePath(ctx, bad), /bad icon path/);
+});
+
+test("distance field: maplibre's edge value sits on the edge, with room outside it for the dark outline", () => {
+  // a 24 px square in a 60 px drawing (one grid unit = ICON_SCALE pixels)
+  const size = 60, lo = 18, hi = 42, data = new Uint8ClampedArray(size * size * 4);
+  for (let y = lo; y < hi; y++) for (let x = lo; x < hi; x++) data[(y * size + x) * 4 + 3] = 255;
+  const out = toDistanceField({ width: size, height: size, data } as unknown as ImageData).data;
+  const at = (x: number) => out[(30 * size + x) * 4 + 3] / 255;
+  assert.ok(at(lo) > 0.75 && at(lo - 1) < 0.75, `the edge (0.75) lies between the last pixel out ${at(lo - 1)} and the first pixel in ${at(lo)}`);
+  // 1/8 per grid unit going out, so a halo of 1-2 units has a ramp to cut through; a plain mask is 0 one pixel out
+  assert.ok(Math.abs((at(lo - 1) - at(lo - 4)) - 3 / (8 * ICON_SCALE)) < 0.02, "falls 1/8 per grid unit");
+  assert.ok(at(lo - 3) > 0.4, `2 units out still above zero (${at(lo - 3)})`);
+});
+
+test("two-tone symbols: drawn when a tile asks, in the feature's colour, once; anything else asked for is left alone", () => {
+  const { doc } = fakeCanvasDocument();
+  const g = globalThis as unknown as { document?: unknown };
+  const prevDoc = g.document;
+  g.document = doc;
+  try {
+    assert.deepEqual(twoToneIcon("vt-buoy", "#22d3ee"), ["concat", "vt-buoy", "~", "#22d3ee"]);
+    const added = new Map<string, { sdf?: boolean; pixelRatio?: number }>();
+    let missing: ((e: { id: string }) => void) | undefined;
+    const map = {
+      hasImage: (n: string) => added.has(n),
+      addImage: (n: string, _img: unknown, o: { sdf?: boolean; pixelRatio?: number }) => { added.set(n, o); },
+      on: (type: string, fn: (e: { id: string }) => void) => { if (type === "styleimagemissing") missing = fn; },
+    };
+    serveIcons(map);
+    assert.equal(added.size, 0, "nothing is drawn on the call itself");
+    missing!({ id: "vt-dam-concrete~#ef4444" });
+    assert.ok(added.has("vt-dam-concrete~#ef4444"), "a dam in its hazard colour");
+    assert.equal(added.get("vt-dam-concrete~#ef4444")!.sdf, undefined, "a picture with its own colours, not a tintable field");
+    missing!({ id: "vt-jet" });
+    assert.deepEqual(added.get("vt-jet"), { sdf: true, pixelRatio: ICON_SCALE });
+    for (const id of ["vt-not-a-shape", "vt-jet~#ffffff", "vt-dam-arch~red", "other-sprite"]) missing!({ id });
+    assert.equal(added.size, 2, "an unknown name, a one-colour shape asked for in two tones and a colour that is not #rrggbb add nothing");
   } finally {
     if (prevDoc === undefined) delete g.document; else g.document = prevDoc;
   }

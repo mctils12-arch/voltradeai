@@ -25,7 +25,7 @@
 //    never rebuilt on a camera event or a playhead tick; Law I).
 
 import {
-  altRampColor, distMeters, CURTAIN_ALPHA, CURTAIN_BOTTOM_MUL, TRACE_RGBA, TRACE_ABOVE_TERRAIN_M,
+  altRampColor, distMeters, TRACK_ALT_DOMAIN_M, CURTAIN_ALPHA, CURTAIN_BOTTOM_MUL, TRACE_RGBA,
   CURTAIN_BELOW_TERRAIN_M,
 } from "./trackModel.ts";
 
@@ -61,7 +61,7 @@ export const FLEET_TRAIL_SEC = 45 * 60;
 
 /** fixed altitude-ramp domain for the whole fleet (meters) — colors must be
  *  comparable ACROSS planes, unlike the single-track ramp (min→max of one) */
-export const FLEET_ALT_DOMAIN_M: [number, number] = [0, 12500];
+export const FLEET_ALT_DOMAIN_M: [number, number] = TRACK_ALT_DOMAIN_M;
 
 export function prepareFleet(hexes: WindowHexIn[], stepSec: number): FleetTrack[] {
   const hasGapInfo = hexes.some((h) => Array.isArray(h.gaps));
@@ -436,7 +436,7 @@ export function buildFleetVerts(
     put(bx, by, bz, ax, ay, az, +1, -1, w, cb[0], cb[1], cb[2], cb[3], bt);
   };
   const [aMin, aMax] = FLEET_ALT_DOMAIN_M;
-  const lift = TRACE_ABOVE_TERRAIN_M * altScale;
+  const lift = FLEET_TRACE_LIFT_M * altScale;
   const drop = drapeBelowM * altScale;
   for (let s = 0; s + 1 < idx.length; s++) {
     const a = idx[s], b = idx[s + 1];
@@ -495,3 +495,5 @@ export function headColor(altM: number): [number, number, number] {
 }
 
 export { CURTAIN_BELOW_TERRAIN_M };
+/** the ground line's height over the flat map, whose own depth hides what lies in it (fleetReplayLayer), meters */
+export const FLEET_TRACE_LIFT_M = 16;

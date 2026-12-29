@@ -11,7 +11,7 @@ interface TradePlan {
   per_share_risk: number; risk_amount: number; risk_pct: number; shares: number;
   position_value: number; account_pct: number; reward_risk: number | null;
   daily_vol_pct: number | null; targets: PlanTarget[]; notes: string[]; warnings: string[];
-  live_price: number;
+  live_price: number | null; // null when no source had a price (the plan then rests on the typed entry)
 }
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -137,7 +137,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
         <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* Headline stats */}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-            <Stat label="Live price" value={usd(plan.live_price)} accent="#b3c2d8" />
+            <Stat label="Live price" value={plan.live_price == null ? "not available" : usd(plan.live_price)} accent="#b3c2d8" />
             <Stat label="Entry" value={usd(plan.entry)} accent="#eef3fb" />
             <Stat label="Stop-loss" value={`${usd(plan.stop)} (${pct(plan.stop_pct)})`} accent="#ff6b5a" />
             <Stat label="Shares" value={String(plan.shares)} accent="#4d9fff" big />

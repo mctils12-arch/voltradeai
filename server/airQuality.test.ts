@@ -126,6 +126,19 @@ test("awaiting_enable: 403 SERVICE_DISABLED ⇒ honest state, no throw, one call
   assert.ok(!isServiceDisabled(403, "{}"), "a plain 403 without the reason is not treated as disabled");
 });
 
+test("one site refused as switched off among answers is that site's issue, not the API being off (2026-12-28)", async () => {
+  const file = freshLedger();
+  const t0 = Date.parse("2026-12-28T00:13:04Z");
+  const fake = async (_u: string, init: { body: string }) =>
+    JSON.parse(init.body).location.latitude === twoSites[1].lat
+      ? { ok: false, status: 403, text: async () => DISABLED_BODY }
+      : okResp(CURRENT("2026-12-28T00:00:00Z"));
+  const hit = (await currentAirQuality(fake as unknown as typeof fetch, ENV, t0, twoSites, file))!;
+  assert.equal(hit.readings.length, 1);
+  assert.equal(hit.awaiting_enable, false);
+  assert.match(hit.issues.site_b, /^api_not_enabled/);
+});
+
 test("happy path: fixture ⇒ readings with correct extracted fields, and NOTHING on disk but the call count", async () => {
   const file = freshLedger();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "aq-data-"));

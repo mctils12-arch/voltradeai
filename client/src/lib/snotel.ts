@@ -12,6 +12,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/snotel.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { fmtCentimeters, fmtCelsius, fmtMeters, getUnits, M_PER_FT, type UnitSystem } from "./units.ts";
 import { fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
 
@@ -96,7 +97,8 @@ export function snowLayerDef(): Record<string, unknown> {
       "icon-image": ["case", ["<", ["get", "s"], 0], SNOW_ICON_NONE, SNOW_ICON],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.34, 7, 0.5, 11, 0.64],
       // the deepest snow is placed first; below z5 symbols may not overlap
-      "symbol-sort-key": ["-", 0, ["get", "s"]],
+      // in steps of 25: MapLibre draws every distinct key separately
+      "symbol-sort-key": ["-", 0, ["round", ["/", ["get", "s"], 25]]],
       "icon-allow-overlap": ["step", ["zoom"], false, 5, true],
     },
     paint: { "icon-color": snowColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1.1 },
@@ -112,7 +114,7 @@ export function addSnowLayer(map: SnowMap, doc: SnowDoc): void {
   const src = map.getSource(SNOW_SOURCE_ID) as { setData?: (d: unknown) => void } | undefined;
   if (src?.setData) src.setData(snowFeatures(doc));
   else if (!src) map.addSource(SNOW_SOURCE_ID, { type: "geojson", data: snowFeatures(doc), attribution: "USDA NRCS SNOTEL" });
-  if (!map.getLayer(SNOW_LAYER_ID)) map.addLayer(snowLayerDef());
+  if (!map.getLayer(SNOW_LAYER_ID)) map.addLayer(zoomedInOnly(snowLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
@@ -211,7 +213,7 @@ export function snowDetail(r: SnowRow | null | undefined, trend?: DailyPoint[] |
       { label: "NRCS station page", href: `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(r.id)}` },
     ],
     sourceTag: "USDA NRCS SNOTEL",
-    sourceUrl: "https://wcc.sc.egov.usda.gov/awdbRestApi/swagger-ui/index.html",
+    sourceUrl: "https://www.nrcs.usda.gov/",
   };
 }
 

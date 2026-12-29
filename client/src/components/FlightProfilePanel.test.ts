@@ -2,7 +2,8 @@
 // Run: npx tsx --test client/src/components/FlightProfilePanel.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { replaySpeed, profileEdgeSec } from "./FlightProfilePanel.tsx";
+import { readFileSync } from "node:fs";
+import { gridStepM, replaySpeed, profileEdgeSec } from "./FlightProfilePanel.tsx";
 
 test("profileEdgeSec: a live track's axis grows to now; a closed trip ends at its last fix", () => {
   const t1 = 1_000_000;
@@ -20,4 +21,35 @@ test("profileEdgeSec: a live track's axis grows to now; a closed trip ends at it
 test("replaySpeed: a full pass takes ~80s regardless of track length, never below 1x", () => {
   assert.equal(replaySpeed(8000), 100);
   assert.equal(replaySpeed(30), 1, "very short tracks still play at real time or faster");
+});
+
+test("gridStepM: at most five labelled lines whatever the height, never finer than the base step", () => {
+  const FT5000 = 1524;
+  assert.equal(gridStepM(2000, FT5000), FT5000);
+  assert.equal(gridStepM(7000, FT5000), FT5000);
+  for (const y of [3000, 8000, 11500, 12500, 15500]) {
+    let n = 0;
+    for (let m = gridStepM(y, FT5000); m < y; m += gridStepM(y, FT5000)) n++;
+    assert.ok(n >= 1 && n <= 5, `${y} m: ${n} lines`);
+  }
+});
+
+test("the timeline: both clocks tick from one place, labels are not stretched with the chart, a drag selects nothing", () => {
+  const src = readFileSync(new URL("./FlightProfilePanel.tsx", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  // the Zulu reading was written by React alone and stood still beside a ticking local time
+  assert.match(src, /const paintClock = \(tSec: number\) => \{[\s\S]{0,300}clockElRef[\s\S]{0,120}zuluElRef/);
+  assert.equal(src.match(/clockElRef\.current\.textContent/g)?.length, 1, "one writer");
+  // text and circles inside the preserveAspectRatio="none" SVG are squeezed on a phone
+  assert.doesNotMatch(src, /<text |<circle /);
+  assert.match(css, /\.vt-flight-chartwrap \{[^}]*user-select: none;/);
+  // the minimize arrow is a real target (it was a 12 px glyph)
+  assert.match(css, /\.vt-flight-profile-toggle \{[^}]*width: 36px; height: 36px;/);
+});
+
+test("a short window: the open timeline starts beside the plane card instead of cutting it short", () => {
+  const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const card = /\.vt-site-card \{\s*position: absolute; z-index: 11;\s*left: (\d+)px; top: 12px; width: min\((\d+)px/.exec(css)!;
+  const dock = /@media \(min-width: 1100px\) and \(max-height: 800px\) \{[\s\S]{0,300}\.vt-flight-profile \{\s*left: (\d+)px;/.exec(css)!;
+  assert.ok(Number(dock[1]) >= Number(card[1]) + Number(card[2]) + 4, "clear of the card");
 });

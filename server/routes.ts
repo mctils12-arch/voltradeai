@@ -28,11 +28,13 @@ import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { cityTilesHandler } from "./cityTiles";
+import { cityPhotoHandler } from "./cityPhotos";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
+import { pageVersion } from "./pageRelease";
 import {
   archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
@@ -41,8 +43,11 @@ import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
 import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
+import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
+import { dayTraceSource } from "./dayTraceSource";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { holdUnlistedPlan } from "./filedPlanPrivacy";
 import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
@@ -52,7 +57,11 @@ import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { registerPastSkyRoutes } from "./skyRoutes";
+import { bootSkyNight } from "./skyNight";
+import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
+import { registerArrivalRoutes, startArrivalLog } from "./arrivalLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
 import { nearestAirport } from "./airportsIndex";
@@ -67,19 +76,20 @@ import { registerReplayChokepointsRoute } from "./replayChokepoints";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
-import { registerProcedureRoutes } from "./procedures";
+import { cifpAirport, registerProcedureRoutes } from "./procedures";
 import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
+import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, aisSize, aisHeading, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
@@ -126,6 +136,8 @@ import { registerStormReportRoutes } from "./spcReports";
 import { registerHurricaneRoutes } from "./nhcStorms";
 import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
+import { createGoesBelts } from "./goesBelts";
+import { createMetopBelts } from "./metopBelts";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
 import { bootCensusPoll, latestImports, censusEnabled } from "./censusImports";
@@ -239,6 +251,13 @@ import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { flightRestrictionHistoryAnswer } from "./swimCapture";
 import { bootPolarImagery, registerPolarImageryRoutes } from "./polarImagery";
+import { createAccountSessions } from "./accountSession";
+import { createAccountProfile } from "./accountProfile";
+import { accountGate } from "./accountGate";
+import { countLimiter, ipOf } from "./accountGuards";
+import { checkDiagToken } from "./diag";
+import { registerPublicGlobe } from "./publicGlobe";
+import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
 
 const execAsync = promisify(exec);
 
@@ -284,7 +303,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // to live trading would show stale paper data on the dashboard forever.
   const ALPACA_BASE_URL = process.env.ALPACA_BASE_URL || "https://paper-api.alpaca.markets";
 
+  // ACCOUNTS (owner, 2026-12-28): everything but the front and information pages needs an
+  // account. Order matters: a kept device gets its day's session back, then the auth routes
+  // with their guards, then the gate, then every data route (and the files, static.ts).
+  const accounts = createAccountSessions(db);
+  const profiles = createAccountProfile(db, accounts);
+  const HOUR = 3600_000;
+  app.use(accounts.reopen);
+  app.use("/api/auth/login", accounts.keepOnSignIn);
+  app.use("/api/auth/logout", accounts.forgetOnSignOut);
+  // each new account sends a welcome e-mail, so a flood of them would use up the day's
+  // e-mails and stop password resets: a cap per visitor and one for the whole site
+  app.use("/api/auth/register", profiles.signUpGuard, countLimiter({ max: 10, windowMs: HOUR }, ipOf), countLimiter({ max: 60, windowMs: HOUR }, () => "all"));
+  app.use("/api/auth/reset-confirm", profiles.resetGuard);
   registerAuthRoutes(app);
+  const planeKeys = createPlaneKeys(db); // the Plane Tracker app on the owner's phone (planeKey.ts)
+  app.use(accountGate({
+    planeKey: planeKeys.check,
+    signedIn: (req) => accounts.accountOf(req) !== null,
+    operator: (req) => { const t = req.headers["x-diag-token"]; return typeof t === "string" && checkDiagToken(process.env, t); },
+    version: pkgVersion,
+  }));
+  profiles.register(app);
+  registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────
@@ -499,6 +540,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
   app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
+  // The openly licensed photos on the 3D city's walls (server/cityPhotos.ts): fetched once, then ours to serve.
+  app.get("/city3d-photo/:id.webp", cityPhotoHandler());
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
   // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
@@ -555,8 +598,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // (new layer rows) while still running an old bundle (no effects for
     // them) — pill flips, label stays "off", nothing renders (the
     // 2026-07-04 production desync). The client compares against its
-    // baked-in version and tells the user to reload.
-    res.json({ layers: freshLayers, server_version: pkgVersion });
+    // baked-in version and tells the user to reload. page_version is what that
+    // comparison uses: page files can be newer than this server (server/pageRelease.ts).
+    res.json({ layers: freshLayers, server_version: pkgVersion, page_version: pageVersion() });
   });
 
   // Live aircraft overlay (RAW) — community ADS-B chain, THREE deep
@@ -619,10 +663,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // key, a lazy singleton subscriber keeps an in-memory latest-positions map
   // (US coastal boxes, PositionReports only), pruned for staleness and
   // capped in size. The frontend polls this route only (boundary rule).
-  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null }> = new Map();
+  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null; hdg?: number | null }> = new Map();
   // Static data (ship type, destination) arrives in separate AIS messages —
   // kept in a side map and merged into position reads.
-  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null }> = new Map();
+  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null; len?: number | null; beam?: number | null }> = new Map();
   let vesselSocket: WSClient | null = null;
   let vesselSocketUp = 0;
   // frame-visibility diagnostics (repair 2026-08-11): the Aug-5 outage was
@@ -664,10 +708,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // never write an older fix over a newer one (aisstream may hold a newer fix of this ship)
         if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
+          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus, hdg: f.hdg,
         });
         if (f.name || f.shiptype != null || f.destination) {
-          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name });
+          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name, len: f.len, beam: f.beam });
         }
       }
       backoffClear("digitraffic-ais");
@@ -695,6 +739,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         shiptype: s.shiptype ?? held?.shiptype ?? null,
         destination: s.destination ?? held?.destination ?? null,
         name: s.name ?? held?.name ?? null,
+        len: held?.len ?? null, beam: held?.beam ?? null,
       });
       boundVesselMaps();
     },
@@ -760,6 +805,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
               shiptype: s.Type ?? null,
               destination: (s.Destination || "").trim() || null,
               name: (s.Name || meta.ShipName || "").trim() || null,
+              ...aisSize(s.Dimension?.A, s.Dimension?.B, s.Dimension?.C, s.Dimension?.D),
             });
             boundVesselMaps();
             return;
@@ -776,9 +822,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           if (lat == null || lon == null) return;
           vesselPositions.set(mmsi, {
             lat, lon,
-            sog: pos.Sog ?? null, cog: pos.Cog ?? null,
+            sog: aisSog(pos.Sog), cog: aisCog(pos.Cog),
             name: String(meta.ShipName || "").trim() || mmsi,
-            at: Date.now(), ns: pos.NavigationalStatus ?? null,
+            at: Date.now(), ns: pos.NavigationalStatus ?? null, hdg: aisHeading(pos.TrueHeading),
           });
           boundVesselMaps();
         } catch {}
@@ -953,7 +999,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // The tracked tails' PERMANENT, capped flight log (owner 2026-11-17; server/trackedPlaneLog.ts):
   // every fix any path receives for a tracked tail, written once, off the fix bus.
   const trackedLog = startTrackedPlaneLog({ tracked: () => trackedPoller.getRegistry().planes });
-  app.get("/api/data/aircraft/tracked", async (_req, res) => {
+  app.get("/api/data/aircraft/tracked", trackedForVisitors, async (_req, res) => {
     const r = trackedPoller.getRegistry();
     const trackedPacing = trackedPoller.pacing();
     const trackedBackup = trackedPoller.backupStatus();
@@ -983,18 +1029,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // 2026-11-19: the same planes are also asked of adsb.fi by hex, in a loop of
       // its own (server/trackedBackup.ts); poll_s / pacing / cycles above are adsb.lol's
       backup: trackedBackup,
+      // 2026-12-28: how adsb.lol last answered for a whole-day track (the 15-minute backfill)
+      day_trace: dayTraceSource.status(),
       source: trackedSourceText(trackedBackup),
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
   });
-  app.post("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.post("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     const ok = trackedPoller.mutate((r) => addTracked(r, reg));
     if (!ok) return res.status(409).json({ error: `tracked list is full (${TRACKED_CAP}) — remove one first` });
     res.json({ ok: true, reg, planes: trackedPoller.getRegistry().planes });
   });
-  app.delete("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.delete("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     trackedPoller.mutate((r) => removeTracked(r, reg));
@@ -1021,17 +1069,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
   const globalAircraft = registerGlobalAircraftRoutes(app); // FLIGHT PROGRAM B1: GET /api/data/aircraft/global (sweep + snapshot, server/globalAircraft.ts)
+  // GET /api/public/globe: the front page's Earth, open to all and thinned (server/publicGlobe.ts)
+  registerPublicGlobe(app, {
+    aircraft: () => globalAircraft.snapshot.rows({}),
+    vessels: () => (vesselStreamEnabled() ? buildVesselSnapshot(vesselPositions, vesselStatics, expandBbox1dp(-85, 85, -180, 180), Date.now()).vessels : []),
+    sites: () => (datacoreSites as { sites?: { lat: number; lon: number; category?: string }[] }).sites ?? [],
+  });
   // GET /api/data/aircraft/find?q= — one plane, anywhere: live / heard / last_seen / unknown (server/aircraftFind.ts)
   registerAircraftFindRoute(app, {
     snapshot: globalAircraft.snapshot,
     tracked: () => trackedPoller.getRegistry().planes,
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
-    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
+    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c), Date.now, holdUnlistedPlan), // a not-live tail's FAA-filed plan + ETA (never LADD)
   });
   // GET /api/data/aircraft/filed/:ident — the FAA-filed route and times of an aircraft with no signal (server/filedRoute.ts)
   registerFiledRoute(app, {
-    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), cifp: () => getFlightPlanContext().cifp?.() ?? null,
+    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), hold: holdUnlistedPlan, cifp: () => getFlightPlanContext().cifp?.() ?? null,
   });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)
@@ -1041,6 +1095,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
+  // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
+  registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));
+  // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —
@@ -1318,6 +1377,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // scrubbed reason, /status reports the last root attempt, and the proxy
   // forwards Google's caching headers. The audit line goes to audit_log.
   registerArgoRoutes(app);
+  registerSalinityRoutes(app);
   registerTiles3dRoutes(app, {
     ownerGate: requireOwner,
     audit: (type, message) => {
@@ -1784,6 +1844,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
   // disables.
   bootGtrendsArchive();
+  bootSkyNight(); // off unless SKY_NIGHT=1: yesterday's recorded sky, nightly (server/skyNight.ts)
   // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.
@@ -2178,6 +2239,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         (quiet ? "; newest event is over " + METEORS_QUIET_AFTER_DAYS + " days old — sparse feed, not an outage" : ""),
       events: snap.events,
     });
+  });
+  // the radiation belts as three satellites count them; asks NOAA at most every 10 min (GOES) and 6 h (MetOp), only while someone has the layer on
+  const readGoesBelts = createGoesBelts(fetch), readMetopBelts = createMetopBelts(fetch);
+  app.get("/api/data/spaceweather/belts", async (_req, res) => {
+    const [r, metop] = await Promise.all([readGoesBelts(), readMetopBelts()]);
+    res.set("Cache-Control", r.error || metop.error ? "no-store" : "public, max-age=300");
+    res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov); NOAA NCEI, POES/MetOp Radiation Belt Indices (data.ngdc.noaa.gov). US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km; metop = that day's counts as times each satellite's own median day over the last year", ...r, metop });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
     const hit = latestSpaceWeather();

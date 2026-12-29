@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { NO_PAD, SHEET_BAR_PCT, SHEET_PAGE_PCT, SHEET_PCT, samePad, sheetRest, viewPadding } from "./cardSheet.ts";
+import { NO_PAD, SHEET_BAR_PCT, SHEET_PAGE_PCT, SHEET_PCT, samePad, sheetRest, stepPad, viewPadding } from "./cardSheet.ts";
 
 const R = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
 
@@ -44,7 +44,7 @@ test("the page: every new card opens as the part, and the view is fitted to it",
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   const reset = src.slice(src.indexOf("if (detailsOpenKey !== detailOpenKey) {"));
   assert.match(reset.slice(0, 400), /setCardPage\(false\)/);
-  assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown\]\);/);
+  assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay, legendTucked\]\);/);
 });
 
 test("a phone's layers sheet ends where the card begins", () => {
@@ -52,4 +52,21 @@ test("a phone's layers sheet ends where the card begins", () => {
   assert.match(css, /\.vt-map-page:has\(\.vt-card-part\) \.vt-layer-panel \{ height: calc\(100% - var\(--vt-sheet-pct\)\);/);
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /style=\{\{ "--vt-sheet-pct": `\$\{sheetPct\}%` \} as React\.CSSProperties\}>/); // on the page, for both
+});
+
+test("the middle of the view gets to where the page wants it although the flight there was cut short", () => {
+  const want = { left: 420, top: 0, right: 0, bottom: 197 };
+  let at: Partial<typeof want> = { left: 130, bottom: 60 }, n = 0, last = 130;
+  for (;;) {
+    const p = stepPad(at, want, 1 / 60);
+    if (!p) break;
+    assert.ok(p.left >= last && p.left - last < 40, "it slides, without a leap");
+    at = p; last = p.left; assert.ok(++n < 90);
+  }
+  assert.ok(samePad(at as typeof want, want));
+  assert.deepEqual(stepPad(want, NO_PAD, 0), want, "no time, no step");
+  const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8"), page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(nav, /const pad = ft && viewPadRef\.current \? stepPad\(map\.getPadding\(\), viewPadRef\.current\(\), dt\) : null;/);
+  assert.match(nav, /\.\.\.\(pad \? \{ padding: pad \} : \{\}\)/);
+  assert.match(page, /viewPad=\{\(\) => viewPadRef\.current\}/);
 });

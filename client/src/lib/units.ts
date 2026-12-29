@@ -199,11 +199,12 @@ export function fmtCelsius(c: number | null | undefined, digits = 1, system: Uni
     : `${Number(c).toFixed(digits)} °C`;
 }
 
-/** Floor / footprint area in m² → "6,000 m²" | "64,600 sq ft" (3 significant figures; data-centers layer, 2026-12-16). */
+/** Floor / footprint area in m² → "6,000 m²" | "64,600 sq ft" (3 significant figures; data-centers layer, 2026-12-16).
+ *  Under 10 it keeps 2 significant figures: a tracked fragment's radar size is often 0.02 m² (space junk layer). */
 export function fmtSquareMeters(m2: number | null | undefined, system: UnitSystem = current): string {
   if (bad(m2)) return "no data";
   const v = system === "imperial" ? Number(m2) / (M_PER_FT * M_PER_FT) : Number(m2);
-  const r = v >= 1000 ? Number(v.toPrecision(3)) : Math.round(v);
+  const r = v >= 1000 ? Number(v.toPrecision(3)) : v >= 10 ? Math.round(v) : Number(v.toPrecision(2));
   return `${r.toLocaleString("en-US")} ${system === "imperial" ? "sq ft" : "m²"}`;
 }
 
@@ -236,4 +237,10 @@ export function fmtCubicMetersPerSec(m3s: number | null | undefined, system: Uni
   const a = Math.abs(v);
   const s = a >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(a >= 10 ? 1 : 2);
   return `${s} ${unit}`;
+}
+
+/** Global Energy Monitor's "ttpa" is thousand metric tonnes per annum: 1950 -> "1.95 million tonnes a year". */
+export function kilotonnesWords(kt: number, perYear = true): string {
+  const n = Math.abs(kt) >= 1000 ? `${(kt / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 })} million tonnes` : `${kt.toLocaleString("en-US")} thousand tonnes`;
+  return perYear ? `${n} a year` : n;
 }

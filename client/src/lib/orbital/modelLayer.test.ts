@@ -5,7 +5,7 @@
 // anchor w. Plus the no-GL API smoke: a layer with no anchor draws nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SatModelLayer, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
+import { SatModelLayer, designPixels, glideMini, MODEL_VERT_SRC, MODEL_PIXELS } from './modelLayer.js';
 import { OCCLUSION_RADIUS } from './occlusion.js';
 
 const src = MODEL_VERT_SRC('/* prelude stub */', '#define GLOBE');
@@ -31,8 +31,8 @@ test('far-side cull: identical formulas to satLayer/occlusion, guarded to GLOBE'
 });
 
 test('anchor projects through projectTileFor3D and offsets scale by anchor.w (constant pixel size)', () => {
-  assert.ok(src.includes('vtProject3D(u_anchor.xy, u_anchor.z)'),
-    'the model rides the SAME altitude-aware projection as the point field');
+  assert.ok(src.includes('vtNear3D(vec2(0.0), u_vtRef.z)'),
+    'the anchor is the near point itself, worked out in doubles: 32 bits on the whole earth shook a satellite seen from close by');
   assert.ok(/\* anchor\.w/.test(src),
     'clip-space offsets multiply by anchor.w — the constant-screen-size contract');
   assert.ok(src.includes('u_rot * a_normal'), 'normals rotate with the tumble for honest lighting');
@@ -68,25 +68,76 @@ test('API smoke (no GL): form/anchor setters, unknown class = no mesh, no-anchor
   assert.equal(MODEL_PIXELS >= 48 && MODEL_PIXELS <= 160, true, 'focused-object size stays sane');
 });
 
-test('O5-3b real mesh: precedence over the form, cleared = fall back, renderable without a form', () => {
+test('a followed satellite holds its own design, and switching target replaces it', () => {
   const layer = new SatModelLayer();
-  const real = {
-    positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-    normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
-    colors: new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]),
-    vertexCount: 3,
-  };
   layer.setForm('bus');
-  assert.notEqual(layer.getActiveMesh(), null);
-  const formMesh = layer.getActiveMesh();
-  layer.setRealMesh(real);
-  assert.equal(layer.getActiveMesh(), real, 'real model outranks the representative form');
-  layer.setRealMesh(null);
-  assert.equal(layer.getActiveMesh(), formMesh, 'clearing falls back to the form, not to nothing');
-  // ISS-before-SATCAT case: real mesh with NO form still renders
-  layer.setForm(null);
-  layer.setRealMesh(real);
-  assert.equal(layer.getActiveMesh(), real);
-  layer.setRealMesh(null);
-  assert.equal(layer.getActiveMesh(), null, 'nothing left → render is a no-op again');
+  assert.equal(layer.getDesign(), null);
+  layer.setDesign('nasa_iss');
+  assert.equal(layer.getDesign(), 'nasa_iss');
+  layer.setDesign(null);
+  assert.equal(layer.getDesign(), null, 'no design = the class form, never the previous craft');
+  assert.equal(layer.getForm(), 'bus');
+});
+
+test('the 3D forms glide with their dots between passes (they hopped once a second under dots that never stopped)', () => {
+  const at: number[][] = [];
+  const gl = new Proxy({}, { get(_t, prop) {
+    const p = String(prop);
+    if (p === 'getShaderParameter' || p === 'getProgramParameter') return () => true;
+    if (p === 'getAttribLocation') return () => 0;
+    if (p === 'getUniformLocation') return (_p: unknown, name: string) => ({ name });
+    if (p === 'uniform3f') return (loc: { name: string }, ...v: number[]) => { if (loc.name === 'u_anchor') at.push(v); };
+    if (p === 'createShader' || p === 'createProgram' || p === 'createBuffer') return () => ({});
+    if (p === 'drawingBufferWidth' || p === 'drawingBufferHeight') return 100;
+    return () => undefined;
+  } }) as WebGL2RenderingContext;
+  const args = { shaderData: { variantName: 'm', vertexShaderPrelude: '', define: '' }, defaultProjectionData: {
+    mainMatrix: new Float32Array(16), tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0, fallbackMatrix: new Float32Array(16),
+  } } as any;
+  const layer = new SatModelLayer();
+  layer.onAdd({ triggerRepaint() {}, getZoom: () => 5 } as any, gl);
+  let dt = 0;
+  layer.setMinis([{ index: 7, form: 'bus', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 }], () => dt);
+  for (dt of [0, 0.25, 1]) layer.render(gl, args);
+  assert.equal(at.length, 3);
+  const want = [[0.9999, 0.5, 500_000], [0.99995, 0.499975, 500_002.5], [0.0001, 0.4999, 500_010]];
+  at.forEach((v, i) => v.forEach((x, j) => assert.ok(Math.abs(x - want[i][j]) < 1e-6, `frame ${i}: ${v}`)));
+});
+
+test('a satellite drawn as its own design glides with the dots, like the class forms do', () => {
+  const m = { index: 7, form: 'bus' as const, design: 'sat_gps', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 };
+  const p = glideMini(m, 1);
+  assert.ok(Math.abs(p.mercX - 0.0001) < 1e-9 && Math.abs(p.mercY - 0.4999) < 1e-9 && p.altMeters === 500_010);
+});
+
+test('a followed satellite is drawn by its real size from afar, fills the view like any other up close, and never shrinks on the way in', () => {
+  const far = (id: string) => designPixels(MODEL_PIXELS, id);
+  assert.ok(far('nasa_iss') > far('sat_gps_iii') * 1.5 && far('sat_gps_iii') > far('sat_superdove') * 1.4, `${far('nasa_iss')} ${far('sat_gps_iii')} ${far('sat_superdove')}`);
+  assert.equal(designPixels(MODEL_PIXELS * 5, 'nasa_iss'), designPixels(MODEL_PIXELS * 5, 'sat_superdove'));
+  for (const id of ['nasa_iss', 'sat_superdove', 'sat_starlink_v2']) for (let f = MODEL_PIXELS, was = 0; f < 1600; f *= 1.02) { const px = designPixels(f, id); assert.ok(px > was, id); was = px; }
+});
+
+test('the 3D forms glide with their dots between passes (they hopped once a second under dots that never stopped)', () => {
+  const at: number[][] = [];
+  const gl = new Proxy({}, { get(_t, prop) {
+    const p = String(prop);
+    if (p === 'getShaderParameter' || p === 'getProgramParameter') return () => true;
+    if (p === 'getAttribLocation') return () => 0;
+    if (p === 'getUniformLocation') return (_p: unknown, name: string) => ({ name });
+    if (p === 'uniform3f') return (loc: { name: string }, ...v: number[]) => { if (loc.name === 'u_anchor') at.push(v); };
+    if (p === 'createShader' || p === 'createProgram' || p === 'createBuffer') return () => ({});
+    if (p === 'drawingBufferWidth' || p === 'drawingBufferHeight') return 100;
+    return () => undefined;
+  } }) as WebGL2RenderingContext;
+  const args = { shaderData: { variantName: 'm', vertexShaderPrelude: '', define: '' }, defaultProjectionData: {
+    mainMatrix: new Float32Array(16), tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0, fallbackMatrix: new Float32Array(16),
+  } } as any;
+  const layer = new SatModelLayer();
+  layer.onAdd({ triggerRepaint() {}, getZoom: () => 5 } as any, gl);
+  let dt = 0;
+  layer.setMinis([{ index: 7, form: 'bus', mercX: 0.9999, mercY: 0.5, altMeters: 500_000, velX: 0.0002, velY: -0.0001, velAlt: 10 }], () => dt);
+  for (dt of [0, 0.25, 1]) layer.render(gl, args);
+  assert.equal(at.length, 3);
+  const want = [[0.9999, 0.5, 500_000], [0.99995, 0.499975, 500_002.5], [0.0001, 0.4999, 500_010]];
+  at.forEach((v, i) => v.forEach((x, j) => assert.ok(Math.abs(x - want[i][j]) < 1e-6, `frame ${i}: ${v}`)));
 });

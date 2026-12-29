@@ -492,6 +492,32 @@ test("2026-12-04 SHAPE, NOTHING HELD ANYWHERE: the honest 502, never cached, wit
 
 // ── one request budget per provider (providers/aircraft/budget.ts), seen from the route ──
 
+test("A VIEW LEFT WITH HOLES IS FILLED IN when it is looked at again: areas that got no turn are asked for after 5 s, not 30 s; a whole view keeps its 30 s", () => quiet(async () => {
+  let turns = 2; // of four
+  const budget = { acquire: async () => turns-- > 0 } as unknown as ProviderBudget;
+  const m = await mount({ inBackoff: ["adsblol", "adsbfi"], extra: { budgets: (key) => (key === "airplaneslive" ? budget : null) } });
+  const realNow = Date.now;
+  try {
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[4])}`;
+    const polls = await pollUntilFinished(url);
+    assert.equal(polls[polls.length - 1].body.tiling.discs, 2);
+    assert.equal(polls[polls.length - 1].body.coverage, "partial", "and the answer says so");
+    turns = 100;
+    const settle = () => new Promise((r) => setTimeout(r, 900));
+    Date.now = () => realNow() + 4_000;
+    await get(url); await settle();
+    assert.equal(m.asked.length, 2, "inside 5 s nobody is asked");
+    Date.now = () => realNow() + 6_500;
+    await get(url); await settle();
+    assert.equal(m.asked.length, 6);
+    const whole = await get(url);
+    assert.equal(whole.body.tiling.discs, 4);
+    Date.now = () => realNow() + 20_000;
+    await get(url); await settle();
+    assert.equal(m.asked.length, 6, "whole again: the usual 30 s");
+  } finally { Date.now = realNow; await m.close(); }
+}));
+
 test("A PACED PROVIDER DOES NOT DELAY FIRST ROWS: the discs go out one budget turn apart, the first answer is built after the first of them", () => quiet(async () => {
   // a provider that publishes 5 requests a second: one turn per 223 ms at 90%
   const budget = new ProviderBudget({ perSecond: 5, perMinute: null, perHour: null, perDay: null });

@@ -197,7 +197,7 @@ const BASE = process.argv.find((a, i) => i >= 2 && !a.startsWith("--")) || proce
 const TOKEN = process.env.DIAG_TOKEN;
 
 async function fetchArchiveStats(): Promise<{ oldest: string; newest: string } | null> {
-  const r = await fetch(`${BASE}/api/data/archive/stats`, { signal: AbortSignal.timeout(20000) as unknown as AbortSignal });
+  const r = await fetch(`${BASE}/api/data/archive/stats`, { ...(process.env.DIAG_TOKEN ? { headers: { "x-diag-token": process.env.DIAG_TOKEN } } : {}), signal: AbortSignal.timeout(20000) as unknown as AbortSignal });
   if (!r.ok) return null;
   const body = await r.json();
   const s = body?.kinds?.settlementstress;

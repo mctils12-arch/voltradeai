@@ -236,7 +236,7 @@ def evaluate_pass_bar(significance_by_commodity: dict, horizons: Sequence[int] =
 
 def fetch_trend(base_url: str, timeout: int = 30) -> list[dict]:
     url = base_url.rstrip("/") + HISTORY_URL_PATH
-    req = urllib.request.Request(url, headers={"User-Agent": "voltradeai-datacore-gate2/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "voltradeai-datacore-gate2/1.0", **({"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         body = json.loads(r.read().decode("utf-8"))
     trend = body.get("trend") or []

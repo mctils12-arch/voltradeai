@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { releaseGl } from "@/lib/glContexts";
 import { useLocation } from "wouter";
 
 // Vite supports importing files as raw strings with the ?raw suffix.
@@ -6,7 +7,10 @@ import { useLocation } from "wouter";
 // while bundling them into the React component.
 import landingStyles from "./_landing_styles.css.txt?raw";
 import landingBody from "./_landing_body.html.txt?raw";
+import { withObjects } from "./landingObjects";
 import { statViews, STAT_FETCH_TIMEOUT_MS, STAT_RETRY_MS, STAT_MAX_TRIES, type StatView } from "./landingStats";
+
+const landingHtml = withObjects(landingBody);
 
 export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -30,6 +34,11 @@ export default function LandingPage() {
       root.addEventListener("click", onClick);
       cleanups.push(() => root.removeEventListener("click", onClick));
     }
+
+    // Signed in already: the buttons say "Open the map" instead of "Create account".
+    fetch("/api/auth/me", { credentials: "include" }).then((r) => r.json()).then((me: { authenticated?: boolean }) => {
+      if (!cancelled && root && me?.authenticated) root.dataset.account = "in";
+    }).catch(() => { /* no answer: the signed-out buttons work for everybody */ });
 
     // ── DATA INTELLIGENCE section wiring (additive, directive 2026-07-04).
     // Live stats and the early-access form must work even if the globe
@@ -126,7 +135,9 @@ export default function LandingPage() {
       const webglOk = () => {
         try {
           const c = document.createElement("canvas");
-          return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+          const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
+          releaseGl(gl); // it was only a question
+          return Boolean(gl);
         } catch { return false; }
       };
 
@@ -163,17 +174,15 @@ export default function LandingPage() {
               layers: [{ id: "space", type: "background", paint: { "background-color": "#04070f" } }],
             } as any,
             center: [-50, 22],
-            zoom: phone ? 1.15 : 1.45,
+            // 1200px and up the slot is only the right side of the section
+            zoom: phone ? 1.15 : window.matchMedia("(min-width: 1200px)").matches ? 1.6 : 1.45,
           });
           globeMap.on("load", async () => {
             if (cancelled) return;
             const safeJson = (u: string) => fetch(u).then((r) => r.json()).catch(() => null);
-            const [land, sites, aircraft, vessels] = await Promise.all([
-              safeJson("/api/data/boundaries"),
-              safeJson("/api/data/sites"),
-              safeJson("/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180"),
-              safeJson("/api/data/vessels?lamin=-85&lamax=85&lomin=-180&lomax=180"),
-            ]);
+            // the map's data needs an account (2026-12-28); this page gets a thinned copy (server/publicGlobe.ts)
+            const [land, live] = await Promise.all([safeJson("/api/data/boundaries"), safeJson("/api/public/globe")]);
+            const aircraft = live, vessels = live, sites = live;
             if (cancelled || !globeMap) return;
             if (land?.features) {
               globeMap.addSource("di-land", { type: "geojson", data: land });
@@ -199,28 +208,22 @@ export default function LandingPage() {
               paint: { "line-color": "#1a2f52", "line-width": 0.6, "line-opacity": 0.8 } });
             // Real vehicle symbols (directive 2026-07-05): registry SDF
             // silhouettes per class/type, heading-rotated where the feed
-            // carries it. Where classification is missing, a deterministic
-            // varied default (hashed by track id, stable across refreshes)
-            // keeps the mix believable — real classification always wins
+            // carries it. Where classification is missing, a varied default
+            // (by place in the list) keeps the mix believable — real classification always wins
             // when the feed provides it (ADS-B type/category, AIS shiptype).
-            icons.registerIcons(globeMap);
-            const hash = (s: string) => {
-              let h = 0;
-              for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-              return Math.abs(h);
-            };
+            icons.serveIcons(globeMap);
             const AIR_DEFAULTS = ["vt-jet", "vt-jet", "vt-jet", "vt-prop", "vt-plane"];
             const SEA_DEFAULTS = ["vt-cargo", "vt-tanker", "vt-cargo", "vt-boat"];
             const airFeatures = (rows: any[]) => ({
               type: "FeatureCollection",
-              features: (rows || []).map((a: any) => {
+              features: (rows || []).map((a: any, i: number) => {
                 const cls = icons.classifyAircraft(a.type, a.category);
                 return {
                   type: "Feature",
                   geometry: { type: "Point", coordinates: [a.lon, a.lat] },
                   properties: {
                     icon: cls === "unknown"
-                      ? AIR_DEFAULTS[hash(String(a.icao24 || a.callsign || "")) % AIR_DEFAULTS.length]
+                      ? AIR_DEFAULTS[i % AIR_DEFAULTS.length]
                       : icons.AIRCRAFT_ICON[cls],
                     heading: a.heading ?? 0,
                   },
@@ -229,12 +232,12 @@ export default function LandingPage() {
             });
             const seaFeatures = (rows: any[]) => ({
               type: "FeatureCollection",
-              features: (rows || []).map((v: any) => ({
+              features: (rows || []).map((v: any, i: number) => ({
                 type: "Feature",
                 geometry: { type: "Point", coordinates: [v.lon, v.lat] },
                 properties: {
                   icon: v.shiptype == null
-                    ? SEA_DEFAULTS[hash(String(v.mmsi || v.name || "")) % SEA_DEFAULTS.length]
+                    ? SEA_DEFAULTS[i % SEA_DEFAULTS.length]
                     : icons.VESSEL_ICON[icons.classifyVessel(v.shiptype)],
                   heading: v.cog ?? 0,
                 },
@@ -296,7 +299,7 @@ export default function LandingPage() {
             // refreshes comes from the rotation)
             refreshIv = window.setInterval(async () => {
               if (!inView || document.hidden || cancelled || !globeMap) return;
-              const d = await safeJson("/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180");
+              const d = await safeJson("/api/public/globe");
               const src: any = globeMap.getSource("di-air");
               if (d?.aircraft?.length && src) src.setData(airFeatures(d.aircraft.slice(0, AIR_CAP)));
             }, 30_000);
@@ -339,6 +342,22 @@ export default function LandingPage() {
       });
     })();
 
+    // ── STOCKS section backdrop (2026-12-28, marketsEarth.ts): loaded when the
+    // section is near. If it can't start, the plain dark section stays.
+    const earth = document.getElementById("markets-earth") as HTMLCanvasElement | null;
+    if (earth) {
+      const near = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        near.disconnect();
+        import("./marketsEarth")
+          .then((m) => (cancelled ? undefined : m.startMarketsEarth(earth)))
+          .then((stop) => { if (!stop) return; if (cancelled) stop(); else cleanups.push(stop); })
+          .catch(() => { /* the plain dark section stays */ });
+      }, { rootMargin: "500px" });
+      near.observe(earth);
+      cleanups.push(() => near.disconnect());
+    }
+
     return () => {
       cancelled = true;
       cleanups.forEach((fn) => fn());
@@ -350,7 +369,7 @@ export default function LandingPage() {
       {/* Inline the page-specific styles. Scoping isn't needed because this
           page is rendered exclusively at the "/" route. */}
       <style dangerouslySetInnerHTML={{ __html: landingStyles }} />
-      <div dangerouslySetInnerHTML={{ __html: landingBody }} />
+      <div dangerouslySetInnerHTML={{ __html: landingHtml }} />
     </div>
   );
 }

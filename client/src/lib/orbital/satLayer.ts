@@ -44,12 +44,15 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { SAT_STRIDE, readSatAt } from './satBuffer.js';
 import { cameraFromClippingPlane, type Vec3 } from './occlusion.js';
 import type { SatPositionsMessage } from './satWorker.js';
-import { metersPerPixel } from '../lod.js';
+import { cameraAltitudeKmFromMap, metersPerPixel, type MapLike } from '../lod.js';
+import { earthRadiusPx, farCrowd } from './farCrowd.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition } from '../glElev.js';
 import { isOverloaded } from '../deviceTier.js';
+import { fastestOnScreen, restLabels, waitForFrame } from './glidePace.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -231,14 +234,47 @@ export function glideRepaintDelaySec(
   latDeg: number,
   zoom: number,
   tickIntervalSec: number | null,
+  /** how far the fastest object may move between two frames, px */
+  stepPx = 1,
+  /** how much faster it crosses the screen than the ground under it (nearness, sped-up time) */
+  speedup = 1,
 ): number | null {
   if (shouldRequestGlideFrame(latDeg, zoom)) return 0; // includes the fail-open paths
   const mpp = metersPerPixel(latDeg, zoom);
   if (!Number.isFinite(mpp) || mpp <= 0) return 0; // fail open — repaint
-  const secPerPixel = mpp / MAX_GROUND_TRACK_SPEED_MPS;
+  const secPerStep = (mpp * stepPx) / (MAX_GROUND_TRACK_SPEED_MPS * Math.max(1, speedup || 1));
+  if (secPerStep <= GLIDE_FRAME_SEC) return 0;
   const horizonSec =
     tickIntervalSec != null && tickIntervalSec > 0 ? tickIntervalSec : MAX_GLIDE_SEC;
-  return secPerPixel < horizonSec ? secPerPixel : null;
+  return secPerStep < horizonSec ? secPerStep : null;
+}
+
+/**
+ * SMOOTH, NOT STEPPED (owner on a phone, 2026-12-27: "the sats seem glitchy not
+ * just a smooth movement"). One whole pixel between frames is a visible step,
+ * two or three dots of a phone's own screen, taken by every satellite at the
+ * same instant. A quarter is below what the drawn dot's soft edge can show.
+ */
+export const GLIDE_STEP_PX = 0.25;
+
+/** A low satellite's height, km: it is nearer to the camera than the ground is,
+ *  so it crosses the screen faster than the ground under it would. */
+const LEO_KM = 550;
+export function nearnessFactor(camAltKm: number | null): number {
+  if (camAltKm == null || !Number.isFinite(camAltKm)) return 1;
+  return camAltKm <= LEO_KM * 1.34 ? 4 : Math.min(4, camAltKm / (camAltKm - LEO_KM));
+}
+
+/** The gap a device in trouble gets between two of these frames, ms. It was 300,
+ *  which alone made every satellite hop three times a second. */
+export const OVERLOAD_GAP_MS = 120;
+
+/** Wait until something moving at this many CSS pixels a second has gone
+ *  GLIDE_STEP_PX: 0 = every frame, null = nothing moves. */
+export function delayForSpeedSec(pxPerSec: number): number | null {
+  if (!(pxPerSec > 0)) return null;
+  const sec = GLIDE_STEP_PX / pxPerSec;
+  return sec <= GLIDE_FRAME_SEC ? 0 : sec;
 }
 
 /**
@@ -287,6 +323,9 @@ export function tickAnchorFromSimEpoch(
   return perfNowMs - lagReal;
 }
 
+/** an identified object's glyph, in point sizes */
+const GLYPH_SCALE = 2.6;
+
 /** Exported for satLayer.test.ts, which pins the far-side-cull block to the
  * CPU mirror in ./occlusion (the shader inlines that module's math — GLSL
  * can't import TS, so the test is the sync mechanism). */
@@ -301,6 +340,7 @@ in float a_shape;          // SYMBOLS NOT DOTS: 0=unidentified(dot) 1=payload 2=
 uniform float u_size;
 uniform float u_dtSec;     // seconds since the worker tick, CPU-clamped to MAX_GLIDE_SEC
 uniform float u_opacity;   // LOD envelope fade (EARTH TWIN A1) — 1 = fully visible
+uniform vec2 u_near;       // size and opacity of marks near a small, crowded Earth (./farCrowd)
 uniform vec4 u_colorLEO;
 uniform vec4 u_colorMEO;
 uniform vec4 u_colorGEO;
@@ -362,9 +402,10 @@ void main() {
 #endif
   gl_Position = vtProject3D(g_xy, g_alt);
   // identified objects draw as type glyphs and need more pixels to read
-  gl_PointSize = a_shape > 0.5 ? u_size * 2.6 : u_size;
+  float high = smoothstep(2.0e6, 2.0e7, g_alt); // 0 in low orbit, 1 from the navigation satellites up
+  gl_PointSize = (a_shape > 0.5 ? u_size * ${GLYPH_SCALE} : u_size) * mix(u_near.x, 1.0, high);
   v_color = cls < 0.5 ? u_colorLEO : (cls < 1.5 ? u_colorMEO : u_colorGEO);
-  v_color.a *= u_opacity;
+  v_color.a *= u_opacity * mix(u_near.y, 1.0, high);
   v_shape = a_shape;
 }`;
 
@@ -438,6 +479,7 @@ export class SatLayer implements CustomLayerInterface {
   private uSize: WebGLUniformLocation | null = null;
   private uDtSec: WebGLUniformLocation | null = null;
   private uOpacity: WebGLUniformLocation | null = null;
+  private uNear: WebGLUniformLocation | null = null;
   private uColorLEO: WebGLUniformLocation | null = null;
   private uColorMEO: WebGLUniformLocation | null = null;
   private uColorGEO: WebGLUniformLocation | null = null;
@@ -480,16 +522,17 @@ export class SatLayer implements CustomLayerInterface {
   // clock is warped). See glideDtSecWarp.
   private timeScaleK = 1;
   private now: () => number;
-  // PACED GLIDE (pulse fix): at most ONE pending delayed repaint at a time —
-  // scheduled by render() when per-frame motion is sub-pixel but per-tick
-  // motion is not (see glideRepaintDelaySec). Cleared on onRemove.
-  private glideTimer: unknown = null;
+  // PACED GLIDE (pulse fix): at most ONE pending delayed repaint at a time per
+  // map (see waitForFrame), called off in onRemove.
+  private cancelWait: (() => void) | null = null;
+  private endLabelRest: (() => void) | null = null;
+  // the fastest satellite in view, px/s, for the pass and camera it was measured with
+  private speedPx = 0;
+  private speedFor: Float32Array | null = null;
+  private readonly speedCamera = new Float32Array(16);
+  private cameraStill = false;
   private setTimeoutFn: (cb: () => void, ms: number) => unknown;
   private clearTimeoutFn: (handle: unknown) => void;
-  // Last tick interval the position stream declared (updatePositions) — the
-  // repaint horizon already covered by the tick path. null until a streaming
-  // caller declares one (one-off updates keep the last known stream value).
-  private lastTickIntervalSec: number | null = null;
 
   // last frame's globe projection state, mirrored for the CPU pick path so
   // picking applies the SAME far-side cull the GPU applied (see ./occlusion).
@@ -537,9 +580,12 @@ export class SatLayer implements CustomLayerInterface {
   onAdd(map: MapLibreMap, gl: AnyGl): void {
     this.map = map;
     this.gl = gl;
+    this.endLabelRest?.();
+    this.endLabelRest = restLabels(map, this.now);
     this.buffer = gl.createBuffer();
-    // Program is compiled lazily in render() — it needs the projection
-    // shaderData (prelude/variant), which is only available per-frame.
+    // The program is taken in render(). Begun now, it is there when the first
+    // zoom out needs it (a flat-only map builds it in render()).
+    beginGlobeProgram(gl, map, VERT_SRC, FRAG_SRC);
     this.uploadedFloats = -1;
     if (this.data) this.dataDirty = true; // data set before add -> upload on first render
   }
@@ -588,7 +634,7 @@ export class SatLayer implements CustomLayerInterface {
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (!this.data || this.total === 0) return; // re-narrow for TS (render() already guarded)
     const data = this.data;
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
     }
@@ -612,6 +658,9 @@ export class SatLayer implements CustomLayerInterface {
     // B1: MapLibre's own globeness through the globe→mercator band (glElev)
     const trans = customLayerTransition(this.map, pd);
     this.lastTransition = trans;
+    let still = this.frame.valid && this.frame.t === trans;
+    for (let i = 0; still && i < 16; i++) still = this.frame.main[i] === pd.mainMatrix[i];
+    this.cameraStill = still;
     this.frame.capture(pd, trans);
     // O6 pick fix: cache this frame's projection matrix so CPU picking can
     // project candidates EXACTLY like the shader (including altitude — a
@@ -647,11 +696,10 @@ export class SatLayer implements CustomLayerInterface {
     // parent hasn't wired setTickTime — renders the raw tick positions,
     // pre-glide behavior). timeScaleK is 1 except under B3 time warp, where
     // glideDtSecWarp(…, 1) === glideDtSec — bit-identical at realtime.
-    const dtSec = this.tickAnchorMs != null
-      ? glideDtSecWarp(this.now(), this.tickAnchorMs, this.timeScaleK)
-      : 0;
+    const dtSec = this.getGlideSec();
     if (this.uDtSec) gl.uniform1f(this.uDtSec, dtSec);
     if (this.uOpacity) gl.uniform1f(this.uOpacity, this.globalOpacity);
+    if (this.uNear) { const c = this.crowd(gl); gl.uniform2f(this.uNear, c.size, c.opacity); }
     if (this.uColorLEO) gl.uniform4f(this.uColorLEO, ...this.colorLEO);
     if (this.uColorMEO) gl.uniform4f(this.uColorMEO, ...this.colorMEO);
     if (this.uColorGEO) gl.uniform4f(this.uColorGEO, ...this.colorGEO);
@@ -717,8 +765,8 @@ export class SatLayer implements CustomLayerInterface {
     // 1 Hz snaps there (the reported rhythmic pulsing):
     //   delay 0    -> per-frame motion visible: request the next frame;
     //   delay d>0  -> per-frame motion sub-pixel but per-tick motion is not:
-    //                 schedule ONE repaint for when the worst case crosses
-    //                 ~a pixel (repaint rate scales with zoom, ~1..30 Hz);
+    //                 schedule ONE repaint for when the fastest has moved
+    //                 GLIDE_STEP_PX (the rate scales with zoom);
     //   delay null -> even a tick of motion is sub-pixel: no glide repaint
     //                 owed; the tick-accumulation path still repaints when
     //                 drift becomes visible, and the map may idle (the perf
@@ -729,40 +777,75 @@ export class SatLayer implements CustomLayerInterface {
     // Cost note (charter '1Hz orbital repaint reconsideration' — resolved):
     // repaint pressure exists ONLY while this layer has data, i.e. while
     // the orbital toggle is on; layer off/empty = zero repaint pressure.
-    if (this.map && this.tickAnchorMs != null && dtSec < MAX_GLIDE_SEC) {
-      const delay = glideRepaintDelaySec(
-        this.map.getCenter().lat,
-        this.map.getZoom(),
-        this.lastTickIntervalSec,
-      );
-      if (delay === 0) {
-        if (isOverloaded()) {
-          // device overloaded (deviceTier governor): give up the per-frame
-          // chase — pace glide repaints at ~3Hz so the renderer gets idle
-          // gaps; positions stay exact per worker tick
-          if (this.glideTimer == null) {
-            this.glideTimer = this.setTimeoutFn(() => {
-              this.glideTimer = null;
-              this.map?.triggerRepaint();
-            }, 300);
-          }
-        } else {
-          this.map.triggerRepaint();
-        }
-      } else if (delay != null && this.glideTimer == null) {
-        this.glideTimer = this.setTimeoutFn(() => {
-          this.glideTimer = null;
-          this.map?.triggerRepaint();
-        }, delay * 1000);
-      }
-    }
+    if (this.map && this.tickAnchorMs != null && dtSec < MAX_GLIDE_SEC) this.askForFrame(this.map);
+  }
+
+  /** Ask for the next glide frame, when one is needed. */
+  private askForFrame(map: MapLibreMap): void {
+    const delay = this.glideDelaySec(map);
+    if (delay == null) return;
+    // device overloaded (deviceTier governor): leave a gap after each frame, so
+    // the page stays usable; positions stay exact per worker tick
+    const ms = Math.max(delay * 1000, isOverloaded() ? OVERLOAD_GAP_MS : 0);
+    if (ms === 0) { map.triggerRepaint(); return; }
+    this.cancelWait = waitForFrame(map, ms, this.now(), this.setTimeoutFn, this.clearTimeoutFn) ?? this.cancelWait;
+  }
+
+  /**
+   * How long the next glide frame may wait: 0 = draw every frame, null = none is
+   * needed. On a still map this is the fastest satellite really in view; with
+   * none in view the map is left alone. While the camera moves (the map draws
+   * every frame then) it is the worst case on Earth, which costs nothing to know.
+   */
+  private glideDelaySec(map: MapLibreMap): number | null {
+    const warp = Math.max(1, this.timeScaleK);
+    const speed = this.speedInView(map);
+    if (speed != null) return delayForSpeedSec(speed * warp);
+    return glideRepaintDelaySec(map.getCenter().lat, map.getZoom(), null, GLIDE_STEP_PX, this.nearness(map) * warp);
+  }
+
+  private nearness(map: MapLibreMap): number {
+    return nearnessFactor(cameraAltitudeKmFromMap(map as unknown as MapLike));
+  }
+
+  /** px/s of the fastest satellite in view, worked out once per pass and camera;
+   *  null while the last two frames were not drawn from the same camera. */
+  private speedInView(map: MapLibreMap): number | null {
+    const { data, frame } = this;
+    if (!data || !this.cameraStill || typeof map.getCanvas !== 'function') return null;
+    let same = this.speedFor === data;
+    for (let i = 0; same && i < 16; i++) same = this.speedCamera[i] === frame.main[i];
+    if (same) return this.speedPx;
+    const c = map.getCanvas();
+    if (!(c?.clientWidth > 0) || !(c.clientHeight > 0)) return null;
+    this.speedFor = data;
+    this.speedCamera.set(frame.main);
+    const count = this.renderCap != null ? Math.min(this.renderCap, this.total) : this.total;
+    // seen from afar the first few are close to the worst case already: take that, and look no further
+    const worst = (MAX_GROUND_TRACK_SPEED_MPS * this.nearness(map)) / metersPerPixel(map.getCenter().lat, map.getZoom());
+    const near = 0.7 * worst;
+    const seen = fastestOnScreen(
+      data, count, frame, this.getGlobeCamera(), c.clientWidth, c.clientHeight,
+      MAX_GLIDE_SEC, Math.min(near, GLIDE_STEP_PX / GLIDE_FRAME_SEC),
+    );
+    this.speedPx = seen >= near ? Math.max(seen, worst) : seen;
+    return this.speedPx;
+  }
+
+  /** How much the marks near the Earth give way at this camera (./farCrowd). */
+  private crowd(gl: AnyGl): { size: number; opacity: number } {
+    const alt = this.map ? cameraAltitudeKmFromMap(this.map as never) : null;
+    const focal = gl.drawingBufferHeight / 2 / Math.tan((((this.map?.getVerticalFieldOfView?.() ?? 36.87) / 2) * Math.PI) / 180);
+    const mark = this.pointSize * (this.shapeCodes ? GLYPH_SCALE : 1);
+    return farCrowd(this.total, mark, alt == null ? NaN : earthRadiusPx(alt, focal));
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
-    if (this.glideTimer != null) {
-      this.clearTimeoutFn(this.glideTimer);
-      this.glideTimer = null;
-    }
+    this.cancelWait?.();
+    this.cancelWait = null;
+    this.endLabelRest?.();
+    this.endLabelRest = null;
+    this.cameraStill = this.frame.valid = false;
     if (this.program) gl.deleteProgram(this.program);
     if (this.buffer) gl.deleteBuffer(this.buffer);
     if (this.shapeBuffer) gl.deleteBuffer(this.shapeBuffer);
@@ -802,22 +885,20 @@ export class SatLayer implements CustomLayerInterface {
    * (or pass none) for one-off updates that should always redraw.
    */
   updatePositions(data: Float32Array, meta?: PositionMeta, tickIntervalSec?: number): void {
+    const wasEmpty = this.total === 0;
     this.data = data;
     this.total = Math.floor(data.length / SAT_STRIDE);
     this.meta = meta ?? this.meta;
     this.dataDirty = true;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    // Remember the stream's tick interval for the paced-glide horizon (a
-    // one-off call between ticks — e.g. a filter repush — keeps the last
-    // known stream value rather than forgetting it).
-    if (tickIntervalSec != null && tickIntervalSec > 0) {
-      this.lastTickIntervalSec = tickIntervalSec;
-    }
+    if (wasEmpty && this.total === 0) return; // nothing drawn before or after (the junk mark with nothing marked)
     if (tickIntervalSec == null || !this.map) {
       this.skippedRepaintSec = 0;
       this.map?.triggerRepaint();
       return;
     }
+    // still map: setTickTime, called with every pass, asks for what is needed
+    if (this.tickAnchorMs != null && this.speedInView(this.map) != null) return;
     this.skippedRepaintSec += tickIntervalSec;
     const skip = shouldSkipTickRepaint(this.map.getCenter().lat, this.map.getZoom(), this.skippedRepaintSec);
     if (!skip) {
@@ -840,8 +921,17 @@ export class SatLayer implements CustomLayerInterface {
    * keeps returning the exact-tick physics positions.
    */
   setTickTime(tMs?: number): void {
+    const held = this.tickAnchorMs == null || this.getGlideSec() >= MAX_GLIDE_SEC;
     this.tickAnchorMs = tMs ?? this.now();
-    this.map?.triggerRepaint(); // (re)start the glide frame loop
+    if (!this.map) return;
+    if (held) this.map.triggerRepaint(); // the first pass, or one after a gap: show it now
+    else this.askForFrame(this.map); // keep the glide frame loop going
+  }
+
+  /** Seconds this layer's points are drawn past their pass right now. What is
+   *  drawn ON a satellite (its 3D form) moves by the same amount. */
+  getGlideSec(): number {
+    return this.tickAnchorMs != null ? glideDtSecWarp(this.now(), this.tickAnchorMs, this.timeScaleK) : 0;
   }
 
   /** Current glide anchor (ms in the layer clock) — wiring checks/tests. */
@@ -1007,22 +1097,25 @@ export class SatLayer implements CustomLayerInterface {
       gl.deleteProgram(this.program);
       this.program = null;
     }
-    const vs = this.mkShader(gl, gl.VERTEX_SHADER, VERT_SRC(prelude, define));
-    const fs = this.mkShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('SatLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('SatLayer: program link failed: ' + log);
+    let p = takeProgram(gl, VERT_SRC(prelude, define), FRAG_SRC);
+    if (!p) {
+      const vs = this.mkShader(gl, gl.VERTEX_SHADER, VERT_SRC(prelude, define));
+      const fs = this.mkShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('SatLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('SatLayer: program link failed: ' + log);
+      }
+      // Shaders can be freed once linked.
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    // Shaders can be freed once linked.
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-
     this.program = p;
     this.cachedVariant = variant;
     this.aData = gl.getAttribLocation(p, 'a_data');
@@ -1031,6 +1124,7 @@ export class SatLayer implements CustomLayerInterface {
     this.uSize = gl.getUniformLocation(p, 'u_size');
     this.uDtSec = gl.getUniformLocation(p, 'u_dtSec');
     this.uOpacity = gl.getUniformLocation(p, 'u_opacity');
+    this.uNear = gl.getUniformLocation(p, 'u_near');
     this.uColorLEO = gl.getUniformLocation(p, 'u_colorLEO');
     this.uColorMEO = gl.getUniformLocation(p, 'u_colorMEO');
     this.uColorGEO = gl.getUniformLocation(p, 'u_colorGEO');

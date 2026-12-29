@@ -117,6 +117,19 @@
    }
   },
   {
+   "id": "infra_events",
+   "label": "Historic infrastructure events: sabotage, cuts and ruptures of pipelines and undersea cables (reported by the named sources; not detected by us)",
+   "layer": "infra_events",
+   "storage": "repo",
+   "builder": "scripts/infra_events_build.py",
+   "artifacts": ["client/public/infra/infra_events.json"],
+   "rebuild_every_h": 168,
+   "max_age_h": 2160,
+   "budget_s": 60,
+   "rebuild_note": "No upstream to poll: the list changes only when a session appends an event to datacore/infra_events.json (each row citing its pages) and runs the builder, so a weekly rebuild is a cheap no-op. max_age_h is measured from the record's `reviewed` date: investigations move slowly, so a record nobody has re-checked for 90 days is called stale, which is true.",
+   "shrink": {"feature_count": 0.1, "events": 0.1, "sites": 0.1}
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",
@@ -285,6 +298,25 @@
     "feature_count": 0.1,
     "us48_box": 0.1,
     "by_maker.flock": 0.15
+   }
+  },
+  {
+   "id": "asset_events",
+   "label": "Pipeline incidents (US PHMSA operator reports since 2010)",
+   "layer": "asset_events",
+   "storage": "repo",
+   "builder": "scripts/asset_events_build.py",
+   "builder_note": "three steps, run by hand: build (--cache DIR --out DIR), scripts/tileset_bake.py DIR/spec.json, then --publish ARCHIVE through the shrink guard. The source date is PHMSA's own file date; the DOT portal's copy can lag by months, and past half a year the layer says STALE",
+   "artifacts": [
+    "client/public/tiles/asset_events.meta.json",
+    "client/public/tiles/asset_events.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4380,
+   "shrink": {
+    "feature_count": 0.02,
+    "by_system.hl": 0.02,
+    "by_system.gt": 0.02
    }
   },
   {

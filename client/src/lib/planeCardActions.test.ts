@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CARD_MIN_ROOM_PX, CARD_PANEL_GAP_PX, FOLLOW_LABEL, WATCH_LABEL,
-  cardRoomAbove, followToggle, planeActionRow, watchToggle,
+  panelBesideCard, cardRoomAbove, followToggle, planeActionRow, watchToggle,
 } from "./planeCardActions.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -175,13 +175,15 @@ test("RATCHET: the action row sits directly under the header and before the scro
   const between = card.slice(head, row);
   assert.match(between, /\{detail\.kind === "aircraft" && \(\(\) => \{[\s\S]*$/);
   assert.deepEqual((between.match(/<div className="vt-card-[a-z-]+/g) || []).filter((d) => !/vt-card-head-actions$/.test(d)), [], "no other card row above the action row");
-  assert.match(card.slice(row, scroll), /role="group" aria-label="Watch and follow" data-vt-card-actionrow/);
+  assert.match(card.slice(row, scroll), /role="group" aria-label="Watch, follow and inspect" data-vt-card-actionrow/);
 });
 
-test("RATCHET: Watch and Follow are the row's two buttons, Watch first, and neither is anywhere in the scroll region", () => {
+test("RATCHET: Watch, Follow and Inspect are the row's buttons, in that order, and none is anywhere in the scroll region", () => {
   const row = card.slice(card.indexOf('<div className="vt-card-actionrow"'), card.indexOf('<div className="vt-card-scroll om-sb" data-vt-card-scroll>'));
-  assert.equal((row.match(/<button/g) || []).length, 2, "two controls in the row");
-  assert.ok(row.indexOf("data-vt-plane-watch") > 0 && row.indexOf("data-vt-flight-follow") > row.indexOf("data-vt-plane-watch"));
+  assert.equal((row.match(/<button/g) || []).length, 3, "three controls in the row");
+  assert.ok(row.indexOf("data-vt-plane-watch") > 0 && row.indexOf("data-vt-flight-follow") > row.indexOf("data-vt-plane-watch") && row.indexOf("data-vt-plane-inspect") > row.indexOf("data-vt-flight-follow"));
+  // Inspect sat under the flight log and slid off the card as the log loaded (live, 2026-12-28)
+  assert.match(card, /\{\(detail\.kind === "aircraft" \? \[\] : detail\.actions \?\? \[\]\)\.map\(/, "a plane's Inspect is in the row, not repeated below");
   assert.equal((page.match(/data-vt-plane-watch/g) || []).length, 1, "one Watch control on the page's card");
   assert.equal((page.match(/data-vt-flight-follow/g) || []).length, 1, "one Follow control");
   const scrolled = card.slice(card.indexOf("data-vt-card-scroll"));
@@ -195,13 +197,13 @@ test("RATCHET: each is a real toggle (aria-pressed, a lit class, a disabled form
   assert.match(w, /aria-pressed=\{row\.watch\.pressed\}/);
   assert.match(w, /disabled=\{!row\.watch\.enabled\}/);
   assert.match(w, /title=\{row\.watch\.title\}/);
-  assert.match(w, /<span>\{row\.watch\.label\}<\/span>/);
+  assert.match(w, /<span data-wide=\{WATCH_LABEL\.on\}>\{row\.watch\.label\}<\/span>/);
   const f = buttonWith("data-vt-flight-follow");
   assert.match(f, /className=\{`vt-card-toggle\$\{row\.follow\.lit \? " on" : ""\}`\}/);
   assert.match(f, /aria-pressed=\{flightFollow\}/);
   assert.match(f, /disabled=\{!row\.follow\.enabled\}/);
   assert.match(f, /title=\{row\.follow\.title\}/);
-  assert.match(f, /<span>\{row\.follow\.label\}<\/span>/);
+  assert.match(f, /<span data-wide=\{FOLLOW_LABEL\.on\}>\{row\.follow\.label\}<\/span>/);
 });
 
 test("RATCHET: Watch's press only touches the watch list; Follow's press only touches the camera", () => {
@@ -245,11 +247,11 @@ test("RATCHET: one scroll region. The card box clips and never scrolls; the regi
   assert.match(block(".vt-site-card-head"), /flex:\s*0 0 auto/);
 });
 
-test("RATCHET: the row is two equal halves that keep their height; toggles are 44 px on a phone and on touch", () => {
+test("RATCHET: the row shares its width by what each button says, and keeps its height; toggles are 44 px on a phone and on touch", () => {
   const row = block(".vt-card-actionrow");
   assert.match(row, /flex:\s*0 0 auto/, "the row is never squeezed by the scroll region");
-  assert.match(row, /display:\s*grid/);
-  assert.match(row, /grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  assert.match(row, /display:\s*flex/);
+  assert.match(css, /\.vt-card-actionrow > \.vt-card-toggle \{[^}]*flex:\s*1 1 auto/);
   assert.match(css, /\.vt-card-toggle \{[^}]*min-height:\s*36px/);
   assert.match(css, /@media \(max-width: 767px\), \(pointer: coarse\) \{\s*\.vt-card-toggle \{[^}]*min-height:\s*44px/);
   // on is filled with the accent token, off is an outline, disabled is dashed and dimmed
@@ -261,9 +263,17 @@ test("RATCHET: the row is two equal halves that keep their height; toggles are 4
   assert.doesNotMatch(mine, /#[0-9a-fA-F]{3,8}\b/, "no hex colour in the action-row rules");
 });
 
+test("a timeline standing beside the card leaves it the page's height (the owner's 529 px window: 50 px of readings before)", () => {
+  assert.equal(panelBesideCard(68, 352, 428), true);
+  assert.equal(panelBesideCard(68, 352, 0), false, "the full-width dock is under it");
+  assert.equal(panelBesideCard(68, 352 * 1.3, 428), false, "a card scaled up past it is not clear");
+  const under = cardRoomAbove({ cardTop: 64, panelTop: 276 }).maxHeight, beside = cardRoomAbove({ cardTop: 64, panelTop: 473 }).maxHeight;
+  assert.deepEqual([under, beside], [200, 397]);
+});
+
 test("RATCHET: the side card ends above the altitude/time panel, from a ResizeObserver, never a map event (Law I)", () => {
   const a = page.indexOf("// THE SIDE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL");
-  const z = page.indexOf("}, [profileShown, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);", a);
+  const z = page.indexOf("}, [profileShown, tripReplay, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);", a);
   assert.ok(a > 0 && z > a, "the fitting effect is in datamap.tsx");
   const fx = page.slice(a, z);
   assert.match(fx, /const profileShown = detail\?\.kind === "aircraft" && !!flightProfile && !spaceActive;/);

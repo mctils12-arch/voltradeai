@@ -131,7 +131,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   const mode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const smootherRef = useRef(new EtaSmoother());
   const [eta, setEta] = useState<EtaReadout | null>(null);
-  const plan = st.status === "ok" ? st.plan : null;
+  const plan = st.status === "ok" && !st.landed ? st.plan : null; // landed: no time of arrival left
   useEffect(() => {
     if (!active || !plan || !sel) { setEta(null); smootherRef.current.reset(); handleRef.current?.setEtaText(null); return; }
     const destZone = plan.destination ? zoneAt(plan.destination.lat, plan.destination.lon) : null;
@@ -139,7 +139,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       if (plan.filed) {
         // no live signal: the FAA's own time for this flight, never a projection
         const text = arrivalText(plan.filed, Date.now(), { destZone });
-        setEta((prev) => (prev && prev.text === text ? prev : { text, provenance: "the FAA's time for the filed plan", filed: true }));
+        setEta((prev) => (prev && prev.text === text ? prev : { text, provenance: "the filed plan's own time", filed: true }));
         handleRef.current?.setEtaText(text);
         return;
       }
@@ -212,6 +212,11 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       <div key="n" style={line}>{plan.label || "No flight plan available"}</div>,
       <div key="n2" style={line}>{plan.privacy === "LADD" || plan.filed ? "nothing drawn" : "no filed or predicted route · nothing drawn"}</div>,
     ];
+  } else if (on && st.status === "ok" && plan?.filed) {
+    // no live signal: the card above already says the route, the times and that it is a plan (NoSignalPlan.tsx),
+    // so nothing is repeated under the buttons; the server's own words stay on the tooltip
+    tip = [plan.label, plan.honesty].filter(Boolean).join(" ");
+    if (st.refreshFailed) lines = [<div key="r" style={line}>could not be refreshed just now</div>];
   } else if (on && st.status === "ok" && plan) {
     const route = planRouteText(plan);
     const age = planAgeSec(plan, st.receivedAtMs, Date.now());
@@ -219,7 +224,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
     const off = plan.deviation.state === "OFF_PLAN";
     // terminal-area vectoring: the connector from the plane is ATC vectors,
     // not the plan — said on the row, not only drawn dotted
-    const vectors = planVectoringText(plan);
+    const vectors = st.landed ? null : planVectoringText(plan);
     tip = [plan.label, plan.honesty, estAlt ? "Dashed top edge = estimated altitude." : "",
       vectors ? "Faint dotted connector = ATC vectors, not the planned route." : ""]
       .filter(Boolean).join(" — ");
@@ -233,8 +238,8 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
       </div>,
       <div key="d" style={line}>
         <span data-vt-plan-vectoring={vectors ? "" : undefined}
-              style={{ color: off || vectors ? "var(--accent-orange)" : "var(--flight-ink)" }}>
-          {plan.filed ? "not live: the plan, not the plane's position" : vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
+              style={{ color: vectors || (off && !st.landed) ? "var(--accent-orange)" : "var(--flight-ink)" }}>
+          {st.landed ? "Landed, nothing left ahead" : vectors ?? deviationText(plan.deviation, (km, d) => fmtKm(km, d))}
         </span>
         {wasReplanned(plan) && " · re-planned"}
         {" · "}{fmtAgeShort(age)} old{st.refreshFailed && " · refresh failed"}
@@ -246,7 +251,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
         </div>
       ) : (
         <div key="b" style={line}>
-          {estAlt ? "est. altitudes · " : ""}{plan.label}
+          {estAlt && !st.landed ? "est. altitudes · " : ""}{plan.label}
         </div>
       ),
     ];
@@ -266,7 +271,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
           className={`vt-route-opt vt-route-opt-plan${on ? " on" : ""}`}
           aria-pressed={on}
           data-vt-plan-toggle
-          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
+          title={plan?.filed && tip ? tip : "Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = filed flight plan · PREDICTED = estimated route)"}
           onClick={onToggle}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
@@ -274,7 +279,7 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
           </svg>
           <span className="vt-route-opt-text">
             <span className="vt-route-opt-l">{on ? "Planned route" : "Planned route · off"}</span>
-            <span className="vt-route-opt-s">FAA filed plan</span>
+            <span className="vt-route-opt-s">filed plan</span>
           </span>
         </button>
         {flown && (

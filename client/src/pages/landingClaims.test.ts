@@ -34,9 +34,10 @@ test("every link leads somewhere: a section on the page, a route in App.tsx or a
   assert.ok(hrefs.length > 10);
   const serverPages = new Set(["/terms", "/api/_internal/export"]);
   for (const h of hrefs) {
+    if (h.startsWith("mailto:")) continue;
     assert.notEqual(h, "#", "a bare # link goes nowhere");
     if (h.startsWith("#")) { assert.ok(body.includes(`id="${h.slice(1)}"`), `${h} has no section`); continue; }
-    const route = h.split("#")[0];
+    const route = h.split(/[#?]/)[0];
     assert.ok(route === "/" || serverPages.has(route) || app.includes(`path="${route}"`), `${h} has no route`);
   }
 });
@@ -58,7 +59,39 @@ test("the paid tools are worded as planned, and the footer states the limits", (
 });
 
 test("the page is about the whole site, not one product (owner, 2026-12-27)", () => {
-  for (const re of [/In the air/, /At sea/, /Power and industry/, /Weather and hazards/, /Markets/, /Data access/, /open to everyone/i]) assert.match(visible, re);
+  for (const re of [/In the air/, /At sea/, /Power and industry/, /Weather and hazards/, /Markets/, /Data access/]) assert.match(visible, re);
+});
+
+test("it says an account is needed, everywhere it used to say it was not (owner, 2026-12-28)", () => {
+  const index = read("../../index.html");
+  for (const text of [visible, index]) {
+    assert.ok(!/open to everyone|no account needed|don&rsquo;t need an account/i.test(text));
+    assert.match(text, /You need an account, and some features are free\./);
+  }
+  assert.ok(body.includes('data-route="/login?new=1"'), "a way to make an account");
+});
+
+test("no page promises that everything is free (owner, 2026-12-28: \"an account it just free for some features\")", () => {
+  const pages = [visible, read("../../index.html"), read("../App.tsx"), ...["profile", "pricing", "developers", "about", "login", "watchlist"].map((p) => read(`${p}.tsx`))];
+  for (const text of pages) assert.ok(!/opens (all|the whole)|everything on the site is free|free forever|look up any stock for free|at no cost|a free account/i.test(text), text.match(/.{40}(opens (all|the whole)|site is free|any stock for free|at no cost|a free account).{20}/i)?.[0]);
+});
+
+test("signed-out buttons and signed-in buttons are both there, and landing.tsx switches them", () => {
+  assert.ok((body.match(/data-when="out"/g) ?? []).length >= 3 && (body.match(/data-when="in"/g) ?? []).length >= 3);
+  for (const m of body.matchAll(/<a href="([^"]+)"[^>]*data-when="out"/g)) assert.match(m[1], /^\/login/);
+  assert.match(landing, /dataset\.account = "in"/);
+});
+
+test("the page reads only what the server leaves open (server/accountGate.ts)", async () => {
+  const { needsAccount } = await import("../../../server/accountGate");
+  const urls = [...landing.matchAll(/["'`](\/api\/[^"'`?]*)/g)].map((m) => m[1]);
+  assert.ok(urls.length >= 4);
+  for (const u of urls) assert.equal(needsAccount(u), false, `${u} needs an account, so the front page can't show it`);
+});
+
+test("contact address and API section (owner, 2026-12-28)", () => {
+  assert.ok(body.includes('href="mailto:hello@voltradeai.com"'));
+  assert.ok(body.includes('id="api"') && body.includes('href="#api"') && body.includes('href="#contact"'));
 });
 
 test("the page asks for nothing it does not use: no location prompt, no third-party script", () => {
@@ -76,4 +109,21 @@ test("the feeds number is the count of feeds with saved data, never layers added
   assert.match(visible, /feeds with saved data/);
   assert.ok(!/streams recording/.test(visible));
   assert.ok(!/streams_recording/.test(read("landingStats.ts")));
+});
+
+test("the app's shared heading rule (spaced capitals) does not reach this page", () => {
+  const shared = read("../index.css");
+  assert.match(shared, /h1, h2, h3, \.section-heading \{[^}]*text-transform: uppercase/, "the rule this guards against");
+  const css = read("_landing_styles.css.txt");
+  assert.match(css, /\.vt-landing-root h1, \.vt-landing-root h2, \.vt-landing-root h3 \{ font-family: var\(--sans\); text-transform: none;/);
+});
+
+test("space junk: a real screen, light, and honest about what is missing (owner, 2026-12-27)", () => {
+  const at = body.indexOf('id="space-junk"');
+  assert.ok(at > 0 && at < body.indexOf('id="markets"'), "it comes after the map sections and before the stocks");
+  const part = body.slice(at, body.indexOf("</section>", at));
+  assert.match(part, /real screen from the live map/);
+  assert.match(part, /too small to track aren&rsquo;t shown/);
+  assert.match(part, /loading="lazy"/);
+  assert.ok(fs.statSync(path.join(here, "../../public/landing/space-junk.webp")).size <= 180_000, "a phone downloads this");
 });

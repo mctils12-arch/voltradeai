@@ -208,17 +208,19 @@ test('no ADS-B + a filed plan: route, ETD and ETA in Zulu with relative times, l
     arrival_time: NOW + 125 * 60_000, arrival_actual: false, cruise_alt_ft: 41000, status: 'PROPOSED', updated_at: NOW,
   };
   const s = filedPlanSentence({ filed: 'found', filed_plan: plan }, NOW);
-  assert.match(s, /^FAA flight plan on file: KCLT → KTEB, departs \d\d:\d\dZ \(in 30 min\), ETA \d\d:\d\dZ \(in 2 h 5 min\) — as filed with the FAA, not a tracked position$/);
+  assert.match(s, /^Filed flight plan: KCLT → KTEB, departs \d\d:\d\dZ \(in 30 min\), ETA \d\d:\d\dZ \(in 2 h 5 min\) — as filed, not a tracked position$/);
   const u = decidePlaneFind('N843S', { state: 'unknown', upstream: 'empty', filed: 'found', filed_plan: plan }, NOW, 'imperial');
   assert.equal(u.kind, 'unknown', 'a plan never promotes the state');
-  assert.match(u.note, /archive\. FAA flight plan on file: KCLT → KTEB/);
+  assert.match(u.note, /archive\. Filed flight plan: KCLT → KTEB/);
   const gone = filedPlanSentence({ filed: 'found', filed_plan: { ...plan, departure_time: NOW - 60 * 60_000, arrival_time: null } }, NOW);
   assert.match(gone, /departed \d\d:\d\dZ \(1 h ago\), no ETA filed/);
 });
 
 test('LADD withheld, none on file, and no feed are each worded honestly', () => {
   assert.match(filedPlanSentence({ filed: 'withheld_ladd', filed_plan: null }, NOW), /LADD privacy program/);
-  assert.equal(filedPlanSentence({ filed: 'none', filed_plan: null }, NOW), 'no FAA flight plan is on file for it right now');
+  assert.equal(filedPlanSentence({ filed: 'none', filed_plan: null }, NOW), 'no US flight plan is on file for it right now');
+  // held until the monthly list is in place: never said to be the owner's wish, never said whether a plan exists
+  assert.equal(filedPlanSentence({ filed: 'held_private', filed_plan: null }, NOW), 'filed plans are shown for airline flights only for now, so none is shown for it');
   assert.equal(filedPlanSentence({ filed: 'unavailable', filed_plan: null }, NOW), '');
   assert.equal(filedPlanSentence({}, NOW), '');
 });

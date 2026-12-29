@@ -296,9 +296,10 @@ let names = new Map<string, StationName>();
 let namesAt = 0;
 let polling = false;
 let lastError: string | null = null;
+let rowsOf: { of: number; at: number; s: number[] } | null = null;
 
 export function _resetAirportWxForTests(): void {
-  state = null; rings.clear(); names = new Map(); namesAt = 0; polling = false; lastError = null;
+  state = null; rings.clear(); names = new Map(); namesAt = 0; polling = false; lastError = null; rowsOf = null;
   backfillLog.length = 0; backfilled.clear();
 }
 
@@ -404,6 +405,30 @@ export function airportWxSnapshot(): null | { at: number; fileTime: string | nul
   return { at: state.at, fileTime: state.fileTime, error: lastError, fields: AIRPORT_WX_FIELDS, rows, counts };
 }
 
+/** A report this old says nothing about the pressure now. */
+export const ALTIMETER_MAX_AGE_MS = 3 * 3600_000;
+/** The pressure at the sea each airport reports, as lat x 100, lon x 100, hPa x 10 one after the other: what turns a
+ *  plane's height as sent into its height above the sea (client lib/air/pressure.ts). A report far from all those
+ *  around it is a typing error and is left out. */
+export function altimeterRows(obs: Iterable<MetarObs>, now: number = Date.now()): number[] {
+  const ok: { la: number; lo: number; q: number }[] = [], cells = new Map<string, number[]>();
+  for (const o of obs) {
+    const q = o.altimInHg == null ? NaN : o.altimInHg * 33.8639;
+    if (!(q > 900 && q < 1085) || !Number.isFinite(o.lat) || !Number.isFinite(o.lon) || now - o.t > ALTIMETER_MAX_AGE_MS) continue;
+    ok.push({ la: o.lat, lo: o.lon, q });
+    const k = `${Math.floor(o.lat / 2)},${Math.floor(o.lon / 2)}`; const c = cells.get(k); if (c) c.push(q); else cells.set(k, [q]);
+  }
+  const out: number[] = [];
+  for (const s of ok) {
+    const y = Math.floor(s.la / 2), x = Math.floor(s.lo / 2), around: number[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const c = cells.get(`${y + dy},${x + dx}`); if (c) around.push(...c); }
+    around.sort((a, b) => a - b);
+    if (around.length >= 4 && Math.abs(s.q - around[around.length >> 1]) > 12) continue;
+    out.push(Math.round(s.la * 100), Math.round(s.lo * 100), Math.round(s.q * 10));
+  }
+  return out;
+}
+
 /** Wind for the procedures context: from the bulk poll when this station reported within 90 min. */
 export function airportWxWind(icao: string, now: number = Date.now()): { dirDeg: number | null; speedKt: number; gustKt: number | null; obsTime: string; raw: string } | null {
   const o = state?.obs.get(icao.toUpperCase());
@@ -492,6 +517,13 @@ export function registerAirportWxRoutes(app: { get(path: string, h: (req: { para
       attribution: "NOAA/NWS Aviation Weather Center",
       time: s.at, file_time: s.fileTime, error: s.error, count: s.rows.length, counts: s.counts, fields: s.fields, rows: s.rows,
     });
+  });
+  app.get("/api/data/altimeter", (_req, res) => {
+    if (!state) return res.json({ kind: "raw", warming_up: true, s: [] });
+    const now = Date.now();
+    if (!rowsOf || rowsOf.of !== state.at || now - rowsOf.at > 600_000) rowsOf = { of: state.at, at: now, s: altimeterRows(state.obs.values(), now) }; // again by the clock: a poll that fails must not keep old reports
+    res.set("Cache-Control", "public, max-age=300");
+    return res.json({ kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", time: state.at, error: lastError, fields: "lat x 100, lon x 100, hPa x 10", s: rowsOf.s });
   });
   app.get("/api/data/airport-wx/:id", async (req, res) => {
     const id = resolveStationId(String(req.params.id || ""));

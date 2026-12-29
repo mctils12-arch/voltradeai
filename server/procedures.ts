@@ -43,12 +43,16 @@ import {
 } from "./cifp";
 import { DtppStore, PlateCache, chartsForProcedure, type DtppAirport, type DtppChart, type DtppIndex } from "./dtpp";
 import { georeferencePlate, type GeorefResult } from "./plateGeoref";
+import { placeDiagram, type PlacedDiagram } from "./airportDiagram";
 import { getFlightPlanContext } from "./flightPlans";
 import { laddRegistry } from "./laddRegistry";
+import { holdFor, holdUnlistedPlan } from "./filedPlanPrivacy";
 import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
 import { airportWxWind } from "./airportWx";
+import { landingFor } from "./arrivalLog";
+import { isOwnerSession } from "./ownerAccess";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
@@ -228,7 +232,7 @@ export interface ProceduresContext {
   dtpp: DtppStore;
   plates: PlateCache;
   /** filed SWIM plan for a callsign (null when none / SWIM off) */
-  filedPlan: (callsign: string) => FiledPlanLite | null;
+  filedPlan: (callsign: string, req: object) => FiledPlanLite | null;
   metar: (icao: string) => Promise<Wind | null>;
   now: () => number;
 }
@@ -266,6 +270,7 @@ export function metarFetcher(
 }
 
 const GEOREF_CACHE_MAX = 300;
+const DIAGRAM_CACHE_MAX = 50;
 
 // ── routes ─────────────────────────────────────────────────────────────────
 
@@ -368,6 +373,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     res.json({
       airport: ap ? { icao: ap.icao, name: ap.name } : null,
       current, departure,
+      // the landing itself: runway, touchdown, and when it should be in (server/arrivalLog.ts; KCLT only)
+      landing: hex ? landingFor(hex, fix, isOwnerSession(req)) : null,
       atc: { ...atc, cycle: atcData.cycle, honesty: ATC_HONESTY },
       honesty: RUNWAY_HONESTY, cycle: cycleOut(L.cifp.cycle), notForNavigation: NOT_FOR_NAVIGATION,
     });
@@ -383,7 +390,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     if (!/^[A-Z0-9]{2,8}$/.test(cs)) return res.status(400).json({ error: "callsign required (2-8 letters/digits)" });
     const L = await load(res);
     if (!L) return;
-    const filed = ctx().filedPlan(cs);
+    const filed = ctx().filedPlan(cs, req);
+    res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
     const depId = normAirport(String(filed?.departure || req.query.dep || ""));
     const arrId = normAirport(String(filed?.arrival || req.query.arr || ""));
     const dep = depId ? cifpAirport(L.cifp.idx, depId) : null;
@@ -412,8 +420,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
         dp: withSummary(dep, m.dp),
         star: withSummary(arr, m.star),
         note: filed
-          ? (filed.routeText ? "DP/STAR matched from the FAA-filed route text (SWIM SFDPS)." : "The filed plan carried no route text — no DP/STAR to match.")
-          : "No FAA-filed plan for this callsign (SWIM) — DP/STAR cannot be known; airports come from the predicted route.",
+          ? (filed.routeText ? "DP/STAR matched from the filed route text." : "The filed plan carried no route text — no DP/STAR to match.")
+          : "No filed plan shown for this callsign — DP/STAR cannot be known; airports come from the predicted route.",
       },
       suggestedApproaches: suggestions,
       wind,
@@ -570,6 +578,28 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     await georef(req, res, p);
   });
 
+  // the FAA airport diagram, placed on the ground (server/airportDiagram.ts): the airport card and the lit landing runway
+  const placedDiagrams = new Map<string, PlacedDiagram>();
+  app.get("/api/data/airport-diagram/:airport", async (req: Request, res: Response) => {
+    const id = normAirport(String(req.params.airport));
+    if (!id) return res.status(400).json({ error: "airport ident required (3-4 letters/digits)", notForNavigation: NOT_FOR_NAVIGATION });
+    const L = await load(res);
+    if (!L) return;
+    const ap = cifpAirport(L.cifp.idx, id), chart = dtppAirport(L.dtpp?.idx ?? null, ap, id)?.charts.find((c) => c.code === "APD" && c.userAction !== "D") ?? null;
+    if (!L.dtpp || !ap || !chart) return res.status(404).json({ error: `no FAA airport diagram for ${id}`, notForNavigation: NOT_FOR_NAVIGATION });
+    const { cycle, idx } = L.dtpp, key = `${cycle.ident}|${chart.pdf}`;
+    let placed = placedDiagrams.get(key);
+    if (!placed) {
+      try { placed = placeDiagram((await ctx().plates.get(cycle.ident, chart.pdf)).body, runwayEnds(ap)); }
+      catch (e: unknown) { return res.status(502).json({ error: `airport diagram fetch failed: ${errMsg(e)}`, notForNavigation: NOT_FOR_NAVIGATION }); }
+      placedDiagrams.set(key, placed);
+      while (placedDiagrams.size > DIAGRAM_CACHE_MAX) placedDiagrams.delete(placedDiagrams.keys().next().value as string);
+    }
+    setPlateNotice(res, cycle);
+    res.setHeader("Cache-Control", cycleBoundedCacheControl(cycle.expires, ctx().now()));
+    res.json({ ...placed, airport: ap.icao, name: chart.name, url: plateUrl(ap.icao, chart.pdf, cycle.ident), cycle: cycle.ident, from: idx.from, to: idx.to, notForNavigation: NOT_FOR_NAVIGATION });
+  });
+
   app.get("/api/data/plates/:airport/:pdf/georef", async (req: Request, res: Response) => {
     const p = await plateFor(req, res);
     if (!p) return;
@@ -579,10 +609,10 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 
 /** SWIM SFDPS store lookup — the same singleton store flightPlans.ts fills
  *  (getFlightPlanContext never opens a connection; registerFlightPlanRoutes does). */
-function defaultFiledPlan(callsign: string): FiledPlanLite | null {
+function defaultFiledPlan(callsign: string, req: object): FiledPlanLite | null {
   return filedPlanUnlessLadd(callsign,
     (cs) => getFlightPlanContext().swim.lookup(cs, Date.now()),
-    (cs) => laddRegistry().isLadd(null, cs));
+    (cs) => laddRegistry().isLadd(null, cs) || !!holdFor(req, holdUnlistedPlan)?.(cs));
 }
 
 /** Pure: the filed plan for a callsign, or null for an FAA LADD aircraft
