@@ -529,7 +529,7 @@ export function classAirspaceCard(i: number, doc: CaDoc | null | undefined, u: C
   return {
     title: sector ? `${name} — ${sector}` : name,
     subtitle: `Class ${r.c} airspace${place ? ` · ${place}` : ""}`,
-    body: `RAW: a shelf of US controlled airspace exactly as the FAA's Class Airspace file publishes it for the chart cycle of ${date}. NOT FOR NAVIGATION: airspace changes every 56 days and part-time airspace is drawn whether or not it is active; use current FAA charts and notices.`,
+    body: `A shelf of US controlled airspace as the FAA's Class Airspace file publishes it for the chart cycle of ${date}. NOT FOR NAVIGATION: airspace changes every 56 days and part-time airspace is drawn whether or not it is active; use current FAA charts and notices.`,
     stats: [
       { label: "Floor", value: lo === 0 ? "surface" : r.lo.ref === "AGL" && typeof r.lo.ft === "number" ? `${u.meters(r.lo.ft * M_PER_FT)} above ground` : u.meters(lo) },
       { label: "Ceiling", value: hi == null ? "overlying airspace" : u.meters(hi) },

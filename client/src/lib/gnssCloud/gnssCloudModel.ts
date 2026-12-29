@@ -233,9 +233,9 @@ function fmtAge(sec: number): string {
 }
 
 const CLASS_WORDS: Record<GnssClass, string> = {
-  high: `over ${GNSS_HIGH_SHARE * 100}% of aircraft at NIC 0`,
-  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% of aircraft at NIC 0`,
-  low: `under ${GNSS_MID_SHARE * 100}% of aircraft at NIC 0`,
+  high: `over ${GNSS_HIGH_SHARE * 100}% of aircraft reporting no GPS accuracy`,
+  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% of aircraft reporting no GPS accuracy`,
+  low: `under ${GNSS_MID_SHARE * 100}% of aircraft reporting no GPS accuracy`,
   thin: `not enough data (fewer than ${GNSS_MIN_AIRCRAFT} aircraft)`,
 };
 export const CLASS_LEGEND: ReadonlyArray<readonly [GnssClass, string]> = [
@@ -245,8 +245,8 @@ export const CLASS_LEGEND: ReadonlyArray<readonly [GnssClass, string]> = [
 export const GNSS_CLOUD_CAVEAT =
   "Estimated from what aircraft broadcast: NIC 0 means the aircraft reported no GPS integrity containment. " +
   "Jamming does this, but so do equipment faults, spoofing, and receiver gaps. Counts only airborne aircraft that " +
-  "broadcast their own position (multilateration and TIS-B positions are excluded). A raw data-quality overlay with " +
-  "no predictive claim and no trading use.";
+  "broadcast their own position (positions worked out by ground stations are left out). " +
+  "This is a reported reading, not a forecast.";
 
 export interface SlabCard {
   title: string;

@@ -139,11 +139,12 @@ test('ramp stops are the exact handoff colors: #38d1c1 → #4da3ff → #a06bff',
   assert.deepEqual(altRampColor(500, 500, 500), RAMP_MID);
 });
 
-test('curtain constants are the handoff values (34% alpha, ×[.25,.28,.45] bottom, 40m drape, 16m trace)', () => {
+test('curtain constants are the handoff values (34% alpha, ×[.25,.28,.45] bottom); its foot and the ground line lie on the ground', () => {
   assert.equal(CURTAIN_ALPHA, 0.34);
   assert.deepEqual(CURTAIN_BOTTOM_MUL, [0.25, 0.28, 0.45]);
-  assert.equal(CURTAIN_BELOW_TERRAIN_M, 40);
-  assert.equal(TRACE_ABOVE_TERRAIN_M, 16);
+  // nothing of the track is hidden by the ground, so anything under or over it shows: a wall into the runway, a line over the roof
+  assert.equal(CURTAIN_BELOW_TERRAIN_M, 0);
+  assert.equal(TRACE_ABOVE_TERRAIN_M, 0);
 });
 
 test('sampleAt: time interpolation, clamped ends, gap-aware readouts', () => {
@@ -348,4 +349,20 @@ test("a landed plane heard again at the gate keeps the flight it has just flown 
   // off again: the new flight stands alone
   const next = [1, 2, 3, 4].map((k) => ({ t: end.t + S + 40 + k * 30, la: end.la + k * 0.03, lo: end.lo, al: k * 200 }));
   assert.equal(trimToCurrentFlightWithAirborne([...fly, ...gate, ...next])[0].t, gate[0].t);
+});
+
+test("over the date line the track goes the short way, and so does the replay", () => {
+  const raw = Array.from({ length: 10 }, (_, i) => { const lo = 177 + i * 0.7; return { t: 1000 + i * 300, la: 55, lo: lo > 180 ? lo - 360 : lo, al: 11_000 }; });
+  const { samples } = buildTrackSamples(raw);
+  assert.ok(samples.every((s) => Math.abs(s.lon) > 176), "no sample anywhere else on earth");
+  assert.ok(Math.abs(sampleAt(samples, 1000 + 300 * 4.5)!.lon) > 179);
+});
+
+test('a landing: the last height in the air and the ground fix after it are no descent', () => {
+  // AAL1969 into Charlotte (748 ft up), 2026-12-28: ground fixes carry height 0
+  const at = (t: number, al: number | null) => ({ t, la: 35.2 + t * 1e-4, lo: -80.94, al });
+  const { samples } = buildTrackSamples([at(0, 420), at(10, 380), at(20, 340), at(30, 300), at(40, 0), at(50, 0), at(60, 0)]);
+  const near0 = (t: number) => samples.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+  assert.ok(Math.abs(near0(30).vsFpm + 787) < 5, `the last fix in the air keeps its own rate: ${near0(30).vsFpm}`);
+  for (const t of [40, 50, 60]) assert.equal(near0(t).vsFpm, 0);
 });

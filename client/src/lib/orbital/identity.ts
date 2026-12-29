@@ -11,6 +11,12 @@
 
 import type { SatcatRecord } from './tle.js';
 import type { ResolvedOperator } from './entityJoin.js';
+import { fmtSquareMeters } from '../units.js';
+
+/** the catalogue's object types in plain words */
+export function typeWord(t: SatcatRecord['objectType']): string {
+  return t === 'PAYLOAD' ? 'satellite' : t === 'ROCKET BODY' ? 'dead rocket stage' : t === 'DEBRIS' ? 'debris' : 'unknown';
+}
 
 /**
  * Build the noradId → record index WITHOUT blocking a frame (E4-2 perf):
@@ -41,7 +47,7 @@ export async function buildNoradIndex(
  */
 export const OPS_STATUS_DECODE: Record<string, string> = {
   '+': 'operational',
-  '-': 'nonoperational',
+  '-': 'not operational',
   P: 'partially operational',
   B: 'backup/standby',
   S: 'spare',
@@ -75,25 +81,23 @@ export function satelliteIdentityLines(
   if (!sc) {
     return [
       satcatState === 'loading'
-        ? 'Identity (SATCAT) still downloading — reopen this card in a moment for type/owner/launch.'
+        ? 'Its type, owner and launch date are still downloading; they appear here by themselves.'
         : satcatState === 'ready'
-          ? 'Not in the SATCAT catalog (fresh launch or analyst object) — a per-object gap, orbital data above is unaffected.'
-          : 'Identity (SATCAT) unavailable right now — orbital data above is unaffected.',
+          ? 'Not in the SATCAT catalog (a new launch, or an object it has not named yet), so its type, owner and launch date are not known here.'
+          : 'Its type, owner and launch date are unavailable right now. The orbit is unaffected.',
     ];
   }
+  // owner, launch date and designator are rows of their own on the card (satCard.ts)
   const lines: (string | null)[] = [
     sc.objectType
-      ? `Object type: ${sc.objectType}` +
+      ? `Object type: ${typeWord(sc.objectType)}` +
         (sc.objectType === 'PAYLOAD' && sc.rcsSize === 'SMALL'
-          ? ' — smallsat/CubeSat-class size (derived from radar cross-section, not a catalog field)'
+          ? ', CubeSat-class size (derived from how large it looks to radar, not a catalog field)'
           : '')
       : null,
     sc.rcsMeters2 != null
-      ? `Radar cross-section: ${sc.rcsMeters2} m²${sc.rcsSize ? ` (${sc.rcsSize} — CelesTrak size buckets)` : ''}`
-      : sc.rcsSize
-        ? `Radar cross-section class: ${sc.rcsSize} (CelesTrak size buckets)`
-        : null,
-    sc.owner ? `Owner: ${sc.owner} (SATCAT country/agency code)` : null,
+      ? `Radar size: ${fmtSquareMeters(sc.rcsMeters2)}. That is how large it looks to radar, not its measured size.`
+      : null,
     op
       ? `Operator: ${op.company}` +
         (op.ticker
@@ -103,11 +107,9 @@ export function satelliteIdentityLines(
             : ' — no public equity') +
         ` · matched on "${op.matched_on}" (curated map, as of ${op.asof})`
       : null,
-    sc.launchDate ? `Launched: ${sc.launchDate}` : null,
     sc.opStatus
-      ? `Status: ${OPS_STATUS_DECODE[sc.opStatus] ?? 'code not in decode table'} (SATCAT code ${sc.opStatus})`
+      ? `Status: ${OPS_STATUS_DECODE[sc.opStatus] ?? `code ${sc.opStatus}, which the catalog does not explain`}`
       : null,
-    sc.intlDes ? `International designator: ${sc.intlDes}` : null,
   ];
   return lines.filter((l): l is string => l != null);
 }

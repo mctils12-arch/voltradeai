@@ -70,8 +70,11 @@ test("the ranking on a phone: the profile dock and the open card first; buttons 
   // ".vt-site-card:not(.vt-site-card-min)", which also cut the full page short above the dock lying under it.
   assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]",
     ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]", ".vt-nav-viewfab",
-    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-card-bar", ".vt-map-statusbar", ".vt-layer-panel", "[data-vt-analyst-panel]",
-    "[data-vt-timescrub-panel]", ".vt-site-card-min:not(.vt-card-bar)", ".vt-sat-tools", "[data-vt-nav]", "[data-vt-legend-float]", ".vt-device-notice"]);
+    '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-card-bar",
+    // 2026-12-28: what stands top middle, the year bar, the chart card and the Google 3D button are known to it too
+    '[data-vt-past-flight="map"]', ".vt-time-axis-badge", ".vt-time-axis-badge ~ .vt-sim-clock-chip", ".vt-nuke-timebar",
+    ".vt-map-statusbar", ".vt-layer-panel", "[data-vt-analyst-panel]",
+    "[data-vt-timescrub-panel]", "[data-vt-aero-card]", ".vt-site-card-min:not(.vt-card-bar)", ".vt-sat-tools", "[data-vt-nav]", "[data-vt-legend-float]", ".vt-g3d-open", ".vt-device-notice"]);
   const at = (q: string) => phone.find((p) => p.selector === q)!;
   assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").move, undefined, "a phone's sheet is never moved");
   assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").shrink, true, "it gets shorter and scrolls inside");
@@ -98,6 +101,23 @@ test("the ranking where cards are boxes: what is fixed stands, a pinned card mak
     assert.ok(p.narrowTo! >= 220);
   }
   assert.ok(FOLD_PX >= 44, "a folded box's bar can be pressed with a finger");
+});
+
+test("top middle and bottom middle: what met there is ranked, so one makes way for the other", () => {
+  const wide = DATA_PANELS.filter((p) => p.only !== "phone");
+  const rank = (q: string) => { const i = wide.findIndex((p) => p.selector === q); assert.ok(i >= 0, q); return i; };
+  const under = (low: string, high: string) => { assert.ok(rank(high) < rank(low), `${low} makes way for ${high}`); assert.equal(wide[rank(low)].move, true, low); };
+  const CHART = "[data-vt-aero-card]", SIM = ".vt-time-axis-badge ~ .vt-sim-clock-chip";
+  for (const top of ['[data-vt-past-flight="map"]', ".vt-time-axis-badge", SIM, '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-layer-panel"]) under(CHART, top);
+  under(SIM, ".vt-time-axis-badge");
+  under(".vt-sat-tools", ".vt-nuke-timebar");
+  under(".vt-map-statusbar", ".vt-nuke-timebar");
+  for (const dock of ["[data-vt-flight-profile]", ".vt-nuke-timebar", ".vt-sat-tools"]) under(".vt-g3d-open", dock);
+  // the search field ends at 372 px, the 380 px chart card is centred: at 1147 px and less it stands under the field
+  assert.ok(1148 / 2 - 190 >= 372 + 8);
+  const css = readFileSync(new URL("../mapTidy.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 1147px\) \{\s*\.vt-aero-card, \.vt-aero-card-below-axis \{ top: 66px; \}/);
+  assert.match(css, /\.vt-map-page:has\(\.vt-nuke-timebar\) \.vt-sat-tools \{ bottom: 72px; \}/);
 });
 
 test("floatOrder: a raised box takes the room first; everything else keeps its rank", () => {
