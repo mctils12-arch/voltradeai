@@ -3198,8 +3198,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const spaceHandleRef = useRef<import("@/lib/celestial/spaceFrame").SpaceFrameHandle | null>(null);
   const spaceCleanupRef = useRef<(() => void) | null>(null);
   const [spaceActive, setSpaceActive] = useState(false);
-  const exitSpaceRef = useRef<() => void>(() => {});
-  const exitSpace = useCallback(() => {
+  const exitSpaceRef = useRef<(bearing?: number) => void>(() => {});
+  /** whose north the compass shows out there, and the dial itself (components/MapNavCluster.tsx) */
+  const [spaceNorth, setSpaceNorth] = useState<string | null>(null);
+  const dialRef = useRef<((bearing: number) => void) | null>(null);
+  const exitSpace = useCallback((bearing = 0) => {
     if (!spaceActiveRef.current) return;
     spaceActiveRef.current = false;
     setSpaceActive(false);
@@ -3214,9 +3217,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // dispose releases the map canvas pose (applyEarthAnchor(null) resets
     // transform/opacity) — at the seam that is a visual no-op: scale is
     // already 1, opacity already 1
+    const map = mapRef.current;
+    // a turned view goes on turned: drawn that way before its picture is let go, or it would flash north up
+    if (map && Math.abs(bearing) > 0.05) { try { map.jumpTo({ bearing }); map.redraw(); } catch {} }
     try { handle?.dispose(); } catch {}
     container?.classList.remove("vt-space-active");
-    const map = mapRef.current;
     if (map) {
       // NOT "keyboard": the map is created keyboard:false (the nav cluster
       // owns the keys); re-enabling it here made arrows/+/- double-fire
@@ -3251,7 +3256,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       } catch {}
       // the anchor assumes the map's own north-up, top-down drawing (the
       // frame's axis-referenced camera keeps roll at 0 — tested contract)
-      try { if (map.getBearing() !== 0 || map.getPitch() !== 0) map.jumpTo({ bearing: 0, pitch: 0 }); } catch {}
+      // (its bearing goes on in the frame, and comes back the same way: nothing spins at the crossing)
+      let enteredAt = 0;
+      try { enteredAt = map.getBearing(); if (enteredAt !== 0 || map.getPitch() !== 0) map.jumpTo({ bearing: 0, pitch: 0 }); } catch {}
       const mapCanvas = container.querySelector(".maplibregl-canvas") as HTMLElement | null;
       const axis = getTimeAxis();
       const handle = mountSpaceFrame(container, {
@@ -3284,6 +3291,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
         // SELECTION IS STICKY here too: a tap on nothing folds the card, "Clear selection" ends it
         onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
+        onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
+        bearingDeg: enteredAt,
         onView: setSpaceView,
         onCaption: setSpaceCaption,
         getMapSeam: () => {
@@ -3308,7 +3317,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // hemisphere alignment: the live map always shows Earth's face that
         // looks at the camera (throttled inside the frame; ±85 pre-clamped)
         recenterMap: (latDeg, lonDeg) => { try { map.jumpTo({ center: [lonDeg, latDeg] }); } catch {} },
-        onExitToMap: () => exitSpaceRef.current(),
+        onExitToMap: (bearing) => exitSpaceRef.current(bearing),
       });
       spaceHandleRef.current = handle;
       (window as any).__vtSpace = handle; // harness seam (prod-inert, like __vtMap)
@@ -5366,10 +5375,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       const zin = e.key === "+" || e.key === "=";
       const zout = e.key === "-" || e.key === "_";
       if ((!zin && !zout) || !mapTakesKey(e, window.location.hash)) return;
-      if (spaceActiveRef.current) {
-        e.preventDefault();
-        try { spaceHandleRef.current?.nudgeZoom(zout ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY); } catch {}
-      } else if (zout && !craftCamRef.current?.active && atFloor()) {
+      if (spaceActiveRef.current) return; // out there the control buttons' own keys work (components/MapNavCluster.tsx)
+      if (zout && !craftCamRef.current?.active && atFloor()) {
         e.preventDefault();
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
@@ -19732,11 +19739,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
           return true;
         }}
-        onSuspendedZoom={(out, scale = 1) => {
-          // scale < 1 = a hold repeat (a fraction of one x2 level per tick);
-          // the space frame eases every step, so holding reads as one flight
-          try { spaceHandleRef.current?.nudgeZoom((out ? 1 : -1) * ZOOM_BUTTON_DELTAY * scale); } catch {}
-        }}
         onSuspendedReset={() => {
           // FLY HOME from space — the same continuous flight back through
           // the seam Escape triggers (never a scene cut)
@@ -19751,7 +19753,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           pendingFollowRef.current = null; // and one the camera is still on its way to is not centered when it gets there
           if (centredRef.current) setCentred(null); // a centered object is let go by any pan
         }}
-        craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
+        northOf={spaceNorth}
+        dialRef={dialRef}
+        craftCamera={() => { if (spaceActiveRef.current) return spaceHandleRef.current?.buttons ?? null; const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => (flightFollowRef.current || centredRef.current?.plane ? planeTargetRef.current() : null)}
         followActive={flightFollow || centredKind === "plane"}
         onFollowFrame={onFollowFrame}
