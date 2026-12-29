@@ -175,7 +175,8 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 .vt-pick-menu b { font-size: 14px; font-weight: 600; }
 .vt-pick-menu span { font-size: 11.5px; color: var(--text-secondary); }
 /* a note with a link in it is a sentence, not three columns; a card's name takes a second line before it is cut */
-.vt-legend-note.vt-layer-owner-note { display: block; padding: 2px 12px 8px 40px; line-height: 1.45; }
+.vt-legend-note:has(> a) { display: block; line-height: 1.45; }
+.vt-legend-note.vt-layer-owner-note { display: block; padding: 2px 12px 8px 40px; }
 .vt-map-page .vt-site-card-title .vt-card-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 /* 2D/3D and Reset view are buttons that are also panels: the button's glassy fill hid the panel's, and light ground washed the words out */
 .vt-nav-btn.vt-nav-card { background: var(--flight-panel); border-color: var(--flight-panel-border); color: var(--flight-ink); }
