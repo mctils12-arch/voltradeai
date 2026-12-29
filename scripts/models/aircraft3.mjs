@@ -703,6 +703,20 @@ const AA5 = traced({
   extra: [fixed([0.73, -0.45], [2.37, 1.27, -0.45, 0.62], -1.115, 0.185, false)],
   gear: { z: -1.115, nose: [0.73, 0.01, 1], main: [[2.37, 1.27, 0.01, 1]] },
 });
+const AA1 = traced({
+  id: "aa1", name: "Grumman American AA-1 Yankee", L: 5.87, span: 7.45, x0: 105, y0: 357, k: 213.5, ref: "the AA-1 three-view on doc8643.com, all three views traced (the drawing's wing is stretched, so its span is set from Grumman American's figures: length 19 ft 3 in, span 24 ft 5 in)",
+  top: [[165, 325], [190, 320], [250, 308], [335, 300], [347, 298], [380, 268], [430, 235], [480, 217], [530, 212], [600, 215], [675, 232], [830, 257], [1000, 278], [1280, 317], [1342, 325]],
+  bot: [[165, 410], [180, 430], [250, 450], [330, 460], [440, 463], [600, 460], [760, 436], [1000, 398], [1330, 359], [1342, 354]],
+  wid: [[0.28, 0.32], [0.33, 0.37], [0.48, 0.41], [1.57, 0.51], [2.5, 0.51], [3.35, 0.42], [4.35, 0.265], [5.3, 0.13], [5.79, 0.04]], n: 0.62,
+  panes: [[[null, 298], [468, 322], [474, 222], [null, 219]], [[494, 322], [650, 324], [650, 240], [494, 235]], [[674, 320], [824, 312], [816, 268], [674, 250]]], beacon: 3.5,
+  wing: [[0, 1.5, 1.66, -0.42], [0.51, 1.54, 1.58, -0.41], [0.82, 1.7, 1.21, -0.39], [3.6, 1.7, 1.21, -0.08]], tip: [[3.69, 1.75, 1.15, -0.07], [3.725, 1.84, 1.02, -0.07]],
+  flaps: [{ x0: 0.87, x1: 2.1, c: 0.76 }, { x0: 2.16, x1: 3.55, c: 0.76 }],
+  htail: [[0.05, 4.6, 1.22, 0.07], [0.36, 5.01, 0.81, 0.07], [1.1, 5.3, 0.52, 0.07], [1.17, 5.36, 0.46, 0.07], [1.19, 5.46, 0.36, 0.07]],
+  le: [[1140, 335], [1140, 249], [1165, 243], [1185, 215], [1228, 95], [1240, 68]], te: [[1342, 335], [1350, 310], [1327, 70]], dorsal: [[830, 258], [1143, 249]], hinge: 0.6,
+  prop: { s: 0.265, z: 0, D: 1.8, r: 0.125, len: 0.265 },
+  extra: [fixed([0.64, -0.42], [2.06, 1.1, -0.43, 0.5], -0.98, 0.17, false)],
+  gear: { z: -0.98, nose: [0.64, 0.01, 1], main: [[2.06, 1.1, 0.01, 1]] },
+});
 const PA22 = traced({
   id: "pa22", name: "Piper PA-22 Tri-Pacer", L: 6.31, span: 8.92, x0: 25, y0: 270, k: 188.5, ref: "the PA-22 three-view on doc8643.com, all three views traced; Piper figures: length 20 ft 7 in, span 29 ft 3 in",
   top: [[75, 236], [85, 228], [100, 223], [225, 209], [265, 175], [303, 147], [330, 139], [480, 138], [605, 147], [945, 213], [1050, 228], [1110, 238], [1190, 254]],
@@ -3101,4 +3115,4 @@ const C441 = traced({
   extra: [tube(2.5, [[2.37, 0.16, 0.22, 0.23], [2.44, 0.14, 0.27, 0.3], [2.7, 0.09, 0.33, 0.39], [3.4, 0.03, 0.36, 0.44], [4.3, 0, 0.34, 0.41], [5.0, -0.05, 0.28, 0.33], [5.6, -0.09, 0.2, 0.21], [5.95, -0.11, 0.1, 0.1]], 0.85), mouth(2.5, 2.4, -0.09, 0.13, 0.05)],
   gear: { z: -1.22, nose: [1.2, 0.21, 1], main: [[4.98, 2.12, 0.27, 1]] },
 });
-export const LIGHT = [P32R, C72R, C82R, C77R, TRIN, BE24, O1, B732, C404, LJ55, JS41, JS32, PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+export const LIGHT = [AA1, P32R, C72R, C82R, C77R, TRIN, BE24, O1, B732, C404, LJ55, JS41, JS32, PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
