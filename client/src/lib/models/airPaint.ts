@@ -172,7 +172,7 @@ const JETS = set("ww24 sbr1 g150 c650 fa7x fa8x ga6c ga5c pc24 glf6 glf5 glf4 f9
 const LIGHT = set("be50 evot epic k100 bc12 coy2 pa36 l29 g73 l18 rc3 twen svnh g44 u16 ch60 la4 pa16 ch7a coug y12 dr40 p06t fox fdct cruz bl17 a5 m7 c303 bn2p glas dhc1 ch75 s108 navi lgez e300 toba yk52 p68 be17 dhc3 c188 c212 be80 be77 pa25 g21 l39 lnc2 rv12 pay4 lnc4 c162 ga8 ac50 pa38 aa5 pa22 be99 mu2 glst pts2 t34 c195 ac11 pa27 c337 be18 be23 c402 c207 c172 c182 c208 sr22 p28a da40 be36 be58 ac90 dhc6 dhc2 pc6t an2 c152 c206 c210 c177 c180 c185 c170 c140 pa18 p28r pa32 pa24 m20p be55 be33 be35 pa46 sr20 col4 dv20 rv7 c310 c414 pa31 pa34 pa44 be60 da42 da62");
 const ROTOR = set("h269 helil helim r22 r44 r66 b06 b407 b505 b429 b412 as50 ec20 ec30 ec35 ec45 h500 a109 a139 a169 a189 s76 s92 s61");
 /** always the same colour in real life (the yellow Cub), or plain by habit: left as modelled */
-const AS_BUILT = set("ov1 ball bt13 hunt pt26 m18 cl415 nt07 f86 a4 a26 mg17 mg15 t33 f4f f8f f6f tbm s2p pt22 cors p47 p38 b24 b29 cat p40 spit coni gc1 l8 s64 st75 erco g164 j3 glid at8t p51 dc3 t28 t6 b25 b17 c46");
+const AS_BUILT = set("mq9 ov1 ball bt13 hunt pt26 m18 cl415 nt07 f86 a4 a26 mg17 mg15 t33 f4f f8f f6f tbm s2p pt22 cors p47 p38 b24 b29 cat p40 spit coni gc1 l8 s64 st75 erco g164 j3 glid at8t p51 dc3 t28 t6 b25 b17 c46");
 
 const W = 0xf5f6f7;
 type Pair = [main: number, accent: number];

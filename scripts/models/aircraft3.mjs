@@ -2671,4 +2671,23 @@ const BE50 = traced({
   extra: [mouth(1.98, 0.985, -0.03, 0.27, 0.27), folds(fixed([0.75, -0.3], [3.0, 1.98, -0.12, 1.98], -1.55, 0.3, false))],
   gear: { z: -1.55, nose: [0.75, 0.01, 1], main: [[3.0, 1.98, 0.01, 1]] },
 });
-export const LIGHT = [BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+const Q9G = hex("#747c83");
+const MQ9 = traced({
+  id: "mq9", name: "General Atomics MQ-9 Reaper", beacon: 0, L: 11, span: 20, x0: 35, y0: 200, k: 101.2, nose: "jet", ref: "the MQ-9 three-view on doc8643.com, all three views traced; General Atomics figures: length 36 ft, span 66 ft",
+  col: { body: Q9G, belly: Q9G, tail: Q9G, wing: Q9G, engine: Q9G, stripe: hex("#2b2f36") }, stripe: [],
+  top: [[35, 228], [45, 212], [75, 188], [115, 163], [160, 154], [230, 156], [330, 171], [500, 171], [800, 171], [860, 167], [960, 150], [1045, 153]],
+  bot: [[35, 231], [45, 245], [80, 258], [150, 261], [210, 252], [285, 233], [500, 230], [860, 230], [1045, 226]],
+  wid: [[0, 0.04], [0.1, 0.2], [0.35, 0.36], [0.8, 0.46], [8.1, 0.46], [8.8, 0.41], [9.4, 0.41], [9.98, 0.34]], n: 0.9, panes: [],
+  wing: [[0, 4.75, 1.79, -0.16], [0.46, 4.78, 1.74, -0.16], [9.8, 5.26, 0.73, -0.1]], tip: [[10, 5.3, 0.66, -0.1]],
+  flaps: [{ x0: 2, x1: 7.4, c: 0.78 }, { x0: 7.5, x1: 9.7, c: 0.8 }],
+  htail: [[0.1, 8.1, 1.4, 0.1], [2.74, 8.93, 0.57, 1.55]],
+  engines: [{ prop: true, s: 9.99, fwd: -0.16, z: 0.1, D: 2.7, blades: 4, chord: 0.24, spin: { r: 0.3, len: 0.02 } }],
+  extra: [({ b, Y, hi }) => b.with({ c: Q9G }, () => b.lathe([0, Y(9.98), 0.1], [0, -1, 0], [[-0.02, 0.355], [0.3, 0.31], [0.65, 0.2], [0.88, 0.11], [1.02, 0.01]], hi === 2 ? 28 : hi ? 14 : 6)),
+    tube(0, [[7.52, 0.44, 0.15, 0.25], [7.8, 0.48, 0.19, 0.27], [8.5, 0.47, 0.19, 0.26], [9.3, 0.36, 0.15, 0.18], [9.9, 0.2, 0.08, 0.1]], 0.9, true), mouth(0, 7.515, 0.46, 0.12, 0.2),
+    ({ b, Y, hi }) => { b.with({ c: Q9G }, () => b.wing([[8.15, 1.3, -0.22], [8.8, 0.66, -1.37]].map(([s, c, z]) => ({ p: [0, Y(s), z], chord: c, t: 0.08, n: [1, 0, 0] })), { pts: hi === 2 ? 11 : hi ? 6 : 3, camber: 0 }));
+      if (hi) { b.with({ c: GUNM, mat: MAT.METAL }, () => b.ball([0, Y(1.35), -0.7], 0.21, hi === 2 ? 18 : 9)); b.with({ c: Q9G }, () => b.cyl([0, Y(1.35), -0.5], [0, Y(1.35), -0.66], 0.16, hi === 2 ? 16 : 8)); } },
+    folds(fixed([2.4, -0.3], [5.26, 1.48, -0.2, 0.6], -1.83, 0.24, false))],
+  gear: { z: -1.83, nose: [2.4, 0.01, 1], main: [[5.26, 1.48, 0.01, 1]] },
+});
+MQ9.htail = { slot: SLOT.TAIL, bareLE: false, secs: [{ x: 0.15, s: 8.1, c: 1.4, z: 0.1, t: 0.09, n: [-0.49, 0, 0.87] }, { x: 2.74, s: 8.93, c: 0.57, z: 1.55, t: 0.09, n: [-0.49, 0, 0.87] }] };
+export const LIGHT = [MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
