@@ -129281,6 +129281,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
+TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
+WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
+PRIOR (before any data): 10% that it passes.
+CHANGE: after the evening chain archive, up to 10 puts the bot's selection would have sold (drawn by a hash of date + name, never by price) are logged, then marked once a day at their own closing bid and ask under today's exits and under the tested ones, at three prices, with the stock's move removed. One pre-registered reading: 900 matured puts or 2027-12-31, taken once by the code.
+UI: the job's row on Pipeline health says how far the test is. Profit figures stay off the pages until the one reading (ladder gate 2).
+TESTS: server/optionsPaperLog.test.ts (21). Server, client, tsc ratchet, counter ratchet and both smokes green here; python 6,048 passed, 1 failed (test_earnings_language_gate2: it reads Yahoo, which this container blocks; same on untouched main).
+KILL DATE: 2027-12-31 (it stops opening rows by itself). OFF SWITCH: VOLTRADE_OPTIONS_PAPER_LOG=off. ROLLBACK: revert; no trading code reads the log.
+FIRST LOOK OWED: the first trading evening after merge, `GET /api/diag/options_paper_log?rows=1`: rows opened, quotes found for them the next day, few lookups failed.
 STARVED: no.
 
 ## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
@@ -129339,7 +129348,7 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
 
 ## 2026-12-29 (owner-asked, 08:19 ET) [PRODUCT] — Every row of the Layers list has a colored symbol, and every layer is listed (client/src/lib/rowShapes.ts new, rowKeep.ts new; layerSymbols.ts, mapIcons.ts, pages/datamap.tsx, index.css)
-VERSION: v1.0.1996.
+VERSION: v1.0.1998.
 TERRITORY: T-CLIENT, the Layers list and the legend. No bot code, no server file, no new source.
 BACKTEST: N/A.
 ASK (owner, verbatim): "Can we get the symbols to be the same, as in some are colored now and others are not? I like the colored symbols. And get rid of the show X more on the layer sector and just show all, all the time."
