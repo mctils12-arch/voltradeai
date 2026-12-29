@@ -128962,7 +128962,7 @@ FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1965)
+## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1966)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the tile helpers (v1.0.1952).
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time"; "It need to look real some how".
 FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
