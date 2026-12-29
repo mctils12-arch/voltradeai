@@ -28,7 +28,8 @@ import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
 import { DRAW_WHOLE, satSizeShare } from '../models/satDesigns.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
-import { FrameProjection, NearFrame, VT_NEAR_GLSL, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, bindNear, customLayerTransition, inDoubles, nearUniforms, type NearUniforms } from '../glElev.js';
+import { formShare, viewKmPerPx } from './miniSelect.js';
+import { FrameProjection, NearFrame, VT_NEAR_GLSL, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, bindNear, customLayerTransition, inDoubles, nearUniforms, projectFrameClip, type NearUniforms } from '../glElev.js';
 import { SmoothPass } from '../models/smoothPass.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -104,6 +105,10 @@ export const MODEL_PIXELS = 72;
 /** Zoom-to-inspect ceiling — the model grows past the focus zoom (2^Δzoom)
  *  up to this, so "get really close" actually gets close. */
 export const MODEL_MAX_PIXELS = 1600;
+/** A form grows out of its mark, and back into it, in this long: one that comes or goes never blinks. */
+export const FORM_GROW_MS = 220;
+/** How long a mark waits for its satellite's own model before the general shape stands in for it: on all but a very slow line the two never swap in plain sight. */
+export const FORM_WAIT_MS = 1500;
 /** On-screen size of an O6-2 auto-3D mini (browse-zoom form, not focused). */
 export const MINI_PIXELS = 34;
 /** Same for a mini drawn as its own design: solar wings take most of the
@@ -201,6 +206,13 @@ export class SatModelLayer implements CustomLayerInterface {
   // frames the point layer asks for (static orientation, no tumble animation).
   private minis: MiniModel[] = [];
   private miniGlideSec: () => number = () => 0;
+  /** per satellite: when it was picked, how far it has grown (0 to 1), and its share of the full size in the last frame */
+  private grown = new Map<number, { since: number; u: number; share: number }>();
+  /** forms no longer picked, shrinking where they were last drawn */
+  private leaving: MiniModel[] = [];
+  private lastFrameMs = 0;
+  private lastGlideSec = 0;
+  private readonly clip = new Float64Array(3);
   private formBuffers = new Map<FormKind, { pos: WebGLBuffer; nor: WebGLBuffer; col: WebGLBuffer; count: number }>();
   // O6 ring fix: the focus ring is drawn HERE, at the anchor's rendered
   // (altitude-projected) position — the old geojson circle sat at the
@@ -208,8 +220,11 @@ export class SatModelLayer implements CustomLayerInterface {
   // camera tilted or panned away (parallax between nadir and object).
   private ringBuffer: WebGLBuffer | null = null;
 
-  constructor(opts: { id?: string } = {}) {
+  private readonly now: () => number;
+
+  constructor(opts: { id?: string; now?: () => number } = {}) {
     this.id = opts.id ?? 'orbital-sat-model';
+    this.now = opts.now ?? (() => performance.now());
   }
 
   /** Cached GL context so `dispose()` needs no arguments (Law IV). */
@@ -233,6 +248,8 @@ export class SatModelLayer implements CustomLayerInterface {
     }
     this.formBuffers.clear();
     this.designs.dropGl(gl); this.smooth.dropGl(gl);
+    this.warmed = false; this.leaving = []; this.grown.clear();
+    for (const m of this.minis) this.grown.set(m.index, { since: this.now(), u: 0, share: 1 });
     if (this.ringBuffer) gl.deleteBuffer(this.ringBuffer);
     this.ringBuffer = null;
     this.program = null;
@@ -259,8 +276,16 @@ export class SatModelLayer implements CustomLayerInterface {
    *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
    *  when a pass landed, over dots that never stopped. */
   setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
-    const drew = this.minis.length > 0;
+    const drew = this.minis.length + this.leaving.length > 0, was = this.minis, t = this.now();
     this.minis = minis ?? [];
+    const here = new Set(this.minis.map((m) => m.index));
+    this.lastFrameMs = Math.max(this.lastFrameMs, t); // growth counts from here, not from the last time the map drew
+    for (const i of Array.from(here)) if (!this.grown.has(i)) this.grown.set(i, { since: t, u: 0, share: 1 });
+    // a form that is gone shrinks where it stood: its own clock has moved on with the pass it is no longer part of
+    this.leaving = [...this.leaving, ...was.map((m) => ({ ...m, ...glideMini(m, this.lastGlideSec), velX: 0, velY: 0, velAlt: 0 }))]
+      .filter((m) => !here.has(m.index) && (this.grown.get(m.index)?.u ?? 0) > 0);
+    const left = new Set(this.leaving.map((m) => m.index));
+    this.grown.forEach((_, i) => { if (!here.has(i) && !left.has(i)) this.grown.delete(i); });
     if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
     if (drew || this.minis.length) this.map?.triggerRepaint(); // none before, none now: the same picture
@@ -269,6 +294,16 @@ export class SatModelLayer implements CustomLayerInterface {
   getMiniCount(): number {
     return this.minis.length;
   }
+
+  /** Have these models on hand: their satellites are about to show. */
+  loadAhead(models: Iterable<string>): void {
+    for (const m of Array.from(new Set(models))) this.designs.ready(m, this.quiet);
+    this.warm ||= !this.warmed;
+  }
+  /** the program that draws them is built ahead too, once */
+  private warm = false;
+  private warmed = false;
+  private readonly quiet = (): void => undefined;
 
   /** The form to draw at focus, or null = draw nothing (unknown class stays
    *  an honest ring-only follow — never a guessed spacecraft). */
@@ -347,9 +382,9 @@ export class SatModelLayer implements CustomLayerInterface {
 
   /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
   miniRadiusPx(index: number): number | null {
-    const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
-    if (!m) return null;
-    return m.design ? (DESIGN_MINI_PIXELS * satSizeShare(m.design)) / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
+    const m = this.minis.find((x) => x.index === index), g = this.grown.get(index);
+    if (!m || !g || g.u === 0) return null;
+    return (g.share * (m.design ? DESIGN_MINI_PIXELS * satSizeShare(m.design) : MINI_PIXELS)) / 2;
   }
 
   getRenderFailed(): boolean {
@@ -375,6 +410,7 @@ export class SatModelLayer implements CustomLayerInterface {
     this.formBuffers.clear();
     this.ringBuffer = null;
     this.designs.dropGl(gl ?? null); this.smooth.dropGl(gl ?? null);
+    this.warmed = false;
     this.meshDirty = this.mesh != null;
   }
 
@@ -382,8 +418,14 @@ export class SatModelLayer implements CustomLayerInterface {
     if (this.failStreak >= SatModelLayer.MAX_FAIL_STREAK) return;
     const focused = !!(this.anchor && (this.design || this.mesh));
     // an anchor with NO mesh (unknown class) still draws the focus RING
-    if (!this.anchor && this.minis.length === 0) return; // nothing to draw → zero cost, no repaint
+    const idle = !this.anchor && this.minis.length === 0 && this.leaving.length === 0;
+    if (idle && !this.warm) return; // nothing to draw → zero cost, no repaint
     try {
+      if (this.warm && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext && this.designs.prepare(gl, args, this.map, this.quiet)) {
+        this.warm = false;
+        this.warmed = true;
+      }
+      if (idle) return;
       this.renderInner(gl, args, focused);
       this.failStreak = 0; // a clean frame ends any failure streak
       // NO self-repaint: the attitude is camera-driven (gestures repaint the
@@ -402,11 +444,12 @@ export class SatModelLayer implements CustomLayerInterface {
     // which craft can be drawn as their own design this frame; the rest keep
     // the class form while a model downloads
     const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
-    const wanted = !!(this.anchor && this.design) || this.minis.some((m) => m.design);
+    const minis = this.leaving.length ? [...this.minis, ...this.leaving] : this.minis, t = this.now();
+    const wanted = !!(this.anchor && this.design) || minis.some((m) => m.design);
     const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.map, this.wake) ? gl2 : null;
     const focusDesign = lit && this.anchor && this.design && this.designs.ready(this.design, this.wake) ? this.design : null;
     const designed = new Set<MiniModel>();
-    if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
+    if (lit) for (const m of minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
 
     const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
@@ -438,6 +481,7 @@ export class SatModelLayer implements CustomLayerInterface {
 
     const h = gl.drawingBufferHeight || 1;
     const w = gl.drawingBufferWidth || 1;
+    const drawn = minis.length ? this.growForms(minis, designed, exact, trans, t) : minis;
     if (this.uAspect) gl.uniform1f(this.uAspect, w / h);
 
     gl.enable(gl.DEPTH_TEST);
@@ -495,11 +539,12 @@ export class SatModelLayer implements CustomLayerInterface {
 
     // ── O6-2 MINIS: static per-form buffers, one small draw per mini,
     // deterministic per-object orientation (no animation) ──
-    if (this.minis.length) {
-      if (this.uScale) gl.uniform1f(this.uScale, ((MINI_PIXELS / (2 * MODEL_HALF_EXTENT)) * 2) / h);
-      const dt = this.miniGlideSec();
-      for (const mini of this.minis) {
+    if (drawn.length) {
+      const dt = this.miniGlideSec(), ratio = typeof this.map?.getCanvas === 'function' ? cssPixelRatio(this.map, w) : 1; // page pixels: a sharp phone screen used to show these at half size
+      this.lastGlideSec = dt;
+      for (const mini of drawn) {
         if (designed.has(mini)) continue;
+        if (this.uScale) gl.uniform1f(this.uScale, ((MINI_PIXELS * ratio * this.grown.get(mini.index)!.share / (2 * MODEL_HALF_EXTENT)) * 2) / h);
         let fb = this.formBuffers.get(mini.form);
         if (!fb) {
           const m = buildFormMesh(mini.form);
@@ -565,8 +610,9 @@ export class SatModelLayer implements CustomLayerInterface {
       const ratio = cssPixelRatio(this.map, w), now = Date.now(), dt = this.miniGlideSec();
       const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
       if (designed.size) this.designs.begin(gl2, args, this.map);
-      for (const m of Array.from(designed)) {
-        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * satSizeShare(m.design as string) * ratio, hi: DRAW_WHOLE.has(m.design as string) }, now);
+      for (const m of drawn) {
+        if (!designed.has(m)) continue;
+        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * satSizeShare(m.design as string) * this.grown.get(m.index)!.share * ratio, hi: DRAW_WHOLE.has(m.design as string) }, now);
       }
       if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
@@ -580,6 +626,31 @@ export class SatModelLayer implements CustomLayerInterface {
         }, this.designs.boxOf(gl2, this.frame, focusDesign, pose));
       }
     }
+  }
+
+  /** One step of every form's growth, and its size for this frame: by how far it has grown and how near it is.
+   *  Returns the ones to draw; asks for another frame while any is on its way. */
+  private growForms(minis: MiniModel[], designed: ReadonlySet<MiniModel>, frame: Parameters<FrameProjection['capture']>[0], trans: number, t: number): MiniModel[] {
+    const step = Math.min(1, Math.max(0, t - this.lastFrameMs) / FORM_GROW_MS), leaving = new Set(this.leaving), out: MiniModel[] = [];
+    this.lastFrameMs = t;
+    const kmPerPx = typeof this.map?.getCenter === 'function' ? viewKmPerPx(this.map) : 0;
+    this.frame.capture(frame, trans);
+    let moving = false;
+    for (const m of minis) {
+      const g = this.grown.get(m.index);
+      if (!g) continue;
+      const going = leaving.has(m);
+      if (!going && g.u === 0 && m.design && !designed.has(m) && t - g.since < FORM_WAIT_MS) continue; // its own model is on the way
+      g.u = going ? Math.max(0, g.u - step) : Math.min(1, g.u + (g.u === 0 ? Math.min(Math.max(step, 0.02), 0.15) : step)); // the first step is small, however long the map stood still
+      if (going ? g.u > 0 : g.u < 1) moving = true;
+      if (g.u <= 0) { this.grown.delete(m.index); continue; }
+      projectFrameClip(this.frame, m.mercX, m.mercY, m.altMeters, this.clip);
+      g.share = formShare(this.clip[2] * kmPerPx) * (1 - (1 - g.u) ** 2);
+      out.push(m);
+    }
+    this.leaving = this.leaving.filter((m) => this.grown.has(m.index));
+    if (moving) this.wake();
+    return out;
   }
 
   private compile(gl: AnyGl, prelude: string, define: string, variant: string): void {

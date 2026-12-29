@@ -209,7 +209,7 @@ import { upsertAirportWxLayer, removeAirportWxLayer, airportWxCard, airportWxSta
 import { useRunwayStatus } from "@/components/RunwayStatus";
 import { useFlightProcedures } from "@/components/FlightProcedures";
 import { sampleOrbitArc, ARC_GAP } from "@/lib/orbital/orbitArc";
-import { selectMiniSats, formsFromSatcat, MINI_MAX_CAM_KM } from "@/lib/orbital/miniSelect";
+import { FormPicker, formView, formsFromSatcat, FORM_NEAR_KM, MINI_CAP, MINI_CAP_WEAK } from "@/lib/orbital/miniSelect";
 import type { FormKind } from "@/lib/orbital/model3d";
 import { raanColor } from "@/lib/orbital/orbitArc";
 import { groupMask, maskCount, applyGroupSentinel, applyFollowSolo, spreadIndices, SAT_GROUPS, collapseStationComplexes } from "@/lib/orbital/satFind";
@@ -557,6 +557,8 @@ const ORBITAL_GP_TTL_MS = 2 * 60 * 60_000; // 2h — CelesTrak's GP refresh cade
 // registry entry predates v2 (mid-deploy older registry). The registry's own
 // `lod` block is the source of truth and overrides this.
 const ORBITAL_LOD_FALLBACK = { camMinKm: 100, fadeBandKm: 150 };
+/** While the camera moves, the satellites that stand as 3D forms are picked again this often. */
+const FORMS_EVERY_MS = 120;
 // Celestial v2 B1 §1 ("existing layers fade by relevance ... rather than
 // popping"): the live surface-traffic symbol layers still draw full-size
 // point sprites at the globe's zoom floor, where a plane icon spans whole
@@ -2954,7 +2956,7 @@ const LegendPanel = memo(function LegendPanel({
                 <span className="vt-legend-chip"><i style={{ background: "#ffb840" }} /> MEO</span>
                 <span className="vt-legend-chip"><i style={{ background: "#d973ff" }} /> GEO</span>
                 <span className="vt-legend-chip">shape = type: ▣ payload · ▮ rocket body · ◆ debris · ● not yet identified</span>
-                <span className="vt-legend-note">every satellite in the public catalogue, live, navigation and TV satellites far out included · closer in than ~{fmtKm(MINI_MAX_CAM_KM)}, the nearest ones are drawn in 3D (one that is not identified stays a dot) · click one to see what it is and follow it: the view moves in, draws its whole orbit and keeps it in sight while you turn around it; closing its card lets it go · click empty ground for the Starlink coverage there · close over a city they fade out: zoom out to bring the sky back</span>
+                <span className="vt-legend-note">every satellite in the public catalogue, live, navigation and TV satellites far out included · within ~{fmtKm(FORM_NEAR_KM)} of you, the nearest ones are drawn in 3D (one that is not identified stays a dot) · click one to see what it is and follow it: the view moves in, draws its whole orbit and keeps it in sight while you turn around it; closing its card lets it go · click empty ground for the Starlink coverage there · close over a city they fade out: zoom out to bring the sky back</span>
               </div>
             </div>
           )}
@@ -9942,41 +9944,32 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       }
       return m;
     };
+    const formPicker = new FormPicker();
     let miniCount = 0;
     let minisDrawn: ReadonlySet<number> = new Set();
+    let formsAt = -Infinity, formsTimer: number | null = null;
     const updateMinis = () => {
       const modelLayer = satModelLayerRef.current;
       const layer = satLayerRef.current;
       if (!modelLayer || !layer) return;
-      const camKm = cameraAltitudeKmFromMap(map);
-      const inBand = camKm != null && camKm <= MINI_MAX_CAM_KM && layer.getGlobalOpacity() > 0 && !!miniForms;
-      if (!inBand) {
-        if (miniCount) { miniCount = 0; modelLayer.setMinis(null); }
-        return;
-      }
+      formsAt = performance.now();
       try {
-        const b = map.getBounds();
-        const sw = lonLatToMercator(b.getWest(), Math.max(-85, b.getSouth()));
-        const ne = lonLatToMercator(b.getEast(), Math.min(85, b.getNorth()));
-        const ctr = map.getCenter();
-        const c = lonLatToMercator(ctr.lng, Math.max(-85, Math.min(85, ctr.lat)));
-        // co-location thinning at ~34px (a mini's own size); the FOCUSED
-        // object's spot is owned by the big model (docked craft bug)
-        const followT = satFollowRef.current
-          ? followTarget(layer.getPositions(), satFollowRef.current.index)
-          : null;
-        const minis = selectMiniSats(
-          layer.getPositions(), miniForms,
-          { minX: sw.x, maxX: ne.x, minY: ne.y, maxY: sw.y, cx: c.x, cy: c.y },
-          undefined, satFollowRef.current?.index ?? -1,
-          pixelToleranceToMercUnits(34, map.getZoom() ?? 0),
-          followT ? { x: followT.mercX, y: followT.mercY } : null,
-          minisDrawn,
-        );
-        miniCount = minis.length;
-          minisDrawn = new Set(minis.map((m) => m.index));
-          modelLayer.setMinis(minis.map((m) => ({ ...m, design: miniDesign(m.index, m.altMeters) })), () => layer.getGlideSec());
+        const pos = layer.getPositions();
+        const { show, ahead } = formPicker.pick(pos, miniForms, layer.getGlobalOpacity() > 0 ? formView(map, layer) : null, {
+          cap: (window as any).__vtDeviceTier?.tier === "full" && !isOverloaded() ? MINI_CAP : MINI_CAP_WEAK, exclude: satFollowRef.current?.index ?? -1,
+          keep: minisDrawn, nowMs: formsAt, steady: isRealtime(getSimClock()),
+        });
+        // about to come into view: their models are on hand when they do
+        if (pos && ahead.length) modelLayer.loadAhead(ahead.flatMap((i) => miniDesign(i, pos[i * layer.getStride() + 2]) ?? []));
+        if (!show.length && !miniCount) return;
+        miniCount = show.length;
+        minisDrawn = new Set(show.map((m) => m.index));
+        modelLayer.setMinis(show.map((m) => ({ ...m, design: miniDesign(m.index, m.altMeters) })), () => layer.getGlideSec());
       } catch { /* minis are chrome — never break the tick */ }
+    };
+    // while the camera moves too: once a second, with the passes, a quick zoom was over before the first form came
+    const formsSoon = () => {
+      formsTimer ??= window.setTimeout(() => { formsTimer = null; updateMinis(); }, Math.max(0, FORMS_EVERY_MS - (performance.now() - formsAt)));
     };
     const publishOrbitalStatus = () => {
       if (lodPaused) {
@@ -10043,9 +10036,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         applySatDrive(); // resume: realtime → start hz 1 (pre-B3 exact); warped → sim ticks
         publishOrbitalStatus();
       }
-      updateMinis(); // zooming through the band updates minis between ticks
+      updateMinis(); // the layer comes or goes: so do its forms
     };
     map.on("move", applyLod);
+    map.on("move", formsSoon);
     map.on("resize", applyLod); // rotate/resize changes camera altitude without a move event
 
     // Resilient fetch+init: a CelesTrak stall/blip now retries automatically with
@@ -10203,7 +10197,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             waiting?.(); // a satellite picked in the search from near the ground, now that it has a position
             publishOrbitalStatus(); // formats the LOD-paused note when applicable
             followTick(); // O5: keep the followed satellite centered + ringed
-            updateMinis(); // O6-2: auto-3D forms in the close-zoom band
+            updateMinis(); // O6-2: the nearest ones stand as 3D forms
           }
         };
         worker.postMessage({ type: "init", gp });
@@ -10243,7 +10237,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       onResume: (ev) => { if (ev.snap) applySatDrive(); },
     });
 
-    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
+    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("move", formsSoon); if (formsTimer != null) window.clearTimeout(formsTimer); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
