@@ -53,7 +53,7 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 - `facades.py FOLDER` renders the 27 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
   no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
 
-### Real photos on the walls (Midtown, the City of London, Canary Wharf)
+### Real photos on the walls (Midtown, the City of London, Canary Wharf, Uptown Charlotte)
 
 `shared/cityPhotoSets.ts` lists openly licensed photos (paid use allowed with credit, no share-alike), where each was taken
 from, and the places that have changed since. The map lays them back onto the buildings (`client/src/lib/city3d/photo.ts`);

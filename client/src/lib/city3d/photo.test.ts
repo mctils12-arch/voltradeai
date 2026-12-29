@@ -41,8 +41,8 @@ test("photo shaders: a photo is only believed where its camera had plain sight",
   for (const s of [PLAN_FRAG, PHOTO_GLSL, LAY_FRAG]) assert.ok(s.includes("uSeen") && s.includes("inSight"));
   assert.ok(SEEN_FRAG.includes("discard"), "what is newer than a photo does not hide what the photo shows");
   assert.ok(/bool whole\([^)]*\) \{ if \(sky\(i, q\)\) return false;/.test(PLAN_FRAG), "open sky above a real roof is never a wall");
-  assert.ok(/uCamAt\[i\]\.z > WATER \|\| !\(behind\(.*sky\(i, q \+ b\)\)/.test(PLAN_FRAG), "from across the water a wall piece keeps clear of the sky and of roofs in front");
-  assert.match(PLAN_FRAG, /if \(uCamAt\[i\]\.z < WATER && p\.z < SHORE\) return 0\.0;/, "nor does a photo from the water reach where boats, piers and trees stand"); assert.match(PLAN_FRAG, /c\.x > uMid\[i\]\.w/);
+  assert.ok(/!low\(i\) \|\| !\(behind\(.*sky\(i, q \+ b\)\)/.test(PLAN_FRAG), "from across the water a wall piece keeps clear of the sky and of roofs in front");
+  assert.match(PLAN_FRAG, /bool low\(int i\) \{ return uCamAt\[i\]\.z < WATER \+ uShare\.z; \}[\s\S]*if \(low\(i\) && p\.z < SHORE \+ uShare\.z\) return 0\.0;/, "nor does a photo from the water reach where boats, piers and trees stand"); assert.match(PLAN_FRAG, /c\.x > uMid\[i\]\.w/);
   assert.ok(PHOTO_GLSL.includes("textureLod(uLayMap"), "roofs and streets look their photo up instead of trying every one");
   assert.ok(!/dFd[xy]\(|[^a-zA-Z]texture\(/.test(PHOTO_GLSL), "nothing in here needs neighbouring pixels: inside a branch that makes a driver run both sides");
 });
@@ -54,10 +54,11 @@ test("lettering is told to the shaders by its heights, and never covers for a mi
   assert.ok(PLAN_FRAG.includes("down = under(p)"));
 });
 
-test("photos stop at open water: every place but Midtown has its outlines, and they turn into triangles of the same area", () => {
+test("photos stop at open water: every place beside a river has its outlines, and they turn into triangles of the same area", () => {
   const ring = (r: readonly number[]) => { let a = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return Math.abs(a / 2); };
   for (const set of CITY_PHOTO_SETS) {
     const { more } = photoCams(set, 2048); assert.equal(more.water, undefined, "the outlines come in a file of their own, with the photos only"); if (set.id === "midtown") { assert.equal(PHOTO_WATER[set.id], undefined); assert.equal(more.sharp, undefined, "Midtown stays as it was"); continue; }
+    if (set.id === "uptown") { assert.equal(PHOTO_WATER[set.id], undefined, "no river or harbor in Uptown Charlotte"); continue; }
     const { at, index } = waterMesh(PHOTO_WATER[set.id]); let tri = 0; for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => index[i + k] * 3); tri += Math.abs((at[b] - at[a]) * (at[c + 1] - at[a + 1]) - (at[c] - at[a]) * (at[b + 1] - at[a + 1])) / 2; }
     const want = PHOTO_WATER[set.id].reduce((n, [out, ...holes]) => n + ring(out) - holes.reduce((m, h) => m + ring(h), 0), 0);
     assert.ok(want > 5e5 && Math.abs(tri - want) < want * 0.01, `${set.id}: ${Math.round(tri)} of ${Math.round(want)} square metres`);
