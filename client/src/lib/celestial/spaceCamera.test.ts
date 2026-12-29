@@ -43,7 +43,7 @@ async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig>
   const box = { clientWidth: W, clientHeight: H, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
   const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
-    timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never,
+    timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never, mountMars: moon as never,
     getMapSeam: () => ({ zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() { /* */ }, recenterMap() { /* */ }, onExitToMap() { /* */ },
     onFocusSite: (id) => { if (id) said.site.push(id); }, onFocusBody: (id) => { if (id) said.body.push(id); }, onEmptyTap: () => { said.empty++; },
     onView: (v) => { said.views.push(v); }, onCaption: (c) => { said.captions.push(c); },
@@ -504,4 +504,35 @@ test("the Moon seen whole: no two names lie over each other or over a symbol, an
   s.said.site.length = 0; s.tap(a.label!.x + a.label!.w / 2, a.label!.y + 7);
   assert.deepEqual(s.said.site, [a.id], "whichever side it is on, the name opens the card");
   s.h.dispose();
+});
+
+// ── Mars: the same ground, controls and sites as the Moon (owner, 2026-12-29: "then what about mars") ──
+const marsKm = (v: MoonView): number => (Math.hypot(v.eye.x, v.eye.y, v.eye.z) - 1) * 3396.19;
+
+test("OWNER 2026-12-29 (then what about mars): Mars is reached on its lit side, north up, and no lower than its pictures are sharp", async () => {
+  let dial: [number | null, string] = [null, ""];
+  const s = await rig(0, { onTurn: (b, name) => { dial = [b, name]; } });
+  s.h.flyTo("mars"); s.run(6000);
+  assert.equal(dial[1], "Mars");
+  assert.ok(off(dial[0]!, 0) < 0.3, `arrives with Mars's own north up: ${dial[0]}`);
+  assert.ok(s.h.getState().bodies.find((b) => b.id === "mars")!.litFraction > 0.6, "on the side the Sun lights");
+  for (let i = 0; i < 80; i++) { s.wheel(-300); s.run(120); }
+  assert.equal(s.h.getState().nearId, "mars");
+  assert.ok(marsKm(s.view()) > 0.3 && marsKm(s.view()) < 60, `${marsKm(s.view()).toFixed(2)} km up`);
+  s.h.dispose();
+});
+
+test("only one ground is held at a time: at Mars the Moon's pictures are let go, and the other way round", async () => {
+  const log: string[] = [];
+  const stand = (id: string) => () => (log.push(`+${id}`), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => 0, standing: () => 0, credits: () => [], stats: () => ({}), dispose() { log.push(`-${id}`); }, resize() { /* */ }, render: () => false });
+  const s = await rig(0, { mountMoon: stand("moon") as never, mountMars: stand("mars") as never });
+  s.run(500);
+  assert.ok(!log.includes("+mars"), `far from Mars nothing of it is loaded: ${log}`);
+  s.h.flyTo("moon"); s.run(6000);
+  s.h.flyTo("mars"); s.run(7000);
+  assert.deepEqual(log, ["+moon", "+mars", "-moon"], "Mars starts loading as the flight leaves");
+  s.h.flyTo("moon"); s.run(7000);
+  assert.deepEqual(log.slice(3), ["+moon", "-mars"]);
+  s.h.dispose();
+  assert.equal(log.filter((x) => x[0] === "+").length, log.filter((x) => x[0] === "-").length, "and all of it goes when space closes");
 });
