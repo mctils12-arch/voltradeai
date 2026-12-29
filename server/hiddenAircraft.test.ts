@@ -275,6 +275,11 @@ test("the owner's own switch: locked, for nobody else, and what it could show st
   d.ingest(batch); assert.equal(d.live().length, 0);
   fs.writeFileSync(path.join(dir, "directed.json"), JSON.stringify({ marks: [{ mark: FOREIGN, written: "2026-12-30" }, { mark: LISTED }] }));
   d.ingest(batch); assert.deepEqual(d.live().map((r) => r.hex), [HF]);
+  for (const bad of ["{ cut", "[]", '{"marks":[null,5,"ZZTST"]}']) {
+    fs.writeFileSync(path.join(dir, "directed.json"), bad);
+    const x = new OwnerPlaneView({ dir, now: () => T0 }); x.ingest(batch); assert.equal(x.live().length, 0, bad);
+    assert.equal(d.live().length, 0, "and one that held a mark lets go of it");
+  }
   assert.equal(isHidden({ hex: HF, registration: FOREIGN }), true, "hidden everywhere else all the same");
 });
 

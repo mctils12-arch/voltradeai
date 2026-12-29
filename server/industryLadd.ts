@@ -108,6 +108,16 @@ function readStored(file: string): Held {
   return { publishedAt, listed, hexes, removed };
 }
 
+/** One of the store's own files: null when it isn't there, or when it is damaged, which is said (never what is in it). */
+export function readPrivate(file: string): unknown {
+  let text: string;
+  try { text = fs.readFileSync(file, "utf8"); } catch (e: unknown) {
+    if ((e as { code?: string })?.code !== "ENOENT") console.error(`[industry-ladd] ${path.basename(file)} could not be read`);
+    return null;
+  }
+  try { return JSON.parse(text); } catch { console.error(`[industry-ladd] ${path.basename(file)} is damaged`); return null; }
+}
+
 /** whole or not at all, for the server's own user only */
 export function writePrivate(file: string, body: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -160,13 +170,14 @@ export class IndustryLadd {
     let problem: string | null = null;
     try { held = readStored(this.file); } catch (e: unknown) {
       const there = (e as { code?: string })?.code !== "ENOENT";
-      try { held = readStored(this.prevFile); } catch { /* none to fall back on: what is in memory stays, below */ }
+      // the list before it; with none to fall back on, what is in memory stays (below)
+      try { held = readStored(this.prevFile); } catch { held = null; }
       problem = there || held || this.held ? UNREADABLE : NOT_IN_PLACE;
       if (problem === UNREADABLE) console.error("[industry-ladd]", UNREADABLE);
     }
     this.problem = problem;
     if (held) this.held = held;
-    try { this.learned = new Map(Object.entries(JSON.parse(fs.readFileSync(this.learnedFile, "utf8")) as Record<string, string>)); } catch { /* none yet */ }
+    this.readLearned().forEach((r, h) => this.learned.set(h, r));
     this.generation++;
     this.listeners.forEach((fn) => { try { fn(); } catch (e: unknown) { console.error("[industry-ladd] listener:", e instanceof Error ? e.message : "failed"); } });
   }
@@ -212,11 +223,16 @@ export class IndustryLadd {
     return !!o.callsign && this.covers(cleanIdent(o.callsign), atSec);
   }
 
+  private readLearned(): Map<string, string> {
+    const d = readPrivate(this.learnedFile);
+    return new Map(d && typeof d === "object" ? Object.entries(d as Record<string, unknown>).filter((x): x is [string, string] => typeof x[1] === "string") : []);
+  }
+
   /** a non-US registration does not give its address; the first row that names both does */
   private learn(hex: string, reg: string): void {
     if (!/^[0-9a-f]{6}$/.test(hex) || this.held?.hexes.has(hex) || this.learned.get(hex) === reg) return;
     // the past-flight helper is a process of its own and learns too
-    try { for (const [h, r] of Object.entries(JSON.parse(fs.readFileSync(this.learnedFile, "utf8")) as Record<string, string>)) this.learned.set(h, r); } catch { /* none yet */ }
+    this.readLearned().forEach((r, h) => this.learned.set(h, r));
     this.learned.set(hex, reg);
     try { writePrivate(this.learnedFile, JSON.stringify(Object.fromEntries(this.learned))); } catch { console.error("[industry-ladd] an address could not be kept"); }
   }

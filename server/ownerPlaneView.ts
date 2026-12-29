@@ -23,7 +23,7 @@ import path from "path";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { subscribeWithheldFixes, type FixBatch } from "./aircraftFixBus";
 import { encodeRow, ROW_FIELDS, toSnapRow, type SnapRow } from "./globalSnapshot";
-import { cleanIdent, industryLadd, privateAircraftDir, writePrivate } from "./industryLadd";
+import { cleanIdent, industryLadd, privateAircraftDir, readPrivate, writePrivate } from "./industryLadd";
 
 /** The FAA's answer on the owner's own signed-in view: null = none yet, the switch is locked. */
 export const FAA_ANSWER: "allowed" | null = null;
@@ -42,7 +42,7 @@ export class OwnerPlaneView {
   private on = false;
 
   constructor(private deps: { answer?: "allowed" | null; dir?: string; now?: () => number } = {}) {
-    try { this.on = (JSON.parse(fs.readFileSync(this.file, "utf8")) as { on?: unknown }).on === true; } catch { /* never set: off */ }
+    this.on = (readPrivate(this.file) as { on?: unknown } | null)?.on === true; // never set, or damaged: off
   }
   private get dir(): string { return this.deps.dir ?? privateAircraftDir(); }
   private get file(): string { return path.join(this.dir, "owner_view.json"); }
@@ -62,16 +62,12 @@ export class OwnerPlaneView {
 
   private directedMarks(): ReadonlySet<string> {
     const f = path.join(this.dir, "directed.json");
-    let mark = "";
-    try { const s = fs.statSync(f); mark = `${s.mtimeMs}|${s.size}`; } catch { /* none */ }
+    const st = fs.statSync(f, { throwIfNoEntry: false }), mark = st ? `${st.mtimeMs}|${st.size}` : "";
     if (mark !== this.directed.mark) {
-      let marks = new Set<string>();
-      if (mark) try {
-        const d = JSON.parse(fs.readFileSync(f, "utf8")) as { marks?: Array<{ mark?: unknown; written?: unknown }> };
-        // a mark counts only with the day of the written direction beside it
-        marks = new Set((d.marks ?? []).filter((m) => typeof m.mark === "string" && /^\d{4}-\d{2}-\d{2}$/.test(String(m.written))).map((m) => cleanIdent(m.mark as string)));
-      } catch { console.error("[owner-view] directed.json could not be read: none of its marks count"); }
-      this.directed = { mark, marks };
+      // a mark counts only with the day of the written direction beside it; none of a damaged file's count
+      const list = mark ? (readPrivate(f) as { marks?: unknown } | null)?.marks : null;
+      const rows = (Array.isArray(list) ? list : []) as Array<{ mark?: unknown; written?: unknown } | null>;
+      this.directed = { mark, marks: new Set(rows.filter((m) => typeof m?.mark === "string" && /^\d{4}-\d{2}-\d{2}$/.test(String(m.written))).map((m) => cleanIdent(m?.mark as string))) };
     }
     return this.directed.marks;
   }

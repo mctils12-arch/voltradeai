@@ -108,6 +108,20 @@ test("a damaged file: the one before it hides, nothing is ready; with neither, t
   assert.equal(fresh.state().ready, false);
 });
 
+test("a damaged file of learned addresses costs only those addresses, and is written anew", () => {
+  const { l, d } = make("2026-12-29T12:00:00Z");
+  l.install({ published: "2026-12-29", list: [...fill(), "ZZTST"].join("\n") });
+  l.lists({ hex: "f00001", registration: "ZZTST" });
+  for (const bad of ["{ cut", "null", '{"f00001":5}']) {
+    fs.writeFileSync(path.join(d, "learned.json"), bad);
+    const again = new IndustryLadd(d, () => at("2026-12-29T13:00:00Z"));
+    assert.equal(again.lists({ registration: "ZZTST" }), true);
+    assert.equal(again.lists({ hex: "f00001" }), false, bad);
+    assert.equal(again.lists({ hex: "f00001", registration: "ZZTST" }), true);
+    assert.equal(again.lists({ hex: "f00001" }), true);
+  }
+});
+
 test("the files are readable by the server's own user only, and listeners hear of a new list once", () => {
   const { l, d } = make("2026-12-29T12:00:00Z");
   let n = 0; l.onChange(() => { n++; });
