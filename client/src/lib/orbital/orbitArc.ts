@@ -13,8 +13,10 @@ import { propagate } from './propagate.js';
 import { lonLatToMercator } from './satBuffer.js';
 import type { GpRecord } from './tle.js';
 
-/** Samples per arc — one per ~2° of the orbit reads smooth at globe zooms. */
-export const ARC_SAMPLES = 181;
+/** Samples per arc, one per quarter degree of the orbit. At 181 (2 degrees) a low satellite's track cut its curve by
+ *  1.2 km, 7 km near the poles: straight pieces with corners once you follow it up close. Now 20 m and 110 m, for
+ *  1.5 ms once per picked satellite. (A whole group's orbits ask for fewer themselves.) */
+export const ARC_SAMPLES = 1441;
 
 /** Sentinel altitude marking an unsampleable point (line breaks there). */
 export const ARC_GAP = -1;
