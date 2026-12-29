@@ -271,7 +271,7 @@ export function buildShadersInBackground(map: unknown, opts: { spare?: Spare } =
     for (const id of order.slice(through.at, (through.at += LAYERS))) {
       const l = st._layers[id];
       let all: ReturnType<typeof programsOf> = [];
-      try { if (l) all = programsOf(l, Settings, painter.transform?.zoom ?? 0, (i) => !!st.getImage?.(i)?.sdf); } catch { /* it waits until it is drawn, as before */ }
+      try { if (l) all = programsOf(l, Settings, painter.transform?.zoom ?? 0, (i) => !!st.getImage?.(i)?.sdf); } catch { all = []; } // it waits until it is drawn, as before
       for (const [which, more] of all) {
         const key = `${which} ${(more[0] as { cacheKey: string }).cacheKey} ${terrainOn()}`;
         if (planned.has(key)) continue;
