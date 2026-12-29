@@ -304,6 +304,26 @@ export function discRadiusOnSphere(
   return radius * Math.tan((diam * 0.5) * DEG);
 }
 
+/**
+ * Can any part of a body show in the picture? True when its billboard, `radius`
+ * on the sky sphere, reaches into the cone round the look direction that holds
+ * all four corners of the frame. Errs on the side of drawing: the cone is wider
+ * than the frame, and half a degree is added.
+ */
+export function bodyCanShow(
+  lookDir: readonly [number, number, number],
+  bodyDir: readonly [number, number, number],
+  radius: number,
+  fovDeg: number,
+  aspect: number,
+): boolean {
+  const corner = Math.atan(Math.tan(fovDeg * 0.5 * DEG) * Math.hypot(1, aspect));
+  // the billboard is a square: its corner is √2 radii out
+  const reach = Math.atan((radius * Math.SQRT2) / SKY_SPHERE_RADIUS);
+  const sep = Math.acos(Math.max(-1, Math.min(1, dot3(lookDir, bodyDir))));
+  return sep <= corner + reach + 0.5 * DEG;
+}
+
 // ── orbital-path builders (pure, exported for tests) ─────────────────────────
 //
 // spec 6: "functions returning the ecliptic great circle, the Moon's orbital
@@ -788,6 +808,14 @@ export function mountCelestialSky(
     console.error("celestialSky: disabling after GL init failure (page continues):", e);
   }
 
+  // Both of these make the page wait: the chip's name asks the graphics process,
+  // the size makes the browser lay the page out there and then. They were asked
+  // on every frame, and on a flight with the city's tiles coming in one such
+  // wait took 393 ms. The name can't change, and the ResizeObserver below says
+  // when the size does.
+  let rendererStr: string | null = null;
+  let boxW = 0, boxH = 0, boxKnown = false;
+
   function resizeBacking(): void {
     // F-C (2026-08-14): was raw devicePixelRatio, so a 3x phone allocated 9x
     // the backing-store pixels of a 1x surface for this SECOND WebGL2 context
@@ -795,14 +823,20 @@ export function mountCelestialSky(
     // machine's tier cap. Now all three surfaces agree on one reading.
     // Renderer string from this context when available, so a software
     // rasterizer here is classified as such even if datamap.tsx never ran.
-    let rendererStr = "";
-    try {
-      const dbg = gl?.getExtension("WEBGL_debug_renderer_info") as { UNMASKED_RENDERER_WEBGL: number } | null;
-      if (gl) rendererStr = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
-    } catch { /* parameter unavailable — fall through to the shared reading */ }
+    if (rendererStr == null) {
+      rendererStr = "";
+      try {
+        const dbg = gl?.getExtension("WEBGL_debug_renderer_info") as { UNMASKED_RENDERER_WEBGL: number } | null;
+        if (gl) rendererStr = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+      } catch { /* parameter unavailable — fall through to the shared reading */ }
+    }
     const dpr = surfacePixelRatio(rendererStr);
-    const w = canvas.clientWidth || container.clientWidth || 800;
-    const h = canvas.clientHeight || container.clientHeight || 600;
+    if (!boxKnown) {
+      boxW = canvas.clientWidth || container.clientWidth || 800;
+      boxH = canvas.clientHeight || container.clientHeight || 600;
+      boxKnown = ro != null; // nothing tells us of a new size without one
+    }
+    const w = boxW, h = boxH;
     const bw = Math.max(1, Math.round(w * dpr));
     const bh = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
@@ -871,6 +905,21 @@ export function mountCelestialSky(
     scratchUp[2] = rx * dir[1] - ry * dir[0];
   }
 
+  let ro: ResizeObserver | null = null;
+
+  /** Anything to draw in this picture? Bodies under the horizon are not drawn. */
+  function anythingShows(view: SkyView, lookDir: readonly [number, number, number], aspect: number, glare: number): boolean {
+    if (pathsVisible) return true;
+    for (let i = 0; i < SKY_BODIES.length; i++) {
+      const s = bodyScalars[i];
+      if (horizonAlpha(s.el) <= 0) continue;
+      const r = discRadiusOnSphere(s.diam) * (i === 0 ? 2.5 + 6 * glare : 1);
+      if (bodyCanShow(lookDir, bodyDir[i], r, view.fovDeg, aspect)) return true;
+    }
+    return false;
+  }
+  let empty = false; // the surface is cleared and taken out of the page
+
   function drawFrame(): void {
     if (disposed || renderFailed || !gl) return;
     try { drawFrameInner(); }
@@ -893,20 +942,28 @@ export function mountCelestialSky(
     interpolate(view);
 
     resizeBacking();
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const lookDir = directionVector(view.lookAzDeg, view.lookElDeg);
+    const sun = bodyDir[0]; // Sun is index 0 in SKY_BODIES
+    const glare = glareIntensity(lookDir, sun, view.fovDeg);
+
+    // Tilted over a city the frame ends below the horizon most of the time. An
+    // empty sky is cleared once and hidden, so the browser has no see-through
+    // sheet the size of the map to lay over every frame of it.
+    const shows = anythingShows(view, lookDir, aspect, glare);
+    if (!shows && empty) return;
     g.viewport(0, 0, canvas.width, canvas.height);
     g.clearColor(0, 0, 0, 0); // transparent — the map/starfield shows through
     g.clear(g.COLOR_BUFFER_BIT);
+    if (empty === shows) canvas.style.visibility = shows ? "" : "hidden";
+    empty = !shows;
+    if (empty) return;
     g.disable(g.DEPTH_TEST); // all bodies on one far sphere: painter's order
     g.enable(g.BLEND);
 
-    const aspect = canvas.width / Math.max(1, canvas.height);
-    const lookDir = directionVector(view.lookAzDeg, view.lookElDeg);
     const proj = mat4Perspective(view.fovDeg * DEG, aspect, 0.1, SKY_SPHERE_RADIUS * 4);
     const viewM = mat4LookDir(lookDir);
     const viewProj = mat4Multiply(proj, viewM);
-
-    const sun = bodyDir[0]; // Sun is index 0 in SKY_BODIES
-    const glare = glareIntensity(lookDir, sun, view.fovDeg);
 
     // ── PATHS (under the bodies so discs draw over their own tracks) ──
     if (pathsVisible && lineProg && bufPaths) {
@@ -1011,9 +1068,8 @@ export function mountCelestialSky(
     g.disable(g.BLEND);
   }
 
-  let ro: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
-    ro = new ResizeObserver(() => drawFrame());
+    ro = new ResizeObserver(() => { boxKnown = false; drawFrame(); });
     ro.observe(container);
   }
 

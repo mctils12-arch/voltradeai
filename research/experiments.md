@@ -129096,3 +129096,14 @@ NOT CHECKED: those three in a browser; their drawn walls are the ones on the liv
 FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 — [REPAIR] The night sky draws only when a body can show, and stops asking the page its size on every frame (v1.0.1998)
+TERRITORY: T-CLIENT, client/src/lib/celestial/celestialSky.ts.
+FOUND in a CPU trace on the owner's laptop, a flight over New York with 43 layers: tilted past 62 degrees the sky has a see-through 3D surface the size of the map over the map. It drew on every frame, also with nothing in it, and first asked for the page's size and the graphics chip's name. Both make the page wait; one frame's sky took 393 ms.
+WHY EMPTY: with the lens of the map the top of the picture reaches the horizon at about 72 degrees of tilt. From 62 to there nothing above the horizon can be in it.
+SHIPPED: `bodyCanShow` asks whether a body's billboard reaches into the cone round the picture's corners. When none does the surface is cleared once and hidden, and the frame ends there. The size is read when the page says that it changed, the chip's name once.
+UNCHANGED: whatever can show is drawn on every frame as before, at the same sharpness; the paths switch always draws.
+NOT CHECKED: the time saved on a real graphics chip, and the sky seen in a browser.
+FALSIFIED BY: a sun, moon or planet that is missing at the edge of the picture, or appears late when the map tilts.
+ROLLBACK: revert.
+STARVED: no.
