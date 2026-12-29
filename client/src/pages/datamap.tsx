@@ -139,7 +139,7 @@ import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
-import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { type DeviceNote, classifyDevice, govInit, govStep, median, ratioOn, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
 import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
@@ -5836,7 +5836,19 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       last = t;
       raf = requestAnimationFrame(tick);
     });
+    let screenRatio = dpr;
     const iv = window.setInterval(() => {
+      // the window went to another monitor: a ratio kept from the old one would be softer or heavier than this one needs
+      const nowRatio = window.devicePixelRatio || 1;
+      if (Math.abs(nowRatio - screenRatio) > 1e-3) {
+        screenRatio = nowRatio;
+        const on = ratioOn(nowRatio, tier.pixelRatioCap);
+        try { (map as unknown as { setPixelRatio?(r: number | null): void }).setPixelRatio?.(on.override); } catch (e) { void e; /* map torn down */ }
+        gov = govInit(on.ceil, performance.now());
+        samples.length = 0;
+        noteDevice("soft", false);
+        return;
+      }
       if (samples.length < 30) return; // need a real window before judging
       const now = performance.now();
       const d = govStep(gov, median(samples), now);
