@@ -11,6 +11,7 @@
 
 import { UpstreamGovernor } from "./adsbGovernor";
 import { fetchDiscs, planDiscs, type DiscProvider } from "./aircraftTiling";
+import { createGroundWatch } from "./cltGround";
 import type { PlanDisc } from "./globalDiscPlan";
 import { ProviderBudget } from "./providers/aircraft/budget";
 import type { ProviderLane } from "./providers/aircraft/lane";
@@ -64,7 +65,18 @@ export interface ReplayResult {
   answered: Map<number, number[]>;
   /** discs of the wide viewports that were answered, of those asked */
   viewport: { asked: number; answered: number };
+  /** the views of `views`, in order: when each disc was answered, ms after the view was opened */
+  views: { at: number; until: number; wanted: number; answeredAfter: number[] }[];
+  /** turns the budget did not give, by caller */
+  turnsRefused: Record<string, number>;
+  /** places in the line given up to somebody ahead, by caller */
+  gaveWay: Record<string, number>;
+  /** the worldwide pass: requests sent */
+  sweepSent: number;
 }
+
+/** one view a person opens: it is looked at from `at` until `until` (ms after the start) */
+export interface ReplayView { at: number; until: number; box: [number, number, number, number] }
 
 export async function replayAdsbFi(o: {
   start: number; minutes: number; seed: number;
@@ -77,10 +89,20 @@ export async function replayAdsbFi(o: {
   order?: { weightK: number; emptyMaxAgeMs: number };
   /** a wide map view every this many ms (0 = none) */
   viewportEveryMs?: number;
+  /** what a person looks at (the box: lamin, lamax, lomin, lomax); while one is looked at it is asked again every 30 s */
+  views?: ReplayView[];
+  /** also run the Charlotte ground watch, as production does */
+  ground?: boolean;
+  /** false = turns first come, first served, as they were before 2026-12-28 (default: the line's own order) */
+  viewersFirst?: boolean;
 }): Promise<ReplayResult> {
   const vt = new VirtualTime(o.start);
   const rnd = seeded(o.seed);
   const budget = new ProviderBudget({ perSecond: 1, perMinute: null, perHour: null, perDay: null });
+  if (o.viewersFirst === false) {
+    const acquire = budget.acquire.bind(budget);
+    budget.acquire = (caller, maxWaitMs, sleep, now) => acquire(caller, maxWaitMs, sleep, now);
+  }
   const lane = o.lane(vt, rnd);
   const arrivals: ReplayResult["arrivals"] = [];
   const answered = new Map<number, number[]>();
@@ -138,10 +160,33 @@ export async function replayAdsbFi(o: {
       }
     })();
   }
+  const views: ReplayResult["views"] = [];
+  for (const v of o.views ?? []) {
+    const plan = planDiscs(...v.box);
+    const seen = { at: v.at, until: v.until, wanted: plan.centers.length, answeredAfter: [] as number[] };
+    views.push(seen);
+    for (let at = v.at; at < v.until; at += 30_000) {
+      const first = at === v.at;
+      vt.at(o.start + at, () => {
+        viewport.asked += plan.centers.length;
+        void fetchDiscs(plan, {
+          providers: [adsbfi], fetchImpl: fetchAs("viewport"), governor: null, budgets: () => budget, lanes: () => lane, now: vt.now, sleep: vt.sleep, env,
+          onDisc: (ok) => { if (ok) { viewport.answered++; if (first) seen.answeredAfter.push(vt.t - o.start - at); } },
+        }).catch(() => undefined);
+      });
+    }
+  }
+  if (o.ground) {
+    const watch = createGroundWatch({ center: { lat: 35.214, lon: -80.95 }, tz: "America/New_York", env, now: vt.now, sleep: vt.sleep, publish: () => {}, fetchImpl: fetchAs("ground"), budget, lane });
+    void (async () => {
+      for (;;) { await watch.round(); await vt.sleep(15_000); }
+    })();
+  }
   const end = o.start + o.minutes * 60_000;
   await vt.runTo(end);
   sweep.stop();
   let minArrivalGapMs = Infinity;
   for (let i = 1; i < arrivals.length; i++) minArrivalGapMs = Math.min(minArrivalGapMs, arrivals[i].at - arrivals[i - 1].at);
-  return { arrivals, refused: arrivals.filter((a) => a.status === 429).length, minArrivalGapMs, answered, viewport };
+  return { arrivals, refused: arrivals.filter((a) => a.status === 429).length, minArrivalGapMs, answered, viewport,
+    views, turnsRefused: budget.stats(vt.t).refused, gaveWay: budget.stats(vt.t).gave_way, sweepSent: arrivals.filter((a) => a.who === "sweep").length };
 }
