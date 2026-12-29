@@ -1474,6 +1474,11 @@
    "route": "/api/data/snow-depth",
    "note": "server/snotelStations.ts, NRCS AWDB hourly poll, 30 daily values in memory"
   },
+  "ocean_salinity": {
+   "source": "server-live",
+   "route": "/api/data/ocean-salinity",
+   "note": "server/oceanSalinity.ts blends NASA SMAP and NOAA CFSv2 on demand, at most every 6 h; its dates are on the legend and the card"
+  },
   "sst": {
    "source": "client",
    "provider": "gibs.earthdata.nasa.gov",

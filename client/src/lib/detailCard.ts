@@ -73,27 +73,9 @@ export interface TripLike {
   max_alt_m?: number | null;
 }
 
-/** Flights only (ground logs are counted, never listed), newest first. */
-export function flightsOf<T extends TripLike>(trips: T[]): T[] {
-  return trips.filter((t) => t.is_flight !== false).slice().sort((a, b) => b.start_t - a.start_t);
-}
-
 /** The rows on screen: the newest TRIPS_PREVIEW, or every flight once "Show all" is on. */
 export function visibleTrips<T>(flights: T[], showAll: boolean): T[] {
   return showAll ? flights : flights.slice(0, TRIPS_PREVIEW);
-}
-
-/** "1h05" / "42m" — durations are lower bounds (thinned sampling). */
-export function fmtTripDuration(durationS: number): string {
-  const m = Math.max(0, Math.round(durationS / 60));
-  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}` : `${m}m`;
-}
-
-/** "KSEA → KAUS ✓" when both airports are known, else null. */
-export function tripRoute(t: TripLike): string | null {
-  const a = t.from_airport?.id, b = t.to_airport?.id;
-  if (!a || !b) return null;
-  return `${a} → ${b}${t.verified ? " ✓" : ""}`;
 }
 
 /** "Show all 23 flights" / "Show fewer" — null when there is nothing more. */

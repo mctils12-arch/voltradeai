@@ -3235,6 +3235,41 @@
    }
   },
   {
+   "id": "ocean_salinity",
+   "name": "Ocean salinity (NASA satellite, NOAA model)",
+   "kind": "raw",
+   "status": "live",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "modelled",
+    "note": "the satellite reads the top centimetres of the sea, the model gives 5 m down; drawn at the surface"
+   },
+   "group": "environmental",
+   "costTier": "light",
+   "source": "NASA SMAP sea surface salinity, JPL CAP 8-day running mean (PO.DAAC, via GIBS), and NOAA NCEP CFSv2 ocean model (AWS Open Data); both US public domain",
+   "description": "How salty the sea is at its surface, in grams of salt per kilogram of seawater (the ocean averages about 35), as a color over open water. An estimate, not a reading at each place: NASA's SMAP satellite (an 8-day average, published about two weeks later) in warm open water, NOAA's ocean model near the poles, in enclosed seas and where the two disagree by more than 1 to 2. The Black Sea and the Caspian are left blank because neither source reads them. Tap the water for its value, which source it comes from and the date. Values measured in the water are on the cards of the Argo floats (Underwater sensors). As-is display, no predictive claim.",
+   "field": true,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "dated-daily",
+    "latencyDays": 13
+   },
+   "renderKind": "raster-field",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (NASA open data, NOAA)",
+    "commercialOk": true,
+    "updateFreq": "model every 6 h; satellite daily, about 13 days behind",
+    "resolution": "0.25 degree grid (satellite); 1 degree model",
+    "coverage": "global ocean, no Black Sea or Caspian",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "sst",
    "name": "Sea surface temperature (GHRSST MUR, GIBS)",
    "kind": "raw",

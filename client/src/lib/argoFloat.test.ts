@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { niceAxis, profileChart, profileColor, PROFILE_RAMP, trackBounds, trackGeoJson, trackKm, unwrap, type ArgoFix } from "./argoFloat";
+import { latestReading, niceAxis, profileChart, profileColor, PROFILE_RAMP, trackBounds, trackGeoJson, trackKm, unwrap, type ArgoFix } from "./argoFloat";
 import { sensorDetail } from "./oceanSensors";
 const fix = (c: number, lat: number, lon: number): ArgoFix => ({ c, t: "2026-12-01T00:00:00Z", lat, lon });
 
@@ -30,4 +30,12 @@ test("only a float's card asks for a track", () => {
   const doc = { rows: [{ k: "float", id: "4904000", lat: 1, lon: 1, src: "argo" }, { k: "pressure", id: "46407", lat: 1, lon: 1, src: "ndbc-dart" }] } as any;
   assert.equal(sensorDetail(0, doc)!.argoId, "4904000");
   assert.equal(sensorDetail(1, doc)!.argoId, undefined);
+});
+
+test("latest reading: the newest dive with data, near the surface and at depth; a depth it missed is left out", () => {
+  const p = (c: number, d: number[], temp: (number | null)[], sal: (number | null)[]) => ({ c, t: `2026-12-${10 + c}T00:00:00Z`, lat: 0, lon: 0, p: d, temp, sal });
+  const r = latestReading([p(1, [1, 100], [20, 15], [35, 35]), p(2, [1, 5, 98, 500, 1003, 1990], [21, 21.1, 16, 8, 4, 2.4], [null, 35.2, 35.4, 34.8, 34.5, null]), p(3, [2], [null], [null])])!;
+  assert.equal(r.c, 2);
+  assert.deepEqual(r.rows.map((q) => [q.depthDbar, q.sal]), [[5, 35.2], [98, 35.4], [1003, 34.5], [1990, null]]);
+  assert.equal(latestReading([]), null);
 });
