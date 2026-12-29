@@ -117,10 +117,15 @@ export function buildAircraft(sp0, hi = 1) {
   const pane = (c, grow, off, rings, per) => {
     const uv = (u0, v) => { const u = c.front ? u0 * Math.abs(u0) : u0, z = lerp(lerp(c[0][1], c[1][1], u), lerp(c[3][1], c[2][1], u), v); if (c.abs) { const [a0, a1, a2, a3] = c.abs; const zf = ws.all ? Math.max(c[0][1], lerp(c[0][1], c[3][1], v)) : z; return [lerp(c.front ? sAt(zf) + post(zf) : lerp(a0, a3, v), lerp(a1, a2, v), u) - sAt(z), z]; } return [lerp(c.front ? post(z) : lerp(c[0][0], c[3][0], v), lerp(c[1][0], c[2][0], v), u), z]; };
     const w = Math.hypot(c.abs && !c.front ? c.abs[1] - c.abs[0] : c[1][0] - c[0][0], 0.001) + 0.001, h = Math.abs(c[3][1] - c[0][1]) + 0.001, r = Math.min(0.075, w * 0.3, h * 0.24), G = [], rim = [];
-    for (let e = 0; e < 4; e++) { // quarter arcs joined by straight runs, both cut fine enough to follow the skin
-      const cx = e === 0 || e === 3 ? w - r : r, cy = e < 2 ? h - r : r, R = r + grow, at = (a) => [cx + Math.cos(a) * R, cy + Math.sin(a) * R], n = Math.max(2, per);
-      for (let i = 0; i <= 3; i++) rim.push(at((e + i / 3) * Math.PI / 2));
-      const p = rim.at(-1), g = e % 2 ? h - 2 * r : w - 2 * r, d = [[-1, 0], [0, -1], [1, 0], [0, 1]][e]; for (let i = 1; i < n; i++) rim.push([p[0] + d[0] * g * i / n, p[1] + d[1] * g * i / n]);
+    // quarter arcs joined by straight runs, both cut fine enough to follow the skin; a one-piece windshield keeps
+    // its corners square on the centreline, where its two halves meet, or a notch shows in the middle of its edge
+    const arcs = [0, 1, 2, 3].map((e) => {
+      const rr = c.front && ws.all && (e === 1 || e === 2) ? 0.001 : r, cx = e === 0 || e === 3 ? w - rr : rr, cy = e < 2 ? h - rr : rr;
+      return [0, 1, 2, 3].map((i) => [cx + Math.cos((e + i / 3) * Math.PI / 2) * (rr + grow), cy + Math.sin((e + i / 3) * Math.PI / 2) * (rr + grow)]);
+    });
+    for (let e = 0; e < 4; e++) {
+      const p = arcs[e][3], q = arcs[(e + 1) % 4][0], n = Math.max(2, per);
+      rim.push(...arcs[e]); for (let i = 1; i < n; i++) rim.push([lerp(p[0], q[0], i / n), lerp(p[1], q[1], i / n)]);
     }
     for (let k = 0; k <= rings; k++) {
       const row = [], t = k / rings;
