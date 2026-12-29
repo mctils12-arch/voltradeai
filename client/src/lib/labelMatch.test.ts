@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { installLabelMatch, NumberPool } from "./labelMatch.ts";
+import { asText, installLabelMatch, NumberPool } from "./labelMatch.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -153,6 +153,28 @@ test("far faster where it hurts: the widest tile over many finer ones", () => {
   assert.ok(ours < stock / 2, `${ours.toFixed(1)} ms against ${stock.toFixed(1)}`);
 });
 
+test("a new tile under one that holds a whole country: the same numbers as MapLibre, in a small part of the time", () => {
+  // like the power plants: 14,000 symbols of 8 kinds on a few hundred grid points of the widest tile, which stays while others come
+  const pts = points(14_000, 8, 0.02).map(([x, y, k]): P => [0.3 + x * 0.12, 0.4 + y * 0.08, k]);
+  const run = (M: Any, ours: boolean) => {
+    const index = new M.CrossTileSymbolIndex(), undo = ours ? installLabelMatch({ style: { crossTileSymbolIndex: index } }) : () => undefined, wide = T(M, 4, 0, 0, 0, pts, 0), out: number[][] = [];
+    index.addLayer({ id: "p" }, [wide], 0);
+    let ms = 0;
+    for (const z of [8, 9, 10, 8]) {
+      const n = 2 ** (z - 4), fine: Any[] = [];
+      for (let x = Math.floor(0.3 * n); x <= 0.42 * n; x++) for (let y = Math.floor(0.4 * n); y <= 0.48 * n; y++) fine.push(T(M, z, x, y, 0, pts, 0));
+      const t0 = performance.now(); index.addLayer({ id: "p" }, [wide, ...fine], 0); ms += performance.now() - t0;
+      for (const t of fine) out.push(numbers(t));
+    }
+    undo();
+    return { ms, out };
+  };
+  const stock = run(S, false), ours = run(O, true);
+  assert.ok(ours.out.reduce((a, o) => a + o.length, 0) > 50_000);
+  assert.deepEqual(ours.out, stock.out);
+  assert.ok(ours.ms < stock.ms / 2.5, `${ours.ms.toFixed(1)} ms against ${stock.ms.toFixed(1)}`);
+});
+
 test("undone, or without the internals it stands on, MapLibre is as it was; and the page switches it on", () => {
   const index = new O.CrossTileSymbolIndex(), undo = installLabelMatch({ style: { crossTileSymbolIndex: index } }), t = T(O, 5, 0, 0, 0, points(500, 2), 0);
   index.addLayer({ id: "p" }, [t], 0);
@@ -169,4 +191,9 @@ test("undone, or without the internals it stands on, MapLibre is as it was; and 
   assert.match(source, /roundingFactor = 512 \/ EXTENT \/ 2;/); assert.match(source, /KDBUSH_THRESHHOLD = 128;/);
   assert.match(readFileSync(join(ML, "symbol/symbol_layout.ts"), "utf8"), /anchor\.x < 0 \|\| anchor\.x >= EXTENT \|\| anchor\.y < 0 \|\| anchor\.y >= EXTENT/, "no symbol outside its tile");
   assert.match(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../pages/datamap.tsx"), "utf8"), /installLabelMatch\(map\);/);
+});
+
+test("asText orders numbers as their text does", () => {
+  const n = [0, 1, 2, 9, 10, 11, 19, 20, 99, 100, 101, 109, 110, 127, 999, 1000, 1001, 9999, 10_000, 12_345, 14_137, 99_999, 100_000, 123_456, 999_999, 1_000_000, 9_999_999, ...Array.from({ length: 400 }, () => Math.floor(10 ** (rnd() * 7)))];
+  for (const a of n) for (const b of n) assert.equal(asText(a) < asText(b), `${a}` < `${b}`, `${a} ${b}`);
 });

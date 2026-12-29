@@ -24,6 +24,10 @@ import { applyFeatureCap } from "../render/layerContract.js";
 export const VESSEL_3D_MIN_ZOOM = 11;
 export const VESSEL_HI_ZOOM = 12;
 const PLAN_MS = 300;
+/** the open ship glides to its next report for this long, evenly; the view that holds it goes the same way */
+export const SHIP_GLIDE_MS = 900;
+/** further than this between two reports is no sailing: it is simply there */
+const GLIDE_MAX_M = 2500;
 /** Law IV: the server caps a poll at 15,000 ships */
 export const maxFeatures = 15_000;
 export const vramBudget = 14; // MB: 28 class meshes, up to three close-up ones, instances
@@ -43,6 +47,14 @@ export function buildShips(rows: readonly VesselRow[]): Ship[] {
   }
   return out;
 }
+
+/** Pure: near enough to its last report to glide there */
+export function glides(a: { mercX: number; mercY: number }, b: { mercX: number; mercY: number }): boolean {
+  const lat = 2 * Math.atan(Math.exp(Math.PI * (1 - 2 * b.mercY))) - Math.PI / 2;
+  return Math.hypot(a.mercX - b.mercX, a.mercY - b.mercY) * 40_075_017 * Math.cos(lat) < GLIDE_MAX_M;
+}
+
+const lonLatOf = (s: { mercX: number; mercY: number }) => ({ lon: s.mercX * 360 - 180, lat: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * s.mercY))) * 180) / Math.PI - 90 });
 
 const NO_TINT = [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]] as const;
 const _clip = new Float64Array(3);
@@ -84,21 +96,25 @@ export class VesselLayer implements CustomLayerInterface {
   private covered = false;
   private fails = 0;
   private readonly onCovered?: (all: boolean, selected: string | null) => void;
+  private readonly onGlide?: (at: { lon: number; lat: number }) => void;
   private readonly one = new CraftField();
   private readonly smooth = new SmoothPass();
   private selected: string | null = null;
   private shown: string | null = null; // the selected ship, while its own large model is on the map
 
-  constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; }
+  constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void; /** each frame of the open ship's glide to a new report: where it is drawn */ onGlide?: (at: { lon: number; lat: number }) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; this.onGlide = opts.onGlide; }
 
   onAdd(map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.map = map; this.gl = gl; }
   onRemove(_m: MapLibreMap | null, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.map = null; }
   dispose(): void { const gl = this.gl; this.gl = null; if (gl) this.onRemove(null, gl); this.ships = []; }
 
   setVessels(rows: readonly VesselRow[]): void {
+    const was = this.selectedNow();
     const kept = applyFeatureCap("vessels-3d", rows as VesselRow[], { maxFeatures }, (v) => Number(v.len) || 0).kept;
     this.ships = buildShips(kept);
     this.models = new Set(this.ships.map((s) => s.model));
+    const to = this.selectedShip();
+    this.glide = was && to && (was.mercX !== to.mercX || was.mercY !== to.mercY) && glides(was, to) ? { x: was.mercX, y: was.mercY, t0: performance.now() } : null;
     this.planAt = -1e9; this.planKey = ""; this.fails = 0;
     this.map?.triggerRepaint();
   }
@@ -108,15 +124,26 @@ export class VesselLayer implements CustomLayerInterface {
   /** the ship whose card is open (null = none), and its Inspect size */
   setSelected(mmsi: string | null): void {
     if (mmsi === this.selected) return;
-    this.selected = mmsi; this.planAt = -1e9; this.planKey = "";
+    this.selected = mmsi; this.glide = null; this.planAt = -1e9; this.planKey = "";
     this.map?.triggerRepaint();
   }
+  private glide: { x: number; y: number; t0: number } | null = null;
+  private selectedShip(): Ship | undefined { return this.selected ? this.ships.find((x) => x.id === this.selected) : undefined; }
+  /** the open ship where it is drawn now: on its way from its last report to the newest */
+  private selectedNow(): Ship | undefined {
+    const s = this.selectedShip(), g = this.glide;
+    if (!s || !g) return s;
+    const k = (performance.now() - g.t0) / SHIP_GLIDE_MS;
+    if (k >= 1) { this.glide = null; return s; }
+    return { ...s, mercX: g.x + (s.mercX - g.x) * k, mercY: g.y + (s.mercY - g.y) * k };
+  }
+  /** its newest report, not where it is drawn on the way there */
   getSelectedLonLat(): { lon: number; lat: number } | null {
-    const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
-    return s ? { lon: s.mercX * 360 - 180, lat: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * s.mercY))) * 180) / Math.PI - 90 } : null;
+    const s = this.selectedShip();
+    return s ? lonLatOf(s) : null;
   }
   /** its length, metres (its broadcast one, or its class's) */
-  getSelectedLengthM(): number | null { return (this.selected && this.ships.find((x) => x.id === this.selected)?.lengthM) || null; }
+  getSelectedLengthM(): number | null { return this.selectedShip()?.lengthM || null; }
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
   /** how long it is on screen, CSS px (0 = its symbol) */
@@ -126,8 +153,9 @@ export class VesselLayer implements CustomLayerInterface {
   private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
-    const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
+    const gliding = !!this.glide, s = this.selectedNow();
     const wake = () => { this.map?.triggerRepaint(); };
+    if (gliding && s) { wake(); this.onGlide?.(lonLatOf(s)); }
     if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
     const zoom = this.map?.getZoom() ?? 0, mpp = metresPerPx(zoom, this.map?.getCenter().lat ?? 0), floor = selectedPx(zoom, freeShortSide(this.map), 0, mpp);
     const weak = (globalThis as { __vtDeviceTier?: TierReading }).__vtDeviceTier?.tier === "minimal";
@@ -137,7 +165,7 @@ export class VesselLayer implements CustomLayerInterface {
     if (!this.one.size) return false;
     this.shownPx = px;
     this.paintSelected = () => this.smooth.at(gl, this.frame, { mercX: s.mercX, mercY: s.mercY, altZ: 0 }, px * cssPixelRatio(this.map, gl.drawingBufferWidth || 1) * 2.2, DEPTH_SLICE_NEAR, wake, () =>
-      this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }));
+      this.one.draw(gl, args, this.map, this.frame, { bandColors: NO_TINT, dateMs: Date.now() }), this.one.boxOf(gl, this.map, this.frame, { dateMs: Date.now() }));
     return true;
   }
 

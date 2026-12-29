@@ -53,7 +53,7 @@ wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/
 - `facades.py FOLDER` renders the 27 wall types of `client/src/lib/city3d/kits.ts` with Blender's path tracer (`pip install bpy`,
   no graphics card needed): original work, no photo textures. `pack_looks.py FOLDER` packs them into `client/public/city3d/looks/`.
 
-### Real photos on the walls (Midtown, the City of London, Canary Wharf, Uptown Charlotte)
+### Real photos on the walls (Midtown, Lower Manhattan, the City of London, Canary Wharf, Uptown Charlotte)
 
 `shared/cityPhotoSets.ts` lists openly licensed photos (paid use allowed with credit, no share-alike), where each was taken
 from, and the places that have changed since. The map lays them back onto the buildings (`client/src/lib/city3d/photo.ts`);
@@ -61,7 +61,7 @@ the site fetches each photo from Wikimedia Commons once and serves its own copy 
 Each is kept 3,840 x 3,840, packed for the graphics card in the visitor's own browser (`bc7.ts`, `photoWorker.ts`): a byte a dot
 in place of four. A card that cannot read those gets 2,048 x 2,048 as before.
 
-- A piece of wall no photo shows repeats what is seen of the same building, else it stays drawn. Midtown's photos are from 2009 to 2023. London's seven are from one airship flight in July 2026, the City's towers all seen from the south: their north sides repeat what is seen of the same building. A photo taken from the water is not used under 26 m, where boats, piers and trees stand in front, and there sky counts as sky only where it is plain: glass towers are as blue. `right` leaves out the edge of a photo where a tree stands in front.
+- A piece of wall no photo shows repeats what is seen of the same building, else it stays drawn. Midtown's photos are from 2009 to 2023. London's seven are from one airship flight in July 2026, the City's towers all seen from the south: their north sides repeat what is seen of the same building. Lower Manhattan's are from the rivers (2023) and one helicopter (2018); its north sides repeat too. A photo taken from the water is not used under 26 m, where boats, piers and trees stand in front, and there sky counts as sky only where it is plain: glass towers are as blue. `right` leaves out the edge of a photo where a tree stands in front.
 - To add a photo: note its position, view and focal length from its details, then line up eight or more roof corners of known
   buildings until they sit within about a building's edge of the picture, and list newer buildings as gaps.
 
@@ -72,3 +72,9 @@ keep their real roof shapes (`VTM1`, `solid_tile.py`, read by `solidTile.ts`). T
 `/tiles-r2/city3d/nl/` (`server/cityTiles.ts`) and reads the list in pieces (`regions.ts`). Until `index_parts.json` is in
 the bucket nothing shows, and nothing is broken. A trial writes `test_index_parts.json`, which the site never reads.
 Sources: 3DBAG (CC BY 4.0), Beeldmateriaal photos (CC BY 4.0), AHN heights (CC0). Wall colors and windows are estimated.
+
+## The sign-in page's night city
+
+`night/` draws Uptown Charlotte after dark from the same tiles: `render.mjs` draws, `finish.py` adds the glow and writes
+`client/src/assets/night-city-*.webp`, and prints the window list kept in `client/src/lib/nightCity.ts`. Only the county and
+laser-scan buildings are used, not the OpenStreetMap ones. Which windows are lit is made up.

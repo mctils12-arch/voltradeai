@@ -278,6 +278,7 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
   assert.notEqual(InViewTiles.prototype.getRenderableIds, stock);
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let kept = 0; const others = new Set<object>();
   const newTile = () => { const z = 3 + Math.floor(rnd() * 3), n = 2 ** z;
     const t = { tileID: new OverscaledTileID(z, 0, z, Math.floor(rnd() * n), Math.floor(rnd() * n)), ok: true, fading: false, isRenderable(s?: boolean) { return this.ok && (!!s || !this.fading); } };
     return t; };
@@ -291,12 +292,21 @@ test("tile order: the same answers as MapLibre through a random run of tiles, fa
       else if (r < 0.57) m.bearing = rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1e-9 : rnd() * 6; // rows level with the screen, and a hair off
       else if (r < 0.75) m.bearing += (rnd() - 0.5) * 0.05; // a small turn, as while flying
       else if (r < 0.76) m._inViewTiles.handleWrapJump(rnd() < 0.5 ? 1 : -1);
+      if (rnd() < 0.5) assert.deepEqual(m._inViewTiles.getAllTiles(), Object.values(m._inViewTiles._tiles)); // others ask for the plain list too
       for (const s of [undefined, true]) {
         const want = stock.call(m._inViewTiles, m.bearing, s);
         assert.deepEqual(m._inViewTiles.getRenderableIds(m.bearing, s), want);
         assert.deepEqual(m.getVisibleCoordinates(s).map((c) => (c as { key: string }).key), want);
       }
+      // a round of label placement: the list of the tiles, nearest zoom first, as style._updatePlacement writes it
+      const labelTiles = () => m.getRenderableIds(true).map((id) => m._inViewTiles.getTileById(id)).sort((a, b) => (b.tileID.overscaledZ - a.tileID.overscaledZ) || (a.tileID.isLessThan(b.tileID) ? -1 : 1));
+      const listed = labelTiles(), given = order.placing(labelTiles);
+      assert.ok(given.length === listed.length && given.every((t, k) => t === listed[k]), `list ${i}`);
+      assert.equal(order.placing(labelTiles), given, "made once");
+      if (i % 3 === 0) { m.bearing += 1; if (order.placing(labelTiles) === given) kept++; m.bearing -= 1; } else if (given.length) others.add(given);
     }
+    assert.equal(kept, 1000, "a turn of the map leaves the list alone");
+    assert.ok(others.size > 500, "and a tile that came, went or changed makes a new one");
     m._inViewTiles.getRenderableIds().length = 0;
     assert.ok(m._inViewTiles.getRenderableIds(0, true).length > 0, "callers get a copy");
     const list = m.getVisibleCoordinates(true); list.reverse(); list.length = 1;
@@ -404,7 +414,7 @@ test("label index: tiles of the last frame are left alone; a new tile, new conte
   let looked = 0;
   const stock = r.index.addLayer.bind(r.index);
   r.index.addLayer = function (...a: unknown[]) { looked++; return stock(...a); };
-  const undo = rememberLabelTiles({ style: { crossTileSymbolIndex: r.index } });
+  const undo = rememberLabelTiles({ style: { crossTileSymbolIndex: r.index } }), kept = r.index.layerIndexes;
   const run = (tiles = r.tiles, lng = -90) => r.index.addLayer(r.layer, [...tiles], lng);
   assert.equal(run(), true);
   assert.equal(run(), false);
@@ -416,9 +426,20 @@ test("label index: tiles of the last frame are left alone; a new tile, new conte
   assert.equal(run([r.tiles[0]]), true, "a tile left");
   run([r.tiles[0]], 269);
   assert.equal(looked, 4, "one world further");
+  // an index of a layer that is gone goes with it, whatever was asked before
+  const order = ["other", "L"], has = () => Object.keys(r.index.layerIndexes).join();
+  r.index.pruneUnusedLayers(order); r.index.pruneUnusedLayers(order);
+  assert.equal(has(), "L");
+  order.pop();
+  r.index.pruneUnusedLayers(order);
+  assert.equal(has(), "");
+  order.push("L"); r.index.pruneUnusedLayers(order); run();
+  assert.equal(has(), "L");
+  assert.equal(r.index.layerIndexes, kept);
+  looked = 0;
   undo();
   run(); run();
-  assert.equal(looked, 6);
+  assert.equal(looked, 2);
 });
 
 test("labels: written tiles are identical to MapLibre's through rounds of fades, and settled tiles are not rewritten", async () => {
@@ -620,6 +641,10 @@ test("contract with the installed maplibre-gl: the pieces these stand on", () =>
   assert.match(ml("geo/projection/mercator_transform.ts"), /Return value is thrown away/);
   // F and G
   assert.match(index, /if \(layerIndex\.addBucket\(tile\.tileID, symbolBucket, this\.crossTileIDs\)\) \{/);
+  // E: what a round of placement does with a source's label tiles, the only place that asks for them by name
+  assert.match(style, /tileManager\.getRenderableIds\(true\)\s*\.map\(\(id\) => tileManager\.getTileByID\(id\)\)\s*\.sort\(\(a, b\) => \(b\.tileID\.overscaledZ - a\.tileID\.overscaledZ\) \|\| \(a\.tileID\.isLessThan\(b\.tileID\) \? -1 : 1\)\);/);
+  assert.equal([...style.matchAll(/getRenderableIds\(/g)].length, 1);
+  assert.match(index, /pruneUnusedLayers\(usedLayers: string\[\]\) \{\s*const usedLayerMap = \{\};/);
   assert.match(style, /this\.placement = this\.pauseablePlacement\.commit\(now\(\)\);/);
   assert.match(placement, /this\.opacities\[crossTileID\] = opacityState;/);
   // H: the depth picture is the only part made during a draw
@@ -633,6 +658,6 @@ test("contract with the installed maplibre-gl: the pieces these stand on", () =>
 
 test("datamap installs it after the many-layers fixes, on the same map", () => {
   const at = (s: string) => { const i = datamap.indexOf(s); assert.ok(i > 0, s); return i; };
-  assert.ok(at("installLoadedMap(map)") > at("installPlacementPace(map)"));
+  assert.ok(at("installLoadedMap(map)") > at("installPlacementPace(map, undefined, { movingMs"));
   assert.ok(at("installLoadedMap(map)") > at("installSourceUpdateBudget(map"));
 });

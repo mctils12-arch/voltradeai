@@ -5,6 +5,7 @@ import { backSteps } from "./back";
 import { airportFeatures, airportLayers } from "./airportNames";
 import { airportName, airportRows, fieldsJson, filedEnds, findAirports, shortCode, type AirportRow } from "./airports";
 import { legOf, legWords, myFleet, openTrip, recorded, stops, tripState, tripTime, tripWords, type MyPlane } from "./myFleet";
+import { AIR_MODEL_IDS } from "../lib/models/airTypes";
 import { pictureOf, typeOfModel } from "./pictures";
 import { SCREENS } from "./screens";
 import { planePageHtml } from "../../../script/planePage";
@@ -43,7 +44,7 @@ test("the page has a name, an icon and a manifest of its own for a home screen, 
   assert.equal(m.display, "standalone"); assert.equal(m.scope, "/planeapp/"); assert.equal(m.start_url, "/planeapp/");
   for (const i of m.icons) assert.ok(existsSync(`client/planeapp/public/${i.src}`), i.src);
   assert.throws(() => planePageHtml("<title>x</title>"), /no longer has/);
-  assert.match(readFileSync("script/build.ts", "utf8"), /await writePlanePage\("dist\/public"\)/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /path="\/planeapp\/:rest\*" component=\{PlanesPage\}/);
+  assert.match(readFileSync("script/build.ts", "utf8"), /await writePlanePage\("dist\/public"\)/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /path="\/planeapp\/:rest\*" component=\{PlanesRoute\}/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /const PlanesRoute = \(\) => <RequireAccount leave>/);
   for (const id of ["fleet", "schedule", "planes", "stops", "days", "addForm"]) assert.ok(SCREENS.includes(`id="${id}"`), id);
 });
 
@@ -133,6 +134,7 @@ test("each flight once, from take-off to landing: the time parked between two of
   const s = stops(fleetOf("TST1"), new Map(), []); assert.equal(s.length, 1); assert.equal(s[0].t, now - 10_000_000); assert.equal(s[0].state, "air"); assert.equal(stops(fleetOf("OTHER"), new Map(), []).length, 2);
 });
 test("each picture a card can ask for is there", () => {
+  assert.deepEqual(AIR_MODEL_IDS.filter((id) => !existsSync(`client/planeapp/public/craft/${id}.webp`)), [], "a new model needs its picture: npx tsx --tsconfig tsconfig.json scripts/planeapp_pictures.ts <id>");
   for (const t of ["FA7X", "GLF6", "GA6C", "PC12", "A321", "B38M", "C172", "H60"]) { const p = pictureOf(t); if (p) assert.ok(existsSync(`client/planeapp/public/${p.replace("/planeapp/", "")}`), `${t}: ${p}`); }
   assert.ok(pictureOf("FA7X") && pictureOf("GLF6") && pictureOf("PC12")); assert.equal(pictureOf(""), null); assert.equal(typeof typeOfModel("Falcon 7X"), "string");
 });

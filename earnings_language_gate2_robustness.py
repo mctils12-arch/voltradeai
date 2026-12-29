@@ -11,7 +11,7 @@ survives the checks CLAUDE.md REASONING STANDARD #2/#4/#8 demand:
 Verdict: REPLICATES only if the pooled permutation p < 0.05 AND every month
 with n >= MIN_MONTH_N has a same-signed Spearman >= 0.05; else FRAGILE.
 
-Usage:
+Usage (DIAG_TOKEN in the environment: the address needs an account or that token):
   python3 scripts/earnings_language_gate2.py \
       --api-url "https://voltradeai.com/api/data/earnings-language/history?days=90" \
       --out g2.json   # NB: --days is ignored on the API path; put ?days=90 in the URL
