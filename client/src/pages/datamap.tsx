@@ -160,7 +160,9 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
+import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
 import { heldGl } from "@/lib/glContexts";
@@ -1273,7 +1275,7 @@ const LAYER_GROUP: Record<string, string> = {
   storm_reports: "environmental",
   hurricanes: "environmental",
   lightning: "environmental",
-  spaceweather: "environmental", meteors: "environmental",
+  spaceweather: "environmental", radiation_belts: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
@@ -2515,7 +2517,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2665,6 +2667,13 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.radiation_belts && (
+                  <>
+                    <span className="vt-legend-chip"><i style={{ background: "#ff9a4d" }} /> Inner belt: fast protons</span>
+                    <span className="vt-legend-chip"><i style={{ background: "#59b8ff" }} /> Outer belt: fast electrons</span>
+                    <span className="vt-legend-note">radiation trapped by Earth's magnetic field, at true height. How bright each belt is comes from what three NOAA and partner satellites counted: GOES today, MetOp-B and MetOp-C a few days back. NASA's AE-8/AP-8 average model fills in between them. The wisps are for looks.</span>
                   </>
                 )}
                 {enabled.surfacewater && (
@@ -2969,6 +2978,7 @@ const LegendPanel = memo(function LegendPanel({
                   </span>
                 ))}
                 <span className="vt-legend-note">chips decode OUR depth tint (drawn at low opacity); the dominant coloring + ridge texture beneath is GEBCO_2024 shaded relief (15 arc-sec) with its own depth palette — ship soundings + satellite-gravity interpolation; indicative depths, not for navigation · land shows GEBCO's hypsometric tint while drained · turn on Terrain (3D relief) to make the basins physically sink</span>
+                {enabled.submarine_cables && <span className="vt-legend-note">Cables lie at their real depth under clear water: tilt the map and zoom in to see it. The depth is the sea floor's, from NOAA's public ETOPO1 model at each point of the mapped route; the exact depth of a cable isn't published, and it lies on the floor or just under it. Heights are stretched by the terrain setting; the numbers are true.</span>}
               </div>
             </div>
           )}
@@ -4601,6 +4611,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       return { ...s, [id]: { status, count, note } };
     });
   }, []);
+  useRadiationBelts({ mapRef, mapReady, enabled: !!enabled.radiation_belts, spaceActiveRef, spaceHandleRef, setStatus, poll: pollWhenVisible });
+  useCableDepth({ mapRef, mapReady, enabled: !!(enabled.seafloor && enabled.submarine_cables) });
   useEffect(() => {
     const iv = window.setInterval(() => {
       setRuntime((s) => {
@@ -17903,6 +17915,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
   };
   const interfaceIcon = (id: string) =>
+    id === "radiation_belts" ? <Orbit size={15} /> :
     id === "imagery" ? <Satellite size={15} /> :
     id === "space_junk" ? <Trash2 size={15} /> :
     id === "terrain" ? <Mountain size={15} /> :
