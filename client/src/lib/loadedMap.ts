@@ -46,6 +46,8 @@
 //     drawn a tile at a time, not one by one.
 //  N. depthsAtHalfSize() (./groundDepth.ts): the 3D ground's unseen depth
 //     picture at half size.
+//  O. skipEmptyLayers() (./emptyLayers.ts): a layer whose source has a tile
+//     here but nothing of that layer in it is passed over, its mask too.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
@@ -56,6 +58,7 @@ import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
 import { installGroundPictures } from "./groundPictures.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
+import { skipEmptyLayers } from "./emptyLayers.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -739,7 +742,7 @@ interface HeightView { getAllTiles?(): HeightTile[] }
 export function installLoadedMap(map: unknown): Restore {
   const m = map as MapLike | null;
   if (!m?.style || !m.painter) return none;
-  const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter)];
+  const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter), skipEmptyLayers(m.painter)];
   let ground: ReturnType<typeof terrainDataOnce> | null = null;
   let terrain = false, heights = false, labels = false, icons = false, order: TileOrder | null = null;
   const painter = m.painter, stock = painter.render;
