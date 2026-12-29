@@ -63,9 +63,12 @@ test("skewClock: the page's clock reads later by the given amount and still runs
   g.window = globalThis;
   try {
     skewClock(150_000);
-    const a = Date.now() - Real.now();
+    // the real clock is read first: the other way round it may tick in between, and the page reads 1 ms short
+    let real = Real.now();
+    const a = Date.now() - real;
     assert.ok(a >= 150_000 && a < 150_050, `Date.now() is ${a} ms ahead (150,000)`);
-    const b = new Date().getTime() - Real.now();
+    real = Real.now();
+    const b = new Date().getTime() - real;
     assert.ok(b >= 150_000 && b < 150_050, `new Date() is ${b} ms ahead (150,000)`);
     assert.equal(new Date(5).getTime(), 5);
     assert.equal(new Date(2026, 0, 2).getDate(), 2);
