@@ -59,6 +59,8 @@ REGIONS = {
     "powergrid_europe": ("EU_COUNTRIES", "power_europe.pmtiles"),
     "powergrid_asia": ("AS_COUNTRIES", "power_asia.pmtiles"),
 }
+# in the bucket and in the dataset, but read by scripts/build_grid_overview.sh instead of by the map
+BUILD_ONLY = {"powergrid_us": {"power_tn.pmtiles"}}
 HIFLD = ["power_hifld.pmtiles", "power_hifld_sub.pmtiles", "power_hifld_plants.pmtiles"]
 
 
@@ -71,7 +73,7 @@ def archives_by_region(src=None):
         if not m:
             raise ValueError(f"{const} not found in datamap.tsx")
         files = re.findall(r'file:\s*"(power_[a-z0-9_]+\.pmtiles)"', m.group(1))
-        out[ds] = sorted(set(files) | {rollup})
+        out[ds] = sorted(set(files) | {rollup} | BUILD_ONLY.get(ds, set()))
     out["powergrid_hifld"] = list(HIFLD)
     return out
 

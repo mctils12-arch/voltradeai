@@ -158,7 +158,7 @@
   "powergrid": {
    "source": "row",
    "row": "dataset:powergrid_us",
-   "note": "/tiles-r2/power_us.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_us.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files; the lines Tennessee's file had lost from a July 2026 OSM extract)"
   },
   "powergrid_hifld": {
    "source": "row",
@@ -388,7 +388,7 @@
   "powergrid_tn": {
    "source": "row",
    "row": "dataset:powergrid_us",
-   "note": "/tiles-r2/power_tn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_tn.pmtiles (committed; scripts/build_grid_overview.sh makes it from that dataset's power_tn.pmtiles and a July 2026 OSM extract)"
   },
   "powergrid_tx": {
    "source": "row",
@@ -433,7 +433,7 @@
   "powergrid_canada": {
    "source": "row",
    "row": "dataset:powergrid_canada",
-   "note": "/tiles-r2/power_canada.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_canada.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files)"
   },
   "powergrid_ca_ab": {
    "source": "row",
@@ -503,7 +503,7 @@
   "powergrid_southamerica": {
    "source": "row",
    "row": "dataset:powergrid_southamerica",
-   "note": "/tiles-r2/power_southamerica.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_southamerica.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files)"
   },
   "powergrid_sa_ar": {
    "source": "row",
@@ -573,7 +573,7 @@
   "powergrid_europe": {
    "source": "row",
    "row": "dataset:powergrid_europe",
-   "note": "/tiles-r2/power_europe.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles/grid_europe.pmtiles (committed; scripts/build_grid_overview.sh joins it from that dataset's region files)"
   },
   "powergrid_eu_al": {
    "source": "row",
@@ -818,7 +818,7 @@
   "powergrid_asia": {
    "source": "row",
    "row": "dataset:powergrid_asia",
-   "note": "/tiles-r2/power_asia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+   "note": "/tiles-r2/power_asia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset. Zooms 0-6 also /tiles/grid_asia_far.pmtiles (committed; scripts/build_grid_asia_far.sh, from a July 2026 OSM extract and MapYourGrid's simplified world lines)"
   },
   "powergrid_as_af": {
    "source": "row",

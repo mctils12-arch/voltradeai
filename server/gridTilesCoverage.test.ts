@@ -29,6 +29,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
+import { GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
@@ -60,7 +61,11 @@ test("the state+national+world power-grid tile corpus is referenced in datamap.t
   // The master US file and at least one real state file must both be present —
   // a regex that only matched country codes (or only the master) would still
   // clear >=50 without actually covering the "all 50 states + DC" claim.
-  assert.ok(files.has("power_us.pmtiles"), "master US power-grid tile (power_us.pmtiles) not referenced");
+  // 2026-12-27: the masters are named once, in GRID_FAMILIES; the US one is the
+  // committed grid_us.pmtiles (power_us.pmtiles had lost two thirds of its lines).
+  assert.match(src, /addGrid\("powergrid_us", GRID_FAMILIES\.us\.file,/, "the US master is not drawn from GRID_FAMILIES");
+  assert.equal(GRID_FAMILIES.us.file, "grid_us.pmtiles");
+  assert.ok(fs.existsSync(path.join(ROOT, "client", "public", "tiles", GRID_FAMILIES.us.file)), "master US power-grid tile is not committed");
   assert.ok(files.has("power_ak.pmtiles") || files.has("power_tx.pmtiles"), "no per-state power tile file found");
 });
 

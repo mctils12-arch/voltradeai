@@ -449,7 +449,7 @@ import { layerDescription, layerSource } from "@/lib/layerText";
 import { registerGridAreas, type GridAreaCard } from "@/lib/gridAreas";
 import { militaryCard, isInstallation } from "@/lib/militaryCard";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
-import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
+import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, highestOfTagExpression, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
 import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
@@ -502,7 +502,7 @@ import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
-import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+import { ASIA_FAR, GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { bootPlanesView, flightAt, planesOnly, planesStore, type PlaneToOpen, type PlanesHost } from "@/lib/planesPage";
@@ -1489,7 +1489,7 @@ const POWER_STATES = [
   { code: "ri", name: "Rhode Island", file: "power_ri.pmtiles" },
   { code: "sc", name: "South Carolina", file: "power_sc.pmtiles" },
   { code: "sd", name: "South Dakota", file: "power_sd.pmtiles" },
-  { code: "tn", name: "Tennessee", file: "power_tn.pmtiles" },
+  { code: "tn", name: "Tennessee", file: "grid_tn.pmtiles" }, // power_tn was thinned when it was cut; scripts/build_grid_overview.sh puts the lost lines back
   { code: "tx", name: "Texas", file: "power_tx.pmtiles" },
   { code: "ut", name: "Utah", file: "power_ut.pmtiles" },
   { code: "vt", name: "Vermont", file: "power_vt.pmtiles" },
@@ -10730,8 +10730,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    // voltage as a number; -1 = missing/unparseable (to-number fallback)
-    const V = ["to-number", ["get", "voltage"], -1] as any;
+    // voltage as a number: the highest circuit where the tag lists several ("345000;138000"); -1 = missing/unparseable
+    const V = highestOfTagExpression("voltage") as any;
     const isLine = ["match", ["get", "power"], ["line", "minor_line", "cable"], true, false] as any;
     // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width by voltage class
     // (zoom-only, one tier per class layer: the cheapest form); minor/untagged
@@ -10802,10 +10802,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             minzoom: 8, filter: ["all", isLine, ["<", V, 0]],
             paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW("unknown"), "line-opacity": PO, "line-dasharray": [2, 2] } });
       add({ id: `${src}-low`, type: "line", source: src, "source-layer": "power",
-            minzoom: 11, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000]],
-            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW("low"), "line-opacity": PO } });
+            // street lines (power=minor_line) wait for z11, as before: Nashville alone has 20,000 of them in one tile
+            minzoom: 10, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000], ["any", ["!=", ["get", "power"], "minor_line"], [">=", ["zoom"], 11]]],
+            paint: { "line-color": "rgba(203,213,225,0.8)", "line-width": PW("low"), "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
-            minzoom: 6, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
+            minzoom: 5, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
             paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
       add({ id: `${src}-hv`, type: "line", source: src, "source-layer": "power",
             filter: ["all", isLine, [">=", V, 230000]],
@@ -10817,7 +10818,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const p = plans[role.fam];
         // each sublayer's own minzoom, as declared above
         const own: Array<[string, number | undefined]> = [
-          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined], ["label", 10],
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 10], ["mv", 5], ["hv", undefined], ["label", 10],
         ];
         for (const [sub, mz] of own) {
           const id = `${src}-${sub}`;
@@ -10841,9 +10842,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (enabled.powergrid) {
       try {
         setStatus("powergrid", "loading");
-        addGrid("powergrid_us", "power_us.pmtiles", { fam: "us", master: true });
+        addGrid("powergrid_us", GRID_FAMILIES.us.file, { fam: "us", master: true });
         setStatus("powergrid", "active", undefined,
-          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("us", "per-state"));
+          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); every mapped line at every zoom, ≥230 kV from far out, 100–230 kV from zoom 5" + handoffNote("us", "per-state"));
       } catch { setStatus("powergrid", "error"); }
     } else {
       removeGrid("powergrid_us");
@@ -10856,9 +10857,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (enabled.powergrid_canada) {
       try {
         setStatus("powergrid_canada", "loading");
-        addGrid("powergrid_canada_src", "power_canada.pmtiles", { fam: "ca", master: true });
+        addGrid("powergrid_canada_src", GRID_FAMILIES.ca.file, { fam: "ca", master: true });
         setStatus("powergrid_canada", "active", undefined,
-          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("ca", "per-province"));
+          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden)" + handoffNote("ca", "per-province"));
       } catch { setStatus("powergrid_canada", "error"); }
     } else {
       removeGrid("powergrid_canada_src");
@@ -10872,7 +10873,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (enabled.powergrid_southamerica) {
       try {
         setStatus("powergrid_southamerica", "loading");
-        addGrid("powergrid_southamerica_src", "power_southamerica.pmtiles", { fam: "sa", master: true });
+        addGrid("powergrid_southamerica_src", GRID_FAMILIES.sa.file, { fam: "sa", master: true });
         setStatus("powergrid_southamerica", "active", undefined,
           "Entire South America grid — 13 countries incl. French Guiana (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country" + handoffNote("sa", "per-country"));
       } catch { setStatus("powergrid_southamerica", "error"); }
@@ -10887,9 +10888,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (enabled.powergrid_europe) {
       try {
         setStatus("powergrid_europe", "loading");
-        addGrid("powergrid_europe_src", "power_europe.pmtiles", { fam: "eu", master: true });
+        addGrid("powergrid_europe_src", GRID_FAMILIES.eu.file, { fam: "eu", master: true });
         setStatus("powergrid_europe", "active", undefined,
-          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; Russia excluded (own extract, later wave)" + handoffNote("eu", "per-country"));
+          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); every mapped line, positions to about 20 m; per-country toggles carry finer positions; Russia excluded (own extract, later wave)" + handoffNote("eu", "per-country"));
       } catch { setStatus("powergrid_europe", "error"); }
     } else {
       removeGrid("powergrid_europe_src");
@@ -10902,12 +10903,27 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (enabled.powergrid_asia) {
       try {
         setStatus("powergrid_asia", "loading");
-        addGrid("powergrid_asia_src", "power_asia.pmtiles", { fam: "as", master: true });
+        // below zoom 7 the master file is thinned (its region files are only in the bucket): under it, a second
+        // file holds the big lines whole for the countries a free OSM extract covers
+        if (!map.getSource(ASIA_FAR.source)) {
+          map.addSource(ASIA_FAR.source, {
+            type: "vector", url: `pmtiles://${window.location.origin}${tilePath(ASIA_FAR.file)}`,
+            attribution: "© OpenStreetMap contributors, ODbL · MapYourGrid (CC BY 4.0)",
+          });
+        }
+        add({ id: `${ASIA_FAR.source}-mv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
+              minzoom: 5, maxzoom: ASIA_FAR.maxzoom, filter: ["<", V, 230000],
+              paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
+        add({ id: `${ASIA_FAR.source}-hv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
+              maxzoom: ASIA_FAR.maxzoom, filter: ["any", [">=", V, 230000], ["has", "rough"]], // rough: Russia, Iran, the Gulf at z0-3, a voltage band and no voltage (scripts/grid_asia_rough.mjs)
+              paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW("hv") } });
+        addGrid("powergrid_asia_src", GRID_FAMILIES.as.file, { fam: "as", master: true });
         setStatus("powergrid_asia", "active", undefined,
-          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail" + handoffNote("as", "per-country"));
+          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; far out, big lines are whole in South, Southeast and East Asia; in Russia, Iran, the Gulf and western Central Asia they are whole below zoom 4 (simplified) and have gaps from zoom 4 to 7" + handoffNote("as", "per-country"));
       } catch { setStatus("powergrid_asia", "error"); }
     } else {
       removeGrid("powergrid_asia_src");
+      removeGrid(ASIA_FAR.source);
       setStatus("powergrid_asia", "off");
     }
 
@@ -10936,7 +10952,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         add({ id: `${hSrc}-low`, type: "line", source: hSrc, "source-layer": "power",
               // LOD: <100 kV joins from z7 (was 6), so the ≥100 kV network reads first when zoomed out
               minzoom: 7, filter: ["all", [">=", V, 0], ["<", V, 100000]],
-              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW("low"), "line-opacity": HO } });
+              paint: { "line-color": "rgba(203,213,225,0.8)", "line-width": HW("low"), "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
               paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW("mv") } });

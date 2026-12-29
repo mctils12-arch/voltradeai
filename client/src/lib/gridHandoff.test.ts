@@ -18,8 +18,8 @@ test("master off: regions draw from their own minzoom and the master is uncapped
 
 test("master on: regions start one zoom above the master's file, so the master alone draws low zoom", () => {
   const p = gridZoomPlan("us", true, 3, 51);
-  assert.equal(p.regionFloor, 8); // power_us.pmtiles is z0-7
-  assert.deepEqual(regionLayerZoom(undefined, p), [8, NO_MAXZOOM]); // hv
+  assert.equal(p.regionFloor, 10); // grid_us.pmtiles is z0-9
+  assert.deepEqual(regionLayerZoom(undefined, p), [10, NO_MAXZOOM]); // hv
   assert.deepEqual(regionLayerZoom(11, p), [11, NO_MAXZOOM]); // low keeps its own higher floor
   // some regions off: the master keeps drawing at every zoom so those regions are never blank
   assert.equal(p.masterMaxzoom, NO_MAXZOOM);
@@ -41,10 +41,10 @@ test("master on and every region on: the master hands off at the same zoom — n
 });
 
 test("a master sublayer whose own minzoom is above the cap becomes an empty band, never min > max", () => {
-  const p = gridZoomPlan("us", true, 51, 51); // cap 8
-  const [min, max] = masterLayerZoom(9, p); // substation/plant fills start at z9
+  const p = gridZoomPlan("us", true, 51, 51); // cap 10
+  const [min, max] = masterLayerZoom(11, p); // a sublayer that starts above the cap
   assert.ok(min <= max);
-  assert.equal(max, 8);
+  assert.equal(max, 10);
 });
 
 test("an empty family never caps its master", () => {
@@ -68,7 +68,8 @@ test("datamap places every grid source in the hand-off (a source added without a
     assert.match(c, /\{ fam: "(us|ca|sa|eu|as)", master: (true|false) \}/, `addGrid call without a hand-off role: ${c}`);
   }
   for (const [fam, f] of Object.entries(GRID_FAMILIES)) {
-    assert.ok(src.includes(`addGrid("${f.masterSource}", "`) && new RegExp(`addGrid\\("${f.masterSource}", "[a-z_]+\\.pmtiles", \\{ fam: "${fam}", master: true \\}\\)`).test(src),
+    // the file name comes from the same row as its max zoom, so the two cannot drift apart
+    assert.ok(new RegExp(`addGrid\\("${f.masterSource}", GRID_FAMILIES\\.${fam}\\.file, \\{ fam: "${fam}", master: true \\}\\)`).test(src),
       `${f.masterSource} is not added as the ${fam} master`);
   }
   assert.ok(/setLayerZoomRange\(id, lo, hi\)/.test(src), "the hand-off never applies its zoom ranges");
