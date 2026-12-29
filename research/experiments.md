@@ -128811,6 +128811,8 @@ STARVED: no.
 
 **And a turn of the map sorts nothing again (loadedMap.ts E).** Labels go from the top of the screen down, so every source sorted its tiles again on every frame of a turning map (the lists were 3.5 ms of a moving frame with 294 layers). The order stands until two neighbours change places, which MapLibre's own comparison tells. 230 sources on the bench: 1.16 to 0.45 ms a frame. Giving label placement its own order ready made was tried too: 0.37 to 0.30 ms, not worth the code, left out.
 
+**And ground pictures kept back for a later frame stay back.** The kept lists of J cleared them again one frame later, because they came after the batcher that holds them (terrainBakeBatcher.ts): the look in his browser before this counted 2.7 pictures a frame. They now go before it, whichever was put in first; drapedSources.test.ts runs both together.
+
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
 **Not measured yet:** his browser.
