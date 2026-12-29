@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner: "zoom around fast", all layers on) [REPAIR] — Zooming across flat map and globe no longer stops for the planes (v1.0.2013)
+WHY: every zoom across the flat map and the globe (about zoom 12) built the plane layer's drawing program again and stopped the map for 0.12 s, measured in the owner's Chrome with 43 layers on by the map speed thread.
+CHANGED: `airLayer.ts` keeps the globe's one program, as the 3D craft do (`craftShaderKind`, models/programCache.ts); on a flat frame it gives the flat map's own positions.
+MEASURED: 120 planes at eight views on both sides of the crossing, before and after: no pixel differs, one program build fewer per crossing (test browser).
+NOT CHECKED: the time saved on the owner's laptop; the map speed thread measures it.
+PRIOR: 85% that the 0.12 s of this layer is gone there.
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
