@@ -128813,6 +128813,8 @@ STARVED: no.
 
 **And ground pictures kept back for a later frame stay back.** The kept lists of J cleared them again one frame later, because they came after the batcher that holds them (terrainBakeBatcher.ts): the look in his browser before this counted 2.7 pictures a frame. They now go before it, whichever was put in first; drapedSources.test.ts runs both together.
 
+**And the programs of layers not in view yet are ready before they are needed (client/src/lib/firstDraws.ts new; mapOpening.ts).** The first fast zoom out of a visit still stopped for about a second (994 and 482 ms). With the page made to wait for the chip after every part of the frame, the time showed where it was asked for: the first draw of the sea cables' ends 151 ms, of old earthquakes 75, dashed cables 43, the masks on the globe 85. Those layers had nothing in view before, so their programs didn't exist, and a program is compiled once more at its first draw for the kinds of numbers it is handed (inferred from how Chrome runs WebGL on Windows). Now each layer that is on tells which programs it will need, they are built in spare moments for the flat map and the globe, and each is drawn once into a picture of one dot, a quarter of a second apart, never while the map moves. firstDraws.test.ts holds the programs told against what MapLibre's own draw functions ask for, 24 kinds of layer, and the kinds of numbers against MapLibre's own tables.
+
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
 **Not measured yet:** his browser.
