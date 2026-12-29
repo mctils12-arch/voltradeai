@@ -7,8 +7,8 @@ import { useAnalyze, type AnalyzeData } from "@/pages/analyze";
 import type { PlantReactorStatus } from "@/lib/nrcReactorStatus";
 import type { CompanyPayload } from "@/lib/fundamentalsView";
 import {
-  expectedMoves, fleetOf, insidersOf, leadMove, nextReport, RANGES, rangeStart, sitesOf, statementsOf, whatToKnow,
-  type AlertPlants, type GraphReply, type Headline, type InsiderFiling, type Range,
+  expectedMoves, fleetOf, insidersOf, leadMove, nextReport, sitesOf, statementsOf, whatToKnow,
+  type AlertPlants, type GraphReply, type Headline, type InsiderFiling,
 } from "./facts";
 
 const WAIT_MS = 25_000; // every loading state on the page ends within 30 seconds
@@ -76,19 +76,4 @@ export type Stock = ReturnType<typeof useStock>;
 function sourceName(s: string | undefined): string {
   if (!s) return "News";
   return s === s.toLowerCase() ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
-export interface Bar { time: number; close: number }
-/** The account's own price bars. Owner only on the server, which is what our market data licence allows. */
-export function useBars(sym: string, range: Range, on: boolean) {
-  return useQuery<Bar[]>({
-    queryKey: ["/api/bot/bars", "stock-page", sym, range], enabled: on, ...steady, ...(range === "1D" ? { refetchInterval: 60_000 } : {}),
-    queryFn: async () => {
-      const r = RANGES[range], start = rangeStart(range, Date.now());
-      const body = await read<{ bars?: Array<{ time: number; close: number }>; error?: string }>(
-        `/api/bot/bars/${encodeURIComponent(sym)}?timeframe=${r.tf}&limit=${r.limit}${start ? `&start=${start}` : ""}`);
-      if (body.error) throw new Error(body.error);
-      return (body.bars ?? []).map((b) => ({ time: Number(b.time), close: Number(b.close) })).filter((b) => Number.isFinite(b.time) && Number.isFinite(b.close)).sort((a, b) => a.time - b.time);
-    },
-  });
 }

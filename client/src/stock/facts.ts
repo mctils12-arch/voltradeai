@@ -48,7 +48,7 @@ export interface GraphNode { id: string; type: string; label: string; attrs: Rec
 export interface GraphEdge { type: string; from: string; to: string; source: string; first_seen: string | null; last_seen: string | null; attrs: Record<string, unknown> }
 export interface GraphReply { warming_up?: boolean; built_at?: string; entity?: string; nodes?: GraphNode[]; edges?: GraphEdge[]; error?: string }
 
-export interface UnitPower { name: string; power: number | null }
+export interface UnitPower { name: string; power: number | null; /** the NRC's own name for it */ nrc?: string }
 export interface Site {
   id: string; name: string; kind: string; mw: number | null; lat: number; lon: number;
   owner: string; units: UnitPower[]; warning: SiteWarning | null;
@@ -94,7 +94,7 @@ export function sitesOf(ticker: string, graph: GraphReply | undefined, reactors:
       id: n.id, name: siteName(n.label, a.fuel === "nuclear"), lat: a.lat, lon: a.lon, owner,
       kind: a.kind === "plant" ? FUEL[String(a.fuel)] ?? "Power plant" : sentence(String(a.category ?? "site")),
       mw: isNum(a.capacity_mw) ? a.capacity_mw : null,
-      units: (plant?.units ?? []).map((u) => ({ name: `Unit ${/(\d+)\s*$/.exec(u.unit)?.[1] ?? "1"}`, power: u.power })),
+      units: (plant?.units ?? []).map((u) => ({ name: `Unit ${/(\d+)\s*$/.exec(u.unit)?.[1] ?? "1"}`, power: u.power, nrc: u.unit })),
       warning: warnings.get(`${n.label}|${owner}`) ?? null,
     });
   }
@@ -310,28 +310,6 @@ export function salesSentence(s: Statements): string | null {
   return p < 0 ? `${move}, and it lost money.` : `${move}, and it kept ${Math.round((p / a) * 100)} cents of each dollar.`;
 }
 
-// ── price chart ─────────────────────────────────────────────────────────────
-export type Range = "1D" | "1M" | "1Y" | "5Y";
-export const RANGES: Record<Range, { tf: string; limit: number; days: number; least: number }> = {
-  "1D": { tf: "5Min", limit: 100, days: 0, least: 2 },
-  "1M": { tf: "1Day", limit: 32, days: 31, least: 10 },
-  "1Y": { tf: "1Day", limit: 260, days: 366, least: 40 },
-  "5Y": { tf: "1Week", limit: 264, days: 1828, least: 60 },
-};
-/** The first day to ask for; null for today's own bars. */
-export function rangeStart(r: Range, nowMs: number): string | null {
-  const d = RANGES[r].days;
-  return d ? new Date(nowMs - d * DAY).toISOString().slice(0, 10) : null;
-}
-/** Two or three round prices for the axis, inside the range drawn. */
-export function axisPrices(lo: number, hi: number, want = 3): number[] {
-  if (!(hi > lo)) return isNum(lo) ? [lo] : [];
-  const rough = (hi - lo) / want, mag = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= rough) ?? mag * 10;
-  const out: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(Number(v.toFixed(6)));
-  return out;
-}
 export const TABS = [["overview", "Overview"], ["sites", "Sites"], ["options", "Options"], ["company", "Company"], ["buying", "Who\u2019s buying"], ["news", "News and filings"]] as const;
 export type TabKey = (typeof TABS)[number][0];
 /** Which tabs this company and this account have. No empty tabs: Sites only where sites are linked, and

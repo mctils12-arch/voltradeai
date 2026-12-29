@@ -914,10 +914,13 @@ const OWNER_ME = { authenticated: true, isOwner: true, user: { email: "owner@exa
 /** The stock page. Plant list and reactor power are real (December 29, 2026); people, prices and results are made up. */
 const stockFixtures = (sym, owner) => {
   const f = tradeFx("stock_pages.json")[sym], t0 = Date.parse("2026-12-29T18:40:00Z") / 1000;
-  const bars = Array.from({ length: 251 }, (_, i) => ({ time: Math.round(t0 - (250 - i) * 125_600), close: f.analyze.spot * (0.76 + 0.24 * (i / 250) + 0.03 * Math.sin(i / 9)) }));
+  // one list serves every timeframe here (fixtures match by path): 700 weekdays at midnight in New York
+  const bars = []; for (let d = 0; bars.length < 700; d++) { const time = t0 - 49_200 - d * 86_400, day = new Date(time * 1000).getUTCDay(); if (day === 0 || day === 6) continue;
+    const i = 700 - bars.length, at = (k) => f.analyze.spot * (0.55 + 0.45 * (k / 700) + 0.03 * Math.sin(k / 9)), close = at(i), open = at(i - 1); bars.push({ time, open, close, high: Math.max(open, close) * 1.008, low: Math.min(open, close) * 0.992, volume: 2e6 + (i % 9) * 2e5 }); }
+  bars.reverse();
   return { ...(owner ? { "/api/auth/me": OWNER_ME } : {}), "/api/data/graph": f.graph, "/api/data/nrc-reactor-status": f.reactors, "/api/data/plants-under-alerts": f.alerts,
     "/api/data/insider": { filings: [] }, "/api/data/xbrl-fundamentals/company": f.company, "/api/watchlist": { tickers: [sym] },
-    ...(owner ? { [`/api/analyze/${sym}`]: f.analyze, "/api/market/news": tradeFx("trade_news.json"), [`/api/bot/bars/${sym}`]: { bars } } : {}) };
+    ...(owner ? { [`/api/analyze/${sym}`]: f.analyze, "/api/market/news": tradeFx("trade_news.json"), [`/api/bot/bars/${sym}`]: { bars }, [`/api/bot/chart-dates/${sym}`]: { reports: [{ day: "2026-08-06" }, { day: "2026-11-05" }], dividends: [{ day: "2026-11-17", amount: 0.3878 }] }, "/api/data/nrc-reactor-status/shutdowns": { from: "2016-01-01", through: "2026-12-29", runs: [] } } : {}) };
 };
 const TRADE_LOADED = { "/api/analyze/SPY": tradeFx("trade_analyze_spy.json"), "/api/research/SPY": tradeFx("trade_research_spy.json"), "/api/insights/SPY": tradeFx("trade_insights_spy.json"), "/api/market/scanner": tradeFx("trade_scanner.json"), "/api/market/news": tradeFx("trade_news.json"), "/api/watchlist": tradeFx("trade_watchlist_empty.json") };
 

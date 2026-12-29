@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  axisPrices, dayWords, expectedMoves, fleetOf, insidersOf, leadMove, nextReport, optionsAgainstPast, personName, rangeStart, salesSentence, shortCompany,
+  dayWords, expectedMoves, fleetOf, insidersOf, leadMove, nextReport, optionsAgainstPast, personName, salesSentence, shortCompany,
   siteName, sitesOf, statementsOf, tabsFor, toneOf, whatToKnow, type GraphReply, type InsiderFiling, type KnowInput,
 } from "./facts";
 import { frameOf, MAP_W, placeLabels, project } from "./usMap";
@@ -19,7 +19,7 @@ const blank: KnowInput = { nowMs: NOW, sites: [], reactorDay: null, insiders: []
 test("sites: reactor power joins by the plant's own row, and a warning by plant and operator", () => {
   assert.equal(cegSites.length, 12);
   const cc = cegSites.find((s) => s.name === "Calvert Cliffs")!;
-  assert.deepEqual(cc.units, [{ name: "Unit 1", power: 0 }, { name: "Unit 2", power: 100 }]);
+  assert.deepEqual(cc.units, [{ name: "Unit 1", power: 0, nrc: "Calvert Cliffs 1" }, { name: "Unit 2", power: 100, nrc: "Calvert Cliffs 2" }]);
   assert.equal(toneOf(cc), "down");
   assert.equal(cegSites.find((s) => s.name === "Nine Mile Point")!.warning?.event, "Winter Storm Warning");
   assert.equal(cegSites.filter((s) => s.warning).length, 2);
@@ -101,13 +101,6 @@ test("the company's numbers: years then the newest quarter, balances at the peri
   assert.equal(salesSentence(statementsOf([])), null);
 });
 
-test("the chart asks for a start day, except for today, and its axis is round", () => {
-  assert.equal(rangeStart("1D", NOW), null);
-  assert.equal(rangeStart("1Y", NOW), "2025-12-28");
-  assert.deepEqual(axisPrices(233, 351), [250, 300, 350]);
-  assert.ok(axisPrices(1.02, 1.09).length >= 2);
-});
-
 test("tabs: no Sites without sites, no Options without the market data licence", () => {
   assert.deepEqual(tabsFor(false, true).map(([k]) => k), ["overview", "options", "company", "buying", "news"]);
   assert.ok(!tabsFor(true, false).some(([k]) => k === "options"));
@@ -126,7 +119,7 @@ test("the map: a point lands where the outline has it, and names never cover eac
 });
 
 test("the page shows no pick, no score and no untested signal", () => {
-  const src = ["./facts.ts", "./StockPage.tsx", "./useStock.ts", "./PriceChart.tsx"].map(read).join("\n").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
+  const src = ["./facts.ts", "./StockPage.tsx", "./useStock.ts", "./PriceChart.tsx", "./chart/ChartOptions.tsx", "./chart/useChart.ts", "./chart/series.ts", "./chart/paint.ts"].map(read).join("\n").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
   assert.doesNotMatch(src, /\.recommendation|top_spreads|gex|gamma|squeeze|rec_key|target_mean|vrp_signal|flow_signal|composite_score/);
 });
 
@@ -135,5 +128,5 @@ test("prices, options and headlines are asked for only when the account may see 
   assert.match(hook, /useAnalyze\(sym, \{ enabled: showPrices \}\)/);
   assert.match(hook, /\/api\/market\/news[^\n]*enabled: showPrices/);
   assert.match(page, /prices=\{isOwner\}/);
-  assert.match(page, /\{prices \? <PriceChart/);
+  assert.match(page, /\{prices \? <Suspense[^\n]*<PriceChart/);
 });

@@ -7,7 +7,6 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { getActiveTicker, normalizeTicker, setActiveTicker, subscribeActiveTicker } from "@/lib/activeTicker";
 import { FIRST_VISIT_LAYERS, MAP_VIEW_KEY, MAP_VIEW_VERSION, readMapView } from "@/lib/mapViewMemory";
 import { fmtAmount } from "@/lib/fundamentalsView";
-import PriceChart from "./PriceChart";
 import { project } from "./usMap";
 import {
   dayWords, isDown, isLow, kindCounts, kindWords, money, optionsAgainstPast, salesSentence, shortCompany, signedPct, tabsFor, toneOf,
@@ -17,6 +16,7 @@ import { useStock, type Stock } from "./useStock";
 import "./stock.css";
 
 const SiteMap = lazy(() => import("./SiteMap"));
+const PriceChart = lazy(() => import("./PriceChart")); // the chart loads after the page, and only where prices show
 
 export default function StockPage({ isOwner, authenticated }: { isOwner: boolean; authenticated: boolean }) {
   const sym = useSyncExternalStore(subscribeActiveTicker, getActiveTicker, getActiveTicker);
@@ -96,7 +96,7 @@ function Company({ sym, prices, authenticated }: { sym: string; prices: boolean;
         <section aria-label="Price">
           <p className="sp-name-row"><b>{sym}</b>{prices && name && <span>{name}</span>}{authenticated && <ListButton sym={sym} />}</p>
           {prices ? <Price s={s} /> : <h1 className="sp-company">{name || sym}</h1>}
-          {prices ? <PriceChart sym={sym} insiders={s.insiders} nowMs={s.nowMs} />
+          {prices ? <Suspense fallback={<p className="sp-chartmsg">Reading the prices.</p>}><PriceChart sym={sym} insiders={s.insiders} sites={s.sites} nowMs={s.nowMs} prevClose={s.d && s.d.price_change_pct > -100 ? s.d.spot / (1 + s.d.price_change_pct / 100) : null} /></Suspense>
             : <p className="sp-lead">Prices aren’t open to other accounts yet. Everything here comes from public records.</p>}
         </section>
         <section className="sp-brief" aria-label="What to know today">
