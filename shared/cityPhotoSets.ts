@@ -74,6 +74,24 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   ],
   gaps: [],
 }, {
+  // four views from the rivers on three days of October 2023, and one from a helicopter
+  id: "downtown", lng: -74.0110, lat: 40.7080, reach: 2200, rules: { sharp: [1.3, 3.2], own: 0.12, across: 0.3 },
+  photos: [
+    { id: "dw23", title: "View of Manhattan from Liberty Island ferry, 1627 2026 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "8/87/View_of_Manhattan_from_Liberty_Island_ferry%2C_NYC%2C_20231003_1627_2026.jpg", width: 5820, height: 2756, cam: [-1362.0077, -1182.1343, 11.3762, 39.292, -0.5978, -0.4226, 6954.55, -0.0003, -385.4349, 647.3584], haze: 0.00005, veil: 0.6 },
+    { id: "ds23", title: "View of Manhattan from Staten Island Ferry, 1652 1818 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "7/79/View_of_Manhattan_from_Staten_Island_Ferry%2C_NYC%2C_20231002_1652_1818.jpg", width: 4790, height: 2385, cam: [-705.2936, -1375.0144, 19.9785, 19.0946, 0.5629, 0.5042, 4069.0289, -0.0065, -666.3686, 11.1369], haze: 0.00005, veil: 0.6 },
+    { id: "de23", title: "View of Manhattan from Brooklyn Bridge Park, 0856 2141 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "5/58/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0856_2141.jpg", width: 5340, height: 2528, cam: [1136.9675, -1278.8888, 4.5172, -44.7163, -2.0185, 0.223, 6075.9684, -0.0032, -171.457, 740.6962], haze: 0.00005, veil: 0.6 },
+    { id: "dn23", title: "View of Manhattan from Brooklyn Bridge Park, 0912 2144 (2023)", by: "Jakub Hałun", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2023, file: "6/60/View_of_Manhattan_from_Brooklyn_Bridge_Park%2C_New_York_City%2C_20231005_0912_2144.jpg", width: 5719, height: 3818, cam: [1183.6023, -794.7445, 2.8499, -65.4487, -1.7861, -0.1453, 5878.6822, 0.0106, -148.1157, 277.0743], haze: 0.00005, veil: 0.6, right: 0.79 },
+    { id: "dh18", title: "Downtown Manhattan, views (2018)", by: "subherwal", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0/", year: 2018, file: "9/92/Downtown_Manhattan%2C_views_%2840324359112%29.jpg", width: 5110, height: 3406, cam: [-408.4728, -1734.1501, 329.2879, 19.2233, -5.0096, -1.6002, 4129.6169, -0.0012, -117.1799, -5.2371], haze: 0.00005, veil: 0.6, like: 0.6 },
+  ],
+  gaps: [
+    { x: -241, y: 80, r: 22, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "8 Carlisle Street, 2026" },
+    { x: -13, y: 464, r: 40, photos: ["dw23", "ds23", "de23", "dn23", "dh18"], what: "2 World Trade Center, being built" },
+    { x: -150, y: 120, r: 22, photos: ["dh18"], what: "125 Greenwich Street, 2025" },
+    { x: 522, y: -274, r: 18, photos: ["dh18"], what: "161 Maiden Lane, built after the photo" },
+    { x: 400, y: 126, r: 24, photos: ["dh18"], what: "130 William Street, 2020" },
+    { x: -212, y: -66, r: 18, photos: ["dh18"], what: "77 Greenwich Street, 2022" },
+  ],
+}, {
   // one view of the whole skyline from the east. What was built since stands in our own drawing
   id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.3, across: 0.4, ground: 228 },
   photos: [

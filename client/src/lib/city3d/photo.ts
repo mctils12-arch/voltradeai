@@ -131,6 +131,8 @@ uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${P
 ${NOT}
 const float ROW = ${ROW_M.toFixed(1)};
 const float WATER = ${WATER_M.toFixed(1)}, SHORE = ${SHORE_M.toFixed(1)};
+/** how far the crowns, tanks and masts our model lacks stand above its roofs: a wall this close over the roof in front may show them */
+const float CROWN = 34.0;
 bool low(int i) { return uCamAt[i].z < WATER + uShare.z; }
 vec2 along(vec3 n) { return vec2(-n.y, n.x) / max(length(n.xy), 1e-4); }
 vec2 inPhoto(int i, vec3 d) { float w = max(dot(d, uCamF[i]), 0.01); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; return (q * uLens[i].xy * (1.0 + uLens[i].z * dot(q, q)) + uMid[i].xy) * 0.5 + 0.5; }
@@ -185,7 +187,7 @@ float under(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.
 float lowest(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (uNotFor[j].w > 0.0 && distance(p.xy, uNot[j].xy) < uNot[j].z) return uNotFor[j].w; } return 0.0; }
 /** one piece of a wall, all of it in sight? Across the water a dot of error is meters: no sky at its edges either, and nothing may stand close by in front, whose pointed roof or water tank our model lacks */
 bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); if (!(inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5)) return false;
-  return !low(i) || !(behind(i, q + a * 2.5) || behind(i, q - a * 2.5) || behind(i, q - b * 6.0) || sky(i, q + a) || sky(i, q - a) || sky(i, q + b)); }
+  return !low(i) || !(behind(i, q + a * 2.5) || behind(i, q - a * 2.5) || behind(i, q - vec3(0.0, 0.0, CROWN)) || sky(i, q + a) || sky(i, q - a) || sky(i, q + b)); }
 void main() {
   vec3 n = normalize(vN); vec2 cell = floor(vPlan); cw = vMate.w; S = along(n); float col = cell.x - vRect.x, row = cell.y - vRect.y, cols = vRect.z, rows = vRect.w; vec2 f = vPlan - cell; outColor = vec4(0.0);
   vec3 p = vTrue; // the middle of this piece
