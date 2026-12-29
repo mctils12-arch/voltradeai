@@ -128949,7 +128949,7 @@ ROLLBACK: revert.
 STARVED: no.
 THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
 
-## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1964)
+## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1965)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the four photo places (v1.0.1921).
 ASK (owner, verbatim, through the main chat): "everything has to have a speed thing".
 FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 to 6:50 PM ET): of the stops over 100 ms while moving over Midtown most were one thing, a tile's walls worked out on the page the moment its file arrived: 70 to 157 ms each, two in one frame at worst (156 ms).
@@ -128962,7 +128962,7 @@ FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1965)
+## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1966)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the tile helpers (v1.0.1952).
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time"; "It need to look real some how".
 FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
@@ -128976,7 +128976,7 @@ FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaz
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1967)
+## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1968)
 TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
 FOUND in the third look: 7 World Trade Center, seen from the north, wore the orange roof of a tower in front of it, over and over down its glass. Our model ends at that tower's flat roof; its crown is 20 to 30 m more. Trees on the walls by the East River came from the test page alone: it left out the photo's own right-hand limit, which the site applies.
