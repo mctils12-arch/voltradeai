@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1944)
+## 2026-12-28 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1959)
 ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
 CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
 MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
@@ -13,6 +13,32 @@ PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
 NOT CHECKED: time on the owner's laptop.
 TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint).
 
+
+## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
+TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
+ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
+FOUND: the page of v1.0.1888 was an app of its own with its own map code, icons, card and look: 2,600 lines that copied the map page and fell behind it with every map release. Planes were icons at every zoom.
+CHANGED: /planeapp/ draws DataMapPage itself, so its search, layers button, 3D planes, card, height chart, past flights and phone sheet are the site's, and every later map fix arrives there by itself. What differs is lib/planesPage.ts: 17 layers that go with planes are listed, 5 are on at first, and its view is remembered under a key of its own (vt-planes-view), so the main map and this one never change each other.
+KEPT: the address and the home screen icon; Fleet and Schedule with their code and tests, now in the site's colors on the site's phone bar; names and dots for all 49,000 airfields (planeapp/airportNames.ts); the saved planes come only to the signed-in owner, as before; the phone's back button closes the list, then the card.
+ON A COMPUTER: the bar is a strip at the top and a list is a column beside the map.
+GONE: the look-alike map, its plane layer and worker, its card and its build. The features it had alone (labels on the owner's flying planes, arcs of past flights on the Fleet screen) go with it.
+WIRING PINS CHANGED: blackbox.test.ts and mapTidy.test.ts looked for "DataMapPage()" and now look for "DataMapPage(", because the page takes a prop.
+TESTS: planeapp 13 (5 new: the layer list, the two memories apart, a tapped flight found in the card's log, the home screen page, the airports).
+SEEN IN A BROWSER (the owner's, 18:42 ET, this build on live planes, 412 x 780): opens in 4 to 6 s, 3D planes, the card, Inspect, Fleet, a past flight from the list, Schedule, layers, back closes the list and then the card; no console error; 55 frames a second still, 24 while the map is dragged over Charlotte. At his window, 1280 x 551, it is not taken for a phone; FOUND there and changed since: the strip's buttons did not show, and an open list crowded the card, so a tap on a plane now closes the list on windows under 1700.
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert; the old page comes back with its build.
+
+## 2026-12-28 (page check, 20:55 ET) [REPAIR] — The map gives its extra 3D surfaces back, and goes easy after two graphics failures (client/src/lib/glContexts.ts, graphicsState.ts, components/GraphicsLost.tsx new; celestialSky.ts, moonGlobe.ts, landing.tsx, datamap.tsx, deviceTier.ts) (v1.0.1952)
+TERRITORY: T-CLIENT, the map page's 3D surfaces. No layer, data source or server file.
+ASK: the owner: "Test everything in Chrome for issues like this and speed issues as well it should all run smooth". During that test his browser switched 3D off for every site until it was reopened.
+FOUND in the code, not yet reproduced: 1 the sky (opened by tilting far) and the Moon view removed their canvas when closed but kept its 3D surface until the browser's own clean-up, one more for every tilt or Moon visit; the front page's question whether 3D works kept one too. Past the browser's limit the oldest surface is taken, and that is the map. 2 the note written after a loss asked every canvas for a surface, which opens one on a canvas that had none. 3 after a loss the map drew everything again, 3D ground and sky included, and opened the sky again 5 s after each loss, without end; Chrome forgives one graphics failure per five minutes (gpu_process_host.cc) and gives up on 3D when they come faster. 4 the page reloaded itself into a browser with 3D off.
+CHANGED: 1 a surface is given back at once, and a test fails for any file that opens one and does not. 2 the note counts from a list. 3 after the second loss in ten minutes the 3D ground is switched off and the sky stays closed; the device mark says so and the ground can be turned on again. 4 no reload while 3D is off: the card says what to do (close and reopen the browser, or turn on hardware acceleration), asks again every 10 s and draws the map as soon as it may.
+UNCHANGED: a map that never fails looks and works as before; one failure still recovers with everything on.
+NOT PROVEN: that this is what stopped his browser; a second test window was open beside a full map. NOT TIMED: nothing is added to a frame.
+TESTS: graphicsState, glContexts, celestialSky; all client tests pass.
+FALSIFIED BY: a loss log (vt-gl-loss-log) whose glContexts passes 4.
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
 Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
@@ -128703,5 +128729,16 @@ TO SWAP a picture later: put the new .webp in client/public/landing and edit tha
 PRIVACY: an airliner in public service whose filed plan the site serves, so it is not on the FAA privacy list; no privately owned aircraft.
 WEIGHT: three lazy pictures, 0.39 MB together; all landing pictures 0.99 MB against the test's 1.1 MB.
 NOT CHECKED: a real phone.
+
+## 2026-12-28 (follow-up to v1.0.1901, Charlotte's landings) [REPAIR] — The way to an airport's landings: from search by either code, by a tap on the airport, and on both of its cards (client/src/lib/air/airportCode.ts new; useTapPick.tsx, mapSearch.ts, RunwayStatus.tsx, datamap.tsx)
+VERSION: v1.0.1949 (main read v1.0.1946).
+TERRITORY: T-CLIENT, the map page. No server file, data source or bot code.
+BACKTEST: N/A.
+FOUND, on the live page in the owner's Chrome at 7:45 PM ET: the landing runways, the FAA plate and the taxi times at CLT could not be opened. They are drawn on the FAA airport card, and that card opened only from a symbol the map shows while the FAA reports a delay there; that evening there was none. Search flew to the airport and opened nothing; #2275 makes it open the weather card, which had no landings on it. "KCLT" found nothing. The feature had been checked on a test page that opened the card itself, which is why it was missed.
+CHANGED: 1 the FAA traffic and landing rows are on the weather card too. 2 search takes the station code as well (KCLT, PHNL, PANC). 3 a tap on the field, within 2.5 km of the airport's reference point and from zoom 9 in, opens its card and leaves the map where it is; whatever is drawn there still goes first, and under an airspace the reader chooses. 4 the plane card's landing line ("Landed 7:39 PM on runway 01L") stands above the flight log instead of under the filed plan, and is asked for as soon as the plane's first live position is in (it could come 8 s after the card).
+SEEN in the owner's Chrome, own build in the real page, 1280 x 551, 8:02 to 8:04 PM ET: KCLT and "charlotte" find the airport and open its card with the landings, the plate with 01L and 36 lit and six runways' taxi times; KATL opens Atlanta's with its FAA traffic; a tap on bare ground of the field opens the card, and the mouse there names it; AAL1192's card says at its top "Landed 7:58 PM on runway 36, 6 min ago. On the terminal side, taxiing to its gate".
+NOT CHECKED: phone width in this build; a real phone.
+TESTS: 10 new.
+FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
 ROLLBACK: revert.
 STARVED: no.

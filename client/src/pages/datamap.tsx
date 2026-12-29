@@ -163,6 +163,9 @@ import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
+import { heldGl } from "@/lib/glContexts";
+import { graphicsNow, isStrained, noteLoss } from "@/lib/graphicsState";
+import { GraphicsLost } from "@/components/GraphicsLost";
 import { AWAITING_ACCESS, COST_LABEL, COST_TITLE, HIDDEN_FROM_HERE, LAYER_KIND_WORDS as LAYER_KIND_LABEL, NOT_PROVEN, plainText } from "@/lib/plainWords";
 import { KindBadge } from "@/components/KindBadge";
 import { YearBar } from "@/components/YearBar";
@@ -224,6 +227,7 @@ import { chipStyles } from "@/lib/cardChips";
 import { backView, hasLandFacts, layerOfCard, plainTitle, trailIsFor } from "@/lib/cardRules";
 import { EscOrder } from "@/lib/escOrder";
 import { AIRPORT_ZOOM, airportOnlyCard, fetchAirportWx } from "@/lib/search/airportCard";
+import { airportOfCard } from "@/lib/air/airportCode";
 import { bestSat, type AirportPick } from "@/lib/search/mapSearch";
 import { ChevronDown, ChevronUp, ExternalLink, TriangleAlert } from "lucide-react";
 import type { ShipHit } from "@/lib/search/shipFind";
@@ -489,6 +493,7 @@ import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+import { bootPlanesView, flightAt, planesOnly, planesStore, type PlaneToOpen, type PlanesHost } from "@/lib/planesPage";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
@@ -1125,11 +1130,7 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
     fatalFrameMs: g(() => (frameLast ? Math.round(performance.now() - frameLast) : null)),
     frames: g(() => frameStats()),
     // how many live WebGL contexts share this page's GPU budget
-    glContexts: g(() => [...document.querySelectorAll("canvas")]
-      .filter((c) => {
-        try { return !!((c as HTMLCanvasElement).getContext("webgl2", { failIfMajorPerformanceCaveat: false })
-          || (c as HTMLCanvasElement).getContext("webgl")); } catch { return false; }
-      }).length),
+    glContexts: g(() => ["map", ...heldGl()]), // counted, not asked: getContext on a bare canvas opens one
     lossOrdinal: g(() => {
       try { return (JSON.parse(window.localStorage.getItem(GL_LOSS_LOG_KEY) ?? "[]") as unknown[]).length + 1; }
       catch { return null; }
@@ -1155,8 +1156,10 @@ export function captureGlSnapshot(reason: string, extra: Record<string, unknown>
   return snap;
 }
 
-const WEBGL_BLOCKED_MSG =
-  "The browser blocked 3D graphics for this page (usually after a graphics driver hiccup, or because hardware acceleration is off). Reload the page to recover; if it keeps happening, enable hardware acceleration in your browser settings (chrome://settings → System) and check chrome://gpu.";
+const glStore = (): Storage | null => { try { return window.sessionStorage; } catch { return null; } };
+const glStrained = (): boolean => isStrained(glStore(), Date.now());
+/** stands for "no 3D"; components/GraphicsLost writes the words */
+const WEBGL_BLOCKED_MSG = "no 3D graphics";
 const GLOBE_PREF_KEY = "vt-map-globe";
 const readGlobePref = (): boolean => {
   try {
@@ -3007,7 +3010,8 @@ let placesWaterData: PlacesWaterData | null = null;
 /** a map this low has no room for the Legend beside an inspected craft */
 const SHORT_MAP_PX = 640;
 
-export default function DataMapPage() {
+/** `planes`: this is the plane page (pages/planes.tsx), the same map with only what goes with planes (lib/planesPage.ts) */
+export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const glRef = useRef<any>(null);
@@ -3350,7 +3354,7 @@ export default function DataMapPage() {
   const [layers, setLayers] = useState<LayerMeta[]>([]);
   // A1 view memory: read once per mount (an in-app return to the map gets the
   // latest saved view, not the one from the page's first load).
-  const [bootView] = useState(() => bootMapView(readMapView(BOOT_STORE), { allOff: ALL_OFF, safe: BOOT_SAFE }));
+  const [bootView] = useState(() => (planes ? bootPlanesView(BOOT_STORE, { allOff: ALL_OFF, safe: BOOT_SAFE }) : bootMapView(readMapView(BOOT_STORE), { allOff: ALL_OFF, safe: BOOT_SAFE })));
   const [enabled, setEnabled] = useState<Record<string, boolean>>(bootView.layers);
   const [runtime, setRuntime] = useState<Record<string, { status: RuntimeStatus; count?: number; note?: string }>>({});
   const [mapReady, setMapReady] = useState(false);
@@ -4638,7 +4642,7 @@ export default function DataMapPage() {
   useEffect(() => runResilientLoad(async (signal) => {
     const reg = await fetchLayerRegistry<LayerMeta>(fetch, signal);
     if (signal.aborted) return;
-    setLayers(reg.layers);
+    setLayers(planes ? planesOnly(reg.layers) : reg.layers);
     setRegistryRetry(0);
     if (isVersionSkew(reg.serverVersion)) {
       setVersionSkew(reg.serverVersion);
@@ -4662,7 +4666,7 @@ export default function DataMapPage() {
   const viewRegistryIdsRef = useRef<Set<string> | undefined>(undefined);
   const viewWriterRef = useRef<MapViewWriter | null>(null);
   if (bootView.persist && !viewWriterRef.current) {
-    viewWriterRef.current = new MapViewWriter(BOOT_STORE, {
+    viewWriterRef.current = new MapViewWriter(planes ? planesStore(BOOT_STORE) : BOOT_STORE, {
       layers: Object.keys(bootView.layers), camera: bootView.camera,
     });
   }
@@ -5009,6 +5013,7 @@ export default function DataMapPage() {
   const layerNameRef = useRef(layerName);
   layerNameRef.current = layerName;
   const layerHeight = useMemo(() => layerHeights(layers), [layers]);
+  const openAirportRef = useRef<((a: AirportPick, stay?: boolean) => void) | null>(null);
   const tapPick = useTapPick({
     mapRef, mapReady, spaceActiveRef, layerName, layerHeight,
     openLine: (c, e) => {
@@ -5031,6 +5036,12 @@ export default function DataMapPage() {
       return off > 12 && off < size * 0.3 ? { front: plane ? 2 : 1, not: (c) => d.title.includes(c.label) } : null;
     },
     card: detail ? `${detail.kind}|${detail.title}` : null,
+    airports: AIRPORT_COORDS,
+    // a tap on the field: the map stays where it is, and the open card of the same airport stays open
+    openAirport: (code) => {
+      const d = detailRef.current, a = AIRPORT_COORDS[code];
+      if (!(d && airportOfCard(d.dossierKey, AIRPORT_COORDS) === code)) openAirportRef.current?.({ code, lat: a.lat, lon: a.lon }, true);
+    },
   });
 
   // TAP-AWAY DISMISS (2026-07-18 directive §1): a map click that NO layer
@@ -5605,6 +5616,15 @@ export default function DataMapPage() {
     // surface the honest reload banner instead of a silent blank canvas
     let lostTimer: number | null = null;
     const canvas = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    // a run of failures ends with the browser switching 3D off for every site (lib/graphicsState): after the second, the
+    // 3D ground stays off and the sky is not opened again until it has been quiet; the reader can turn the ground back on
+    let easeTimer: number | null = null;
+    const easeOff = () => {
+      if (!glStrained()) return;
+      setEnabled((s) => (s.terrain || s.seafloor ? { ...s, terrain: false, seafloor: false } : s));
+      noteDevice("strained", true);
+    };
+    easeOff(); // the page may have been reloaded by such a run
     const onCtxLost = () => {
       // FIRST, before any recovery decision: record what was resident. The
       // space/moon view is the newest suspect — MapLibre keeps the DEM mesh,
@@ -5620,6 +5640,7 @@ export default function DataMapPage() {
         projection: (() => { try { return ((map as any).getProjection?.() || {}).type ?? null; } catch { return null; } })(),
         styleLayers: (() => { try { return map.getStyle()?.layers?.length ?? null; } catch { return null; } })(),
       });
+      noteLoss(glStore(), Date.now());
       if (lostTimer != null) window.clearTimeout(lostTimer);
       lostTimer = window.setTimeout(() => {
         // AUTO-RECOVERY, SAFELY (live incident 2026-07-22: pushing exag to
@@ -5641,7 +5662,7 @@ export default function DataMapPage() {
             .filter((t) => Date.now() - t < 10 * 60_000);
         } catch {}
         const sinceLoad = performance.now();
-        if (recent.length < 1 && sinceLoad > 30_000) {
+        if (recent.length < 1 && sinceLoad > 30_000 && graphicsNow() === "ok") { // a reload into a browser with 3D off is a dead page
           try {
             window.sessionStorage.setItem(GUARD, JSON.stringify([...recent, Date.now()]));
             // shed the heaviest GPU load so the reload can't re-crash
@@ -5656,6 +5677,7 @@ export default function DataMapPage() {
     const onCtxBack = () => {
       if (lostTimer != null) { window.clearTimeout(lostTimer); lostTimer = null; }
       setGlLost(false);
+      easeTimer = window.setTimeout(easeOff, 1500); // once the restored style stands
     };
     canvas?.addEventListener("webglcontextlost", onCtxLost);
     canvas?.addEventListener("webglcontextrestored", onCtxBack);
@@ -5667,6 +5689,7 @@ export default function DataMapPage() {
       stopFrameRecorder();
       stopKeeper();
       if (lostTimer != null) window.clearTimeout(lostTimer);
+      if (easeTimer != null) window.clearTimeout(easeTimer);
       canvas?.removeEventListener("webglcontextlost", onCtxLost);
       canvas?.removeEventListener("webglcontextrestored", onCtxBack);
       try { map.off("webglcontextrestored" as any, onRestore); } catch {}
@@ -6375,7 +6398,7 @@ export default function DataMapPage() {
   // selected FAA airport (programs, restrictions, runways and rates). The card's dossier key carries the airport's
   // FAA code ("faaairport:<CODE>:<time>"). Fetch, refresh, teardown and the row live in components/AirportTraffic.tsx.
   const airportTraffic = useAirportTraffic({
-    code: detail?.kind === "faaairport" ? (/^faaairport:([A-Z0-9]{3,4}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
+    code: detail?.kind === "faaairport" || detail?.kind === "airportwx" ? airportOfCard(detail.dossierKey, AIRPORT_COORDS) : null,
   });
   // AIRPORT WEATHER (2026-12-16): the METAR/trend/TAF row — full on the airport-weather card, compact on the
   // FAA airport card (the tie: its Weather button opens the weather card and turns the layer on).
@@ -7627,14 +7650,14 @@ export default function DataMapPage() {
   }, []);
   /** A picked airport: the map goes there and its card opens, its weather report or else its FAA card. */
   const airportAskRef = useRef<AbortController | null>(null);
-  const openAirportCb = useCallback((a: AirportPick) => {
+  const openAirportCb = useCallback((a: AirportPick, stay = false) => { // stay: the airport is already under the finger
     airportAskRef.current?.abort();
     const ac = new AbortController();
     airportAskRef.current = ac;
     stopSatFocusRef.current?.();
     setDetail(null);
     clearTrail();
-    fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
+    if (!stay) fleetFlyCb({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
     void (async () => {
       const det = await fetchAirportWx(a.code, { signal: ac.signal });
       if (ac.signal.aborted || detailRef.current) return; // another pick, or another card, came first
@@ -7644,6 +7667,7 @@ export default function DataMapPage() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setDetail]);
+  openAirportRef.current = openAirportCb;
   /** Satellites are off and the search wants one: the layer goes on, and its best match opens once the list is here. */
   const satAskRef = useRef<{ q: string; note: (n: string | null) => void } | null>(null);
   const turnOnSatsCb = useCallback((q: string, note: (n: string | null) => void): string => {
@@ -7750,6 +7774,20 @@ export default function DataMapPage() {
     const id = window.requestAnimationFrame(() => detailCardRef.current?.querySelector("[data-vt-flight-log]")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     return () => window.cancelAnimationFrame(id);
   }, [cardTrips, cardFull]);
+  // the plane page's Schedule and Past flights: the plane's card, with the flight that was tapped on the map
+  const wantFlightAtRef = useRef<{ hex: string; t: number } | null>(null);
+  const openWantedFlight = () => {
+    const want = wantFlightAtRef.current;
+    if (!want || !cardTrips || cardTrips.hex !== want.hex || selectedHexLc() !== want.hex) return;
+    const row = flightAt(cardTrips.rows, want.t);
+    if (!row && cardTrips.more) return; // the slower record is still on its way
+    wantFlightAtRef.current = null;
+    if (!row) return;
+    if (cardFull) setDetailMin(true);
+    openPastFlight(want.hex, row);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(openWantedFlight, [cardTrips, cardFull, detail?.trailId]);
   const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"]; flights?: boolean }) => {
     const hex = String(p.hex || "").toLowerCase();
     wantFlightsRef.current = p.flights ? hex : null; // "Past flights" beside it: the card opens at its flight log
@@ -7812,6 +7850,29 @@ export default function DataMapPage() {
       void showTrailRef.current("aircraft", hex);
     });
   }, []);
+  // what the plane page's own screens ask of the map (lib/planesPage.ts)
+  const planesOpenRef = useRef<(p: PlaneToOpen, at?: number) => void>(() => {});
+  planesOpenRef.current = (p, at) => {
+    const hex = p.hex.toLowerCase();
+    wantFlightAtRef.current = at == null ? null : { hex, t: at };
+    // already the selected plane: no new card, so nothing would ask for the flight
+    if (at != null && selectedHexLc() === hex) { openWantedFlight(); return; }
+    if (at == null && tripReplay != null && selectedHexLc() === hex) { backToLiveRef.current(); return; }
+    openWatchedCb(p);
+  };
+  const planesBackRef = useRef<() => void>(() => {});
+  planesBackRef.current = () => {
+    if (!detail) return;
+    if (!detailMin) { setDetailMin(true); return; }
+    setDetail(null); setDetailMin(false); clearTrail(); stopSatFocusRef.current?.();
+  };
+  useEffect(() => {
+    if (!planes || !mapReady) return;
+    planes.ready({ map: mapRef.current, open: (p, at) => planesOpenRef.current(p, at), back: () => planesBackRef.current() });
+    return () => planes.ready(null);
+  }, [planes, mapReady]);
+  const planesDepth = !detail ? 0 : detailMin ? 1 : 2;
+  useEffect(() => { planes?.depth(planesDepth); }, [planes, planesDepth]);
   /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
    *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
   const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; seed: NoSignalSeed }) => {
@@ -9445,7 +9506,7 @@ export default function DataMapPage() {
       try { delete (window as any).__vtCelestial; } catch {}
     };
     const check = () => {
-      if (disposed || BOOT_SAFE) return;
+      if (disposed || BOOT_SAFE || glStrained()) return;
       const p = map.getPitch();
       if (p >= SKY_PITCH_ON) {
         if (downTimer != null) { window.clearTimeout(downTimer); downTimer = null; }
@@ -19442,15 +19503,7 @@ export default function DataMapPage() {
       )}
       {/* GL context died and never came back — honest recovery path
           instead of a silent blank canvas (2026-07-21) */}
-      {glLost && (
-        <div className="vt-gl-lost" role="alert">
-          <div className="vt-gl-lost-card">
-            <strong>3D rendering lost</strong>
-            <p>The browser's graphics context died twice in a short window (GPU reset or driver failure) — the map already tried one automatic recovery. Reloading rebuilds it; your layers and view are remembered.</p>
-            <button onClick={() => window.location.reload()}>Reload the map</button>
-          </div>
-        </div>
-      )}
+      {glLost && <div className="vt-gl-lost"><GraphicsLost /></div>}
       {/* every fidelity adaptation stays visible (deviceTier honesty contract,
           2026-07-21), as one small mark: nothing pops up over the map */}
       <DeviceMark notes={deviceNotes} />
@@ -19553,27 +19606,9 @@ export default function DataMapPage() {
           layers panel beside the version-skew banner. */}
       {mapError && (
         <div className="vt-map-skeleton">
-          <div className="vt-gl-lost-card" role="alert">
-            <strong>{mapError === WEBGL_BLOCKED_MSG ? "3D map unavailable" : "Map error"}</strong>
-            <p>{mapError}</p>
-            {mapError === WEBGL_BLOCKED_MSG && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <button onClick={() => window.location.reload()}>Reload the page</button>
-                {/* the crash is not reproducible on a software renderer, so the
-                    only way to root-cause it is the real machine's own record */}
-                <button
-                  style={{ background: "transparent", border: "1px solid rgba(148,163,184,.4)", color: "#cbd5e1" }}
-                  onClick={() => {
-                    let text = "";
-                    try { text = window.localStorage.getItem("vt-gl-loss-log") ?? "[]"; } catch { text = "[]"; }
-                    try { void navigator.clipboard?.writeText(text); } catch { /* fall through */ }
-                    // eslint-disable-next-line no-console
-                    console.error("[VT GL-LOSS LOG]", text);
-                  }}
-                >Copy diagnostics</button>
-              </div>
-            )}
-          </div>
+          {mapError === WEBGL_BLOCKED_MSG ? <GraphicsLost /> : (
+            <div className="vt-gl-lost-card" role="alert"><strong>Map error</strong><p>{mapError}</p></div>
+          )}
         </div>
       )}
 
@@ -20847,6 +20882,8 @@ export default function DataMapPage() {
             </div>
             </NoSignalPlan>
           )}
+          {/* the landing itself, while it is news: which runway, and when it should be in (components/RunwayStatus.tsx) */}
+          {detail.kind === "aircraft" && tripReplay == null && runwayStatus.landingRow}
           {detail.kind === "oceansensor" && detail.argoId && (
             <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
               <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
@@ -20958,7 +20995,7 @@ export default function DataMapPage() {
           {detail.kind === "aircraft" && tripReplay == null && planChanges.row}
           {/* an FAA airport: ground stops and delay programs, restrictions, runways and rates from the FAA's
               traffic-management feed — components/AirportTraffic.tsx */}
-          {detail.kind === "faaairport" && airportTraffic.row}
+          {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportTraffic.row}
           {/* METAR, recent trend and TAF — components/AirportWeather.tsx (compact on the FAA card, full on its own) */}
           {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportWeather.row}
           {/* instrument procedures: filed DP/STAR, suggested approaches, CIFP
