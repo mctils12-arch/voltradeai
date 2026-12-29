@@ -48,6 +48,8 @@
 //     picture at half size.
 //  O. skipEmptyLayers() (./emptyLayers.ts): a layer whose source has a tile
 //     here but nothing of that layer in it is passed over, its mask too.
+//  P. quietTiles() (./quietTiles.ts): only tiles with something new are walked
+//     through before a frame.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
@@ -60,6 +62,7 @@ import { installGroundPictures } from "./groundPictures.ts";
 import { BEFORE_BATCHER } from "./terrainBakeBatcher.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 import { skipEmptyLayers } from "./emptyLayers.ts";
+import { quietTiles } from "./quietTiles.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -770,7 +773,7 @@ export function installLoadedMap(map: unknown): Restore {
   const wrapped = function (this: PainterLike, ...args: unknown[]): unknown {
     if (!terrain && m.terrain?.tileManager && (m.painter as { renderToTexture?: object }).renderToTexture) { terrain = true; undo.push(terrainTileMatches(m.terrain.tileManager)); ground = terrainDataOnce(m.terrain); undo.push(ground.restore, drapeDrapedOnly((m.painter as { renderToTexture?: object }).renderToTexture), installGroundPictures((m.painter as { renderToTexture?: object }).renderToTexture), depthsAtHalfSize(m.painter as never)); }
     if (!order) for (const id in m.style?.tileManagers) {
-      if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore); break; }
+      if (m.style!.tileManagers![id]._inViewTiles) { order = rememberTileOrder(m.style!.tileManagers![id]); undo.push(order.restore, quietTiles(m.style!.tileManagers![id])); break; }
     }
     if (!labels) {
       const st = m.style as LabelStyle | undefined;
