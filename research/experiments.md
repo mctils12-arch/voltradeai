@@ -129353,3 +129353,16 @@ FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or sc
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, 18:17 ET) [PRODUCT] — The power grids have one spot in the Layers list (v1.0.2001)
+VERSION: v1.0.2001 on the draft; the next free number at its turn.
+TERRITORY: T-CLIENT, the Layers list and the region picker. No bot code, no server file, no new source, no layer id changed.
+BACKTEST: N/A.
+ASK (owner, on a call, verbatim): "it's like there's multiple areas for power grids ... And then for choose regions, I like that ... why do we have like multiples of multiples?" and "should just be like one spot for those".
+BEFORE: nine rows. "All power grids" (a switch), "Power grid" (the family, with Choose regions, and a second line under its group while it was on), and under Facilities one each for the US, Canada, South America, Europe and Asia as whole pictures, and the government's US lines and US substations (HIFLD).
+CHANGED: one row, "Power grid": the switch and Choose regions. In the picker the first choice is Everything (the five whole pictures, one tap), each continent and country opens with All of it, and the official US map stands last wherever the US is in view. The small map lights up under a whole picture too. The switch with nothing chosen before turns on Everything, what the old switch did; off remembers all of it.
+KEPT: every layer, its id and its saved on or off, so saved views and links work as before. The Layers search finds the row by power, grid, transmission, substation, HIFLD, a state or a continent; the picker's own search finds the same choices. Power plants keep their rows.
+ALSO, on a phone: the picker's four buttons and its path slid sideways; they fit now. The row's button stands under the name.
+NOT CHECKED: any browser.
+ROLLBACK: revert.
+STARVED: no.

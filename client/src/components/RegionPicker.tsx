@@ -28,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { X, Search, ChevronRight } from "lucide-react";
 import {
   familyTree, regionIds, nodeState, toggleNode, setNodes, invertNodes, selectExactly, onIds,
-  searchRegions, regionsInView, decodeShape, familyStatusLine, clampPicker, readPickerPrefs, writePickerPrefs,
+  searchRegions, searchMembers, regionsInView, inScope, wholeOver, familyStatus, decodeShape, clampPicker, readPickerPrefs, writePickerPrefs,
   PICKER_DEFAULT_W, PICKER_MIN_W, PICKER_MIN_H, PICKER_DEFAULT_H, HEAVY_REGION_COUNT,
   type RegionFamily, type ShapeAsset, type ViewBounds, type ContinentNode, type CountryNode, type Region,
 } from "@/lib/regionPicker";
@@ -233,6 +233,10 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
   const scopeIds = ctry ? regionIds(ctry) : cont ? regionIds(cont) : allIds;
   const scopeName = ctry ? ctry.name : cont ? cont.label : "all regions";
 
+  // one light picture of the level shown, and the other maps of it
+  const wholes = inScope(family.wholes, cont?.id, ctry?.code);
+  const options = inScope(family.options, cont?.id, ctry?.code);
+
   // a stale path (registry changed under us) falls back to the top
   useEffect(() => {
     if ((path[0] && !cont) || (path[1] && !ctry)) setPath([]);
@@ -372,6 +376,15 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
   // ── checklist rows ──
   const results = query.trim() ? searchRegions(family, query, countryName) : null;
   const rowState = (ids: string[]) => nodeState(enabled, ids);
+  // a place whose regions are off is still on the map while a picture that covers it is on: the small map and the list say so
+  const covered = (key: string) => (level === "world" ? wholeOver(enabled, family, key)
+    : wholeOver(enabled, family, cont?.id ?? "", level === "continent" ? key : ctry?.code));
+  const LIGHT = <span className="vt-rp-sub">one light picture</span>;
+  const inLight = (key: string) => (covered(key) ? <span className="vt-rp-sub">on in the light picture</span> : undefined);
+  const wholeRow = (list: typeof wholes) => (list.length === 0 ? null : checkbox(list.map((w) => w.id),
+    level === "world" ? "Everything" : `All of ${list.length === 1 ? list[0].name : cont?.label ?? ""}`, LIGHT, undefined, `whole:${ctry?.code ?? cont?.id ?? "world"}`, "whole"));
+  const optionRows = (list: typeof options) => list.map((o) => checkbox([o.id], o.name, <span className="vt-rp-sub">{o.sub}</span>, undefined, o.id, o.id));
+  const heading = (key: string, text: string) => <li key={key} className="vt-rp-divider">{text}</li>;
   const checkbox = (ids: string[], label: string, extra?: React.ReactNode, drill?: () => void, testId?: string, key?: string) => {
     const st = rowState(ids);
     const n = ids.filter((id) => enabled[id]).length;
@@ -395,20 +408,31 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
 
   let rows: React.ReactNode;
   if (results) {
-    rows = results.length === 0
+    const more = searchMembers(family, query);
+    rows = results.length + more.wholes.length + more.options.length === 0
       ? <li className="vt-rp-empty">No region matches “{query.trim()}”.</li>
-      : results.slice(0, 60).map((r: Region) =>
+      : <>{more.wholes.map((w) => checkbox([w.id], `All of ${w.name}`, LIGHT, undefined, w.id, w.id))}{optionRows(more.options)}{results.slice(0, 60).map((r: Region) =>
           checkbox([r.id], r.name,
             <span className="vt-rp-sub">{r.level === "subdivision" ? (countryName(r.country) ?? (r.country === "us" ? "United States" : r.country === "ca" ? "Canada" : r.country.toUpperCase())) : (tree.find((c) => c.id === r.continent)?.label ?? "")}</span>,
-            undefined, r.id, r.id));
+            undefined, r.id, r.id))}</>;
   } else if (level === "world") {
-    rows = tree.map((c) => checkbox(regionIds(c), c.label, undefined, () => setPath([c.id]), `continent:${c.id}`, c.id));
+    rows = tree.map((c) => checkbox(regionIds(c), c.label, inLight(c.id), () => setPath([c.id]), `continent:${c.id}`, c.id));
   } else if (level === "continent" && cont) {
     rows = cont.countries.map((k) => k.leaf
-      ? checkbox([k.leaf.id], k.name, undefined, undefined, k.leaf.id, k.code)
-      : checkbox(regionIds(k), k.name, undefined, () => setPath([cont.id, k.code]), `country:${k.code}`, k.code));
+      ? checkbox([k.leaf.id], k.name, inLight(k.code), undefined, k.leaf.id, k.code)
+      : checkbox(regionIds(k), k.name, inLight(k.code), () => setPath([cont.id, k.code]), `country:${k.code}`, k.code));
   } else {
     rows = (ctry?.regions ?? []).map((r) => checkbox([r.id], r.name, undefined, undefined, r.id, r.id));
+  }
+
+  if (!results && (wholes.length > 0 || options.length > 0)) {
+    rows = <>
+      {wholeRow(wholes)}
+      {wholes.length > 0 && heading("by-region", "Region by region, in detail")}
+      {rows}
+      {options.length > 0 && heading("official", "Official US map")}
+      {optionRows(options)}
+    </>;
   }
 
   const heavy = onList.length > HEAVY_REGION_COUNT;
@@ -416,7 +440,8 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
   // phone (the room goes to the map and the list)
   const crumbs = (
       <nav className="vt-rp-crumbs" aria-label="Region level">
-        <button type="button" className={level === "world" ? "on" : ""} onClick={() => setPath([])} aria-current={level === "world" ? "page" : undefined}>All regions</button>
+        <button type="button" className={level === "world" ? "on" : ""} onClick={() => setPath([])} aria-current={level === "world" ? "page" : undefined}
+                aria-label="All regions">{phone && level !== "world" ? "All" : "All regions"}</button>
         {cont && <><ChevronRight size={12} aria-hidden /><button type="button" className={level === "continent" ? "on" : ""} onClick={() => setPath([cont.id])} aria-current={level === "continent" ? "page" : undefined}>{cont.label}</button></>}
         {ctry && <><ChevronRight size={12} aria-hidden /><button type="button" className="on" aria-current="page">{ctry.name}</button></>}
         {!results && <span className="vt-rp-scope">{scopeIds.filter((id) => enabled[id]).length}/{scopeIds.length} on</span>}
@@ -445,9 +470,10 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
         </label>
         <div className="vt-rp-actions" role="group" aria-label={`Bulk actions for ${scopeName}`}>
           <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, scopeIds, true), scopeIds.length > HEAVY_REGION_COUNT ? `${scopeIds.length} regions on — the heavy option.` : undefined)} data-vt-rp-action="all-on">All on</button>
-          <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, scopeIds, false))} data-vt-rp-action="all-off">All off</button>
+          <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, [...scopeIds, ...wholes.map((w) => w.id), ...options.map((o) => o.id)], false))} data-vt-rp-action="all-off">All off</button>
           <button type="button" className="vt-rp-btn" onClick={() => apply((s) => invertNodes(s, scopeIds))} data-vt-rp-action="invert">Invert</button>
-          <button type="button" className="vt-rp-btn vt-rp-btn-accent" onClick={inView} disabled={!asset} data-vt-rp-action="in-view">Regions in my current view</button>
+          <button type="button" className="vt-rp-btn vt-rp-btn-accent" onClick={inView} disabled={!asset} data-vt-rp-action="in-view"
+                  aria-label="Regions in my current view">{phone ? "In my view" : "Regions in my current view"}</button>
         </div>
       </div>
 
@@ -460,11 +486,12 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
                  aria-label={`Map of ${scopeName}: tap a region to switch it`}>
               {geom.context && <path className="vt-rp-ctx" d={geom.context} />}
               {geom.items.map((it) => {
-                const st = rowState(it.ids);
+                const own = rowState(it.ids), light = own === "none" && covered(it.key);
+                const st = light ? "some" : own;
                 const tap = () => tapIds(it.ids);
                 return (
                   <g key={it.key} className={`vt-rp-shape vt-rp-${st}`} data-vt-rp-shape={it.key} onClick={tap}>
-                    <title>{`${it.name} — ${st === "all" ? "on" : st === "some" ? "partly on" : "off"}`}</title>
+                    <title>{`${it.name} — ${st === "all" ? "on" : light ? "on in the light picture" : st === "some" ? "partly on" : "off"}`}</title>
                     {it.d && <path d={it.d} />}
                     {it.dot && <circle cx={it.dot.x} cy={it.dot.y} r={it.dot.r} className={it.dot.visible ? "vt-rp-dot" : "vt-rp-hit"} />}
                   </g>
@@ -480,7 +507,7 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
       </div>
 
       <div className="vt-rp-foot" role="status" data-testid="region-picker-status">
-        <span>{familyStatusLine(onList.length, allIds.length)}</span>
+        <span>{familyStatus(enabled, family)}</span>
         {note && <span className="vt-rp-note">{note}</span>}
         {heavy && (
           <span className="vt-rp-heavy">Heavy: {onList.length} separate tile sets.{lightAlternative ? ` For a light overview use ${lightAlternative}.` : ""}</span>

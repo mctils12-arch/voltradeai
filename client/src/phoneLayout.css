@@ -198,6 +198,10 @@
   /* the padding above holds the name's 44 px: a row paints nothing outside itself (content-visibility) */
   .vt-layer-panel .vt-layer-row { padding-block: 12.5px 9px; contain-intrinsic-size: auto 92px; }
   .vt-layer-panel .vt-layer-name { min-width: 0; overflow-wrap: anywhere; }
+  /* a region family's row holds a button too: it stands under the name, not in the name's room */
+  .vt-layer-panel .vt-layer-row[data-vt-family] { flex-wrap: wrap; }
+  .vt-layer-panel .vt-layer-row[data-vt-family] .vt-layer-name { flex-basis: 120px; }
+  .vt-layer-panel .vt-layer-row[data-vt-family] .vt-rp-open { order: 1; margin-left: 30px; }
   .vt-layer-panel-head .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
 
   /* ITS LONG GROUPS (2026-12-29; owner: "we have so many in some that it just doesn't work"). Every layer is listed, up

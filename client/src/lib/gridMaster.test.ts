@@ -1,11 +1,11 @@
-// ALL POWER GRIDS master control — pins the single-source-of-truth state
-// rules: derived ON position, masters-only ON, whole-family OFF.
+// The power grids' whole pictures and the region group rules. What the switch does (everything on, the whole family
+// off) is pinned in regionPicker.test.ts, where the one row lives.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  GRID_MASTER_IDS, allGridsOn, setAllGrids,
+  GRID_MASTER_IDS,
   isUsStateGridId, gridGroupState, countGridGroupOn, setGridGroup, toggleGridGroup,
 } from './gridMaster.js';
 
@@ -16,43 +16,6 @@ const LAYERS_JSON = path.join(repoRoot, 'datacore', 'layers.json');
 // dedicated master for. Not every name here exists yet — the test below
 // only complains about the ones that ARE live in the registry.
 const CONTINENT_SUFFIXES = ['canada', 'southamerica', 'europe', 'asia', 'africa', 'oceania'];
-
-test('allGridsOn: true only when every continental master is on', () => {
-  assert.equal(allGridsOn({}), false);
-  const all = Object.fromEntries(GRID_MASTER_IDS.map((id) => [id, true]));
-  assert.equal(allGridsOn(all), true);
-  assert.equal(allGridsOn({ ...all, powergrid_europe: false }), false, 'one continent off = switch off');
-  assert.equal(allGridsOn({ ...all, powergrid_tx: false }), true, 'per-state picks never affect the master position');
-});
-
-test('setAllGrids ON: flips every GRID_MASTER_IDS master, leaves finer picks and unrelated layers alone', () => {
-  const before = { aircraft: true, powergrid_tx: true, powergrid_hifld: false };
-  const next = setAllGrids(before, true);
-  for (const id of GRID_MASTER_IDS) assert.equal(next[id], true, `${id} on`);
-  assert.equal(next.aircraft, true, 'unrelated layers untouched');
-  assert.equal(next.powergrid_tx, true, 'per-state pick left alone (same data the master shows)');
-  assert.equal(next.powergrid_hifld, false, 'HIFLD stays an individual choice — no double-draw by default');
-  assert.deepEqual(before, { aircraft: true, powergrid_tx: true, powergrid_hifld: false }, 'input never mutated');
-});
-
-test('setAllGrids OFF: clears the WHOLE powergrid family in one motion', () => {
-  const on = setAllGrids({ powergrid_tx: true, powergrid_eu_de: true, powergrid_hifld: true, vessels: true }, true);
-  const off = setAllGrids(on, false);
-  for (const [k, v] of Object.entries(off)) {
-    if (k.startsWith('powergrid')) assert.equal(v, false, `${k} cleared`);
-  }
-  assert.equal(off.vessels, true, 'unrelated layers untouched');
-  assert.equal(allGridsOn(off), false);
-});
-
-test('round trip: on -> off -> on keeps the masters authoritative', () => {
-  const s1 = setAllGrids({}, true);
-  assert.equal(allGridsOn(s1), true);
-  const s2 = setAllGrids(s1, false);
-  assert.equal(allGridsOn(s2), false);
-  const s3 = setAllGrids(s2, true);
-  assert.equal(allGridsOn(s3), true);
-});
 
 // REGISTRY PARITY (2026-08-31, closing the item found 2026-08-19 in PR #817
 // and re-confirmed still present 2026-08-28: `powergrid_asia` shipped live
@@ -132,12 +95,10 @@ test('a user\'s own state picks survive: they read "some" and stay on until the 
   const all = [...STATES3, 'powergrid_ak'];
   assert.equal(gridGroupState(picked, all), 'some');
   assert.equal(countGridGroupOn(picked, all), 3);
-  // the whole-family master switch going ON leaves them exactly as they were
-  const afterMasterOn = setAllGrids(picked, true);
+  // everything as one light picture going ON leaves them exactly as they were
+  const afterMasterOn = setGridGroup(picked, GRID_MASTER_IDS, true);
   for (const id of STATES3) assert.equal(afterMasterOn[id], true);
   assert.equal(gridGroupState(afterMasterOn, all), 'some');
-  // and its OFF (the whole-family clear) reads "none" here
-  assert.equal(gridGroupState(setAllGrids(afterMasterOn, false), all), 'none');
 });
 
 test('isUsStateGridId: a two-letter state code and nothing else', () => {

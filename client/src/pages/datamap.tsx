@@ -329,9 +329,8 @@ import type { GpWorkerOutbound } from "@/lib/orbital/gpWorker";
 import { useSpaceJunk } from "@/hooks/useSpaceJunk"; // tracked debris + dead rocket stages (lib/orbital/spaceJunk*.ts)
 import type { SatWorkerOutbound } from "@/lib/orbital/satWorker";
 import { pickNearestSatellite, pickNearestSatelliteScreen, pickNearestSatelliteScreenMercator, pixelToleranceToMercUnits } from "@/lib/orbital/pick";
-import { GRID_MASTER_IDS, allGridsOn, setAllGrids } from "@/lib/gridMaster";
 import {
-  regionFamilies, familyIndex, collapseFamilies, isFamilyEntry, familyMasterNext, familyStatusLine, onIds,
+  regionFamilies, familyIndex, collapseFamilies, isFamilyEntry, familyMasterNext, familyStatus, membersOn,
   readPickerPrefs, writePickerPrefs, type RegionFamily, type FamilyEntry,
 } from "@/lib/regionPicker";
 import { lonLatToMercator, wrapMercDelta } from "@/lib/orbital/satBuffer";
@@ -18794,58 +18793,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // below. An open group lists every one of its layers, always (Mike,
   // 2026-12-29); rows out of sight cost nothing to lay out or paint
   // (.vt-layer-row's content-visibility in index.css).
-  // ── ALL POWER GRIDS master switch (human request 2026-07-31): one motion
-  // shows everything mapped so far — the continental OSM masters (US,
-  // Canada, South America, Europe, Asia; lib/gridMaster.ts's GRID_MASTER_IDS
-  // holds the state rules: derived position, masters-only ON, whole-family
-  // OFF). Rendered pinned above the first per-region grid group, where a
-  // user hunting "power grid" is already looking. Coverage note stays
-  // honest about what is NOT mapped yet. ──
-  const renderAllGridsRow = () => {
-    const on = allGridsOn(enabled);
-    return (
-      <div key="powergrid-all" className="vt-layer-group">
-        <div className="vt-layer-row" data-vt-layer="powergrid_all">
-          <span className="vt-layer-ic">{layerIcon("powergrid")}</span>
-          <span className="vt-layer-name">
-            <button className="vt-layer-namebtn" aria-expanded={!!descOpen["powergrid_all"]}
-                    aria-label="About All power grids"
-                    onClick={() => setDescOpen((s) => ({ ...s, powergrid_all: !s.powergrid_all }))}>
-              All power grids <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
-            </button>
-            <KindBadge />
-            <span className="vt-layer-status">
-              <i style={{ background: on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
-              {on ? "US · Canada · S. America · Europe · Asia" : "off"}
-            </span>
-          </span>
-          <button
-            role="switch"
-            aria-checked={on}
-            aria-label="Toggle all power grids"
-            className={`vt-switch${on ? " on" : ""}`}
-            onClick={() => setEnabled((s) => setAllGrids(s, !allGridsOn(s)))}
-          >
-            <i />
-          </button>
-        </div>
-        {!!descOpen["powergrid_all"] && (
-          <div className="vt-layer-desc" role="note">
-            Every grid mapped so far in one switch: the US (all 50 states + DC),
-            Canada (13 provinces/territories), South America (13 countries),
-            Europe (48 countries/territories) and Asia (37 countries/regions +
-            Russia) continental masters together.
-            Not yet mapped: Africa, Oceania — coming in later waves.
-            Off clears the whole power-grid family, including any per-state or
-            per-country picks. HIFLD (US authoritative transmission) stays a
-            separate toggle under Facilities — it overlays the same US lines.
-            <span className="vt-layer-desc-src">Source: OpenStreetMap power features — vector tiles by scripts/build_power_tiles.sh</span>
-          </div>
-        )}
-      </div>
-    );
-  };
-
   // ── REGION FAMILY ROW (2026-12-15, Mike: "you could just tap North
   // Carolina, South Carolina — click, click, click — and click it off. And
   // have off, on, all-on"). One row per region-split family instead of its
@@ -18853,7 +18800,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // drop-downs and the "All states" control of 2026-11-19, which the picker's
   // United States node now does in one tap). The switch: ON = any region on;
   // off remembers the selection and on restores it; with nothing remembered
-  // it opens the picker rather than switching ~160 tile sets on by surprise.
+  // it turns on everything as one light picture per continent.
+  // ONE SPOT (2026-12-29; owner: "why do we have like multiples of multiples
+  // ... should just be like one spot for those"): the separate "All power
+  // grids" switch, the five whole-country and whole-continent rows and the two
+  // official US rows under Facilities are choices inside this row's picker.
+  // Their layers, ids and saved on/off values are unchanged.
   // `where`: "onnow" (listed under On now while any region is on) or "home"
   // (the family's slot among the groups, where it waits while off).
   const openRegionPicker = (fid: string) => {
@@ -18864,12 +18816,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setRegionPickerFor(null);
     if (panelBeforePickerRef.current) { panelBeforePickerRef.current = false; setPanelOpen(true); }
   };
-  const familyOn = (f: RegionFamily) => onIds(enabled, f).length > 0;
+  const familyOn = (f: RegionFamily) => membersOn(enabled, f).length > 0;
   const renderFamilyRow = (f: RegionFamily, where: "onnow" | "home") => {
-    const n = onIds(enabled, f).length;
-    const on = n > 0;
+    const on = familyOn(f);
     const descKey = `family_${f.spec.id}`;
-    const status = familyStatusLine(n, f.regions.length);
+    const failed = membersOn(enabled, f).some((id) => runtime[id]?.status === "error");
+    const status = familyStatus(enabled, f) + (failed ? " · one did not load" : "");
     const sw = (
       <button
         role="switch"
@@ -18898,7 +18850,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             </button>
             <KindBadge />
             <span className="vt-layer-status" data-vt-family-status>
-              <i style={{ background: on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
+              <i style={{ background: failed ? "var(--accent-red)" : on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
               {on ? status : `off · ${f.regions.length} regions`}
             </span>
           </span>
@@ -18914,27 +18866,21 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             {f.regions.length} regions, each its own tile set at regional detail:
             {" "}{f.groups.map((g) => PANEL_GROUPS.find((x) => x.id === g)?.label.replace(/^[^—]*—\s*/, "") ?? g).join(" · ")}.
             Choose regions opens a map: tap a state, province, country or
-            continent to switch it. The switch turns your chosen regions off
-            and back on. Only the regions that are on load anything.
-            {f.spec.id === "powergrid" && " For one light picture of a whole continent use All power grids, or the masters under Facilities."}
+            continent to switch it. The switch turns what you chose off
+            and back on. Only what is on loads anything.
+            {f.wholes.length > 0 && " Everything, or All of a continent, is one light picture with less detail from far out; the switch starts with it."}
+            {f.options.length > 0 && ` The official US map (${f.options.map((o) => o.name.replace(/^US /, "")).join(" and ")}) comes from HIFLD, about 2022, and lies over the same places.`}
             <span className="vt-layer-desc-src">Source: {layers.find((l) => l.id === f.regions[0]?.id)?.source ?? "registry"}</span>
           </div>
         )}
       </div>
     );
   };
-  // the family's slot among the groups: the row while it is off; a short
-  // line (and the picker button) while it is listed under On now
-  const renderFamilyHome = (f: RegionFamily) => (
-    <div key={`family-home-${f.spec.id}`} className="vt-layer-group" data-vt-family-home={f.spec.id}>
-      {familyOn(f) ? (
-        <div className="vt-region-family-home" role="note">
-          <span>{f.spec.label} — {familyStatusLine(onIds(enabled, f).length, f.regions.length)}, listed under On now</span>
-          <button type="button" className="vt-rp-open" onClick={() => openRegionPicker(f.spec.id)}>Choose regions</button>
-        </div>
-      ) : renderFamilyRow(f, "home")}
-    </div>
-  );
+  // the family's slot among the groups: its row while it is off. While anything
+  // of it is on the row is under On now, as every other layer's is, and only there
+  const renderFamilyHome = (f: RegionFamily) => (familyOn(f) ? null : (
+    <div key={`family-home-${f.spec.id}`} className="vt-layer-group" data-vt-family-home={f.spec.id}>{renderFamilyRow(f, "home")}</div>
+  ));
 
   // `lead`: an optional control row pinned above the member rows (inside the
   // drop-down, shown only when it is open, never counted against
@@ -19165,7 +19111,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const onNow = layersOnNow(ordered, isEntryOn);
     const total = ordered.filter((e) => isFamilyEntry(e) || toggleable(e)).length;
     // everything listed but the satellite picture, which is the map itself
-    const offIds = onNow.flatMap((e) => (isFamilyEntry(e) ? onIds(enabled, e.family) : e.id === "imagery" ? [] : [e.id]));
+    const offIds = onNow.flatMap((e) => (isFamilyEntry(e) ? membersOn(enabled, e.family) : e.id === "imagery" ? [] : [e.id]));
     return (
       <>
         <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
@@ -19270,7 +19216,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const known = new Set<string>(PANEL_GROUPS.map((g) => g.id));
     const ordered = [...PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), ...layers.filter((l) => !known.has(groupOf(l)))];
     return collapseFamilies(ordered, regionFams).map((l) => (isFamilyEntry(l)
-      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: l.family.regions.map((x) => x.name), render: () => renderFamilyRow(l.family, "onnow") }
+      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: [...l.family.regions.map((x) => x.name), ...l.family.wholes.map((x) => x.name), ...l.family.options.map((x) => `${x.name} ${x.also}`)], render: () => renderFamilyRow(l.family, "onnow") }
       : { id: l.id, name: l.name, group: heading(groupOf(l)), render: () => renderLayerRow(l) }));
   };
 
@@ -19738,7 +19684,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
               setEnabled={setEnabled}
               onClose={closeRegionPicker}
               panelOpen={panelOpen}
-              lightAlternative={fam.spec.id === "powergrid" ? "All power grids (one overview per continent)" : undefined}
+              lightAlternative={fam.wholes.length > 0 ? "Everything, the first row of the list" : undefined}
               getViewBounds={() => {
                 try {
                   const b = mapRef.current?.getBounds?.();
@@ -19841,14 +19787,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                 PANEL_GROUPS.find((x) => f.groups.includes(x.id))?.id === g.id);
               const grp = renderPanelGroup(g.id, g.label, members, g.id === "cameras" ? renderAllCamerasRow(members) : undefined);
               const out = [] as React.ReactNode[];
-              // ALL POWER GRIDS master pinned above the power-grid family —
-              // one switch for everything mapped so far. Only when a
-              // continental master is actually in the live registry: a
-              // registry without them (older deploy, synthetic harness
-              // battery) must not show a dead control.
-              const mastersLive = fam?.spec.id === "powergrid" &&
-                layers.some((l) => (GRID_MASTER_IDS as readonly string[]).includes(l.id) && l.status === "live");
-              if (mastersLive) out.push(renderAllGridsRow());
               if (fam) out.push(renderFamilyHome(fam));
               if (grp) out.push(grp);
               return out;

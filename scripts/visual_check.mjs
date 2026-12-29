@@ -9505,17 +9505,17 @@ async function main() {
             familyRows: p.querySelectorAll('[data-vt-family="powergrid"]').length,
             regionRows: [...p.querySelectorAll("[data-vt-layer]")].filter((x) => set.has(x.getAttribute("data-vt-layer"))).length,
             byRegionHeads: [...p.querySelectorAll(".vt-layer-group-head")].filter((h) => /\((by state|by province|by country)\)/i.test(h.textContent || "")).length,
-            allGrids: !!p.querySelector('[data-vt-layer="powergrid_all"]'),
-            masterRow: !!p.querySelector('[data-vt-layer="powergrid"]'),
+            otherGrids: [...p.querySelectorAll('[data-vt-layer^="powergrid"]')].map((x) => x.getAttribute("data-vt-layer")).filter((id) => id !== "powergrid_hifld_plants"),
           };
         }, regionIdsAll);
         if (panel.familyRows !== 1) fails.push(`regionpicker: ${panel.familyRows} power-grid family rows in the panel (want exactly 1)`);
         if (panel.regionRows !== 0) fails.push(`regionpicker: ${panel.regionRows} per-region rows still listed in the panel (want 0 of ${regionIdsAll.length})`);
         if (panel.byRegionHeads !== 0) fails.push(`regionpicker: ${panel.byRegionHeads} by-state/province/country drop-downs still in the panel`);
-        if (!panel.allGrids || !panel.masterRow) fails.push("regionpicker: the All power grids switch or the US master row left the panel");
+        // 2026-12-29 (owner: "should just be like one spot for those"): the all-grids switch, the whole-continent rows and
+        // the official US rows are choices in the picker, not rows
+        if (panel.otherGrids.length) fails.push(`regionpicker: power-grid rows beside the one row: ${panel.otherGrids.join(", ")}`);
         const st0 = await famStatus();
         if (!new RegExp(`off · ${regionIdsAll.length} regions`).test(st0)) fails.push(`regionpicker: family row reads "${st0}" (want off · ${regionIdsAll.length} regions)`);
-        // the family's switch with nothing chosen yet opens the picker, never ~160 layers
         const famRow = page.locator('.vt-layer-panel [data-vt-family="powergrid"]').first();
         await famRow.evaluate((el) => el.scrollIntoView({ block: "center" }));
         // (2) Choose regions opens the picker
@@ -9535,6 +9535,21 @@ async function main() {
         if (pk.hscroll) fails.push("regionpicker: the page scrolls sideways with the picker open");
         if (vp.w <= 639 && pk.small.length) fails.push(`regionpicker: targets under 44px on a phone: ${pk.small.slice(0, 6).join(", ")}`);
         await page.screenshot({ path: shot("world") });
+        // (2b) Everything: the five light pictures on in one tap, said in the foot, and off again; the official US map is listed
+        const row = (id) => page.locator(`[data-vt-rp-row="${id}"] [role=checkbox]`);
+        await press(row("whole:world")); await page.waitForTimeout(300);
+        pk = await readPicker();
+        if (await rowChecked("whole:world") !== "true" || !/^everything, one light picture/.test(pk.status)) fails.push(`regionpicker: Everything → row ${await rowChecked("whole:world")}, status "${pk.status}"`);
+        const lit = await page.evaluate(() => [...document.querySelectorAll("[data-vt-rp-shape]")].filter((g) => g.classList.contains("vt-rp-some") || g.classList.contains("vt-rp-all")).length);
+        if (lit < pk.shapes) fails.push(`regionpicker: with Everything on, ${pk.shapes - lit} of ${pk.shapes} continents are dark on the small map`);
+        await page.screenshot({ path: shot("everything") });
+        await press(row("whole:world")); await page.waitForTimeout(300);
+        if (!/^off/.test((await readPicker()).status)) fails.push(`regionpicker: second Everything tap left "${(await readPicker()).status}"`);
+        for (const id of ["powergrid_hifld", "powergrid_hifld_sub"]) if (await rowChecked(id) !== "false") fails.push(`regionpicker: ${id} is not a choice in the picker`);
+        if (vp.w <= 639) {
+          const slides = await page.evaluate(() => [...document.querySelectorAll("[data-testid=region-picker] :is(.vt-rp-actions, .vt-rp-crumbs, .vt-rp-list)")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className));
+          if (slides.length) fails.push(`regionpicker: slides sideways: ${slides.join(", ")}`);
+        }
         // (3) continent toggle: Europe on, then off
         await press(page.locator('[data-vt-rp-row="continent:eu"] [role=checkbox]'));
         await page.waitForTimeout(300);

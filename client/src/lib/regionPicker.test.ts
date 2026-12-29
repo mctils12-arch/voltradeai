@@ -8,8 +8,12 @@ import {
   regionFamilies, familySpecOfGroup, familyTree, regionIds, toggleNode, nodeState, invertNodes, setNodes,
   searchRegions, regionsInView, viewLonRanges, collapseFamilies, isFamilyEntry, familyMasterNext,
   familyStatusLine, parsePickerPrefs, clampPicker, decodeShape, shapeBoxes, onIds,
+  memberIds, membersOn, familyStatus, familyIndex, inScope, wholeOver, searchMembers,
   type ShapeAsset, type FamilyLayer,
 } from './regionPicker.js';
+
+import { GRID_MASTER_IDS } from './gridMaster.js';
+import { findLayers } from './layerFind.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const registry: FamilyLayer[] = JSON.parse(readFileSync(join(here, '..', '..', '..', 'datacore', 'layers.json'), 'utf8')).layers;
@@ -23,7 +27,7 @@ test('the family is found from the registry groups, every region-split group in 
   assert.deepEqual([...grid.groups].sort(), regGroups.sort(), 'every grid* group in the registry joins the family');
   const live = registry.filter((l) => familySpecOfGroup(l.group) && l.status === 'live');
   assert.equal(grid.regions.length, live.length, 'every live per-region layer is a region (none dropped by the id parser)');
-  // the masters and HIFLD are not regions: they live in Facilities
+  // the whole pictures and HIFLD are not regions: they are the family's other choices
   for (const id of ['powergrid', 'powergrid_canada', 'powergrid_europe', 'powergrid_hifld']) {
     assert.ok(!grid.regions.some((r) => r.id === id), `${id} is not a region`);
   }
@@ -131,7 +135,7 @@ test('panel: a family collapses to ONE entry at its first member', () => {
   assert.deepEqual([(c[0] as { id: string }).id, (c[2] as { id: string }).id], ['aircraft', 'fires']);
 });
 
-test('master switch: off remembers, on restores, nothing remembered opens the picker', () => {
+test('master switch: off remembers, on restores, nothing remembered turns on the light picture', () => {
   let en: Record<string, boolean> = { powergrid_nc: true, powergrid_sc: true };
   const a = familyMasterNext(en, grid, undefined);
   assert.equal(onIds(a.enabled, grid).length, 0);
@@ -139,12 +143,84 @@ test('master switch: off remembers, on restores, nothing remembered opens the pi
   const b = familyMasterNext(a.enabled, grid, a.remember);
   assert.deepEqual(onIds(b.enabled, grid).sort(), ['powergrid_nc', 'powergrid_sc']);
   const c = familyMasterNext({}, grid, undefined);
-  assert.equal(c.openPicker, true);
+  assert.deepEqual(membersOn(c.enabled, grid).sort(), [...GRID_MASTER_IDS].sort(), 'everything, as the old All power grids switch did');
+  assert.equal(familyMasterNext({}, { ...grid, wholes: [] }, undefined).openPicker, true, 'a family with no light picture asks');
   assert.equal(onIds(c.enabled, grid).length, 0, 'never turns all 163 on by surprise');
   const d = familyMasterNext({}, grid, ['powergrid_gone', 'powergrid_tx']);
   assert.deepEqual(onIds(d.enabled, grid), ['powergrid_tx'], 'a remembered id the registry dropped is ignored');
   assert.equal(familyStatusLine(7, 163), '7 of 163 regions on');
   assert.equal(familyStatusLine(0, 163), 'off');
+});
+
+const HIFLD = ['powergrid_hifld', 'powergrid_hifld_sub'];
+const page = readFileSync(join(here, '..', 'pages', 'datamap.tsx'), 'utf8');
+
+test('one spot: every power grid layer is behind the one row, and nothing else is', () => {
+  assert.deepEqual(grid.wholes.map((w) => w.id).sort(), [...GRID_MASTER_IDS].sort(), 'every continent the registry has');
+  assert.deepEqual(grid.options.map((o) => o.id), HIFLD);
+  const grids = registry.filter((l) => l.id.startsWith('powergrid') && l.id !== 'powergrid_hifld_plants').map((l) => l.id);
+  assert.deepEqual(memberIds(grid).sort(), grids.sort());
+  const index = familyIndex(fams);
+  for (const id of grids) assert.equal(index.get(id), 'powergrid', id);
+  for (const id of ['powergrid_hifld_plants', 'powerplants', 'grid_demand', 'grid_generation']) assert.equal(index.get(id), undefined, `${id} keeps its own row`);
+  // the panel: one entry for all of them, wherever the registry lists them
+  const entries = collapseFamilies(registry, fams);
+  assert.equal(entries.filter(isFamilyEntry).length, 1);
+  assert.equal(entries.length, registry.length - grids.length + 1);
+  assert.doesNotMatch(page, /renderAllGridsRow|powergrid_all|setAllGrids/, 'no second switch');
+});
+
+test('the one switch: off clears everything of it and nothing else, and on brings back exactly that', () => {
+  const before = { aircraft: true, powergrid: true, powergrid_tx: true, powergrid_eu_de: true, powergrid_hifld: true, powergrid_hifld_plants: true };
+  const off = familyMasterNext(before, grid, undefined);
+  assert.deepEqual(membersOn(off.enabled, grid), []);
+  assert.equal(off.enabled.aircraft, true);
+  assert.equal(off.enabled.powergrid_hifld_plants, true, 'power plants are not the grid');
+  const on = familyMasterNext(off.enabled, grid, off.remember);
+  assert.deepEqual(membersOn(on.enabled, grid).sort(), ['powergrid', 'powergrid_eu_de', 'powergrid_hifld', 'powergrid_tx']);
+  assert.equal(before.powergrid, true, 'input never mutated');
+  // what a browser saved before the rows were joined still works: a list of regions
+  assert.deepEqual(parsePickerPrefs('{"last":{"powergrid":["powergrid_nc"]}}').last?.powergrid, ['powergrid_nc']);
+});
+
+test('the row says what is on, in words', () => {
+  assert.equal(familyStatus({}, grid), 'off');
+  assert.equal(familyStatus({ powergrid_nc: true, powergrid_sc: true }, grid), `2 of ${grid.regions.length} regions on`);
+  assert.equal(familyStatus(Object.fromEntries(GRID_MASTER_IDS.map((id) => [id, true])), grid), 'everything, one light picture');
+  assert.equal(familyStatus({ powergrid_europe: true, powergrid_nc: true, powergrid_hifld: true }, grid),
+    `1 of ${grid.regions.length} regions on · Europe, one light picture · official US lines`);
+});
+
+test('the picker offers each level its own light picture, and the official US map only where the US is', () => {
+  const ids = (l: Array<{ id: string }>) => l.map((x) => x.id);
+  assert.deepEqual(ids(inScope(grid.wholes)).sort(), [...GRID_MASTER_IDS].sort());
+  assert.deepEqual(ids(inScope(grid.wholes, 'na')), ['powergrid', 'powergrid_canada']);
+  assert.deepEqual(ids(inScope(grid.wholes, 'na', 'us')), ['powergrid']);
+  assert.deepEqual(ids(inScope(grid.wholes, 'eu')), ['powergrid_europe']);
+  assert.deepEqual(ids(inScope(grid.wholes, 'eu', 'de')), []);
+  assert.deepEqual(ids(inScope(grid.options, 'na', 'us')), HIFLD);
+  assert.deepEqual(ids(inScope(grid.options, 'eu')), []);
+});
+
+test('a place whose own region is off still reads as on while a light picture covers it', () => {
+  assert.equal(wholeOver({ powergrid_europe: true }, grid, 'eu', 'de'), true);
+  assert.equal(wholeOver({ powergrid_europe: true }, grid, 'as', 'jp'), false);
+  assert.equal(wholeOver({ powergrid: true }, grid, 'na', 'us'), true);
+  assert.equal(wholeOver({ powergrid: true }, grid, 'na', 'ca'), false);
+  assert.equal(wholeOver({ powergrid: true }, grid, 'na'), false, 'all of North America needs both');
+  assert.equal(wholeOver({}, grid, 'af'), false, 'a continent with no picture is never covered');
+});
+
+test('nothing is lost to a search: power, grid, transmission, substations and HIFLD find the row and the choice', () => {
+  assert.deepEqual(searchMembers(grid, 'transm').options.map((o) => o.id), HIFLD);
+  assert.deepEqual(searchMembers(grid, 'substations').options.map((o) => o.id), ['powergrid_hifld_sub']);
+  assert.deepEqual(searchMembers(grid, 'hifld').options.map((o) => o.id), HIFLD);
+  assert.deepEqual(searchMembers(grid, 'all of eu').wholes.map((w) => w.id), ['powergrid_europe']);
+  assert.deepEqual(searchMembers(grid, ' '), { wholes: [], options: [] });
+  const also = page.match(/also: \[([^\n]*?)\],/)?.[1] ?? '';
+  for (const part of ['regions', 'wholes', 'options']) assert.ok(also.includes(`l.family.${part}`), part);
+  const row = { id: 'family_powergrid', name: grid.spec.label, group: '', also: [...grid.regions.map((r) => r.name), ...grid.wholes.map((w) => w.name), ...grid.options.map((o) => `${o.name} ${o.also}`)] };
+  for (const q of ['power', 'grid', 'transmission', 'substation', 'hifld', 'texas', 'europe']) assert.equal(findLayers([row], q).length, 1, q);
 });
 
 test('persistence: picker prefs parse tolerantly', () => {
