@@ -127976,7 +127976,7 @@ ROLLBACK: revert. The satellites archive written meanwhile stays valid (same rec
 ALSO, on the owner's word the same day ("As many as you need get rid of that rule"): CLAUDE.md's limit of 10 open PRs is removed, there and in research/execution_layer_program.md. The rest of FINISH WHAT WAS STARTED stands.
 NEXT: the owner's list; the old air quality files are his to delete.
 STARVED: no.
-## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.2017)
+## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.2018)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 ASK (Mike): "I was looking at it at some altitudes and its very fragmented like even the high kv ones"; and of the landing picture, "it looks like there not connected".
 CAUSE 1 (data file, not data): power_us.pmtiles (z0-7) and power_europe.pmtiles (z0-8) were cut with tippecanoe --drop-densest-as-needed. Their own metadata: 0.5M to 7.3M features dropped per zoom (US), 2.0M to 9.1M (Europe), tower points and lines alike, to fit 500 KB tiles. Share of the >=230 kV network with a line drawn within two pixels: US 50% at z5, 60% at z7; Europe 58% and 68%. Past the file's max zoom the thinned picture was stretched, so zooming in never filled the gaps.
@@ -127992,7 +127992,7 @@ VISUAL: no browser in this container, so the 390/768/1440 harness was not run he
 ROLLBACK: revert (the four old files are still in the bucket).
 STARVED: yes: TN re-extract, Asia overview.
 
-## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.2017)
+## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.2018)
 TERRITORY: T-DATACORE tooling + T-CLIENT (one file name in the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 WHY: the entry above left Tennessee short, because power_tn.pmtiles was itself thinned when it was cut and Geofabrik is out of this container's reach. The 50 other state files are whole.
 SOURCE: github.com/lyralai/global-power-lines, commit 4d13792f, geojson/US/regions: every power=line and power=minor_line way in OSM on 2026-07-05/06 (Overpass), same map and same week as our own state files. © OpenStreetMap contributors, ODbL, the credit the layer already carries.
@@ -128001,12 +128001,12 @@ RESULT, length inside the outline: >=230 kV 1,650 -> 2,648 km, 100-230 kV 5,389 
 TRIED FIRST: filling from HIFLD itself. It worked on the big lines but would have put a second map with its own offsets and vintage into the layer; with the OSM extract HIFLD had 545 km left to add, none of it >=230 kV, so it is not used.
 FILES: grid_us 16.4 -> 17.8 MB. The Tennessee toggle draws grid_tn.pmtiles (2.0 MB) in place of power_tn.pmtiles (8.0 MB, mostly tower points no layer draws), which stays in the bucket as the build's input.
 STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below): next entry.
-2026-12-29, BEFORE RELEASE (still v1.0.2017): nearly every street line in Nashville and Memphis is in the fuller source, 20,000 in one z9 tile, which made those two cities 10 to 100 times heavier to draw at zoom 10 than live. grid_tn is now cut to z11 (positions to 5 m, were 19), and street lines (power=minor_line) draw from zoom 11, as live does; other lines under 100 kV from 10.
+2026-12-29, BEFORE RELEASE (still v1.0.2018): nearly every street line in Nashville and Memphis is in the fuller source, 20,000 in one z9 tile, which made those two cities 10 to 100 times heavier to draw at zoom 10 than live. grid_tn is now cut to z11 (positions to 5 m, were 19), and street lines (power=minor_line) draw from zoom 11, as live does; other lines under 100 kV from 10.
 MEASURED 12-29, power grid alone, files read and filtered in node, live file and style against this branch, 2560 x 1440: downloaded per view US z3.6 7,060 to 499 KB, Texas z6.5 9,251 to 453, Germany z7 14,476 to 2,373, Nashville z10.4 (state file) 5,127 to 110; decode and filter (worker) 80 to 13 ms, 138 to 24, 259 to 90, 118 to 13. Drawing calls a frame: the same to zoom 5 and from 6 to 7, 12 to 18 more in between, up to 33 more at zoom 8 to 10 (smaller tiles, one more class). Corners drawn 74 to 73 thousand, 66 to 125, 89 to 315, 4.5 to 22. The national file alone over Nashville from zoom 11: 43 to 367 thousand, all of it lines that were missing. NOT TIMED: a real graphics chip.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.2017)
+## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.2018)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 WHY: power_asia.pmtiles is whole at z7-8 and thinned below, and its 38 region files are only in the bucket, which this container cannot read.
 SOURCE: the same OSM extract as the Tennessee entry (lyralai/global-power-lines, 4d13792f, ODbL). 11 countries hold every line (BD ID IN JP KR MY PH PK SG TH VN); China's full file is in Git LFS and not served here, so the box around China (73.5-135.1 E, 18-53.6 N) comes from the same repository's 230 kV-and-up file, whose points are rounded to about 110 m (a tenth of a pixel at z6).
@@ -128015,7 +128015,7 @@ STILL OPEN, DATA: Russia north of 53.6 N, Iran, Iraq, the Gulf and Central Asia 
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole below zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.2017)
+## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole below zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.2018)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 SOURCE: the simplified world picture of OSM's lines that MapYourGrid's site draws (open-energy-transition/mapyourgrid f256298c, docs/data/power_lines_high.geojson, CC BY 4.0, file added 2026-05-14). The file does not say it is OSM; the project maps only in OSM and the lines match OSM's, so that is inferred.
 MEASURED BEFORE USE, against OSM's own lines in India and Japan: 60-63% of its 310 kV-and-up length runs within about 1.5 km of a real line, 78-79% within 3 km, 91-93% within 6 km. Tried on the live map in Chrome: at zoom 3.3 the lines join up, at 4.8 the simplified ones sat visibly beside the real ones, so the file holds them at zooms 0-3 only.
@@ -129258,4 +129258,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+STARVED: no.
+
+## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
+TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
+FOUND on the site's own page run in node (302 layers on, a graphics chip that only counts): each fast zoom out and in has one frame far longer than the rest on each way. The map turns from flat to round at zoom 10 on 3D ground (12 without), and there MapLibre works out which labels fit for every layer in that one frame, in place of a few ms a frame. It does the same whenever a layer is switched on, off or moved.
+CHANGED: both go over several frames, as while the map moves. The two pictures are the same where the map turns, so the labels of a frame ago still fit. With layers coming in all the time a round is still done at once after 0.7 s without one. The switch between globe and flat map by hand and the first labels of a visit are as before.
+TIMED, page work only, 1280 x 551, 3D ground, six cities one after another, zoom 10.5 to 5.5 and back in 41 frames, live v1.0.1972 and this in turn, twice: mean frame 74.5 and 64.0 ms, with this 63.0 and 60.2; 95th percentile 164 and 153, with this 113 and 103. On top of the drafts #2321 to #2327: mean 50.4 and 46.1 to 34.8 and 39.8, longest frames 232 to 395 before and 148 to 280 after. The bench's own times swing by a tenth.
+NOT CHECKED: a browser. The graphics chip's time doesn't change.
+FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
+ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
 STARVED: no.
