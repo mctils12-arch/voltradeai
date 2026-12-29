@@ -10500,6 +10500,19 @@ async function main() {
         if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
+      // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
+      await page.setViewportSize({ width: 1280, height: 551 }); await page.waitForTimeout(1200);
+      const pressInspect = () => page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("1280 x 551: no Inspect on the plane card"));
+      const room = () => page.evaluate(() => {
+        const p = window.__vtMap.getPadding(), c = window.__vtMap.getContainer(), x = (p.left + c.clientWidth - p.right) / 2, y = (p.top + c.clientHeight - p.bottom) / 2;
+        const over = ['.vt-site-card[role="dialog"]', ".vt-legend-float", ".vt-nav-cluster", ".vt-layer-panel"].filter((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r && r.width && x > r.left - 60 && x < r.right + 60 && y > r.top - 40 && y < r.bottom + 40; });
+        return { x: Math.round(x), y: Math.round(y), over, legend: !!document.querySelector(".vt-legend-float .vt-legend-body") };
+      });
+      const legendWas = (await room()).legend; await pressInspect(); await page.waitForTimeout(3000);
+      cmInfo.laptop = await room(); await page.screenshot({ path: path.join(OUT, "data-craftmodels-inspect-1280x551.png") }).catch(() => {});
+      if (cmInfo.laptop.over.length) fail(`1280 x 551: the inspected plane stands behind ${cmInfo.laptop.over.join(" and ")}: ${JSON.stringify(cmInfo.laptop)}`);
+      await pressInspect(); await page.waitForTimeout(2200);
+      if ((await room()).legend !== legendWas) fail("1280 x 551: the Legend did not come back after Inspect");
       await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(800);
       // a plane the camera holds, or is still moving in on, is let go by ONE press of Reset view, and that ends Inspect
       cmInfo.reset = [];
