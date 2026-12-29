@@ -3,6 +3,45 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
+VERSION: none of its own; it is part of the accounts release (#2239).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+WHY: once everything needs an account, the Plane Tracker app on the owner's phone, which has no sign-in, would show no planes.
+CHANGED: the owner makes one key on the API keys page, sees it once, and can turn it off there. It is stored as a hash. Sent as `x-api-key`, it opens the plane feeds and the map lines and names the app draws, by a fixed list, GET and HEAD only, 600 a minute and 60,000 a day. It is not a sign-in: a request with it is a visitor's in every other way, so saved planes and private routes stay out of it. The gate answers 401 plane_key_refused to a wrong one and 429 past the limit. Without a key nothing changes.
+TESTS: 8 new, and the app's own request code run against a full local server with the gate on: no key, made-up key, good key, replaced key, turned-off key, ranged map files.
+ROLLBACK: revert. The table stays, unused.
+
+## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1971)
+TERRITORY: T-CLIENT, the 3D map's camera.
+FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
+WHY: MapLibre 5.24 works out how far the map is drawn (the far plane) from the angle up to the horizon, and scales that angle by how far the middle of the view is moved up. An open time bar moves it up. On the installed MapLibre, 1280 x 551, bar 199 px: 3 times nearer at 70 degrees, 5.6 at 80, 8.6 at 84 than with the bar closed. The haze is measured on that plane, so it covered everything.
+CHANGED: a middle moved up counts as not moved for this one number. Bar closed, or a middle moved down: as before. Nothing else in the picture's geometry changes.
+CHECKED: the same line put into the running map in Chrome: whole ground to the mountains at Denver and Charlotte, tilt 84, pictures of both kept with the test notes. The built version has the unit test on MapLibre's own transform; the build itself hasn't been looked at in Chrome yet.
+COST: one comparison per camera change. More ground is now drawn toward the horizon at these tilts, the same as with the bar closed.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner: "Build more models like example 172 182 150", "add color to them") [PRODUCT] — Nine more planes with their own shape, and a plane up close costs a little less to draw (v1.0.1970)
+ADDED: Air Tractor AT-802 (AT8T, AT6T, AT5T), Cessna 337 Skymaster, Cirrus Vision Jet, P-51 Mustang, DC-3 (DC3, C47), Twin Beech (BE18), Beech Musketeer family (BE23, BE19, BE24), Cessna 402, Cessna 207. Each is traced from a published three-view drawing or the maker's own; the source stands in MODELS.json. Those with a tail wheel stand on it. 253 aircraft in all.
+CHANGED: the buffer that smooths a close craft's edges fits the craft's own box and no longer the square around it (A320 at 420 px: 768 x 768 to 640 x 512); satellites up close are placed in doubles like planes.
+MEASURED (test browser, no graphics chip, one at a time, before and after): A320 766 to 731 ms, Falcon 7X 781 to 774, Bell 407 368 to 338, a 330 m ship 218 to 200. Seven scenes compared dot by dot: none differs by more than 30 of 255, at most 40 dots by more than 8.
+FIXED: in the owner's laptop window (1280 x 551, his screen at 150%) Inspect put the plane behind the button column, because the open Legend pushed the middle of the view over there. The Legend now folds to its bar while a craft is inspected in a window under 640 px high, and opens again after; the saved choice stays as it was. The craftmodels page check holds it.
+FIXED BEFORE RELEASE: the plane page's cards ask for a small picture of each model, and these nine had none, so a P-51 or a DC-3 there would have shown a broken picture. Drawn with scripts/planeapp_pictures.ts; planeapp.test.ts now fails when any model lacks its picture.
+TRIED, LEFT OFF: drawing a close plane's depth first, so hidden parts are never coloured. The same picture, but 690 to 1,260 ms without a graphics chip. `window.__vtDepthFirst = true` turns it on to time it on a real chip.
+PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
+NOT CHECKED: time on the owner's laptop.
+TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint).
+
+## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
+ASK: from the speed measurements of the live map: planes cost 4 to 6 ms a frame with about 158,000 triangles, most smaller than a pixel. Draw simpler shapes for planes that small and keep the close ones, "so nothing looks different".
+COUNTED: below zoom 12 a plane is drawn 23 to 60 pixels long and took its light shape, 1,534 triangles on average.
+CHANGED: every aircraft file carries a third list of triangles over the same corners, 620 on average: the light shape with all that moves an outline by less than about half a pixel at 60 pixels taken out (plane sums of Garland and Heckbert). Wing tips, nose, tail, fin top, blades and paint edges stay. airLayer takes it when the plane is at most 60 of the screen's own pixels long, so a sharp phone screen keeps the light shape where it shows. Zoom 12 and closer is unchanged: the full shape's windows and rotor disc are visible there. Ships and satellites are unchanged.
+MEASURED (test browser, 32 planes of 16 types, before and after): zoom 9.2: 52,412 to 20,458 triangles; 11.5: 52,412 to 26,276; 13: 190,272 to 185,477. Pixels that differ clearly (over 60 of 255): 120 of 7,932 at 9.2, 216 of 14,251 at 11.5, on outlines.
+NOTE: the allowance of 240,000 triangles is the same, so a view with more than about 170 planes now shows more of them as models, not fewer triangles.
+PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and planes cost at most half the time a frame.
+NOT CHECKED: time on the owner's laptop.
+COST: 8.4 MB of model files change once; 236 KB more in all.
+TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
@@ -128380,6 +128419,23 @@ NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} and shared/account.ts new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1973)
+TERRITORY: accounts and the front page's wording. auth.ts, billing.ts and the workflows are untouched (frozen paths).
+ASK (Mike, verbatim): "Then I want email address and info for the apis and you have to make an account to access anything as well and  a user profile".
+CHANGED:
+- The server refuses every /api path and every map file without a signed-in account (accountGate.ts denies by default; the open list is short and each new file in client/public must be put on one of two lists or a test fails). Open: front page, sign-up and sign-in, terms, credits, contact, about, newsletter, developers, /api/health, /api/v1 (its own key check), the operator's token for reads.
+- "Keep me signed in on this device": 30 days, hashed, tied to the current password, ended by a password change, a reset, signing out or the profile page. auth.ts's 24-hour session is unchanged.
+- /profile: name, password, other devices, saved map settings, API keys, delete account. New passwords need 8 characters; older ones still sign in.
+- Sign-up: a name, 10 an hour per visitor and 60 an hour in all, so a flood can't use up the day's e-mails that password resets need.
+- Front page: "Create a free account" in place of "open to everyone, no account needed", an API section that names only data whose licence mark is "ok" (tested against LICENSE_MARKS), a contact section. Its globe reads GET /api/public/globe: at most 1,200 planes and 800 ships, rounded to a tenth of a degree, no names or ids.
+- /developers: data that may be passed on comes first and each endpoint says which it is; the waitlist form gave way to "make a key on your profile".
+- Sign-in, sign-up and password reset redrawn (asked 2026-12-28 07:45 ET: "update that old login screen as well same theme just modern"). The city stays, now Uptown Charlotte drawn once from the 3D map's own tiles (scripts/city3d/night/, client/src/assets/night-city-*.webp, 222 KB computer, 79 KB phone) instead of a random one drawn 60 times a second; some windows change and roof lamps pulse at 8 drawings a second, none with reduced motion. One password box with Show instead of two boxes. Which windows are lit is made up.
+- Operator scripts send DIAG_TOKEN with /api/data reads. line_hierarchy_shots.mjs and verify_weather_prod.mjs still open the map signed out and need the same before their next run.
+CHECKED: see the PR for the test, type, counter and page-check numbers, and an end-to-end run on the built server with a throwaway database (sign up, map, profile, key made, used and turned off, password change, delete).
+NOT CHECKED: the live site signed in as the owner; e-mail delivery; a real phone.
+AFTER RELEASE: everybody signed out must sign in. A mobile app or script that reads /api/data without a session gets 401.
+ROLLBACK: revert. The two new tables (user_profiles, signed_in_devices) can stay; nothing else reads them.
+NEXT: confirming the e-mail address at sign-up; a privacy page once the owner has read the draft.
 ## 2026-12-27 (owner-asked, 21:09 ET) [PRODUCT] — The old moving Earth is back, behind the landing page's stocks section, redrawn (client/src/pages/marketsEarth.ts + test new; client/public/landing/world.json new; scripts/landing_world_build.mjs new; landing.tsx, _landing_body.html.txt, _landing_styles.css.txt) (v1.0.1848)
 TERRITORY: the stocks section of the landing page only. The hero, its globe and the approved headings are untouched.
 ASK (Mike, verbatim): "On the main page i like it but I like the old in the back ground the earth and the information moving like the old so maybe on the section that talks about stock have that in the back groung you can update it to look modern as the Antarctica looked off".
@@ -129066,7 +129122,49 @@ FALSIFIED BY: a tower that wears a neighbor's crown.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "everything has to have a speed thing") [PRODUCT] — A new map layer has a time limit, checked with the other tests (datacore/layer_times.json, server/layerTimes.test.ts, scripts/speed-test/)
+## 2026-12-28 (follow-up to v1.0.1914) [REPAIR] — The plane you clicked waits for its turn instead of being skipped (server/coverageGapFill.ts, server/providerLaneReplay.ts, server/aircraftProviderBudget.test.ts)
+VERSION: v1.0.1972 (main read v1.0.1971).
+TERRITORY: T-SERVER, the live planes. No bot code, no new source, no client file.
+BACKTEST: N/A.
+FOUND: live, 25 minutes of v1.0.1904: of 155 questions about a clicked or followed plane, 91 were never sent. That path took a turn only if one was free that instant, and the worldwide pass takes most of the free ones. The plane then stands on an old position until a later question gets through.
+CHANGED: such a question joins the line and waits up to 1.5 s for the next turn. It goes ahead of the areas of a view at most every 4 s, and behind them in between. The provider's ceiling and the one lane are as before; when it told us to wait, nothing is asked and no turn is used.
+REPLAYED on the real paths, 12 runs of ten minutes, one plane followed: time between two answers 8.5 s to 2.9 s (median), 16.5 to 3.8 s (95th percentile). Requests in ten minutes 326 to 408 (the ceiling is 540), none refused.
+COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to 154 in ten minutes); a wide view opened at the same time is whole after 12.8 s instead of 11.1.
+FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
+NOT CHECKED: the live site.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
+
+**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
+
+**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
+
+**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
+
+**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
+
+**Rollback:** clear the watch paths on the Railway service. No code to revert.
+
+STARVED: no.
+
+## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
+
+**Found.** Every release restarts the server. Railway's log for 2026-12-27 to 29: 48 gaps between restarts, median 28 minutes, 26 of them under 30. Fifteen scheduled jobs looked at their window for the first time one whole interval after a boot (10, 15, 20 or 30 minutes), so on an evening of releases most never started, and a one-hour window (earnings_qoq, github_gate2) was usually gone before the new process looked. The rest of (jw-1): five weekly jobs kept "attempted this week" in memory only.
+
+**Built.** 1: each job looks 110 to 260 seconds after boot, then every interval as before. A few seconds apart, in an order the jobs need: the walk-forward before the event study, which waits for it; the jobs of 00:00 to 03:00 ET before the sky night, which waits for them; the DTCC test last. 2: a finished weekly test is not run a second time after a release. Its saved result carries the older code version, so until now a release on the same weekend made it "not fresh"; now a result from this weekend settles the week, which is what "once per ISO week" says. 3: the Form 4 and 13F passes read their own saved state and leave a finished night alone; a pass cut between its two halves starts again. 4: an XBRL read cut by a release no longer counts as one of the night's two tries.
+
+**After a crash the early look is left out.** If a job is what ran the container out of memory, starting it two minutes after every boot would restart the server every few minutes, and Railway stops after ten failures in a row. The exit recorder knows how the process before ended; after anything but SIGTERM or SIGINT the job waits its interval, as before. Railway's log for 12-28 has 38 restarts, all SIGTERM, none unclean.
+
+**Not changed.** No window, budget, memory limit, threshold or registered statistic. No weekday rerun of earnings_qoq (the held half of jw-1). The bot, its loop and its orders are not touched; a run that is cut starts from the beginning, except the panel build and the backfills, which resume.
+
+**Not measured yet:** a live evening of releases. Look at the job view after the first weekend.
+
+**Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
+
+STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "everything has to have a speed thing") [PRODUCT] — A new map layer has a time limit, checked with the other tests (scripts/speed-test/layer_times.json, server/layerTimes.test.ts, scripts/speed-test/)
 
 **Why.** Every layer on is 300 layers, and each adds to every frame. After the speed fixes of 2026-12-27 and 28 a frame with everything on takes 70 to 100 ms while moving; 22 would be 45 a second. New layers arrive every day, and nothing said what one may cost.
 

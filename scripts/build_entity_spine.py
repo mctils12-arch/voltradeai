@@ -130,7 +130,7 @@ def fetch_hexes(url, attempts=10, sleep=time.sleep):
     archive pass (about 7 min): wait as told (capped at 300 s), at most
     `attempts` asks, then give up with the server's error."""
     for n in range(1, attempts + 1):
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        req = urllib.request.Request(url, headers={"User-Agent": UA, **({"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})})
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 doc = json.load(r)

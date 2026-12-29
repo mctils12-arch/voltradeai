@@ -28,7 +28,7 @@ export function problems(t: Times, live: string[]): string[] {
   return out;
 }
 
-const times = read("datacore/layer_times.json") as Times;
+const times = read("scripts/speed-test/layer_times.json") as Times;
 const live = (read("datacore/layers.json").layers as { id: string; status: string }[]).filter((l) => l.status !== "planned").map((l) => l.id);
 
 test("every map layer added since 2026-12-28 is within its time limit, or waits to be measured", () => {
