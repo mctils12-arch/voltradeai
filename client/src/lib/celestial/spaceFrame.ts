@@ -581,6 +581,8 @@ const MOON_SCALE_MIN = 0.55;
 const SITE_NAME_FONT = spaceFont(12);
 const CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const SITE_NAME_MIN_DISC_PX = 140;
+/** a body this big that you are at needs no name of its own beside it, px across. */
+const OWN_NAME_MAX_DISC_PX = 240;
 /** the view's middle closes this share of what is left each frame. */
 const MIDDLE_EASE = 0.18;
 /** close up over a whole body: a low pass, its ground filling the view. */
@@ -3787,6 +3789,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     let markers = 0;
     const markerIds = new Set<string>(); // getState reports what was DRAWN
     const labelRects: SpaceFrameState["labelRects"] = [];
+    const siteBoxes: NameBox[] = siteRects.flatMap((m) => [{ x: m.x - 8, y: m.y - 8, w: 16, h: 16 }, ...(m.label ? [m.label] : [])]);
     labeled.forEach((d, i) => {
       const r = d.discPx / 2;
       const isMarker = markerNeeded(d.discPx);
@@ -3814,7 +3817,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         ctx.lineWidth = 1;
       }
       if (!labelsOn) return;
-      const anchorX = d.p.x + Math.max(r, 8) + 6;
+      if (d.id === focusId && !flight && d.discPx > OWN_NAME_MAX_DISC_PX) return;   // the plate in the corner names where you are
+      let anchorX = d.p.x + Math.max(r, 8) + 6;
       const ly = d.p.y + offsets[i];
       if (offsets[i] > 0) {
         ctx.strokeStyle = "rgba(190,205,225,0.35)";
@@ -3836,13 +3840,17 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // (the number is the TRUE camera→body distance — never layout space)
       const name = defById.get(d.id)!.name;
       const dim = ` · ${fmtSpaceDistance(d.distM)}${extra}${moonsNote}`;
-      ctx.fillStyle = "rgba(210,222,238,0.92)";
-      ctx.fillText(name, anchorX, ly);
-      const nameW = ctx.measureText(name).width;
-      ctx.fillStyle = "rgba(139,150,170,0.9)";
-      ctx.fillText(dim, anchorX + nameW, ly);
+      const nameW = ctx.measureText(name).width, dimW = ctx.measureText(dim).width;
+      // beside the Moon's own names it goes to the other side of its body, or waits until there is room
+      const onNames = (x: number): boolean => siteBoxes.some((m) => boxesMeet({ x, y: ly - 7, w: nameW + dimW, h: 14 }, m));
+      if (siteBoxes.length && onNames(anchorX)) {
+        anchorX = d.p.x - Math.max(r, 8) - 6 - nameW - dimW;
+        if (onNames(anchorX)) return;
+      }
+      edgedText(ctx, name, anchorX, ly, "rgba(220,230,244,0.95)");
+      edgedText(ctx, dim, anchorX + nameW, ly, "rgba(150,164,188,0.95)");
       // the label text is a fly-to hit target (reference: click a label)
-      labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + ctx.measureText(dim).width, h: 14 });
+      labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + dimW, h: 14 });
     });
 
     // ── the craft, over everything they are not behind ──

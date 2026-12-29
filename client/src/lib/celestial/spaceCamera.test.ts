@@ -486,3 +486,22 @@ test("a lander seen big has its name over it, and a tap anywhere on it opens its
     s.h.dispose();
   } finally { ground.tall = 0; }
 });
+
+test("the Moon seen whole: no two names lie over each other or over a symbol, and the Moon does not write its own name over them", async () => {
+  const s = await rig();
+  s.h.flyTo("moon"); s.run(6000);
+  const st = s.h.getState(), named = st.siteRects.filter((r) => r.label);
+  assert.ok(named.length >= 15, `${named.length} names`);
+  const meet = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  for (const a of named) for (const b of st.siteRects) {
+    if (a.id === b.id) continue;
+    if (b.label) assert.ok(!meet(a.label!, b.label), `${a.id} over ${b.id}`);
+    assert.ok(!meet(a.label!, { x: b.x - 8, y: b.y - 8, w: 16, h: 16 }), `${a.id} over the symbol of ${b.id}`);
+  }
+  assert.ok(!st.labelRects.some((l) => l.id === "moon"));
+  for (const l of st.labelRects) for (const b of named) assert.ok(!meet(l, b.label!), `${l.id} over ${b.id}`);
+  const a = named.find((r) => r.id === "apollo11") ?? named[0];
+  s.said.site.length = 0; s.tap(a.label!.x + a.label!.w / 2, a.label!.y + 7);
+  assert.deepEqual(s.said.site, [a.id], "whichever side it is on, the name opens the card");
+  s.h.dispose();
+});
