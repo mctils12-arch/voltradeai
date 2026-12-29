@@ -490,6 +490,7 @@ import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+import { bootPlanesView, flightAt, planesOnly, planesStore, type PlaneToOpen, type PlanesHost } from "@/lib/planesPage";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
@@ -3005,7 +3006,8 @@ const LegendPanel = memo(function LegendPanel({
 /** the water-label check (places_water.json), fetched once per page load */
 let placesWaterData: PlacesWaterData | null = null;
 
-export default function DataMapPage() {
+/** `planes`: this is the plane page (pages/planes.tsx), the same map with only what goes with planes (lib/planesPage.ts) */
+export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
   const glRef = useRef<any>(null);
@@ -3348,7 +3350,7 @@ export default function DataMapPage() {
   const [layers, setLayers] = useState<LayerMeta[]>([]);
   // A1 view memory: read once per mount (an in-app return to the map gets the
   // latest saved view, not the one from the page's first load).
-  const [bootView] = useState(() => bootMapView(readMapView(BOOT_STORE), { allOff: ALL_OFF, safe: BOOT_SAFE }));
+  const [bootView] = useState(() => (planes ? bootPlanesView(BOOT_STORE, { allOff: ALL_OFF, safe: BOOT_SAFE }) : bootMapView(readMapView(BOOT_STORE), { allOff: ALL_OFF, safe: BOOT_SAFE })));
   const [enabled, setEnabled] = useState<Record<string, boolean>>(bootView.layers);
   const [runtime, setRuntime] = useState<Record<string, { status: RuntimeStatus; count?: number; note?: string }>>({});
   const [mapReady, setMapReady] = useState(false);
@@ -4628,7 +4630,7 @@ export default function DataMapPage() {
   useEffect(() => runResilientLoad(async (signal) => {
     const reg = await fetchLayerRegistry<LayerMeta>(fetch, signal);
     if (signal.aborted) return;
-    setLayers(reg.layers);
+    setLayers(planes ? planesOnly(reg.layers) : reg.layers);
     setRegistryRetry(0);
     if (isVersionSkew(reg.serverVersion)) {
       setVersionSkew(reg.serverVersion);
@@ -4652,7 +4654,7 @@ export default function DataMapPage() {
   const viewRegistryIdsRef = useRef<Set<string> | undefined>(undefined);
   const viewWriterRef = useRef<MapViewWriter | null>(null);
   if (bootView.persist && !viewWriterRef.current) {
-    viewWriterRef.current = new MapViewWriter(BOOT_STORE, {
+    viewWriterRef.current = new MapViewWriter(planes ? planesStore(BOOT_STORE) : BOOT_STORE, {
       layers: Object.keys(bootView.layers), camera: bootView.camera,
     });
   }
@@ -7744,6 +7746,20 @@ export default function DataMapPage() {
     const id = window.requestAnimationFrame(() => detailCardRef.current?.querySelector("[data-vt-flight-log]")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     return () => window.cancelAnimationFrame(id);
   }, [cardTrips, cardFull]);
+  // the plane page's Schedule and Past flights: the plane's card, with the flight that was tapped on the map
+  const wantFlightAtRef = useRef<{ hex: string; t: number } | null>(null);
+  const openWantedFlight = () => {
+    const want = wantFlightAtRef.current;
+    if (!want || !cardTrips || cardTrips.hex !== want.hex || selectedHexLc() !== want.hex) return;
+    const row = flightAt(cardTrips.rows, want.t);
+    if (!row && cardTrips.more) return; // the slower record is still on its way
+    wantFlightAtRef.current = null;
+    if (!row) return;
+    if (cardFull) setDetailMin(true);
+    openPastFlight(want.hex, row);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(openWantedFlight, [cardTrips, cardFull, detail?.trailId]);
   const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"]; flights?: boolean }) => {
     const hex = String(p.hex || "").toLowerCase();
     wantFlightsRef.current = p.flights ? hex : null; // "Past flights" beside it: the card opens at its flight log
@@ -7806,6 +7822,29 @@ export default function DataMapPage() {
       void showTrailRef.current("aircraft", hex);
     });
   }, []);
+  // what the plane page's own screens ask of the map (lib/planesPage.ts)
+  const planesOpenRef = useRef<(p: PlaneToOpen, at?: number) => void>(() => {});
+  planesOpenRef.current = (p, at) => {
+    const hex = p.hex.toLowerCase();
+    wantFlightAtRef.current = at == null ? null : { hex, t: at };
+    // already the selected plane: no new card, so nothing would ask for the flight
+    if (at != null && selectedHexLc() === hex) { openWantedFlight(); return; }
+    if (at == null && tripReplay != null && selectedHexLc() === hex) { backToLiveRef.current(); return; }
+    openWatchedCb(p);
+  };
+  const planesBackRef = useRef<() => void>(() => {});
+  planesBackRef.current = () => {
+    if (!detail) return;
+    if (!detailMin) { setDetailMin(true); return; }
+    setDetail(null); setDetailMin(false); clearTrail(); stopSatFocusRef.current?.();
+  };
+  useEffect(() => {
+    if (!planes || !mapReady) return;
+    planes.ready({ map: mapRef.current, open: (p, at) => planesOpenRef.current(p, at), back: () => planesBackRef.current() });
+    return () => planes.ready(null);
+  }, [planes, mapReady]);
+  const planesDepth = !detail ? 0 : detailMin ? 1 : 2;
+  useEffect(() => { planes?.depth(planesDepth); }, [planes, planesDepth]);
   /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
    *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
   const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; seed: NoSignalSeed }) => {

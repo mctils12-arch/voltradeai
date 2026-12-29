@@ -15,3 +15,16 @@ export const ICON = {
 } as const;
 /** the plane's own type as a picture, or a plain outline when there is none of it */
 export const picture = (type: string | null | undefined): string => { const src = pictureOf(type); return src ? `<img class="pic" src="${src}" alt="" loading="lazy">` : `<span class="pic none">${ic(ICON.plane, 24)}</span>`; };
+/** what a tail number or a flight can be made of */
+export const cleanQuery = (q: string): string => q.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 10);
+export function ago(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 90) return `${s} s ago`;
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 48 * 3600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+export function duration(sec: number): string {
+  const m = Math.max(0, Math.round(sec / 60));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
