@@ -129261,3 +129261,13 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2007)
+**MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, every layer on, 3D ground, map turning):** the controlled airspace alone takes 2.0 ms of the graphics chip's 9.7 ms a frame at 1280x551 and 1.8 of 32.2 at 2560x1440. The same in both windows, so it is the number of corners, not what they cover: 1.19 million, the whole country, on every frame.
+**Before:** all of it went to the chip, also with the map on one city. **After:** over Charlotte at zoom 10.5, 1 to 7 percent of it, whichever window (volumeParts.ts). With the whole country in view it is one draw of everything, as before.
+**How:** when the layer's data lands its triangles are cut into runs that lie close together (15 to 35 ms on the bench, once). Before a frame a run is left out if all of it is past one edge of the window, or behind the earth. The order stays, so what is see-through mixes as before. It sits in the shared volume renderer, so the flight restrictions, GPS cloud, aurora and meteor shapes have it too; those are small and gain little.
+**Page time for the choice:** about 0.1 ms a frame for 6,750 runs.
+**On the site's own page run without a screen**, Charlotte at zoom 10.5, 1280x551: 6.11 million corners a frame before, 4.93 after; what is left is the 3D ground.
+**Checked:** 60 cameras (zoom 3 to 16, tilt 0 to 84, globe, flat and between, a phone's window and 2560x1440) over the real file: no triangle that shows by the chip's own rule is left out, and the order holds. **Not checked yet:** the chip's time in his browser with it. INFERRED: about 1.9 ms of chip less a frame near a city.
+**Rollback:** revert.
+STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of chip in the large window.
