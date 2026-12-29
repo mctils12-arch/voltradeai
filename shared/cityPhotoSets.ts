@@ -10,10 +10,14 @@ export interface CityPhoto {
   /** metres east and north of the set's anchor, height above the sea; yaw, pitch, roll in degrees; focal length in pixels, lens bend, lens middle off the picture's in pixels */
   cam: readonly [x: number, y: number, z: number, yaw: number, pitch: number, roll: number, f: number, k: number, cx: number, cy: number];
   haze?: number; veil?: number; gain?: number; like?: number;
+  /** right of this part of its width the photo is not used: a tree or a post stands in front there */
+  right?: number;
 }
 /** a place that has changed since these photos: x, y, r in metres; `stands`: something stood there already that hid what is behind it */
 export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
-export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[] }
+export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[];
+  /** where a set needs other limits than Midtown's (PhotoMore in client/src/lib/city3d/photo.ts) */
+  rules?: { sharp?: readonly [number, number]; own?: number; across?: number } }
 
 export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   id: "midtown", lng: -73.98566, lat: 40.74844, reach: 2600,
@@ -40,7 +44,39 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: 675, y: 272, r: 66, photos: [], sign: [186, 216], what: "the owner's name on top of 101 Park Avenue" },
     { x: 150, y: 184, r: 26, photos: ["b09", "n09"], stands: true, what: "400 Fifth Avenue, 2010" },
   ],
+}, {
+  // seven views from one airship flight on 8 July 2026, so nothing in them is out of date and there are no gaps
+  id: "london", lng: -0.0880, lat: 51.5120, reach: 2400, rules: { sharp: [1.3, 3.2] },
+  photos: [
+    { id: "lc26", title: "City of London building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/5f/City_of_London_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [575.3277, -388.5646, 337.3727, -15.2468, -11.469, 0.5285, 5325.7176, -0.0002, -1.2571, -6.8873], haze: 0.00005, veil: 0.6 },
+    { id: "lf26", title: "20 Fenchurch Street and City of London building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/51/20_Fenchurch_Street_and_City_of_London_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [411.1833, -333.8238, 334.5777, -3.4537, -31.3825, -2.8495, 3015.6502, -0.0404, 30.5307, 153.6815], haze: 0.00005, veil: 0.6 },
+    { id: "lt26", title: "City of London tall building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "e/ee/City_of_London_tall_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [1291.3324, -541.1498, 348.7725, -46.1686, -10.7138, 2.0268, 8851.2412, -0.0008, 2.2215, 5.172], haze: 0.00005, veil: 0.6 },
+    { id: "lg26", title: "30 St Mary Axe (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "8/8f/30_St_Mary_Axe_2026-07-08.jpg", width: 4032, height: 3024, cam: [138.4392, -272.5039, 335.1536, 32.2851, -16.243, -7.2761, 5518.6545, -0.0024, 45.123, -13.2541], haze: 0.00005, veil: 0.6 },
+    { id: "lp26", title: "St. Paul's Cathedral and One New Change (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/0c/St._Paul%27s_Cathedral_and_One_New_Change_2026-07-08.jpg", width: 4032, height: 3024, cam: [-772.9531, -195.2018, 342.1839, 17.9726, -30.2557, -0.715, 2831.351, -0.0982, -54.2417, 169.3156], haze: 0.00005, veil: 0.6, gain: 0.95 },
+    { id: "lb26", title: "Barbican Estate (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "a/a8/Barbican_Estate_2026-07-08.jpg", width: 4032, height: 3024, cam: [-1097.5401, -160.4057, 307.2439, 31.3847, -10.5441, -1.2827, 12329.5574, -0.0002, 39.374, 8.7943], haze: 0.00005, veil: 0.6 },
+    { id: "ls26", title: "The Shard and London Bridge station (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "c/cd/The_Shard_and_London_Bridge_station_2026-07-08.jpg", width: 4032, height: 3024, cam: [166.3794, -292.5083, 337.4256, -176.1819, -19.4069, -3.9604, 4073.2009, 0.0049, 35.327, -17.0829], haze: 0.00005, veil: 0.6 },
+  ],
+  gaps: [],
+}, {
+  // the same flight over Canary Wharf, from the west and the south
+  id: "canary", lng: -0.0190, lat: 51.5035, reach: 2300, rules: { sharp: [1.3, 3.2] },
+  photos: [
+    { id: "wt26", title: "Canary Wharf tower cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/04/Canary_Wharf_tower_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-778.3059, -553.1524, 309.4177, 53.0191, -11.3885, -1.4088, 4387.96, -0.0, 50.2367, -8.9539], haze: 0.00005, veil: 0.6 },
+    { id: "wd26", title: "Canary Wharf and Docklands (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "5/5a/Canary_Wharf_and_Docklands_2026-07-08.jpg", width: 4032, height: 3024, cam: [-843.0196, -140.1614, 316.8443, 80.1587, -12.2545, -0.2805, 4035.2138, -0.0042, 63.168, 13.2226], haze: 0.00005, veil: 0.6 },
+    { id: "wb26", title: "Canary Wharf building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "d/df/Canary_Wharf_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-1074.3964, 16.4295, 314.7398, 98.299, -17.0969, -0.8093, 3481.6864, 0.0034, 20.8151, 92.974], haze: 0.00005, veil: 0.6 },
+    { id: "wc26", title: "Close-up of Canary Wharf building cluster (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "0/0e/Close-up_of_Canary_Wharf_building_cluster_2026-07-08.jpg", width: 4032, height: 3024, cam: [-1002.708, -134.0014, 315.3372, 82.4164, -11.6101, 2.5975, 7526.978, 0.0004, 133.6167, 102.2251], haze: 0.00005, veil: 0.6 },
+    { id: "wp26", title: "Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "3/3c/Canary_Wharf_2026-07-08.jpg", width: 3024, height: 4032, cam: [-787.4175, -404.418, 312.0595, 52.7314, -12.6705, -0.3431, 5516.4786, -0.0014, 23.4951, 56.5692], haze: 0.00005, veil: 0.6 },
+    { id: "ws26", title: "Millwall Dock and Canary Wharf (2026)", by: "Matt Brown", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/", year: 2026, file: "9/96/Millwall_Dock_and_Canary_Wharf_2026-07-08.jpg", width: 4032, height: 3024, cam: [192.1071, -2371.2518, 341.983, -3.8718, -10.1058, -2.4473, 7018.6088, -0.0018, -212.859, 91.8144], haze: 0.00005, veil: 0.6 },
+  ],
+  gaps: [],
 }];
+
+/** The photos for a camera that looks at this place. Those already on stay a good way past their reach, so that a look back never fetches them again, but give way once another set is clearly nearer. */
+export function photoSetFor(lng: number, lat: number, on?: CityPhotoSet): CityPhotoSet | undefined {
+  const far = (s: CityPhotoSet) => Math.hypot((lng - s.lng) * Math.cos((s.lat * Math.PI) / 180), lat - s.lat) * 111_320;
+  const next = CITY_PHOTO_SETS.filter((s) => far(s) < s.reach).sort((a, b) => far(a) - far(b))[0];
+  return on && far(on) <= on.reach * 1.5 && !(next && far(next) < far(on) * 0.6) ? on : next;
+}
 
 /** the file a photo is fetched as: Commons serves a few fixed widths, and the original when it is no larger than that */
 export function commonsUrl(p: Pick<CityPhoto, "file" | "width">, px: 1920 | 3840): string {

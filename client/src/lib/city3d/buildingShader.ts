@@ -29,7 +29,7 @@ float skyAt(vec3 p, vec3 n) {
   }
   return 1.0 - o * uLit;
 }
-vec3 haze(vec3 c, vec3 p) { vec3 v = p - uCam; float d = length(v), f = 1.0 - exp(-d / 15000.0 * exp(-max(p.z, 0.0) / 900.0)); c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.97, 1.0, 1.04), 0.66 * smoothstep(700.0, 4200.0, d)); return mix(c, vec3(0.55, 0.61, 0.68), f); }
+vec3 haze(vec3 c, vec3 p) { vec3 v = p - uCam; float d = length(v), f = 1.0 - exp(-d / 24000.0 * exp(-max(p.z, 0.0) / 900.0)); c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))) * vec3(0.97, 1.0, 1.04), 0.40 * smoothstep(1500.0, 9000.0, d)); return mix(c, vec3(0.55, 0.61, 0.68), f); }
 vec3 film(vec3 c) { c *= 0.80; c = max(mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, 1.06), 0.0); return clamp((c * (2.51 * c + 0.02)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 vec3 linear(vec3 c) { return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878); }
@@ -72,7 +72,7 @@ void main() {
   vec3 n = normalize(vN), view = normalize(vPos - uCam); if (!gl_FrontFacing) n = -n;
   vec3 px_ = dFdx(vTrue), py_ = dFdy(vTrue); vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   if (uPhotoOn > 0.5) {
-    vec4 ph = vec4(0.0); if (vRect.z > 0.0) ph = photoWall(vTrue, n, vPlan, vRect, vMate, px_, py_); else if (n.z > 0.5) ph = photoAt(vTrue, px_, py_);
+    vec4 ph = vec4(0.0); if (vRect.z > 0.0) ph = photoWall(vTrue, n, vPlan, vRect, vMate, px_, py_); else if (n.z > 0.5) ph = photoAt(vTrue, px_, py_); else ph = photoShape(vTrue, n, px_, py_);
     if (ph.a > 0.3) { outColor = vec4(srgb(haze(linear(crisp(ph.rgb)), vPos)), 1.0); return; }
   }
   vec3 c; float sunN = max(dot(n, uSun), 0.0), sky = skyAt(vPos, n), sun = sunN > 0.0 ? sunAt(vPos, n) : 0.0;

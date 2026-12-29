@@ -128701,6 +128701,29 @@ CHECKED: 1440 x 900, tilted 50 degrees, junk over place names with a satellite l
 NOT CHECKED: a real mouse on the live map.
 COST: none.
 ROLLBACK: revert.
+
+## 2026-12-28 — [PRODUCT] Midtown sharper, New York's own trees, color farther out (v1.0.1890)
+HYPOTHESIS: three things keep our Midtown behind Google's 3D most: photos half as wide as their makers put online, a Central Park as flat as its picture, and blocks past 2 km faded to one pale gray. All three can be better with no more graphics memory and no paid source.
+SHIPPED: (1) wall photos kept 3,840 dots a side in place of 2,048, packed by the visitor's own browser in helpers of its own (BC7 mode 6, a byte a dot): seven photos take 137 MB where 158 were. Handed to the graphics card one a frame. A card that cannot read them gets the old size. The server keeps one full copy of each and makes smaller ones from it, so Commons is still asked once. (2) scripts/city3d/scan_trees.py: 6.4 million 1.9 m cells with a tree in 256 New York tiles, 4.5 MB, from the USGS laser scan flown 2013 to 2014 (public domain); buildings, raised tracks and bridges left out by Overture's outlines. (3) the haze over far buildings starts at 1.5 km, not 0.7, and takes 40% of their color, not 66%. (4) the owner, on a call that day: draped pictures on buildings and splats for trees are what he likes, more of it, and the site has to stay smooth. The leaves (Gaussian splats) now take their green from the map's own aerial picture and their light from the crown's slope towards the buildings' sun, and the edge of a crown reaches down its side. As many leaves as before: 167,320 in one Central Park tile, 158 ms to grow in Node where 138 were; every tree tile asks for four aerial pictures the ground mostly has already.
+CHECKED: a BC7 reader written from the specification reads the packer's blocks back within 2 of 255 on two-color walls, 6 on a ramp; trees seen from above follow Central Park's lawns and lakes, Bryant Park and the street rows; a software picture from lower Manhattan keeps brick red and stone out to about 4 km.
+NOT CHECKED: a real graphics card, the time a frame takes, how long packing takes in a browser. Until then this stays a draft.
+ALSO: tree tiles are packed tighter (VTT2, scripts/city3d/tree_tile.py), so all tiles stay under their 60 MB: Charlotte's 284 read back cell for cell as before, 2.3 MB smaller.
+KNOWN: trees are as they stood in 2014. A tree under a bridge is left out with it. London has no such scan in that bucket.
+FALSIFIED BY: Midtown full screen over 10% slower a frame than 37.5 ms on the same laptop, over 510 MB held, or photos that look no sharper side by side.
+ROLLBACK: revert; the old tiles' names are unchanged.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on London's walls: the City, the Barbican, St Paul's and the Shard (v1.0.1911)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2283 (better Midtown).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: photos on our own buildings made Midtown look real; London has the same shapes and only drawn walls. One flight's photos, all from the same summer morning, should fit each other better than Midtown's seven from 2009 to 2023.
+FOUND: Matt Brown's photos from an airship over London on July 8, 2026, on Wikimedia Commons, CC BY 4.0, 4032 x 3024, with place, height and zoom in their details. Current buildings, so nothing on the list of places that have changed since.
+SHIPPED: seven of them as the second set in shared/cityPhotoSets.ts. The site keeps its own copy of each, as for Midtown. Same drawing code, computers only. The Scalpel is a folded glass blade with its one slanted roof in place of a box (scripts/city3d/landmarks.py, one tile), its three roof corners measured from three of the photos: they agree within 1 to 2 m, a check of the cameras by itself. The credits page names the maker.
+CHECKED: cameras solved from each photo's own details plus known corners and tips, then our outlines drawn from each camera and held against the photo by eye: tall towers sit within about 6 dots in a picture 1,189 across. Low buildings whose height the source only guesses sit up to 65 dots off in the Barbican photo. londonPhotos.test.ts puts the Gherkin, a Barbican tower and the Shard's tip where the photos show them.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: the City's towers are seen from the south only; a north side repeats what is seen of the same building. The Walkie Talkie's outline in the source flares a little differently from the real one, so its edges may not meet the photo exactly.
+FALSIFIED BY: the City full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
 STARVED: no.
 
 
@@ -128878,3 +128901,75 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 **Rollback:** revert.
 
 STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
+
+## 2026-12-28 — [REPAIR] Towers in 3D London and New York stood as stubs (v1.0.1912)
+TERRITORY: T-CLIENT, the 3D cities.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+FOUND: while lining up a 2026 aerial photo of Canary Wharf, Landmark Pinnacle (233 m, 75 floors) was 27 m high on our map, and its neighbors of 68, 54 and 46 floors 14, 3 and 9 m. Overture Maps fills a missing height with one a program read off satellite pictures (dataset "Microsoft ML Buildings"), and those come out far too low for anything tall. Our builder trusted any height over the count of floors a mapper had put in.
+SHIPPED: scripts/city3d/open_buildings.py: where a program guessed the height and somebody counted 6 floors or more, the floors decide (3.3 m each, as before for buildings with no height). The same for a laser scan that gives under 2 m a floor: the building is newer than the scan. A height a mapper typed in stays. 1,426 buildings in London, 141 in New York; both cities built again. Twelve towers at Canary Wharf get their published height (Council on Vertical Urbanism) or, where none is published, one read off Matt Brown's aerial photos of July 8, 2026 (CC BY 4.0). Two towers there that the source draws as wide as their whole block are cut to the tower, the rest at its own height, off the same photos. A height nobody gave stays under 30 m: the middle of its neighbors had made a 144 m tower beside One Canada Square that is not there (183 buildings in London, 43 in New York).
+ALSO: three New York towers stood finished on our map that are still being built, 2 World Trade Center first (374 m drawn; the core was just rising in December 2026). They stand at about their present height now: 25, 165 (740 Eighth Avenue) and 60 m (343 Madison Avenue), off New York YIMBY's reports of September to December 2026.
+CHECKED: the photo heights against published ones: Aspen 212 to 217 for 215.8, Valiant 213 to 219 for 214.5, Wardian 183 to 188 for 187.2, all from two or three photos. Six cameras then fit eleven tower corners within about 5 dots in a picture 1,189 across. test_open_buildings.py: a guessed height gives way to floors, a house's does not, a mapper's stays.
+SIZE: the tiles are 58 MB, as before.
+NOT CHECKED: a real graphics card. Same number of walls as before, only taller.
+KNOWN: floors times 3.3 is a few meters off for an office tower (4 m floors) or a very tall block of flats (3.1).
+FALSIFIED BY: a building that now stands taller than in any photo of it.
+ROLLBACK: revert; the old tiles' names come back.
+LOOK AGAIN: the three New York heights at each new release of the building data.
+STARVED: no.
+
+## 2026-12-28 — [REPAIR] The 3D cities took a computer with a short window for a phone (v1.0.1950)
+TERRITORY: T-CLIENT, the 3D cities. Joined with the tower heights above (v1.0.1912) so that both take one restart.
+ASK (owner, verbatim): "It need to look real some how"; "Like the real images".
+FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 PM ET): Midtown stood in drawn walls and no photo was ever asked for. His screen is 1920 x 1080 at 150%, so 1280 x 720 to the page and 551 high under the browser's bars. handheld() took any window under 700 for a phone: no photos, a phone's memory and the lowest detail.
+CHECKED: with the height reported as 720 on the same live page, the photos stood on the walls within 10 seconds, 52 tiles in place of 10.
+SHIPPED: the screen's size decides, not the window's, and under 500 is a phone. A finger as the main pointer still is one, whatever the size.
+MEASURED (same PC, over Midtown, moving): 5 layers, 34 frames a second as a phone, 28 and 35 with the photos; 43 layers, 24 with the city and photos, 35 with the city not drawn. The governor still steps the detail down where a computer is slow.
+KNOWN: the first load on a computer is larger again: up to seven photos where a set was taken.
+FALSIFIED BY: a computer with a mouse whose 3D Midtown stays in drawn walls; a phone that asks for wall photos.
+ROLLBACK: revert.
+
+## 2026-12-28 — [PRODUCT] Real photos on Canary Wharf's towers (v1.0.1913)
+TERRITORY: T-CLIENT, the 3D cities. Stands on #2285 (London's photos) and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: London's second cluster of towers is the other place people look at in 3D London, and the same July 8, 2026 flight went past it on two sides.
+SHIPPED: six of Matt Brown's photos (Wikimedia Commons, CC BY 4.0) as the third set in shared/cityPhotoSets.ts. photoSetFor() picks the set: photos already on stay as before when the view moves off a little, but give way when another set is clearly nearer, so a flight from the City to Canary Wharf changes them once.
+CHECKED: cameras solved from each photo's own details plus tower tips and corners, within about 7 dots in a picture 1,189 across; our rebuilt towers drawn from all six cameras and held against the photos by eye. canaryPhotos.test.ts puts One Canada Square's tip where each photo shows it, and moves from one set to the next and back.
+NOT CHECKED: a browser. The last fine fit is done there, against the pictures themselves. Until then this stays a draft.
+KNOWN: seen from the west and the south only; the east and north sides repeat what is seen of the same building.
+FALSIFIED BY: Canary Wharf full screen over 10% slower a frame than Midtown with its photos on the same laptop, or walls that show a neighbor's windows.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Real photos on Lower Manhattan's towers (v1.0.1914)
+TERRITORY: T-CLIENT, the 3D cities. Stands on Canary Wharf's photos and the tower heights fix.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+HYPOTHESIS: One World Trade Center to the Battery is what people look at first in New York after Midtown; its four sides but the north can be seen from the water, and those photos are sharper than any openly licensed one from the air.
+SHIPPED: a fourth set in shared/cityPhotoSets.ts: four photos by Jakub Halun of October 2 to 5, 2023 (two ferries, two from Brooklyn Bridge Park, CC BY 4.0) and one from a helicopter by subherwal, February 2018 (CC BY 2.0). New in photo.ts for photos taken from the water: nothing under 26 m above the sea is taken from them (boats, piers, Battery Park's trees), and blue counts as open sky only where it is plain, since from below every glass tower stands against the sky and mirrors it. `right` leaves out the edge of one photo where a tree stands in front. The other sets, all from the air, are untouched. 3 World Trade Center is 328.9 m, not 352 (the source counts masts that were never built), 4 World Trade Center 297.7, not 310: both published, and both what the photos show.
+GAPS: 8 Carlisle Street (2026) and 2 World Trade Center (being built) keep our own drawing; four more towers do so for the 2018 photo.
+CHECKED: cameras solved from each photo's own place and lens plus 12 to 15 tower corners; most corners within 3 dots in a picture 1,490 across, the rest within 9 where our roof heights are a few meters off. Outlines of the finished tiles drawn from all five cameras and held against the photos by eye. downtownPhotos.test.ts puts One World Trade Center's tip where each photo shows it. The shaders compile.
+NOT CHECKED: a browser. The last fine fit, the colors and the time a frame are done there. Until then this stays a draft.
+KNOWN: no openly licensed sharp view from the north yet, so north sides repeat what is seen of the same building. The ferry photos are from the afternoon, Brooklyn's from the morning.
+FALSIFIED BY: Lower Manhattan full screen over 10% slower a frame than Midtown with its photos on the same laptop, sky or a neighbor's windows on a wall, or a glass tower that stays drawn.
+ROLLBACK: revert; the drawn walls come back.
+STARVED: no.
+
+## 2026-12-28 — [PRODUCT] The four photo places after a look in the owner's Chrome (v1.0.1964)
+TERRITORY: T-CLIENT, the 3D cities. One release for Midtown (v1.0.1890), London (v1.0.1911), Canary Wharf (v1.0.1913) and Lower Manhattan (v1.0.1914).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+DONE THERE (6:19 to 6:50 PM ET, a test page with this branch's own code): 18 cameras fitted to the photos' edges, each move judged by eye on the photo; most moved 2 to 6 m. Two first fits slid to a wrong place 20 and 28 m off with a better score, so a fit counts only when it stays near the hand-solved camera. The tests then caught six fits that left a far tower's tip 12 to 43 dots off (in a picture 1,351 wide): each camera is now the one that meets both the edges and the tips, 1 to 7 dots from the fitted edges and 6 at most from a tip.
+FOUND AND CHANGED:
+1 streaks over roofs and the riverbank: with the new lens values two photos folded back over themselves far outside their picture. The shader now stops at a quarter of the way to the fold.
+2 a river in each photo's own color, with hard edges: photos stop at open water, from Overture's outlines (photoWater.ts, 22 KB, fetched only with the photos).
+3 flecked walls on the towers at the Battery: plain gray glass counted as sky. Sky must now also have the color of the top of the photo.
+4 from the north, a few rows seen of a tower were repeated down 50 floors. In Lower Manhattan a wall takes repeats only where 12% of its rows were seen, 30% on a wall that borrows; otherwise it stays drawn.
+5 far buildings in smeared blue: outside Midtown a wall needs 1.3 dots a meter, and has its full say from 3.2.
+6 the colors worked out by the page itself were too strong; all four places now use the plain setting.
+7 the Gherkin, the Shard, 122 Leadenhall Street, the Scalpel, One World Trade Center and other slanted shapes stayed drawn: no plan holds them. Each of their pixels now picks its photo.
+MEASURED (same PC, 1920 x 826 dots): Midtown before 7, drawn walls 39.2 ms a frame, photos 37.8. With 7 and a slanted tower close by: London 23.8 and 23.6, Lower Manhattan 23.4 and 25.9.
+SECOND LOOK (7:08 to 7:14 PM ET, window 1280 x 551): London and Canary Wharf good from every side, river edges clean, 7 works. Lower Manhattan good from the harbor; from the north and east pale strips of sky stood on tower edges, and 7 World Trade Center wore the red crown of a brick tower in front of it.
+8 after that look: near the horizon the sky is paler than at the top of the photo, so it passed for a wall. It now also counts as sky when only sky stands above it. For photos taken from the water a wall piece is refused with sky at its sides or top, or with something of ours close below or beside it in the photo: roofs and tanks our model lacks reach higher than we draw them.
+NOT CHECKED: 8 in a browser.
+FALSIFIED BY: a photo on open water, a streak on a roof, or a frame over 10% slower than before with a slanted tower filling half the screen.
+ROLLBACK: revert.
+STARVED: no.
+THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
