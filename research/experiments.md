@@ -11,7 +11,7 @@ CHANGED: /planeapp/ draws DataMapPage itself, so its search, layers button, 3D p
 KEPT: the address and the home screen icon; Fleet and Schedule with their code and tests, now in the site's colors on the site's phone bar; names and dots for all 49,000 airfields (planeapp/airportNames.ts); the saved planes come only to the signed-in owner, as before; the phone's back button closes the list, then the card.
 ON A COMPUTER: the bar is a strip at the top and a list is a column beside the map.
 GONE: the look-alike map, its plane layer and worker, its card and its build. The features it had alone (labels on the owner's flying planes, arcs of past flights on the Fleet screen) go with it.
-ONE WIRING PIN CHANGED: blackbox.test.ts looked for "DataMapPage()" and now looks for "DataMapPage(", because the page takes a prop.
+WIRING PINS CHANGED: blackbox.test.ts and mapTidy.test.ts looked for "DataMapPage()" and now look for "DataMapPage(", because the page takes a prop.
 TESTS: planeapp 13 (5 new: the layer list, the two memories apart, a tapped flight found in the card's log, the home screen page, the airports).
 SEEN IN A BROWSER (the owner's, 18:42 ET, this build on live planes, 412 x 780): opens in 4 to 6 s, 3D planes, the card, Inspect, Fleet, a past flight from the list, Schedule, layers, back closes the list and then the card; no console error; 55 frames a second still, 24 while the map is dragged over Charlotte. At his window, 1280 x 551, it is not taken for a phone; FOUND there and changed since: the strip's buttons did not show, and an open list crowded the card, so a tap on a plane now closes the list on windows under 1700.
 NOT CHECKED YET: a real phone.
