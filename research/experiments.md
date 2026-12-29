@@ -13,6 +13,16 @@ PRIOR: 60% that a plane filling the owner's screen is 10% cheaper a frame.
 NOT CHECKED: time on the owner's laptop.
 TESTS: models.test.ts holds every model to the same rules (no loose parts, sizes, triangles, paint).
 
+## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
+ASK: from the speed measurements of the live map: planes cost 4 to 6 ms a frame with about 158,000 triangles, most smaller than a pixel. Draw simpler shapes for planes that small and keep the close ones, "so nothing looks different".
+COUNTED: below zoom 12 a plane is drawn 23 to 60 pixels long and took its light shape, 1,534 triangles on average.
+CHANGED: every aircraft file carries a third list of triangles over the same corners, 620 on average: the light shape with all that moves an outline by less than about half a pixel at 60 pixels taken out (plane sums of Garland and Heckbert). Wing tips, nose, tail, fin top, blades and paint edges stay. airLayer takes it when the plane is at most 60 of the screen's own pixels long, so a sharp phone screen keeps the light shape where it shows. Zoom 12 and closer is unchanged: the full shape's windows and rotor disc are visible there. Ships and satellites are unchanged.
+MEASURED (test browser, 32 planes of 16 types, before and after): zoom 9.2: 52,412 to 20,458 triangles; 11.5: 52,412 to 26,276; 13: 190,272 to 185,477. Pixels that differ clearly (over 60 of 255): 120 of 7,932 at 9.2, 216 of 14,251 at 11.5, on outlines.
+NOTE: the allowance of 240,000 triangles is the same, so a view with more than about 170 planes now shows more of them as models, not fewer triangles.
+PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and planes cost at most half the time a frame.
+NOT CHECKED: time on the owner's laptop.
+COST: 8.4 MB of model files change once; 236 KB more in all.
+TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
 
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
@@ -394,6 +404,7 @@ SHARED PANEL CODE: one new entry in DATA_PANELS (the line over the map moves to 
 TESTS: 4 new.
 NOT CHECKED YET: in a browser with a live plane.
 ROLLBACK: revert.
+
 
 ## 2026-12-28 (follow-up to v1.0.1875, found in the production log) [REPAIR] — WHOLE-DAY PLANE TRACKS FROM THE PROVIDER'S API, NOT ITS MAP (server/dayTraceSource.ts + test, trackedPlanes.ts, aircraftDayTrace.ts, adsbGovernor.ts) (v1.0.1879)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code, no client file.
@@ -16726,6 +16737,8 @@ concretely prioritized 19-module remaining-work list (cheapest fixes named
 first) rather than leaving the next session to re-derive priority order
 from a flat list.
 
+
+
 TERRITORY: T-DATACORE (server/cboeVix.ts, server/cboeVix.test.ts) + SHARED-
 minimal, last commit per MERGE-ORDER PROTOCOL (package.json version bump,
 ci/counter_baseline.txt re-pin, research/experiments.md).
@@ -18000,6 +18013,7 @@ cron/schedule wrapper would be a separate, differently-scoped addition).
 (4) the production outage (KNOWN BROKEN #41) — unchanged, ~91.7h continuous,
 not re-notified this session per the non-doubling standard above; next
 notification due at the ~151h doubling mark absent a status change.
+
 
 TERRITORY: T-DATACORE (scripts/**, tests) + SHARED-minimal, last (research/*,
 package.json/package-lock.json, ci/counter_baseline.txt).
@@ -20121,6 +20135,8 @@ gates, and left the remainder of the larger audit explicitly filed for a
 future session rather than either forcing a wider blind sweep or padding
 with unrelated busywork.
 
+
+
 ## 2026-09-12 (scheduled-routine [PRODUCT] session, fourth session this UTC day) [PIPELINE] — closes the "cold in-memory cache with no on-disk backfill" systemic audit item across 3 more sibling archivers (wikiAttention.ts, satellites.ts, euLoad.ts) — the exact bug class githubOrgActivity.ts's v1.0.881 fix closed for one root and filed as a future dozen-route audit (v1.0.892)
 
 TERRITORY: T-DATACORE (server/wikiAttention.ts, server/satellites.ts,
@@ -20341,6 +20357,8 @@ NOT touched rather than a blind grep-and-patch sweep, a self-caught gate
 regression fixed before it reached CI, and the remaining scope (routes.ts's
 larger inline-handler audit, nwsAlerts' honesty tradeoff, airQuality's
 narrower gap) explicitly filed rather than silently dropped.
+
+
 
 TERRITORY: T-BOT-minimal, one file (`test_options_fixes.py`) + SHARED-minimal
 bookkeeping (`ci/counter_baseline.txt`, `research/experiments.md`,
@@ -23420,6 +23438,8 @@ ENCC-is-discontinued dead end before recommending it, and root-causing
 the whole-globe 2026-07-15 gap rather than treating it as measurement
 noise.
 
+
+
 TERRITORY: T-DATACORE primary (scripts/portdwell_weekly_snapshot.ts,
 scripts/portdwell_weekly_snapshot.test.ts new) + SHARED-but-minimal, last
 (datacore/signal_ladder.json single-paragraph UPDATE append, package.json/
@@ -25699,6 +25719,8 @@ calendar rule), A/B-verifying the fix rather than trusting a single
 green run, and finding two additional vacuous-pass instances of the
 same class beyond what the diagnosing PR reported.
 
+
+
 ## 2026-09-03 (scheduled-routine session, fifth session this UTC day, market-hours run) [RENDERING] — T-CLIENT (client/src/lib/air/trackModel.ts, client/src/lib/air/trackModel.test.ts, client/src/pages/datamap.tsx) + SHARED (ci/counter_baseline.txt, package.json): flight-track trail decimation — the RENDERING & MOTION LAW's Law IV cap on the 3D flight-track layer was only ever REPORTED, never enforced; now enforced at track assembly, index-safe (v1.0.839)
 
 SESSION-START CHECKS: CLAUDE.md read in full. `python3 scripts/
@@ -25917,6 +25939,7 @@ item from the repo's own rendering-quality program, chosen over starting
 an unscopable GPU pipeline cold), used in full including tracing every
 consumer of the shared array before touching it and building the
 regression-proof pure-function test suite before wiring it in.
+
 
 ## 2026-09-03 (scheduled-routine session, fourth session this UTC day) [PRODUCT] — T-DATACORE-adjacent (server/portDwellWeekly.ts new, server/portDwellWeekly.test.ts new, scripts/portdwell_weekly_snapshot.ts new, datacore/port_dwell_weekly.json new) + SHARED (datacore/signal_ladder.json, ci/counter_baseline.txt, package.json, research/*): port_dwell_maritime_transit's GATE 2 gets a durable weekly-snapshot accumulator — built, tested, and run live: 2 clean weeks captured, 1 correctly rejected as an archive-outage artifact (v1.0.838)
 
@@ -29128,6 +29151,8 @@ sessions named), used in full including catching and correcting a stale
 premise in the immediately prior session's own NEXT note rather than
 propagating it forward unread.
 
+
+
 TERRITORY: SHARED-but-minimal — only `server/apiProduct.ts`, `server/routes.ts`,
 their test file, and version/counter bookkeeping touched; no T-BOT/T-CLIENT/
 T-DATACORE-primary file touched. Same posture as every other mirror PR in
@@ -30225,6 +30250,8 @@ fixing two bugs (the tag-prefix collision, the `any`-type counter
 regression) this session's own test/gate runs caught rather than shipping
 either.
 
+
+
 ## 2026-08-29 (scheduled-routine PRODUCT session) [PRODUCT] — SHARED-but-minimal (server/apiProduct.ts, server/apiProduct.test.ts, server/routes.ts, ci/counter_baseline.txt, package.json, package-lock.json, research/*): FINRA ATS venue summaries (weeklySummary/monthlySummary/blocksSummary) get their /api/v1 keyed mirror, the composite-shape gap the v1.0.808 session's own NEXT note left unclaimed (v1.0.810)
 
 TERRITORY: SHARED (server/apiProduct.ts, server/routes.ts are the /api/v1
@@ -30400,6 +30427,8 @@ PRODUCT action (the composite-shape gap the immediately prior session
 explicitly queued and deliberately left unattempted), used in full
 including reading the exact three-shape cache contract rather than
 guessing a single-object shape like the simpler mirrors.
+
+
 
 TERRITORY: SHARED (server/apiProduct.ts, server/routes.ts are the /api/v1
 data-product surface, not a WORKSTREAM PARTITION-named territory of their
@@ -31993,6 +32022,7 @@ re-measuring the live registry rather than trusting the queue row's
 six-week-stale numbers, and deliberately choosing a design that needed no
 human sign-off over one (quarantine) that would have.
 
+
 ## 2026-08-27 (scheduled-routine PRODUCT session, market-hours run) [PRODUCT] — SHARED (server/apiProduct.ts, server/routes.ts, server/apiProduct.test.ts, client/src/pages/developers.tsx, ci/counter_baseline.txt, package.json, package-lock.json, research/*): the /api/v1 surface gets an OpenAPI 3.0 spec (`/api/v1/openapi.json`) alongside the existing agent-tools spec, and both become discoverable from /developers for the first time (v1.0.799)
 
 TERRITORY: SHARED (server/apiProduct.ts + server/routes.ts + server/
@@ -32883,6 +32913,7 @@ tool, found by reading that tool's own docstring against the CLAUDE.md
 section it claims to cover), used in full including a real A/B
 verification against the pre-fix script and a live run against the
 production research/ files, not just synthetic fixtures.
+
 
 ## 2026-08-26 (scheduled-routine session #6) [PRODUCT] — SHARED (server/apiProduct.ts, server/routes.ts, server/apiProduct.test.ts, ci/counter_baseline.txt, package.json, package-lock.json, research/*): GEM methane-plume x extraction-registry proximity gets its /api/v1 keyed mirror, closing the last remaining gap this sweep's own audit named (v1.0.795)
 
@@ -41970,6 +42001,8 @@ opposite direction: stale "not done" instead of stale "still needed").
 STARVED: no — this was a full-budget REPAIR session (investigation,
 implementation, full local gate run with dependency installation, PR).
 
+
+
 TERRITORY: research/experiments.md only (the AUDIT REGISTER block, which
 is the file's own documented exception to append-only, plus this entry).
 No code, config, or test file touched — no version bump per PROMOTION
@@ -44175,6 +44208,7 @@ scoped PRODUCT deliverable), completed end to end: research verified
 live, build script written and tested, registry entry, client wiring,
 tests, all gates run, visual harness run. No higher-priority queued item
 was skipped.
+
 
 ## 2026-08-13 [REPAIR] — T-CLIENT — moonTiles hardening: LRU cache, no supersede starvation, bounded retry (v1.0.701)
 
@@ -52862,6 +52896,8 @@ self-applied. (4) USAspending gate-2 re-run remains calendar-blocked until
 glide-loop/TRAIL REBUILD STORM and 2026-07-25 MEASUREMENT-DEBT visual-
 harness perf-gate items remain open and unclaimed, unrelated to this PR.
 
+
+
 Not a new discovery — session #3 (earlier today) already found and logged
 in `research/wishlist.md` that the GitHub Actions CI outage (tracked since
 2026-07-22) cleared sometime between 2026-07-24 and 2026-07-25T18:23Z, and
@@ -53059,6 +53095,7 @@ before attempting a fix. (4) GITHUB ACTIONS CI outage: not re-checked this
 session (out of this session's scope — no client/server files touched, no
 CI run to observe); the next session touching CI or a client/server PR
 should check current status before assuming either way.
+
 
 TERRITORY: T-DATACORE primary (`server/datacoreArchive.ts` — a module explicitly
 listed under T-DATACORE in the WORKSTREAM PARTITION — plus its test file).
@@ -53735,6 +53772,8 @@ re-actioned here beyond re-confirming the same signature, per the
 routine's own "note it but proceed" instruction for non-blocking KNOWN
 BROKEN items.
 
+
+
 TERRITORY: client/src/lib/mapIcons.ts, client/src/pages/datamap.tsx, new
 client/src/pages/datamap.symbols.test.ts (T-CLIENT). package.json version
 bump is the SHARED-file edit, last and smallest, per MERGE-ORDER PROTOCOL.
@@ -54013,6 +54052,7 @@ and subscribed for CI/review events; this is a STARVED-adjacent close
 isn't closed — merge is pending on infra outside this session's
 control, not on any further code work).
 
+
 ## 2026-07-22 (scheduled-routine session) [REPAIR] — recovered PR #420's satellite-layer "still retrying automatically…" fix, stranded 12 days by a PR backlog no session had audited; found + logged the wider backlog (v1.0.478, T-CLIENT)
 
 TERRITORY: T-CLIENT (client/src/lib/orbital/tle.ts + tle.test.ts,
@@ -54241,6 +54281,7 @@ NEXT (unclaimed, from the same S-A2 spec line): zoom-capped vessels payload
 (S2 server-side aggregation alignment) — filed in scale_program.md, not
 built this session (separate logical change, low-zoom payload shaping is
 a different mechanism than the TTL/delta fix here).
+
 
 ## 2026-07-22 (scheduled-routine session) [RESEARCH] — Form 4 insider-signal gate 2 KILLED: code-S sales mirror test + full-8-quarter code-P re-run both reverse the stated PRIOR, significantly, at 60d
 
@@ -59437,6 +59478,8 @@ still-open G2h layers (sea ice, snow/chlorophyll — genuinely dated,
 unlike biomass) as their own scoped follow-up rather than assuming this
 PR's static pattern applies to them.
 
+
+
 TERRITORY: T-BOT (server/bot.ts is listed under T-BOT's territory
 alongside bot_engine.py/ml_model_v2.py/etc. per the WORKSTREAM PARTITION)
 + a new root-level-adjacent test (server/mlRetrainReasonVisibility.test.ts,
@@ -61272,6 +61315,7 @@ follow-up once `rejected_masterkill` accumulates enough history,
 platform_program.md's P4/P5, the vite base-path routing bug (P3's
 resume note), and worldview_globe.md's backlog — next session's judgment
 call per SESSION BUDGET's fall-through order.
+
 
 TERRITORY: T-BOT primary (server/bot.ts outside frozen paths) + its test.
 Solo session, scheduled autonomous routine (REPAIR MANDATE — KNOWN BROKEN
@@ -80112,6 +80156,7 @@ every merge across the whole repo — see wishlist.md's existing entry for
 the quota-exhaustion hypothesis and the Settings > Billing > Actions
 usage check no session tool can perform.
 
+
 ## 2026-07-23 (scheduled-routine session) [RESEARCH] -- GEM methane gate-2(c) Abbreviation-widening: implemented the filed NEXT STEP, verified NULL effect on the live dataset, root-caused why (T-DATACORE-adjacent, standalone research script)
 
 TERRITORY: `scripts/gem_methane_gate2c.py` (standalone Python research
@@ -81227,6 +81272,7 @@ candidate universe including names with no listed options at all (a
 different, upstream-universe fix). Also queued: `options_scanner.py`'s
 identical bug shape (scope-noted above, not fixed this session) as a
 smaller separate follow-up PR.
+
 
 ## 2026-07-24 (scheduled-routine session, 3rd of the day) [REPAIR] — confirmed PRODUCTION HAS NOT DEPLOYED since 2026-07-22T14:09Z: the GitHub Actions outage already tracked in wishlist.md is also a deploy freeze, not just a CI-gate/merge-automation issue (v1.0.481 on main, v1.0.475 live — no code changed)
 
@@ -99074,6 +99120,7 @@ PRODUCT action (the standing gap the sweep's own prior audit had already
 named), used in full including reading the source pipeline module and the
 ladder's exact gate-2 verdict language rather than paraphrasing from memory.
 
+
 ## 2026-08-26 (scheduled-routine session #5) [PRODUCT] — SHARED (server/apiProduct.ts, server/routes.ts, server/apiProduct.test.ts, ci/counter_baseline.txt, package.json, package-lock.json, research/*): FINRA Reg SHO short-volume gets its /api/v1 keyed mirror, closing the last gap this sweep's own audit named (v1.0.794)
 
 TERRITORY: SHARED, minimal and last per the WORKSTREAM PARTITION protocol —
@@ -103075,6 +103122,7 @@ before committing. No higher-priority queued item was skipped (no
 LIVENESS ALARM; thrash ratio 1/10, well under threshold; no
 ladder-readiness-check root came due).
 
+
 ## 2026-09-09 — [PIPELINE] EIA-930 generation-by-fuel-type archiver built, unblocks FUSION HYPOTHESIS (b)'s missing ingredient (v1.0.872)
 
 TERRITORY: T-DATACORE (new datacore server module + its tests + manifest +
@@ -103286,6 +103334,7 @@ green before committing. No higher-priority queued item was skipped (no
 LIVENESS ALARM triggered by this session's own health check; thrash
 ratio 4/10, well under the 7+/10 threshold; no ladder-readiness-check
 root came due before this session's own new entry).
+
 
 ## 2026-09-09 (second session this UTC day) — [REPAIR] KNOWN BROKEN #41 crash-loop bisection tooling shipped, both flags OFF by default (v1.0.873)
 
@@ -109991,6 +110040,7 @@ order, and shipped a fully-specified, tested, gated detector end-to-end.
 
 NOT A SPEND REQUEST.
 
+
 ## 2026-09-28 [REPAIR] — T-DATACORE (primary) — NUCLEAR TESTS: SITE-CONSISTENCY GATE (v1.0.996)
 
 TRIGGER: the human opened EGMONT (UK, 1984-12-09, 150 kt) on /data and
@@ -110065,6 +110115,7 @@ KNOWN BROKEN #43) remains a human decision; not touched here.
 
 STARVED: no.
 
+
 ## 2026-09-28 [PIPELINE] — tooling — GEO-CONSISTENCY CHECKER (v1.0.1000)
 
 Follow-up to the EGMONT repair (#1195/#1196). The human asked whether the
@@ -110089,6 +110140,7 @@ pass with and without shapely), incl. the 0.0-km-is-falsy regression.
 NOT YET RUN across layers — the sweep (all layers + website + trading
 data) is the next step, awaiting the human's go-ahead (multi-agent run).
 STARVED: no.
+
 
 ## 2026-09-28 [PRODUCT] — T-CLIENT — ANALYZE: HONEST EMPTY STATE FOR "TOP RANKED SPREADS" (v1.0.1001)
 
@@ -110118,6 +110170,7 @@ sweep):
   Needs a check of how the page labels it.
 STARVED: no.
 
+
 ## 2026-09-28 [REPAIR] — T-BOT/analyze — DIV. YIELD 32% DISPLAY BUG (v1.0.1002)
 
 Queued from the 2026-09-28 Analyze empty-state session. Health check first:
@@ -110138,6 +110191,7 @@ tests, includes the AAPL case). Existing analyze tests pass (9/9).
 STILL OPEN: atm_iv = rv20*1.1 fallback labeling (see prior entry).
 No client change needed (renders the number as given).
 STARVED: no.
+
 
 ## 2026-09-28 [PIPELINE] — T-DATACORE — FLIGHT PROGRAM B2: R2 COLD TIER + ROLLING REPLAY WINDOW (shipped in #1205; attributed v1.0.1004)
 
@@ -110174,6 +110228,7 @@ CI: first run failed counter_ratchet (empty_ts_catch/ts_any/boundary_any
 tryRemove -> noteError, unknown+errText); no baseline edits.
 STARVED: no.
 
+
 ## 2026-09-28 [REPAIR] — T-BOT — PAPER DRAWDOWN-KILL AUTO-RESUME, HUMAN-DIRECTED (shipped in #1205; attributed v1.0.1004)
 
 HUMAN DIRECTIVE (sovereignty override of "only the owner toggle clears the
@@ -110204,6 +110259,7 @@ OPEN: no client/ UI for autoResume status yet (T-CLIENT follow-up per the
 MUTABLE rule); holidays count as market days in marketHoursBetween.
 STARVED: no.
 
+
 ## 2026-09-28 [PRODUCT] — T-DATACORE — FLIGHT PROGRAM C: FLIGHT PLANS + FAA SWIM SFDPS (shipped in #1205; attributed v1.0.1004)
 
 CHANGE: GET /api/data/aircraft/plan/:hex (+ /plan-status): FILED_FAA (SWIM
@@ -110233,6 +110289,7 @@ in-session; rotation recommended to the human.
 STARVED: yes — agents B1 (global sweep), D (gray curtain), E (replay +
 close approaches) still building; they ship in the next PR.
 
+
 ## 2026-09-28 [REPAIR] — T-DATACORE — SWIM READER MISSED THE XML CONTENT SECTION (v1.0.1004)
 
 First live deploy of #1205: plan-status showed SFDPS connected, 39,472
@@ -110246,6 +110303,7 @@ solclientjs message). VERIFY LIVE: messagesProcessed climbing,
 byService.FLIGHT > 0, planStoreSize > 0; if parseErrors dominate, the FIXM
 element-name assumptions (flight C entry) are the next suspect.
 STARVED: no.
+
 
 ## 2026-09-28 [PIPELINE] — T-DATACORE+T-CLIENT — FLIGHT PROGRAM B1: WORLDWIDE LIVE AIRCRAFT (v1.0.1004)
 
@@ -110270,6 +110328,7 @@ zoomed-out frame-time regression on S24-class devices.
 Integration fix: globalDiscPlan now imports EARTH_RADIUS_NM (D11).
 STARVED: no.
 
+
 ## 2026-09-28 [PRODUCT] — T-CLIENT — FLIGHT PROGRAM D: GRAY PLANNED-ROUTE CURTAIN (v1.0.1004)
 
 CHANGE: planCurtainLayer + planRouteController + PlannedRoute card row: a
@@ -110288,6 +110347,7 @@ self-see checks pass; hard failures were TTI/frame-time gates under
 parallel-agent CPU load (fixture ids are not ICAO24, so the feature is off
 there).
 STARVED: no.
+
 
 ## 2026-09-28 [PRODUCT] — T-DATACORE+T-CLIENT — FLIGHT PROGRAM E: FIELD-OF-VIEW REPLAY + CLOSE APPROACHES (v1.0.1004)
 
@@ -110361,6 +110421,7 @@ If the gap reaches <=5% and the latch does not release, that is a real latch bug
 No queued item fits; research would duplicate filed work.
 STARVED: no.
 
+
 ## 2026-09-30 [REPAIR] — T-CLIENT — /data PHONE: LEGEND + COMPASS NO LONGER COVER THE DETAIL SHEET (v1.0.1008)
 
 Found 2026-09-28 while verifying the EGMONT card at 390px: the floating
@@ -110385,6 +110446,7 @@ quick_scan already returns None in that case (honest). Fix needs the page's
 .toFixed() calls and get_recommendation / earnings / iv_crush to accept a
 missing IV.
 STARVED: no.
+
 
 ## 2026-09-30 [REPAIR] — T-CLIENT tooling — VISUAL HARNESS: GLOBAL AIRCRAFT FIXTURE (v1.0.1009)
 
@@ -110468,6 +110530,7 @@ run); next check is a real vectored arrival after deploy.
 ROLLBACK TRIGGER: seam gaps/hairpins reported on live arrivals.
 STARVED: yes — chart base views and plate-on-map are building in parallel.
 
+
 ## 2026-09-30 [PRODUCT] — T-CLIENT + server/aeroCharts — FAA AERONAUTICAL CHART BASE VIEWS ON /data (v1.0.1014)
 
 Human request (mockup approved: claude.ai/artifact/TGN2AAjNhSVVvLU5eEgm6C):
@@ -110501,6 +110564,7 @@ harness — follow-up). ROLLBACK TRIGGER: frame-time regression with a chart
 selected on S24-class devices; FAA upstream error rate high.
 STARVED: yes — procedures/plate-on-map still building.
 
+
 ## 2026-09-30 [PRODUCT] — T-DATACORE + T-CLIENT — INSTRUMENT PROCEDURES + GEOREFERENCED PLATE ON THE MAP (v1.0.1015)
 
 Human request: ForeFlight-style — pull up the procedure plate for the
@@ -110532,6 +110596,7 @@ three-width visual harness run for the card. First request ~7 s (9 MB CIFP
 ROLLBACK TRIGGER: a georeferenced plate visibly misaligned with its own
 path/fixes; memory spikes on the index parse.
 STARVED: no.
+
 
 ## 2026-09-30 [REPAIR] — T-CLIENT + server — /data SELECTED-AIRCRAFT CONTINUITY, FAST LANE, TERRAIN-FOLLOWING; LAG + HEAP LEAK; STOCK-TAB RETRY (v1.0.1017)
 
@@ -110670,6 +110735,7 @@ TESTS: server/aeroOverview.test.ts (10), server/aeroCharts.test.ts +8 (overview 
 ROLLBACK TRIGGER: revert if /api/data/aero/status shows overviewErrors climbing or R2 puts hitting the daily budget on non-bake days.
 STARVED: no — PR2 (own GeoTIFF bake for current editions) is the next queued slice.
 
+
 ## 2026-10-06 [REPAIR] — T-BOT — DD-HALT: CONFIRM THE TRIP, IGNORE INVALID READINGS; RELEASE THE 2026-09-09 BAD-DATA HALT (v1.0.1030)
 
 HUMAN-DIRECTED (2026-10-06, verbatim: "reset the halt and fix the issues")
@@ -110732,6 +110798,7 @@ passing. Full pytest 2,334 passed; counter ratchet OK.
 STARVED: no — next: [RESEARCH] why live trades lose (25.8% win rate) and
 why they are so small relative to a $106k account.
 
+
 ## 2026-10-06 [RESEARCH] — T-BOT measurement view — /api/diag/shadow_bands: WHERE DOES THE SCAN LOSE? (v1.0.1031)
 
 Follow-up to the DD-halt repair (#1257), same human directive ("fix the
@@ -110769,6 +110836,7 @@ scoring change ships only with this counterfactual evidence + a backtest
 ablation, as its own PR.
 STARVED: no.
 
+
 ## 2026-10-06 (scheduled-routine session, ~16:05Z, market hours) [NO-ACTION] — VERIFIED v1.0.1030 DD-HALT RELEASE LIVE; shadow_bands awaits deploy
 
 Loop-health ratio (last 10 tags): 1 PIPELINE, 6 NO-ACTION, 1 PRODUCT, 1 REPAIR, 1 RESEARCH — no thrash.
@@ -110778,6 +110846,7 @@ NOT ACTIONABLE YET: /api/diag/shadow_bands answers "unknown probe" — server_ve
 NEXT: first session after v1.0.1031 is live reads /api/diag/shadow_bands and judges the reversal prior ([RESEARCH]).
 Merge note: docs-only; no market-hours constraint.
 STARVED: no.
+
 
 ## 2026-10-06 [RULE-REVIEW] — T-BOT measurement — SHADOW BAND READ + "TAKEN" IS NOT "BOUGHT": RECORD THE ACTION (v1.0.1032)
 
@@ -110828,6 +110897,7 @@ the shadow labeler's exits to the live ATR/4x/10d rules (ruler change,
 exploratory experiment with a kill date, counterfactually logged.
 TESTS: test_shadow_band_report.py now 6. Full pytest 2,340; ratchet OK.
 STARVED: no.
+
 
 ## 2026-10-06 (scheduled-routine session, ~20:15Z, after hours) [NO-ACTION] — health green; queue head is time-gated
 
@@ -110942,6 +111012,7 @@ CAVEATS carried forward: (1) four runs span only ~16h, one overnight US-evening/
 NEXT (queued, own PR, own tag, NOT bundled with this): wire routeKind "radial" into the live plan response (server/flightPlans.ts + shared/flightPlanGeometry) with an honest "radial-inferred" label, shadow counters kept, regression test for the resolver; version bump read-and-increment at commit time; harness only if client/ is touched.
 ROLLBACK: n/a (read only). MERGE: docs + 2.2KB data file, any time (touches no trading path).
 STARVED: no.
+
 
 ## 2026-10-09 (scheduled-routine session, ~20:20Z, after hours) [NO-ACTION] — health green; queue head still time-gated
 
@@ -111091,6 +111162,7 @@ BIAS: site-traffic counting only; no trading path or performance-measurement cod
 ROLLBACK: git revert (the JSON file is inert without the code).
 STARVED: no.
 
+
 ## 2026-10-13 [REPAIR] — T-BOT — GLD HAD TWO OWNERS: THIRD-LEG EXIT NO LONGER SELLS FLOOR-OWNED TICKERS (v1.0.1054)
 
 Context: the human asked "whats going on" (account -3.0% 10-06..10-12 vs SPY
@@ -111133,6 +111205,7 @@ re-verified in a scratch copy). Built in an isolated worktree, approved by
 an adversarial reviewer, then read and approved by this session.
 STARVED: no.
 
+
 ## 2026-10-13 [REPAIR] — T-BOT — FLOOR REGIME DWELL: BULL<->NEUTRAL FLICKER NO LONGER CHURNS QQQ (v1.0.1055)
 
 PR 2 of 7 from the verified rule-conflict sweep (see the v1.0.1054 entry).
@@ -111169,6 +111242,7 @@ confirm, escalation acts on first call, fallback holds). Worktree-built,
 blocked once by the adversarial reviewer, revised, approved; read and
 approved by this session.
 STARVED: no.
+
 
 ## 2026-10-13 [REPAIR] — T-BOT — CSP ENTRIES KEPT OUTSIDE THE 21-DTE EXIT ZONE (v1.0.1056)
 
@@ -111211,6 +111285,7 @@ approved by the adversarial reviewer; read and approved by this session
 tiered_strategy).
 STARVED: no.
 
+
 ## 2026-10-13 [REPAIR] — T-BOT — T1 CSP DE-DUPE COMPARES UNDERLYINGS, NOT OCC SYMBOLS (v1.0.1057)
 
 PR 4 of 7 from the verified rule-conflict sweep (see the v1.0.1054 entry;
@@ -111241,6 +111316,7 @@ TESTS: test_tiered_strategy.py +3: held DRAM put + universe [DRAM, PFE]
 stock positions still do not block CSP (pins the unchanged scope). Worktree-built, approved by the
 adversarial reviewer; read and approved by this session.
 STARVED: no.
+
 
 ## 2026-10-13 [REPAIR] — T-BOT — POS-KILL: OPTIONS GET AN OPTION-SCALED BACKSTOP, NOT THE STOCK -25% STOP (v1.0.1058)
 
@@ -111302,6 +111378,7 @@ the duplicate guard's audits still passed on v3; caught again on v4.
 Approved by the reviewer on v4; read and approved by this session.
 STARVED: no.
 
+
 ## 2026-10-13 [REPAIR] — T-BOT — TIER DISPATCHER DEFERS ORDER-PLACING ACTIONS WHILE THE MARKET IS CLOSED (v1.0.1059)
 
 PR 6 of 7 from the verified rule-conflict sweep (see the v1.0.1054 entry;
@@ -111342,6 +111419,7 @@ approved by the adversarial reviewer;
 read and approved by this session. Full Node suite with PRs 3-7 stacked:
 2,377/2,377.
 STARVED: no.
+
 
 ## 2026-10-13 [REPAIR] — T-BOT — CSP SUBMIT/CANCEL LOOP: SWEEP AUDITS RESTORED + PER-UNDERLYING COOLDOWN (v1.0.1060)
 
@@ -111930,6 +112008,7 @@ LIVE (v1.0.1081, 2,015 s of uptime, intent-coverage archive.writer): 8,241 inten
 WHY THE PRIOR MISSED: the size model assumed ~48 lines per cruising aircraft per hour file, from the 75 s thinning cadence. Production's archive writers (viewport discs, the scopes every 60–120 s, tracked; the sweep is gated off) produce only ~6 lines per aircraft-hour, so the per-hour keyframe is ~1 line in 6, not 1 in 48.
 IMPACT: +5–6 MB/day gz, i.e. +120 MB on the 22-day local aircraft tier and +170 MB in R2 (free tier). Volume free is 1.87 GiB after the vessel 8-day tier (#1336), so this stays inside the rollback trigger (< 1.2 GB). No action. Re-check after a full day; the first hour after a deploy over-weights keyframes.
 
+
 ## 2026-10-14/15 [REPAIR] — T-BOT (read-only RCA) + research/* — CHECK-IN: VERIFY THE 7 RULE-CONFLICT FIXES; F7 RECURRENCE ROOT-CAUSED (NOT RE-PATCHED); FOUR KNOWN BROKEN ITEMS FILED
 
 Scheduled after-close check-in (human-directed "fix the issues"). Declared a RULER session: no trading-rule change ships from it (MEASUREMENT INTEGRITY), so every trading finding below is FILED, not patched.
@@ -111979,6 +112058,7 @@ PRE-EXISTING, filed for their own PRs: the OLD shadow backfill command is also '
 TESTS: test_shadow_exit_aligned.py (79; 41 fail on main) + server/shadowBackfillExitAligned.test.ts (derives the real cap by running bot.ts's own isTrivialPython/execPythonSerialized on the real command). Full pytest 2500 passed; node 2421/2421.
 STARVED: yes (KB #45-#48 queued).
 
+
 ## 2026-10-16 [RULE-REVIEW] — T-BOT (measurement only) — backtest_v2 GAINS A SELECTABLE LIVE EXIT MODEL (KNOWN BROKEN #48 step 2) (v1.0.1088)
 
 RULER CHANGE (MEASUREMENT INTEGRITY): its own PR; no strategy change.
@@ -111991,6 +112071,7 @@ REVIEW: adversarial review APPROVED — legacy simulate() sha256-identical to ma
 FOLLOW-UPS: (1) human: approve flipping the default to 'live' (test exit-reason set); (2) de-duplicate the two mirrors (shadow_portfolio imports live_exit_policy); (3) KB #48 step 3 — decide live vs config as the intended policy, delete the loser.
 TESTS: test_backtest_v2_exit_model.py (75; collection fails on main). Full pytest 2591 passed.
 STARVED: yes (KB #46/#47, Lazy Prices build).
+
 
 ## 2026-10-16 [PIPELINE] — T-DATACORE — LAZY PRICES PR 1: EDGAR 10-K/10-Q RAW ARCHIVE + SECTION EXTRACTOR (v1.0.1090)
 
@@ -112701,6 +112782,7 @@ TESTS: taxLedger.test.ts (terms by holding period; a wash sale's proportional di
 NEXT: the honest benchmark the human asked for — after-tax account vs after-tax buy-and-hold SPY (SPY defers until sold) — needs the SPY leg modelled: a follow-up on /api/bot/benchmark, not this PR.
 STARVED: yes.
 
+
 <!-- salvaged 2026-10-21 from stranded docs-only PR #1311 (its branch never merged; the entry is reproduced verbatim, dated as written) -->
 ## 2026-10-13 (scheduled-routine session, ~16:05Z, Tuesday midday) [NO-ACTION] — health green; F2 (floor regime dwell) not startable on current evidence
 
@@ -112713,6 +112795,7 @@ NEXT (queue-head, own PR): add a regime-transition log (append {ts, regime, targ
 MERGE NOTE: docs-only; touches no trading path.
 STARVED: yes (F2-F7 queued, blocked on evidence/recorded detail).
 
+
 <!-- salvaged 2026-10-21 from stranded docs-only PR #1253 (its branch never merged; the entry is reproduced verbatim, dated as written) -->
 ## 2026-10-05 (scheduled-routine session, ~evening Monday) [PIPELINE] — T-DATACORE (docs-only, no code_version change) — FLIGHTPLAN `unplaced` BREAKDOWN FROM LIVE routeShape COUNTERS
 
@@ -112721,6 +112804,7 @@ PRIOR: the loss is dominated by messages whose route text cannot be placed (no e
 RESULT (live /api/data/aircraft/plan-status swim.routeShape.counters, cumulative per-message since last restart, planStore 5291): placed 108,366 (69%; of which airwayExpanded 23,548 and directFixPlaced 17,100 are subsets by route kind), noExpanded 38,964 (25%), expandedNoPoints 7,417 (5%). Top noExpanded shapes carry only nasRouteText of the form `<AP>./.<FIX><nn>..<FIX>.` (the 1,263/1,594/2,786-count samples), i.e. a handful of tokens with a `./.` departure-procedure separator, not an empty route.
 VERDICT: counters count messages, not unique flights, so 69% placed does not equal the 20% flight-level placement seen in gate-1; the two views differ and the gap is itself unexplained (candidate causes: placed plans amended/superseded by later unplaced messages overwriting the store, or the airline-callsign eligible subset skewing to a different message mix). No claim. The actionable lead is the `./.` nasRouteText shape: if the text parser (server/swimSfdps.ts ~l.363) does not handle the `./.` separator, those 25% never place. NEXT (own PR, T-DATACORE): reproduce with a stored sample of that shape, test whether the text parser places it, and check whether later messages overwrite a placed plan with an unplaced one. No ladder promotion. ROLLBACK: n/a (docs-only). MERGE: any time.
 STARVED: no
+
 
 <!-- salvaged 2026-10-21 from stranded docs-only PR #1238 (its branch never merged; the entry is reproduced verbatim, dated as written) -->
 ## 2026-10-03 (scheduled-routine session #4, market hours) [NO-ACTION] — JUDGED v1.0.1021 nasr_airways staging fix LIVE: prior CONFIRMED
@@ -112731,6 +112815,7 @@ UPDATE (same session, gate-1 finished): scripts/flightplan_gate1.py live n=354 F
 CAVEATS: counters are per-message, not per-plan; single snapshot; gate-1 split by routeKind (scripts/flightplan_gate1.py, ~2+ min) not yet re-run on airway-kind plans, so the 15 nm cross-track rollback trigger is still UNMEASURED, not passed.
 NEXT: re-run scripts/flightplan_gate1.py by_kind once airway plans accumulate (next session); NASR cycle 2026-10-01 refresh still pending.
 NO CODE/VERSION CHANGE. STARVED: no. MERGE: docs-only, safe after the 16:00 ET close (market-hours routine; not a live-break fix).
+
 
 <!-- salvaged 2026-10-21 from stranded docs-only PR #1186 (its branch never merged; the entry is reproduced verbatim, dated as written) -->
 ## 2026-09-27 (scheduled-routine session, second session this UTC day) [RESEARCH] — SHARED-only (research/open_questions.md, research/experiments.md), no code touched: re-diagnosed STALE PR #817 RE-QUEUE item 1 (camera cannot cross a pole) — corrected a mis-scoped bug filing into a precise, derivable engineering spec
@@ -113868,6 +113953,7 @@ HEALTH: voltradeai.com /api/health 200, status ok; bot active, liveness not dark
 QUEUE: unchanged — 13F/8-K gate 2 2026-11-16+, csp_manager_rule_sim OOS re-run ~2026-12-20, index-VRP ~2027-01-15, look-up ledger needs >= 20 admitted look-ups. Nothing startable without padding or fishing on an already-read sample.
 FILED: nothing new. STARVED: yes (date- and decision-gated).
 MERGE: docs-only log; safe any time (no live-behavior change, so the after-4:00 PM ET note does not bind).
+
 
 ## 2026-10-27 [RULE-REVIEW] — T-BOT (measurement only) — NEW PROBE shadow_bands_dedup: ONE FIRST-SEEN RECORD PER (TICKER, ET ENTRY DAY) (v1.0.1169)
 
@@ -122111,6 +122197,7 @@ RESULTS: test_entity_spine + test_research_state_check 66/66; server aircraftEnt
 ROLLBACK: revert (the July file returns). Trigger: heap pressure attributed to the spine table, or a fleet-utilization owner count that drops on the next refresh (it should only grow).
 STARVED: no (next: tank_fill and port_dwell_weekly root causes).
 
+
 ## 2026-12-05 (Saturday, deploy window open) [PRODUCT] — T-CLIENT (client/src/lib/baseImagery.ts new + test, client/src/pages/datamap.tsx, client/src/pages/datamap.scaleReadout.test.ts, scripts/visual_check.mjs battery) + shared (package.json, ci/counter_baseline.txt, test_ts_code_only.py, research/*) — /data BASE IMAGERY: WHAT IT IS AND HOW OLD (brief A4)
 VERSION: v1.0.1585 (rebased behind #1947 v1.0.1583 and #1948 v1.0.1584).
 Program brief "World Replay and Map Fixes" (human, 2026-12-05), A4: "Check what the base imagery source is and how old it is. If a fresher free source exists (for example a newer Sentinel-2 cloudless mosaic or NASA GIBS true color for recent days), switch to it, or let the Time Machine date pick the imagery. Show the imagery's date on the map (Law V)."
@@ -122265,6 +122352,7 @@ TESTS: test_research_state_check.py +6:
 On main they fail (no such functions or key). 64 passed. test_snapshot_refresh + test_session_health_check: 142 passed.
 ROLLBACK: revert. Trigger: a served-copy read that WARNs while /api/diag/portdwell_weekly_captured shows a capture within 9 days.
 STARVED: no (next: close markers #49/#56).
+
 
 ## 2026-12-05 (Saturday, deploy window open) [PRODUCT] — T-DATACORE (server/replayTfr.ts new + test, server/faaTfrArchive.ts reader export, server/replayWindow.ts tfr row + test, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/tfrReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts, index.css, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — WORLD REPLAY step 2, layer 2 of 4: flight restrictions on the Time Machine clock
 VERSION: v1.0.1591 (rebased behind #1955, #1951 and #1952).
@@ -122489,6 +122577,7 @@ STARVED: no.
 The clock times in the health agent's 2026-12-05 entry headings ran roughly 40-100 minutes ahead of real UTC (they were estimated, not read). Corrected in place before merge: #1949 (~17:50Z), #1951 (~18:05Z), #1952 (~18:10Z), this PR's own entry (~18:15Z). Already merged and left as written (append-only): #1945 "~18:00Z" (real ~17:20Z), #1947 "~18:40Z" (real ~17:35Z), #1948 "~18:15Z" (real ~17:40Z). Dates, measurements, and the times quoted from probes and logs (e.g. 16:21Z, 17:03:45Z) were read from the sources and are unaffected.
 STARVED: no.
 
+
 ## 2026-12-05 (Saturday, deploy window open) [RULE-REVIEW] — T-CLIENT (scripts/visual_check.mjs only) + shared (package.json, research/*) — HARNESS: LOCAL FIXTURE TILES AND A "NO BLANK FRAME WHILE ZOOMING" MEASUREMENT (brief A3, slice 2; Law enforcement item 2)
 VERSION: v1.0.1596 (rebased onto main v1.0.1595).
 Measurement change (MEASUREMENT INTEGRITY): new instrument, no existing metric changed; it can only add failures once its gate is on.
@@ -122551,6 +122640,7 @@ TESTS: client/src/lib/gibs.test.ts, 13 in all.
 - The new spec/sweep tests fail on main (no such exports; datamap still asks SNPP).
 OTHER CHECKS: layersRegistry (server) 25/25, layerRegistry (client) 5/5, tsc 6 ≤ 6. Visual harness --page data: PASS at 390/768/1440 with its batteries, 0 hard failures. LIVE CHECK on the built bundle (API proxied read-only to production, GIBS reached live, each layer alone): nightlights 1 HEAD + 52 tiles, all 200, NOAA-21 2026-12-04; vegetation 1 HEAD + 52 tiles, all 200, NOAA-20 2026-12-04 (before: 52/52 404 each).
 STARVED: no.
+
 
 ## 2026-12-06 [PRODUCT] — T-CLIENT (client/src/pages/datamap.tsx, client/src/render/mapBaseConfig.ts + test, scripts/visual_check.mjs gate) + shared (package.json, ci/counter_baseline.txt, research/*) — NOTHING BLANKS WHILE ZOOMING: A PINNED LOW-RES IMAGERY BASE (brief A3, slice 3; Law II.2)
 VERSION: v1.0.1599 (rebased onto main v1.0.1598 after #1957 and #1958).
@@ -122697,6 +122787,7 @@ OPEN, filed in research/open_questions.md (bf1-bf3):
 - CISO's own EIA forecast gap;
 - the gate-2 scripts' DF reads.
 STARVED: no (next: rowInBbox, then the chokepoint counter).
+
 
 ## 2026-12-06 (Sunday ~00:30Z, market closed, deploy window open) [PIPELINE] — T-DATACORE (server/chokepointTransits.ts new + test, datacore/manifests/chokepoints.json new, the heartbeat registry row in server/jobHeartbeat.ts) + shared (server/routes.ts boot line, package.json, ci/counter_baseline.txt, research/experiments.md, research/wishlist.md) — STRAIT CROSSINGS RECORD (World Replay Part B; chokepoints PR 1 of 2: the job, the record, the backfill, the heartbeat)
 VERSION: v1.0.1603 (rebased onto #1961 v1.0.1602; first written as v1.0.1595).
@@ -123503,6 +123594,7 @@ ADDENDUM (2026-12-07, lead, at the merge slot): the same battery re-run on main 
 - The frees left on production are sources that do draw into the bake: vessel and aircraft vector lines, the day/night shade (60 s), flight-restriction areas (60 s).
 - For the A.5 gate this means: the zoom scenario is bounded by the cost of baking a NEW terrain tile (a fixed 2,048-px texture per tile, every draped layer drawn into it), not by cache misses. That cost on a real GPU is not measurable here; the owner's `/app?perf=1#/data` reading during a zoom is the instrument.
 
+
 ## 2026-12-07 — [PRODUCT] Oil and gas pipelines layer (owner: "add oil rigs and pipe lines and the info on them") (v1.0.1622)
 
 TERRITORY: scripts/pipelines_build.py + test, client/public/tiles/pipelines.pmtiles + pipelines.meta.json, client/src/lib/pipelines.ts + test, fmtMillimeters in client/src/lib/units.ts (+ test), the pipelines block of datamap.tsx (layer group, legend rows, one effect, Detail kind "pipeline"), its harness battery and HTTP Range support in the harness's static server (PMTiles needs 206 answers, as express static gives in production); shared files last (layers.json entry, UI_COVERAGE.md count, LICENSING_AUDIT.md, wishlist.md, open_questions.md, the registry-v2 gap pin 257 -> 258 with its comment).
@@ -123808,6 +123900,7 @@ DOWNSTREAM (two steps): the lead sets SENTRY_DSN_SERVER -> on the next boot erro
 NOT VERIFIED: the full server bundle was not booted with a DSN by me beyond the deploy gate smoke (which does not print the server's log); no event has been sent to the real Sentry project; the Sentry plan's quotas; the production image's exact Node version.
 NEEDS THE HUMAN (wishlist.md, same date): the DSN in Railway; a look at quotas after a day; whether to add a source-map upload step to the frozen Dockerfile.
 STARVED: no (next: Sentry in the browser).
+
 
 ## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RESEARCH] — research/* only (wishlist.md entry for the owner, open_questions.md KNOWN BROKEN #66) + package.json — airplanes.live refuses every request from production; found by the provider-events readout; filed, nothing changed
 VERSION: v1.0.1633 (set at the lead's call). No code or constant changed.
@@ -125376,6 +125469,7 @@ HARNESS: the `fleetutilization` battery: 0 hard failures at 390/768/1440. Screen
 
 STARVED: no.
 
+
 ## 2026-12-09 [REPAIR] — cold-scan follow-up (same PR, second commit; T-CLIENT lib/fleetWarming.ts + scripts/visual_check.mjs + T-DATACORE dead-code removal + scripts/build_entity_spine.py): the gaps the first commit left
 VERSION: v1.0.1680 (the same PR as the cold-scan entry above).
 WHY: the lead's review of the first commit asked for four things: a client test and harness coverage for the fleet page's building line; harness coverage of the map row's ?top=1 poll and its building note; removal of the two functions only their own tests still called (CLAUDE.md STALENESS); and the spine script's handling of the 503.
@@ -125571,6 +125665,7 @@ NOT DONE / NOTED:
 - At 1440 the floating Legend covers the card's lower half, including this panel, in the harness screenshot. This predates this change: the battery's own comment records it.
 STARVED: no.
 
+
 ## 2026-12-09 [PIPELINE] — tooling, scripts/data_route_sweep.py (+ test_data_route_sweep.py, server/dataRouteSweep.test.ts): the hand sweep of the data routes, compiled
 VERSION: v1.0.1686 (set at the lead's call).
 TERRITORY: scripts/ pipeline tooling and its tests. No server, client or route code changed.
@@ -125717,6 +125812,7 @@ TESTS:
 - No client-visible number changes in this build (the page reads whatever lines exist), so the pipelinehealth battery was not re-run. It passed at 390/768/1440 on the first build.
 NOT INVESTIGATED HERE: archive:gdelt is newly not-fresh on the 09:38Z read.
 STARVED: no.
+
 
 ## 2026-12-10 [REPAIR] — T-DATACORE (server/gdeltEvents.ts, its manifest, server/freshnessTable.ts gdelt spec, routes.ts heartbeat line): the GDELT poller reads every 15-minute export with a durable cursor, https first, and the freshness row is judged on the poller
 VERSION: v1.0.1689 (set at the lead's call).
@@ -126558,6 +126654,7 @@ RATCHET: server/gatedTests.test.ts pins the new number and that it lies between 
 NOT DONE: making the smoke independent of boot stalls altogether (for example timing the handler itself rather than the round trip). Not needed to separate the two cases.
 STARVED: no.
 
+
 ## 2026-12-16 [PIPELINE] Submarine cables: EMODnet actual routes + TeleGeography's last open release merged with OSM, one line per cable; landing stations (v1.0.1721)
 TERRITORY: T-DATACORE (scripts/submarine_cables_merge.py, client/public/cables/) with the layer's client half (client/src/lib/submarineCables.ts, datamap.tsx cable effect + legend, mapIcons.ts one glyph) and its harness battery; shared files last.
 ASK (Mike, 2026-12-15, by voice): "what's accurate and free ... if we're missing information [add it], we don't need double of the same thing"; NC allowed now, tagged commercial_ok=false.
@@ -126829,6 +126926,7 @@ COST: one more incremental fold over the 168 h archive every 10 min (offset 90 s
 ROLLBACK TRIGGER: a "waiting now" count at LB/LA wildly off the Marine Exchange of Southern California's published queue, or a ship at a berth counted as waiting -> revert (VOLTRADE_ANCHORAGE_FOLD=full/shadow for fold questions only).
 STARVED: yes — Houston offshore anchorages (widen its search box), a gate-1 check of waiting counts vs the Marine Exchange daily report.
 
+
 ## 2026-12-16 [PIPELINE] Major roads layer (US): FHWA HPMS arterials with lane counts, class, route, speed limit; road-segment lookup for the cameras layer
 TERRITORY: T-DATACORE (scripts/roads_build.py, scripts/roads_verify_imagery.py, client/public/tiles/roads_us.*) with the layer's client half (client/src/lib/roads.ts, datamap.tsx roads effect + legend section) and its harness battery; shared files last.
 ASK (Mike, item 21): "ROAD NETWORK LAYER (do before cameras) ... highway class, ref/name, number of lanes (honestly 'not tagged' where absent — never guessed), one-way, direction-of-travel arrows at close zoom, speed limit where tagged ... is this a two-lane, a four-lane highway".
@@ -127036,6 +127134,7 @@ RESULT: unit tests (server 6, client 12) and the existing replayGnss/layersRegis
 KNOWN LIMITS: true vertical scale, so a 13.7 km stack over 100 km cells reads as a thin plate until tilted and zoomed in; no vertical exaggeration was added (it would misstate height). Translucent faces are not depth-sorted (low alpha keeps it readable). Not hooked to the time scrubber (the 2D Time Machine GPS layer already is; the banded builder takes `at`, so a scrubber hook is one URL parameter away). Legend grouping by height band still deferred.
 ROLLBACK TRIGGER: a slab drawn where the archive has no aircraft, a thin slab drawn in a share colour, or the cloud costing visible frame time on the S24 -> switch the layer off (default off already) and revert this PR; the server builder is additive.
 STARVED: yes — next is 19.4 (space weather on the ionosphere shell, the second volume consumer), then the shared volume renderer + band-grouped legend.
+
 
 ## 2026-12-16 [PIPELINE] Weekly imagery refresh + GRID VISION retrain attempt: one scheduled job, heartbeat, run ledger and freshness row (Map Master Prompt Part 18) (v1.0.1751)
 TERRITORY: T-DATACORE (imagery_weekly_job.py at the repo root, scripts/imagery_weekly_session.py, server/imageryWeekly.ts + tests); shared files last (server/jobHeartbeat.ts registry row, scripts/job_windows.ts, server/routes.ts boot line, script/build.ts one copy, ci pins, research/*).
@@ -128139,6 +128238,7 @@ LIMITS: "after" was the bundled module installed into the production page, not a
 ROLLBACK: revert; or drop single install lines in datamap.tsx, each fix stands alone.
 NEXT: 1,014 of 1,317 style layers are the 168 power-grid region files; large GeoJSON files parse on the page's thread.
 
+
 ## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — The map page is kept clear: a banner that hides, boxes that resize and pin, clicks that center without locking, and no more "Render resolution lowered" box (client/src/lib/{topBanner,panelFrames,centreHold,cardSheet,deviceTier,panelLayout,panelArbiter}.ts, client/src/components/{MapBanner,PanelGrip,DeviceMark,MapNavCluster}.tsx, client/src/mapClear.css, client/src/pages/datamap.tsx) (v1.0.1824)
 TERRITORY: T-CLIENT, the live map page. No server file, no data source, no layer changed.
 ASK (Mike, verbatim): "the page we want to keep open for the map so maybe the banner up top goes away only when your mouse is on the top it pops open and other blocks that pop up dont block things and can be resized and pin to the edges and when you click on an object it sends you to it but does not lock you to it but if you zoom out your still centered on it"; and, of the box that announced a lower render resolution, "Get rid of this resolution thing here not a good fix and its too large should be small but this would be a last resort".
@@ -128622,16 +128722,6 @@ FALSIFIED BY: the City full screen over 10% slower a frame than Midtown with its
 ROLLBACK: revert; the drawn walls come back.
 STARVED: no.
 
-## 2026-12-28 (owner's thread) [REPAIR] — Planes of a few dozen pixels are drawn with a far shape: 61% fewer triangles, the same picture (scripts/models/far.mjs new; client/src/lib/models/vtm2.ts, craftField.ts, air/airLayer.ts; 244 model files)
-ASK: from the speed measurements of the live map: planes cost 4 to 6 ms a frame with about 158,000 triangles, most smaller than a pixel. Draw simpler shapes for planes that small and keep the close ones, "so nothing looks different".
-COUNTED: below zoom 12 a plane is drawn 23 to 60 pixels long and took its light shape, 1,534 triangles on average.
-CHANGED: every aircraft file carries a third list of triangles over the same corners, 620 on average: the light shape with all that moves an outline by less than about half a pixel at 60 pixels taken out (plane sums of Garland and Heckbert). Wing tips, nose, tail, fin top, blades and paint edges stay. airLayer takes it when the plane is at most 60 of the screen's own pixels long, so a sharp phone screen keeps the light shape where it shows. Zoom 12 and closer is unchanged: the full shape's windows and rotor disc are visible there. Ships and satellites are unchanged.
-MEASURED (test browser, 32 planes of 16 types, before and after): zoom 9.2: 52,412 to 20,458 triangles; 11.5: 52,412 to 26,276; 13: 190,272 to 185,477. Pixels that differ clearly (over 60 of 255): 120 of 7,932 at 9.2, 216 of 14,251 at 11.5, on outlines.
-NOTE: the allowance of 240,000 triangles is the same, so a view with more than about 170 planes now shows more of them as models, not fewer triangles.
-PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and planes cost at most half the time a frame.
-NOT CHECKED: time on the owner's laptop.
-COST: 8.4 MB of model files change once; 236 KB more in all.
-TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
 
 ## 2026-12-28 (asked for by the owner: "Test everything in Chrome for issues ... the cards should work ui should look correct as a user should", 15:40 ET) [REPAIR] — Map cards, panels and controls: 63 faults found by reading every card and control (v1.0.1889)
 TERRITORY: T-CLIENT, one line in server/dossier.ts, shared last-and-minimal (package.json, research/*). No bot, account, payment, poller or archive code.
@@ -128985,7 +129075,6 @@ STARVED: no.
 **Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
 
 STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.
-
 
 ## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1969)
 TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
