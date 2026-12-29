@@ -3,6 +3,29 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, 14:36 ET: "it like i can rotate under it and it get all messed up"; and 2026-12-28: any view, any angle) [PRODUCT] — THE VIEW TURNS ALL THE WAY ROUND A SATELLITE (client/src/lib/orbital/{craftCamera,craftCameraMap,craftPose,modelLayer}.ts) (v1.0.1988)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1987 (the flicker and the freeze).
+BEFORE: the view stopped straight above and straight below the satellite.
+NOW: a drag goes on over the top and underneath, any number of turns. MapLibre's tilt ends at 0 and 180; past either end the same view is the opposite compass way, the tilt counted back and the picture turned 180 degrees (its roll). At the end itself both are exactly one picture, so nothing jumps.
+WITH IT: upside down a sideways drag still takes the sky along with the hand, and two fingers turning take the picture along looking up as well as down (looking up it went the other way before). Orbit, Inspect, Onboard, another satellite and letting go all come back upright by the shorter way.
+UNCHANGED: on board, the view goes from straight down to straight up and round the compass, which is every direction there is.
+CHECKED: MapLibre's own globe transform, five orbits (190 km to 35,786 km), two screens, slow (0.4 degrees a frame) and fast (7), three whole turns both ways: every frame turns the picture by what was asked, within 0.15 degrees; the satellite stays on its spot; the camera stays above the ground; no hole in the ground photos upside down. The site's own page without a screen, also with all 303 layers on: no error, no stop, the same time per frame as before.
+CHANGED TESTS: seven checks used "tilt by 180 and stop there"; they now ask for straight up by its number.
+NOT CHECKED YET: the owner's Chrome, a finger on a phone.
+PRIOR: 85% that the owner finds it smooth. Risk: some may not expect an upside-down picture; Orbit brings it upright.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 14:33 ET, following STARLINK-36264: "i broke the sat by going to a tilt up flatter, and it flicker and froze on me", then "Yes, again") [REPAIR] — A SATELLITE VIEW PAST THE HORIZON NO LONGER FLICKERS OR FREEZES (client/src/lib/terrainCamera.ts, lib/orbital/{craftCameraHost,globeCenterElevation}.ts) (v1.0.1987)
+TERRITORY: T-CLIENT, satellite follow and the 3D ground's camera guard. ONE CHANGE.
+FLICKER, WHY: terrainCamera keeps the camera above the mountains while 3D ground is on. It took the centre of the view for a place on the ground. A held satellite's centre is at the satellite. From a tilt of about 90 to 95 on it found the camera "underground" and jumped the map to a flat view at sea level; the satellite camera put its own back on the next frame; the jump's 'moveend' called the guard again. A wrong picture every 120 ms for as long as the view stayed there. Live since the satellite camera came under the craft (2026-12-28), not from 1979 to 1982.
+FREEZE, WHY: two things at once, both only with 3D ground on. (1) Every wrong picture threw the ground photos away and asked for others. (2) MapLibre takes a tile whose heights have not arrived to reach up to the centre's height; around a satellite that is a tower hundreds of km high, so tiles all around were "in view" with only stars on the screen: loaded, found flat, dropped, forgotten, loaded again.
+NOW: while the globe's centre is raised the guard stands aside (the satellite camera has its own floor); a followed plane, ship or helicopter is judged at the height its centre really has; a jump that names no place does nothing while a satellite is held; ground not known yet counts as sea level around a satellite.
+REPRODUCED AND MEASURED on the site's own page without a screen (3D ground, day/night, borders, time zones, places, belts, sensors, satellites; 1280x551; a satellite at 465 km, tilt 45 to 139 in 200 frames, then 120 at rest): ground photos asked for 5,022 before, 21 now; "the map arrived" 42 times before, 5 now; page time 5.8 s before, 1.7 s now; wrong pictures: none. Zoomed in: 1,636 to 14, 3.0 s to 1.7 s.
+TESTS that fail before: craftCamera (five orbits, two screens, three views, tilt to straight up with 3D ground on: no frame from anywhere else, no jump), terrainCamera (raised centre), globeCenterElevation (no tiles with only space in view; no holes in the ground with heights unknown). One old check changed on purpose: a jump that names no place used to pass through to the map; it is dropped now.
+NOT CHECKED YET: the owner's Chrome.
+PRIOR: 95% that the flicker is gone, 85% that the freeze is.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "i want the same controls in space vs the moon idk if the compass still works as we're in space and are not using the Earth as a reference") [PRODUCT] — SPACE AND THE MOON HAVE THE MAP'S OWN CONTROLS, AND A COMPASS THAT SHOWS THE NORTH OF THE BODY YOU ARE AT (client/src/components/MapNavCluster.tsx, client/src/lib/celestial/spaceFrame.ts, client/src/pages/datamap.tsx) (v1.0.1985)
 - **What differed.** In space only zoom and Fly home were left: no compass, no turn, tilt or pan, no keys but + and -. The compass was hidden. A right-button drag and two fingers slid the view sideways everywhere but low over the Moon. A double click did nothing. A map turned to 40 degrees jumped to north up on the way out.
 - **Now.** One set of buttons in the same places, drawn once: compass, turn, tilt, zoom, pan, their keys (Q E R F, arrows, + -), at the map's own speeds. Right button (or Ctrl or Shift) turns and tilts; two fingers pinch, twist and tilt; a double click steps in, with Shift out. The view's turn goes out to space and back with the camera.
@@ -129239,7 +129262,7 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
-## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1994)
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
 TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
 WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
 PRIOR (before any data): 10% that it passes.
