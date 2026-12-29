@@ -7,6 +7,7 @@ import zlib from "zlib";
 import crypto from "crypto";
 import {
   createPermanentTier, permanentTierFlag, permanentKey, gzipLineCount, loadPermanentManifest, listPermanentLocalFiles,
+  PERMANENT_COPY_STREAMS, isCopyOnly, permanentFileDate,
   PERMANENT_STREAMS, PERMANENT_LOCAL_DAYS, PERMANENT_MANIFEST_NAME, permanentLocalDays,
 } from "./archivePermanentTier";
 import { createArchiveOffloadService } from "./archiveOffload";
@@ -684,4 +685,69 @@ test("dtccswaps end to end: day files older than 14 days leave after a read-back
     _resetDtccForTests();
     if (prev === undefined) delete process.env.VOLTRADE_DTCC_IDS_STORE; else process.env.VOLTRADE_DTCC_IDS_STORE = prev;
   }
+});
+
+// ── second copies (2026-12-27): uploaded and verified, never evicted ─────────
+function writeNamed(base: string, stream: string, file: string): string {
+  const dir = path.join(base, stream);
+  fs.mkdirSync(dir, { recursive: true });
+  const fp = path.join(dir, file);
+  fs.writeFileSync(fp, zlib.gzipSync(`{"f":"${stream}/${file}"}\n`));
+  fs.utimesSync(fp, (NOW - 2 * 3600_000) / 1000, (NOW - 2 * 3600_000) / 1000);
+  return fp;
+}
+
+test("copy streams: the five market records, none of them in the evicting list, and each file name gives its period end", () => {
+  assert.deepEqual([...PERMANENT_COPY_STREAMS], ["optionchains", "optionchains/oi", "finrashortvol", "finraweekly", "secmidas"]);
+  for (const st of PERMANENT_COPY_STREAMS) {
+    assert.ok(isCopyOnly(st) && !PERMANENT_STREAMS.includes(st), st);
+    assert.equal(permanentLocalDays(st), Infinity, `${st}: no age ever makes it evictable`);
+  }
+  assert.equal(isCopyOnly("vessels_tracks"), false);
+  assert.equal(permanentFileDate("optionchains", "2026-07-06.jsonl.gz"), "2026-07-06");
+  assert.equal(permanentFileDate("finraweekly", "2026-06-15__T1.jsonl.gz"), "2026-06-15");
+  assert.equal(permanentFileDate("secmidas", "2026q2.jsonl.gz"), "2026-06-30");
+  for (const [st, f] of [["secmidas", "2026q5.jsonl.gz"], ["secmidas", "2026-06-30.jsonl.gz"], ["finraweekly", "2026-06-15.jsonl.gz"], ["optionchains", "2026-07-06.jsonl"], ["optionchains", "manifest.json"]]) {
+    assert.equal(permanentFileDate(st, f), null, `${st}/${f}`);
+  }
+});
+
+test("copy streams: years-old files go up byte for byte and stay on the volume, tick after tick; the evicting streams still evict", async () => {
+  const base = tmp();
+  const r2 = fakeR2();
+  const files: Array<[string, string]> = [
+    ["optionchains", "2026-07-06.jsonl.gz"], ["optionchains/oi", "2026-10-01.jsonl.gz"], ["finrashortvol", "2024-01-02.jsonl.gz"],
+    ["finraweekly", "2025-06-16__T1.jsonl.gz"], ["finraweekly", "2025-06-16__OTC.jsonl.gz"], ["secmidas", "2024q1.jsonl.gz"],
+  ];
+  const kept = files.map(([st, f]) => writeNamed(base, st, f));
+  const gone = writeDay(base, "vessels_tracks", dateAgo(30));
+  let t = NOW;
+  const tier = tierFor(base, r2, { now: () => t });
+  const s = await tier.tick();
+  assert.equal(s.uploaded, files.length + 1);
+  assert.equal(s.evicted, 1, "only the vessels_tracks day");
+  assert.ok(!fs.existsSync(gone));
+  files.forEach(([st, f], i) => assert.deepEqual(r2.store.get(`permanent/${st}/${f}`), fs.readFileSync(kept[i]), `${st}/${f} byte for byte`));
+  t += 400 * DAY; // over a year on, reconcile included
+  const s2 = await tier.tick();
+  assert.deepEqual([s2.uploaded, s2.evicted, s2.newConflicts, s2.reconciled?.missing, s2.reconciled?.adopted], [0, 0, 0, 0, 0]);
+  assert.ok(kept.every((fp) => fs.existsSync(fp)), "every local file is still there");
+  assert.deepEqual(tier.coldSource.heldOnlyInR2().map((h) => h.stream), ["vessels_tracks"]);
+  const st = tier.status().byStream;
+  assert.deepEqual([st.optionchains.copyOnly, st.optionchains.localDays, st.optionchains.r2Objects, st["optionchains/oi"].r2Objects], [true, null, 1, 1]);
+  assert.deepEqual([st.vessels_tracks.copyOnly, st.vessels_tracks.localDays], [false, 7]);
+});
+
+test("copy streams: a copy lost off-site is uploaded again from the local file at the next daily check", async () => {
+  const base = tmp();
+  const r2 = fakeR2();
+  writeNamed(base, "secmidas", "2024q1.jsonl.gz");
+  let t = NOW;
+  const tier = tierFor(base, r2, { now: () => t });
+  await tier.tick();
+  r2.store.clear();
+  t += DAY;
+  const s = await tier.tick();
+  assert.deepEqual([s.reconciled?.dropped, s.reconciled?.missing, s.uploaded], [1, 0, 1]);
+  assert.ok(r2.store.has("permanent/secmidas/2024q1.jsonl.gz"));
 });

@@ -53,6 +53,14 @@
 // script scripts/dtcc_resolve_cusips.ts reads local day files only (its cache
 // of resolved CUSIPs is kept; rows older than the window are not re-read).
 //
+// SECOND COPIES (2026-12-27; "copy" streams, never evicted): market records that
+// existed only on the volume, about 536 MB: optionchains (our own daily option
+// quotes and, under optionchains/oi, open interest: forward-only, they can never
+// be bought back), finrashortvol, finraweekly and secmidas. They are uploaded and
+// verified like every other stream, but their local file is NEVER deleted, so no
+// reader changes and nothing is served from R2; the copy is there for the day the
+// volume is lost. All four writers write a file once and never edit its .gz.
+//
 // WHAT (ARCHIVE_PERMANENT_TIER, default ON; "0"/"off"/"false"/"no"/"" = off):
 //   offload  each closed `<stream>/<YYYY-MM-DD>.jsonl.gz` (day ended >= 2 d
 //            ago, untouched >= 1 h, gzip readable end to end) is PUT byte-for-
@@ -104,7 +112,33 @@ export const PERMANENT_STREAM_CONFIG: ReadonlyArray<{ stream: string; localDays:
   { stream: "dtccswaps", localDays: 14 },
 ];
 export const PERMANENT_STREAMS: readonly string[] = PERMANENT_STREAM_CONFIG.map((c) => c.stream);
+/** streams that get a second copy in R2 and keep every local file (see SECOND
+ *  COPIES in the header); `dateOf` reads the period end from a file name when
+ *  it is not the plain <YYYY-MM-DD>.jsonl.gz */
+export const PERMANENT_COPY_CONFIG: ReadonlyArray<{ stream: string; dateOf?: (file: string) => string | null }> = [
+  { stream: "optionchains" },
+  { stream: "optionchains/oi" },
+  { stream: "finrashortvol" },
+  { stream: "finraweekly", dateOf: (f) => /^(\d{4}-\d{2}-\d{2})__[A-Za-z0-9_-]+\.jsonl\.gz$/.exec(f)?.[1] ?? null },
+  { stream: "secmidas", dateOf: quarterEnd },
+];
+export const PERMANENT_COPY_STREAMS: readonly string[] = PERMANENT_COPY_CONFIG.map((c) => c.stream);
+export function isCopyOnly(stream: string): boolean {
+  return PERMANENT_COPY_STREAMS.includes(stream);
+}
+/** "2026q3.jsonl.gz" -> "2026-09-30" */
+function quarterEnd(file: string): string | null {
+  const m = /^(\d{4})q([1-4])\.jsonl\.gz$/.exec(file);
+  return m ? `${m[1]}-${["03-31", "06-30", "09-30", "12-31"][Number(m[2]) - 1]}` : null;
+}
+/** the date a stream's file belongs to; null = not this tier's file */
+export function permanentFileDate(stream: string, file: string): string | null {
+  const dateOf = PERMANENT_COPY_CONFIG.find((c) => c.stream === stream)?.dateOf;
+  return dateOf ? dateOf(file) : FILE_RE.exec(file)?.[1] ?? null;
+}
+/** days a local file stays; Infinity for a copy-only stream (never evicted) */
 export function permanentLocalDays(stream: string): number {
+  if (isCopyOnly(stream)) return Infinity;
   return PERMANENT_STREAM_CONFIG.find((c) => c.stream === stream)?.localDays ?? PERMANENT_LOCAL_DAYS;
 }
 export const PERMANENT_PREFIX = "permanent";
@@ -123,6 +157,7 @@ export const PERMANENT_CACHE_DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
 const CONSECUTIVE_FAILURE_ABORT = 3;
 const DAY_MS = 86_400_000;
 const FILE_RE = /^(\d{4}-\d{2}-\d{2})\.jsonl\.gz$/;
+const ALL_STREAMS: readonly string[] = [...PERMANENT_STREAMS, ...PERMANENT_COPY_STREAMS];
 
 // ── flag ────────────────────────────────────────────────────────────────────
 /** Env var PRESENT wins ("0"/"off"/"false"/"no"/"" disable); absent = ON. */
@@ -219,19 +254,19 @@ export interface PermanentLocalFile {
   mtimeMs: number;
 }
 
-export function listPermanentLocalFiles(base: string, streams: readonly string[] = PERMANENT_STREAMS): PermanentLocalFile[] {
+export function listPermanentLocalFiles(base: string, streams: readonly string[] = ALL_STREAMS): PermanentLocalFile[] {
   const out: PermanentLocalFile[] = [];
   for (const stream of streams) {
     let names: string[] = [];
     try { names = fs.readdirSync(path.join(base, stream)); } catch { continue; }
     for (const file of names) {
-      const m = FILE_RE.exec(file);
-      if (!m) continue;
+      const date = permanentFileDate(stream, file);
+      if (!date) continue;
       const fp = path.join(base, stream, file);
       let st: fs.Stats;
       try { st = fs.statSync(fp); } catch { continue; } // vanished between readdir and stat
       if (!st.isFile()) continue;
-      out.push({ stream, file, date: m[1], key: permanentKey(stream, file), fp, size: st.size, mtimeMs: st.mtimeMs });
+      out.push({ stream, file, date, key: permanentKey(stream, file), fp, size: st.size, mtimeMs: st.mtimeMs });
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.stream.localeCompare(b.stream));
@@ -368,7 +403,7 @@ export function createPermanentTier(deps: PermanentTierDeps) {
   const client = deps.client;
   const env = deps.env ?? process.env;
   const now = deps.nowMs ?? (() => Date.now());
-  const streams = deps.streams ?? PERMANENT_STREAMS;
+  const streams = deps.streams ?? ALL_STREAMS;
   const maxUploads = deps.maxUploadsPerTick ?? PERMANENT_MAX_UPLOADS_PER_TICK;
   const maxEvictions = deps.maxEvictionsPerTick ?? PERMANENT_MAX_EVICTIONS_PER_TICK;
   const log = deps.log ?? ((m: string) => console.log(`[archive-permanent] ${m}`));
@@ -486,6 +521,7 @@ export function createPermanentTier(deps: PermanentTierDeps) {
     let consecutive = 0;
     for (const f of files) {
       if (s.evicted >= maxEvictions) break;
+      if (isCopyOnly(f.stream)) continue; // a second copy: the local file always stays
       if (permAgeDays(f.date, t) <= permanentLocalDays(f.stream)) continue;
       const e = manifest.entries[f.key];
       if (!e || e.evictedAt != null || !e.sha256 || manifest.conflicts[f.key]) continue;
@@ -530,9 +566,9 @@ export function createPermanentTier(deps: PermanentTierDeps) {
       const seen = new Map(list.objects.map((o) => [o.key, o.size] as [string, number]));
       seen.forEach((size, key) => {
         const file = key.slice(`${PERMANENT_PREFIX}/${stream}/`.length);
-        const m = FILE_RE.exec(file);
-        if (!m || manifest.entries[key]) return;
-        manifest.entries[key] = { stream, file, date: m[1], bytes: size, sha256: null, lines: null, src: "adopted", srcMtimeMs: null, at: t, evictedAt: local.has(key) ? null : t };
+        const date = permanentFileDate(stream, file);
+        if (!date || manifest.entries[key]) return;
+        manifest.entries[key] = { stream, file, date, bytes: size, sha256: null, lines: null, src: "adopted", srcMtimeMs: null, at: t, evictedAt: local.has(key) ? null : t };
         r.adopted++;
       });
       if (list.truncated) { keepPrevious(stream); continue; } // a partial listing proves nothing is absent
@@ -603,8 +639,9 @@ export function createPermanentTier(deps: PermanentTierDeps) {
 
   function status() {
     const flag = permanentTierFlag(env);
-    const byStream: Record<string, { localDays: number; r2Objects: number; r2Bytes: number; evictedFiles: number; evictedBytes: number; localFiles: number; localBytes: number; oldestDate: string | null; newestDate: string | null }> = {};
-    for (const st of streams) byStream[st] = { localDays: permanentLocalDays(st), r2Objects: 0, r2Bytes: 0, evictedFiles: 0, evictedBytes: 0, localFiles: 0, localBytes: 0, oldestDate: null, newestDate: null };
+    const localDaysOf = (st: string): number | null => (isCopyOnly(st) ? null : permanentLocalDays(st));
+    const byStream: Record<string, { localDays: number | null; copyOnly: boolean; r2Objects: number; r2Bytes: number; evictedFiles: number; evictedBytes: number; localFiles: number; localBytes: number; oldestDate: string | null; newestDate: string | null }> = {};
+    for (const st of streams) byStream[st] = { localDays: localDaysOf(st), copyOnly: isCopyOnly(st), r2Objects: 0, r2Bytes: 0, evictedFiles: 0, evictedBytes: 0, localFiles: 0, localBytes: 0, oldestDate: null, newestDate: null };
     for (const e of Object.values(manifest.entries)) {
       const b = byStream[e.stream];
       if (!b) continue;
@@ -621,7 +658,7 @@ export function createPermanentTier(deps: PermanentTierDeps) {
       configured: client.configured,
       streams: [...streams],
       prefix: `${PERMANENT_PREFIX}/<stream>/<YYYY-MM-DD>.jsonl.gz`,
-      localDays: Object.fromEntries(streams.map((st) => [st, permanentLocalDays(st)])),
+      localDays: Object.fromEntries(streams.map((st) => [st, localDaysOf(st)])),
       r2Objects: sum("r2Objects"),
       r2Bytes: sum("r2Bytes"),
       evictedFiles: sum("evictedFiles"),
@@ -635,7 +672,7 @@ export function createPermanentTier(deps: PermanentTierDeps) {
       lastReconcile: manifest.lastReconcileAt ? new Date(manifest.lastReconcileAt).toISOString() : null,
       lastRunSummary: lastSummary,
       readThroughCache: cache.stats(),
-      rule: `A day file is copied to R2 once its date is ${PERMANENT_MIN_AGE_DAYS}+ days old and it has been idle 1 h (SHA-256-signed PUT, HEAD size check); its local copy is deleted only when its date is older than its stream's local window (localDays) AND the R2 object read back byte-for-byte matches it. R2 objects under ${PERMANENT_PREFIX}/ are never deleted. /api/diag/archive reads evicted days from R2; the archive's counters still count them.`,
+      rule: `A day file is copied to R2 once its date is ${PERMANENT_MIN_AGE_DAYS}+ days old and it has been idle 1 h (SHA-256-signed PUT, HEAD size check); its local copy is deleted only when its date is older than its stream's local window (localDays) AND the R2 object read back byte-for-byte matches it. A copyOnly stream's local files are never deleted. R2 objects under ${PERMANENT_PREFIX}/ are never deleted. /api/diag/archive reads evicted days from R2; the archive's counters still count them.`,
     };
   }
 

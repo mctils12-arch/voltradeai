@@ -62,6 +62,12 @@ test("rows: largest first, an archive with no file on the volume says what is of
   assert.deepEqual(archiveRows(null, null, NOW), []);
 });
 
+test("rows: an archive with a second copy off-site says so, not that it moved there", () => {
+  const offload: OffloadStatus = { ...OFFLOAD, permanentTier: { ...OFFLOAD.permanentTier, byStream: { optionchains: { copyOnly: true, r2Objects: 97, r2Bytes: 9, localFiles: 99, oldestDate: "2026-07-06", newestDate: "2026-11-18" } } } };
+  const rows = archiveRows({ kinds: { optionchains: { files: 99, bytes: 96581068, oldest: "2026-07-06.jsonl.gz", newest: "2026-11-19.jsonl" } } }, offload, NOW);
+  assert.equal(rows[0].offsite, "second copy of 97 files, 2026-07-06 to 2026-11-18");
+});
+
 test("off-site copy: the live payload of 2026-11-20 in five sentences", () => {
   assert.deepEqual(offsiteLines(OFFLOAD, NOW), [
     "Last copy run 9 min ago: 2 files copied, 0 failed, 0 waiting.",
