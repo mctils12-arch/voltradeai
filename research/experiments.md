@@ -22,6 +22,7 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Timing**, node, 1440 x 900 at 2x, drawn on the CPU: at the Moon 5.9 to 7.3 ms a frame, whole solar system 9.6 to 13.3 ms. Nearly all of the difference is strokes, which a browser gives to the graphics chip; the craft code itself is under 0.2 ms.
 - **3D models:** each craft has a slot for one; until its model is in, the symbol shows.
 - **Not checked yet:** whether JPL answers Railway's address (known only once live; until then the switch says the positions have not come in), and a real screen and phone. Positions in the test pictures are made up and say so.
+ROLLBACK: revert.
 
 ## 2026-12-29 (owner: "i want the same controls in space vs the moon idk if the compass still works as we're in space and are not using the Earth as a reference") [PRODUCT] — SPACE AND THE MOON HAVE THE MAP'S OWN CONTROLS, AND A COMPASS THAT SHOWS THE NORTH OF THE BODY YOU ARE AT (client/src/components/MapNavCluster.tsx, client/src/lib/celestial/spaceFrame.ts, client/src/pages/datamap.tsx) (v1.0.2013)
 - **What differed.** In space only zoom and Fly home were left: no compass, no turn, tilt or pan, no keys but + and -. The compass was hidden. A right-button drag and two fingers slid the view sideways everywhere but low over the Moon. A double click did nothing. A map turned to 40 degrees jumped to north up on the way out.
