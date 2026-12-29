@@ -480,7 +480,7 @@ import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPaddi
 import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
 import { farEarth, farNow } from "@/lib/farEarth";
 import { POINT_ZOOM, attachCentreHold, zoomAboutCenter, type CentreHold, type HoldMap, type HoldTarget } from "@/lib/centreHold";
-import { CLOSEST_LENGTH_M, groundBehind, zoomAtLength, type HeldGlide } from "@/lib/planeCamera";
+import { centreHeight, CLOSEST_LENGTH_M, groundBehind, planeZoomFromMap, zoomAtLength, type HeldGlide } from "@/lib/planeCamera";
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
@@ -503,7 +503,7 @@ const GIBS_SO2_SPEC = { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileM
 const GIBS_FLOODS_SPEC = { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" } as const;
 
 /** where the camera follows the selected plane: `drawn` is the live motion it was worked out from */
-type PlaneTarget = HoldTarget & { replay?: boolean; drawn?: MotionOut; id?: string; lengthM?: number };
+type PlaneTarget = HoldTarget & { groundM?: number; replay?: boolean; drawn?: MotionOut; id?: string; lengthM?: number };
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
@@ -5906,12 +5906,18 @@ export default function DataMapPage() {
     if (!v) heldGlideRef.current = null;
     shipLayerRef.current?.setSelected(selectedShip());
   };
+  /** how close the camera is to the selected plane, as a zoom: tilting leaves it alone, though the map's own zoom falls with it */
+  const planeCloseness = (): number | null => {
+    const map = mapRef.current, p = planeTargetRef.current();
+    const camPx = (map?.transform as { cameraToCenterDistance?: number } | undefined)?.cameraToCenterDistance || 1000;
+    return map && p ? planeZoomFromMap(map.getZoom(), p.lat, (p.elevM ?? 0) - centreHeight(map as never), map.getPitch(), camPx) : null;
+  };
   const toggleInspect = () => {
     const map = mapRef.current, d = detailRef.current, pos = selectedLonLat() ?? shipLayerRef.current?.getSelectedLonLat();
     if (!map || !d || !pos) return;
     const plane = d.kind === "aircraft", on = inspectRef.current;
     const zoom = map.getZoom(), pitch = Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
-    const now: NonNullable<typeof inspectRef.current> = on ?? { id: String(d.trailId), back: zoom, pitch: map.getPitch() };
+    const now: NonNullable<typeof inspectRef.current> = on ?? { id: String(d.trailId), back: zoom, craftBack: plane ? planeCloseness() ?? undefined : undefined, pitch: map.getPitch() };
     if (!on) setInspect(now);
     if (plane) {
       // the rig rides the plane all the way in: at 500 knots a flight to where it was arrives beside it
@@ -5940,7 +5946,10 @@ export default function DataMapPage() {
   // zoomed out past where it began (Reset view, a pinch), the inspection is over: "Stand back" has nothing to stand back from
   useEffect(() => {
     const map = mapRef.current; if (!map || !inspecting) return;
-    const over = () => { const on = inspectRef.current; if (on && map.getZoom() < on.back - 0.5) setInspect(null); };
+    const over = () => {
+      const on = inspectRef.current, close = on?.craftBack != null ? planeCloseness() : null;
+      if (on && (close != null ? close < on.craftBack! - 0.5 : map.getZoom() < on.back - 0.5)) setInspect(null);
+    };
     map.on("zoomend", over);
     return () => { map.off("zoomend", over); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5975,6 +5984,9 @@ export default function DataMapPage() {
       altM == null || Number.isNaN(altM) || !m0
         ? undefined
         : Math.max(0, displayAltReal(m0, altM, lon, lat));
+    // the ground there, for the height the camera's centre is drawn from; far above it, sea level does
+    const groundM = (altM: number | null | undefined, lon: number, lat: number) =>
+      !m0?.getTerrain?.() || (altM ?? 0) >= 9000 ? 0 : groundDisplayAt(m0, lon, lat);
     if (clock.live) {
       const lv = airFollowLiveRef.current;
       if (lv && lv.id === airCrumbsRef.current.id) {
@@ -5984,19 +5996,20 @@ export default function DataMapPage() {
         // a fix without an altitude keeps the height the plane is drawn at
         // (the tail's), never the ground: the camera would drop to it
         const held = liveTailEndRef.current?.altDisp;
-        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined), drawn: o, id: lv.id, lengthM: flightModelRef.current?.lengthM };
+        return { lng: o.lon, lat: o.lat, elevM: elevOf(o.altM, o.lon, o.lat) ?? (Number.isFinite(held) ? held : undefined), groundM: groundM(o.altM, o.lon, o.lat), drawn: o, id: lv.id, lengthM: flightModelRef.current?.lengthM };
       }
       if (!st || st.samples.length === 0) return null; // no fix and no track: nothing to follow
       const end = st.samples[st.samples.length - 1];
-      return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat) };
+      return { lng: end.lon, lat: end.lat, elevM: elevOf(end.altM, end.lon, end.lat), groundM: groundM(end.altM, end.lon, end.lat) };
     }
     const s = st ? replaySampleAt(st.samples, clock.t) : null;
-    return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat), replay: true, lengthM: flightModelRef.current?.lengthM } : null;
+    return s ? { lng: s.lon, lat: s.lat, elevM: elevOf(s.altM, s.lon, s.lat), groundM: groundM(s.altM, s.lon, s.lat), replay: true, lengthM: flightModelRef.current?.lengthM } : null;
   };
   /** the ground point the camera looks at with the selected plane in the middle of the view (lib/planeCamera) */
-  const planeGroundPoint = (pitch?: number): { lng: number; lat: number } | null => {
+  const planeGroundPoint = (to?: { pitch?: number; zoom: number }): { lng: number; lat: number } | null => {
     const map = mapRef.current, p = planeTargetRef.current();
-    return map && p ? groundBehind(p, map.getBearing(), pitch ?? map.getPitch()) : null;
+    // for a flight there: with the center on the ground, where MapLibre puts it
+    return map && p ? groundBehind(p, map.getBearing(), to?.pitch ?? map.getPitch(), centreHeight(map as never, to?.zoom, to ? p.groundM : undefined)) : null;
   };
   // where the camera's center belongs now: behind the plane under the rig, or on the clicked spot
   const heldTarget = (): HoldTarget | null => {
@@ -6127,8 +6140,8 @@ export default function DataMapPage() {
     const key = `resume:${d.kind}:${String(d.trailId ?? satFollowRef.current?.noradId ?? "")}:${Date.now()}`;
     pendingFollowRef.current = key;
     try {
-      const at = planeGroundPoint(as?.pitch) ?? { lng: pos.lon, lat: pos.lat };
-      map.flyTo({ center: [at.lng, at.lat], zoom: as?.zoom ?? Math.max(map.getZoom(), 7.5), duration: 1400, ...(as ? { pitch: as.pitch, bearing: as.bearing } : {}) });
+      const zoom = as?.zoom ?? Math.max(map.getZoom(), 7.5), at = planeGroundPoint({ pitch: as?.pitch, zoom }) ?? { lng: pos.lon, lat: pos.lat };
+      map.flyTo({ center: [at.lng, at.lat], zoom, duration: 1400, ...(as ? { pitch: as.pitch, bearing: as.bearing } : {}) });
       map.once("moveend", () => {
         if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
         pendingFollowRef.current = null;
@@ -12778,7 +12791,7 @@ export default function DataMapPage() {
               if (pendingFollowRef.current !== key) return; // disarmed (drag/close/new click)
               const pitch = Math.max(map.getPitch(), 55);
               // straight to where the ride begins, once this plane's height is known; else the rig glides the rest
-              const at = airFollowLiveRef.current?.id === key ? planeGroundPoint(pitch) ?? lngLat : lngLat;
+              const at = airFollowLiveRef.current?.id === key ? planeGroundPoint({ pitch, zoom: Math.max(zNow, 9.2) }) ?? lngLat : lngLat;
               map.easeTo({
                 center: [at.lng, at.lat],
                 zoom: Math.max(zNow, 9.2),

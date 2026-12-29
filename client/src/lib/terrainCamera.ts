@@ -50,15 +50,17 @@ export const CLEARANCE = {
   /** share of the camera's distance to what it looks at */
   RATIO: 0.09,
   MIN_M: 25,
+  /** beside a craft the camera holds, on an airfield's flat ground */
+  HELD_MIN_M: 2,
   MAX_M: 900,
 } as const;
 
 const EARTH_CIRCUMFERENCE_M = 40_075_016.686;
 const RAD = Math.PI / 180;
 
-/** How high above the ground the camera must stay at this viewing distance. */
-export function clearanceM(distM: number): number {
-  return Math.min(CLEARANCE.MAX_M, Math.max(CLEARANCE.MIN_M, distM * CLEARANCE.RATIO));
+/** How high above the ground the camera must stay at this viewing distance. `minM`: at the least. */
+export function clearanceM(distM: number, minM: number = CLEARANCE.MIN_M): number {
+  return Math.min(CLEARANCE.MAX_M, Math.max(minM, distM * CLEARANCE.RATIO));
 }
 
 /** Metres from the camera to the centre it looks at. */
@@ -77,11 +79,11 @@ export function underCamera(p: CameraPose): LngLatLike {
 
 /** The pitch and zoom that lift the camera straight up to its clearance while
  *  it keeps looking at the same spot, or null when it is high enough. */
-export function liftCamera(p: CameraPose, centerElevM: number, groundM: number): { pitch: number; zoom: number } | null {
+export function liftCamera(p: CameraPose, centerElevM: number, groundM: number, minM?: number): { pitch: number; zoom: number } | null {
   const dist = cameraDistanceM(p);
   if (!Number.isFinite(dist) || !Number.isFinite(centerElevM) || !Number.isFinite(groundM)) return null;
   const alt = Math.cos(p.pitch * RAD) * dist + centerElevM;
-  const need = groundM + clearanceM(dist);
+  const need = groundM + clearanceM(dist, minM);
   if (alt >= need) return null;
   const back = Math.sin(p.pitch * RAD) * dist;
   const up = need - centerElevM; // > 0: alt < need and alt >= centerElev at pitch <= 90
@@ -113,6 +115,8 @@ export interface CameraMapLike {
   terrain?: TerrainLike | null;
   transform: TransformLike;
   _elevationFreeze?: boolean;
+  /** false while the camera holds a craft: its center stays at the height it is given */
+  _centerClampedToGround?: boolean;
   _elevateCameraIfInsideTerrain?: Guard;
   handlers?: { isActive?: () => boolean };
   getTerrain?(): { source?: string } | null;
@@ -158,9 +162,10 @@ export function installTerrainCamera(map: CameraMapLike, settleMs = 120): (() =>
     const under = underCamera(pose);
     // Mid-gesture the centre height is held on purpose; otherwise MapLibre
     // sets it to the ground on the next frame, so judge with that value.
-    const centerElev = map._elevationFreeze ? tr.elevation : terrain.getElevationForLngLatZoom(tr.center, tr.tileZoom);
+    const held = map._centerClampedToGround === false;
+    const centerElev = held || map._elevationFreeze ? tr.elevation : terrain.getElevationForLngLatZoom(tr.center, tr.tileZoom);
     const ground = terrain.getElevationForLngLatZoom(new LngLat(under.lng, under.lat), tr.tileZoom);
-    return liftCamera(pose, centerElev, ground) ?? {};
+    return liftCamera(pose, centerElev, ground, held ? CLEARANCE.HELD_MIN_M : undefined) ?? {};
   };
   const hadOwn = Object.prototype.hasOwnProperty.call(map, "_elevateCameraIfInsideTerrain");
   const stock = map._elevateCameraIfInsideTerrain;
