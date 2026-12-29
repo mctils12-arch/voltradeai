@@ -129242,7 +129242,11 @@ STARVED: no. Queued: seafloor and ships in a large window.
 
 **Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
 
-**Not checked.** The live site's data. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does, the longer ranges say that the history isn't connected. That is a server change and comes by itself.
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one plain line. Nine ranges from a day to everything held; area, line, candles and bars, with volume; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
 
 **Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
 
