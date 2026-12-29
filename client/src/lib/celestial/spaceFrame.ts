@@ -279,6 +279,7 @@ import { LUNAR_SITES } from "./lunarMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { edgedText, spaceFont } from "./spaceText.js";
+import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
 import { craftBodies, craftCard, craftFacts, layerLine, loadDeepSpace, type CraftDraw } from "./deepSpace.js";
 import { CraftLayer, craftGlyphDataURL, foldCraft, tickFor, type CraftDef } from "./craftLayer.js";
 import { getCraftPref } from "./craftPref.js";
@@ -579,7 +580,6 @@ const MOON_SCALE_MIN = 0.55;
 /** where a landing-site flight arrives: low enough that the ground has shape. */
 /** a landing site's name, and the size of Moon below which the names would be one smear. */
 const SITE_NAME_FONT = spaceFont(12);
-const CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const SITE_NAME_MIN_DISC_PX = 140;
 /** a body this big that you are at needs no name of its own beside it, px across. */
 const OWN_NAME_MAX_DISC_PX = 240;
@@ -2259,7 +2259,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   let moonGlobeBusy = false;      // tiles loading or fading: the rAF stays alive until they settle
   let moonGlobeDrew = false;
   let rideAt: { lon: number; lat: number; h: number } | null = null;   // the ground point under the camera, and how high it was last frame
-  let clockMin = NaN, clockText = "";
+  let clockMin = "", clockText = "";
   const siteSides = new Map<string, NameSide>();   // the side each site's name was last on
   let moonSpinW: number | null = null;   // the Moon's rotation angle at the last draw (the camera turns with the ground)
   // resolution governor: when frames come late while moving, the Moon is drawn at fewer pixels; it is always
@@ -3885,8 +3885,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       ctx.stroke();
     };
     const rate = opts.getTimeRate ? opts.getTimeRate() : 1;
-    const minute = Math.floor(timeMs / 60_000);
-    if (minute !== clockMin) { clockMin = minute; clockText = `${CLOCK.format(timeMs)} UTC`; }
+    const minute = `${Math.floor(timeMs / 60_000)}${getTimeMode()}`;
+    if (minute !== clockMin) { clockMin = minute; clockText = fmtDateTime(timeMs); }   // the page's Local / Zulu setting
     const clock = clockText + (rate === 1 ? "" : rate === 0 ? " · paused" : ` · time ×${Math.round(rate).toLocaleString("en-US")}`);
     const focus = drawn.find((d) => d.id === focusId)!;
     const hudName = defById.get(flight ? flight.toId : focusId)!.name;
