@@ -9,7 +9,7 @@ import { KITS, kitAt, kitFor, kitOf, Made } from "./kits.ts";
 import { buildMesh, STYLE_ROOF } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import { buildAnyMesh } from "./solidTile.ts";
-import { growTrees, parseTrees } from "./treeTile.ts";
+import { crownLight, growTrees, parseTrees, SUN_WAY } from "./treeTile.ts";
 import { lookedAt, MIN_ZOOM, STEPS, tileInView, wanted, type GridIndex, type TileFile } from "./worldGrid.ts";
 import { verifyLayerContract } from "../../render/layerContract.ts";
 
@@ -110,6 +110,25 @@ test("trees: one leaf a measured cell (two under a tall crown), on the ground ti
   assert.deepEqual(growTrees(t, 2), growTrees(t, 2));
 });
 
+test("a crown is bright towards the sun and dark behind it, takes its green from the picture, and costs no leaf more", () => {
+  const cells = 12, height = new Uint8Array(cells * cells); for (let j = 0; j < cells; j++) for (let k = 0; k < cells; k++) { const d = Math.hypot(k - 5.5, j - 5.5); if (d < 5) height[j * cells + k] = Math.round((8 + 1.2 * Math.sqrt(25 - d * d)) * 5); }
+  const t = { n: 2, cells, unitsPerM: 1 / 2 ** 15 / (cells * 2), ground: new Int16Array(4), height }, light = crownLight(t, 2), at = (k: number, j: number) => light(j * cells + k);
+  assert.ok(Math.abs(Math.hypot(...SUN_WAY) - 1) < 1e-9 && SUN_WAY[0] < 0 && SUN_WAY[1] < 0, "one sun for walls and trees, in the south-west");
+  assert.ok(at(2, 3) > at(5, 5) && at(5, 5) > at(9, 8), "the sun stands in the south-west"); for (let i = 0; i < height.length; i++) if (height[i]) assert.ok(light(i) >= 0.3 && light(i) <= 1.2);
+  const green = { size: 2, rgba: [10, 60, 10, 255, 10, 60, 10, 255, 120, 110, 40, 255, 120, 110, 40, 255] }, plain = growTrees(t, 1), painted = growTrees(t, 1, green), n = new DataView(plain.buffer).getUint32(8, true), C = 16 + n * 10;
+  assert.equal(n, 2 * height.filter(Boolean).length); assert.equal(painted.length, plain.length); assert.deepEqual(painted.slice(16, C), plain.slice(16, C)); // same leaves, same places
+  const red = (a: Uint8Array, north: boolean) => { let sum = 0, m = 0; for (let i = 0; i < n; i++) { const y = Buffer.from(a).readIntLE(16 + i * 9 + 3, 3); if (y > 0 === north) { sum += a[C + i * 3] - a[C + i * 3 + 1]; m++; } } return sum / m; };
+  assert.ok(red(painted, true) < red(painted, false) - 10, "north row first: green there, tan in the south");
+});
+
+test("tree tiles packed tight read back the same: a step of height, the cells west and south as the guess", () => {
+  const head = (kind: string, rest: number[]) => { const b = Buffer.alloc(16 + 8 + rest.length); b.write(kind, 0, "latin1"); b.writeUInt16LE(2, 4); b.writeUInt16LE(3, 6); b.writeDoubleLE(1e-8, 8); b.set(rest, 24); return ab(b); };
+  // 3 x 3 cells, 2 m a step: 6 7 . | 4 . 5 | . . 1   south row first; guesses 6, 6, 6, 6, 6
+  const t = parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7])); // +0 +1 -2 -1 -4
+  assert.deepEqual([...t.height].map((h) => h / 10), [6, 7, 0, 4, 0, 5, 0, 0, 1]);
+  assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2])), /cut short/); assert.throws(() => parseTrees(head("VTT2", [2, 0b11010100, 0b10000000, 0, 2, 3, 1, 7, 9])), /cut short/);
+});
+
 const f = (n: string): TileFile => [n, 1, 1];
 const grid: GridIndex = { base: "/", tiles: {} };
 const home = originAt(-80.8431, 35.2271), TX = Math.floor(home.x * 2 ** 15), TY = Math.floor(home.y * 2 ** 15);
@@ -177,6 +196,16 @@ test("the tiles on disk: content-named, whole, readable, and OpenStreetMap's par
   assert.ok(parts > 50_000 && bytes < 60e6, `${parts} parts, ${bytes} bytes`);
   assert.ok(parts / Object.keys(index.tiles).length * 150 < maxFeatures);
   assert.deepEqual(verifyLayerContract("city3d", { maxFeatures, vramBudget, dispose: () => undefined }), []);
+});
+
+test("the tall towers of Canary Wharf stand at their real height in the tiles, not as stubs, and a tower still being built is not drawn finished", () => {
+  const index = JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as GridIndex, w = 2 ** 15;
+  for (const [name, lng, lat, metres] of [["Landmark Pinnacle", -0.02548, 51.50271, 233.2], ["Newfoundland", -0.02508, 51.50424, 219.8], ["Aspen", -0.02273, 51.50095, 215.8], ["2 World Trade Center, still being built", -74.01115, 40.71217, 25]] as const) {
+    const x = ((lng + 180) / 360) * w, y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * w, t = index.tiles[`${Math.floor(x)}/${Math.floor(y)}`];
+    const m = buildAnyMesh(ab(gunzipSync(readFileSync(new URL(t.o![0], dir))))), px = ((x % 1) - 0.5) / w / m.unitsPerM, py = (0.5 - (y % 1)) / w / m.unitsPerM;
+    let top = 0; for (let i = 0; i < m.position.length / 3; i++) if (Math.hypot(m.position[3 * i] - px, m.position[3 * i + 1] - py) < 45) top = Math.max(top, m.position[3 * i + 2]);
+    assert.ok(Math.abs(top - metres) < 12, `${name}: ${top}`);
+  }
 });
 
 test("the 3D view alone shows the city: it does not wait for the terrain layer (Mike, 2026-12-25: 3D on, no buildings)", () => {

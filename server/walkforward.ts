@@ -22,7 +22,7 @@
  * niceness 19 (set by walkforward.py itself), and a peak-RSS budget the Python
  * enforces (it aborts with status "error" and leaves the last good
  * latest.json untouched). Never awaited by a scheduler path; never started by
- * a boot (the first tick is one WALKFORWARD_TICK_MS after boot).
+ * a boot itself (the first tick is about 2 min after boot, firstTick.ts).
  *
  * FLAG: VOLTRADE_WALKFORWARD, default ON; when the env var is PRESENT it wins
  * ("0"/"off"/"" disable), like VOLTRADE_PRICE_PANEL.
@@ -35,6 +35,7 @@
 import fs from "fs";
 import path from "path";
 import type { ExecOptions } from "child_process";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { pricePanelRoot } from "./pricePanel";
@@ -81,6 +82,21 @@ export function isoWeekKey(ymd: string): string {
   const yearStart = Date.UTC(t.getUTCFullYear(), 0, 1);
   const week = Math.ceil(((t.getTime() - yearStart) / DAY_MS + 1) / 7);
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+/** How long a finished result settles its week: a Saturday 06:00 run still
+ *  counts at Sunday's 16:00 close; a Monday catch-up (gateCatchup.ts) never
+ *  counts for the Sunday that ends the same ISO week. */
+export const FINISHED_WEEK_MS = 2 * DAY_MS;
+
+/** The ISO week a saved result settles, for a job that acts once per week and
+ *  has just restarted ("" = none). Without it a release after a finished run
+ *  runs the week's test a second time, because the saved result carries the
+ *  older code version. */
+export function finishedWeek(generatedAt: string | null | undefined, nowMs: number): string {
+  const at = generatedAt ? Date.parse(generatedAt) : NaN;
+  if (!Number.isFinite(at) || at > nowMs || nowMs - at >= FINISHED_WEEK_MS) return "";
+  return isoWeekKey(zonedParts(at, ET).date);
 }
 
 /** Saturday or Sunday, 06:00-16:00 ET. */
@@ -214,8 +230,8 @@ export function walkforwardStatus(env: Record<string, string | undefined> = proc
 // ── scheduler ────────────────────────────────────────────────────────────────
 let booted = false;
 
-/** Weekly tick (every WALKFORWARD_TICK_MS, unref'd; first tick one interval
- *  after boot). One run at a time; the run is not awaited by any other path. */
+/** Weekly tick (every WALKFORWARD_TICK_MS, unref'd; first tick about
+ *  2 min after boot, firstTick.ts). One run at a time; the run is not awaited by any other path. */
 export function bootWalkforward(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -224,9 +240,11 @@ export function bootWalkforward(env: NodeJS.ProcessEnv = process.env): void {
   const tick = async () => {
     if (running) return;
     const root = walkforwardRoot(env);
+    const latest = latestSummary(root);
+    if (!lastAttemptWeek) lastAttemptWeek = finishedWeek(latest?.generated_at, Date.now());
     const d = decideWalkforward(Date.now(), {
       enabled: walkforwardFlag(env).on, panelBuildId: currentPanelBuild(pricePanelRoot(env)),
-      latest: latestSummary(root), lastAttemptWeek, codeVersion: pkgVersion,
+      latest, lastAttemptWeek, codeVersion: pkgVersion,
     });
     if (d.action === "idle") return;
     lastAttemptWeek = d.week;
@@ -245,5 +263,6 @@ export function bootWalkforward(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("walkforward_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, WALKFORWARD_TICK_MS).unref?.();
 }

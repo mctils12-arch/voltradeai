@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 331 | 4 | 2 | 25 | 11 |
+| HTTP routes | 344 | 4 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 302 in `datacore/layers.json` (301 live). The /data layers panel, the legend and
+Map layers: 303 in `datacore/layers.json` (302 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -128,10 +128,17 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (375)
+## Surfaced (388)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
+| route | `GET /api/account/profile` | `server/accountProfile.ts` | a page calls it |
+| route | `PATCH /api/account/profile` | `server/accountProfile.ts` | a page calls it |
+| route | `POST /api/account/password` | `server/accountProfile.ts` | a page calls it |
+| route | `POST /api/account/sign-out-others` | `server/accountProfile.ts` | a page calls it |
+| route | `GET /api/account/map-settings` | `server/accountProfile.ts` | a page calls it |
+| route | `PUT /api/account/map-settings` | `server/accountProfile.ts` | a page calls it |
+| route | `DELETE /api/account` | `server/accountProfile.ts` | a page calls it |
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/air-monitors` | `server/airNowMonitors.ts` | a page calls it |
@@ -216,6 +223,10 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/data/hurricanes` | `server/nhcStorms.ts` | a page calls it |
 | route | `GET /api/data/ocean-salinity` | `server/oceanSalinity.ts` | a page calls it |
+| route | `GET /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `POST /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `DELETE /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `GET /api/data/aircraft/key` | `server/planeKey.ts` | The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys). |
 | route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage` | `server/portAnchorage.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage/areas` | `server/portAnchorage.ts` | a page calls it |
@@ -228,6 +239,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
 | route | `GET /api/data/airport-diagram/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/public/globe` | `server/publicGlobe.ts` | a page calls it |
 | route | `GET /api/data/replay/chokepoints` | `server/replayChokepoints.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
 | route | `GET /api/data/gnss_cloud` | `server/replayGnss.ts` | a page calls it |
@@ -286,6 +298,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/rivergauges` | `server/routes.ts` | The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot. |
 | route | `GET /api/data/alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/meteors` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/spaceweather/belts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/spaceweather` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/treasury-auctions` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/fleet-utilization` | `server/routes.ts` | a page calls it |
