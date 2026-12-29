@@ -2959,6 +2959,24 @@ const C340 = traced({
     mouth(2.28, 1.76, 0.04, 0.09, 0.055), mouth(1.72, 1.76, 0.04, 0.09, 0.055)],
   gear: { z: -1.16, nose: [0.52, 0.21, 1], main: [[3.69, 1.97, 0.26, 1]] },
 });
+const PAY2 = traced({
+  id: "pay2", name: "Piper Cheyenne II", L: 10.57, span: 13.01, x0: -1385, y0: 365, k: 128.7, nose: "jet", ref: "the Cheyenne II three-view on doc8643.com, all three views traced; Piper figures: length 34 ft 8 in, span 42 ft 8 in over the tip tanks",
+  top: flip([[1385, 363], [1378, 349], [1345, 335], [1250, 312], [1150, 290], [1062, 277], [1030, 257], [1000, 241], [960, 225], [920, 218], [600, 218], [500, 222], [370, 237], [200, 253], [105, 266]]),
+  bot: flip([[1385, 367], [1378, 380], [1345, 392], [1200, 405], [1040, 411], [850, 412], [590, 408], [520, 395], [300, 338], [200, 311], [105, 282]]),
+  wid: [[0, 0.03], [0.08, 0.12], [0.28, 0.19], [0.69, 0.36], [1.43, 0.53], [2.5, 0.64], [3.97, 0.7], [5.8, 0.7], [7.08, 0.63], [8.17, 0.48], [8.76, 0.38], [9.6, 0.18], [9.95, 0.09]], n: 0.75,
+  panes: [flip([[null, 272], [1002, 297], [970, 246], [null, 243]]), flip([[981, 299], [898, 299], [898, 252], [956, 252]])],
+  windows: [[804, 275], [687, 275]].map(([x, y]) => ({ s0: (1385 - x) / 128.7, s1: (1385 - x) / 128.7, n: 1, z: (365 - y) / 128.7, w: 0.54, h: 0.38, e: 0.35 })).concat({ s0: 6.38, s1: 6.38, n: 1, z: 0.7, w: 0.5, h: 0.36, e: 0.35, side: 1 }),
+  doors: [{ s: 6.3, w: 0.74, z0: -0.14, z1: 0.96, side: -1 }], stripe: [{ s0: 0.8, s1: 9.6, z0: 0.12, z1: 0.6, w: 0.12, taper: true }],
+  wing: [[0, 2.6, 2.95, -0.2], [0.69, 2.94, 2.58, -0.12], [1.49, 3.3, 2.11, -0.04], [2.41, 3.39, 1.87, 0.03], [6.12, 3.68, 0.96, 0.37]], flaps: [{ x0: 0.8, x1: 1.4, c: 0.8 }, { x0: 2.5, x1: 4.0, c: 0.78 }, { x0: 4.05, x1: 5.9, c: 0.76 }],
+  htail: [[0.03, 8.7, 1.5, 0.71], [2.85, 9.2, 0.79, 0.71], [3.02, 9.36, 0.56, 0.71, 0.07]],
+  le: flip([[332, 252], [332, 214], [285, 186], [130, 38], [108, 24]]), te: flip([[108, 270], [107, 250], [85, 180], [25, 22]]), dorsal: flip([[600, 218], [330, 214]]),
+  engines: [{ prop: true, x: 1.93, s: 1.5, z: 0.22, D: 2.36, blades: 3, chord: 0.2, spin: { r: 0.24, len: 0.5 } }],
+  extra: [tipTank(6.27, 2.93, 5.26, 0.4, 0.22),
+    tube(1.93, [[1.5, 0.22, 0.23, 0.23], [1.62, 0.21, 0.28, 0.27], [1.95, 0.19, 0.35, 0.31], [2.6, 0.15, 0.43, 0.35], [3.3, 0.12, 0.45, 0.35], [4.2, 0.06, 0.44, 0.25], [4.8, 0.03, 0.4, 0.14], [5.2, 0.02, 0.3, 0.06]], 0.8),
+    mouth(1.93, 1.6, 0.02, 0.17, 0.05),
+    ({ b, Y, hi }) => b.mirror(() => { for (const g of [1, -1]) b.with({ c: hex("#8f857a"), mat: MAT.METAL }, () => b.cyl([1.93 + g * 0.26, Y(1.88), 0.2], [1.93 + g * 0.5, Y(2.1), 0.21], 0.075, hi ? 12 : 5)); })],
+  gear: { z: -1.13, nose: [1.61, 0.2, 1], main: [[4.35, 2.05, 0.25, 1]] },
+});
 const C441 = traced({
   id: "c441", name: "Cessna 441 Conquest II", L: 11.89, span: 15.04, x0: 27, y0: 345, k: 107.9, nose: "jet", ref: "the Cessna 441 three-view on doc8643.com, all three views traced; Cessna figures: length 39 ft, span 49 ft 4 in",
   top: [[27, 343], [45, 322], [73, 308], [120, 298], [200, 289], [290, 281], [320, 260], [360, 236], [395, 225], [440, 221], [720, 221], [850, 237], [950, 251], [1060, 266], [1195, 282]],
@@ -2974,4 +2992,4 @@ const C441 = traced({
   extra: [tube(2.5, [[2.37, 0.16, 0.22, 0.23], [2.44, 0.14, 0.27, 0.3], [2.7, 0.09, 0.33, 0.39], [3.4, 0.03, 0.36, 0.44], [4.3, 0, 0.34, 0.41], [5.0, -0.05, 0.28, 0.33], [5.6, -0.09, 0.2, 0.21], [5.95, -0.11, 0.1, 0.1]], 0.85), mouth(2.5, 2.4, -0.09, 0.13, 0.05)],
   gear: { z: -1.22, nose: [1.2, 0.21, 1], main: [[4.98, 2.12, 0.27, 1]] },
 });
-export const LIGHT = [GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+export const LIGHT = [PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
