@@ -40,10 +40,10 @@ async function buildAll() {
   console.log(`compressed ${br.files} text files: ${(br.from / 1e6).toFixed(1)} MB -> ${(br.to / 1e6).toFixed(1)} MB`);
 
   await writeFile("dist/page-release.json", JSON.stringify(computePageRelease(process.cwd(), startedAt)));
-  if (PAGE_ONLY) {
-    await esbuild({ entryPoints: ["server/pageServer.ts"], platform: "node", bundle: true, format: "cjs", outfile: "dist/page-server.cjs", define: { "process.env.NODE_ENV": '"production"' }, minify: true, logLevel: "info" });
-    return;
-  }
+  // In both builds: until 2027-01-01 Railway builds the page service with the root railway.json too, so with
+  // the main Dockerfile, whatever its own settings say. Its start command then finds this file in either image.
+  await esbuild({ entryPoints: ["server/pageServer.ts"], platform: "node", bundle: true, format: "cjs", outfile: "dist/page-server.cjs", define: { "process.env.NODE_ENV": '"production"' }, minify: true, logLevel: "info" });
+  if (PAGE_ONLY) return;
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
