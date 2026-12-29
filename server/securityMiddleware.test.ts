@@ -490,6 +490,7 @@ test("auth isolation: a FULL api bucket never 429s the login path; auth lane kee
 
 test("routeClass: auth paths classify to the auth lane; antiScraping scoped() exempts them", async () => {
   const { routeClass } = await import("./rateLimit");
+  assert.equal(routeClass("/api/auth/me"), "api"); // every page reads it; it must not use up the sign-in lane
   assert.equal(routeClass("/api/auth/login"), "auth");
   assert.equal(routeClass("/api/auth/reset-confirm"), "auth");
   assert.equal(routeClass("/api/data/aircraft"), "api");

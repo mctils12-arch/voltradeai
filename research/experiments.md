@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.2001)
+## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.1978)
 TERRITORY: T-CLIENT, the ship, satellite and plane cards.
 1. OVER LAND. WHY: a ship's place is saved every 10 minutes in open water (server/datacoreArchive.ts vesselIntervalMs) and the places were joined by straight lines. REPRODUCED with the map's own height data at Drøbak, where the owner saw it: trips from Oslo to Moss at 8, 12 and 16 knots, a place every 10 minutes: 0.24 to 2.2 km of 57 km over land. NOW: a straight line over land becomes the shortest way by water a ship could sail in that time, drawn thin and dim, and the card says it is an estimate; with no such way the line stops and goes on at the next place. Silent for over 40 minutes and more than 1.5 km on: thin too. Same trips now: 0 to 0.47 km, all of it within a few hundred metres of a steep shore, where the height data itself is off. Saving more often at turns would show more of the true way; it costs storage, so it isn't done.
 2. FLICKER. WHY: the line was dashed, and MapLibre blends two sizes of dash at every whole zoom level. NOW: a full line, for ships and trains.
@@ -16,6 +16,14 @@ NOT CHECKED: any of it on a real screen yet; that needs a turn in Chrome.
 WITH #2308 (ships sail on between reports): its movement replaces the short glide of the open ship here (VesselLayer `glide`, SHIP_GLIDE_MS); whichever is second takes that out.
 TESTS: shipTrack, shipTrail, cardViews (new), cardSheet (stepPad, as in #2306). scripts/visual_check.mjs: the button row doesn't shift, Inspect is pressed twice.
 ROLLBACK: revert.
+
+## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
+VERSION: none of its own; it is part of the accounts release (#2239).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+WHY: once everything needs an account, the Plane Tracker app on the owner's phone, which has no sign-in, would show no planes.
+CHANGED: the owner makes one key on the API keys page, sees it once, and can turn it off there. It is stored as a hash. Sent as `x-api-key`, it opens the plane feeds and the map lines and names the app draws, by a fixed list, GET and HEAD only, 600 a minute and 60,000 a day. It is not a sign-in: a request with it is a visitor's in every other way, so saved planes and private routes stay out of it. The gate answers 401 plane_key_refused to a wrong one and 429 past the limit. Without a key nothing changes.
+TESTS: 8 new, and the app's own request code run against a full local server with the gate on: no key, made-up key, good key, replaced key, turned-off key, ranged map files.
+ROLLBACK: revert. The table stays, unused.
 
 ## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1971)
 TERRITORY: T-CLIENT, the 3D map's camera.
@@ -128425,6 +128433,23 @@ NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
 
+## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} and shared/account.ts new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1973)
+TERRITORY: accounts and the front page's wording. auth.ts, billing.ts and the workflows are untouched (frozen paths).
+ASK (Mike, verbatim): "Then I want email address and info for the apis and you have to make an account to access anything as well and  a user profile".
+CHANGED:
+- The server refuses every /api path and every map file without a signed-in account (accountGate.ts denies by default; the open list is short and each new file in client/public must be put on one of two lists or a test fails). Open: front page, sign-up and sign-in, terms, credits, contact, about, newsletter, developers, /api/health, /api/v1 (its own key check), the operator's token for reads.
+- "Keep me signed in on this device": 30 days, hashed, tied to the current password, ended by a password change, a reset, signing out or the profile page. auth.ts's 24-hour session is unchanged.
+- /profile: name, password, other devices, saved map settings, API keys, delete account. New passwords need 8 characters; older ones still sign in.
+- Sign-up: a name, 10 an hour per visitor and 60 an hour in all, so a flood can't use up the day's e-mails that password resets need.
+- Front page: "Create a free account" in place of "open to everyone, no account needed", an API section that names only data whose licence mark is "ok" (tested against LICENSE_MARKS), a contact section. Its globe reads GET /api/public/globe: at most 1,200 planes and 800 ships, rounded to a tenth of a degree, no names or ids.
+- /developers: data that may be passed on comes first and each endpoint says which it is; the waitlist form gave way to "make a key on your profile".
+- Sign-in, sign-up and password reset redrawn (asked 2026-12-28 07:45 ET: "update that old login screen as well same theme just modern"). The city stays, now Uptown Charlotte drawn once from the 3D map's own tiles (scripts/city3d/night/, client/src/assets/night-city-*.webp, 222 KB computer, 79 KB phone) instead of a random one drawn 60 times a second; some windows change and roof lamps pulse at 8 drawings a second, none with reduced motion. One password box with Show instead of two boxes. Which windows are lit is made up.
+- Operator scripts send DIAG_TOKEN with /api/data reads. line_hierarchy_shots.mjs and verify_weather_prod.mjs still open the map signed out and need the same before their next run.
+CHECKED: see the PR for the test, type, counter and page-check numbers, and an end-to-end run on the built server with a throwaway database (sign up, map, profile, key made, used and turned off, password change, delete).
+NOT CHECKED: the live site signed in as the owner; e-mail delivery; a real phone.
+AFTER RELEASE: everybody signed out must sign in. A mobile app or script that reads /api/data without a session gets 401.
+ROLLBACK: revert. The two new tables (user_profiles, signed_in_devices) can stay; nothing else reads them.
+NEXT: confirming the e-mail address at sign-up; a privacy page once the owner has read the draft.
 ## 2026-12-27 (owner-asked, 21:09 ET) [PRODUCT] — The old moving Earth is back, behind the landing page's stocks section, redrawn (client/src/pages/marketsEarth.ts + test new; client/public/landing/world.json new; scripts/landing_world_build.mjs new; landing.tsx, _landing_body.html.txt, _landing_styles.css.txt) (v1.0.1848)
 TERRITORY: the stocks section of the landing page only. The hero, its globe and the approved headings are untouched.
 ASK (Mike, verbatim): "On the main page i like it but I like the old in the back ground the earth and the information moving like the old so maybe on the section that talks about stock have that in the back groung you can update it to look modern as the Antarctica looked off".
@@ -129122,4 +129147,50 @@ COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to
 FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
 NOT CHECKED: the live site.
 ROLLBACK: revert.
+
+## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
+
+**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
+
+**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
+
+**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
+
+**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
+
+**Rollback:** clear the watch paths on the Railway service. No code to revert.
+
+STARVED: no.
+
+## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
+
+**Found.** Every release restarts the server. Railway's log for 2026-12-27 to 29: 48 gaps between restarts, median 28 minutes, 26 of them under 30. Fifteen scheduled jobs looked at their window for the first time one whole interval after a boot (10, 15, 20 or 30 minutes), so on an evening of releases most never started, and a one-hour window (earnings_qoq, github_gate2) was usually gone before the new process looked. The rest of (jw-1): five weekly jobs kept "attempted this week" in memory only.
+
+**Built.** 1: each job looks 110 to 260 seconds after boot, then every interval as before. A few seconds apart, in an order the jobs need: the walk-forward before the event study, which waits for it; the jobs of 00:00 to 03:00 ET before the sky night, which waits for them; the DTCC test last. 2: a finished weekly test is not run a second time after a release. Its saved result carries the older code version, so until now a release on the same weekend made it "not fresh"; now a result from this weekend settles the week, which is what "once per ISO week" says. 3: the Form 4 and 13F passes read their own saved state and leave a finished night alone; a pass cut between its two halves starts again. 4: an XBRL read cut by a release no longer counts as one of the night's two tries.
+
+**After a crash the early look is left out.** If a job is what ran the container out of memory, starting it two minutes after every boot would restart the server every few minutes, and Railway stops after ten failures in a row. The exit recorder knows how the process before ended; after anything but SIGTERM or SIGINT the job waits its interval, as before. Railway's log for 12-28 has 38 restarts, all SIGTERM, none unclean.
+
+**Not changed.** No window, budget, memory limit, threshold or registered statistic. No weekday rerun of earnings_qoq (the held half of jw-1). The bot, its loop and its orders are not touched; a run that is cut starts from the beginning, except the panel build and the backfills, which resume.
+
+**Not measured yet:** a live evening of releases. Look at the job view after the first weekend.
+
+**Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
+
+STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
+## 2026-12-29 (owner-asked, 13:21Z: "Set up the server") [PIPELINE] — A release that changes only the page reaches the site without a restart (server/pageRelease.ts, server/pageServer.ts, script/pageRelease.ts, Dockerfile.page new; server/static.ts)
+
+**Found.** Every release restarts the one server, and each restart cancels the bot's open orders and cuts what is being recorded. A large part of the releases change only client/.
+
+**Built.** A second, small Railway service, voltradeai-pages, builds the page from main and hands its files over on the private network. It has no public address, no keys, no volume. The main server asks it every 30 s. When the release was built beside the same server code (a hash of every file that would redeploy the main server), is not older than its own page and opens no new top-level address, the files that differ are downloaded, each is checked against its hash, and the page is switched in one step. Everything is still served by the main server: addresses, sign-in, cache headers and byte ranges are as before. Scripts of the last five pages stay up for tabs still open on them.
+
+**When something fails** nothing changes: the page that is up stays. A release that changes page and server waits for the main server's own deploy, which brings both.
+
+**Watch lists.** client/ and the page's own build files no longer redeploy the main server (ops/railway_watch_patterns.txt); ops/railway_page_watch_patterns.txt says what builds a page. server/watchPatterns.test.ts holds both against the build: nothing that is built can fall between them.
+
+**Checked.** Two real builds, signed in and out, at 1440x900 and 360x780: the page changed 30 s after the page server came up, with 37 files and 5.3 MB; a tab opened before the switch then opened the map, whose script it had not loaded yet; /api/data/layers says both versions. On Railway the page server takes 30 MB of memory and next to no processor time.
+
+**Not checked.** The private network between the two services: only the live main server can ask.
+
+**Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.

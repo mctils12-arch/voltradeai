@@ -1,0 +1,17 @@
+# The page server (Railway service voltradeai-pages): builds the page and hands
+# its files to the main server on the private network. server/pageRelease.ts says why.
+# No Python, no volume, no keys, no public address.
+FROM node:20-slim AS builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+# no install scripts: the native modules belong to the main server
+RUN npm ci --prefer-offline --ignore-scripts
+COPY . .
+RUN npx tsx script/build.ts --page
+
+FROM node:20-slim
+WORKDIR /app
+COPY --from=builder /app/dist ./dist
+ENV NODE_ENV=production PAGE_SERVER=1
+EXPOSE 8080
+CMD ["node", "--max-old-space-size=96", "dist/page-server.cjs"]
