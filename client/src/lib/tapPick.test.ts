@@ -264,7 +264,7 @@ test("the look under a moving mouse waits for the mouse to rest where it takes l
 
 test("only layers that open something are asked, and the picks are those of asking about all of them", () => {
   const seed = (n: number) => () => { n = (n * 1103515245 + 12345) & 0x7fffffff; return n / 0x7fffffff; };
-  const kinds = ["plants-pt", "sites-pt", "city-label", "cables-line", "ne-borders-line", "trail-line", "vt-picked-pt", "alerts-fill", "nobody-pt"];
+  const kinds = ["plants-pt", "sites-pt", "city-label", "cables-line", "borders-country", "trail-line", "vt-picked-pt", "alerts-fill", "nobody-pt"];
   let picks = 0;
   for (let run = 0; run < 60; run++) {
     const r = seed(run + 1), xy = () => [r() * 200, r() * 200];
@@ -279,7 +279,7 @@ test("only layers that open something are asked, and the picks are those of aski
       const brief = (m: PickMap) => candidatesAt(m, { x, y }, coarse, (id) => id).map((c) => [c.layerId, c.label, c.kind, c.on]);
       askedOf.length = 0;
       const got = brief(map);
-      assert.ok(askedOf.every((l) => l && !l.some((id) => /^(ne-|trail-|vt-)/.test(id))));
+      assert.ok(askedOf.every((l) => l && !l.some((id) => /^(borders-|trail-|vt-)/.test(id))));
       assert.deepEqual(got, brief(all));
       picks += got.length;
     }
