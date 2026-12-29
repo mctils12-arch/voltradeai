@@ -5528,7 +5528,7 @@ print(json.dumps(insider_cusum_probe.run_probe()))
       // iex is the always-accepted value for bars, per that precedent.
       // A chart that names its first day tries the consolidated tape first (chartBarsQueries).
       let r!: Awaited<ReturnType<typeof fetch>>;
-      let data: any;
+      let data!: Awaited<ReturnType<Response["json"]>>;
       for (const query of chartBarsQueries(tf, limit, req.query.start, Date.now(), process.env.ALPACA_DATA_FEED)) {
         r = await fetch(`https://data.alpaca.markets/v2/stocks/${tickerStr}/bars?${query}`, {
           headers: {

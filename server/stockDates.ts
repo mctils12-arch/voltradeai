@@ -15,7 +15,7 @@ export interface ReportDay { day: string; url: string }
 export interface DividendDay { day: string; amount: number }
 export interface StockDates { reports?: ReportDay[]; dividends?: DividendDay[] }
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const SEC_UA = { "User-Agent": "voltradeai-datacore/1.0 (research@voltradeai.com)" };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

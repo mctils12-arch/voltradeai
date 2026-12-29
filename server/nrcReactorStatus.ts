@@ -471,7 +471,7 @@ let shutdownsAt = 0, shutdownsBusy: Promise<void> | null = null;
 export function _resetShutdownsForTests(): void { shutdownYears.clear(); shutdownsAt = 0; shutdownsBusy = null; }
 
 /** Reads what is missing, newest year first; the current year again after six hours. One reader at a time. */
-export function refreshShutdowns(fetchImpl: FetchFn = fetch as any, nowMs: number = Date.now()): Promise<void> {
+export function refreshShutdowns(fetchImpl: FetchFn = fetch as unknown as FetchFn, nowMs: number = Date.now()): Promise<void> {
   if (shutdownsBusy) return shutdownsBusy;
   const thisYear = new Date(nowMs).getUTCFullYear(), stale = nowMs - shutdownsAt > 6 * 3600_000;
   const need: number[] = [];
@@ -481,11 +481,11 @@ export function refreshShutdowns(fetchImpl: FetchFn = fetch as any, nowMs: numbe
   shutdownsBusy = (async () => {
     for (const y of need) {
       try {
-        const r = await fetchImpl(reactorStatusUrl(y), { headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" }, signal: AbortSignal.timeout(30000) as any });
+        const r = await fetchImpl(reactorStatusUrl(y), { headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" }, signal: AbortSignal.timeout(30000) });
         if (!r.ok) { console.error(`[datacore] nrc shutdowns ${y} -> ${r.status}`); continue; }
         const year = shutdownYear(parseReactorStatus(await r.text()));
         if (year) shutdownYears.set(y, year);
-      } catch (e: any) { console.error(`[datacore] nrc shutdowns ${y}:`, e?.message || e); }
+      } catch (e: unknown) { console.error(`[datacore] nrc shutdowns ${y}:`, e instanceof Error ? e.message : e); }
     }
   })().finally(() => { shutdownsBusy = null; });
   return shutdownsBusy;
