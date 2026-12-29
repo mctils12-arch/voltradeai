@@ -95,6 +95,18 @@ export function gridStepM(yMaxM: number, baseStepM: number, maxLines = 4): numbe
   return step;
 }
 
+/** Which time-zone names have room: each beside the last one shown. A flight that goes back and forth over a border
+ *  printed them on top of each other; the marks all stay. `at` = middles, px; 10 px monospace, centered. */
+export function labelsWithRoom(at: number[], text: string[]): boolean[] {
+  let end = -Infinity;
+  return at.map((x, i) => {
+    const half = (text[i].length * 6.1) / 2;
+    if (x - half < end + 6) return false;
+    end = x + half;
+    return true;
+  });
+}
+
 // LOCAL TIME (human directive 2026-08-11: "normal time not zulu... based on
 // where you are"; zone named next to the clock, 2026-08-11 follow-up). Since
 // 2026-12-15 the track's clock labels follow the site-wide time setting
@@ -318,10 +330,12 @@ export default function FlightProfilePanel({
     }
     // tz-crossing marks ride the same growing domain as the playhead
     if (tzMarks?.length) {
+      const wide = tzMarks.length > 1 ? tzLabelRefs.current[0]?.parentElement?.clientWidth ?? 0 : 0;
+      const room = labelsWithRoom(tzMarks.map((m) => (XT(m.t) / CW) * wide), tzMarks.map((m) => m.label));
       for (let i = 0; i < tzMarks.length; i++) {
         tzMarkRefs.current[i]?.setAttribute("transform", `translate(${XT(tzMarks[i].t)},0)`);
         const lb = tzLabelRefs.current[i];
-        if (lb) lb.style.left = `${XT(tzMarks[i].t) / (CW / 100)}%`;
+        if (lb) { lb.style.left = `${XT(tzMarks[i].t) / (CW / 100)}%`; lb.style.visibility = !wide || room[i] ? "" : "hidden"; }
       }
     }
     // the head/clock belong to the live edge ONLY while pinned live — a

@@ -12654,6 +12654,8 @@ export default function DataMapPage() {
           const shown = hide ? rowsNow.filter((a) => a?.icao24 !== hide) : rowsNow;
           const built = buildAircraftInstances(worldwide ? shown : placed(shown), worldwide ? undefined : {
             displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, onGround ? altM : mslOf(altM, lon, lat), lon, lat, onGround, false),
+            // not through the kept heights: hundreds of moving planes would push the track's own out
+            displayGround: (lon, lat) => (map.getTerrain?.() ? map.queryTerrainElevation([lon, lat]) ?? 0 : 0),
           });
           airRows = built.rows;
           builtZ = Float32Array.from(airRows, (_a, i) => built.inst[i * AIR_INST_STRIDE + 2]);

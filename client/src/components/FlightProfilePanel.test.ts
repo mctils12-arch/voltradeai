@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { gridStepM, replaySpeed, profileEdgeSec } from "./FlightProfilePanel.tsx";
+import { gridStepM, labelsWithRoom, replaySpeed, profileEdgeSec } from "./FlightProfilePanel.tsx";
 
 test("profileEdgeSec: a live track's axis grows to now; a closed trip ends at its last fix", () => {
   const t1 = 1_000_000;
@@ -52,4 +52,11 @@ test("a short window: the open timeline starts beside the plane card instead of 
   const card = /\.vt-site-card \{\s*position: absolute; z-index: 11;\s*left: (\d+)px; top: 12px; width: min\((\d+)px/.exec(css)!;
   const dock = /@media \(min-width: 1100px\) and \(max-height: 800px\) \{[\s\S]{0,300}\.vt-flight-profile \{\s*left: (\d+)px;/.exec(css)!;
   assert.ok(Number(dock[1]) >= Number(card[1]) + Number(card[2]) + 4, "clear of the card");
+});
+
+test("time-zone names that would print over each other: the first one stays, the next is the one that has room", () => {
+  const l = "CST → EST"; // 55 px wide
+  assert.deepEqual(labelsWithRoom([100, 120, 158, 165, 400], [l, l, l, l, l]), [true, false, false, true, true]);
+  assert.deepEqual(labelsWithRoom([10], [l]), [true]);
+  assert.deepEqual(labelsWithRoom([], []), []);
 });

@@ -60,15 +60,16 @@ import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
 export const AIR_3D_MIN_ZOOM = 8.05;
 
 /** floats per instance: mercX, mercY, altMeters, headingDeg, band, shape,
- *  velX, velY, climb. vel* are DISPLAY-ONLY dead-reckoning rates in normalized-
+ *  velX, velY, climb, footMeters. vel* are DISPLAY-ONLY dead-reckoning rates in normalized-
  *  mercator units per second (airGlide.mercVelPerSec — broadcast track +
  *  ground speed; 0 = frozen: on-ground / not broadcast). The shader glides
  *  base + vel·u_dtSec between polls, capped at MAX_AIR_GLIDE_SEC; fields
  *  [0..5] keep their pre-glide offsets so stride-agnostic readers survive
  *  the extension (the satBuffer velocity-extension precedent). climb
  *  (2026-10-13) is climbRatio(): the tangent of the flight-path angle the
- *  silhouette's nose follows; appended for the same reason. */
-export const AIR_INST_STRIDE = 9;
+ *  silhouette's nose follows; appended for the same reason. foot (2026-12-28)
+ *  is where the plane's drop-line ends: the ground under it. */
+export const AIR_INST_STRIDE = 10;
 
 /** Steepest path the nose shows going up and coming down: 15 and 7 degrees, about what an airliner does. */
 export const AIR_MAX_CLIMB = Math.tan((15 * Math.PI) / 180);
@@ -361,7 +362,7 @@ export interface AirShapeGroup { shape: number; start: number; count: number }
  * the server snapshot's hard cap (SNAPSHOT_CAP = 25,000; ~8-15k observed
  * worldwide) in ONE payload, and onData builds instances from every row —
  * at 12k the cap would silently shed a third of the world each poll.
- * Budget math: 25,000 x AIR_INST_STRIDE(9) x 4B = 900 KB instance buffer,
+ * Budget math: 25,000 x AIR_INST_STRIDE(10) x 4B = 1 MB instance buffer,
  * inside the declared 4 MB vramBudget (the static silhouette meshes are a
  * few KB). Still a runaway guard: the 3D silhouettes draw only at
  * z >= AIR_3D_MIN_ZOOM, where the precise viewport feed (a few thousand
@@ -404,6 +405,8 @@ export function buildAircraftInstances<T extends AircraftInstanceInput>(
      *  always uses the RAW broadcast altitude — display moves, meaning
      *  doesn't. */
     displayAlt?: (altM: number, lon: number, lat: number, onGround: boolean) => number;
+    /** the ground there in the same metres: a drop-line ends on it (absent = at 0, the flat plane) */
+    displayGround?: (lon: number, lat: number) => number;
   },
 ): { inst: Float32Array; rows: T[]; groups: AirShapeGroup[]; models: (AirModel | null)[] } {
   let rows: T[] = [];
@@ -443,6 +446,8 @@ export function buildAircraftInstances<T extends AircraftInstanceInput>(
     inst[i * AIR_INST_STRIDE + 6] = vel.vx;
     inst[i * AIR_INST_STRIDE + 7] = vel.vy;
     inst[i * AIR_INST_STRIDE + 8] = climbRatio(a.vertical_rate_ms, a.velocity_ms, a.on_ground);
+    // what stands on the ground has no line; far up the ground is asked for all the same (one kept number)
+    inst[i * AIR_INST_STRIDE + 9] = ground ? alt : Math.min(alt, Math.max(0, opts?.displayGround?.(a.lon as number, a.lat as number) || 0));
     const g = groups[groups.length - 1];
     if (g && g.shape === shape) g.count += 1;
     else groups.push({ shape, start: i, count: 1 });
@@ -611,7 +616,8 @@ in float a_altFrac;        // per-vertex altitude fraction: 1 for meshes;
 in vec4 a_inst;            // per-instance: mercX, mercY, altMeters, headingDeg
 in float a_band;           // per-instance: altitude band (0 ground / 1 low / 2 cruise)
 in vec2 a_vel;             // per-instance GLIDE: d/dt of (mercX, mercY) per second
-in float a_climb;          // per-instance: climbRatio() = tan(flight-path angle), 0 = level/unknown
+in float a_climb;          // per-instance: climbRatio() = tan(flight-path angle), 0 = level/unknown;
+                           // for the drop-line, which has no attitude: the height of the ground, m
 in float a_skip;           // per-instance: 1 = drawn as a 3D model instead (mesh pass only)
 uniform float u_altScale;  // 1, or the terrain exaggeration so vertical datums match
 uniform float u_pxPerUnit; // device px per local mesh unit (AIR_PIXELS / LOCAL_EXTENT)
@@ -654,7 +660,8 @@ void main() {
   // the same place as a short way from the near point: exact up close
   vec2 d = vec2(a_inst.x - u_vtRef.x, a_inst.y - u_vtRef.y) + a_vel * u_dtSec;
   d.x -= floor(d.x + 0.5); // the nearest copy across the antimeridian
-  vec4 anchor = vtNear3D(d, a_inst.z * u_altScale * a_altFrac);
+  float altM = mix(min(a_climb, a_inst.z), a_inst.z, a_altFrac) * u_altScale; // meshes: a_altFrac 1
+  vec4 anchor = vtNear3D(d, altM);
   // WORLD-SPACE ATTITUDE (2026-10-14, owner report: "the nose ... changes as
   // I move around ... show a nose up or nose down"). v1.0.1062 pointed a flat,
   // screen-facing cutout along the projected path: right for the direction,
@@ -665,7 +672,6 @@ void main() {
   // level — and every vertex goes through the map's own projection. Camera
   // moves now only change the viewpoint; heading and attitude are camera-
   // independent by construction (airAttitudeFrame has no camera input).
-  float altM = a_inst.z * u_altScale * a_altFrac;
   gl_Position = airWorldVertex(anchor, d, altM, a_inst.w, a_climb, a_local.xyz,
                                u_pxPerUnit, u_mppSeed, u_viewportPx);
   int band = int(clamp(a_band, 0.0, 2.0));
@@ -1108,7 +1114,9 @@ export class AirLayer implements CustomLayerInterface {
     // ── pass 1: ALTITUDE DROP-LINES for every instance (one draw). The
     // line's two vertices are altFrac 0→1 from lineBuffer; a_local is held
     // constant at (0,0,0, shade 1) so the line runs surface→aircraft with no
-    // offset. Ground aircraft (alt 0) produce a degenerate, invisible line.
+    // offset. The surface is the ground under it: at Denver every parked plane
+    // stood on a pole a mile deep (Mike's Chrome, 2026-12-28). A plane on the
+    // ground has none.
     gl.disableVertexAttribArray(this.aLocal);
     gl.vertexAttrib4f(this.aLocal, 0, 0, 0, 1);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lineBuffer);
@@ -1116,6 +1124,8 @@ export class AirLayer implements CustomLayerInterface {
     gl.vertexAttribPointer(this.aAltFrac, 1, gl.FLOAT, false, 0, 0);
     gl.vertexAttribDivisor(this.aAltFrac, 0);
     this.bindInstPointers(gl, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuffer); // bindInstPointers leaves another one bound
+    if (this.aClimb >= 0) gl.vertexAttribPointer(this.aClimb, 1, gl.FLOAT, false, AIR_INST_STRIDE * 4, 36);
     if (this.aSkip >= 0) { gl.disableVertexAttribArray(this.aSkip); gl.vertexAttrib1f(this.aSkip, 0); } // every plane keeps its line
     gl.drawArraysInstanced(gl.LINES, 0, 2, this.count);
 
@@ -1250,8 +1260,8 @@ export class AirLayer implements CustomLayerInterface {
 }
 
 // ── Law IV budget declaration ───────────────────────────────────────────────
-// AIR_INST_STRIDE is 9 floats per aircraft:
-//   12,000 x 9 x 4B = 432 KB of instance data, plus the shared glyph
+// AIR_INST_STRIDE is 10 floats per aircraft:
+//   12,000 x 10 x 4B = 480 KB of instance data, plus the shared glyph
 //   geometry buffers (fixed size, not per-feature).
 // 12,000 is ~3.4x the busiest observed live render (3,507 aircraft at
 // 1440px in the visual harness), so the cap is a runaway guard rather than
