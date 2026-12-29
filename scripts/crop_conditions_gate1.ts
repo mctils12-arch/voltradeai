@@ -75,7 +75,7 @@ function classFromItem(item: string): string | null {
 }
 
 async function main() {
-  const r = await fetch(PROD_URL, { signal: AbortSignal.timeout(20000) as any });
+  const r = await fetch(PROD_URL, { ...(process.env.DIAG_TOKEN ? { headers: { "x-diag-token": process.env.DIAG_TOKEN } } : {}), signal: AbortSignal.timeout(20000) as any });
   if (!r.ok) throw new Error(`${PROD_URL} -> ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const body = await r.json();
   const rows: Row[] = body?.rows || [];

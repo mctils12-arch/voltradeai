@@ -1,4 +1,5 @@
 {
+  "lm": {"name": "Apollo Lunar Module", "kind": "lander", "sizeM": 9.45, "axes": [-1, 3, 2], "foil": "#c08a30", "src": "Apollo Lunar Module (its flat yellow drawn as gold film)", "tris": 26000, "maxBytes": 420000},
   "iss": {"name": "International Space Station", "sizeM": 109, "src": "ISS_stationary, via the site's earlier conversion", "vtm1": "iss-25544.vtm", "tris": 26000, "maxBytes": 620000},
   "hubble": {"name": "Hubble Space Telescope", "sizeM": 13.2, "src": "Hubble, via the site's earlier conversion", "vtm1": "hubble-20580.vtm", "tris": 20000, "maxBytes": 320000},
   "aqua": {"name": "Aqua", "sizeM": 16.7, "src": "Aqua, via the site's earlier conversion", "vtm1": "aqua-27424.vtm", "tris": 24000, "maxBytes": 420000},

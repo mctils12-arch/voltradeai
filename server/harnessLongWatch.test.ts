@@ -100,7 +100,7 @@ test("the plane card still carries the hooks the long-watch battery reads", () =
   assert.match(datamap, /data-vt-plane-watch/);
   assert.match(datamap, /aria-pressed=\{row\.watch\.pressed\}/);
   assert.match(datamap, /<div className="vt-card-actionrow" role="group" aria-label="Watch, follow and inspect" data-vt-card-actionrow>/);
-  assert.match(datamap, /<span>\{row\.watch\.label\}<\/span>/);
+  assert.match(datamap, /<span data-wide=\{WATCH_LABEL\.on\}>\{row\.watch\.label\}<\/span>/);
   assert.match(datamap, /<div className="vt-card-scroll om-sb" data-vt-card-scroll>/);
   assert.match(body, /c\.querySelector\("\[data-vt-plane-watch\]"\)/);
   assert.match(body, /watch\.getAttribute\("aria-pressed"\) === "true" \? "on" : "off"/);

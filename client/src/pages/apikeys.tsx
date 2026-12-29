@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
+import { PlaneKeyPanel } from "./planeKey";
 
 /**
  * /account/api-keys — self-serve preview API key management (PLATFORM
@@ -11,7 +12,7 @@ import { apiRequest } from "@/lib/queryClient";
  * the SAME limits, nothing more. Full docs live on /developers.
  */
 
-interface AuthMe { authenticated: boolean; email?: string }
+interface AuthMe { authenticated: boolean; email?: string; isOwner?: boolean }
 interface ApiKeySummary {
   id: number;
   label: string;
@@ -141,9 +142,9 @@ export default function ApiKeysPage() {
       <div className="vt-dev-page vt-keys-page">
         <header className="vt-dev-hero">
           <h1>My API keys</h1>
-          <p>Log in to generate preview API keys bound to your account — free during the preview, no waitlist required.</p>
+          <p>Log in to generate preview API keys bound to your account — free during the preview.</p>
         </header>
-        <Link href="/login" className="vt-keys-login-link">Log in →</Link>
+        <Link href="/login?next=/apikeys" className="vt-keys-login-link">Log in →</Link>
       </div>
     );
   }
@@ -246,6 +247,8 @@ export default function ApiKeysPage() {
           </div>
         )}
       </section>
+
+      {me.isOwner && <PlaneKeyPanel />}
 
       <section className="vt-dev-section">
         <h2>Billing</h2>

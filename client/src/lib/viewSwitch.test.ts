@@ -110,12 +110,13 @@ test("RATCHET: the switch is the navigation cluster's, in every form the cluster
   // it reuses the cluster's own button classes: the pill is RESET VIEW's family, the round one is the north-lock button's
   assert.match(btn, /form === "fab" \? "vt-nav-fab vt-nav-viewfab"/);
   assert.match(btn, /`vt-nav-btn vt-nav-view\$\{form === "cluster" \? " vt-nav-wide vt-nav-card" : " vt-nav-view-chip"\}`/);
-  // every form of the cluster draws it: full (round + pill), space view (round + pill), minimized (round + chip)
-  assert.equal((cluster.match(/\{viewSwitchBtn\("fab"\)\}/g) || []).length, 3, "the round form beside the north-lock button, in all three variants");
-  assert.equal((cluster.match(/\{viewSwitchBtn\("cluster"\)\}/g) || []).length, 2, "the pill in the full cluster and in the space-view cluster");
+  // every form of the cluster draws it: full (round + pill), minimized (round + chip); in space the round one is the way home
+  assert.equal((cluster.match(/viewSwitchBtn\("fab"\)\}/g) || []).length, 2, "the round form beside the north-lock button, in both variants");
+  assert.equal((cluster.match(/\{viewSwitchBtn\("cluster"\)\}/g) || []).length, 1, "the pill: one cluster, the same on the Earth and in space");
   assert.equal((cluster.match(/\{viewSwitchBtn\("chip"\)\}/g) || []).length, 1, "the minimized chip");
   // in the cluster it stands directly above RESET VIEW / FLY HOME
-  assert.equal((cluster.match(/\{viewSwitchBtn\("cluster"\)\}\s*<button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset/g) || []).length, 2);
+  assert.match(cluster, /\{viewSwitchBtn\("cluster"\)\}\s*<button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset/);
+  assert.match(cluster, /\{suspended \? "FLY HOME" : "RESET VIEW"\}/);
 });
 
 test("RATCHET: the round form is a 44 px north-lock-family button under that button, and follows it wherever it goes", () => {

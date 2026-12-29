@@ -909,6 +909,7 @@ function brainFixture() {
 // voltradeai.com that day, trimmed, so the screenshots show the moving-map
 // backdrop with loaded cards rather than empty states.
 const tradeFx = (name) => JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", name), "utf8"));
+const SIGNED_OUT = { authenticated: false };
 const OWNER_ME = { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } };
 const TRADE_LOADED = { "/api/analyze/SPY": tradeFx("trade_analyze_spy.json"), "/api/research/SPY": tradeFx("trade_research_spy.json"), "/api/insights/SPY": tradeFx("trade_insights_spy.json"), "/api/market/scanner": tradeFx("trade_scanner.json"), "/api/market/news": tradeFx("trade_news.json"), "/api/watchlist": tradeFx("trade_watchlist_empty.json") };
 
@@ -1374,10 +1375,14 @@ const PAGES = {
   xbrlfundamentals: { route: "/app#/data/xbrl-fundamentals", map: false },
   developers: { route: "/developers", map: false },
   // Self-serve preview key management (PLATFORM P3, 2026-07-11) — same
-  // Phase 5 ratchet rule as streams/gridstress above. /api/auth/me's
-  // fixture defaults to authenticated:false, so this exercises the
-  // logged-out "log in to manage keys" state — the most common visitor.
-  apikeys: { route: "/apikeys", map: false },
+  // Phase 5 ratchet rule as streams/gridstress above, signed out: the
+  // "log in to manage keys" state.
+  apikeys: { route: "/apikeys", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
+  // Accounts (2026-12-28): the profile page, and the map's address opened signed out, which must
+  // come to the sign-in page and remember where it was going (assertions in the page loop).
+  profile: { route: "/profile", map: false },
+  signin: { route: "/app#/data", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
+  signup: { route: "/login?new=1", map: false, fixtures: { "/api/auth/me": SIGNED_OUT } },
   // Contact + Careers (2026-10-13): the site's public email addresses were
   // consolidated to hello@voltradeai.com; registered so the one-card Contact
   // layout passes 390/768/1440 like every other page.
@@ -1430,7 +1435,7 @@ const PAGES = {
     "/api/bot/lookup": { ...botFixtures({ latched: true })["/api/bot/lookup"], symbol: "RKLB", quick: { price: 27.42, change_pct: 1.2, volume: 21_000_000, dollar_volume: 575_820_000, quick_score: 31.2, above_open: true }, deep: { score: 58.2, side: "buy", action_label: "BUY", sector: "Unknown", reasons: ["Momentum 1m +16%", "Volume 1.4× average"], factors: { momentum: 22, mean_reversion: -6, vrp: 3, squeeze: 4, volume: 1.4, sentiment: 2 } } } }) },
   // the empty state (no symbol yet) and a name whose options feed is down
   dossierempty: { route: "/app#/dossier", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } } } },
-  landing: { route: "/", map: false },
+  landing: { route: "/", map: false, fixtures: () => ({ "/api/auth/me": SIGNED_OUT, "/api/public/globe": publicGlobeFixture() }) },
   // MULTI-SEGMENT ROUTE REGRESSION (found 2026-07-11 PLATFORM P3 session,
   // fixed this PR): vite.config.ts's base:"./" baked a relative script src
   // that only resolved correctly for single-segment routes; any 2+-segment
@@ -2127,8 +2132,19 @@ const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 let PAGE_FIXTURES = {};
 /** fleetutilization battery: whether the fixture answers the warming 503 (reset per width). */
 const FLEET_WARM = { on: true };
+/** /api/public/globe (server/publicGlobe.ts): the same fixture traffic, without identities */
+const publicGlobeFixture = () => ({ at: Date.now(),
+  aircraft: FIXTURES["/api/data/aircraft"].aircraft.slice(0, 1200).map((a) => ({ lat: a.lat, lon: a.lon, heading: a.heading ?? 0, type: a.type ?? null, category: a.category ?? null })),
+  vessels: (FIXTURES["/api/data/vessels"]?.vessels ?? []).slice(0, 800).map((v) => ({ lat: v.lat, lon: v.lon, cog: v.cog ?? 0, shiptype: v.shiptype ?? null })),
+  sites: FIXTURES["/api/data/sites"].sites.map((x) => ({ lat: x.lat, lon: x.lon, category: x.category })) });
 const FIXTURES = {
-  "/api/auth/me": { authenticated: false },
+  // Everything under /app needs an account (server/accountGate.ts, 2026-12-28), so a page is read signed in, as an
+  // ordinary member, unless its entry says otherwise. The front page and the sign-in page are read signed out.
+  "/api/auth/me": { authenticated: true, isOwner: false, email: "reader@example.com", role: "user", tier: "free" },
+  "/api/account/profile": { email: "reader@example.com", name: "Ada Lovelace", joinedAt: "2026-09-14T17:05:00.000Z", plan: "free", subscriptionStatus: null,
+    activeApiKeys: 1, keptDevices: 2, mapSavedAt: 1798329600000, canDelete: true },
+  "/api/account/api-keys": { keys: [{ id: 1, label: "My laptop", keyPreview: "vt_live_0a1b2c3d…", createdAt: 1798329600000, lastUsedAt: null, revokedAt: null, usageToday: 0 }],
+    max_keys: 3, tier: "dev", limits: { perMinute: 60, perDay: 10000 } },
   // /admin owner report (server/siteReport.ts shape). Fixture people only.
   "/api/admin/site-report": {
     generatedAt: "2026-10-13T12:00:00.000Z",
@@ -2528,7 +2544,7 @@ const FIXTURES = {
   },
   "/api/v1/meta": {
     version: "v1",
-    auth: "x-api-key header (or ?api_key=). Keys are invite-only during the preview — join the waitlist on /developers.",
+    auth: "x-api-key header (or ?api_key=). An account makes its own keys on its profile page.",
     endpoints: [
       { path: "/api/v1/tracks/:kind/:id", params: "kind; id; ?hours<=168", desc: "Recent position track from our archive." },
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics.", preview: "/api/data/portdwell" },
@@ -5938,6 +5954,26 @@ async function main() {
         if (rr !== 6) fail(`${rr} railroad rows, expected 6`);
         const txt = await page.evaluate(() => document.body.innerText);
         if (!/GATE 2 \(signal\) REJECTED/.test(txt)) fail("the rejected signal test is not stated on the page");
+      }
+      if (name === "signin" || name === "signup") {
+        const fail = (m) => checks.failures.push(`${name}: ` + m);
+        const url = new URL(page.url());
+        if (url.pathname !== "/login") fail(`a signed-out visitor is at ${url.pathname}, not on the sign-in page`);
+        if (name === "signin" && url.searchParams.get("next") !== "/app#/data") fail(`the page asked for is not remembered (${url.search})`);
+        if (await page.locator("[data-vt-map]").count()) fail("the map is on the page of a signed-out visitor");
+        const boxes = await page.locator('input[type="password"]').count();
+        if (boxes !== 1) fail(`${boxes} password boxes`);
+        const city = await page.evaluate(() => { const i = document.querySelector(".vt-signin-city img"), r = i?.getBoundingClientRect(); return !!i && i.naturalWidth > 0 && r.width >= innerWidth - 1 && r.height >= 190; });
+        if (!city) fail("the city picture is missing or too small");
+        if (name === "signup" && !(await page.locator('input[autocomplete="name"]').count())) fail("no box for a name");
+      }
+      if (name === "profile") {
+        const fail = (m) => checks.failures.push("profile: " + m);
+        const heads = await page.$$eval(".vt-acct h2", (els) => els.map((e) => e.textContent));
+        for (const h of ["About you", "Plan", "Password", "Devices", "Map settings", "API keys", "Delete account"]) if (!heads.includes(h)) fail(`no "${h}" section`);
+        if ((await page.locator(".vt-acct h1").innerText()) !== "Ada Lovelace") fail("the name is not the heading");
+        const low = await page.$$eval(".vt-acct button, .vt-acct a.vt-acct-btn, .vt-acct input:not([hidden])", (els) => els.filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.textContent || e.type));
+        if (low.length) fail(`under 44 px high: ${low.join(", ")}`);
       }
       if (name === "forecastexpired") {
         const fail = (m) => checks.failures.push("session-expired: " + m);
@@ -10441,7 +10477,7 @@ async function main() {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
         await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
-        await press("Stand back"); const back = await landed(2200);
+        await press("Inspect"); const back = await landed(2200);
         cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
         if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
         return { tapped, near, back };
@@ -10470,12 +10506,13 @@ async function main() {
         const row = await page.evaluate(() => {
           const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
           const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
-          const now = cut(); ["Watching", "Following", "Stand back"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
-          const long = cut(); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
-          return { was, y, now, long };
+          const now = cut(); ["Watching", "Following", "Inspect"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
+          const at = (xs) => { ["Watch", "Follow"].forEach((x, i) => { if (t[i]) t[i].textContent = xs ? xs[i] : x; }); return b.map((e) => Math.round(e.getBoundingClientRect().left)); };
+          const long = cut(), shift = at(["Watching", "Following"]).map((x, i) => x - at()[i]); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
+          return { was, y, now, long, shift };
         });
         (cmInfo.row ??= {})[w] = row;
-        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
+        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1) || row.shift.some((d) => Math.abs(d) > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
       // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
@@ -10500,9 +10537,9 @@ async function main() {
         await view(12.5, 40); await page.waitForTimeout(700);
         await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
         const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
-        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), says = await page.locator("[data-vt-plane-inspect]").textContent({ timeout: 2000 }).catch(() => "none");
-        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), says]);
-        if (Math.abs(home.z - 3.6) > 0.3 || says !== "Inspect") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and the button says ${says}`);
+        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), lit = await page.locator("[data-vt-plane-inspect]").getAttribute("aria-pressed", { timeout: 2000 }).catch(() => "none");
+        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), lit]);
+        if (Math.abs(home.z - 3.6) > 0.3 || lit !== "false") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and Inspect lit is ${lit}`);
       }
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
@@ -23325,9 +23362,11 @@ async function main() {
   // Read on the running page: the SAME map object, the same card, the same
   // Follow state and the same camera after opening the view, after BACK and
   // after signing in; keys pressed while the view is open never reach the
-  // map's shortcuts; signing in from the Data tab stays on the Data tab; and
-  // every other tab behaves as before (the view replaces the shell, a plain
-  // sign-in lands on the bot page).
+  // map's shortcuts; signing in from the Data tab stays on the Data tab.
+  // Since 2026-12-28 the page needs an account, so the view no longer opens
+  // from a Sign in button: it opens by itself when a sign-in ends while the page
+  // is open. Every other tab: the view replaces the shell and signing in returns
+  // to that tab. BACK, signed out, leads to the front page.
   // `--page signinreturn` runs this battery alone.
   if (!only || only === "data" || only === "signinreturn") {
     PAGE_FIXTURES = {};
@@ -23337,7 +23376,7 @@ async function main() {
     const PLANE = { hex: "abc001", lon: -97.0, lat: 36.0 };
     const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
     const SIGNED_IN = { authenticated: true, isOwner: false, user: { email: "reader@example.com", tier: "free", role: "user" } };
-    /** one page of the app at `hash`, signed out until its own sign-in succeeds */
+    /** one page of the app at `hash`, signed in until page.__end() ends its sign-in */
     const openApp = async (ctx, hash, errors) => {
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
@@ -23346,7 +23385,7 @@ async function main() {
         if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
         return route.abort();
       });
-      let signedIn = false;
+      let signedIn = true;
       await page.route("**/api/auth/me", (route) => json(route, signedIn ? SIGNED_IN : { authenticated: false }));
       await page.route("**/api/auth/login", (route) => { signedIn = true; return json(route, { ok: true }); });
       const FIELDS = ["hex", "lon", "lat", "altFt", "gsKt", "trk", "callsign", "type", "seenAt", "cat", "gnd", "reg", "src"];
@@ -23368,6 +23407,8 @@ async function main() {
         return json(route, { kind: "aircraft", id: PLANE.hex, points, count: points.length });
       });
       await page.goto(`http://127.0.0.1:${port}/app${hash}`, { waitUntil: "load", timeout: 30000 });
+      // the server's side of a sign-in that ran out, then what coming back to the tab does
+      page.__end = async () => { signedIn = false; await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange"))); };
       return page;
     };
     const mapUp = async (page) => {
@@ -23437,18 +23478,23 @@ async function main() {
       const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
       if (!card) throw new Error("selecting the fixture plane opened no card");
       await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 8000 }).catch(() => {});
-      await page.waitForTimeout(1500);
+      // the last few meters of the way in end after isMoving() does: wait until the camera has stood still for a second
+      await page.waitForFunction(() => {
+        const c = window.__vtMap.getCenter(), at = `${c.lng},${c.lat},${window.__vtMap.getZoom()}`, w = (window.__vtStill ??= { at: "", t: 0 });
+        if (w.at !== at) { w.at = at; w.t = performance.now(); }
+        return performance.now() - w.t > 1000;
+      }, null, { timeout: 15000, polling: 100 });
       await page.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
       const before = await read(page);
       siInfo.before = { card: before.card, follow: before.follow, camera: before.camera };
 
-      // open the view from the header
-      await page.click('.desktop-nav button[aria-label="Sign in"]');
+      // the sign-in ends: the view opens by itself
+      await page.__end();
       await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(400);
       const open = await read(page);
       siInfo.open = { viewOpen: open.viewOpen, viewRect: open.viewRect, sameMap: open.sameMap, card: open.card, follow: open.follow, shellInert: open.shellInert, focusInView: open.focusInView };
-      if (!open.viewOpen || !open.loginForm) siFailures.push(`signinreturn: pressing Sign in on the Data tab did not open the sign-in view over the map (view ${open.viewOpen}, form ${open.loginForm})`);
+      if (!open.viewOpen || !open.loginForm) siFailures.push(`signinreturn: a sign-in that ended on the Data tab did not open the sign-in view over the map (view ${open.viewOpen}, form ${open.loginForm})`);
       if (!open.shell || !open.sameMap || !open.canvasOnPage) siFailures.push(`signinreturn: the map did not survive opening the sign-in view (shell ${open.shell}, same map ${open.sameMap}, canvas on the page ${open.canvasOnPage})`);
       if (open.viewRect && (open.viewRect.x !== 0 || open.viewRect.y !== 0 || open.viewRect.width !== 1440 || open.viewRect.height !== 900)) siFailures.push(`signinreturn: the sign-in view does not cover the window: ${JSON.stringify(open.viewRect)}`);
       if (open.shellInert !== true) siFailures.push("signinreturn: the page behind the sign-in view is not inert (its controls can still be reached)");
@@ -23470,23 +23516,7 @@ async function main() {
       if (keyed.searchOpen) siFailures.push('signinreturn: "/" pressed while the sign-in view was open opened the map search behind it');
       if (!keyed.viewOpen) siFailures.push("signinreturn: a key closed the sign-in view (only BACK and a sign-in do)");
 
-      // BACK
-      await page.click("[data-vt-signin-over] button:has-text('BACK')");
-      await page.waitForTimeout(600);
-      const back = await read(page);
-      siInfo.back = { viewOpen: back.viewOpen, sameMap: back.sameMap, card: back.card, follow: back.follow, cameraMoved: camMoved(before.camera, back.camera), shellInert: back.shellInert, focus: back.focusLabel, hash: back.hash };
-      if (back.viewOpen) siFailures.push("signinreturn: BACK did not close the sign-in view");
-      if (!back.sameMap || !back.canvasOnPage) siFailures.push("signinreturn: back from the sign-in view the map is a new object (the page was rebuilt)");
-      if (!back.card || back.cardText !== before.cardText) siFailures.push(`signinreturn: back from the sign-in view the card is not the one left open ("${before.cardText}" -> "${back.cardText}")`);
-      if (back.follow !== before.follow) siFailures.push(`signinreturn: back from the sign-in view Follow changed (${before.follow} -> ${back.follow})`);
-      if (camMoved(before.camera, back.camera) > 1e-6) siFailures.push(`signinreturn: back from the sign-in view the camera moved (${JSON.stringify(before.camera)} -> ${JSON.stringify(back.camera)})`);
-      if (back.shellInert !== false) siFailures.push("signinreturn: back from the sign-in view the page is still inert");
-      if (back.focusLabel !== "Sign in") siFailures.push(`signinreturn: back from the sign-in view focus is on "${back.focusLabel}", not on the Sign in button that opened it`);
-      if (back.hash !== "#/data") siFailures.push(`signinreturn: back from the sign-in view the address is ${back.hash}`);
-
       // sign in
-      await page.click('.desktop-nav button[aria-label="Sign in"]');
-      await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await page.fill('[data-vt-signin-over] input[type="email"]', "reader@example.com");
       await page.fill('[data-vt-signin-over] input[type="password"]', "fixture-only");
       await page.click("[data-vt-signin-over] button[type='submit']");
@@ -23503,10 +23533,10 @@ async function main() {
       if (!inn.signOutShown) siFailures.push("signinreturn: after signing in the header still offers Sign in");
       await page.close();
 
-      // 2 ── every other tab behaves as before: the view replaces the shell, a plain sign-in lands on the bot page
+      // 2 ── every other tab: the view replaces the shell, and signing in returns to the tab
       const other = await openApp(ctx, "#/scanner", siErrors);
-      await other.waitForSelector('.desktop-nav button[aria-label="Sign in"]', { timeout: 15000 });
-      await other.click('.desktop-nav button[aria-label="Sign in"]');
+      await other.waitForSelector('.desktop-nav button[aria-label="Sign out"]', { timeout: 15000 });
+      await other.__end();
       await other.waitForSelector('input[type="email"]', { timeout: 5000 }).catch(() => {});
       const o1 = await read(other);
       siInfo.otherTab = { shell: o1.shell, viewOpen: o1.viewOpen };
@@ -23517,14 +23547,14 @@ async function main() {
       await other.waitForSelector("main.page-container", { timeout: 8000 }).catch(() => {});
       await other.waitForTimeout(600);
       siInfo.otherTabAfter = await other.evaluate(() => location.hash);
-      if (siInfo.otherTabAfter !== "#/bot") siFailures.push(`signinreturn: a plain sign-in from the Scanner tab landed on ${siInfo.otherTabAfter} (it lands on the bot page, as before)`);
+      if (siInfo.otherTabAfter !== "#/scanner") siFailures.push(`signinreturn: signing in again from the Scanner tab landed on ${siInfo.otherTabAfter}, not back on it`);
       await other.close();
     } catch (e) {
       siFailures.push("signinreturn: battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
     await ctx.close();
 
-    // 3 ── a phone: the view covers the window, the bottom bar is inert, BACK returns to the same map
+    // 3 ── a phone: the view covers the window, the bottom bar is inert, BACK leads to the front page
     const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     try {
       await pctx.addInitScript(() => { try { localStorage.setItem("vt-map-globe", "0"); } catch {} });
@@ -23532,24 +23562,21 @@ async function main() {
       if (!(await mapUp(phone))) throw new Error("the map never came up at 390");
       await phone.waitForTimeout(1500);
       await phone.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
-      const p0 = await read(phone);
-      await phone.tap('.mobile-top-bar button[aria-label="Sign in"]');
+      await phone.__end();
       await phone.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
       await phone.waitForTimeout(400);
       const p1 = await read(phone);
       const barInert = await phone.evaluate(() => { const b = document.querySelector("nav.mobile-bottom-bar"); return b ? b.inert === true : null; });
       await phone.screenshot({ path: path.join(OUT, "data-signinreturn-390.png") });
       siInfo.phone = { viewOpen: p1.viewOpen, viewRect: p1.viewRect, sameMap: p1.sameMap, barInert };
-      if (!p1.viewOpen || !p1.loginForm) siFailures.push("signinreturn @390: pressing Sign in on the Data tab did not open the sign-in view over the map");
+      if (!p1.viewOpen || !p1.loginForm) siFailures.push("signinreturn @390: a sign-in that ended on the Data tab did not open the sign-in view over the map");
       if (p1.viewRect && (p1.viewRect.x !== 0 || p1.viewRect.y !== 0 || p1.viewRect.width !== 390 || p1.viewRect.height !== 844)) siFailures.push(`signinreturn @390: the sign-in view does not cover the screen: ${JSON.stringify(p1.viewRect)}`);
       if (!p1.sameMap) siFailures.push("signinreturn @390: the map did not survive opening the sign-in view");
       if (barInert !== true) siFailures.push("signinreturn @390: the bottom tab bar behind the sign-in view is not inert");
       await phone.tap("[data-vt-signin-over] button:has-text('BACK')");
       await phone.waitForTimeout(600);
-      const p2 = await read(phone);
-      siInfo.phoneBack = { viewOpen: p2.viewOpen, sameMap: p2.sameMap, cameraMoved: camMoved(p0.camera, p2.camera) };
-      if (p2.viewOpen || !p2.sameMap) siFailures.push(`signinreturn @390: BACK did not return to the same map (view ${p2.viewOpen}, same map ${p2.sameMap})`);
-      if (camMoved(p0.camera, p2.camera) > 1e-6) siFailures.push("signinreturn @390: back from the sign-in view the camera moved");
+      siInfo.phoneBack = await phone.evaluate(() => ({ path: location.pathname, map: !!document.querySelector("[data-vt-map]") }));
+      if (siInfo.phoneBack.path !== "/" || siInfo.phoneBack.map) siFailures.push(`signinreturn @390: BACK, signed out, led to ${siInfo.phoneBack.path} (map on the page: ${siInfo.phoneBack.map}), not to the front page`);
       await phone.close();
     } catch (e) {
       siFailures.push("signinreturn @390: battery crashed: " + String(e?.message || e).split("\n")[0]);
