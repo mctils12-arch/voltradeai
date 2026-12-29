@@ -129180,3 +129180,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "everything has to have a speed thing") [PRODUCT] — A new map layer has a time limit, checked with the other tests (scripts/speed-test/layer_times.json, server/layerTimes.test.ts, scripts/speed-test/)
+
+**Why.** Every layer on is 300 layers, and each adds to every frame. After the speed fixes of 2026-12-27 and 28 a frame with everything on takes 70 to 100 ms while moving; 22 would be 45 a second. New layers arrive every day, and nothing said what one may cost.
+
+**Built.** On top of 43 other layers over Charlotte, on the owner's PC, a new layer may add 2 ms of work to a frame while the map moves, and may stop the map for at most 0.1 s when it is switched on. The speed test (`VT.layer`) measures both, four times with and without. The test fails for a layer in the registry that is neither measured nor listed as waiting, for more than ten waiting, and for one over the limit that doesn't say why it is worth it. So a layer can still go live first and be measured after. The 300 layers from before are listed as such; that list only gets shorter.
+
+**Not done yet:** `VT.layer` has not been run in a real browser. The two limits are a judgement: 300 layers at 2 ms would still be far too much, but most have nothing to draw in one view.
+
+**Rollback:** delete the test and the list.
+
+STARVED: yes. Queued: measuring the 300 layers from before the limit, one by one, as they change.
