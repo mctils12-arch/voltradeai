@@ -297,6 +297,27 @@ const BE20 = traced({
   extra: [ventral([7.7, -0.392], [11.34, 0.13]), ({ b, Y, hi }) => b.mirror(() => { for (const g of [1, -1]) b.with({ c: hex("#8f857a"), mat: MAT.METAL }, () => b.cyl([2.62 + g * 0.34, Y(1.75), 0.05], [2.62 + g * 0.6, Y(2.02), 0.06], 0.085, hi ? 12 : 5)); })],
   gear: { z: -1.55, nose: [0.9, 0.24, 1], main: [[4.78, 2.62, 0.26, 2]] },
 });
+const BE10 = traced({
+  id: "be10", name: "Beechcraft King Air 100", L: 12.17, span: 13.98, x0: 78, y0: 440, k: 117.1, nose: "jet", ref: "the King Air 100 three-view on doc8643.com, all three views traced; Beech figures: length 39 ft 11 in, span 45 ft 10.5 in",
+  top: [[78, 440], [90, 425], [130, 402], [190, 378], [260, 360], [330, 345], [355, 325], [385, 300], [410, 288], [440, 283], [600, 282], [850, 282], [990, 284], [1100, 291], [1200, 299], [1340, 309], [1420, 322]],
+  bot: [[78, 442], [90, 457], [135, 472], [330, 490], [600, 496], [780, 492], [900, 480], [1000, 464], [1100, 440], [1200, 412], [1310, 380], [1420, 350]],
+  wid: [[0, 0], [0.05, 0.13], [0.29, 0.32], [0.83, 0.52], [1.55, 0.68], [2.45, 0.76], [6.06, 0.77], [7.86, 0.59], [9.76, 0.38], [10.8, 0.24], [11.46, 0.1]], n: 0.8, belly: 126,
+  panes: [[[null, 340], [345, 346], [392, 306], [null, 298]], [[356, 349], [403, 357], [403, 317], [398, 308]], [[414, 358], [466, 358], [466, 320], [416, 319]]],
+  windows: [568, 628, 688, 747, 806].map((x) => { const s = (x - 78) / 117.1; return { s0: s, s1: s, n: 1, z: 0.854, w: 0.36, h: 0.36, e: 1 }; }).concat([{ s0: 7.98, s1: 7.98, n: 1, z: 0.87, w: 0.38, h: 0.3, e: 1 }]),
+  doors: [{ s: 7.09, w: 0.68, z0: -0.09, z1: 1.22, side: -1 }], stripe: [{ s0: 0.9, s1: 10.8, z0: 0.1, z1: 0.62, w: 0.14, taper: true }],
+  fairing: { s0: 3.2, s1: 6.35, zTop: -0.1, zBot: -0.58, w: 1.66 },
+  wing: [[0, 3.4, 2.66, -0.36], [0.8, 3.52, 2.54, -0.33], [2.31, 3.77, 2.24, -0.13], [3.06, 4.04, 1.9, -0.03], [6.6, 4.26, 1.11, 0.5]], tip: [[6.86, 4.36, 0.95, 0.54], [6.99, 4.6, 0.6, 0.555]], flaps: [{ x0: 0.85, x1: 1.5, c: 0.78 }, { x0: 2.45, x1: 4.3, c: 0.76 }, { x0: 4.4, x1: 6.5, c: 0.76 }],
+  tailSlot: SLOT.TAIL, htail: [[0.08, 9.8, 1.68, 0.86], [3.2, 10.8, 0.97, 1.26], [3.38, 10.95, 0.72, 1.28, 0.07]],
+  le: [[1200, 320], [1200, 256], [1412, 44], [1445, 38]], te: [[1410, 330], [1437, 285], [1503, 36]], dorsal: [[985, 284], [1203, 258]],
+  engines: [nacelle(1.97, 1.39, 0.03, 2.29, 0.42, 4.2, 4)],
+  extra: [ventral([6.5, -0.36], [11.3, 0.385]), ({ b, Y, hi }) => b.mirror(() => { for (const g of [1, -1]) b.with({ c: hex("#8f857a"), mat: MAT.METAL }, () => b.cyl([1.97 + g * 0.3, Y(1.9), 0.05], [1.97 + g * 0.54, Y(2.16), 0.06], 0.08, hi ? 12 : 5)); })],
+  gear: { z: -1.42, nose: [0.53, 0.23, 1], main: [[5.04, 1.97, 0.23, 2]] },
+});
+// the 90 is the 100 with a 1.35 m shorter cabin and longer wing tips
+const BE9L = splice(BE10, "be9l", "Beechcraft King Air 90", 10.82, [[5.0, -1.35]], { ref: "the King Air 100's traced nose, tail and wing with the 90's shorter cabin and longer tips; Beech figures: length 35 ft 6 in, span 50 ft 3 in", span: 15.32, fairing: { ...BE10.fairing } });
+BE9L.windows = [4.18, 4.7, 5.21].map((s) => ({ s0: s, s1: s, n: 1, z: 0.854, w: 0.36, h: 0.36, e: 1 })).concat(BE9L.windows.slice(-1));
+BE9L.extra = [({ Y, ...c }) => BE10.extra[0]({ ...c, Y: (s) => Y(s - 1.35), P: { ...c.P, E: c.P.E + 1.35, bot: (s) => c.P.bot(s - 1.35) } }), BE10.extra[1]];
+{ const out = (q, i, a) => (q.x > 6 ? { ...q, x: q.x + 0.67, z: q.z + 0.09 } : q); BE9L.wing.secs = BE9L.wing.secs.map(out); BE9L.wing.tip = BE9L.wing.tip.map(out); }
 const BE30 = { ...BE20, id: "be30", name: "Beechcraft King Air 300", ref: "the King Air 200 airframe, which the 300 shares; " + BE20.ref };
 const B350 = splice(BE20, "b350", "Beechcraft King Air 350", 14.22, [[3.3, 0.38], [6.3, 0.5]], { ref: "the King Air 200 with the 350's longer cabin and winglets; Beechcraft figures: length 14.22 m, span 17.65 m" });
 B350.windows = [3.95, 4.44, 4.93, 5.42, 5.91, 6.4, 6.89].map((s) => ({ s0: s, s1: s, n: 1, z: 0.69, w: 0.35, h: 0.35, e: 1 })).concat(B350.windows.slice(-1));
@@ -2876,4 +2897,19 @@ const LJ25 = traced({
     folds(fixed([2.1, -0.5], [7.72, 1.24, -0.5, 1.2], -1.54, 0.25, false))],
   gear: { z: -1.54, nose: [2.1, 0.01, 1], main: [[7.72, 1.24, 0.01, 1]] },
 });
-export const LIGHT = [LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+const RV10 = traced({
+  id: "rv10", name: "Van's RV-10", L: 7.44, span: 9.68, x0: 57, y0: 265, k: 183.9, ref: "the RV-10 three-view on doc8643.com, all three views traced; Van's figures: length 24 ft 5 in, span 31 ft 9 in",
+  top: [[130, 232], [200, 222], [325, 210], [378, 207], [420, 182], [460, 162], [510, 145], [570, 137], [640, 143], [700, 155], [780, 174], [870, 197], [1000, 216], [1170, 238], [1315, 252]],
+  bot: [[130, 302], [160, 325], [187, 342], [260, 360], [330, 369], [440, 375], [600, 376], [720, 371], [880, 362], [1100, 350], [1315, 340]],
+  wid: [[0.4, 0.44], [0.5, 0.48], [1.44, 0.57], [2.05, 0.615], [3.1, 0.635], [3.84, 0.56], [4.86, 0.38], [5.94, 0.18], [6.6, 0.08], [6.84, 0.045]], n: 0.62,
+  panes: [[[null, 206], [452, 234], [488, 160], [null, 149]], [[490, 248], [632, 246], [632, 158], [522, 158]], [[664, 248], [742, 240], [772, 206], [664, 170]]],
+  doors: [{ s: 2.735, w: 0.95, z0: -0.16, z1: 0.62 }], stripe: [{ s0: 0.6, s1: 6.2, z0: -0.18, z1: 0.06, w: 0.11, taper: true }],
+  wing: [[0, 2.07, 1.45, -0.4], [0.6, 2.07, 1.45, -0.38], [4.4, 2.07, 1.43, -0.22]], tip: [[4.6, 2.11, 1.38, -0.21], [4.74, 2.36, 1.13, -0.22], [4.84, 2.95, 0.54, -0.235]],
+  flaps: [{ x0: 0.7, x1: 3.05, c: 0.77 }, { x0: 3.1, x1: 4.4, c: 0.77 }],
+  htail: [[0.04, 6.2, 0.86, 0.09], [1.75, 6.2, 0.84, 0.09], [1.82, 6.23, 0.8, 0.09], [1.85, 6.3, 0.72, 0.09]],
+  le: [[1290, 338], [1270, 270], [1180, 239], [1250, 28], [1265, 22]], te: [[1320, 340], [1395, 330], [1425, 320], [1419, 295], [1378, 40], [1365, 32]], hinge: 0.55,
+  prop: { s: 0.4, z: 0, D: 2.03, n: 2, r: 0.18, len: 0.4 },
+  extra: [mouth(0.25, 0.4, 0.0, 0.1, 0.06), fixed([0.78, -0.4], [2.62, 1.14, -0.48, 0.4], -1.31, 0.17)],
+  gear: { z: -1.31, nose: [0.78, 0.01, 1], main: [[2.62, 1.14, 0.01, 1]] },
+});
+export const LIGHT = [RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
