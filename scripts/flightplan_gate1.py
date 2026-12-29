@@ -18,6 +18,7 @@ observation per aircraft hex, so a long-haul flight sampled in two runs is
 not counted twice toward the n>=100 decision bar (double-count caveat in
 experiments.md 2026-10-08).
 """
+import os
 import concurrent.futures as cf, json, math, re, sys, urllib.request
 
 EARTH_NM = 3440.065
@@ -142,7 +143,8 @@ def pool_unique(runs, field="radial_samples"):
 
 
 def _get(url):
-    with urllib.request.urlopen(url, timeout=30) as r:
+    req = urllib.request.Request(url, headers={"x-diag-token": os.environ["DIAG_TOKEN"]} if os.environ.get("DIAG_TOKEN") else {})
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
 
