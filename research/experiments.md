@@ -129218,6 +129218,18 @@ FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a s
 ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
 STARVED: no.
 
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — Power plants no longer stop a fast zoom (v1.0.1981)
+**MEASURED (the site's own page run without a screen, power plants alone, 2560x1440, four fast zooms out and in):** single frames of 150 to 350 ms. Each was one new tile whose symbols looked for themselves in the widest tile, which holds all 14,138 plants on about 2,000 grid points: 1,200 to 3,500 symbols, 50 to 150 ms.
+**Why:** a symbol went through every plant of its kind in squares 8 grid points wide, hundreds each, most of them already taken, and compared their positions as text.
+**After:** under a tile three or more levels wider, the symbols of one kind are kept by grid point in the order that counts, and each point remembers where its first free one is (labelMatch.ts). The order of positions as text is one number.
+**Checked:** the same numbers as MapLibre's own code over the 60 random walks there were, and for 14,000 symbols under one wide tile. That case: 236 ms with MapLibre's, 36 with this. On a bench with the real plants 4,300 ms before, 440 after.
+**On the site's page, twice in turn:** a frame of the zoom 27.6 and 26.4 ms before, 18.2 and 16.1 after; one in twenty took 121 and 133, now 32 and 28; the longest 217 and 171, now 118 and 119.
+**With all 302 layers on (1280x551):** no difference beyond the noise (29.8 and 40.7 before, 34.5 and 42.5 after): other layers fill those frames.
+**Where it costs a little:** layers without such a wide tile, 0.5 ms more for a whole level of new tiles on the bench.
+**Not checked yet:** in the owner's browser.
+**Rollback:** revert.
+STARVED: no. Queued: seafloor and ships in a large window.
+
 ## 2026-12-29 (owner-asked, 18:22Z: "let's implement that today") [PRODUCT] — The price bars route can be asked for a first day (server/alpacaFeed.ts, server/bot.ts)
 **Found.** `/api/bot/bars` passes no start to Alpaca, whose documented default is the current day, so a chart of a month or a year has nothing to draw. The stock page (client/src/stock) needs both.
 **Built.** An optional `?start=YYYY-MM-DD`, passed on only when it is a real day. Without it the request is the same as before, character for character, so the bot page's charts don't change. Still owner only, still the IEX feed. No order, sizing or signal code reads this route.
