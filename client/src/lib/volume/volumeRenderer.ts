@@ -13,7 +13,8 @@
 // Uint32 triangle indices. vtProject3D (glElev) places each vertex at its
 // height in the current projection phase, so the same buffer draws on the
 // globe and on the flat map; the camera transforms it every frame and it is
-// never rebuilt on a camera event (Law I).
+// never rebuilt on a camera event (Law I). Only the runs of it that are in
+// view are drawn (volumeParts.ts).
 //
 // Draw state (the flight curtains' rule, kept for every volume): blended,
 // both faces, no depth write and no depth test — the terrain-off depth buffer
@@ -27,6 +28,7 @@ import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { craftShaderKind } from "../models/programCache.ts";
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
+import { drawnRuns, partsOf, type VolumeParts } from "./volumeParts.ts";
 import { cameraAltitudeKmFromMap, lodOpacity, type LodEnvelope, type MapLike } from "../lod.ts";
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -99,6 +101,8 @@ export class VolumeMesh {
   private readonly map: MapLibreMap;
   private verts: Float32Array | null = null;
   private indices: Uint32Array | null = null;
+  private parts: VolumeParts | null = null;
+  private readonly runs: number[] = [];
   private dirty = false;
   private gl: AnyGl | null = null;
   private program: WebGLProgram | null = null;
@@ -121,6 +125,7 @@ export class VolumeMesh {
     if (verts.length % VOLUME_STRIDE !== 0) throw new Error(`${this.label}: vertex array is not a multiple of ${VOLUME_STRIDE} floats`);
     this.verts = verts;
     this.indices = indices;
+    this.parts = partsOf(verts, indices, VOLUME_STRIDE);
     this.dirty = true;
   }
 
@@ -174,7 +179,9 @@ export class VolumeMesh {
       const pd = args.defaultProjectionData;
       const t = customLayerTransition(this.map, pd);
       this.frameProj.capture(pd, t);
-      if (alpha < VOLUME_MIN_DRAW_ALPHA) return; // faded out: projection kept, nothing drawn
+      if (alpha < VOLUME_MIN_DRAW_ALPHA || !this.parts) return; // faded out: projection kept, nothing drawn
+      const pieces = drawnRuns(this.parts, this.frameProj.main, this.frameProj.fallback, t, this.runs, pd.clippingPlane); // what is in view, in the same order
+      if (pieces === 0) return;
       if (this.u.matrix) gl.uniformMatrix4fv(this.u.matrix, false, pd.mainMatrix);
       if (this.u.tile) gl.uniform4f(this.u.tile, pd.tileMercatorCoords[0], pd.tileMercatorCoords[1], pd.tileMercatorCoords[2], pd.tileMercatorCoords[3]);
       if (this.u.clip) gl.uniform4f(this.u.clip, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
@@ -191,7 +198,7 @@ export class VolumeMesh {
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.disable(gl.CULL_FACE);
-      gl.drawElements(gl.TRIANGLES, this.indices.length, gl.UNSIGNED_INT, 0);
+      for (let i = 0; i < pieces; i++) gl.drawElements(gl.TRIANGLES, this.runs[i * 2 + 1], gl.UNSIGNED_INT, this.runs[i * 2] * 4);
       gl.disableVertexAttribArray(this.loc.pos);
       gl.disableVertexAttribArray(this.loc.color);
     } catch (e) {
@@ -263,6 +270,6 @@ export class VolumeMesh {
     this.disposed = true;
     this.dropGl(this.gl);
     this.gl = null;
-    this.verts = this.indices = null;
+    this.verts = this.indices = this.parts = null;
   }
 }
