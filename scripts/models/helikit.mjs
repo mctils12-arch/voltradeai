@@ -129,7 +129,8 @@ export function heliCraft(o) {
     // ── main rotors ──
     for (const r of main) {
       const hub = [0, r.s, r.z], tilt = r.tilt ?? 0, sw = r.cw ? -1 : 1, D = r.D, c = r.c, R = D / 2, kind = r.hub ?? "arms";
-      b.rot([1, 0, 0], -tilt, P3(hub), () => {
+      const put = r.x ? (f) => b.at({ p: [r.x, 0, 0] }, () => b.rot([0, 1, 0], r.lean ?? 0, P3(hub), f)) : (f) => f(); // a mast beside the middle, leaning out
+      put(() => b.rot([1, 0, 0], -tilt, P3(hub), () => {
         const zb = r.base, mr = r.mr ?? D * 0.0085, H = r.z - zb;
         metal(() => { cyl([0, r.s, zb - 0.15], [0, r.s, r.z], mr, lvl(20, 12, 6)); }, ALU);
         if (hi) metal(() => { const zs = zb + H * (r.swash ?? 0.34), q = r.swr ?? D * 0.021; lathe([0, r.s, zs], [0, 0, 1], [[-0.05, mr], [-0.05, q * 0.9], [-0.02, q], [0.0, q], [0.012, q * 0.94], [0.03, q * 0.94], [0.055, q * 0.8], [0.055, mr]], lvl(32, 16, 8)); }, GUN);
@@ -162,7 +163,7 @@ export function heliCraft(o) {
         if (r.cap) b.with({ c: r.cap[2] ?? BLADEROOT }, () => lathe([0, r.s, r.z + (r.cap[3] ?? 0.1)], [0, 0, 1], [[0, r.cap[0] * 0.97], [r.cap[1] * 0.12, r.cap[0]], [r.cap[1] * 0.5, r.cap[0] * 0.9], [r.cap[1] * 0.8, r.cap[0] * 0.62], [r.cap[1] * 0.96, r.cap[0] * 0.28], [r.cap[1], 0]], lvl(36, 18, 8), { capStart: true }));
         if (r.bar && hi) metal(() => { const a = (r.a ?? 0), d = [Math.cos(a), -Math.sin(a)], k = r.bar; cyl([-d[0] * k, r.s - d[1] * k, r.z + 0.18], [d[0] * k, r.s + d[1] * k, r.z + 0.18], 0.022); for (const m of [1, -1]) cyl([d[0] * k * m, r.s + d[1] * k * m, r.z + 0.18], [d[0] * (k + 0.24) * m, r.s + d[1] * (k + 0.24) * m, r.z + 0.18], 0.05); });
         if (hi) b.with({ c: hex("#aeb6c0"), mat: MAT.DISC }, () => lathe([0, r.s, r.z + 0.05], [0, 0, 1], [[0, 0.4], [(r.cone ?? 0.022) * R - (r.droop ?? 0.35) * D * 0.006, R]], 48));
-      });
+      }));
     }
     // ── tail rotor or shrouded fan ──
     const t = o.tr, F = o.fan;
