@@ -20701,7 +20701,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             ) : detail.stats && detail.stats.length > 0 ? (
               <LiveCard card={detail}>{(now) => (
                 <span className="vt-bar-stats">
-                  {(now.stats ?? []).slice(0, 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
+                  {/* a ship worked out, or not heard: that goes before its heading, for which a phone then has no room */}
+                  {(now.stats ?? []).slice(0, detail.kind === "vessel" && shipNote ? 1 : 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
+                  {detail.kind === "vessel" && shipNote && <span className="vt-bar-est"> · {shipNote.startsWith("Last") ? "last known" : "estimated"}</span>}
                 </span>
               )}</LiveCard>
             ) : (

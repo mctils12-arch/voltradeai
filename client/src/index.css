@@ -6593,6 +6593,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
   .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-fresh { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-ship-est { font-size: 12px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-srctag { font-size: 11px; }
   /* the full card covers the map (z 45, above the search at 13); the
      satellite follow tools step aside. Focusing the search ("/", Ctrl-K)
