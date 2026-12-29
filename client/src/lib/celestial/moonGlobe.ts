@@ -44,6 +44,8 @@ export interface MoonGlobeStats {
   finestLevel: number; frameMs: number; failures: number; fineRelief: number;
   /** the biggest lander or rover in view, device px; 0 when none is near. */
   craftPx: number;
+  /** a lander is on screen and its edges are left rough while things move. */
+  plain: boolean;
 }
 
 export interface MoonGlobeDeps {
@@ -66,7 +68,8 @@ export interface MoonGlobeDeps {
 export interface MoonGlobe {
   /** Draw into the context's canvas; `scale` < 1 draws fewer pixels into its lower-left corner (v.dpr already counts
    *  it). Returns true while a tile is loading or fading. */
-  render(v: MoonView, light: MoonLight, scale?: number): boolean;
+  /** `still`: nothing is moving, so there is time for smooth edges on a lander even where moving frames came late. */
+  render(v: MoonView, light: MoonLight, scale?: number, still?: boolean): boolean;
   readonly ready: boolean;
   heightM(lonDeg: number, latDeg: number): number;
   /** how tall a lander or rover stands in the last picture, CSS px; 0 while only its symbol does. */
@@ -631,7 +634,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     gl.bindTexture(gl.TEXTURE_2D, t);
   }
 
-  function render(v: MoonView, light: MoonLight, scale = 1): boolean {
+  function render(v: MoonView, light: MoonLight, scale = 1, still = false): boolean {
     if (disposed || !colorReady || gl.isContextLost()) return false;
     const u = program();
     if (!u) return false;
@@ -671,9 +674,9 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     const crew = beside && landers ? { v, near, far, map: light.mapLight, realistic: light.realistic, sunlit: light.sunlit, heightM: (lon: number, lat: number) => heightAt(lon, lat, t0, true) } : null;
     craftPx = crew ? landers!.reach(crew) : 0;
     if (scale < 1) plain = true;                    // frames come late here: do without the smooth edges for this visit
-    const smooth = craftPx > 24 && !plain && !lowPower && v.dpr < 1.75 && useSoft(W, H);
+    const smooth = craftPx > 24 && (still || !plain) && !lowPower && v.dpr < 1.75 && useSoft(W, H);
     if (!craftPx) plain = false;
-    if (!smooth) dropSoft();
+    if (!craftPx || (plain && !still)) dropSoft();
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -806,7 +809,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     stats(): MoonGlobeStats {
       let resident = 0;
       streamer.nodes.forEach((n) => { if (n.drawable) resident++; });
-      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures, craftPx, fineRelief: Array.from(fine.values()).filter((f) => f.height).length };
+      return { ready: colorReady, relief: reliefAt > 0, tilesDrawn: drawn, tilesResident: resident, tilesLoading: streamer.inflightCount, finestLevel: finest, frameMs, failures, craftPx, plain, fineRelief: Array.from(fine.values()).filter((f) => f.height).length };
     },
     dispose(): void {
       if (disposed) return;
