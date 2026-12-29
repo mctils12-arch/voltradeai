@@ -5,7 +5,6 @@
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, CompressedArrayTexture, DataArrayTexture, DataTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, RGBA_BPTC_Format, RGBAFormat, Scene, UnsignedByteType, Vector2, Vector3, Vector4, WebGLArrayRenderTarget, WebGLRenderTarget, type WebGLRenderer } from "three";
 import earcut from "earcut";
 import type { CityPhotoSet } from "@shared/cityPhotoSets";
-import { PHOTO_WATER } from "./photoWater.ts";
 import { copies, packedBytes } from "./bc7.ts";
 import type { PhotoAsk, PhotoSaid } from "./photoWorker.ts";
 
@@ -21,13 +20,13 @@ export interface PhotoCam {
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
 /** `sharp`: a wall gets no photo with fewer dots a metre than the first, and its full say from the second on; `own`, `across`: the part of a wall's rows
  * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
- * metres from the anchor one after another, holes after their outline: the photos stop there, a river has another color in each */
+ * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each */
 export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; water?: readonly (readonly (readonly number[])[])[] }
 export const PHOTO_MAX = 8, NOT_MAX = 24, COL_M = 4, ROW_M = 7.2, PLAN_W = 512;
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
 export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; not: PhotoNot[]; more: PhotoMore } {
   return {
-    more: { ...set.rules, water: PHOTO_WATER[set.id] },
+    more: { ...set.rules },
     cams: set.photos.map((p) => { const [x, y, z, yaw, pitch, roll, f, k, cx, cy] = p.cam; return { url: `/city3d-photo/${p.id}.webp?px=${px}`, width: p.width, height: p.height, x, y, z, yaw, pitch, roll, f, k, cx, cy, haze: p.haze, veil: p.veil, gain: p.gain, like: p.like, right: p.right }; }),
     not: set.gaps.map((g) => ({ x: g.x, y: g.y, r: g.r, photos: g.photos.map((id) => set.photos.findIndex((p) => p.id === id)), blocks: g.stands, sign: g.sign, plain: g.plain })),
   };

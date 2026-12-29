@@ -215,11 +215,11 @@ export class CityLayer implements CustomLayerInterface {
   }
   private async loadPhotos(p: NonNullable<CityLayer["photos"]>): Promise<void> {
     try {
-      const { loadPhotos, packPhotos, photoCams, PACKED_PX, PLAIN_PX } = await import("./photo.ts"), packs = this.draw!.packs, px = packs ? PACKED_PX : PLAIN_PX, { cams, not, more } = photoCams(p.set, px);
+      const [{ loadPhotos, packPhotos, photoCams, PACKED_PX, PLAIN_PX }, { PHOTO_WATER }] = await Promise.all([import("./photo.ts"), import("./photoWater.ts")]), packs = this.draw!.packs, px = packs ? PACKED_PX : PLAIN_PX, { cams, not, more } = photoCams(p.set, px);
       const pictures = packs ? { px, packed: await packPhotos(cams, px, p.ctl.signal) } : { px, plain: await loadPhotos(cams, px, p.ctl.signal) };
       if (p.ctl.signal.aborted || !this.draw) return;
       const o = this.draw.origin, at = originAt(p.set.lng, p.set.lat);
-      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, pictures, more); p.on = true; this.repaint();
+      this.draw.setPhotos(cams, not, (at.x - o.x) / o.unitsPerM, -(at.y - o.y) / o.unitsPerM, pictures, { ...more, water: PHOTO_WATER[p.set.id] }); p.on = true; this.repaint();
     } catch (e) { if (!p.ctl.signal.aborted) { p.failedAt = this.clock; console.warn(`[3D city] photos did not load, walls stay drawn: ${e instanceof Error ? e.message : String(e)}`); } }
   }
 
