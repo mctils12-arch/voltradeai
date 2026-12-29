@@ -129171,3 +129171,20 @@ STARVED: no.
 **Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
 
 STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
+## 2026-12-29 (owner-asked, 13:21Z: "Set up the server") [PIPELINE] — A release that changes only the page reaches the site without a restart (server/pageRelease.ts, server/pageServer.ts, script/pageRelease.ts, Dockerfile.page new; server/static.ts)
+
+**Found.** Every release restarts the one server, and each restart cancels the bot's open orders and cuts what is being recorded. A large part of the releases change only client/.
+
+**Built.** A second, small Railway service, voltradeai-pages, builds the page from main and hands its files over on the private network. It has no public address, no keys, no volume. The main server asks it every 30 s. When the release was built beside the same server code (a hash of every file that would redeploy the main server), is not older than its own page and opens no new top-level address, the files that differ are downloaded, each is checked against its hash, and the page is switched in one step. Everything is still served by the main server: addresses, sign-in, cache headers and byte ranges are as before. Scripts of the last five pages stay up for tabs still open on them.
+
+**When something fails** nothing changes: the page that is up stays. A release that changes page and server waits for the main server's own deploy, which brings both.
+
+**Watch lists.** client/ and the page's own build files no longer redeploy the main server (ops/railway_watch_patterns.txt); ops/railway_page_watch_patterns.txt says what builds a page. server/watchPatterns.test.ts holds both against the build: nothing that is built can fall between them.
+
+**Checked.** Two real builds, signed in and out, at 1440x900 and 360x780: the page changed 30 s after the page server came up, with 37 files and 5.3 MB; a tab opened before the switch then opened the map, whose script it had not loaded yet; /api/data/layers says both versions. On Railway the page server takes 30 MB of memory and next to no processor time.
+
+**Not checked.** The private network between the two services: only the live main server can ask.
+
+**Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+STARVED: no.
