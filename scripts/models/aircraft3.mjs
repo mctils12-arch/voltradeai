@@ -10,7 +10,7 @@ import { fixed, nacelle, WHITE_ } from "./aircraft.mjs";
 const GREYC = hex("#8b9097"), DARK = hex("#1b1e22");
 const lift = (rows, t = 0.1) => rows.map(([a, s, c, z, tt]) => ({ x: a, s, c, z, t: tt ?? t }));
 /** a wing brace, streamlined, from [x, s, z] on the body to [x, s, z] under the wing */
-const brace = (A, B, c = 0.13) => ({ b, Y, hi }) => b.mirror(() => b.with({ c: WHITE_ }, () => b.wing([A, B].map(([x, s, z]) => ({ p: [x, Y(s - c / 2), z], chord: c, t: 0.32, n: [0.5, 0, 0.86] })), { pts: hi === 2 ? 9 : hi ? 5 : 2, camber: 0 })));
+const brace = (A, B, c = 0.13, paint = WHITE_) => ({ b, Y, hi }) => b.mirror(() => b.with({ c: paint }, () => b.wing([A, B].map(([x, s, z]) => ({ p: [x, Y(s - c / 2), z], chord: c, t: 0.32, n: [0.5, 0, 0.86] })), { pts: hi === 2 ? 9 : hi ? 5 : 2, camber: 0 })));
 
 /** rounded tails and tips: two points between each pair of rows [a, leading edge, chord, z], on a curve through the leading and trailing edges */
 const curve = (rows) => {
@@ -3021,6 +3021,53 @@ const C404 = traced({
     mouth(2.76, 2.52, 0.0, 0.09, 0.07), mouth(2.24, 2.52, 0.0, 0.09, 0.07)],
   gear: { z: -1.24, nose: [1.32, 0.21, 1], main: [[5.1, 2.2, 0.27, 1]] },
 });
+const B732 = traced({
+  id: "b732", name: "Boeing 737-200", L: 30.53, span: 28.35, x0: 25, y0: 433, k: 49.4, nose: "jet", ref: "the 737-200 three-view on doc8643.com, all three views traced; Boeing figures: length 100 ft 2 in, span 93 ft, tailplane 36 ft",
+  top: [[25, 430], [32, 420], [50, 406], [85, 391], [102, 383], [116, 369], [135, 355], [170, 338], [220, 326], [300, 320], [400, 318], [1130, 317], [1240, 322], [1400, 328], [1485, 333]],
+  bot: [[25, 436], [35, 448], [60, 464], [90, 477], [140, 492], [200, 502], [270, 508], [560, 510], [650, 516], [930, 516], [980, 507], [1060, 494], [1250, 451], [1400, 412], [1465, 394], [1485, 364]],
+  wid: [[0, 0.05], [0.15, 0.32], [0.5, 0.52], [1.27, 0.76], [2.16, 1.04], [3.2, 1.28], [5.0, 1.57], [7.76, 1.85], [9.5, 1.88], [19.4, 1.88], [21.3, 1.78], [23.4, 1.49], [26, 1.0], [28.1, 0.5], [29.55, 0.16]], n: 0.98,
+  panes: [[[null, 391], [119, 396], [131, 373], [null, 370]], [[123, 396], [148, 397], [153, 373], [135, 372]], [[152, 397], [179, 391], [184, 375], [157, 372]]],
+  windows: [{ s0: 6.11, s1: 22.43, n: 33, z: 0.77, w: 0.27, h: 0.37, e: 0.5 }],
+  doors: [{ s: 5.06, w: 0.86, z0: -0.02, z1: 1.78 }, { s: 23.42, w: 0.76, z0: -0.04, z1: 1.7 }, { s: 13.62, w: 0.52, z0: 0.3, z1: 1.26 }], stripe: [{ s0: 1.6, s1: 26, z0: 0.1, z1: 0.6, w: 0.26, taper: true }],
+  wing: [[0, 9.7, 7.26, -1.02], [1.9, 10.96, 6.0, -0.8], [4.6, 12.93, 4.03, -0.5], [5.4, 13.42, 3.56, -0.43], [13.6, 17.72, 1.53, 0.2]], tip: [[13.96, 17.96, 1.36, 0.22], [14.17, 18.5, 0.86, 0.23]],
+  flaps: [{ x0: 2.0, x1: 4.2, c: 0.76 }, { x0: 5.95, x1: 7.9, c: 0.74 }, { x0: 8.0, x1: 10.2, c: 0.74 }, { x0: 10.3, x1: 13.5, c: 0.76 }],
+  tailSlot: SLOT.TAIL, htail: [[0.05, 25.5, 3.8, 1.55], [5.2, 28.72, 1.66, 2.08], [5.49, 29.05, 1.33, 2.1]],
+  le: [[1180, 340], [1180, 294], [1205, 279], [1232, 263], [1420, 38], [1442, 24]], te: [[1434, 340], [1440, 318], [1505, 48], [1512, 24]], dorsal: [[1125, 317], [1182, 293]], hinge: 0.74,
+  engines: [{ kind: "body", x: 5.02, s0: 11.65, s1: 18.4, z: -1.42, D: 1.52, tailR: 0.72 }],
+  extra: [tube(5.02, [[12.6, -0.64, 0.05, 0.05], [13.2, -0.62, 0.26, 0.2], [14.1, -0.78, 0.42, 0.42], [16.5, -0.8, 0.42, 0.42], [17.8, -0.75, 0.32, 0.32], [19.0, -0.7, 0.05, 0.06]], 0.8),
+    ({ b, Y, hi, col }) => b.mirror(() => b.with({ c: col.belly }, () => { for (const [x, s] of [[8.2, 17.3], [10.3, 18.0]]) b.lathe([x, Y(s), -0.38 + (x - 8.2) * 0.075], [0, -1, 0], [[0, 0.02], [0.3, 0.12], [0.9, 0.13], [1.6, 0.02]], hi ? 10 : 5); })), // flap track fairings
+    folds(fixed([3.9, -1.2], [15.4, 2.42, -0.8, 2.3], -2.67, 0.5, false)), folds(fixed([3.92, -1.2], [15.4, 2.84, -0.8, 2.3], -2.67, 0.5, false))],
+  gear: { z: -2.67, nose: [3.9, 0.01, 1], main: [[15.4, 2.62, 0.01, 1]] },
+});
+const ODG = hex("#5b6242");
+const O1 = traced({
+  id: "o1", name: "Cessna O-1 Bird Dog", round: true, L: 7.87, span: 10.97, x0: 27, y0: 300, k: 163.3, ref: "the O-1 three-view on doc8643.com, all three views traced; Cessna figures: length 25 ft 9 in, span 36 ft",
+  col: { body: ODG, belly: ODG, tail: ODG, wing: ODG, engine: ODG, stripe: hex("#2b2f26") }, stripe: [],
+  top: [[50, 274], [70, 268], [150, 253], [245, 237], [262, 222], [300, 168], [325, 148], [350, 141], [390, 140], [480, 148], [565, 163], [592, 183], [640, 210], [690, 236], [900, 239], [1150, 241], [1200, 244]],
+  bot: [[50, 322], [60, 348], [73, 375], [180, 403], [240, 410], [330, 420], [470, 420], [570, 413], [830, 367], [1090, 322], [1200, 303]],
+  wid: [[0.14, 0.33], [0.2, 0.4], [0.35, 0.43], [1.28, 0.46], [1.8, 0.5], [2.8, 0.52], [3.4, 0.47], [4.0, 0.4], [4.9, 0.3], [6.3, 0.16], [7.18, 0.06]], n: 0.62,
+  panes: [[[null, 235], [309, 269], [330, 184], [null, 153]], [[336, 270], [466, 270], [466, 188], [350, 188]], [[494, 250], [576, 244], [574, 192], [494, 188]]], rear: [596, 688, 70],
+  doors: [{ s: 2.34, w: 0.86, z0: -0.5, z1: 0.68, side: 1 }],
+  wing: [[0, 1.69, 1.68, 0.87], [2.56, 1.69, 1.68, 0.89], [5.1, 1.77, 1.21, 0.92]], tip: [[5.3, 1.84, 1.05, 0.925], [5.43, 2.0, 0.75, 0.925], [5.485, 2.2, 0.38, 0.925]],
+  flaps: [{ x0: 0.6, x1: 2.52, c: 0.8 }, { x0: 2.62, x1: 5.05, c: 0.8 }],
+  htail: [[0.02, 6.28, 1.05, 0.33], [0.4, 6.36, 1.22, 0.33], [0.9, 6.47, 1.12, 0.33], [1.3, 6.6, 0.86, 0.33], [1.5, 6.78, 0.55, 0.33], [1.6, 7.0, 0.2, 0.33]],
+  le: [[1185, 288], [1180, 244], [905, 240], [965, 220], [1030, 180], [1080, 115], [1120, 65], [1150, 42], [1185, 32]], te: [[1205, 290], [1270, 283], [1300, 250], [1308, 200], [1295, 140], [1265, 85], [1230, 50], [1198, 32]], hinge: 0.55,
+  prop: { s: 0.1, z: 0, D: 2.29, r: 0.09, len: 0.1 },
+  extra: [brace([0.36, 1.92, -0.5], [2.44, 1.96, 0.8], 0.13, ODG), fixed([7.63, -0.2], [1.57, 1.15, -0.62, 0.34], -1.47, 0.22, false, { r: 0.085, z: -0.36, c: ODG }),
+    ({ b, Y, hi }) => b.with({ c: GUNM, mat: MAT.METAL }, () => b.cyl([0, Y(7.1), 0.06], [0, Y(7.6), -0.2], 0.022, hi === 2 ? 8 : 4))],
+  gear: { z: -1.47, nose: [1.57, 0.01, 1], main: [[1.57, 0.42, 0.01, 1]] },
+});
+// the retractable ones: the same airframes with the wheels away in flight
+const UP = (base, id, name, L, ref, extra, over = {}) => splice(base, id, name, L, [], { ref: `${ref}; ${base.ref}`, extra, ...over });
+const C72R = UP(C172, "c72r", "Cessna 172RG Cutlass", 8.28, "the 172 with the Cutlass's folding gear", [brace([0.5, 2.03, -0.5], [2.28, 2.3, 0.8]), folds(fixed([1.12, -0.55], [2.75, 1.27, -0.58, 0.42], -1.3, 0.2, false))]);
+const C82R = UP(C182, "c82r", "Cessna 182RG Skylane RG", 8.73, "the 182 with the Skylane RG's folding gear", [brace([0.52, 2.1, -0.48], [2.3, 2.4, 0.8]), folds(fixed([1.21, -0.55], [2.89, 1.37, -0.56, 0.44], -1.24, 0.21, false))]);
+const C77R = UP(C177, "c77r", "Cessna 177RG Cardinal RG", 8.16, "the 177 with the Cardinal RG's folding gear", [folds(fixed([1.09, -0.5], [3.0, 1.263, -0.5, 0.42], -1.12, 0.18, false))]);
+const TRIN = UP(TOBA, "trin", "Socata TB-20 Trinidad", 7.71, "the TB-10 with the Trinidad's folding gear", [folds(fixed([1.22, -0.45], [3.13, 1.1, -0.42, 1.1], -1.2, 0.19, false))]);
+const BE24 = UP(BE23, "be24", "Beechcraft Sierra", 7.62, "the Musketeer with the Sierra's folding gear", [folds(fixed([1.09, -0.45], [2.93, 1.8, -0.3, 1.78], -1.24, 0.19, false))]);
+const P32R = UP(PA32, "p32r", "Piper Saratoga SP / Lance", 8.44, "the Cherokee Six with the Saratoga SP's folding gear and longer tapered wing (Piper figures: span 36 ft 2 in)", [folds(fixed([1.13, -0.4], [3.45, 1.68, -0.36, 1.6], -1.14, 0.2, false))], { span: 11.02 });
+P32R.wing.secs = [...PA32.wing.secs.slice(0, 3), { ...PA32.wing.secs[3], x: 3.15, z: -0.14 }, { ...PA32.wing.secs[3], x: 5.28, s: 2.85, c: 1.12, z: 0.13 }];
+P32R.wing.tip = [{ ...PA32.wing.tip[0], x: 5.42, s: 2.92, c: 0.98, z: 0.145 }, { ...PA32.wing.tip[1], x: 5.51, s: 3.04, c: 0.74, z: 0.15 }]; P32R.wing.flaps = [{ x0: 0.75, x1: 3.1, c: 0.8 }, { x0: 3.2, x1: 5.2, c: 0.77 }];
+P32R.engines = P32R.engines.map((e) => ({ ...e, blades: 3, D: 1.98 }));
 const PAY2 = traced({
   id: "pay2", name: "Piper Cheyenne II", L: 10.57, span: 13.01, x0: -1385, y0: 365, k: 128.7, nose: "jet", ref: "the Cheyenne II three-view on doc8643.com, all three views traced; Piper figures: length 34 ft 8 in, span 42 ft 8 in over the tip tanks",
   top: flip([[1385, 363], [1378, 349], [1345, 335], [1250, 312], [1150, 290], [1062, 277], [1030, 257], [1000, 241], [960, 225], [920, 218], [600, 218], [500, 222], [370, 237], [200, 253], [105, 266]]),
@@ -3054,4 +3101,4 @@ const C441 = traced({
   extra: [tube(2.5, [[2.37, 0.16, 0.22, 0.23], [2.44, 0.14, 0.27, 0.3], [2.7, 0.09, 0.33, 0.39], [3.4, 0.03, 0.36, 0.44], [4.3, 0, 0.34, 0.41], [5.0, -0.05, 0.28, 0.33], [5.6, -0.09, 0.2, 0.21], [5.95, -0.11, 0.1, 0.1]], 0.85), mouth(2.5, 2.4, -0.09, 0.13, 0.05)],
   gear: { z: -1.22, nose: [1.2, 0.21, 1], main: [[4.98, 2.12, 0.27, 1]] },
 });
-export const LIGHT = [C404, LJ55, JS41, JS32, PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+export const LIGHT = [P32R, C72R, C82R, C77R, TRIN, BE24, O1, B732, C404, LJ55, JS41, JS32, PAY2, GALX, C441, C340, BE76, RV10, LJ25, PA30, RV8, DH82, BL8, HUSK, HAR, LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE10, BE9L, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];

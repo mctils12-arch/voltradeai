@@ -186,7 +186,7 @@ export function buildAircraft(sp0, hi = 1) {
       if (xh) { // handle, and the small window airliner doors have
         const zm = lerp(d.z0, d.z1, 0.5), hk = L < 9 ? 0.45 : 1, hs = d.s + d.w * (L < 9 ? 0.4 : 0.22), hz = a(L < 9 ? d.z0 + (d.z1 - d.z0) * 0.44 : zm), he = 0.05 * hk / r * 57.3;
         b.with({ c: hex("#6d747c"), mat: MAT.METAL, flags: FLAG.DECAL }, () => patch([[hs - 0.11 * hk, hz], [hs + 0.11 * hk, hz], [hs + 0.11 * hk, hz + he], [hs - 0.11 * hk, hz + he]], 1, 1, 0.016));
-        if (sp.fus.H > 3) b.with({ c: GLASSC, mat: MAT.WINDOW, flags: FLAG.DECAL }, () => oval(d.s, lerp(d.z0, d.z1, 0.74), 0.16, 0.24, 14, 0.018));
+        if (sp.fus.H > 3 && d.w > 0.6) b.with({ c: GLASSC, mat: MAT.WINDOW, flags: FLAG.DECAL }, () => oval(d.s, lerp(d.z0, d.z1, 0.74), 0.16, 0.24, 14, 0.018));
       }
     }
     // cheat line along the cabin, recoloured by a livery

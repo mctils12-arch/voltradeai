@@ -497,7 +497,7 @@ const fixed = (nose, main, zg0, r0, spats0 = true, tail) => ({ b, Y, hi }) => [0
   // wheel fairing: blunt in front, fullest a third of the way back, drawn out to an edge behind
   const pant = Array.from({ length: xh ? 19 : 9 }, (_, i) => { const u = (i / (xh ? 18 : 8)) ** 1.5; return [u * r * 4.7, r * 0.99 * Math.max(0.012, 5.2 * (0.5 * Math.sqrt(u) - 0.18 * u - 0.36 * u * u + 0.04 * u ** 3))]; });
   const one = (x, s, zt, xt) => {
-    b.with({ c: WHITE_ }, () => (Math.abs(x - xt) < 0.1 ? b.cyl([xt, Y(s), zt], [x, Y(s), zg + r], 0.045, xh ? 14 : 6) : b.wing([{ p: [xt, Y(s - 0.09), zt], chord: 0.2, t: 0.2, n: [0, 0, 1] }, { p: [x, Y(s - 0.06), zg + r * 1.2], chord: 0.13, t: 0.22, n: [0, 0, 1] }], { pts: xh ? 8 : 4, camber: 0 })));
+    b.with({ c: tail?.c ?? WHITE_ }, () => (Math.abs(x - xt) < 0.1 ? b.cyl([xt, Y(s), zt], [x, Y(s), zg + r], 0.045, xh ? 14 : 6) : b.wing([{ p: [xt, Y(s - 0.09), zt], chord: 0.2, t: 0.2, n: [0, 0, 1] }, { p: [x, Y(s - 0.06), zg + r * 1.2], chord: 0.13, t: 0.22, n: [0, 0, 1] }], { pts: xh ? 8 : 4, camber: 0 })));
     if (!hi) b.with({ c: hex("#15171a"), mat: MAT.MATTE }, () => b.cyl([x - wd / 2, Y(s), zg + r], [x + wd / 2, Y(s), zg + r], r, 6));
     else {
       b.with({ c: hex("#17191c"), mat: MAT.TYRE }, () => b.lathe([x, Y(s), zg + r], [1, 0, 0], tyre, xh ? 30 : 16));
