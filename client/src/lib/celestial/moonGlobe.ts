@@ -74,6 +74,8 @@ export interface MoonGlobe {
   heightM(lonDeg: number, latDeg: number): number;
   /** how tall a lander or rover stands in the last picture, CSS px; 0 while only its symbol does. */
   standing(c: MoonCraftSpot): number;
+  /** the camera is on its way to this craft: ask for its model now. */
+  warm(c: MoonCraftSpot): void;
   /** what each source on screen asks for; `short` = the notice that has to stand on the picture itself. */
   credits(): { text: string; short?: string }[];
   stats(): MoonGlobeStats;
@@ -590,13 +592,14 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   });
 
   // ── the landers and rovers ────────────────────────────────────────────────
-  let landers: MoonLanders | null = null, landersAsked = false, craftPx = 0;
+  let warmed = "", landers: MoonLanders | null = null, landersAsked = false, craftPx = 0;
   function askLanders(): void {
     if (landersAsked) return;
     landersAsked = true;
     (deps.loadLanders ?? (() => import("./moonLanders")))().then((m) => {
       if (disposed) return;
       landers = m.createMoonLanders(gl, deps.onUpdate);
+      if (warmed) landers.warm(warmed);
       deps.onUpdate();
     }).catch((err) => { console.warn("[moonGlobe] the 3D landers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
   }
@@ -822,6 +825,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     get ready() { return colorReady && u !== null && !disposed && !gl.isContextLost(); },
     // rises with the drawn ground, so the camera and the labels never jump when it arrives
     heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),   // the ground as drawn: beside a lander half a metre shows
+    warm(c) { warmed = c.model; if (landers) landers.warm(warmed); else askLanders(); },
     standing: (c) => landers?.standing(c) ?? 0,
     credits() {
       return [

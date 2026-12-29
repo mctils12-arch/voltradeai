@@ -304,6 +304,7 @@ import {
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
 import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { parkedRover } from "@/lib/celestial/moonCraft";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
 import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
@@ -3604,7 +3605,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetail({
       kind, spaceId, ...card, refresh: read,
       symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
-      actions: SPACE_VIEWS.filter((v) => v.view !== "inspect" || site || GROUND_BODIES.has(id)).map(({ view, label, title }) => ({
+      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
         label, title, space: view,
         run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
       })),

@@ -71,6 +71,8 @@ export interface MoonLanders {
   feet(): { c: MoonCraftSpot; h: number; ge: number; gn: number }[];
   /** height on the screen of the craft a site is known by, CSS px, when its model stands in the last picture; else 0. */
   standing(c: MoonCraftSpot): number;
+  /** ask for a model before the camera is near. */
+  warm(model: string): void;
   readonly loading: boolean;
   dispose(): void;
 }
@@ -198,6 +200,7 @@ export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => vo
     },
     feet: () => seen.map(({ c, at: { h, ge, gn } }) => ({ c, h, ge, gn })),
     standing: (c) => stood.get(c) ?? 0,
+    warm(model) { if (!meshes.has(model)) void ask(model); },
     get loading() { return busy > 0; },
     dispose(): void {
       if (disposed) return;

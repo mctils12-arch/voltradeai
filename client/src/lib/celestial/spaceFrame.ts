@@ -266,7 +266,7 @@ import { getApolloSitesPref } from "./apolloSites.js";
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
 import { mountMoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
-import { MODEL_M, craftFloorM, craftSizeM, liftM, siteCraft } from "./moonCraft.js";
+import { MODEL_M, craftFloorM, craftSizeM, liftM, parkedRover, siteCraft } from "./moonCraft.js";
 import {
   dragOverGround, goOver, groundUnder, holdGround, holdPoint, keepTurn, keepTurnShare, leanCeilingDeg, surfaceCamera,
   tiltWeight, type SurfacePose,
@@ -1472,8 +1472,8 @@ export interface ButtonCamera {
   reset(nowMs: number): void;
 }
 
-/** The views a card offers: the whole of it, close up, or going round it. */
-export type SpaceView = "fly" | "inspect" | "orbit";
+/** The views a card offers: the whole of it, close up, going round it, or beside the rover parked there. */
+export type SpaceView = "fly" | "inspect" | "orbit" | "rover";
 
 /** What the page writes about the picture: it used to be five lines on the canvas (owner, 2026-12-29: "Can you make it
  *  smaller like a hover and popup for the credits on the moon"). */
@@ -4484,11 +4484,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!moonGlobe) return { toDist: Math.max(MIN_ZOOM_RADII * R, (view === "inspect" ? 1.1 : 1.35) * R) };
     const ground = R + moonGlobe.heightM(site.lon, site.lat);
     const floor = floorDistM("moon", n) - pivotR("moon", n);
-    const craft = apolloSitesOn ? siteCraft(siteId) : undefined;
+    const craft = apolloSitesOn ? (view === "rover" ? parkedRover : siteCraft)(siteId) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
       // farther off in a narrow window, so the legs are not cut by its sides
       const { w, h } = cssSize(), mid = pivotR("moon", n), size = craftSizeM(craft) * Math.max(1, (0.8 * h) / Math.max(1, w));
-      return view === "inspect" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
+      return view !== "orbit" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
     }
     if (view === "inspect") return { toDist: ground + SITE_INSPECT_FLOORS * floor, toTilt: SITE_INSPECT_TILT_DEG };
     if (view === "orbit") return { toDist: ground + Math.max(SITE_ROUND_ALT_M, SITE_INSPECT_FLOORS * floor), toTilt: SITE_ROUND_TILT_DEG };
@@ -4499,7 +4499,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  notify the parent's site card. toDir/toDist given explicitly, so
    *  clamp to the zoom floor ourselves (beginFlight bypasses its arrival
    *  clamp when both are provided). */
-  const flyToSiteImpl = (siteId: string, view: SpaceView = "fly"): void => {
+  const flyToSiteImpl = (siteId: string, asked?: SpaceView): void => {
+    // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
+    // "It takes me a while to get down to the render").
+    const stands = apolloSitesOn ? siteCraft(siteId) : undefined, rover = asked === "rover" ? parkedRover(siteId) : undefined;
+    const view: SpaceView = asked === "rover" && !rover ? "inspect" : asked ?? (stands ? "inspect" : "fly");
     // MUST stay on the same array as the marker loop above — markers drawn
     // from one list and fly-to resolved from another is a silent no-op click.
     const site = LUNAR_SITES.find((s) => s.id === siteId);
@@ -4507,10 +4511,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const Zs = norm3(axisEclOfDate("moon", timeMs));
     const Xs = norm3(equatorNodeDirEclOfDate("moon", timeMs));
     const Ys = norm3(cross(Zs, Xs));
-    const n = normalFromLonLat(site.lon, site.lat, Xs, Ys, Zs, iauPrimeMeridianDeg("moon", timeMs));
+    const at = rover ?? site, n = normalFromLonLat(at.lon, at.lat, Xs, Ys, Zs, iauPrimeMeridianDeg("moon", timeMs));
     selectedSite = siteId;
+    if (stands && view !== "fly") moonGlobe?.warm(rover ?? stands);     // its model is asked for now, not on arrival
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    beginFlight("moon", { toDir: n, ...siteArrival(site.id, site, n, view), siteClaim: true, view });
+    beginFlight("moon", { toDir: n, ...siteArrival(site.id, at, n, view), siteClaim: true, view });
     opts.onFocusSite?.(siteId);
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body
@@ -4652,7 +4657,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         beginFlight(id, { view, toDir: n, toDist: radiusM(id) * BODY_INSPECT_RADII });
       } else beginFlight(id, { view });
     },
-    flyToSite(siteId: string, view: SpaceView = "fly"): void {
+    flyToSite(siteId: string, view?: SpaceView): void {
       flyToSiteImpl(siteId, view);
     },
     setSelectedSite(siteId: string | null): void {

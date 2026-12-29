@@ -6,6 +6,7 @@
 // 2017, lroc.im-ldi.com). A rover whose resting place is not published there (Yutu-2, Pragyan) is not drawn, and neither
 // is anything that crashed: nobody knows the shape of what is left. Those keep their symbol.
 import { LUNAR_SITES } from "./lunarMissions.ts";
+import { fmtMeters } from "../units.ts";
 import { MOON_RADIUS_M, PATCH_SEGS, lonLatToBody, type DrawTile, type Vec3 } from "./moonGlobeMath.ts";
 
 export interface MoonCraftSpot {
@@ -45,6 +46,8 @@ export const MOON_CRAFT: readonly MoonCraftSpot[] = [
 ];
 /** the one a site is known by: its lander, or the rover where the site is the rover's. */
 export const siteCraft = (siteId: string): MoonCraftSpot | undefined => MOON_CRAFT.find((c) => c.site === siteId);
+/** the rover parked near a site's lander, where there is one. */
+export const parkedRover = (siteId: string): MoonCraftSpot | undefined => { const own = MOON_CRAFT.filter((c) => c.site === siteId); return own[1]; };
 export const craftSizeM = (c: MoonCraftSpot): number => MODEL_M[c.model][0];
 
 const D2R = Math.PI / 180;
@@ -110,6 +113,11 @@ export function craftNote(siteId: string, uncertain: boolean): string | null {
   out.push(lm ? "The 3D lander is NASA's own model, at its real size." : c.model === "moon_change5" ? "The 3D lander is drawn by us from the mission's photos; its exact size is not published, so it is an estimate." : "The 3D model is drawn by us from its published size and the mission's photos.");
   if (lm || c.model === "moon_luna16" || c.model === "moon_change5") out.push("It is shown as it landed. The upper half took off again, and the lower half still stands there.");
   if (uncertain) out.push("Its exact spot was never found, so it stands at the reported one.");
+  const r = parkedRover(siteId);
+  if (r) {
+    const o = groundOffsetM(c.lon, c.lat, r.lon, r.lat), way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((Math.atan2(o.e, o.n) / D2R + 360) % 360) / 45) % 8];
+    out.push(`Its rover stands where it was parked, ${fmtMeters(Math.round(Math.hypot(o.e, o.n) / 10) * 10)} to the ${way}. Press Rover to go there.`);
+  }
   if (!c.faceKnown) out.push("Which way it faces is not known.");
   out.push("Very close up the ground's fine grain is drawn, not photographed.");
   return out.join(" ");

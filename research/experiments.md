@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.2019)
+- A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
+- New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
+- The model is asked for as the flight starts, not on arrival.
+- Tests: the tap, all four rovers (within 12 m, model asked for at the start), a site with nothing standing, a site with no rover.
+- **Not checked:** the wait on a real phone.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, on his phone at Apollo 12: "the feet are embedded in it's not like they're on the surface of the moon") [REPAIR] — THE LANDERS' FEET STAND ON THE GROUND ON EVERY CHIP (client/src/lib/celestial/{moonGlobe,moonGlobeMath,moonCraft,moonLanders}.ts) (v1.0.2018)
 - **Cause 1, reproduced.** Ground heights are half floats on the chip. Where a chip also rounds what it blends out of them, the ground goes in steps of 1.7 m while the craft was set on the exact height, so it stood up to 0.8 m deep or over the ground. Drawn with that rounding put in by hand, Apollo 14's feet and shadow vanished into the ground. That a phone does this is inferred, not measured on one.
 - **Cause 2, reproduced.** Near the pole (IM-1, IM-2) the phone's budget of ground pieces ran out before the ones under the lander were cut fine, and it stood on a piece 40 km wide.
