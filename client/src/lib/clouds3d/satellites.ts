@@ -1,0 +1,262 @@
+// satellites - the two pictures from space: NOAA's hourly mosaic of the whole
+// world, and the 2 km close-up of the Americas from GOES every 10 minutes.
+// Both are turned from "what the satellite sees" into "what stands over each
+// spot of ground" (a tall cloud seen from the side appears 15 km off).
+//
+// Pure except for the fetch that is passed in.
+
+import { NX, NY, TK0, TK_N, TK_STEP, sampleGrid, topTable, type Air } from "./air.ts";
+import { listStore, type FetchLike } from "./bytes.ts";
+import { BASE_FROM, M_STEP, TAU_MAX, cloudChance, columnOf, condensesAt, depthFromTemps, kelvinOf, topOf, type Column, type Seen } from "./column.ts";
+import { MOSAIC, cubeDir, frameDir, lonLatOf, mosaicAt, nearestSatellite, scanOf, seemsAt, type Frame } from "./geo.ts";
+import { chunksIn, openDataset, pagedReader, readChunks } from "./h5.ts";
+
+const HOUR = 3_600_000;
+const p2 = (n: number): string => String(n).padStart(2, "0");
+const ymd = (ms: number, sep = ""): string => { const d = new Date(ms); return [d.getUTCFullYear(), p2(d.getUTCMonth() + 1), p2(d.getUTCDate())].join(sep); };
+
+// ── the world, once an hour ─────────────────────────────────────────────────
+
+const MOSAIC_HOST = "https://noaa-gmgsi-pds.s3.amazonaws.com";
+export interface Mosaic { atMs: number; ir: Uint8Array; wv: Uint8Array; bytes: number }
+
+/** The newest hour whose infrared and water vapour pictures are both up. */
+export async function loadMosaic(atMs: number, get: FetchLike): Promise<Mosaic> {
+  const first = Math.floor(atMs / HOUR) * HOUR;
+  let last: unknown = null;
+  for (let i = 0; i < 6; i++) {
+    const ms = first - i * HOUR, dir = `${ymd(ms, "/")}/${p2(new Date(ms).getUTCHours())}/`;
+    try {
+      const [ir, wv] = await Promise.all(["GMGSI_LW", "GMGSI_WV"].map((k) => listStore(MOSAIC_HOST, `${k}/${dir}`, get)));
+      if (!ir.length || !wv.length) continue;
+      const [a, b] = await Promise.all([ir[ir.length - 1], wv[wv.length - 1]].map((f) => readMosaic(`${MOSAIC_HOST}/${f.key}`, f.size, get)));
+      return { atMs: ms, ir: a.dots, wv: b.dots, bytes: a.bytes + b.bytes };
+    } catch (e) { if ((e as Error)?.name === "AbortError") throw e; last = e; }
+  }
+  throw last instanceof Error ? last : new Error("no world satellite picture in the last six hours");
+}
+
+/** The whole numbers 0..255 the file keeps as 32-bit floats; 0 = no data. */
+export async function readMosaic(url: string, size: number, get: FetchLike): Promise<{ dots: Uint8Array; bytes: number }> {
+  const read = pagedReader(url, size, get), set = await openDataset(read, "data");
+  const [, h, w] = set.dims;
+  if (h !== MOSAIC.h || w !== MOSAIC.w || set.bytes !== 4 || !set.shuffle) throw new Error("world picture is not the kind expected");
+  const dots = new Uint8Array(w * h), chunks = await chunksIn(read, set, [0, 0, 0], set.dims);
+  const bytes = await readChunks(url, set, chunks, get, (c, b, n) => {
+    // shuffled: all first bytes, all second ones... only the top two say anything about a whole number under 256
+    const hi = b.subarray(n * 3), lo = b.subarray(n * 2, n * 3), [, ch, cw] = set.chunk, [, y0, x0] = c.offset;
+    for (let y = 0; y < ch && y0 + y < h; y++) for (let x = 0, i = y * cw, o = (y0 + y) * w + x0; x < cw && x0 + x < w; x++, i++, o++) {
+      const e = (hi[i] << 1) | (lo[i] >> 7); // sign and exponent; a missing dot is negative
+      dots[o] = e >= 256 || e < 127 ? 0 : Math.min(255, (1 + (lo[i] & 127) / 128) * 2 ** (e - 127));
+    }
+  });
+  return { dots, bytes };
+}
+
+const mosaicDot = (g: Uint8Array, lon: number, lat: number): number => {
+  const [x, y] = mosaicAt(lon, lat), x0 = Math.floor(x), y0 = Math.floor(y);
+  if (y0 < 0 || y0 >= MOSAIC.h - 1) return 0;
+  const xa = x0 % MOSAIC.w, xb = (x0 + 1) % MOSAIC.w, r = y0 * MOSAIC.w, s = r + MOSAIC.w, a = g[r + xa], b = g[r + xb], c = g[s + xa], d = g[s + xb];
+  if (!a || !b || !c || !d) return a || b || c || d;
+  const fx = x - x0, fy = y - y0;
+  return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+};
+
+/** Everything the columns are worked out from, held by the worker while the layer is on. */
+export class Sky {
+  readonly tops: Float32Array;
+  readonly air: Air;
+  readonly mosaic: Mosaic;
+  constructor(air: Air, mosaic: Mosaic) { this.air = air; this.mosaic = mosaic; this.tops = topTable(air); }
+
+  /** height (m) where the air over a spot is as cold as this */
+  heightOf(lon: number, lat: number, k: number): number {
+    const x = ((lon % 360) + 360) % 360, y = Math.min(NY - 1, Math.max(0, 90 - lat)), x0 = Math.floor(x), y0 = Math.min(NY - 2, Math.floor(y)), fx = x - x0, fy = y - y0;
+    const j = Math.min(TK_N - 1.001, Math.max(0, (k - TK0) / TK_STEP)), j0 = Math.floor(j), fj = j - j0;
+    const t = this.tops, r = y0 * NX, a = (r + x0) * TK_N + j0, b = (r + ((x0 + 1) % NX)) * TK_N + j0, d = NX * TK_N; // d: one row south
+    const one = (t[a] * (1 - fx) + t[b] * fx) * (1 - fy) + (t[a + d] * (1 - fx) + t[b + d] * fx) * fy;
+    return one + fj * ((t[a + 1] * (1 - fx) + t[b + 1] * fx) * (1 - fy) + (t[a + d + 1] * (1 - fx) + t[b + d + 1] * fx) * fy - one);
+  }
+
+  /** What the model says about a spot. */
+  under(lon: number, lat: number): Under {
+    const f = this.air.fields, ground = Math.max(0, sampleGrid(f.ground, lon, lat));
+    return {
+      skin: sampleGrid(f.tSkin, lon, lat), air2: sampleGrid(f.t2, lon, lat), land: sampleGrid(f.land, lon, lat), ground,
+      low: sampleGrid(f.low, lon, lat) / 100, mid: sampleGrid(f.mid, lon, lat) / 100, high: sampleGrid(f.high, lon, lat) / 100,
+      base: ground + condensesAt(sampleGrid(f.t2, lon, lat), sampleGrid(f.td2, lon, lat)), // where low cloud would start
+    };
+  }
+
+  private look(u: Under, atLon: number, atLat: number): Seen & { some: boolean } {
+    const ir = mosaicDot(this.mosaic.ir, atLon, atLat), wv = mosaicDot(this.mosaic.wv, atLon, atLat);
+    return { ...u, some: ir > 0, ir: kelvinOf(ir), wv: wv > 0 ? kelvinOf(wv) : 240 };
+  }
+
+  /** The cloud the world mosaic shows over a spot. */
+  world(lon: number, lat: number, u: Under = this.under(lon, lat)): { topM: number; depth: number; chance: number; modelled: boolean } {
+    if (Math.abs(lat) < MOSAIC.latMax - 0.1) {
+      let s = this.look(u, lon, lat), top = 0;
+      if (s.some) {
+        // the cloud over this spot is seen beside it: look there, by its own height
+        for (let i = 0; i < 2; i++) {
+          top = topOf(s, this.heightOf(lon, lat, s.ir), s.wv < 246 ? this.heightOf(lon, lat, s.wv) : 0);
+          if (i === 1 || top < 1500) break;
+          const [x, y] = seemsAt(nearestSatellite(lon), lon, lat, top);
+          if (Math.abs(y) > MOSAIC.latMax - 0.1) break;
+          s = this.look(u, x, y);
+        }
+        return { topM: top, depth: depthFromTemps(s, top), chance: cloudChance(s), modelled: false };
+      }
+    }
+    // no satellite looks at the poles from above the equator: the model's own cloud there
+    const top = u.high > 0.4 ? 7500 : u.mid > 0.4 ? 4500 : 1800;
+    return { topM: Math.max(u.ground + 800, top), depth: 3 + 8 * u.mid + 4 * u.low, chance: 0.4 + 0.45 * Math.max(u.low, u.mid, u.high * 0.8), modelled: true };
+  }
+}
+
+export interface Under { skin: number; air2: number; land: number; ground: number; low: number; mid: number; high: number; base: number }
+const KEYS = ["skin", "air2", "land", "ground", "low", "mid", "high", "base"] as const;
+/** The model over a picture of n x n dots, worked out at every 8th dot and read between them: its own dots are 60 miles apart. */
+function lattice(sky: Sky, n: number, at: (u: number, v: number) => [number, number]): (x: number, y: number) => Under {
+  const m = Math.ceil(n / 8) + 1, g = KEYS.map(() => new Float32Array(m * m));
+  for (let j = 0, o = 0; j < m; j++) for (let i = 0; i < m; i++, o++) { const u = sky.under(...at((i * 8 + 0.5) / n, (j * 8 + 0.5) / n)); KEYS.forEach((k, q) => { g[q][o] = u[k]; }); }
+  const out = { skin: 0, air2: 0, land: 0, ground: 0, low: 0, mid: 0, high: 0, base: 0 };
+  return (x, y) => {
+    const i = x >> 3, j = y >> 3, fx = (x & 7) / 8, fy = (y & 7) / 8, a = j * m + i, b = a + m, wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy), wc = (1 - fx) * fy, wd = fx * fy;
+    for (let q = 0; q < 8; q++) { const v = g[q]; out[KEYS[q]] = v[a] * wa + v[a + 1] * wb + v[b] * wc + v[b + 1] * wd; }
+    return out;
+  };
+}
+
+const put = (out: Uint8Array, o: number, topM: number, look: number, baseM: number, under: number): void => {
+  out[o] = Math.min(255, Math.round(topM / M_STEP)); out[o + 1] = Math.min(255, Math.round((look / TAU_MAX) * 255));
+  out[o + 2] = Math.min(255, Math.round(baseM / M_STEP)); out[o + 3] = Math.min(255, Math.round(under * 255));
+};
+
+/**
+ * One face of the world's cube: top, density, base, low cloud underneath.
+ * Clear dots carry the height low cloud would have, so an edge between clear
+ * and cloud thins out instead of sloping down to the ground.
+ */
+export function worldFace(sky: Sky, face: number, n: number): Uint8Array {
+  const out = new Uint8Array(n * n * 4), at = (u: number, v: number): [number, number] => lonLatOf(cubeDir(face, u * 2 - 1, v * 2 - 1)), model = lattice(sky, n, at);
+  for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) {
+    const [lon, lat] = at((x + 0.5) / n, (y + 0.5) / n), u = model(x, y), w = sky.world(lon, lat, u), c = columnOf(w.topM, w.depth, w.chance, u.base, u.ground, u.low, false);
+    if (c.look > 0) put(out, o, c.topM, c.look, c.baseM, c.under); else put(out, o, u.base + 500, 0, u.base, 0);
+  }
+  return out;
+}
+/** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes. */
+export function lowFace(sky: Sky, face: number, n: number): Uint8Array {
+  const out = new Uint8Array(n * n * 4);
+  for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) {
+    const [lon, lat] = lonLatOf(cubeDir(face, ((x + 0.5) / n) * 2 - 1, ((y + 0.5) / n) * 2 - 1)), u = sky.under(lon, lat);
+    [u.base, u.ground, sky.heightOf(lon, lat, 273.15)].forEach((v, i) => { out[o + i] = Math.min(255, Math.max(0, Math.round(v / M_STEP))); });
+    out[o + 3] = 255;
+  }
+  return out;
+}
+
+// ── the Americas, 2 km, every 10 minutes ────────────────────────────────────
+
+export interface GoesFile { host: string; name: string; subLon: number; key: string; size: number; atMs: number }
+export const GOES = [
+  { host: "https://noaa-goes19.s3.amazonaws.com", name: "GOES-19", subLon: -75, west: -106, east: -20 },
+  { host: "https://noaa-goes18.s3.amazonaws.com", name: "GOES-18", subLon: -137, west: -180, east: -106 },
+] as const;
+/** the satellite that sees a spot from high enough up, or none */
+export const goesFor = (lon: number, lat: number): (typeof GOES)[number] | null => (Math.abs(lat) > 60 ? null : GOES.find((g) => lon >= g.west && lon < g.east) ?? null);
+
+/** start of a scan, from its file name: s + year, day of the year, hour, minute, second, tenth */
+export const scanMs = (key: string): number => { const m = /_s(\d{4})(\d{3})(\d{2})(\d{2})(\d{2})/.exec(key); return m ? Date.UTC(+m[1], 0, 1, +m[3], +m[4], +m[5]) + (+m[2] - 1) * 86_400_000 : NaN; };
+
+/** Newest scan of each product that both have. */
+export async function newestGoes(sat: (typeof GOES)[number], atMs: number, get: FetchLike): Promise<{ height: GoesFile; depth: GoesFile } | null> {
+  for (const ms of [atMs, atMs - HOUR]) {
+    const d = new Date(ms), doy = Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1, dir = `${d.getUTCFullYear()}/${String(doy).padStart(3, "0")}/${p2(d.getUTCHours())}/`;
+    const [h, c] = await Promise.all(["ABI-L2-ACHA2KMF", "ABI-L2-CODF"].map((p) => listStore(sat.host, `${p}/${dir}`, get)));
+    for (const f of [...h].reverse()) {
+      const t = scanMs(f.key), twin = c.find((x) => scanMs(x.key) === t);
+      if (!twin || t > atMs) continue;
+      const of = (s: { key: string; size: number }): GoesFile => ({ host: sat.host, name: sat.name, subLon: sat.subLon, key: s.key, size: s.size, atMs: t });
+      return { height: of(f), depth: of(twin) };
+    }
+  }
+  return null;
+}
+
+/** A window of a satellite's own grid: whole chunks, 65535 = nothing there. */
+interface Patch { x0: number; y0: number; w: number; h: number; v: Uint16Array; step: number; bytes: number }
+async function readPatch(f: GoesFile, name: string, step: number, box: [number, number, number, number], get: FetchLike): Promise<Patch> {
+  const url = `${f.host}/${f.key}`, read = pagedReader(url, f.size, get), set = await openDataset(read, name), [H, W] = set.dims, [ch, cw] = set.chunk;
+  if (set.bytes !== 2 || !set.shuffle || Math.round(0.303744 / step) !== W) throw new Error(`${name}: not the kind expected`);
+  const col = (a: number): number => (a + 0.151872) / step, lo = [Math.max(0, Math.floor(col(-box[3]) / ch) * ch), Math.max(0, Math.floor(col(box[0]) / cw) * cw)];
+  const hi = [Math.min(H, Math.ceil(col(-box[2]) / ch) * ch), Math.min(W, Math.ceil(col(box[1]) / cw) * cw)], w = hi[1] - lo[1], h = hi[0] - lo[0];
+  if (w <= 0 || h <= 0) return { x0: 0, y0: 0, w: 0, h: 0, v: new Uint16Array(0), step, bytes: 0 };
+  const v = new Uint16Array(w * h).fill(65535);
+  const bytes = await readChunks(url, set, await chunksIn(read, set, lo, hi), get, (c, b, n) => {
+    for (let y = 0; y < ch && c.offset[0] + y < hi[0]; y++) for (let x = 0, i = y * cw, o = (c.offset[0] + y - lo[0]) * w + c.offset[1] - lo[1]; x < cw && c.offset[1] + x < hi[1]; x++, i++, o++) v[o] = b[i] | (b[n + i] << 8);
+  });
+  return { x0: lo[1], y0: lo[0], w, h, v, step, bytes };
+}
+const patchAt = (p: Patch, a: readonly [number, number]): number => {
+  const x = Math.floor((a[0] + 0.151872) / p.step) - p.x0, y = Math.floor((0.151872 - a[1]) / p.step) - p.y0;
+  return x < 0 || y < 0 || x >= p.w || y >= p.h ? 65535 : p.v[y * p.w + x];
+};
+/** metres and optical depth per stored step, as NOAA fixes them for these files */
+export const HT_STEP = 0.3052037, COD_STEP = 0.00244163;
+
+export interface CloseUp { frame: Frame; n: number; atMs: number; name: string; bytes: number; height: Patch; depth: Patch; subLon: number }
+
+/** Reads the part of both files that a frame needs. */
+export async function loadCloseUp(files: { height: GoesFile; depth: GoesFile }, frame: Frame, n: number, get: FetchLike): Promise<CloseUp> {
+  const { subLon, name, atMs } = files.height, box: [number, number, number, number] = [9, -9, 9, -9];
+  for (let j = 0; j <= 16; j++) for (let i = 0; i <= 16; i++) {
+    const [lon, lat] = lonLatOf(frameDir(frame, i / 16, j / 16));
+    for (const h of [0, 18000]) { const s = scanOf(subLon, lon, lat, h); if (s) { box[0] = Math.min(box[0], s[0]); box[1] = Math.max(box[1], s[0]); box[2] = Math.min(box[2], s[1]); box[3] = Math.max(box[3], s[1]); } }
+  }
+  if (box[0] > box[1]) throw new Error("the satellite does not see this place");
+  const [height, depth] = await Promise.all([readPatch(files.height, "HT", 0.000056, box, get), readPatch(files.depth, "COD", 0.000112, box, get)]);
+  return { frame, n, atMs, name, bytes: height.bytes + depth.bytes, height, depth, subLon };
+}
+
+/** measured cloud bases near a spot: metres above the sea and how much to trust them here, 0..1 */
+export type BaseField = (lon: number, lat: number) => { base: number; trust: number } | null;
+
+const depthAt = (p: Patch, a: readonly [number, number]): number => {
+  // read between its 4 km dots where all four are there, so the picture has no steps
+  const x = (a[0] + 0.151872) / p.step - 0.5 - p.x0, y = (0.151872 - a[1]) / p.step - 0.5 - p.y0, x0 = Math.floor(x), y0 = Math.floor(y);
+  if (x0 < 0 || y0 < 0 || x0 >= p.w - 1 || y0 >= p.h - 1) return NaN;
+  const o = y0 * p.w + x0, q = p.v[o], b = p.v[o + 1], c = p.v[o + p.w], d = p.v[o + p.w + 1], fx = x - x0, fy = y - y0;
+  if (q === 65535 || b === 65535 || c === 65535 || d === 65535) { const v = patchAt(p, a); return v === 65535 ? NaN : v * COD_STEP; }
+  return ((q * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy) * COD_STEP;
+};
+
+export interface Spot extends Column { depth: number; trust: number; modelled: boolean }
+/** The cloud over one spot of a close-up; without a close-up, or where that satellite can't see, the world mosaic's. */
+export function closeColumn(sky: Sky, c: CloseUp | null, bases: BaseField | null, lon: number, lat: number, u: Under = sky.under(lon, lat)): Spot {
+  const m = bases?.(lon, lat) ?? null, low = m ? u.base + (m.base - u.base) * m.trust : u.base, w = sky.world(lon, lat, u);
+  let { topM: top, depth, chance, modelled } = w;
+  if (c) {
+    let raw = 65535, h = 0, at: [number, number] | null = null;
+    // from the ground up to where the cloud stands: three looks settle on the dot that really is over this spot
+    for (let i = 0; i < 3; i++) { at = scanOf(c.subLon, lon, lat, h); const v = at ? patchAt(c.height, at) : 65535; if (v === 65535) break; raw = v; h = v * HT_STEP; }
+    if (at) {
+      modelled = false; chance = raw === 65535 ? 0 : 1;
+      if (raw !== 65535) { const d = depthAt(c.depth, at); top = raw * HT_STEP; if (d > 0) depth = Math.max(0.3, d < depth && top > 7000 ? (d + depth) / 2 : d); }
+    }
+  }
+  return { ...columnOf(top, depth, chance, low, u.ground, u.low, !!m && m.trust > 0.35), depth, trust: m?.trust ?? 0, modelled };
+}
+
+/** The close-up as the picture the graphics chip reads (like worldFace), and beside it how sure each base is. */
+export function closePicture(sky: Sky, c: CloseUp | null, bases: BaseField | null, frame: Frame, n: number): { dots: Uint8Array; sure: Uint8Array } {
+  const dots = new Uint8Array(n * n * 4), sure = new Uint8Array(n * n), at = (u: number, v: number): [number, number] => lonLatOf(frameDir(frame, u, v)), model = lattice(sky, n, at);
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+    const [lon, lat] = at((x + 0.5) / n, (y + 0.5) / n), u = model(x, y), k = closeColumn(sky, c, bases, lon, lat, u);
+    if (k.look > 0) put(dots, i * 4, k.topM, k.look, k.baseM, k.under); else put(dots, i * 4, u.base + 500, 0, u.base, 0);
+    sure[i] = k.from === BASE_FROM.airport ? 255 * k.trust : 0;
+  }
+  return { dots, sure };
+}
