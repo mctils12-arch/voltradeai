@@ -1,11 +1,15 @@
 # Railway "watch paths" of the voltradeai service (Settings > Build).
-# A release whose changed files are all skipped here starts no deployment, so
-# the site, the bot and the scheduled jobs keep running.
+# A release whose changed files are all skipped here starts no deployment of the
+# main server, so the bot, its orders and the scheduled jobs keep running.
 #
 # The setting lives in Railway, not in railway.json (frozen); this file is its
 # copy, line for line without the comments. server/watchPatterns.test.ts holds
-# it against what the site is really built from. Change the test's findings
+# it against what the server is really built from. Change the test's findings
 # here first, then the setting.
+#
+# It is also what "the same server code" means: script/pageRelease.ts hashes
+# every file this list deploys, and a new page is only shown by a server whose
+# hash is the same (server/pageRelease.ts).
 #
 # HOW IT READS: gitignore style, last match wins. The first line takes every
 # file, so a new folder nobody listed DOES deploy. Only what is named after it
@@ -20,6 +24,15 @@
 !/ci/**
 !/ops/**
 !/scripts/**
+# the page: built and handed over by the page server (railway_page_watch_patterns.txt).
+# vite.config.ts is not here: the server bundle holds it (server/vite.ts, development only)
+!/client/**
+!/attached_assets/**
+!/tailwind.config.ts
+!/postcss.config.js
+!/components.json
+!/Dockerfile.page
+!/server/pageServer.ts
 # tests
 !/**/*.test.ts
 !/**/*.test.tsx
