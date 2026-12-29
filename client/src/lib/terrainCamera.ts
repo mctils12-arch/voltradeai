@@ -24,6 +24,14 @@
 // over relief the view jumped by the height difference of the old and the new
 // centre.
 //
+// A CENTRE THAT IS NOT ON THE GROUND (2026-12-29). The satellite camera holds the centre at the craft's height and goes
+// under it. This guard took that centre for a spot on the ground: past the horizon it found the camera "underground" and
+// jumped the map to a flat view at sea level, the satellite camera put its own back on the next frame, and the jump's
+// 'moveend' called the guard again. A wrong picture every 120 ms, all its tiles loaded and thrown away each time, for as
+// long as the view stayed there: the owner saw flicker, then a page that no longer answered. So while the globe's centre
+// is raised the guard stands aside (the satellite camera has its own floor, craftPose.rangeUnderKm), and a centre someone
+// holds at a height of their own (a followed plane, ship or helicopter) is judged, and jumped, at that height.
+//
 // HOW IT ATTACHES. One instance method on this map is replaced (the guard
 // above, called once per camera update by MapLibre itself, so this adds no
 // map-event camera work), 'moveend' releases the stuck freeze, and the
@@ -31,6 +39,8 @@
 // debounced. dispose() puts everything back. If a MapLibre upgrade moves any
 // of the internals, install returns null and the map behaves as stock;
 // terrainCamera.test.ts pins them against the installed build.
+
+import { isGlobeCenterElevationActive } from "./orbital/globeCenterElevation";
 
 export interface LngLatLike { lng: number; lat: number }
 
@@ -113,6 +123,8 @@ export interface CameraMapLike {
   terrain?: TerrainLike | null;
   transform: TransformLike;
   _elevationFreeze?: boolean;
+  /** false: whoever follows a craft sets the centre's height */
+  _centerClampedToGround?: boolean;
   _elevateCameraIfInsideTerrain?: Guard;
   handlers?: { isActive?: () => boolean };
   getTerrain?(): { source?: string } | null;
@@ -177,14 +189,14 @@ export function installTerrainCamera(map: CameraMapLike, settleMs = 120): (() =>
 
   const lift = (tr: TransformLike): { pitch?: number; zoom?: number } => {
     const terrain = map.terrain;
-    if (!terrain) return {};
+    if (!terrain || isGlobeCenterElevationActive()) return {};
     patchRecalculate(tr);
     const LngLat = tr.center.constructor as new (lng: number, lat: number) => LngLatLike;
     const pose = poseOf(tr);
     const under = underCamera(pose);
-    // Mid-gesture the centre height is held on purpose; otherwise MapLibre
+    // Mid-gesture, or following a craft, the centre height is held on purpose; otherwise MapLibre
     // sets it to the ground on the next frame, so judge with that value.
-    const centerElev = map._elevationFreeze ? tr.elevation : terrain.getElevationForLngLatZoom(tr.center, tr.tileZoom);
+    const centerElev = map._elevationFreeze || map._centerClampedToGround === false ? tr.elevation : terrain.getElevationForLngLatZoom(tr.center, tr.tileZoom);
     const ground = terrain.getElevationForLngLatZoom(new LngLat(under.lng, under.lat), tr.tileZoom);
     return liftCamera(pose, centerElev, ground) ?? {};
   };
@@ -198,9 +210,10 @@ export function installTerrainCamera(map: CameraMapLike, settleMs = 120): (() =>
     if (timer != null) return;
     timer = setTimeout(() => {
       timer = null;
-      if (!map.terrain || !atRest()) return;
+      if (!map.terrain || !atRest() || isGlobeCenterElevationActive()) return;
       map._elevationFreeze = false;
-      if (lift(map.transform).zoom !== undefined) map.jumpTo({}); // runs the guard above
+      // runs the guard above; a jump without a height puts the centre on the ground
+      if (lift(map.transform).zoom !== undefined) map.jumpTo(map._centerClampedToGround === false ? { elevation: map.transform.elevation } : {});
     }, settleMs);
   };
   const onMoveEnd = () => { if (map.terrain) settle(); };
