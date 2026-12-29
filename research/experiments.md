@@ -129217,3 +129217,10 @@ NOT CHECKED: a browser. The graphics chip's time doesn't change.
 FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
 ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, 18:22Z: "let's implement that today") [PRODUCT] — The price bars route can be asked for a first day (server/alpacaFeed.ts, server/bot.ts)
+**Found.** `/api/bot/bars` passes no start to Alpaca, whose documented default is the current day, so a chart of a month or a year has nothing to draw. The stock page (client/src/stock) needs both.
+**Built.** An optional `?start=YYYY-MM-DD`, passed on only when it is a real day. Without it the request is the same as before, character for character, so the bot page's charts don't change. Still owner only, still the IEX feed. No order, sizing or signal code reads this route.
+**Checked.** server/alpacaFeed.test.ts, server/optionSymbolStreamSubscribe.test.ts. **Not checked:** the live answer from Alpaca.
+**Rollback:** revert; the stock page's longer ranges then say that the history isn't connected.
+STARVED: no.

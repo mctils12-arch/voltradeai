@@ -32,6 +32,14 @@ export function resolveHistoricalBarsFeed(env: string | undefined): string {
   return v && v !== "delayed_sip" ? v : "sip";
 }
 
+/** The `&start=` part of a bars request from a route's `?start=YYYY-MM-DD`, or "" when none (or something else) was
+ *  asked for. Without a start Alpaca's bars begin at the current day, so a longer chart has to name its first day. */
+export function barsStartParam(start: unknown): string {
+  if (typeof start !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return "";
+  const t = Date.parse(`${start}T00:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === start ? `&start=${start}` : "";
+}
+
 // Alpaca signals failure as {message: "..."} (usually with non-2xx, but the
 // snapshots endpoint has returned 200 error bodies). Returns the error
 // message when the response is an error, null when it's real data.

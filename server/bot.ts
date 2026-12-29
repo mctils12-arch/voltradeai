@@ -129,6 +129,7 @@ import { buildExitFillPayload, type ExitFillArgs } from "./exitFill";
 import { runLadder, ladderConfigFromEnv, ladderQuoteFromAlpaca, BACKSTOP_LADDER_QUOTE_TIMEOUT_MS, type LadderQuote, type LadderSubmit } from "./limitLadder";
 import { AUDIT_PREFIX_MAX, AUDIT_PRUNE_EVERY_INSERTS, countAuditLog, ensureAuditSchema, parseAuditPrefix, parseAuditSince, pruneAuditLog, queryAuditLog, type AuditRow } from "./auditRetention";
 import { parseHistoryDay, readScanTimingHistory, scanTimingDataDirs } from "./scanTimingHistory";
+import { barsStartParam } from "./alpacaFeed";
 import { buildEntryFillPayload, confirmedEntryFill, isTerminalOrderStatus, syntheticSlippagePct, type AlpacaOrderFill, type EntryFillArgs } from "./entryFill";
 import { planEtfOrder, etfMaxHoldExceeded, ETF_MAX_HOLD_DAYS } from "./etfSubstitution";
 import { isEntryShadowed, entryShadowStatus, ShadowEntryBook, shadowEntryAuditLine, SHADOW_ORDER_STATUS, SHADOW_REPEAT_DECISION, type NodeShadowEntry, type EntrySleeve } from "./entryShadow";
@@ -5524,7 +5525,7 @@ print(json.dumps(insider_cusum_probe.run_probe()))
       // 2026-07-18, compiled in alpaca_feed.py bars_feed(): delayed_sip is
       // a real-time-tape delay concept, not a bars-endpoint feed value).
       // iex is the always-accepted value for bars, per that precedent.
-      const url = `https://data.alpaca.markets/v2/stocks/${String(ticker).toUpperCase()}/bars?timeframe=${tf}&limit=${limit}&adjustment=split&feed=iex`;
+      const url = `https://data.alpaca.markets/v2/stocks/${String(ticker).toUpperCase()}/bars?timeframe=${tf}&limit=${limit}${barsStartParam(req.query.start)}&adjustment=split&feed=iex`;
       const r = await fetch(url, {
         headers: {
           "APCA-API-KEY-ID": ALPACA_KEY,
