@@ -13,6 +13,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
+import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
@@ -28,6 +29,19 @@ export const SENSOR_KIND_LABEL: Readonly<Record<SensorKind, string>> = {
   mooring: "Research mooring with sea-floor / sub-surface instruments",
   sosus: "Cold War SOSUS shore station (historical, declassified)",
 };
+
+/** What the map writes under a symbol once zoomed in. */
+export const SENSOR_KIND_NAME: Readonly<Record<SensorKind, string>> = {
+  float: "Float", glider: "Glider", pressure: "Tsunami sensor", hydrophone: "Listening station",
+  observatory: "Sea-floor lab", mooring: "Mooring", sosus: "Cold War station",
+};
+/** The legend: the same name first, then what it is. */
+export const SENSOR_KIND_LEGEND: Readonly<Record<SensorKind, string>> = {
+  float: "Float (Argo, where it last surfaced)", glider: "Glider (last report)", pressure: "Tsunami sensor (DART, on the sea floor)",
+  hydrophone: "Listening station (CTBTO, nominal place)", observatory: "Sea-floor lab (cabled observatory)",
+  mooring: "Mooring (research instruments on a line)", sosus: "Cold War station (SOSUS, closed, declassified)",
+};
+export const SENSOR_NAMES_FROM = 6.5;
 
 export const SENSOR_KIND_ICON: Readonly<Record<SensorKind, string>> = {
   float: "vt-argo-float",
@@ -90,20 +104,25 @@ export function sensorColorExpression(): unknown[] {
   return ["match", ["get", "k"], ...SENSOR_KIND_ORDER.flatMap((k) => [k, SENSOR_KIND_COLOR[k]]), SENSOR_KIND_COLOR.float];
 }
 
-/** One symbol layer. Floats (~4,400) are small and let collide below z4 so
- *  the fixed stations stay readable; the fixed kinds always draw. */
+/** One symbol layer, hidden from far out (farPoints.ts), named from SENSOR_NAMES_FROM. Floats (~4,400) are smaller and thin out where they crowd, so
+ *  the ocean under them stays readable; the fixed stations are placed first. */
 export function sensorLayerDef(): Record<string, unknown> {
   return {
     id: OCEAN_SENSORS_LAYER_ID, type: "symbol", source: OCEAN_SENSORS_SOURCE_ID,
     layout: {
       "icon-image": sensorIconExpression(),
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 1, ["match", ["get", "k"], "float", 0.22, 0.34], 6, ["match", ["get", "k"], "float", 0.38, 0.5], 10, 0.62],
-      // placement (not data-driven in the style spec): below z4 symbols may not overlap, and the sort key places
-      // the fixed stations before the floats, so a float yields where they collide; from z4 everything draws
-      "icon-allow-overlap": ["step", ["zoom"], false, 4, true],
-      "symbol-sort-key": ["match", ["get", "k"], "float", 2, 1],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "k"], "float", 0.4, 0.52], 6, ["match", ["get", "k"], "float", 0.52, 0.64], 10, 0.72],
+      // placement (not data-driven in the style spec): symbols keep a gap that closes as you zoom in, and the sort key
+      // places the fixed stations before the floats, so a float yields where they collide; from z6.5 everything draws
+      "icon-padding": ["interpolate", ["linear"], ["zoom"], 3, 14, 5, 6, 6.5, 0],
+      "icon-allow-overlap": ["step", ["zoom"], false, 6.5, true],
+      // a key of its own for each symbol makes maplibre draw them one by one where they may overlap, outline then plate,
+      // so a plate lying on another keeps its dark picture instead of showing the plate below through it
+      "symbol-sort-key": ["+", ["match", ["get", "k"], "float", 2, 1], ["/", ["get", "i"], 10000]],
+      "text-field": ["step", ["zoom"], "", SENSOR_NAMES_FROM, ["match", ["get", "k"], ...SENSOR_KIND_ORDER.flatMap((k) => [k, SENSOR_KIND_NAME[k]]), ""]],
+      "text-font": ["Open Sans Semibold"], "text-size": 11.5, "text-anchor": "top", "text-offset": [0, 1.25], "text-optional": true,
     },
-    paint: { "icon-color": sensorColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
+    paint: { "icon-color": sensorColorExpression(), "icon-halo-color": "#07101f", "icon-halo-width": 2, "text-color": "#e6f0fb", "text-halo-color": "rgba(5,10,19,0.92)", "text-halo-width": 1.3 },
   };
 }
 
@@ -114,7 +133,7 @@ export interface SensorMap {
 
 export function addSensorLayer(map: SensorMap, doc: SensorDoc): void {
   if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { type: "geojson", data: sensorFeatures(doc), attribution: OCEAN_SENSORS_ATTRIBUTION });
-  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(sensorLayerDef());
+  if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef(), AT_SEA));
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */
