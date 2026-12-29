@@ -55,8 +55,8 @@ test("sliding the last picture: the move is this camera less that one, and the s
 
 test("pictures and memory: what is declared is what is made", () => {
   assert.equal(maxFeatures, 1); assert.equal(vramBudget, Math.ceil(megabytes(BUDGET.wide)));
-  assert.ok(megabytes(BUDGET.wide) < 100 && megabytes(BUDGET.narrow) < megabytes(BUDGET.wide) / 2, `${megabytes(BUDGET.wide)} ${megabytes(BUDGET.narrow)}`);
-  for (const b of Object.values(BUDGET)) { assert.ok(Number.isInteger(Math.log2(b.world)) || b.world === 512); assert.ok(b.moving < b.pixels && b.movingSteps < b.steps); }
+  assert.ok(megabytes(BUDGET.wide) < 40 && megabytes(BUDGET.narrow) < 16, `${megabytes(BUDGET.wide)} ${megabytes(BUDGET.narrow)}`);
+  for (const b of Object.values(BUDGET)) { assert.equal(b.world % 128, 0, "halves cleanly down to a few dots"); assert.equal(b.close % 128, 0); assert.ok(b.moving < b.pixels && b.movingSteps < b.steps); }
   const four = Uint8Array.from({ length: 16 }, (_, i) => i), big = spread(four, 2, 4); assert.deepEqual([...big.slice(0, 16)], [0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7]);
   const n = noiseTexels(); assert.equal(n.length, NOISE_SIZE ** 3 * 4); let sum = 0; for (let i = 0; i < n.length; i += 4) sum += n[i]; near(sum / (n.length / 4), 127.5, 4, "billows add as much as they take");
 });
@@ -117,14 +117,15 @@ test("on switching on it asks for the world and the airports' bases; a view at r
   s.look(globe(20, 100, 9000)); await wait(200); s.ticks[0](16); assert.equal(s.asks.filter((a) => a.type === "close").length, 2, "from far away the world's picture is enough");
   s.view.dispose();
 });
-test("answers reach the row, a failure keeps the rest, and a lost graphics context brings its pictures back", async () => {
+test("answers reach the row, a failure keeps the rest, and a lost graphics context has them told again", async () => {
   const s = stage(); let heard = 0; s.view.times.failed = {}; await wait(5);
   s.tell({ type: "world", skyMs: now, modelMs: now, runMs: now, done: true }); assert.equal(s.view.times.skyMs, now);
   s.tell({ type: "failed", what: "rain", why: "HTTP 503" }); assert.equal(s.view.times.failed.rain, "HTTP 503"); assert.equal(s.view.times.skyMs, now);
   for (let face = 0; face < 6; face++) s.tell({ type: "face", which: "world", face, n: 4, dots: new Uint8Array(64) });
   s.tell({ type: "face", which: "world", face: 0, n: 4, dots: new Uint8Array(64) }); assert.equal((s.view.state() as { waiting: number }).waiting, 6, "a newer picture takes an older one's place");
   s.tell({ type: "close", frame: frameAt(0, 0, 500), dots: new Uint8Array(4), sure: new Uint8Array(1), name: "GOES-19", atMs: now }); assert.equal((s.view.state() as { waiting: number }).waiting, 6, "a close-up of a place one has left is dropped");
-  s.events.webglcontextrestored(); assert.equal((s.view.state() as { waiting: number }).waiting, 6);
+  s.asks.length = 0; s.events.webglcontextrestored(); assert.equal((s.view.state() as { waiting: number }).waiting, 0, "no copies are kept in the page");
+  assert.deepEqual(s.asks.map((a) => [a.type, (a as { again?: boolean }).again]).filter(([t]) => t === "world"), [["world", true]], "the worker is asked to tell them all once more");
   const p = s.view.spot(-124, 41), ask = s.asks[s.asks.length - 1] as { id: number }; s.tell({ type: "spot", id: ask.id, reading: null }); assert.equal(await p, null);
   heard = s.counts().repaints; assert.ok(heard > 0);
   s.view.dispose();

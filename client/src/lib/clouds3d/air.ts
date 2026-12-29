@@ -55,9 +55,11 @@ export function idxRange(idx: string, param: string, level: string): [number, nu
   return null;
 }
 
-export async function loadAir(atMs: number, get: FetchLike, nowMs = Date.now()): Promise<Air> {
+/** null: the newest answer is the one that is already held. */
+export async function loadAir(atMs: number, get: FetchLike, nowMs = Date.now(), had?: { runMs: number; validMs: number } | null): Promise<Air | null> {
   let last: unknown = null;
   for (const { runMs, fhour } of gfsRuns(atMs, nowMs)) {
+    if (had && had.runMs === runMs && had.validMs === runMs + fhour * HOUR) return null;
     try { return await readRun(runMs, fhour, get); } catch (e) { last = e; if ((e as Error)?.name === "AbortError") throw e; }
   }
   throw last instanceof Error ? last : new Error("NOAA's forecast model did not answer");
@@ -98,8 +100,8 @@ export const TK0 = 180, TK_STEP = 2, TK_N = 66;
  * that cold; where the ground itself is colder (a winter night), going down
  * from the tropopause instead.
  */
-export function topTable(a: Air): Float32Array {
-  const n = NX * NY, L = AIR_LEVELS.length, out = new Float32Array(n * TK_N);
+export function topTable(a: Air): Uint16Array {
+  const n = NX * NY, L = AIR_LEVELS.length, out = new Uint16Array(n * TK_N);
   const T = new Float64Array(L + 1), Z = new Float64Array(L + 1);
   for (let i = 0; i < n; i++) {
     const g = Math.max(0, a.fields.ground[i]);
@@ -120,7 +122,7 @@ export function topTable(a: Air): Float32Array {
         if (T[0] > t) { for (let k = 0; k < trop; k++) if (T[k] > t && T[k + 1] <= t) { z = Z[k] + ((T[k] - t) / (T[k] - T[k + 1])) * (Z[k + 1] - Z[k]); break; } }
         else for (let k = trop; k > 0; k--) if (T[k] < t && T[k - 1] >= t) { z = Z[k] - ((t - T[k]) / (T[k - 1] - T[k])) * (Z[k] - Z[k - 1]); break; }
       }
-      out[i * TK_N + j] = z;
+      out[i * TK_N + j] = Math.min(65535, Math.max(0, z + 0.5));
     }
   }
   return out;

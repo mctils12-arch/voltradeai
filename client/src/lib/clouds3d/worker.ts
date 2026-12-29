@@ -13,7 +13,8 @@ import { HEIGHTS, buildVolume, echoAt, newestScan, rainField, readSlices, stampM
 import { Sky, closeColumn, closePicture, goesFor, loadCloseUp, loadMosaic, lowFace, newestGoes, worldFace, type CloseUp } from "./satellites.ts";
 
 export type Ask =
-  | { type: "world"; atMs: number; n: number }
+  /** `again`: the graphics chip lost its pictures, tell them all once more */
+  | { type: "world"; atMs: number; n: number; again?: boolean }
   | { type: "close"; atMs: number; frame: Frame; lon: number; lat: number; n: number }
   | { type: "rain"; atMs: number; levels: number; wide: { frame: Frame; w: number; h: number }; near: { frame: Frame; n: number } | null }
   | { type: "bases"; report: BaseReport; nowMs: number }
@@ -77,13 +78,14 @@ export class CloudDesk {
 
   private async world(m: Extract<Ask, { type: "world" }>): Promise<void> {
     const turn = ++this.turn.world, first = !this.sky;
-    if (first) { const dots = noiseTexels(); this.tell({ type: "noise", dots }, [dots.buffer]); }
-    const [air, mosaic] = await Promise.all([loadAir(m.atMs, this.get, Date.now()), loadMosaic(m.atMs, this.get)]);
+    if (first || m.again) { const dots = noiseTexels(); this.tell({ type: "noise", dots }, [dots.buffer]); }
+    const old = this.sky, [air, mosaic] = await Promise.all([loadAir(m.atMs, this.get, Date.now(), old?.air), loadMosaic(m.atMs, this.get, m.n <= 512 ? 2 : 1, old?.mosaic)]);
     if (turn !== this.turn.world) return;
-    const sky = new Sky(air, mosaic), said = { type: "world" as const, skyMs: mosaic.atMs, modelMs: air.validMs, runMs: air.runMs };
+    if (old && !air && mosaic === old.mosaic && !m.again) { this.tell({ type: "world", skyMs: mosaic.atMs, modelMs: old.air.validMs, runMs: old.air.runMs, done: true }); return; }
+    const sky = new Sky(air ?? old!, mosaic), said = { type: "world" as const, skyMs: mosaic.atMs, modelMs: sky.air.validMs, runMs: sky.air.runMs };
     this.sky = sky;
     // a rough world in half a second, then the fine one; an update brings only the fine one
-    for (const n of first && m.n > 256 ? [256, m.n] : [m.n]) {
+    for (const n of first && m.n > 256 ? [m.n / (m.n > 512 ? 3 : 2), m.n] : [m.n]) {
       for (let face = 0; face < 6; face++) {
         const dots = worldFace(sky, face, n), low = lowFace(sky, face, 64);
         this.tell({ type: "face", which: "low", face, n: 64, dots: low }, [low.buffer]);

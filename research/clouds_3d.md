@@ -11,7 +11,7 @@ AWS (public domain, `Access-Control-Allow-Origin: *`); the server only lists the
 | Base at an airport | METAR, server/airportWx.ts | about hourly | measured; most US lasers stop at 12,000 ft |
 | Base elsewhere | thickness from optical depth, or the level where ground air condenses | as above | estimated |
 | Low cloud under high cloud, past 72 degrees | GFS 1 degree | 3-hourly | forecast |
-| Rain | MRMS, 16 heights from 0.5 to 16 km, US only | 2 min, read every 5 | measured |
+| Rain | MRMS, 8 heights from 1 to 13 km (6 on a phone), US only | 2 min, read every 10 | measured |
 
 ## How good the estimates are
 
@@ -44,3 +44,34 @@ scan. All three are read now and have a test.
 
 Decoration: the billows inside one data dot are noise, made so that they thin one place as much as they thicken the next.
 Never for flying: the row, the legend and the card say so.
+
+## What it costs
+
+Measured 2026-12-29 over the storm off California with a software-drawn browser (no graphics card), so the walk and
+frame times say only what got cheaper, never how fast a real machine is. Memory and download are real. The processor was
+slowed 4 times for the computer and 6 times for the phone.
+
+| | Computer 1440 x 900, before | after | Phone 390 x 844, before | after |
+|---|---|---|---|---|
+| Memory, page and worker | 110 MB | 50 MB | 80 MB | 28 MB |
+| Graphics memory (made by the layer) | 61 MB | 36 MB | 19 MB | 13 MB |
+| Browser tab, once settled | +165 MB | +94 MB | +133 MB | +71 MB |
+| First download | 23 MB | 19 MB | 23 MB | 18 MB |
+| One walk while moving | 272 ms | 208 ms | 66 ms | 57 ms |
+| Walks for one resting picture | 24 | 16, 12 when slow | 24 | 16, 12 when slow |
+| Walks at rest | 0 | 0 | 0 | 0 |
+| Page and graphics memory after switching off | given back | given back | given back | given back |
+
+- **Nothing is loaded while the row is off**, and nothing is asked for while its tab is hidden.
+- **The same hour's world picture and the same forecast are not downloaded again** (they were, every five minutes: about
+  11 MB each time).
+- **It gives way first** (`pace.ts`): when frames take over 25 ms while the clouds are being worked out, they are walked
+  with fewer dots, fewer steps and less often, in up to three steps; one step is taken back after about two seconds of
+  good frames, and not within a minute of a slow spell. Everybody starts one step down.
+- A phone keeps one dot in four of the world's picture (about 16 km); its close-up of the Americas stays 2 to 4 km.
+
+## The horizon
+
+Low down the map draws its sky from a line that its ground does not reach, which left a dark strip; the layer lays air
+there, in the map's own horizon colour (`AIR` in `shader.ts`). From higher up, far cloud was a little see-through, so the
+ground's edge behind it showed as a line; past the horizon cloud is now nearly solid.

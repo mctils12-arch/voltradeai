@@ -8,7 +8,7 @@
 //
 // Pure except for the fetch and the unpacking the browser does.
 
-import { inflate, listStore, type FetchLike } from "./bytes.ts";
+import { inflate, listStore, pool, type FetchLike } from "./bytes.ts";
 import { frameDir, lonLatOf, type Frame } from "./geo.ts";
 
 export const MRMS_HOST = "https://noaa-mrms-pds.s3.amazonaws.com";
@@ -16,7 +16,7 @@ export const MRMS_HOST = "https://noaa-mrms-pds.s3.amazonaws.com";
 export const GRID = { w: 3500, h: 1750, west: -130, north: 55, step: 0.02 } as const;
 const BLOCK = 50, BX = GRID.w / BLOCK, BY = GRID.h / BLOCK;
 /** heights in km, in the order they're asked for: a rough storm first, then finer */
-export const HEIGHTS = { first: [1, 3, 5, 8], more: [2, 4, 6, 10, 0.5, 7, 12, 1.5, 9, 14, 2.5, 16] } as const;
+export const HEIGHTS = { first: [1, 3, 5, 8], more: [2, 10, 6, 13] } as const;
 
 /** stored echo strength: 0 = none, else dBZ * 3 (5 dBZ to 85) */
 export const ECHO = { floor: 5, scale: 3 } as const;
@@ -106,7 +106,8 @@ export async function eachRow(idat: readonly Uint8Array[], w: number, h: number,
 
 /** Reads heights of one scan side by side; one that NOAA left out is left out here too. None at all is an error. */
 export async function readSlices(kms: readonly number[], stamp: string, get: FetchLike): Promise<Slice[]> {
-  const got = await Promise.allSettled(kms.map((km) => readSlice(km, stamp, get))), out = got.flatMap((r) => (r.status === "fulfilled" ? [r.value.slice] : []));
+  // two at a time: each is 49 million bytes of picture on its way through
+  const got = await pool(kms, 2, (km) => readSlice(km, stamp, get).then((value) => ({ status: "fulfilled" as const, value }), (reason: unknown) => ({ status: "rejected" as const, reason }))), out = got.flatMap((r) => (r.status === "fulfilled" ? [r.value.slice] : []));
   if (!out.length && got[0]?.status === "rejected") throw got[0].reason;
   return out;
 }
