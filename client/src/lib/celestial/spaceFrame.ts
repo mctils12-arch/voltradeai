@@ -95,9 +95,9 @@
 // parents through compression; every body exposes its IAU rotation state
 // (axisEcl + prime meridian W — rotation.ts, pck00011/WGCCRE 2015; the Moon
 // tidally locked by the real constants) in getState() for B4/B5 surfaces to
-// render from; orbit-ellipse polylines are sampled ONCE per body from the
-// real ephemeris (one body per macrotask, cached, re-laid-out — never
-// resampled — on scale changes) and drawn under the bodies; and the frame's
+// render from; orbit lines are the real ephemeris over one
+// period, as fine as the zoom shows (orbitCurve.ts; the slider moves their
+// points and works none out again), drawn under the bodies; and the frame's
 // time is fed by the ONE simulation clock (simClock.ts) via setTime — at 1×
 // real time everything renders exactly as before. A satellite projecting
 // inside its parent's drawn footprint folds into the parent's label as
@@ -233,14 +233,11 @@ import {
   pointInSphereShadow,
 } from "./bodyLighting.js";
 import {
-  sampleOrbitPolyline,
-  layoutOrbitPolyline,
-  orbitPolylineStale,
   getOrbitPathsPref,
   ORBIT_SAMPLES_PLANET,
   ORBIT_SAMPLES_MOON,
-  type OrbitPolyline,
 } from "./orbitPath.js";
+import { OrbitCurve } from "./orbitCurve.js";
 // B4 "MOON FOR REAL": real LROC WAC tiles streamed into a perspective surface
 // patch when the camera skims the Moon (the disc sprite caps out at ~448 px of
 // texels; the surface patch shows real 100 m/px imagery where the eye looks).
@@ -270,7 +267,8 @@ import { getApolloSitesPref } from "./apolloSites.js";
 import { mountMoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
 import {
-  MAX_TILT_DEG, dragToTurn, groundUnder, holdGround, surfaceCamera, tiltWeight, type SurfacePose,
+  dragOverGround, goOver, groundUnder, holdGround, holdPoint, keepTurn, keepTurnShare, leanCeilingDeg, surfaceCamera,
+  tiltWeight, type SurfacePose,
 } from "./surfaceNav.js";
 // LUNAR SURFACE MISSIONS (2026-08-13): the six Apollo flags became 35 verified
 // sites across every agency that has reached the Moon. Same marker machinery —
@@ -589,8 +587,6 @@ export const MOON_PATCH_ACTIVATE_RADII = 3.5;
 const MOON_GPU_MIN_DISC_PX = 24;
 /** fewest Moon pixels per side, as a share of the full resolution, while frames come late. */
 const MOON_SCALE_MIN = 0.55;
-/** near a surface the camera stops this close to the up reference's own pole (0.6 degrees). */
-const NEAR_POLE_DOT = Math.cos(0.01);
 /** where a landing-site flight arrives: low enough that the ground has shape. */
 const SITE_ARRIVAL_ALT_M = 95_000;
 const SITE_ARRIVAL_TILT_DEG = 48;
@@ -701,6 +697,10 @@ export const GRID_AU: readonly number[] = Object.freeze([0.5, 1, 2, 5, 10, 20, 4
 
 /** Motion-trail arc: 60° of orbital phase trailing the body (reference). */
 export const TRAIL_ARC_DEG = 60;
+
+/** Orbit points worked out in one frame at most: about 1.5 ms. */
+const ORBIT_POINTS_PER_FRAME = 240;
+const ORIGIN = { x: 0, y: 0, z: 0 };
 
 /** Milky Way display-opacity easing time constant, ms (the reference eases
  *  ~6%/frame at 60fps ≈ a 270ms constant; isolated draws snap). */
@@ -1432,6 +1432,8 @@ export interface SpaceFrameOptions {
    *  the 8 planets). Must contain exactly one emissive body (the light
    *  source) and at most one mapAnchor body. */
   bodies?: SpaceBodyDef[];
+  /** the GPU Moon (default: mountMoonGlobe; the camera test puts a stand-in here, which needs no graphics chip). */
+  mountMoon?: typeof mountMoonGlobe;
   getMapSeam: () => MapSeamState;
   /** apply the anchor to the maplibre canvas; null ⇒ release (dispose). */
   applyEarthAnchor: (a: EarthAnchor | null) => void;
@@ -1547,7 +1549,7 @@ export interface SpaceFrameState {
    *  mi/km per the units preference near bodies, AU at system range. */
   scaleBar: { widthPx: number; label: string } | null;
   /** B3 orbit-line render state: toggle + how many of the registry's
-   *  lines are sampled and cached (they stream in one per macrotask). */
+   *  lines have all their coarse points (they come in over a few frames). */
   orbitPaths: { on: boolean; ready: number; total: number };
   /** visual-upgrade render truth (2026-07-18): what the frame actually
    *  drew this frame — the drive asserts against these, never a recompute. */
@@ -1625,6 +1627,9 @@ interface FlightState {
   fromTilt: number;
   toTilt: number;
   fromHeading: number;
+  toHeading: number;
+  /** what is left to turn on top of the turn the path itself keeps, degrees. */
+  turnDeg: number;
 }
 
 export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions): SpaceFrameHandle {
@@ -1700,53 +1705,47 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       defById.get(id)?.parentId === anchorDef.id,
     );
 
-  // ── B3 orbit-ellipse polylines: sampled ONCE per body from the real
-  // ephemeris (one body per macrotask — no >16ms main-thread work), cached,
-  // and only RE-LAID-OUT when the compression slider moves (memoized per c).
-  // Resampled only when the sim clock drifts past the staleness window. ──
+  // ── orbit lines: the real ephemeris, as fine as the zoom shows (orbitCurve.ts). The coarse points are worked out a
+  // few hundred a frame, nearest the body first, and slide along with the clock. ──
   let orbitsOn = opts.orbitPaths ?? getOrbitPathsPref();
   let apolloSitesOn = opts.apolloSites ?? getApolloSitesPref();
-  interface OrbitEntry {
-    line: OrbitPolyline;
-    /** heliocentric lines: compressed layout memo (satellite lines never
-     *  compress — true offsets ride the parent's layout position). */
-    layout: Float64Array | null;
-    layoutC: number;
-  }
-  const orbitCache = new Map<string, OrbitEntry>();
-  const orbitTotal = defs.filter((d) => d.orbitPeriodDays).length;
-  let orbitJob: ReturnType<typeof setTimeout> | null = null;
-  function nextOrbitBody(): SpaceBodyDef | null {
-    for (const d of defs) {
-      if (!d.orbitPeriodDays) continue;
-      const e = orbitCache.get(d.id);
-      if (!e || orbitPolylineStale(e.line.sampledAtMs, timeMs)) return d;
+  const orbitDefs = defs.filter((d) => d.orbitPeriodDays);
+  const orbitTotal = orbitDefs.length;
+  const orbitCurves = new Map<string, OrbitCurve>();
+  let orbitsReady = 0;
+  let orbitC = Number.NaN;
+  /** points still to come: the rAF stays alive until they are in. */
+  let orbitsPending = false;
+  function orbitCurveOf(d: SpaceBodyDef): OrbitCurve {
+    let c = orbitCurves.get(d.id);
+    if (!c) {
+      const parent = d.parentId ? defById.get(d.parentId) : null;
+      const at = (t: number, out: Float64Array, o: number): void => {
+        const p = d.ephemeris(t);
+        const q = parent ? parent.ephemeris(t) : null;
+        out[o] = p.x - (q?.x ?? 0); out[o + 1] = p.y - (q?.y ?? 0); out[o + 2] = p.z - (q?.z ?? 0);
+      };
+      const place = (p: Float64Array, o: number): void => {
+        const r = Math.hypot(p[o], p[o + 1], p[o + 2]);
+        const f = r > 0 ? compressDistance(r, scaleSt.c) / r : 0;
+        p[o] *= f; p[o + 1] *= f; p[o + 2] *= f;
+      };
+      c = new OrbitCurve(at, d.orbitPeriodDays! * 86_400_000, parent ? ORBIT_SAMPLES_MOON : ORBIT_SAMPLES_PLANET, parent ? undefined : place);
+      orbitCurves.set(d.id, c);
     }
-    return null;
+    return c;
   }
-  function scheduleOrbitSampling(): void {
-    // trails share the sampled lines — either consumer keeps sampling live
-    if (orbitJob || disposed || (!orbitsOn && !trailsOn) || !nextOrbitBody()) return;
-    orbitJob = setTimeout(() => {
-      orbitJob = null;
-      if (disposed || (!orbitsOn && !trailsOn)) return;
-      const def = nextOrbitBody();
-      if (!def) return;
-      const parentId = def.parentId ?? null;
-      const parentDef = parentId ? defById.get(parentId) : null;
-      const line = sampleOrbitPolyline(
-        def.id,
-        parentId,
-        def.ephemeris,
-        parentDef ? parentDef.ephemeris : null,
-        timeMs,
-        def.orbitPeriodDays!,
-        parentId ? ORBIT_SAMPLES_MOON : ORBIT_SAMPLES_PLANET,
-      );
-      orbitCache.set(def.id, { line, layout: null, layoutC: Number.NaN });
-      kick(); // paint the new line
-      scheduleOrbitSampling(); // chain: next body on its own macrotask
-    }, 0);
+  function workOutOrbits(): void {
+    let left = ORBIT_POINTS_PER_FRAME;
+    orbitsReady = 0;
+    if (orbitC !== scaleSt.c) { orbitC = scaleSt.c; orbitCurves.forEach((c) => c.replace()); }
+    for (const d of orbitDefs) {
+      const c = orbitCurveOf(d);
+      const before = c.evals;
+      if (c.ready(timeMs, left)) orbitsReady++;
+      left -= c.evals - before;
+    }
+    orbitsPending = orbitsReady < orbitTotal;
   }
 
   /** rgba() from a #rrggbb presentation color at the path alpha. */
@@ -1754,73 +1753,24 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     return `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${alpha})`;
   }
 
-  /**
-   * Stroke every cached orbit line in the CURRENT layout space (same
-   * dual-space rule as bodies: geometry compressed, numbers elsewhere stay
-   * true). Inline projection — no per-vertex allocation. Segments crossing
-   * behind the camera break the stroke instead of smearing across it.
-   */
-  function drawOrbitPaths(
-    c2d: CanvasRenderingContext2D,
-    pos: Record<string, Vec3>,
-    camPos: Vec3,
-    basis: CamBasis,
-    k: number,
-    cx: number,
-    cy: number,
+  /** Every orbit in the current layout space, or only the last 60° behind each body (`trail`). */
+  function drawOrbits(
+    c2d: CanvasRenderingContext2D, pos: Record<string, Vec3>, camPos: Vec3, basis: CamBasis,
+    k: number, cx: number, cy: number, w: number, h: number, trail: boolean,
   ): void {
-    c2d.lineWidth = 1;
-    for (const def of defs) {
-      const entry = orbitCache.get(def.id);
-      if (!entry) continue;
-      const parentId = entry.line.parentId;
-      let px = 0;
-      let py = 0;
-      let pz = 0;
-      let verts: Float64Array;
-      if (parentId) {
-        const pp = pos[parentId];
-        if (!pp) continue;
-        // skip when the whole local orbit is sub-pixel from here
-        const pdx = pp.x - camPos.x;
-        const pdy = pp.y - camPos.y;
-        const pdz = pp.z - camPos.z;
-        const pDist = Math.hypot(pdx, pdy, pdz);
-        if (pDist > 0 && (entry.line.maxRadiusM / pDist) * k < 2) continue;
-        px = pp.x;
-        py = pp.y;
-        pz = pp.z;
-        verts = entry.line.pts; // TRUE offsets — the parented layout rule
-      } else {
-        if (entry.layoutC !== scaleSt.c) {
-          entry.layout = layoutOrbitPolyline(entry.line.pts, scaleSt.c, entry.layout ?? undefined);
-          entry.layoutC = scaleSt.c;
-        }
-        verts = entry.layout!;
-      }
-      c2d.strokeStyle = pathStroke(def.color, 0.3);
+    c2d.lineWidth = trail ? 1.5 : 1;
+    const view = { x: camPos.x, y: camPos.y, z: camPos.z, r: basis.r, u: basis.u, f: basis.f, k, cx, cy, w, h };
+    for (const def of orbitDefs) {
+      const c = orbitCurves.get(def.id);
+      const pp = def.parentId ? pos[def.parentId] : ORIGIN;
+      if (!c || !pp) continue;
+      // skip when the whole local orbit is sub-pixel from here
+      const pDist = Math.hypot(pp.x - camPos.x, pp.y - camPos.y, pp.z - camPos.z);
+      if (def.parentId && pDist > 0 && (c.maxR / pDist) * k < 2) continue;
+      c2d.strokeStyle = pathStroke(def.color, trail ? 0.7 : 0.3);
       c2d.beginPath();
-      let open = false;
-      const n = verts.length / 3;
-      for (let i = 0; i <= n; i++) {
-        const j = (i % n) * 3; // wrap: join last→first to close the loop
-        const wx = px + verts[j] - camPos.x;
-        const wy = py + verts[j + 1] - camPos.y;
-        const wz = pz + verts[j + 2] - camPos.z;
-        const depth = wx * basis.f.x + wy * basis.f.y + wz * basis.f.z;
-        if (depth <= 0) {
-          open = false;
-          continue;
-        }
-        const sx = cx + (k * (wx * basis.r.x + wy * basis.r.y + wz * basis.r.z)) / depth;
-        const sy = cy - (k * (wx * basis.u.x + wy * basis.u.y + wz * basis.u.z)) / depth;
-        if (!open) {
-          c2d.moveTo(sx, sy);
-          open = true;
-        } else {
-          c2d.lineTo(sx, sy);
-        }
-      }
+      if (trail) c.draw(c2d, view, pp.x, pp.y, pp.z, timeMs, pos[def.id], timeMs - (c.periodMs * TRAIL_ARC_DEG) / 360, timeMs);
+      else c.draw(c2d, view, pp.x, pp.y, pp.z, timeMs, pos[def.id]);
       c2d.stroke();
     }
   }
@@ -2067,6 +2017,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
   }
 
+  const gridRings = new Map<number, { r: number; curve: OrbitCurve }>();
   /** Ecliptic grid: AU range rings + 12 bearing spokes (reference, default
    *  OFF), drawn through the SAME layout compression as everything else,
    *  with dim AU labels at each ring's reference bearing. */
@@ -2084,23 +2035,21 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     c2d.strokeStyle = "rgba(30,42,68,0.85)";
     c2d.lineWidth = 1;
     c2d.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-    const seg = 96;
+    const view = { x: camPos.x, y: camPos.y, z: camPos.z, r: basis.r, u: basis.u, f: basis.f, k, cx, cy, w, h };
     for (const a of GRID_AU) {
       const rr = compressDistance(a * AU_M, scaleSt.c);
-      c2d.beginPath();
-      let open = false;
-      let labelPt: { x: number; y: number } | null = null;
-      for (let i = 0; i <= seg; i++) {
-        const t = (i / seg) * Math.PI * 2;
-        const p = projTo(
-          sunPos.x + Math.cos(t) * rr, sunPos.y + Math.sin(t) * rr, sunPos.z,
-          camPos, basis, k, cx, cy,
-        );
-        if (!p) { open = false; continue; }
-        if (!open) { c2d.moveTo(p.x, p.y); open = true; } else c2d.lineTo(p.x, p.y);
-        if (i === 0) labelPt = p;
+      // a ring is an orbit whose "time" is its angle in degrees: round at any zoom (orbitCurve.ts)
+      let ring = gridRings.get(a);
+      if (!ring || ring.r !== rr) {
+        const at = (deg: number, o: Float64Array, i: number): void => { o[i] = Math.cos(deg * DEG) * rr; o[i + 1] = Math.sin(deg * DEG) * rr; o[i + 2] = 0; };
+        ring = { r: rr, curve: new OrbitCurve(at, 360, 96) };
+        ring.curve.ready(180);
+        gridRings.set(a, ring);
       }
+      c2d.beginPath();
+      ring.curve.draw(c2d, view, sunPos.x, sunPos.y, sunPos.z, 180, null);
       c2d.stroke();
+      const labelPt = projTo(sunPos.x + rr, sunPos.y, sunPos.z, camPos, basis, k, cx, cy);
       if (labelPt && labelPt.x > -20 && labelPt.x < w && labelPt.y > 0 && labelPt.y < h) {
         c2d.fillStyle = "rgba(61,74,102,0.9)";
         c2d.fillText(`${a} AU`, labelPt.x + 4, labelPt.y - 4);
@@ -2122,73 +2071,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     c2d.stroke();
   }
 
-  /**
-   * Motion trails (reference "Motion trails", separate toggle): a 60°
-   * trailing arc of each body's REAL sampled orbit, brighter than the
-   * orbit line, ending exactly on the body. Trailing = the PAST arc —
-   * direction of travel reads at a glance.
-   */
-  function drawMotionTrails(
-    c2d: CanvasRenderingContext2D,
-    pos: Record<string, Vec3>,
-    camPos: Vec3,
-    basis: CamBasis,
-    k: number,
-    cx: number,
-    cy: number,
-  ): void {
-    c2d.lineWidth = 1.5;
-    for (const def of defs) {
-      const entry = orbitCache.get(def.id);
-      if (!entry) continue;
-      const parentId = entry.line.parentId;
-      let px = 0;
-      let py = 0;
-      let pz = 0;
-      let verts: Float64Array;
-      if (parentId) {
-        const pp = pos[parentId];
-        if (!pp) continue;
-        const pdx = pp.x - camPos.x;
-        const pdy = pp.y - camPos.y;
-        const pdz = pp.z - camPos.z;
-        const pDist = Math.hypot(pdx, pdy, pdz);
-        if (pDist > 0 && (entry.line.maxRadiusM / pDist) * k < 2) continue;
-        px = pp.x;
-        py = pp.y;
-        pz = pp.z;
-        verts = entry.line.pts;
-      } else {
-        if (entry.layoutC !== scaleSt.c) {
-          entry.layout = layoutOrbitPolyline(entry.line.pts, scaleSt.c, entry.layout ?? undefined);
-          entry.layoutC = scaleSt.c;
-        }
-        verts = entry.layout!;
-      }
-      const n = verts.length / 3;
-      const periodMs = entry.line.periodDays * 86_400_000;
-      const f = ((((timeMs - entry.line.sampledAtMs) / periodMs) % 1) + 1) % 1;
-      const count = Math.max(6, Math.round((n * TRAIL_ARC_DEG) / 360));
-      const endIdx = Math.floor(f * n);
-      c2d.strokeStyle = pathStroke(def.color, 0.7);
-      c2d.beginPath();
-      let open = false;
-      for (let s = 0; s <= count; s++) {
-        const j = ((((endIdx - count + s) % n) + n) % n) * 3;
-        const p = projTo(px + verts[j], py + verts[j + 1], pz + verts[j + 2], camPos, basis, k, cx, cy);
-        if (!p) { open = false; continue; }
-        if (!open) { c2d.moveTo(p.x, p.y); open = true; } else c2d.lineTo(p.x, p.y);
-      }
-      // land the trail exactly on the body (sampling-granularity gap)
-      const bp = pos[def.id];
-      if (bp && open) {
-        const p = projTo(bp.x, bp.y, bp.z, camPos, basis, k, cx, cy);
-        if (p) c2d.lineTo(p.x, p.y);
-      }
-      c2d.stroke();
-    }
-  }
-
   // ── camera: focus body + unit dir (target→camera) + distance ──
   const seam0 = opts.getMapSeam();
   const entryDiscPx = mapGlobeDiscPx(seam0.zoom, seam0.centerLatDeg);
@@ -2205,7 +2087,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   let focusOffTarget: Vec3 = v3(0, 0, 0);
   let distTarget = dist; // smooth-zoom (wheel) eases dist → distTarget
   // OVER A SOLID BODY (surfaceNav.ts, 2026-12-27) focusOff stays 0: the camera hangs over the ground point `dir`,
-  // leaned by tilt/heading, and a zoom holds the ground under the cursor (zoomHold) instead of sliding the look-at.
+  // leaned by tilt/heading (degrees in force, nothing fades them), and a zoom holds the ground under the cursor (zoomHold) instead of sliding the look-at.
   let tiltDeg = 0;
   let headingDeg = 0;
   let zoomHold: { g: Vec3; dx: number; dy: number } | null = null;
@@ -2233,7 +2115,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   function ensureMoonGlobe(): void {
     if (moonGlobeTried) return;
     moonGlobeTried = true;
-    moonGlobe = mountMoonGlobe(() => kick());
+    moonGlobe = (opts.mountMoon ?? mountMoonGlobe)(() => kick());
   }
   const moonGlobeOn = (): boolean => !!moonGlobe && moonGlobe.ready;
 
@@ -2291,12 +2173,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!overGround(focusId)) return { off: add(focusOff, scale3(dir, dist)), basis: camBasis(dir, CAMERA_UP_ECL), tilt: 0 };
     return poseOffset(focusId, dir, dist, pivotR(focusId, dir), tiltDeg, headingDeg);
   }
+  const nearGround = (): boolean => overGround(focusId) && tiltWeight(dist, radiusM(focusId)) > 0;
   /** a flight's camera at eased time s, relative to the moving target point. */
   function flightPose(f: FlightState, s: number): { off: Vec3; basis: CamBasis; dir: Vec3; dist: number; tilt: number; heading: number } {
     const Ra = pivotR(f.fromId, f.fromDir);
     const Rb = pivotR(f.toId, f.toDir);
     const R = expLerp(Ra, Rb, s);
-    const n = slerpUnit(f.fromDir, f.toDir, s);
+    // on the way to another body the look round leads the travel, so the place you fly to is ahead sooner
+    const sTurn = f.fromId === f.toId ? s : 1 - (1 - s) ** 2;
+    const n = slerpUnit(f.fromDir, f.toDir, sTurn);
     // ALTITUDE eases, not centre distance: the last stretch down to a site is a glide, not a drop. A hop between two
     // places on one body rises over the ground between them.
     let d = R + expLerp(Math.max(1, f.fromDist - Ra), Math.max(1, f.toDist - Rb), s);
@@ -2304,8 +2189,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const swing = Math.acos(Math.max(-1, Math.min(1, dot(f.fromDir, f.toDir))));
       d += R * Math.min(0.8, 0.4 * swing) * Math.sin(Math.PI * s);
     }
-    const tilt = f.fromTilt + (f.toTilt - f.fromTilt) * s;
-    const heading = f.fromHeading * (1 - s);
+    const tilt = Math.min(f.fromTilt + (f.toTilt - f.fromTilt) * s, leanCeilingDeg(d, R));
+    // the view keeps its turn along the way (a path over a pole would spin it), and what is left to turn is spread evenly
+    const heading = keepTurn(f.fromDir, n, f.fromHeading, CAMERA_UP_ECL, 1) + f.turnDeg * sTurn;
     const o = poseOffset(f.toId, n, d, R, tilt, heading);
     return { off: o.off, basis: o.basis, dir: n, dist: d, tilt, heading };
   }
@@ -3112,8 +2998,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const outbound = sub(to, from);
       const away = len3(outbound) > 1 ? norm3(outbound) : dir;
       toDir = rotateAbout(away, camBasis(away, CAMERA_UP_ECL).u, ARRIVAL_LOOKBACK_OFFSET_DEG);
-      // the far side of the Moon from Earth is often its night side: arrive where the Sun is
-      if (toId === "moon") toDir = litArrivalDir(toDir, norm3(sub(pos[sunDef.id], to)));
+      // The Moon: straight in, to the face you came toward (from Earth, the one everybody knows, with most of the
+      // landings), turned toward the Sun until at least half of it is lit. Swinging past it kept the Moon off the
+      // screen for most of the flight and then spun it into view (owner, 2026-12-29).
+      if (toId === "moon" && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
       const { w, h } = cssSize();
       toDist = o?.toDist ?? Math.max(
         MIN_DISTANCE_RADII * radiusM(toId),
@@ -3125,6 +3013,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       );
     }
     const swing = Math.acos(Math.max(-1, Math.min(1, dot(dir, toDir)))) * RAD;
+    // north up on arrival, except at a site near a pole, where any way is as good and a turn is only a turn
+    const kept = keepTurn(dir, toDir, headingDeg, CAMERA_UP_ECL, 1);
+    const toHeading = o?.siteClaim ? kept * keepTurnShare(toDir, CAMERA_UP_ECL) : 0;
     flight = {
       fromId: focusId,
       toId,
@@ -3138,6 +3029,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       fromTilt: tiltDeg,
       toTilt: o?.toTilt ?? 0,
       fromHeading: headingDeg,
+      toHeading,
+      turnDeg: toHeading - kept,
     };
     zoomHold = null;
     // body card hook: a fly-to opens the target's card; flying home (to
@@ -3209,6 +3102,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     moonGlobeDrew = false;
     moonGlobeBusy = false;
     turnWithMoon();
+    // on the way out the lean goes for good, so the next zoom in stays straight
+    if (!flight && tiltDeg > 0 && overGround(focusId)) tiltDeg = Math.min(tiltDeg, leanCeilingDeg(dist, radiusM(focusId)));
 
     // flight progression — camera pose derived in BOTH spaces from the one
     // shared (focus/blend, dir, dist) parameterization
@@ -3231,7 +3126,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         dir = flight.toDir;
         dist = flight.toDist;
         tiltDeg = flight.toTilt;
-        headingDeg = 0;
+        headingDeg = flight.toHeading;
         const exiting = flight.exitOnArrival;
         flight = null;
         if (exiting) {
@@ -3302,12 +3197,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // ── ecliptic grid (default OFF): AU rings + bearing spokes ──
     if (gridOn && !skyHidden) drawEclipticGrid(ctx, pos[sunDef.id], camPos, basis, kNow, cx, cy, w, h);
 
-    // ── B3 orbit ellipses (under the bodies) — cached polylines in the
-    // current layout space; sampling streams in one body per macrotask ──
-    if (orbitsOn || trailsOn) scheduleOrbitSampling();
-    if (orbitsOn && !skyHidden) drawOrbitPaths(ctx, pos, camPos, basis, kNow, cx, cy);
+    // ── orbit lines (under the bodies), in the current layout space ──
+    orbitsPending = false;
+    if (orbitsOn || trailsOn) workOutOrbits();
+    if (orbitsOn && !skyHidden) drawOrbits(ctx, pos, camPos, basis, kNow, cx, cy, w, h, false);
     // 60° trailing motion arcs over the orbit lines (their own toggle)
-    if (trailsOn && !skyHidden) drawMotionTrails(ctx, pos, camPos, basis, kNow, cx, cy);
+    if (trailsOn && !skyHidden) drawOrbits(ctx, pos, camPos, basis, kNow, cx, cy, w, h, true);
 
     // ── project every body; depth-sort far→near for painter's occlusion.
     // Geometry (projection, disc, occlusion, shading) is LAYOUT space;
@@ -3938,7 +3833,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       focusId,
       distM: dist,
       focusOffM: { x: focusOff.x, y: focusOff.y, z: focusOff.z },
-      tiltDeg: tiltDeg * (flight ? 1 : tiltWeight(dist, radiusM(focusId))),
+      tiltDeg,
       headingDeg,
       scale: { c: scaleSt.c, s: scaleSt.s },
       flying: !!flight,
@@ -3948,7 +3843,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       renderMsLast,
       markers,
       scaleBar: scaleBarOut,
-      orbitPaths: { on: orbitsOn, ready: orbitCache.size, total: orbitTotal },
+      orbitPaths: { on: orbitsOn, ready: orbitsReady, total: orbitTotal },
       milkyWay: { on: milkyOn, opacity: milkyShown, target: milkyTarget },
       starfield: {
         on: starsOn,
@@ -4041,7 +3936,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         zoomHold = null;
         const y = orbitInertiaStep(orbitVelYaw);
         const p = orbitInertiaStep(orbitVelPitch);
-        applyOrbit(y.stepDeg, p.stepDeg);
+        turnBy(y.stepDeg, p.stepDeg);
         orbitVelYaw = y.velDeg;
         orbitVelPitch = p.velDeg;
       }
@@ -4055,7 +3950,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // sky fades (milky/star ease) + skyRenderPending (progressive panorama
       // build) + zoomEaseActive (smooth zoom-to-cursor easing to rest)
       const moving = !!flight || coasting || zoomEaseActive() || performance.now() - lastInputAt < 200;
-      if (moving || moonGlobeBusy || milkyEasePending || starEasePending || skyRenderPending) {
+      if (moving || moonGlobeBusy || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
         rafId = requestAnimationFrame(loop);
       } else {
         lastLoopAt = 0;
@@ -4115,7 +4010,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const R = pivotR(focusId, dir);
       if (!zoomEaseActive()) { dist = distTarget; zoomHold = null; return; }
       dist = R + smoothZoomStep(Math.max(1, dist - R), Math.max(1, distTarget - R), ZOOM_EASE_ALPHA);
-      if (zoomHold) dir = holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), zoomHold.dx, zoomHold.dy, zoomHold.g).n;
+      if (zoomHold) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), zoomHold.dx, zoomHold.dy, zoomHold.g));
       return;
     }
     if (!zoomEaseActive()) {
@@ -4136,6 +4031,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const liveK = (): number => perspectiveScalePx(fovDeg, cssSize().h);
   /** the pose the ground maths works on, with the lean actually in force. */
   const surfacePose = (): SurfacePose => ({ n: dir, dist, tiltDeg: poseNow().tilt, headingDeg });
+
+  const takePose = (p: SurfacePose): void => {
+    dir = p.n;
+    headingDeg = p.headingDeg;
+  };
 
   /** clamp a distance to the manual zoom band [the body's floor, MAX]. */
   function clampDist(d: number): number {
@@ -4191,9 +4091,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (overGround(focusId)) {
       // the ground under the cursor stays under the cursor, in and out; from far away a zoom out just backs off
       const { w, h } = cssSize();
-      const dx = mx - w / 2;
-      const dy = h / 2 - my;
       const R = pivotR(focusId, dir);
+      const over = !!groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), mx - w / 2, h / 2 - my);
+      const { dx, dy } = tiltDeg < 0.01 && over ? holdPoint(dist, R, liveK(), mx - w / 2, h / 2 - my) : { dx: mx - w / 2, dy: h / 2 - my };
       const gHit = g < 1 || dist - R < 0.5 * R ? groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy) : null;
       zoomHold = gHit ? { g: gHit, dx, dy } : null;
       kick();
@@ -4268,7 +4168,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   let orbitVelPitch = 0;
   const DRAG_DEG_PER_PX = 0.25;
   // two fingers over ground: undecided until they show whether they pinch/twist or lean
-  let two: { mode: "?" | "zoom" | "tilt"; ang: number; d0: number; a0: number; cx0: number; cy0: number; g: Vec3 | null } | null = null;
+  let two: { mode: "?" | "zoom" | "tilt"; ang: number; d0: number; a0: number; cx0: number; cy0: number; g: Vec3 | null; turning?: boolean } | null = null;
+  const TWIST_FROM_PX = 25;
+
+  /** near the ground a drag and its coast go over the ground, in the camera's own directions; elsewhere they orbit. */
+  function turnBy(a: number, b: number): void {
+    if (nearGround()) takePose(goOver(surfacePose(), a, b, CAMERA_UP_ECL));
+    else applyOrbit(a, b);
+  }
 
   /** yaw about the ecliptic axis + pitch about the camera-right axis, with
    *  the lock-horizon polar clamp (never under the ecliptic while ON; OFF
@@ -4281,9 +4188,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     nd = rotateAbout(nd, b.r, pitchDeg);
     // polar clamp: dot(dir,axis)=cos(polar). Out of bounds ⇒ yaw-only, so a
     // wild drag slides along the clamp instead of dying at it.
-    // near a surface every place can be reached, poles included; backing out over one, the drag may only come back in
-    const nearGround = overGround(focusId) && tiltWeight(dist, radiusM(focusId)) > 0;
-    const { dotHi, dotLo } = nearGround ? { dotHi: NEAR_POLE_DOT, dotLo: -NEAR_POLE_DOT } : polarClampDots(lockHorizon);
+    // (near a surface goOver() reaches every place, poles included; backing out over one, the drag may only come back in)
+    const { dotHi, dotLo } = polarClampDots(lockHorizon);
     const d = dot(nd, axis);
     const d0 = dot(dir, axis);
     if ((d >= dotLo || d > d0) && (d <= dotHi || d < d0)) dir = norm3(nd);
@@ -4292,7 +4198,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   /** lean and turn the camera about the ground at the view's centre (the map's own rates and directions). */
   function leanBy(dxPx: number, dyPx: number): void {
-    tiltDeg = Math.max(0, Math.min(MAX_TILT_DEG, tiltDeg - dyPx * 0.5));
+    tiltDeg = Math.max(0, Math.min(leanCeilingDeg(dist, radiusM(focusId)), tiltDeg - dyPx * 0.5));
     headingDeg = ((headingDeg + dxPx * 0.8 + 540) % 360) - 180;
   }
 
@@ -4320,13 +4226,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     } else {
       if (pinchDist > 0 && d2 > 0) dist = clampDist(stepDist(dist, pinchDist / d2));
       distTarget = dist;
-      if (canTilt()) headingDeg = wrap(headingDeg - wrap(ang - two.ang));
+      // a pinch never closes quite straight: only a real twist (as many px as the map asks for) turns the view
+      if (!two.turning && (Math.abs(wrap(ang - two.a0)) * d2) / RAD / 2 > TWIST_FROM_PX) two.turning = true;
+      if (two.turning) headingDeg = wrap(headingDeg - wrap(ang - two.ang));
       const { w, h } = cssSize();
       const rect = container.getBoundingClientRect();
       const dx = cx2 - rect.left - w / 2;
       const dy = h / 2 - (cy2 - rect.top);
       const R = pivotR(focusId, dir);
-      if (two.g) dir = holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy, two.g).n;
+      if (two.g) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy, two.g));
       else two.g = groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy);
     }
     two.ang = ang;
@@ -4422,14 +4330,17 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       kick();
       return;
     }
-    const turn = overGround(focusId)
-      ? dragToTurn(dx, dy, surfacePose(), pivotR(focusId, dir), liveK(), CAMERA_UP_ECL)
-      : { yaw: -dx * DRAG_DEG_PER_PX, pitch: -dy * DRAG_DEG_PER_PX };
-    const { yaw, pitch } = turn;
-    applyOrbit(yaw, pitch);
-    // record the last delta as the coast velocity (released → glides on)
-    orbitVelYaw = yaw;
-    orbitVelPitch = pitch;
+    if (nearGround()) {
+      const go = dragOverGround(dx, dy, surfacePose(), pivotR(focusId, dir), liveK());
+      orbitVelYaw = go.right;
+      orbitVelPitch = go.ahead;
+    } else {
+      // a turned view: the drag still goes where the finger goes
+      const H = overGround(focusId) ? headingDeg * DEG : 0;
+      orbitVelYaw = -(dx * Math.cos(H) - dy * Math.sin(H)) * DRAG_DEG_PER_PX;
+      orbitVelPitch = -(dx * Math.sin(H) + dy * Math.cos(H)) * DRAG_DEG_PER_PX;
+    }
+    turnBy(orbitVelYaw, orbitVelPitch); // released, it glides on with this same step
     kick();
   };
   const onPointerUp = (e: PointerEvent): void => {
@@ -4652,7 +4563,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (on === trailsOn) return;
       trailsOn = on;
       lastInputAt = performance.now();
-      kick(); // shares the orbit sampling stream (scheduleOrbitSampling)
+      kick();
     },
     setBodyLabels(on: boolean): void {
       if (on === labelsOn) return;
@@ -4680,10 +4591,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
-      if (orbitJob) {
-        clearTimeout(orbitJob);
-        orbitJob = null;
-      }
       try { ro?.disconnect(); } catch { /* already gone */ }
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("pointerdown", onPointerDown);
