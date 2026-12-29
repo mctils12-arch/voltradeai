@@ -128609,6 +128609,16 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 STARVED: yes. Queued: the end of a round of label placement in small parts, and one set of pieces for the layers that never move.
 
+## 2026-12-28 (owner-asked, 11:29 ET) [REPAIR] — A tap asks the map once what is under it, not once per layer (client/src/lib/groundLookups.ts) (v1.0.1932)
+ASK (Mike): the map is still slow; every layer on with no slowdown, same sharpness.
+CAUSE: MapLibre runs one question per clickable layer on every click or tap. With terrain on, each reads the graphics chip back, which waits for the drawing to end. #2254 did this for mouse moves only; a phone sends a mouse move and a click for each tap.
+CHANGED: a click is answered from one question for all layers, asked again after each layer that was hit and whenever a listener moved the view, so what a listener does is seen by the next one. A question about several layers with nothing under it needs no second question.
+MEASURED (Node, MapLibre's own listener code): 48 questions a tap became 1 on empty ground, at most 5 with two layers hit. Not yet timed in Chrome: from the mouse-move timing, about 0.3 s a tap with 24 layers at 2560x1249.
+FALSIFIED BY: a tap that opens something else, or in another order, than without it.
+TESTS: 3 new, 2 sharpened, one of them with the tap decision of #2242 in front (only the picked thing opens); that change's own 15 tests pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts) (v1.0.1932)
 
 **Measured, the owner's PC, 43 and 294 layers, 1280 x 551 at 1.5.** MapLibre places labels a few ms at a time but ends each round in one frame: it works out how visible every label is, then writes that for every corner of every letter in every layer. In a fast zoom out 24 ms and 54 ms of one frame, two or three times a second; with every layer on it is 1.7 of the 9.5 ms that placement takes from the average frame, all of it in the round's last one.
