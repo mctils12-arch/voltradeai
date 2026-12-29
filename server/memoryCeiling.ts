@@ -43,6 +43,12 @@ export interface MemoryCeiling {
   cgroupSource: "v2" | "v1" | null;
   /** cgroupLimitMB - cgroupUsageMB, null when either is unknown */
   cgroupHeadroomMB: number | null;
+  /** what the container's usage IS (cgroup v2 memory.stat), null when unreadable:
+   *  programsMB = memory the processes hold; fileCacheMB = copies of files the
+   *  kernel keeps after a read. The host's memory metric counts both, and it is
+   *  what is billed (2026-12-27: about 0.6 GB was not explained by processes). */
+  cgroupProgramsMB: number | null;
+  cgroupFileCacheMB: number | null;
 }
 
 export type MemoryPressure = "ok" | "heap-near-limit" | "cgroup-near-limit" | "unknown";
@@ -85,9 +91,16 @@ export function readCgroupMemory(readFile: ReadFile = defaultRead): CgroupMemory
   return { limitBytes: null, usageBytes: null, source: null };
 }
 
+/** One line of cgroup v2's memory.stat ("file 123456"), in MB. */
+function statMB(stat: string | null, key: string): number | null {
+  const m = stat == null ? null : new RegExp(`^${key} (\\d+)$`, "m").exec(stat);
+  return m ? Math.round(Number(m[1]) / MB) : null;
+}
+
 export function memoryCeiling(opts: { readFile?: ReadFile; heapLimitBytes?: number } = {}): MemoryCeiling {
   const heapLimitBytes = opts.heapLimitBytes ?? v8.getHeapStatistics().heap_size_limit;
   const cg = readCgroupMemory(opts.readFile ?? defaultRead);
+  const stat = cg.source === "v2" ? tryRead(opts.readFile ?? defaultRead, "/sys/fs/cgroup/memory.stat") : null;
   const limit = cg.limitBytes == null ? null : Math.round(cg.limitBytes / MB);
   const usage = cg.usageBytes == null ? null : Math.round(cg.usageBytes / MB);
   return {
@@ -96,6 +109,8 @@ export function memoryCeiling(opts: { readFile?: ReadFile; heapLimitBytes?: numb
     cgroupUsageMB: usage,
     cgroupSource: cg.source,
     cgroupHeadroomMB: limit == null || usage == null ? null : limit - usage,
+    cgroupProgramsMB: statMB(stat, "anon"),
+    cgroupFileCacheMB: statMB(stat, "file"),
   };
 }
 

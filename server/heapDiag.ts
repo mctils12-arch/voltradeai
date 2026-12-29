@@ -19,6 +19,7 @@
  * {enabled:false}); unset/any other value = on. Read-only, so on by default.
  */
 import v8 from "node:v8";
+import { liveHeap, type LiveHeap } from "./liveHeap";
 
 export const HEAP_DIAG_FLAG = "VOLTRADE_HEAP_DIAG";
 
@@ -138,7 +139,7 @@ export function readHeapGauges(): Record<string, GaugeReading> {
 
 export type HeapDiagnostic =
   | { enabled: false; flag: string }
-  | { enabled: true; flag: string; gauge_count: number; composition: HeapComposition; caches: Record<string, GaugeReading> };
+  | { enabled: true; flag: string; gauge_count: number; composition: HeapComposition; caches: Record<string, GaugeReading>; live_heap: LiveHeap | null };
 
 /** The block /api/health publishes under checks.memory.detail. */
 export function heapDiagnostic(env: NodeJS.ProcessEnv = process.env): HeapDiagnostic {
@@ -149,6 +150,7 @@ export function heapDiagnostic(env: NodeJS.ProcessEnv = process.env): HeapDiagno
     gauge_count: gauges.size,
     composition: heapComposition(),
     caches: readHeapGauges(),
+    live_heap: liveHeap(),
   };
 }
 

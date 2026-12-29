@@ -1,21 +1,9 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, cp, writeFile } from "fs/promises";
+import { rm, cp, writeFile } from "fs/promises";
 import { computeFileVersions } from "./fileVersions";
 import { precompress } from "./precompress";
-
-// server deps to bundle to reduce openat(2) syscalls
-// which helps cold start times. Only names in package.json can matter here
-// (externals = deps - allowlist); 17 Replit-template names that were never
-// dependencies (axios, openai, passport, drizzle-orm, ...) were dropped
-// 2026-11-06 as dead config — the externals list is unchanged.
-// date-fns and zod were dropped with their package.json entries 2026-11-18
-// (STALENESS AUDIT: no importer anywhere).
-const allowlist = [
-  "express",
-  "stripe",
-  "ws",
-];
+import { buildServer, serverExternals } from "./serverBundle";
 
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
@@ -37,32 +25,8 @@ async function buildAll() {
   console.log(`compressed ${br.files} text files: ${(br.from / 1e6).toFixed(1)} MB -> ${(br.to / 1e6).toFixed(1)} MB`);
 
   console.log("building server...");
-  const pkg = JSON.parse(await readFile("package.json", "utf-8"));
-  const allDeps = [
-    ...Object.keys(pkg.dependencies || {}),
-    ...Object.keys(pkg.devDependencies || {}),
-  ];
-  const externals = allDeps.filter((dep) => !allowlist.includes(dep));
-
-  await esbuild({
-    entryPoints: ["server/index.ts"],
-    platform: "node",
-    bundle: true,
-    format: "cjs",
-    outfile: "dist/index.cjs",
-    define: {
-      "process.env.NODE_ENV": '"production"',
-    },
-    minify: true,
-    external: externals,
-    logLevel: "info",
-    // [A7 2026-11-03] server/lazyAssets.ts resolves its staged tables from
-    // its own directory; under tsx/ESM that is import.meta.url, which the
-    // cjs bundle never reaches (it takes the __dirname branch). esbuild
-    // still notices the token and would print the empty-import-meta warning
-    // on every build — silenced here, deliberately, for that one known site.
-    logOverride: { "empty-import-meta": "silent" },
-  });
+  await buildServer();
+  const externals = await serverExternals();
 
   // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
   // and so is the night step that makes a day file (server/skyNight.ts), with its reading thread

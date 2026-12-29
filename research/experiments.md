@@ -128474,3 +128474,14 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PIPELINE] — /api/health says what the container's memory is made of and which code allocated the live heap (v1.0.1941)
+TERRITORY: diagnostics only: new server/liveHeap.ts + liveHeapBoot.ts, two fields in server/memoryCeiling.ts, one line in server/index.ts, two in server/bot.ts's health block; script/serverBundle.ts holds the unchanged esbuild options so scripts/live_heap_names.ts can rebuild the same bundle. No trading code, no frozen path.
+WHY: memory is 77% of the hosting bill and most of it has no name. Production 2026-12-27 19:33Z: container 2,574 MB, Node 1,479 MB; the gauges name about 200 MB of a 908 MB heap; about 1.1 GB is outside Node, of which the Python daemon was last logged at 0.4 to 0.6 GB. On weekdays the container runs 3.5 to 3.9 GB. The host's metric counts the kernel's file copies as memory.
+HOW: memory.stat's `anon` and `file`; V8's sampling heap profiler at one note per 1 MB, read once a day between 03:00 and 04:00 New York time by a timer; a request only ever gets the last reading.
+COST MEASURED (this machine): 3 million short-lived plus 500,000 kept objects took 2.7 to 3.2 s with it and 2.8 to 3.4 s without; the sampling is free within noise. Built server booted with it on and off: health answers in 0.03 to 0.09 s both ways.
+CORRECTED 2026-12-28, before release: a reading is not cheap. It forces a full garbage collection that stops the server: 0.13 to 0.17 s with 160 MB live, 0.6 to 0.7 s with 800 MB, 1.0 to 1.3 s with 1.6 GB. The first version would have done that up to every 15 minutes, in market hours too, whenever health was asked. Hence one reading a day in the quiet hour.
+TESTS: 5 new (aggregation, the real profiler, the daily hour in summer and winter, the switch, memory.stat). Full suites left to CI.
+NEXT (the morning after release): run scripts/live_heap_names.ts on a saved health answer; act on the largest rows; if cgroupFileCacheMB is 0.4 GB or more, drop file copies after the archive scans.
+ROLLBACK: revert, or VOLTRADE_HEAP_DIAG=0.
+STARVED: no.

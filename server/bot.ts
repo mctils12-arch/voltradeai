@@ -2443,6 +2443,8 @@ print(json.dumps(data))
       cgroupLimitMB: ceiling.cgroupLimitMB,
       cgroupUsageMB: ceiling.cgroupUsageMB,
       cgroupHeadroomMB: ceiling.cgroupHeadroomMB,
+      cgroupProgramsMB: ceiling.cgroupProgramsMB,
+      cgroupFileCacheMB: ceiling.cgroupFileCacheMB,
       cgroupSource: ceiling.cgroupSource,
       pressure: memoryPressure(heapUsedMB, ceiling),
       // memory audit 2026-11-03 (A0): heap composition by V8 space + every
