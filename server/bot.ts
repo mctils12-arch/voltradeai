@@ -129,7 +129,8 @@ import { buildExitFillPayload, type ExitFillArgs } from "./exitFill";
 import { runLadder, ladderConfigFromEnv, ladderQuoteFromAlpaca, BACKSTOP_LADDER_QUOTE_TIMEOUT_MS, type LadderQuote, type LadderSubmit } from "./limitLadder";
 import { AUDIT_PREFIX_MAX, AUDIT_PRUNE_EVERY_INSERTS, countAuditLog, ensureAuditSchema, parseAuditPrefix, parseAuditSince, pruneAuditLog, queryAuditLog, type AuditRow } from "./auditRetention";
 import { parseHistoryDay, readScanTimingHistory, scanTimingDataDirs } from "./scanTimingHistory";
-import { barsStartParam } from "./alpacaFeed";
+import { chartBarsQueries } from "./alpacaFeed";
+import { stockDates } from "./stockDates";
 import { buildEntryFillPayload, confirmedEntryFill, isTerminalOrderStatus, syntheticSlippagePct, type AlpacaOrderFill, type EntryFillArgs } from "./entryFill";
 import { planEtfOrder, etfMaxHoldExceeded, ETF_MAX_HOLD_DAYS } from "./etfSubstitution";
 import { isEntryShadowed, entryShadowStatus, ShadowEntryBook, shadowEntryAuditLine, SHADOW_ORDER_STATUS, SHADOW_REPEAT_DECISION, type NodeShadowEntry, type EntrySleeve } from "./entryShadow";
@@ -5525,14 +5526,19 @@ print(json.dumps(insider_cusum_probe.run_probe()))
       // 2026-07-18, compiled in alpaca_feed.py bars_feed(): delayed_sip is
       // a real-time-tape delay concept, not a bars-endpoint feed value).
       // iex is the always-accepted value for bars, per that precedent.
-      const url = `https://data.alpaca.markets/v2/stocks/${String(ticker).toUpperCase()}/bars?timeframe=${tf}&limit=${limit}${barsStartParam(req.query.start)}&adjustment=split&feed=iex`;
-      const r = await fetch(url, {
-        headers: {
-          "APCA-API-KEY-ID": ALPACA_KEY,
-          "APCA-API-SECRET-KEY": ALPACA_SECRET,
-        },
-      });
-      const data = await r.json();
+      // A chart that names its first day tries the consolidated tape first (chartBarsQueries).
+      let r!: Awaited<ReturnType<typeof fetch>>;
+      let data: any;
+      for (const query of chartBarsQueries(tf, limit, req.query.start, Date.now(), process.env.ALPACA_DATA_FEED)) {
+        r = await fetch(`https://data.alpaca.markets/v2/stocks/${tickerStr}/bars?${query}`, {
+          headers: {
+            "APCA-API-KEY-ID": ALPACA_KEY,
+            "APCA-API-SECRET-KEY": ALPACA_SECRET,
+          },
+        });
+        data = await r.json();
+        if (r.ok) break;
+      }
       // 2026-10-21: an Alpaca error used to come back as `{bars: []}` — an
       // empty chart with no explanation. The chart now shows the message.
       if (!r.ok) {
@@ -5551,6 +5557,13 @@ print(json.dumps(insider_cusum_probe.run_probe()))
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // Report and dividend days for the stock page's chart (stockDates.ts). Display only.
+  app.get("/api/bot/chart-dates/:ticker", requireOwner, async (req, res) => {
+    const sym = String(req.params.ticker).toUpperCase();
+    if (!/^[A-Z][A-Z0-9.]{0,7}$/.test(sym)) return res.status(400).json({ error: "not a stock symbol" });
+    res.json(await stockDates(sym, { "APCA-API-KEY-ID": ALPACA_KEY, "APCA-API-SECRET-KEY": ALPACA_SECRET }));
   });
 
   // ── Daemon health (OPT 2026-04-20) ─────────────────────────────────────────

@@ -40,6 +40,19 @@ export function barsStartParam(start: unknown): string {
   return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === start ? `&start=${start}` : "";
 }
 
+/** The bars requests to try, in order, for a chart that names its first day. Daily and weekly bars come from the
+ *  consolidated tape through the ET day before today (the whole market's volume, back to 2016), then from IEX if that
+ *  is refused. Everything else, and any request without a start, is the one IEX request the route has always made. */
+export function chartBarsQueries(tf: string, limit: number, start: unknown, nowMs: number, env?: string): string[] {
+  const from = barsStartParam(start), base = `timeframe=${tf}&limit=${limit}${from}&adjustment=split`;
+  const iex = `${base}&feed=${BARS_FALLBACK_FEED}`;
+  if (!from || (tf !== "1Day" && tf !== "1Week")) return [iex];
+  const today = new Date(nowMs).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const before = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  if (from.slice("&start=".length) > before) return [iex];
+  return [`${base}&end=${before}&feed=${resolveHistoricalBarsFeed(env)}`, iex];
+}
+
 // Alpaca signals failure as {message: "..."} (usually with non-2xx, but the
 // snapshots endpoint has returned 200 error bodies). Returns the error
 // message when the response is an error, null when it's real data.

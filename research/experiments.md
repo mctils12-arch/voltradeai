@@ -129230,9 +129230,10 @@ STARVED: no.
 **Rollback:** revert.
 STARVED: no. Queued: seafloor and ships in a large window.
 
-## 2026-12-29 (owner-asked, 18:22Z: "let's implement that today") [PRODUCT] — The price bars route can be asked for a first day (server/alpacaFeed.ts, server/bot.ts)
-**Found.** `/api/bot/bars` passes no start to Alpaca, whose documented default is the current day, so a chart of a month or a year has nothing to draw. The stock page (client/src/stock) needs both.
-**Built.** An optional `?start=YYYY-MM-DD`, passed on only when it is a real day. Without it the request is the same as before, character for character, so the bot page's charts don't change. Still owner only, still the IEX feed. No order, sizing or signal code reads this route.
-**Checked.** server/alpacaFeed.test.ts, server/optionSymbolStreamSubscribe.test.ts. **Not checked:** the live answer from Alpaca.
-**Rollback:** revert; the stock page's longer ranges then say that the history isn't connected.
+## 2026-12-29 (owner-asked, 18:22Z: "let's implement that today"; 19:30Z: "can we get a better graph more choices") [PRODUCT] — What the stock page's chart needs from the server (server/alpacaFeed.ts, stockDates.ts, nrcReactorStatus.ts)
+**Found.** `/api/bot/bars` passes no start to Alpaca, whose documented default is the current day, so a chart of a month or a year has nothing to draw.
+**Built.** (1) An optional `?start=YYYY-MM-DD`, passed on only when it is a real day. Daily and weekly bars with a start come from the consolidated tape through the day before today, back to 2016, and from IEX if that is refused. Without a start the request is the same as before, character for character, so the bot page's charts don't change. (2) `/api/bot/chart-dates/SYM`, owner only: the days of 8-K filings with Item 2.02 (SEC) and cash dividends by ex-date (Alpaca). A source that fails is left out, never returned as none. (3) `/api/data/nrc-reactor-status/shutdowns?unit=`: runs of days at 0 percent from NRC's own yearly files, read once on first use, one at a time, keeping only the runs. A year that doesn't load shortens the record's start instead of reading as no shutdowns.
+**No trading code reads any of it.** No order, sizing or signal path is touched, and no claim about prices is made.
+**Checked.** server/stockDates.test.ts, alpacaFeed.test.ts, nrcReactorStatus.test.ts. **Not checked:** the live answers from Alpaca, the SEC and NRC, and whether NRC's files before this year have the same shape; the build machine can't reach them.
+**Rollback:** revert; the stock page then opens on today and says that the longer ranges aren't connected.
 STARVED: no.

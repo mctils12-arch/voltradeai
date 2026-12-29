@@ -93,5 +93,5 @@ test("bars start: a real day is passed on; anything else changes nothing", () =>
   assert.equal(barsStartParam("2025-12-29"), "&start=2025-12-29");
   for (const bad of [undefined, "", "2025-13-01", "2025-02-30", "yesterday", "2025-12-29&feed=sip", ["2025-12-29"]]) assert.equal(barsStartParam(bad), "", String(bad));
   const bot = readFileSync(new URL("./bot.ts", import.meta.url), "utf8");
-  assert.match(bot, /limit=\$\{limit\}\$\{barsStartParam\(req\.query\.start\)\}&adjustment=split&feed=iex/);
+  assert.match(bot, /chartBarsQueries\(tf, limit, req\.query\.start, /);
 });
