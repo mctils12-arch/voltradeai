@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis, shortDate, type ForecastCall, type CalBin,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, byDayNote, rescoreNote, type DailyCall, type DailyAccuracy,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, byDayNote, rescoreNote, type ByDayInterval, type DailyCall, type DailyAccuracy,
 } from "./forecast";
 
 const call = (over: Partial<ForecastCall> = {}): ForecastCall => ({
@@ -170,7 +170,7 @@ test("liveText / notes: the live band says what it is and how old it is", () => 
 
 test("byDayNote: the interval counts sessions, and says when a coin flip is still inside it", () => {
   const a = dacc({ n: 613, hits: 310 });
-  const full = (hit: any) => ({ ...a, by_timing: {}, by_group: {}, by_range_source: {}, by_day: { hit, in_range: null } });
+  const full = (hit: ByDayInterval | null) => ({ ...a, by_timing: {}, by_group: {}, by_range_source: {}, by_day: { hit, in_range: null } });
   const note = byDayNote(full({ rate: 0.506, lo: 0.44, hi: 0.572, sessions: 36, n: 613, effective_n: 220 }));
   assert.match(note!, /613 calls over 36 sessions count for about 220/);
   assert.match(note!, /between 44% and 57%, which still includes a coin flip\.$/);
