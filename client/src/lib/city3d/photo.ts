@@ -138,6 +138,8 @@ float inSight(int i, vec3 p, vec3 n, bool soft) {
   vec2 px = 1.0 / vec2(textureSize(uSeen, 0).xy); float far = 0.0; for (int k = 0; k < 4; k++) { float z = textureLod(uSeen, vec3(s + (vec2(float(k & 1), float(k >> 1)) - 0.5) * 2.4 * px, float(i)), 0.0).r; far += z <= 0.0 || w < z + slack ? 0.25 : 0.0; }
   return smoothstep(0.4, 0.9, far);
 }
+/** does something of ours stand between photo i and p? p may hang in the air beside a wall */
+bool behind(int i, vec3 p) { vec3 d = p - uCamAt[i].xyz; float w = max(dot(d, uCamF[i]), 1.0); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w, s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float z = textureLod(uSeen, vec3(s, float(i)), 0.0).r; return z > 0.0 && w > z + (3.0 + w * 0.008); }
 /** how good photo i is for a face there: how large, how square on, how much liked */
 float worth(int i, vec3 p, vec3 n) { vec3 d = p - uCamAt[i].xyz; float l = length(d), face = max(dot(n, -d) / l, 0.0); return uCamAt[i].w * smoothstep(0.02, 0.35, face) * smoothstep(uSharp.x, uSharp.y, uMid[i].z * face / l) * (0.35 + 0.65 * min(1.0, uMid[i].z * face / l / 6.0)); }
 /** the face of the block a wall borrows from: 0 itself, 1 the one across, 2 and 3 round its corners. k, f: its column and how far into it, 0 to 1 */
@@ -155,7 +157,10 @@ bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; bool fog = uTone[i].x > 0.
   // from the water every tower stands higher than the camera, and glass is as blue as the sky it mirrors: the sky is also plain, without the lines of floors, and has the color at the top of the picture
   vec2 s = uLens[i].xy * ROW * 0.2 / max(dot(d, uCamF[i]), 1.0); float lo = 1.0, hi = 0.0;
   for (int k = 0; k < 9; k++) { vec2 a = c + s * vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * vec2(0.6, 1.0); float l = dot(textureLod(uPhotos, vec3(a.x, 1.0 - a.y, float(i)), 0.5).rgb, vec3(0.3, 0.59, 0.11)); lo = min(lo, l); hi = max(hi, l); }
-  return hi - lo < 0.03 && distance(t, textureLod(uPhotos, vec3(c.x, 0.03, float(i)), 3.0).rgb) < 0.2; }
+  if (hi - lo >= 0.03) return false; if (distance(t, textureLod(uPhotos, vec3(c.x, 0.03, float(i)), 3.0).rgb) < 0.2) return true;
+  // near the horizon the sky is paler than at the top: it is still sky when nothing but sky stands over it, all the way up
+  vec3 was = t; for (int k = 0; k < 6; k++) { float y = mix(c.y, 0.97, k == 0 ? 0.015 : k == 1 ? 0.04 : k == 2 ? 0.09 : k == 3 ? 0.2 : k == 4 ? 0.5 : 1.0); vec3 o = textureLod(uPhotos, vec3(c.x, 1.0 - y, float(i)), 2.0).rgb; if (min(o.g, o.b) < 0.40 || o.b < o.r || distance(o, was) > 0.16) return false; was = o; }
+  return true; }
 `;
 /** draws the plan: a wall's own coordinates in the plan become the place on the picture */
 export const PLAN_VERT = `precision highp float; precision highp int;
@@ -170,8 +175,9 @@ vec2 S; float cw;
 float under(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (uNotFor[j].z > 0.0 && distance(p.xy, uNot[j].xy) < uNot[j].z && p.z + ROW * 0.5 > uNotFor[j].y && p.z < uNotFor[j].z) return ceil((p.z + ROW * 0.5 - uNotFor[j].y) / ROW); } return 0.0; }
 /** the height under which this building's rows are never repeated: a dark machine floor there would come back again and again; 0 for most */
 float lowest(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (uNotFor[j].w > 0.0 && distance(p.xy, uNot[j].xy) < uNot[j].z) return uNotFor[j].w; } return 0.0; }
-/** one piece of a wall, all of it in sight? */
-bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); return inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5; }
+/** one piece of a wall, all of it in sight? Across the water a dot of error is meters: no sky at its edges either, and nothing may stand close by in front, whose pointed roof or water tank our model lacks */
+bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); if (!(inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5)) return false;
+  return uCamAt[i].z > WATER || !(behind(i, q + a * 2.5) || behind(i, q - a * 2.5) || behind(i, q - b * 6.0) || sky(i, q + a) || sky(i, q - a) || sky(i, q + b)); }
 void main() {
   vec3 n = normalize(vN); vec2 cell = floor(vPlan); cw = vMate.w; S = along(n); float col = cell.x - vRect.x, row = cell.y - vRect.y, cols = vRect.z, rows = vRect.w; vec2 f = vPlan - cell; outColor = vec4(0.0);
   vec3 p = vTrue; // the middle of this piece

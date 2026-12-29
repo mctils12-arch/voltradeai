@@ -41,6 +41,7 @@ test("photo shaders: a photo is only believed where its camera had plain sight",
   for (const s of [PLAN_FRAG, PHOTO_GLSL, LAY_FRAG]) assert.ok(s.includes("uSeen") && s.includes("inSight"));
   assert.ok(SEEN_FRAG.includes("discard"), "what is newer than a photo does not hide what the photo shows");
   assert.ok(/bool whole\([^)]*\) \{ if \(sky\(i, q\)\) return false;/.test(PLAN_FRAG), "open sky above a real roof is never a wall");
+  assert.ok(/uCamAt\[i\]\.z > WATER \|\| !\(behind\(.*sky\(i, q \+ b\)\)/.test(PLAN_FRAG), "from across the water a wall piece keeps clear of the sky and of roofs in front");
   assert.ok(PHOTO_GLSL.includes("textureLod(uLayMap"), "roofs and streets look their photo up instead of trying every one");
   assert.ok(!/dFd[xy]\(|[^a-zA-Z]texture\(/.test(PHOTO_GLSL), "nothing in here needs neighbouring pixels: inside a branch that makes a driver run both sides");
 });
