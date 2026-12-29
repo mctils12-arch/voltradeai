@@ -38,6 +38,6 @@ export function createPageServer(distDir: string): http.Server {
 
 if (process.env.PAGE_SERVER === "1") {
   const port = parseInt(process.env.PORT || "8080", 10);
-  // "::" takes both kinds of address; Railway's private network may use either
-  createPageServer(__dirname).listen(port, "::", () => console.log(`[page-server] listening on ${port}`));
+  // no host: node takes both kinds of address (Railway's private network may use either), or the one the machine has
+  createPageServer(__dirname).listen(port, () => console.log(`[page-server] listening on ${port}`));
 }
