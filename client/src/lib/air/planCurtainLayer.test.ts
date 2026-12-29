@@ -162,7 +162,7 @@ function fakeGl() {
     createProgram: () => { programs++; return { p: programs }; }, attachShader: () => {}, linkProgram: () => {},
     getProgramParameter: () => true, useProgram: () => {},
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {},
+    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1i: () => {}, uniform1f: () => {}, uniform2f: () => {},
     createBuffer: () => { const b = {}; live.add(b); return b; },
     deleteBuffer: (b: object) => { live.delete(b); },
     deleteProgram: () => { programs--; },
@@ -990,4 +990,35 @@ test('controller: the signal is back but the lookup fails: it is asked again unt
   await flush();
   assert.equal(w.store.get().plan?.filed, undefined);
   w.h.stop();
+});
+
+// ── one program for globe and flat (2026-12-28) ─────────────────────────────
+
+test('crossing from the globe to the flat map builds nothing: the route and the flown track keep the program they have', () => {
+  const kinds = [
+    { variantName: 'globe', vertexShaderPrelude: 'g', define: '#define GLOBE' },
+    { variantName: 'mercator', vertexShaderPrelude: 'm', define: '' },
+  ];
+  for (const make of [() => {
+    const l = new PlanCurtainLayer({ loop: manualLoop() }), p = plan(filedWire), dense = densifyPlan(p.points);
+    l.setPlan(buildPlanGeometry({ dense, altDisp: Float32Array.from(dense.altM), groundZ: new Float32Array(dense.n).fill(120), drapeBelowM: CURTAIN_BELOW_TERRAIN_M }));
+    return (gl: object, args: CustomRenderMethodInput) => { (l as unknown as { renderInner: (g: object, a: object, on: boolean) => void }).renderInner(gl, args, true); };
+  }, () => {
+    const l = new FlightTrackLayer();
+    return (gl: object, args: CustomRenderMethodInput) => (l as unknown as { renderInner: (g: object, a: object, x: boolean, y: boolean) => void }).renderInner(gl, args, false, false);
+  }]) {
+    const { gl } = fakeGl(), g = gl as unknown as Record<string, unknown>;
+    let built = 0; const sources: string[] = [];
+    for (const f of ['uniform3f', 'uniform4fv', 'vertexAttrib1f', 'vertexAttrib2f', 'drawArrays']) g[f] ??= () => {};
+    g.createProgram = () => { built++; return {}; };
+    g.shaderSource = (_s: unknown, src: string) => { sources.push(src); };
+    const draw = make();
+    draw(gl, { ...renderArgs, shaderData: kinds[0] } as CustomRenderMethodInput);
+    const first = built;
+    assert.ok(first > 0);
+    draw(gl, { ...renderArgs, shaderData: kinds[1] } as CustomRenderMethodInput);
+    draw(gl, { ...renderArgs, shaderData: kinds[0] } as CustomRenderMethodInput);
+    assert.equal(built, first);
+    assert.ok(sources.some((s) => s.includes('#define GLOBE')));
+  }
 });

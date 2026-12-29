@@ -95,6 +95,21 @@ export function gridStepM(yMaxM: number, baseStepM: number, maxLines = 4): numbe
   return step;
 }
 
+const halfOf = (text: string) => (text.length * 6.7) / 2;
+/** where a name stands: over its mark, and whole at the chart's ends (a border crossed right after takeoff) */
+const tzLeft = (x: number, text: string) => `clamp(${halfOf(text).toFixed(0)}px, ${x / (CW / 100)}%, calc(100% - ${halfOf(text).toFixed(0)}px))`;
+/** Which time-zone names have room: each beside the last one shown. A flight that goes back and forth over a border
+ *  printed them on top of each other; the marks all stay. `at` = middles, px; 11 px monospace, centered. */
+export function labelsWithRoom(at: number[], text: string[], wide = Infinity): boolean[] {
+  let end = -Infinity;
+  return at.map((mark, i) => {
+    const half = halfOf(text[i]), x = Math.max(half, Math.min(wide - half, mark));
+    if (x - half < end + 6) return false;
+    end = x + half;
+    return true;
+  });
+}
+
 // LOCAL TIME (human directive 2026-08-11: "normal time not zulu... based on
 // where you are"; zone named next to the clock, 2026-08-11 follow-up). Since
 // 2026-12-15 the track's clock labels follow the site-wide time setting
@@ -318,10 +333,12 @@ export default function FlightProfilePanel({
     }
     // tz-crossing marks ride the same growing domain as the playhead
     if (tzMarks?.length) {
+      const wide = tzMarks.length > 1 ? tzLabelRefs.current[0]?.parentElement?.clientWidth ?? 0 : 0;
+      const room = labelsWithRoom(tzMarks.map((m) => (XT(m.t) / CW) * wide), tzMarks.map((m) => m.label), wide || undefined);
       for (let i = 0; i < tzMarks.length; i++) {
         tzMarkRefs.current[i]?.setAttribute("transform", `translate(${XT(tzMarks[i].t)},0)`);
         const lb = tzLabelRefs.current[i];
-        if (lb) lb.style.left = `${XT(tzMarks[i].t) / (CW / 100)}%`;
+        if (lb) { lb.style.left = tzLeft(XT(tzMarks[i].t), tzMarks[i].label); lb.style.visibility = !wide || room[i] ? "" : "hidden"; }
       }
     }
     // the head/clock belong to the live edge ONLY while pinned live — a
@@ -478,15 +495,16 @@ export default function FlightProfilePanel({
           )}
         </button>
         <div className="vt-flight-profile-title">
-          ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src" ref={zuluElRef}>({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
+          <span className="vt-flight-profile-name">ALTITUDE / TIME </span><span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src" ref={zuluElRef}>({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
           <span className="vt-flight-profile-src"> · {sourceNote || "ADS-B track (our archive + live)"}</span>
-          {(onBackToLive || !live) && (
-            <button className="vt-flight-live-btn" onClick={onBackToLive ?? backToLive}
-                    title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
-              {onBackToLive ? backLabel : "● LIVE"}
-            </button>
-          )}
         </div>
+        {/* beside the title, never in it: a narrow title cuts its end off, and on a phone that was this button */}
+        {(onBackToLive || !live) && (
+          <button className={`vt-flight-live-btn${onBackToLive ? " vt-flight-live-past" : ""}`} onClick={onBackToLive ?? backToLive}
+                  title={onBackToLive ? "Leave the past flight: back to where the plane is now" : "Snap back to the latest position"}>
+            {onBackToLive ? backLabel : "● LIVE"}
+          </button>
+        )}
         <div className="vt-flight-legend">
           <span><i className="alt" />ALTITUDE</span>
           <span><i className="terr" />TERRAIN</span>
@@ -577,7 +595,7 @@ export default function FlightProfilePanel({
             ))}
             {tzMarks?.map((m, i) => (
               <span key={`${m.t}-${m.label}`} className="vt-flight-tzlabel" ref={(el) => { tzLabelRefs.current[i] = el; }}
-                    style={{ left: `${XT(m.t) / (CW / 100)}%` }}>{m.label}</span>
+                    style={{ left: tzLeft(XT(m.t), m.label) }}>{m.label}</span>
             ))}
           </div>
           <div className="vt-flight-axis">

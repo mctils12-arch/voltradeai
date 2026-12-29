@@ -128,12 +128,6 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 @media (max-width: 639px) {
   .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { display: none; }
 }
-@media (max-width: 639px) {
-  /* a plane's folded card with its altitude strip above it: the two round buttons stand clear of both */
-  .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-viewfab { bottom: 135px; }
-  .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-fab:not(.vt-nav-viewfab) { bottom: 187px; }
-}
-
 /* ── PHONES: no frosted glass over a moving map ────────────────────────────
    Every blurred box makes the phone blur the live map behind it again for each
    frame, and the layers list came up empty while it did. Solid boxes instead. */

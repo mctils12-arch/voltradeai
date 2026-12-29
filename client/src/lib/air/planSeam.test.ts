@@ -357,7 +357,7 @@ function fakeGl() {
     createShader: () => ({}), shaderSource: noop, compileShader: noop, getShaderParameter: () => true, deleteShader: noop,
     createProgram: () => ({}), attachShader: noop, linkProgram: noop, getProgramParameter: () => true, useProgram: noop,
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: noop, uniform4f: noop, uniform1f: noop, uniform2f: noop,
+    uniformMatrix4fv: noop, uniform4f: noop, uniform1i: noop, uniform1f: noop, uniform2f: noop,
     createBuffer: () => ({}), deleteBuffer: noop, deleteProgram: noop, bindBuffer: noop,
     bufferData: noop, bufferSubData: noop,
     enableVertexAttribArray: noop, vertexAttribPointer: noop, disableVertexAttribArray: noop,

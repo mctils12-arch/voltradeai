@@ -24,9 +24,12 @@
      takes the next line ("DAL1002" read "DAL1…" beside "Show on map") */
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-title { flex-wrap: wrap; row-gap: 2px !important; }
 
-  /* the two round map buttons stood on top of the altitude chart and its fold
-     arrow: the dock keeps their column free */
-  .vt-map-page .vt-flight-profile { padding-right: 68px; }
+  /* the two round map buttons stand above the altitude dock, folded (61 px) or
+     open (175 px), so its clock, its chart and its buttons have the whole width */
+  .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-viewfab { bottom: 145px; }
+  .vt-map-page:has(.vt-card-bar):has([data-vt-flight-profile]) .vt-nav-fab:not(.vt-nav-viewfab) { bottom: 197px; }
+  .vt-map-page:has(.vt-card-bar):has(.vt-flight-profile:not(.vt-flight-profile-min)) .vt-nav-viewfab { bottom: 260px; }
+  .vt-map-page:has(.vt-card-bar):has(.vt-flight-profile:not(.vt-flight-profile-min)) .vt-nav-fab:not(.vt-nav-viewfab) { bottom: 312px; }
 
   /* the layers sheet is open: a slice of the altitude dock stood beside it and
      the folded card stood over its last rows. Both come back when it closes. */
@@ -138,7 +141,7 @@
   .vt-map-page:has(.vt-site-card:not(.vt-site-card-min)) :is(.vt-map-search, .vt-legend-float, .vt-map-statusbar) { display: none; }
   /* the altitude and time dock takes the width between the card and the round buttons */
   .vt-map-page .vt-flight-profile { padding: 6px 12px; right: 64px; }
-  .vt-map-page .vt-flight-profile .vt-flight-legend { display: none; }
+  .vt-map-page .vt-flight-profile :is(.vt-flight-legend, .vt-flight-profile-name) { display: none; }
   .vt-map-page .vt-flight-profile .vt-flight-chart { height: 64px; }
   .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-card-full)) .vt-flight-profile { left: calc(min(340px, 46vw) + 16px); }
   /* the layers sheet takes the right side: the dock, the key and a folded card
@@ -148,6 +151,18 @@
 
 /* EITHER WAY UP: the sheet's group headings, and the Trade page's look-up box */
 @media (max-width: 639px), (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
+  /* the altitude dock's top row: play, the whole clock, LIVE, fold. The name and
+     the source line gave the clock 178 px of the 236 it needs at 360 px, and cut
+     the way back to live off altogether. A past flight has its own button, in
+     its line over the map. */
+  .vt-flight-profile-top { gap: 6px; }
+  .vt-flight-play, .vt-flight-profile-toggle { width: 44px; height: 44px; }
+  .vt-flight-profile-title { flex: 1 1 auto; font-size: 11.5px; letter-spacing: 0; }
+  .vt-flight-live-btn { min-height: 44px; padding: 0 8px; font-size: 11px; }
+  .vt-flight-profile-src, .vt-flight-live-past { display: none; }
+  .vt-flight-profile-top:has(.vt-flight-live-btn:not(.vt-flight-live-past)) .vt-flight-profile-name { display: none; }
+  .vt-flight-axis, .vt-flight-gridlabel, .vt-flight-tzlabel { font-size: 11px; }
+
   .mobile-more-group + .mobile-more-group { margin-top: 12px; }
   .mobile-more-heading {
     margin: 0 2px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;

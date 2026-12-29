@@ -76,7 +76,13 @@ test("the help button draws one question mark: the stylesheet's, not a second on
 test("the open layers sheet has its side to itself, and the altitude dock never runs under the round buttons", () => {
   assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-card-bar\) \{ display: none; \}/, "upright");
   assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-legend-float, \.vt-site-card-min\) \{ display: none; \}/, "on its side");
-  assert.match(css, /\.vt-map-page \.vt-flight-profile \{ padding-right: 68px; \}/, "44 px buttons, 12 px in, 12 px clear");
+  // the buttons stand above the dock, which stands 76 px up over the folded card: its own height, folded and open
+  const up = (dock: string, button: string) => Number(new RegExp(`:has\\(${dock}\\) ${button} \\{ bottom: (\\d+)px; \\}`).exec(css)?.[1]);
+  for (const [dock, h] of [["\\[data-vt-flight-profile\\]", 8 + 44 + 8 + 1], ["\\.vt-flight-profile:not\\(\\.vt-flight-profile-min\\)", 10 + 44 + 8 + 84 + 4 + 17 + 8 + 1]] as const) {
+    const view = up(dock, "\\.vt-nav-viewfab"), north = up(dock, "\\.vt-nav-fab:not\\(\\.vt-nav-viewfab\\)");
+    assert.ok(view >= 76 + h + 6, `${view} clears a dock of ${h} px`);
+    assert.equal(north, view + 44 + 8, "one 44 px button over the other");
+  }
 });
 
 test("reading and tapping on a phone: 11 px and 44 px floors, and a data table is never a two-row window", () => {
@@ -104,4 +110,16 @@ test("one trade panel on its own on a phone: the look-up box has a line and a fi
   assert.match(read("../trade/TradePage.tsx"), /<div className="vt-bot-col vt-bot-area-centre">\s*<div className="vt-bot-row"[^\n]*\{lookupBox\}<\/span><\/div>/);
   assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row > span:has\(> \.vt-lookup-box\) \{ flex: 1 1 100%;/);
   assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row \.vt-lookup-box input \{[^}]*height: 44px;[^}]*font-size: 16px;/);
+});
+
+test("the altitude dock's row keeps its clock and the way back to live on a phone, upright and sideways", () => {
+  const panel = readFileSync(new URL("../components/FlightProfilePanel.tsx", import.meta.url), "utf8");
+  const title = panel.slice(panel.indexOf('"vt-flight-profile-title"'), panel.indexOf("</div>", panel.indexOf('"vt-flight-profile-title"')));
+  assert.doesNotMatch(title, /vt-flight-live-btn/, "the title cuts its own end off: the button stands beside it");
+  assert.match(css, /\.vt-flight-play, \.vt-flight-profile-toggle \{ width: 44px; height: 44px; \}/);
+  assert.match(css, /\.vt-flight-live-btn \{ min-height: 44px; padding: 0 8px; font-size: 11px; \}/);
+  const clock = "11:04:12 PM EST".length * 11.5 * 0.6, live = 44 + 16 + 2; // Geist Mono is 0.6 em a letter
+  const row = (dock: number) => dock - 2 * 12 - 2 * 44 - 3 * 6 - live;
+  for (const w of [360, 384, 412]) assert.ok(row(w) >= clock, `${w} upright`);
+  for (const w of [780, 824, 915]) assert.ok(row(w - 60 - 64 - (Math.min(340, 0.46 * w) + 16)) >= clock, `${w} sideways, beside the open card`);
 });

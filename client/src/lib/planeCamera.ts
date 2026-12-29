@@ -23,6 +23,13 @@
 // moved around on when you zoomed way in"). So the flat map has its own, exact
 // too, and while MapLibre blends the two the centre is blended the same way.
 //
+// The flat map draws from a centre at any height, and there the centre is put on
+// the ground as it stands (`groundM`). A centre at sea level is the same view,
+// but its distance is what MapLibre picks the photos by and cuts off the nearest
+// ground by: a plane held 60 m away at Denver, 1,600 m up, stood over ground
+// photographed for 3 km, with everything nearer than 60 m cut away, and at
+// Charlotte (220 m) the cut showed at a low tilt (Mike's Chrome, 2026-12-28).
+//
 // A side effect that is the point: zooming in can never fly the camera past
 // the plane. D shrinks toward the craft, the ground stays s behind it.
 //
@@ -96,7 +103,19 @@ export interface CraftView {
   camPx: number;
   /** how much of a globe the map is at a map zoom (globenessOf); absent = all globe */
   globeAt?: (mapZoom: number) => number;
+  /** the ground under the craft as it is drawn (display metres); absent = sea level */
+  groundM?: number | null;
 }
+
+/** where the map's camera goes. `elevM`: the height of its centre */
+export interface CraftCam { lng: number; lat: number; zoom: number; elevM: number }
+
+/** How much of the ground's height the centre takes: none while the map is any
+ *  part a globe, which draws from a centre at sea level, all of it a level further in. */
+export function groundShare(globeAt: ((mapZoom: number) => number) | undefined, mapZoom: number): number {
+  return globeAt ? 1 - globeAt(mapZoom - 1) : 0;
+}
+const heightOf = (m: number | null | undefined): number => (Number.isFinite(m) && m! > 0 ? m! : 0);
 
 /** From the map's projection: 1 = globe, 0 = flat, between them while
  *  MapLibre turns one into the other as you zoom. "globe" is its own name for
@@ -109,29 +128,42 @@ export function globenessOf(type: unknown): (mapZoom: number) => number {
   return () => 0;
 }
 
-/** The map camera (centre on the ground, map zoom) that puts the craft at the
- *  middle of the view, `craftZoom` close. Pass no elevation with it (0). */
-export function planeCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
-  if (!(v.altM > 0)) return { lng: v.lng, lat: v.lat, zoom: v.craftZoom };
+/** The map camera (centre on the ground, its height, map zoom) that puts the
+ *  craft at the middle of the view, `craftZoom` close. */
+export function planeCamera(v: CraftView): CraftCam {
+  if (!(v.altM > 0)) return { lng: v.lng, lat: v.lat, zoom: v.craftZoom, elevM: 0 };
+  const ground = Math.min(heightOf(v.groundM), v.altM);
+  if (ground > 0 && v.globeAt) {
+    // how far in is asked from the ground: from sea level a camera at arm's length in Tibet never gets there
+    const share = groundShare(v.globeAt, flatCamera(v, ground).zoom), c = share > 0 ? flatCamera(v, ground * share) : null;
+    if (c && v.globeAt(c.zoom) <= 0) return c;
+  }
   const g = globeCamera(v);
   let t = v.globeAt ? v.globeAt(g.zoom) : 1;
-  if (t >= 1) return g;
-  const f = flatCamera(v), at = (k: number) => f.zoom + (g.zoom - f.zoom) * k;
+  if (t >= 1) return { ...g, elevM: 0 };
+  const f = flatCamera(v, 0);
+  const at = (k: number) => f.zoom + (g.zoom - f.zoom) * k;
   for (let i = 0; i < 3; i++) t = v.globeAt!(at(t)); // the blend goes by the zoom that comes out
-  return { lng: f.lng + wrap180(g.lng - f.lng) * t, lat: f.lat + (g.lat - f.lat) * t, zoom: at(t) };
+  return { lng: f.lng + wrap180(g.lng - f.lng) * t, lat: f.lat + (g.lat - f.lat) * t, zoom: at(t), elevM: 0 };
 }
 
-/** On the flat map: everything in one plane of mercator units, height included. */
-function flatCamera(v: CraftView): { lng: number; lat: number; zoom: number } {
+/** On the flat map: everything in one plane of mercator units, height included, from a centre `elevM` up. */
+function flatCamera(v: CraftView, elevM: number): CraftCam {
   const y = (1 - Math.asinh(Math.tan(v.lat * D2R)) / Math.PI) / 2;
   const perM = 1 / (2 * Math.PI * GLOBE_RADIUS_M * Math.cos(v.lat * D2R));
-  const p = Math.min(89, Math.max(0, v.pitch)) * D2R, h = v.altM * perM, along = h * Math.tan(p);
-  const cy = y - along * Math.cos(v.bearing * D2R);
+  const p = Math.min(89, Math.max(0, v.pitch)) * D2R, up = Math.cos(v.bearing * D2R) * Math.tan(p);
+  let h = (v.altM - elevM) * perM, cy = y - h * up;
+  // MapLibre counts the centre's height in the scale of the centre's own latitude, a craft's in the craft's
+  for (let i = 0; i < 3 && elevM > 0; i++) {
+    h = v.altM * perM - (elevM * Math.cosh(Math.PI * (1 - 2 * cy))) / (2 * Math.PI * GLOBE_RADIUS_M);
+    cy = y - h * up;
+  }
   const D = camMetersAtZoom(v.craftZoom, v.lat, v.camPx) * perM;
   return {
-    lng: v.lng + along * Math.sin(v.bearing * D2R) * 360,
+    lng: v.lng + h * Math.tan(p) * Math.sin(v.bearing * D2R) * 360,
     lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * cy))) / D2R,
     zoom: Math.log2(v.camPx / (TILE_PX * (D + h / Math.cos(p)))),
+    elevM,
   };
 }
 
@@ -203,9 +235,10 @@ export const glideEase = (k: number): number => { const t = Math.min(1, Math.max
 
 /** The map's centre with the craft in the middle of the view: the ground point
  *  behind it. Height, tilt and heading decide it; the zoom does not. For
- *  whatever moves the camera to a plane without the rig. */
-export function groundBehind(t: { lng: number; lat: number; elevM?: number | null }, bearing: number, pitch: number): { lng: number; lat: number } {
-  const c = planeCamera({ lng: t.lng, lat: t.lat, altM: t.elevM ?? 0, bearing, pitch, craftZoom: 10, camPx: 1000 });
+ *  whatever moves the camera to a plane without the rig. `centreM`: the height
+ *  the map draws from (centreHeight); a centre at 1,600 m is 1,600 m nearer. */
+export function groundBehind(t: { lng: number; lat: number; elevM?: number | null }, bearing: number, pitch: number, centreM = 0): { lng: number; lat: number } {
+  const c = planeCamera({ lng: t.lng, lat: t.lat, altM: (t.elevM ?? 0) - centreM, bearing, pitch, craftZoom: 10, camPx: 1000 });
   return { lng: c.lng, lat: c.lat };
 }
 
@@ -217,6 +250,22 @@ export function planeZoomFromMap(mapZoom: number, latDeg: number, altM: number, 
   const total = camMetersAtZoom(mapZoom, latDeg, camPx);
   const { slantM } = axisToGround(altM, pitchDeg);
   return zoomAtCamMeters(Math.max(total - slantM, total / 3), latDeg, camPx);
+}
+
+interface CentreMap { getProjection?(): unknown; getZoom(): number; transform?: { elevation?: number } }
+/** The height the map draws its centre at now, or would at `mapZoom` with the
+ *  ground there at `groundM`: none while it is any part a globe. */
+export function centreHeight(map: CentreMap, mapZoom = map.getZoom(), groundM: number | null | undefined = map.transform?.elevation): number {
+  return globenessOf((map.getProjection?.() as { type?: unknown } | undefined)?.type)(mapZoom) > 0 ? 0 : heightOf(groundM);
+}
+
+/** The ground's height to hold the centre at. Another height is the same view
+ *  but a new zoom for MapLibre (see rideZoom), so a plane that taxies or flies
+ *  over hills keeps the last one until it is off by a few parts in a hundred
+ *  of the way to the camera. */
+export function holdGround(held: number, groundM: number | null | undefined, camM: number): number {
+  const g = heightOf(groundM);
+  return Math.abs(g - held) > Math.max(2, camM * 0.03) || (g === 0 && held < 2) ? g : held;
 }
 
 // ── the lock ────────────────────────────────────────────────────────────────
@@ -231,18 +280,20 @@ export interface FollowLock {
   dLng: number;
   dLat: number;
   dZoom: number;
+  /** metres of the centre's height */
+  dElev: number;
   /** last target, to see a jump */
   lng: number;
   lat: number;
 }
 
 export function engageLock(
-  live: { lng: number; lat: number; zoom: number },
-  want: { lng: number; lat: number; zoom: number },
+  live: { lng: number; lat: number; zoom: number; elevM?: number },
+  want: { lng: number; lat: number; zoom: number; elevM?: number },
   target: { lng: number; lat: number },
 ): FollowLock {
   return {
-    dLng: wrap180(live.lng - want.lng), dLat: live.lat - want.lat, dZoom: live.zoom - want.zoom,
+    dLng: wrap180(live.lng - want.lng), dLat: live.lat - want.lat, dZoom: live.zoom - want.zoom, dElev: (live.elevM ?? 0) - (want.elevM ?? 0),
     lng: target.lng, lat: target.lat,
   };
 }
@@ -260,9 +311,10 @@ export function stepLock(l: FollowLock, target: { lng: number; lat: number }, dt
   l.lng = target.lng;
   l.lat = target.lat;
   const keep = Math.exp(-FOLLOW_SETTLE_PER_S * Math.max(0, dtSec));
-  l.dLng *= keep; l.dLat *= keep; l.dZoom *= keep;
+  l.dLng *= keep; l.dLat *= keep; l.dZoom *= keep; l.dElev *= keep;
   if (Math.abs(l.dLng) < 1e-7) l.dLng = 0;
   if (Math.abs(l.dLat) < 1e-7) l.dLat = 0;
   if (Math.abs(l.dZoom) < 5e-4) l.dZoom = 0;
-  return l.dLng !== 0 || l.dLat !== 0 || l.dZoom !== 0;
+  if (Math.abs(l.dElev) < 0.01) l.dElev = 0;
+  return l.dLng !== 0 || l.dLat !== 0 || l.dZoom !== 0 || l.dElev !== 0;
 }

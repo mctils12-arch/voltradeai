@@ -44,7 +44,7 @@ import { groundCamera } from "@/lib/centreHold";
 import { stepPad, type Pad } from "@/lib/cardSheet";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, rideZoom, centreHeight, groundShare, holdGround, type CraftCam, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
 import { imageryZoomStop } from "@/render/imageryZoomLimit";
 import { TwoFingerGesture } from "@/lib/twoFinger";
@@ -116,7 +116,7 @@ interface MapNavClusterProps {
    *  (lib/planeCamera), so the plane sits mid-window instead of its ground
    *  shadow, on the globe too. replay = a recorded position (a long jump
    *  glides; a live one is taken at once). */
-  followTarget?: () => { lng: number; lat: number; elevM?: number | null; replay?: boolean; /** how long the craft is: zooming in stops at it */ lengthM?: number | null } | null;
+  followTarget?: () => { lng: number; lat: number; elevM?: number | null; /** the ground under it as it is drawn */ groundM?: number | null; replay?: boolean; /** how long the craft is: zooming in stops at it */ lengthM?: number | null } | null;
   /** true while a follow is engaged — WAKES the rig (a follow that starts
    *  while the rig sleeps otherwise never recenters until the next user
    *  input; the 300ms fallback tick lurched instead — the 2026-07-21
@@ -137,8 +137,8 @@ interface MapNavClusterProps {
    *  zoom or the tilt */
   heldGlide?: { current: HeldGlide | null };
   /** the camera has just been aimed at this followTarget: whatever draws the craft puts it exactly there, in the same
-   *  step (lib/air/planeTag) */
-  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }) => void;
+   *  step (lib/air/planeTag). `craftZoom`: how close it is to the craft, as a zoom */
+  onFollowFrame?: (at: { lng: number; lat: number; elevM?: number | null; replay?: boolean }, craftZoom: number) => void;
   /** double-click recenter fires this with the clicked point. */
   onRecenter?: (lngLat: { lng: number; lat: number }) => void;
   /** true = the prototype ORBIT mouse scheme owns the canvas (left-drag
@@ -218,6 +218,7 @@ export default function MapNavCluster({
   // the lock on the followed craft and the last map zoom this rig wrote (a
   // zoom written by anyone else since is taken over as the user's)
   const lockRef = useRef<{ lock: FollowLock; mapZoom: number } | null>(null);
+  const groundRef = useRef(0); // the ground's height the held craft's camera counts from (holdGround)
   const dtRef = useRef(0);
   const overloadParityRef = useRef(false); // half-rate camera frames while deviceTier reports overload
   const dragActiveRef = useRef(false); // a mouse orbit/pan drag is in progress — never pace those frames
@@ -330,15 +331,16 @@ export default function MapNavCluster({
      *  "distance to the craft" while a follow is on; rig.lng/lat are the
      *  craft's. Engaging, or a jump in a replay, leaves an offset that
      *  closes; otherwise the camera moves with the craft exactly. */
-    const followCamera = (ft: { lng: number; lat: number; elevM?: number | null; replay?: boolean }): { lng: number; lat: number; zoom: number } => {
+    const followCamera = (ft: { lng: number; lat: number; elevM?: number | null; groundM?: number | null; replay?: boolean }): CraftCam => {
       const alt = ft.elevM ?? 0;
       const camPx = (map as any).transform?.cameraToCenterDistance || 1.5 * viewportH();
-      const at = () => planeCamera({ lng: ft.lng, lat: ft.lat, altM: alt, bearing: rig.cur.bearing, pitch: rig.cur.pitch, craftZoom: rig.cur.zoom, camPx, globeAt: globeness() });
+      const at = () => planeCamera({ lng: ft.lng, lat: ft.lat, altM: alt, bearing: rig.cur.bearing, pitch: rig.cur.pitch, craftZoom: rig.cur.zoom, camPx, globeAt: globeness(), groundM: groundRef.current });
+      groundRef.current = holdGround(groundRef.current, ft.groundM, camMetersAtZoom(lockRef.current ? rig.cur.zoom : map.getZoom(), ft.lat, camPx));
       let f = lockRef.current;
       if (!f) {
-        const c = map.getCenter(), mapZoom = map.getZoom();
-        rig.cur.zoom = rig.goal.zoom = planeZoomFromMap(mapZoom, ft.lat, alt, rig.cur.pitch, camPx);
-        f = lockRef.current = { lock: engageLock({ lng: c.lng, lat: c.lat, zoom: mapZoom }, at(), ft), mapZoom };
+        const c = map.getCenter(), mapZoom = map.getZoom(), elevM = centreHeight(map as any);
+        rig.cur.zoom = rig.goal.zoom = planeZoomFromMap(mapZoom, ft.lat, alt - elevM, rig.cur.pitch, camPx);
+        f = lockRef.current = { lock: engageLock({ lng: c.lng, lat: c.lat, zoom: mapZoom, elevM }, at(), ft), mapZoom };
       }
       // a quarter of the view is the longest replay step taken without a glide
       const maxJump = ft.replay ? camMetersAtZoom(rig.cur.zoom, ft.lat, camPx) / 6 / 111_320 : null;
@@ -348,7 +350,7 @@ export default function MapNavCluster({
       const want = at();
       const zoom = rideZoom(map.getZoom(), Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom)));
       f.mapZoom = zoom;
-      return { lng: want.lng + f.lock.dLng, lat: clampLat(want.lat + f.lock.dLat), zoom };
+      return { lng: want.lng + f.lock.dLng, lat: clampLat(want.lat + f.lock.dLat), zoom, elevM: want.elevM + f.lock.dElev };
     };
 
     /** the rig's numbers are the map's again. A lock measures from the craft, so it cannot outlive this: one kept
@@ -480,16 +482,16 @@ export default function MapNavCluster({
         // the ground FIRST and only then applies options.elevation
         // (camera.ts jumpTo) — a separate setCenterElevation call is wiped
         // by the very next jumpTo (probe-caught 2026-07-21). A follow's
-        // centre is the sea-level point planeCamera computed: 0, always.
+        // centre is the point planeCamera computed, at the height it computed.
         map.jumpTo({
           center: fc ? [fc.lng, fc.lat] : [rig.cur.lng, rig.cur.lat],
           bearing: rig.cur.bearing,
           pitch: rig.cur.pitch,
           zoom: fc ? fc.zoom : rig.cur.zoom,
-          ...(fc ? { elevation: 0 } : {}),
+          ...(fc ? { elevation: fc.elevM } : {}),
           ...(pad ? { padding: pad } : {}),
         } as any);
-        if (ft) aimedRef.current?.(ft);
+        if (ft) aimedRef.current?.(ft, rig.cur.zoom);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):
         // maplibre's _applyUpdatedTransform elevates a camera that would
         // land inside the mesh by CORRECTING pitch/zoom — but this rig
@@ -616,7 +618,7 @@ export default function MapNavCluster({
 
   /** the closest the camera goes to the held craft, as a zoom (lib/planeCamera) */
   const closest = (ft: { lat: number; elevM?: number | null; lengthM?: number | null }, mapMax: number): number => closestPlaneZoom({
-    lat: ft.lat, altM: ft.elevM ?? 0, pitch: rig().cur.pitch, lengthM: ft.lengthM, mapMax, shortSidePx: freeShortSide(map),
+    lat: ft.lat, altM: (ft.elevM ?? 0) - Math.min(groundRef.current, ft.elevM ?? 0) * groundShare(globenessOf((map?.getProjection?.() as { type?: unknown } | undefined)?.type), mapMax), pitch: rig().cur.pitch, lengthM: ft.lengthM, mapMax, shortSidePx: freeShortSide(map),
     camPx: (map as unknown as { transform?: { cameraToCenterDistance?: number } } | null)?.transform?.cameraToCenterDistance || 1.5 * viewportH(),
   });
 

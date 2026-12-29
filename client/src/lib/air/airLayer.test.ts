@@ -116,7 +116,7 @@ test('pickNearestAircraft: nearest within tolerance, honest miss outside it', ()
 
 test('shader contract: altitude-aware projection, GLOBE-guarded cull identical to the orbital layers, world-space heading, pixel-constant size measured at the anchor', () => {
   const src = AIR_VERT_SRC('/* prelude stub */', '#define GLOBE');
-  assert.ok(src.includes('vtNear3D(d, a_inst.z * u_altScale * a_altFrac)') && src.includes('vec2 d = vec2(a_inst.x - u_vtRef.x, a_inst.y - u_vtRef.y) + a_vel * u_dtSec;'),
+  assert.ok(src.includes('vtNear3D(d, altM)') && src.includes('vec2 d = vec2(a_inst.x - u_vtRef.x, a_inst.y - u_vtRef.y) + a_vel * u_dtSec;'),
     'anchor = GLIDED position + REAL altitude (terrain-exaggeration matched, drop-line fraction)');
   // GLIDE contract (the satLayer shader-glide pattern): dead-reckoned
   // anchor = poll position + broadcast velocity × capped elapsed seconds,
@@ -151,7 +151,7 @@ test('shader contract: altitude-aware projection, GLOBE-guarded cull identical t
     'north step too (one is foreshortened under pitch, never both)');
   // drop-line contract: altitude scales by the per-vertex fraction and the
   // ground end fades — silhouettes (altFrac 1) keep full altitude + alpha
-  assert.ok(src.includes('a_inst.z * u_altScale * a_altFrac'), 'altitude scaled by the drop-line fraction');
+  assert.ok(src.includes('mix(min(a_climb, a_inst.z), a_inst.z, a_altFrac) * u_altScale'), 'from the ground under the plane up to it; a mesh is wholly at its height');
   assert.ok(src.includes('mix(0.25, 1.0, a_altFrac)'), 'line fades toward the surface end');
 });
 
@@ -380,7 +380,7 @@ test('buildAircraftInstances: climb packs at [8] from vertical_rate_ms / velocit
     { lon: 0, lat: 0, altitude_m: 3000, heading: 90, velocity_ms: 100, vertical_rate_ms: 10 },
     { lon: 0, lat: 0, altitude_m: 3000, heading: 90, velocity_ms: 100 },
   ]);
-  assert.equal(AIR_INST_STRIDE, 9);
+  assert.equal(AIR_INST_STRIDE, 10);
   assert.ok(Math.abs(inst[8] - 0.1) < 1e-6, 'climbing row');
   assert.equal(inst[AIR_INST_STRIDE + 8], 0, 'no rate broadcast -> level');
   assert.equal(inst[3], 90, 'heading stays at [3]');
@@ -555,4 +555,17 @@ test('wiring: every fresh payload re-anchors the glide beside setInstances', () 
   assert.match(page, /rebuild\(rowsIn\);\s*\n(\s*if \(activeTrailRangeRef\.current\) showLivePlanes\(false\);.*\n)?\s*airLayer\.setTickTime\(\);/);
   // the 2D icons: a fresh payload restarts their glide from truth too
   assert.match(page, /glideAnchor = performance\.now\(\); \/\/ fresh REAL positions/);
+});
+
+test("a drop-line ends on the ground under the plane; a parked plane has none", () => {
+  const at = (altitude_m: number, on_ground = false) => ({ lon: -104.67, lat: 39.85, altitude_m, on_ground, heading: 0, velocity_ms: 0 });
+  const opts = { displayAlt: (altM: number, _lon: number, _lat: number, onGround: boolean) => (onGround ? 1655 : altM), displayGround: () => 1655 };
+  const foot = (o: typeof opts | undefined, a: ReturnType<typeof at>) => { const { inst } = buildAircraftInstances([a], o as never); return [inst[2], inst[9]]; };
+  assert.deepEqual(foot(opts, at(0, true)), [1655, 1655]);
+  assert.deepEqual(foot(opts, at(3000)), [3000, 1655]);
+  assert.deepEqual(foot(opts, at(1600)), [1600, 1600], "never above the plane");
+  assert.deepEqual(foot(undefined, at(3000)), [3000, 0], "on the flat plane the ground is at 0");
+  assert.deepEqual(foot({ ...opts, displayGround: () => NaN }, at(3000)), [3000, 0]);
+  const src = readFileSync(new URL("./airLayer.ts", import.meta.url), "utf8");
+  assert.match(src, /this\.bindInstPointers\(gl, 0\);\s*gl\.bindBuffer\(gl\.ARRAY_BUFFER, this\.instBuffer\);[^\n]*\s*if \(this\.aClimb >= 0\) gl\.vertexAttribPointer\(this\.aClimb, 1, gl\.FLOAT, false, AIR_INST_STRIDE \* 4, 36\);/, "the line pass reads the ground where the meshes read the climb");
 });

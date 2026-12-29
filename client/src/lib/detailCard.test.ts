@@ -101,6 +101,7 @@ test("phone: the header is fixed above the scroll region (name, Show on map, clo
   assert.ok(page.indexOf('data-vt-show-on-map aria-label="Show on map"', cardAt) < region, "Show on map is in the header, not in the region");
   assert.ok(page.indexOf('aria-label="Close details"', cardAt) < region, "close is in the header");
   assert.match(css, /\n\.vt-site-card-head \{[^}]*flex:\s*0 0 auto/, "the header keeps its height");
+  assert.match(css, /\n\.vt-site-card-head > \.vt-card-grip \+ div \{ max-width: calc\(100% - 26px\); \}/, "a long line under the name leaves the name beside the grip");
   assert.doesNotMatch(block(`${FULL} .vt-site-card-head`), /position:\s*sticky/, "nothing to stick to: the card box does not scroll");
   has(".vt-card-showmap", /min-height:\s*44px/);
 });

@@ -2804,6 +2804,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
      whenever it cannot sit beside a readable name, instead of crushing it. */
   flex-wrap: wrap; row-gap: 6px;
 }
+/* a long line under the name wraps beside the grip; it pushed the whole title below it (a Cherokee's card, 2026-12-28) */
+.vt-site-card-head > .vt-card-grip + div { max-width: calc(100% - 26px); }
 /* Keeps the buttons together so they wrap as ONE unit — ungrouped they would
    peel off one at a time. margin-left:auto right-aligns them on either row. */
 .vt-card-head-actions {
@@ -5053,7 +5055,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-flight-clock { font-family: var(--font-mono); }
 .vt-flight-profile-src { color: var(--flight-ink-dim); font-weight: 500; }
 .vt-flight-live-btn {
-  margin-left: 8px; border: 1px solid rgba(56, 209, 193, 0.35); background: transparent;
+  flex: none; border: 1px solid rgba(56, 209, 193, 0.35); background: transparent;
   color: var(--flight-teal); border-radius: 99px; font-size: 9.5px; font-weight: 700;
   letter-spacing: 0.8px; padding: 2px 8px; cursor: pointer;
 }

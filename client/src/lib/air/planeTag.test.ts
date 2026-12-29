@@ -117,7 +117,7 @@ test("the page: the camera's step moves the held plane, and only the layer place
   assert.match(page, /if \(heldPlaneRef\.current\.tick\(\)\) return;/);
   assert.match(page, /layer\.setTag\(\{ mercX: mm\.x, mercY: mm\.y, altM: tagAlt \}, placeFlightTag\)/);
   assert.doesNotMatch(page, /tag\.style\.(left|top) =/);
-  assert.ok(nav.indexOf("aimedRef.current?.(ft)") > nav.indexOf("map.jumpTo({"), "after the camera is aimed");
+  assert.ok(nav.indexOf("aimedRef.current?.(ft, rig.cur.zoom)") > nav.indexOf("map.jumpTo({"), "after the camera is aimed");
   const rule = css.slice(css.indexOf(".vt-flight-tag {"), css.indexOf("}", css.indexOf(".vt-flight-tag {")));
   assert.match(rule, /left: 0; top: 0;/);
   assert.doesNotMatch(rule, /\n\s*transform:/, "the frame's own transform places it");

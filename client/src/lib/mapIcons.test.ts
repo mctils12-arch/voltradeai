@@ -3,7 +3,18 @@
 // npx tsx --test client/src/lib/mapIcons.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { camdQuarterHours, camdUtilizationPct, camdUtilizationColor, volcanoAlertColor, ironOreStatusColor, ironSteelTechColor, chemicalFeedstockColor, lngShipyardCountryTier, summarizeFurnaceUnits, registerIcons, serveIcons, toDistanceField, tracePath, twoToneIcon, ICON_SCALE, iconDataURL, iconNames, ICON_CANVAS_2D } from "./mapIcons.ts";
+import { classifyAircraft, camdQuarterHours, camdUtilizationPct, camdUtilizationColor, volcanoAlertColor, ironOreStatusColor, ironSteelTechColor, chemicalFeedstockColor, lngShipyardCountryTier, summarizeFurnaceUnits, registerIcons, serveIcons, toDistanceField, tracePath, twoToneIcon, ICON_SCALE, iconDataURL, iconNames, ICON_CANVAS_2D } from "./mapIcons.ts";
+
+test("classifyAircraft: a small jet is a jet whatever its weight category says", () => {
+  for (const [codes, category, cls] of [
+    ["E55P E50P BE40 PRM1 HDJT EA50 PC24 C25A C56X C700 C750 LJ45 GALX", "A2", "jet"], ["SF50", "A1", "jet"],
+    ["E75L E75S E45X BCS3 B38M GA6C GLEX FA7X MD11 B738", undefined, "jet"], ["A139 A109 B505 H500 EC35 R44", undefined, "helicopter"],
+    ["B190 PC12 C208 BE20 P46T C295 E2 DHC6 DH8D", "A1", "turboprop"], ["C172 C310 C414 T210 S22T SR22 BE58 C82T", "A2", "piston"],
+  ] as const) for (const t of codes.split(" ")) assert.equal(classifyAircraft(t, category), cls, t);
+  assert.equal(classifyAircraft("ZZZZ", "A3"), "jet"); // a type nobody listed keeps to its category
+  assert.equal(classifyAircraft("ZZZZ", null), "unknown");
+  assert.equal(classifyAircraft("C172", "A7"), "helicopter");
+});
 
 test("camdQuarterHours: real calendar length per quarter, not a fixed 91-day assumption", () => {
   assert.equal(camdQuarterHours(2026, 1), 90 * 24); // Jan(31)+Feb(28, non-leap)+Mar(31)

@@ -3,6 +3,32 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: phones have to look right on "the S24, Ultra, but like just any phone in general"; 18:40 ET) [REPAIR] — On a phone the altitude and time strip shows its whole clock and its LIVE button (FlightProfilePanel.tsx, phoneLayout.css, mapClear.css)
+FOUND, worked out from the stylesheets and the font's own letter widths at 360x780, 384x824 and 412x915, upright and sideways; not yet seen on a screen: the strip's title had 178, 202 and 230 px for a clock and name of 236 px, so the clock was cut at the first two, and the LIVE button, last inside the title, was cut off at every size. After dragging the strip there was no way back to now but playing to the end. Play was 34 px, LIVE about 18 px high, the axis 9 px type. The chart gave 68 px of its width to the two round map buttons.
+CHANGED: LIVE stands beside the title, 44 px high like play; the time in Zulu and the source line are left out on a phone; the round buttons stand above the strip, folded or open; type is 11 px or more. A time-zone name near either end of the chart stays whole.
+PINNED: lib/phoneLayout.test.ts holds the sums for the six sizes.
+ROLLBACK: revert.
+
+## 2026-12-28 (map sweep, third Chrome round; 20:58 ET) [REPAIR] — Inspect holds while tilting beside a plane in the air, and a card's name stays beside its grip (datamap.tsx, MapNavCluster.tsx, index.css)
+SEEN IN CHROME, live v1.0.1943 (#2275): a CRJ-900 on a taxiway and an A321 on final at Charlotte stand and fly at the right height, card and tag agree; a trail starts at its takeoff. This branch's build: an H135 and a Cherokee in the air, a Learjet 31 on the ground, still, in Inspect and tilted to 84 degrees: whole ground with the time bar open, 32 to 48 frames a second.
+FOUND: 1. Inspect ended by itself when the map was tilted beside a plane in the air. The repair of the first round had only been tried on parked planes: the distance was worked back from the map's zoom, and beside a plane that is lost against the way to the ground. The camera now says how close it is. 2. On cards with a long second line the grip stood alone above the name.
+MEMORY, live v1.0.1930, following one jet for 3 minutes, every graphics object counted: buffers 6.6 to 8.2 MB (the wall under the track included, 1,199 to 1,221 points), so the wall is not what grows. Pictures: about 450 MB when the 3D ground is up, about 575 after 100 s, then nearly level. Of these 302 MB are the 18 ground pictures of 2,048 x 2,048 (MapLibre keeps up to 30: 500 MB). No context lost.
+ROLLBACK: revert.
+
+## 2026-12-28 (map sweep, landings without a signal, by calculation; 20:36 ET) [REPAIR] — A landing nobody hears ends on its field, also on a hilltop (client/src/lib/air/gapFlight.ts, fleetMotion.ts)
+ASK (coordinator, 20:31 ET): the lost signal landing had only been tried at one shape of airport.
+TRIED: 15 made-up approaches in the shape of real fields (over water, on a hilltop, at 2,400 to 4,000 m, short city runways, a grass strip, hills at the legal limit, a runway going uphill), a report every 5 or 15 s, heights 10 m too low or too high, the last report at every second from 70 s before touchdown to 2 s after: 8,760 landings through the site's own code. Made-up flights, not recorded ones: it finds wrong logic, not how good the numbers are.
+FOUND: on a hilltop field the ground was asked for at two points of the way only. When the second one lay in the valley short of the field, a plane flew up to 2.8 km past the runway, or stood below the field's height (176 cases).
+CHANGED: the ground is looked for along the way, in steps that shorten as it nears (at most 24, one for a plane too high to reach it). A plane levelled off low over the field is down within 4 s, whatever height it reported. A plane that has landed since its report is drawn on the ground where it rolls, not at the height it touched down at.
+RESULT: none below or above the ground; farthest past a runway's end 709 m (2,761 before). Still past the end: 526 of 8,760 (549 before), most on short runways when the height reads 10 m too high; the roll-out is always 30 s. 21 to 23 stop short of the runway, most on the grass strip.
+COST: 3,000 planes, 1,000 coming down: 0.8 to 1.9 ms an answer before and after.
+ROLLBACK: revert.
+
+## 2026-12-28 (map sweep, second Chrome round; 19:46 ET) [REPAIR] — Small jets are called jets, and the camera, landing and height line repairs seen in Chrome (client/src/lib/mapIcons.ts)
+FOUND in Chrome: a Phenom 300's card said "Turboprop" and it had the propeller mark on the flat map. Types missing from the short code patterns fell to their weight category, where every aircraft of 15,500 to 75,000 lb is a "turboprop"; the PC-24 was listed as one outright, a Vision Jet came out as a piston plane. Now exact codes come first (255 in four lists), then the old patterns, then the category. 12,000 planes: 1.1 ms before and after.
+SEEN IN CHROME (this branch's build on live data, 1280 x 551): Denver parked A321neo, whole sharp ground at any tilt, no poles, Inspect holds while tilting; Charlotte, a CRJ-700 followed from 4,000 ft to the turnoff, down on the runway and not past its end (its signal held to the ground; the landing without a signal is still unit tests only); a tapped plane comes clear of the panels though the wheel turns mid flight.
+SPEED, same jet, live v1.0.1914 against this build: steady 40 and 41 frames a second; turning, far 16 and 19 against 12 and 20, close 11 and 12 against 9 and 12. Scatter as large as the difference: not slower as far as this can tell, not proven equal.
+
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
@@ -143,6 +169,29 @@ PRIOR: 75% that the live map's 158,000 fall below 80,000 in the same view, and p
 NOT CHECKED: time on the owner's laptop.
 COST: 8.4 MB of model files change once; 236 KB more in all.
 TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
+
+## 2026-12-28 (map sweep, first Chrome round of the drafts; 19:22 ET) [REPAIR] — Close to a plane at a high airport there is ground under it, landings end on the runway, and height lines on the ground (client/src/lib/planeCamera.ts, terrainCamera.ts, cardSheet.ts, air/gapFlight.ts, planeMotion.ts, fleetMotion.ts, airLayer.ts, FlightProfilePanel.tsx, MapNavCluster.tsx, datamap.tsx)
+FOUND in Chrome on the owner's PC, 1280 x 551, live and in the drafts (map-sweep faults 17 to 23):
+1. The camera that holds a plane gave the flat map a centre at sea level. The view was right, but MapLibre picks the photos and cuts off the nearest ground by the distance to that centre. 60 m from a plane at Denver (1,600 m up) it drew photos for zoom 13.8 and nothing nearer than 60 m: a black hole. At Charlotte (220 m) the cut showed from about 80 degrees of tilt. Now the centre is on the ground under the plane, so close up the zoom is the distance to the plane at any airport. The view itself is the same to within 1.5 px in 200 poses on the installed MapLibre's own transform. The globe draws from sea level as before; the height comes in over one zoom level once the map is flat. It is held still over uneven ground, so riding along is still no zoom on every frame. The scale bar and the zoom number are right again for the same reason.
+2. The guard that keeps the camera out of the ground judged a held camera by the ground's height, not its own, and would have kept it 25 m up: beside a held plane it now uses the camera's own height and 2 m.
+3. A plane levels off over the runway, so a last report from there said "level at 140 kt" and it was flown on for up to 2 minutes: off the far end, then back. One that has come down to within 30 m of the field and is not climbing now lands: 600 ft/min for the rest, then the 30 s roll-out measured before. Not measured on recorded landings again; the test is 1.0 to 1.4 km from the last report where it was 8.
+4. A wheel turned while the view flies to a tapped plane ended the flight, and the plane stood behind the card for good. The held camera now brings the middle of the view to where the page wants it, however the flight ended.
+5. Height lines of all planes went down to sea level through the ground. They end on the ground; a parked plane has none. One more number per plane (12,000 planes: 432 to 480 KB), one terrain read per plane and answer, no further draw call. Rendered before and after: the planes are the same to the pixel. The first try read the wrong buffer; the render showed it, the unit test had not.
+6. Tilting ended Inspect (the map's zoom falls with the tilt): it is judged by the distance to the plane. 7. Time zone names on the altitude chart keep clear of each other.
+NOT SEEN IN CHROME YET: next round there, with frame times before and after.
+ROLLBACK: revert the four commits; each stands alone.
+
+## 2026-12-28 (map sweep, 18:02 ET) [REPAIR] — No stop of the map at about zoom 12 while a plane is selected
+Measured by the map speed work in Chrome today: a layer that builds its drawing program again when the map crosses between globe and flat stops the map (0.12 s for the 3D planes, 0.20 s for the airspace). The flown track (two programs) and the filed route (one) did the same. Both now use one program for both, as the 3D craft do (`craftShaderKind`). Software render of the real drawing code, five mountain views, flat map, old program against new: the same picture to within 1 of 255 levels. Not timed in Chrome yet.
+
+## 2026-12-28 (map sweep, 15:42 ET) [REPAIR] — A TRAIL BEHIND A MOUNTAIN IS SEEN TO BE BEHIND IT (client/src/lib/behindGround.ts new; air/flightTrackLayer.ts, air/planCurtainLayer.ts)
+TERRITORY: T-CLIENT, the selected plane's trail and filed route on 3D ground.
+ASK (owner, 15:14 ET, by voice): any plane in any view, "look for any issues with like the track".
+FOUND: MapLibre leaves our own layers no depth of its 3D ground, so a trail showed through every ridge in front of it at full strength and looked as if it hung before the mountain.
+CHANGED: MapLibre does keep a picture of how far away the ground is at each pixel, for its labels. The two layers read it: the part of a line that is more than 1.5 to 4.5 percent farther away than the ground at that pixel is drawn at a fifth of its strength, so the flight can still be followed through. Off on the globe and without 3D ground. The planes themselves stay solid, so they can be found.
+COST: one look into a picture that is drawn anyway, for the pixels of the trail only. Works with the depth picture at half size (#2274).
+TESTS: behindGround 4, and drawn with the real shaders on a software chip over made-up mountains, four views. NOT CHECKED YET: the real map in a browser, the frame time on the owner's PC.
+ROLLBACK: revert.
 
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.

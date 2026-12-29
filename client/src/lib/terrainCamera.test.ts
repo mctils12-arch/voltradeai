@@ -91,6 +91,17 @@ test("the guard answers with a lift, judged with whole-number zooms and the grou
   off();
 });
 
+test("a held craft: its own height is the centre's, and the camera may come down beside it", () => {
+  // 60 m from a plane on an airfield 1,600 m up, looking nearly along the ground: 8 m over it
+  const p = { center: { lng: -104.67, lat: 39.85 }, pitch: 82, bearing: 0, distPx: 826, tileSize: 512 };
+  const zoom = Math.log2((826 * 40_075_016.686 * Math.cos((39.85 * Math.PI) / 180)) / (512 * 60)), pose = { ...p, zoom };
+  assert.equal(liftCamera(pose, 1600, 1600, CLEARANCE.HELD_MIN_M), null);
+  assert.ok(liftCamera(pose, 1600, 1600)!.pitch < 70, "what the free camera keeps to would lift it out of the view");
+  assert.ok(liftCamera({ ...pose, pitch: 89 }, 1600, 1600, CLEARANCE.HELD_MIN_M), "it still never goes into the ground");
+  const src = readFileSync(new URL("./terrainCamera.ts", import.meta.url), "utf8");
+  assert.match(src, /const held = map\._centerClampedToGround === false;\s*const centerElev = held \|\| map\._elevationFreeze \? tr\.elevation/);
+});
+
 test("an elevation tile arriving under a resting camera re-checks once; other tiles and moving cameras do not", async () => {
   const { map, jumps, fire, setMoving } = fakeMap();
   const off = installTerrainCamera(map, 1)!;

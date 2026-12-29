@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
+import { centreHeight, holdGround,
   CRAFT_EARTH_R_M, axisToGround, camMetersAtZoom, planeCamera, planeZoomFromMap, engageLock, FOLLOW_ZOOM_HOLD, groundBehind, rideZoom, stepLock, zoomAtCamMeters, CLOSEST_FILL, closestPlaneZoom, globenessOf } from "./planeCamera.ts";
 import { GlobeTransform, LngLat, type TestTransform } from "./orbital/mapTransformForTests.ts";
 import { FrameProjection, inDoubles, projectFrameToScreen } from "./glElev.ts";
@@ -77,7 +77,7 @@ test("zooming in closes on the plane, never past it; a craft on the ground is th
     prev = cam.zoom;
   }
   assert.ok(prev < zoomAtCamMeters(axisToGround(JET.altM, 60).slantM, JET.lat, CAM_PX) + 0.1, "the ground stays behind the plane");
-  assert.deepEqual(planeCamera({ lng: 1, lat: 2, altM: 0, bearing: 5, pitch: 60, craftZoom: 12, camPx: CAM_PX }), { lng: 1, lat: 2, zoom: 12 });
+  assert.deepEqual(planeCamera({ lng: 1, lat: 2, altM: 0, bearing: 5, pitch: 60, craftZoom: 12, camPx: CAM_PX }), { lng: 1, lat: 2, zoom: 12, elevM: 0 });
 });
 
 test("axisToGround: straight down is the height itself; the slant is h / cos(tilt) near the ground", () => {
@@ -97,7 +97,7 @@ test("engaging Follow does not move the camera in one step, then settles on the 
   let settling = true, n = 0;
   while (settling && n++ < 400) settling = stepLock(l, JET, 0.016, null);
   assert.equal(settling, false);
-  assert.deepEqual([l.dLng, l.dLat, l.dZoom], [0, 0, 0]);
+  assert.deepEqual([l.dLng, l.dLat, l.dZoom, l.dElev], [0, 0, 0, 0]);
   // a map already closer than the plane is high still gives a real view
   assert.ok(Number.isFinite(planeZoomFromMap(15, JET.lat, JET.altM, 55, CAM_PX)));
 });
@@ -161,6 +161,54 @@ test("way in on a plane up high: it stays in the middle on the globe, on the fla
   assert.ok(Math.hypot((cam.lng - flat.lng) * 88900, (cam.lat - flat.lat) * 111320) > 20, "tens of metres between the two aims");
 });
 
+test("over high ground the flat map draws from the ground: the same view, at the zoom of the distance to the plane", () => {
+  const W = 1280, H = 551, camPx = 1.5 * H, type = projectionFor(true, true).type, globeAt = globenessOf(type);
+  const at = (cam: { lng: number; lat: number; zoom: number; elevM: number }, pitch: number) => {
+    const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 84, renderWorldCopies: false }) as never as TestTransform & { nearZ: number; setElevation(m: number): void; setTransitionState(t: number, e: number): void; getProjectionDataForCustomLayer(g: boolean): never };
+    tr.resize(W, H); tr.setTransitionState(globeAt(cam.zoom), 0); tr.setBearing(40); tr.setPitch(pitch); tr.setZoom(cam.zoom); tr.setCenter(new LngLat(cam.lng, cam.lat)); tr.setElevation(cam.elevM);
+    const fp = new FrameProjection();
+    fp.capture(inDoubles({ transform: tr }, tr.getProjectionDataForCustomLayer(true)), globeAt(cam.zoom));
+    const px = (lng: number, lat: number, m: number) => { const q = lonLatToMercator(lng, lat), p = projectFrameToScreen(fp, q.x, q.y, m, W, H); return p ? [p.x, p.y] : null; };
+    return { px, near: tr.nearZ * camMetersAtZoom(cam.zoom, cam.lat, camPx) / camPx };
+  };
+  for (const groundM of [220, 1600, 4000]) for (const agl of [3, 900, 6000]) for (const pitch of [0, 62, 82]) for (const craftZoom of [9.4, 10.6, 11.5, 14, 17.5, 19]) {
+    const v = { lng: -104.67, lat: 39.85, altM: groundM + agl, bearing: 40, pitch, craftZoom, camPx, globeAt };
+    const sea = planeCamera(v), cam = planeCamera({ ...v, groundM }), say = `${groundM} m, ${agl} m up, tilt ${pitch}, close ${craftZoom}`;
+    const t = globeAt(cam.zoom); if (t > 0) { assert.equal(cam.elevM, 0, `${say}: a globe draws from sea level`); continue; }
+    const a = at(sea, pitch), b = at(cam, pitch);
+    for (const [e, n, m] of [[0, 0, v.altM], [30, 40, v.altM], [-300, 500, groundM], [2000, 1500, groundM]]) {
+      const lng = v.lng + e / 85400, lat = v.lat + n / 111320, p = a.px(lng, lat, m), q = b.px(lng, lat, m);
+      if (p && q && Math.hypot(p[0], p[1]) < 4000) assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.5, `${say}: ${p} is ${q}`);
+    }
+    const mid = b.px(v.lng, v.lat, v.altM)!;
+    assert.ok(Math.hypot(mid[0] - W / 2, mid[1] - H / 2) < 1.5, `${say}: the plane at ${mid}`);
+    if (agl === 3 && craftZoom >= 14) {
+      assert.ok(cam.elevM === groundM && craftZoom - cam.zoom < 0.5, `${say}: photos for ${cam.zoom}`);
+      assert.ok(b.near < camMetersAtZoom(craftZoom, v.lat, camPx) / 30, `${say}: nothing nearer than ${b.near} m is drawn`);
+    }
+  }
+  // what it did: over Denver at arm's length the photos were for z13, and the first 50 m were cut away
+  const sea = planeCamera({ lng: -104.67, lat: 39.85, altM: 1603, bearing: 40, pitch: 62, craftZoom: 19, camPx, globeAt });
+  assert.ok(sea.zoom < 14.2 && at(sea, 62).near > 40);
+});
+
+test("the centre's height comes in over one zoom level after the globe has gone, and holds still over uneven ground", () => {
+  const globeAt = globenessOf(projectionFor(true, true).type), v = { lng: 0, lat: 40, altM: 1700, groundM: 1600, bearing: 0, pitch: 60, camPx: 826, globeAt };
+  let prev = planeCamera({ ...v, craftZoom: 8 });
+  for (let z = 8; z < 15; z += 0.01) {
+    const c = planeCamera({ ...v, craftZoom: z });
+    assert.ok(c.elevM >= prev.elevM - 1e-6 && c.elevM - prev.elevM < 150 && c.zoom > prev.zoom - 1e-9 && c.zoom - prev.zoom < 0.05, `no jump at ${z}`);
+    prev = c;
+  }
+  assert.equal(prev.elevM, 1600);
+  assert.deepEqual([holdGround(0, 1600, 60), holdGround(1600, 1601, 60), holdGround(1600, 1605, 60), holdGround(1600, 1650, 20000), holdGround(1600, NaN, 60), holdGround(1.5, 0, 60)], [1600, 1600, 1605, 1600, 0, 0]);
+  const map = (type: unknown, zoom: number, elevation: number) => ({ getProjection: () => ({ type }), getZoom: () => zoom, transform: { elevation } });
+  assert.deepEqual([centreHeight(map("globe", 9, 1600)), centreHeight(map("globe", 13, 1600)), centreHeight(map("mercator", 3, 1600)), centreHeight(map("globe", 9, 5), 14, 1600), centreHeight(map("globe", 14, 5), 9, 1600)], [0, 1600, 1600, 1600, 0]);
+  // a flight to the plane ends on it when the centre is on the ground too
+  const hi = groundBehind({ lng: 0, lat: 40, elevM: 1603 }, 0, 60, 1600);
+  assert.ok((hi.lat - 40) * 111320 < 6 && (groundBehind({ lng: 0, lat: 40, elevM: 1603 }, 0, 60).lat - 40) * 111320 > 2700);
+});
+
 test("zooming in on a held plane stops where it fills the screen, whatever its size and the screen's", () => {
   for (const [w, h] of [[1280, 800], [390, 700]]) for (const lengthM of [10, 23, 45, 73]) {
     const short = Math.min(w, h), camPx = 1.5 * h;
@@ -198,16 +246,16 @@ test("groundBehind: the centre alone, the same at every zoom; the craft's own pl
   assert.deepEqual(groundBehind({ lng: 3, lat: 4 }, 0, 55), { lng: 3, lat: 4 });
 });
 
-test("wiring: one follow camera writer, and it never leans on the centre's elevation", () => {
+test("wiring: one follow camera writer, and the centre's height is the one it worked out", () => {
   const nav = readFileSync(new URL("../components/MapNavCluster.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(nav, /\.\.\.\(fc \? \{ elevation: 0 \} : \{\}\)/, "the padding is the page's");
+  assert.match(nav, /\.\.\.\(fc \? \{ elevation: fc\.elevM \} : \{\}\)/, "the padding is the page's");
   assert.match(page, /if \(flightFollowRef\.current \|\| centredRef\.current\?\.plane\) return planeGroundPoint\(\);/, "a held plane is measured from the ground behind it: from its shadow it always looks off centre, and was let go");
   assert.match(page, /insetsFrom\(\{ left: b\.left \+ free\.left/, "the Legend never lies over what a card is about");
   assert.match(page, /padSlideRef\.current = map\.isEasing\(\);/, "a slide that is cut short does not leave the rig waiting");
   assert.match(page, /yieldRig=\{\(\) => \(centreHoldRef\.current\?\.busy\(\) \? true : padSlideRef\.current && "slide"\)\}/);
   assert.doesNotMatch(nav, /elevation: followElev/);
-  assert.match(nav, /craftZoom: rig\.cur\.zoom, camPx, globeAt: globeness\(\) \}\)/, "aimed for the map as it is drawn");
+  assert.match(nav, /craftZoom: rig\.cur\.zoom, camPx, globeAt: globeness\(\), groundM: groundRef\.current \}\)/, "aimed for the map as it is drawn");
   assert.match(nav, /if \(ft\) r\.goal\.zoom = zoomGoalStep\([^;]*closest\(ft, Math\.min\(maxZ, RIG_BUTTON_MAX_ZOOM\)\)/, "a held plane has its own end of the zoom");
   assert.match(page, /drawn: o, id: lv\.id, lengthM: flightModelRef\.current\?\.lengthM \}/);
   assert.match(nav, /stepLock\(f\.lock, ft/);
@@ -240,6 +288,18 @@ test("a zoom that is one is passed on exactly", () => {
   assert.equal(rideZoom(11, 11.0004), 11.0004);
   assert.equal(rideZoom(11, 10.2), 10.2);
   assert.equal(rideZoom(11, 11), 11);
+});
+
+test("Inspect lasts through a tilt beside a plane in the air: the distance is the camera's own word, not worked back from the map", () => {
+  // 60 m from a light plane 700 m up, tilted to 84: the way to the ground behind it is a hundred times longer, and what
+  // the map's zoom gives back is a third of that way, five levels off
+  const camPx = 709, lat = 35, near = zoomAtCamMeters(60, lat, camPx);
+  const c = planeCamera({ lng: -81, lat, altM: 700, bearing: 0, pitch: 84, craftZoom: near, camPx, globeAt: () => 0 });
+  assert.ok(near - planeZoomFromMap(c.zoom, lat, 700, 84, camPx) > 5);
+  const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(page, /const planeCloseness = \(\): number \| null => \(performance\.now\(\) - craftZoomRef\.current\.atMs < 1000 \? craftZoomRef\.current\.zoom : null\);/);
+  assert.match(page, /const onFollowFrame = \(at: PlaneTarget, craftZoom: number\) => \{\s*craftZoomRef\.current = \{ zoom: craftZoom/);
+  assert.match(page, /if \(!on \|\| heldGlideRef\.current\) return; \/\/ on its way/);
 });
 
 test("wiring: a centered plane is let go before the new goal is set, so Reset view takes one press", () => {
