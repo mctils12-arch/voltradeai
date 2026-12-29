@@ -22,11 +22,18 @@
 //     count is this process's: a restart begins a new one.
 //
 // TWO WAYS TO TAKE A TURN:
-//   - RESERVE AND WAIT (`reserve` / `acquire`): the caller is given the next
-//     free turn and waits for it, up to its own patience; turns are handed
-//     out in order, so a burst of discs becomes a queue instead of a 429.
-//     The viewport chain (a viewer is waiting) and the tracked-planes backup
-//     (one small request every 10 s, for the tails the owner watches) do this.
+//   - WAIT IN LINE (`acquire`): the caller waits for a turn, up to its own
+//     patience, so a burst of discs becomes a queue instead of a 429. The
+//     viewport chain, the tracked-planes backup and the Charlotte ground watch
+//     do this. The line is in order of WHO IS WAITING (TURN_ORDER below), not
+//     of who came first (2026-12-28).
+//     Why: a wide view asks for eight discs, 9 s of turns. Moving the map to a
+//     new view put its discs BEHIND the ones of the view just left, which
+//     nobody was looking at any more: replayed on the real paths, the first
+//     planes of the new view came after 5.5 s (median). Taking a place in the
+//     line moves those behind it back by one turn and never adds a request; one
+//     whose turn is now later than its patience is told no, as before.
+//     (`reserve` is the plain form: the turn after everybody, never moved.)
 //   - TAKE IF FREE (`tryTake`): only a turn that is free NOW, never while a
 //     reserved turn is ahead. The gap-fill does this ("fg": skipped, not
 //     queued). The sweep failover does it as "bg": it is the one caller that
@@ -52,6 +59,38 @@ export const BUDGET_FRACTION = 0.9;
 export const BACKGROUND_SHARE = 0.5;
 
 export type BudgetClass = "fg" | "bg";
+
+/** Who goes first in the line for a turn (lowest first). Within a rank the
+ *  latest to ask goes first: it is the view being looked at now. */
+export const TURN_ORDER = {
+  /** the middle of a view: its first planes; also a watched plane that was turned away last time */
+  first: 0,
+  /** the rest of a view */
+  view: 1,
+  /** the planes the owner watches */
+  tracked: 2,
+  /** the Charlotte ground watch */
+  ground: 3,
+} as const;
+
+export interface TurnPlace {
+  /** a TURN_ORDER rank */
+  rank: number;
+  /** when the question was asked (ms, the budget's clock): one time for all the discs of a view */
+  asked: number;
+}
+
+interface Waiter extends TurnPlace {
+  caller: string;
+  /** its turn, on the budget's clock */
+  at: number;
+  /** the latest turn it will wait for */
+  until: number;
+  /** told no: its turn moved past `until` */
+  dropped: boolean;
+  /** its turn changed: look again */
+  moved: () => void;
+}
 
 interface WindowSpec { name: "minute" | "hour" | "day" | "month_share"; windowMs: number; bucketMs: number; limit: number }
 
@@ -99,6 +138,9 @@ export interface BudgetStats {
   granted: Record<string, number>;
   /** turns NOT granted since boot, by caller (a background skip, or a viewer whose wait would be too long) */
   refused: Record<string, number>;
+  /** callers that had a place in the line and gave it up, because others went ahead until their patience ran out:
+   *  mostly the rest of a view that was left (not in `refused`) */
+  gave_way: Record<string, number>;
   /** the longest a foreground caller has been made to wait (ms) */
   max_wait_ms: number;
   /** foreground turns reserved and not yet reached */
@@ -112,11 +154,16 @@ export class ProviderBudget {
   private readonly minute: WindowCounter;
   /** the next free turn (the end of the queue of reserved turns) */
   private nextFreeAt = 0;
+  /** the end of the last turn that is not in `line` and so cannot be moved */
+  private fixedEnd = 0;
   /** the earliest next background turn */
   private bgNextAt = 0;
   private granted: Record<string, number> = {};
   private refused: Record<string, number> = {};
+  private gaveWay: Record<string, number> = {};
   private maxWaitMs = 0;
+  /** callers of `acquire` whose turn has not come, in the order of their turns */
+  private line: Waiter[] = [];
 
   constructor(readonly ceilings: RateCeilings, readonly fraction: number = BUDGET_FRACTION, readonly bgShare: number = BACKGROUND_SHARE) {
     const f = Math.min(1, Math.max(0.01, fraction));
@@ -156,19 +203,72 @@ export class ProviderBudget {
     const at = Math.max(now, this.nextFreeAt, now + this.windowWaitMs(now));
     const wait = at - now;
     if (wait > maxWaitMs) { this.note(this.refused, caller); return null; }
-    this.nextFreeAt = at + (this.gapMs ?? 0);
+    this.nextFreeAt = this.fixedEnd = at + (this.gapMs ?? 0);
     this.maxWaitMs = Math.max(this.maxWaitMs, wait);
     this.record(at, caller);
     return wait;
   }
 
-  /** FOREGROUND, awaited: reserve a turn and sleep until it comes. false = no
-   *  turn within `maxWaitMs` (nothing was reserved; do not send). */
-  async acquire(caller: string, maxWaitMs: number, sleep: (ms: number) => Promise<void>, now: () => number = Date.now): Promise<boolean> {
-    const wait = this.reserve(now(), caller, maxWaitMs);
-    if (wait == null) return false;
-    if (wait > 0) await sleep(wait);
+  /** FOREGROUND, awaited: take a place in the line and wait until the turn
+   *  comes. false = no turn within `maxWaitMs` (do not send): at once when
+   *  that is already so, or later when callers ahead of it moved it back. */
+  async acquire(caller: string, maxWaitMs: number, sleep: (ms: number) => Promise<void>, now: () => number = Date.now, place?: TurnPlace): Promise<boolean> {
+    const t = now();
+    // a count over a minute or a day has no spaced turns to exchange: first come, first served
+    if (!place || this.gapMs == null || this.windows.length) {
+      const wait = this.reserve(t, caller, maxWaitMs);
+      if (wait == null) return false;
+      if (wait > 0) await sleep(wait);
+      return true;
+    }
+    const me: Waiter = { ...place, caller, at: 0, until: t + maxWaitMs, dropped: false, moved: () => {} };
+    this.join(me, t);
+    if (me.dropped) return false;
+    let clock = t;
+    for (;;) {
+      const at = me.at;
+      const moved = new Promise<void>((resolve) => { me.moved = resolve; });
+      if (at > clock) await Promise.race([sleep(at - clock), moved]);
+      if (me.dropped) return false;
+      if (me.at === at) break; // it was not moved while it waited: this is its turn
+      clock = now();
+    }
+    const i = this.line.indexOf(me);
+    if (i >= 0) this.line.splice(i, 1);
+    this.maxWaitMs = Math.max(this.maxWaitMs, me.at - t);
+    this.minute.add(me.at);
+    this.note(this.granted, caller);
     return true;
+  }
+
+  /** Put a caller in the line and give out the turns again. The turns
+   *  themselves do not change: there is one more, after the last. */
+  private join(me: Waiter, now: number): void {
+    // a turn that has come belongs to its caller, which may not have woken yet
+    const come = this.line.filter((w) => w.at <= now), ahead = this.line.filter((w) => w.at > now);
+    const turns = ahead.map((w) => w.at);
+    turns.push(Math.max(now, this.nextFreeAt));
+    const goes = (a: Waiter, b: Waiter) => a.rank - b.rank || b.asked - a.asked;
+    let k = ahead.findIndex((w) => goes(me, w) < 0);
+    if (k < 0) k = ahead.length;
+    ahead.splice(k, 0, me);
+    const kept: Waiter[] = [];
+    for (const w of ahead) {
+      const at = turns[kept.length];
+      if (at > w.until) {
+        w.dropped = true;
+        this.note(w === me ? this.refused : this.gaveWay, w.caller);
+        w.moved();
+        continue;
+      }
+      kept.push(w);
+      if (w.at === at) continue;
+      w.at = at;
+      w.moved();
+    }
+    this.line = [...come, ...kept];
+    // a turn nobody holds is free again (never before one given by `reserve` or `tryTake`)
+    this.nextFreeAt = kept.length < turns.length ? Math.max(turns[kept.length], this.fixedEnd) : turns[turns.length - 1] + (this.gapMs ?? 0);
   }
 
   /** BACKGROUND (or a foreground caller that will not wait): take a turn only
@@ -177,7 +277,7 @@ export class ProviderBudget {
   tryTake(now: number, caller: string, cls: BudgetClass = "bg"): boolean {
     const free = now >= this.nextFreeAt && this.windowWaitMs(now) === 0 && (cls === "fg" || now >= this.bgNextAt);
     if (!free) { this.note(this.refused, caller); return false; }
-    this.nextFreeAt = now + (this.gapMs ?? 0);
+    this.nextFreeAt = this.fixedEnd = now + (this.gapMs ?? 0);
     if (cls === "bg" && this.gapMs != null) this.bgNextAt = now + Math.ceil(this.gapMs / Math.min(1, Math.max(0.01, this.bgShare)));
     this.record(now, caller);
     return true;
@@ -204,6 +304,7 @@ export class ProviderBudget {
       windows,
       granted: { ...this.granted },
       refused: { ...this.refused },
+      gave_way: { ...this.gaveWay },
       max_wait_ms: this.maxWaitMs,
       queued_ms: Math.max(0, this.nextFreeAt - now),
     };
