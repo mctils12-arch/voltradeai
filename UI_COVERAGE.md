@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 344 | 4 | 2 | 25 | 11 |
+| HTTP routes | 344 | 4 | 4 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -29,12 +29,14 @@ Of those, 163 are per-region layers of one family (power grid; groups `grid`, `g
 The panel shows the family as one row, and its regions are chosen on a map in the region picker
 (`client/src/components/RegionPicker.tsx`, rules in `client/src/lib/regionPicker.ts`).
 
-## Missing: user-relevant, no UI yet (3)
+## Missing: user-relevant, no UI yet (5)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/bot/stream` | `server/bot.ts` | Live event stream (SSE) of the bot's actions. No page listens to it: the AI Engine page polls. Placement: feed the existing activity log on the AI Engine page from the stream so it updates without a refresh. |
+| route | `GET /api/bot/chart-dates/:ticker` | `server/bot.ts` | Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in. |
 | route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
+| route | `GET /api/data/nrc-reactor-status/shutdowns` | `server/routes.ts` | Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
 ## Partial (26)

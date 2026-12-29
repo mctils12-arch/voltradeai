@@ -63,8 +63,8 @@ export interface MoonGlobe {
   render(v: MoonView, light: MoonLight, scale?: number): boolean;
   readonly ready: boolean;
   heightM(lonDeg: number, latDeg: number): number;
-  /** credit line for the sources on screen. */
-  credit(): string;
+  /** what each source on screen asks for; `short` = the notice that has to stand on the picture itself. */
+  credits(): { text: string; short?: string }[];
   stats(): MoonGlobeStats;
   dispose(): void;
 }
@@ -686,8 +686,14 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     get ready() { return colorReady && u !== null && !disposed && !gl.isContextLost(); },
     // rises with the drawn ground, so the camera and the labels never jump when it arrives
     heightM: (lon, lat) => heightAt(lon, lat, deps.now()),
-    credit(): string {
-      return `Moon: NASA LRO${onScreen.has("kaguya") ? ", JAXA Kaguya" : ""} · NASA Moon Trek, USGS`;
+    credits() {
+      return [
+        // USGS and JAXA ask for exactly this notice wherever Kaguya's pictures are shown
+        ...(onScreen.has("kaguya") ? [{ text: "Moon close up: Kaguya Terrain Camera, ©JAXA/SELENE", short: "©JAXA/SELENE" }] : []),
+        { text: "Moon pictures: NASA/GSFC/Arizona State University, Lunar Reconnaissance Orbiter (WAC, NAC)" },
+        { text: "Moon heights: NASA LRO laser altimeter (LOLA)" },
+        { text: "Served by NASA Moon Trek and the USGS Astrogeology Science Center" },
+      ];
     },
     stats(): MoonGlobeStats {
       let resident = 0;

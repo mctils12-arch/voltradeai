@@ -184,6 +184,14 @@
   "GET /api/data/disruptions": [
    "missing",
    "RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet."
+  ],
+  "GET /api/bot/chart-dates/:ticker": [
+   "missing",
+   "Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in."
+  ],
+  "GET /api/data/nrc-reactor-status/shutdowns": [
+   "missing",
+   "Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in."
   ]
  },
  "probes": {

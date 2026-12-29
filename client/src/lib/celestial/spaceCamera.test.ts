@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { MoonView } from "./moonGlobeMath.ts";
-import type { SpaceFrameHandle } from "./spaceFrame.ts";
+import type { SpaceCaption, SpaceFrameHandle, SpaceFrameOptions, SpaceView } from "./spaceFrame.ts";
 
 const G = globalThis as any;
 let now = 1000;
@@ -31,23 +31,29 @@ test.before(() => {
 test.after(() => { for (const [k, d] of Object.entries(kept)) if (d) Object.defineProperty(G, k, d as PropertyDescriptor); else delete G[k]; });
 
 const W = 1440, H = 900, DEG = Math.PI / 180;
-interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number): void }
-async function rig(day = 0): Promise<Rig> {
+interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number, button?: number): void; twice(x: number, y: number, shift?: boolean): void; tap(x: number, y: number, type?: string): void; said: { site: string[]; body: string[]; empty: number; views: (SpaceView | null)[]; captions: SpaceCaption[] } }
+async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig> {
   const { mountSpaceFrame } = await import("./spaceFrame.ts");
   frames = new Map();
   let view: MoonView | null = null;
   const on: Record<string, (e: unknown) => void> = {};
+  const said: Rig["said"] = { site: [], body: [], empty: 0, views: [], captions: [] };
   const box = { clientWidth: W, clientHeight: H, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
-  const moon = () => ({ ready: true, canvas: { width: 1, height: 1 }, heightM: () => 0, credit: () => "", stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
+  const moon = () => ({ ready: true, canvas: { width: 1, height: 1 }, heightM: () => 0, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
     timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never,
     getMapSeam: () => ({ zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() { /* */ }, recenterMap() { /* */ }, onExitToMap() { /* */ },
+    onFocusSite: (id) => { if (id) said.site.push(id); }, onFocusBody: (id) => { if (id) said.body.push(id); }, onEmptyTap: () => { said.empty++; },
+    onView: (v) => { said.views.push(v); }, onCaption: (c) => { said.captions.push(c); },
+    ...more,
   });
   return {
+    said, tap: (x, y, pointerType = "mouse") => { on.pointerdown({ pointerId: 9, clientX: x, clientY: y, button: 0 }); on.pointerup({ pointerId: 9 }); on.click({ clientX: x, clientY: y, pointerType, target: null, stopPropagation() { /* */ } }); },
     h, view: () => view!,
     run(ms, each) { for (let t = 0; t < ms; t += 16) { now += 16; const f = [...frames.values()]; frames.clear(); f.forEach((g) => g(now)); each?.(); } },
     wheel: (deltaY, x = W / 2, y = H / 2) => on.wheel({ deltaY, clientX: x, clientY: y, preventDefault() { /* */ } }),
-    ptr: (t, id, x, y) => on[`pointer${t}`]({ pointerId: id, clientX: x, clientY: y, button: 0 }),
+    ptr: (t, id, x, y, button = 0) => on[`pointer${t}`]({ pointerId: id, clientX: x, clientY: y, button }),
+    twice: (x, y, shiftKey = false) => on.dblclick({ clientX: x, clientY: y, shiftKey, target: null }),
   };
 }
 const dot = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number => a.x * b.x + a.y * b.y + a.z * b.z;
@@ -124,5 +130,252 @@ test("two fingers closing not quite straight zoom and do not turn; a real twist 
   v = s.view();
   pinch(50, 0);
   assert.ok(roll(v, s.view()) > 20, `${roll(v, s.view()).toFixed(1)}`);
+  s.h.dispose();
+});
+
+// ── what a tap means, and the views a card's buttons ask for (owner, 2026-12-29) ──
+
+const spotOf = (s: Rig, id: string) => s.h.getState().siteRects.find((x) => x.id === id)!;
+
+test("OWNER: \"when clicking on the stuff on the moon on the text, nothing happens\": a site's name opens it like its symbol", async () => {
+  for (const i of [0, 3, 6]) {
+    const v = await rig();
+    v.h.flyTo("moon"); v.run(5000);
+    const named = v.h.getState().siteRects.filter((x) => x.label);
+    assert.ok(named.length > 8, `${named.length} names on the Moon seen whole`);
+    const { id, label: l } = named[i];
+    v.tap(l!.x + l!.w - 2, l!.y + l!.h / 2);
+    assert.deepEqual(v.said.site, [id], "the far end of the word");
+    v.h.dispose();
+  }
+  const s = await rig();
+  // low over a site too, and with a finger that lands beside the word
+  s.h.flyToSite("apollo17"); s.run(6000);
+  const low = spotOf(s, "apollo17");
+  assert.ok(low.label, "the open site's name is always written");
+  s.said.site.length = 0;
+  s.tap(low.label!.x + 20, low.label!.y + low.label!.h + 8, "touch");
+  assert.deepEqual(s.said.site, ["apollo17"]);
+  s.h.dispose();
+});
+
+test("a tap on bare ground or empty space opens nothing and says so; on the body you are at, its card comes back", async () => {
+  const s = await rig();
+  s.h.flyTo("moon"); s.run(5000);
+  s.said.body.length = 0;
+  const m = s.h.getState().bodies.find((b) => b.id === "moon")!;
+  // a place on the disc with no site near it
+  const spots = s.h.getState().siteRects;
+  let free: [number, number] | null = null;
+  for (let a = 0; a < 360 && !free; a += 7) for (const f of [0.3, 0.6, 0.8]) {
+    const x = m.screenX + Math.cos(a * DEG) * f * m.discPx / 2, y = m.screenY + Math.sin(a * DEG) * f * m.discPx / 2;
+    if (spots.every((q) => Math.hypot(q.x - x, q.y - y) > 40 && !(q.label && x > q.label.x - 10 && x < q.label.x + q.label.w + 10 && Math.abs(y - q.y) < 20))) { free = [x, y]; break; }
+  }
+  s.tap(...free!);
+  assert.deepEqual(s.said.body, ["moon"], "seen whole, the Moon is a thing to press");
+  assert.equal(s.h.getState().flying, false, "and stays where it is");
+  s.h.flyToSite("luna9"); s.run(6000);
+  s.said.body.length = 0; s.said.site.length = 0; s.said.empty = 0;
+  s.tap(W / 2 - 300, H / 2 + 260);
+  assert.deepEqual([s.said.body.length, s.said.site.length, s.said.empty], [0, 0, 1], "low over it, the ground is ground");
+  s.h.dispose();
+});
+
+test("Fly to, Inspect and Orbit are three views of a site, and a hand on the camera ends them", async () => {
+  const s = await rig();
+  s.h.flyToSite("apollo11"); s.run(6000);
+  const far = altKm(s.view());
+  assert.equal(s.h.getState().view, "fly");
+  s.h.flyToSite("apollo11", "inspect"); s.run(6000);
+  assert.ok(altKm(s.view()) < far / 20, `${altKm(s.view()).toFixed(2)} km up`);
+  assert.equal(s.h.getState().view, "inspect");
+  s.h.flyToSite("apollo11", "orbit"); s.run(6000);
+  const h0 = s.h.getState().headingDeg; s.run(5000);
+  const turned = ((s.h.getState().headingDeg - h0 + 540) % 360) - 180;
+  assert.ok(turned > 25 && turned < 35, `${turned.toFixed(1)} degrees in five seconds`);
+  const site = spotOf(s, "apollo11");
+  assert.ok(Math.hypot(site.x - W / 2, site.y - H / 2) < 12, "the site stays in the middle");
+  s.wheel(-100, 200, 200); s.run(600);
+  assert.equal(s.h.getState().view, "orbit", "a zoom goes on circling");
+  assert.ok(Math.hypot(spotOf(s, "apollo11").x - W / 2, spotOf(s, "apollo11").y - H / 2) < 12, "and is toward the site, wherever the mouse is");
+  s.ptr("down", 1, 700, 400); for (let i = 1; i < 8; i++) { s.ptr("move", 1, 700 + 6 * i, 400); s.run(16); } s.ptr("up", 1, 0, 0);
+  s.run(1500);
+  const stop = s.h.getState().headingDeg; s.run(2000);
+  assert.equal(s.h.getState().view, null);
+  assert.ok(Math.abs(s.h.getState().headingDeg - stop) < 0.01, "a drag stops it");
+  assert.deepEqual(s.said.views, ["fly", "inspect", "orbit", null]);
+  s.h.dispose();
+});
+
+test("a planet can be circled too, and it stays in the middle", async () => {
+  const s = await rig();
+  s.h.flyTo("saturn", "orbit"); s.run(6000);
+  const at = () => s.h.getState().bodies.find((b) => b.id === "saturn")!;
+  const lit = at().litFraction; s.run(15_000);
+  assert.ok(Math.abs(at().litFraction - lit) > 0.1, "seen from another side");
+  assert.ok(Math.hypot(at().screenX - W / 2, at().screenY - H / 2) < 2);
+  s.h.dispose();
+});
+
+test("with a card open the view's middle is the middle of what it leaves free, and zooming holds the ground there too", async () => {
+  const s = await rig();
+  s.h.flyToSite("apollo15"); s.run(6000);
+  s.h.setPadding({ left: 0, right: 0, top: 0, bottom: 400 }); s.run(1500);      // a phone's sheet
+  assert.deepEqual(s.h.getState().middle, { x: 0, y: -200 });
+  let p = spotOf(s, "apollo15");
+  assert.ok(Math.hypot(p.x - W / 2, p.y - (H / 2 - 200)) < 12, `${p.x},${p.y}`);
+  assert.ok(Math.abs(s.view().cy - (H / 2 - 200)) < 1, "the Moon itself is drawn about it");
+  for (let i = 0; i < 6; i++) { s.wheel(-100, p.x, p.y); s.run(300); }
+  const q = spotOf(s, "apollo15");
+  assert.ok(Math.hypot(q.x - p.x, q.y - p.y) < 14, `the site went ${Math.hypot(q.x - p.x, q.y - p.y).toFixed(0)} px from the cursor`);
+  // home again: the live map has a middle of its own
+  s.h.flyHome(); s.run(3000);
+  p = s.h.getState().siteRects[0];
+  assert.deepEqual(s.h.getState().middle, { x: 0, y: 0 });
+  s.h.dispose();
+});
+
+test("the credit line is told once per change, not once per frame, and keeps the notice Kaguya's owners ask for", async () => {
+  const s = await rig();
+  s.h.flyTo("moon"); s.run(8000);
+  assert.ok(s.said.captions.length > 0 && s.said.captions.length < 6, `${s.said.captions.length} times`);
+  const c = s.said.captions.at(-1)!;
+  assert.ok(c.credits.some((x) => x.short === "©JAXA/SELENE"));
+  assert.ok(c.squeezePct >= 0 && c.sizeTimes >= 1);
+  s.h.dispose();
+});
+
+// ── the map's own controls out in space (owner, 2026-12-29: "i want the same controls in space vs the moon idk if the
+//    compass still works as we're in space and are not using the Earth as a reference") ──
+
+/** where the Moon's own north points on the screen, degrees clockwise from up: from the camera the Moon was drawn with. */
+const northOnScreen = (v: MoonView): number => {
+  const l = Math.hypot(v.eye.x, v.eye.y, v.eye.z), up = dot(v.u, v.eye) / l;
+  const ahead = { x: v.u.x - v.eye.x / l * up, y: v.u.y - v.eye.y / l * up, z: v.u.z - v.eye.z / l * up };
+  return Math.atan2(v.r.z, ahead.z / Math.hypot(ahead.x, ahead.y, ahead.z)) / DEG;
+};
+const off = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
+
+test("the compass shows the Moon's own north, turns with the view, and a press puts north up", async () => {
+  let dial: [number | null, string] = [null, ""];
+  const s = await rig(0, { onTurn: (b, name) => { dial = [b, name]; } });
+  s.h.flyTo("moon"); s.run(6000);
+  assert.equal(dial[1], "Moon");
+  assert.ok(off(dial[0]!, 0) < 0.2, `arrives north up: ${dial[0]}`);
+  s.h.buttons.rotateBy(75); s.run(2000);
+  assert.ok(off(dial[0]!, 75) < 0.2, `${dial[0]}`);
+  assert.ok(off(northOnScreen(s.view()), -75) < 0.3, "and that is where north is in the picture");
+  s.h.flyToSite("apollo17"); s.run(6000);
+  for (const [dx, dy] of [[-300, 40], [120, 260], [80, -500]]) {
+    s.ptr("down", 1, 700, 400); for (let i = 1; i <= 20; i++) { s.ptr("move", 1, 700 + dx * i / 20, 400 + dy * i / 20); s.run(16); } s.ptr("up", 1, 0, 0); s.run(1500);
+    assert.ok(off(-northOnScreen(s.view()), dial[0]!) < 0.6, `dial ${dial[0]}, picture ${-northOnScreen(s.view())}`);
+  }
+  s.h.buttons.rotateBy(-140); s.run(1500);
+  s.h.buttons.faceBearing(0); s.run(2500);
+  assert.ok(off(northOnScreen(s.view()), 0) < 0.3, `${northOnScreen(s.view())}`);
+  s.h.dispose();
+});
+
+test("at a planet it is the planet's north; where none is known it steps aside; on the way it is the one you fly to", async () => {
+  let dial: [number | null, string] = [null, ""];
+  const s = await rig(0, { onTurn: (b, name) => { dial = [b, name]; } });
+  assert.equal(dial[1], "Earth");
+  s.h.flyTo("saturn"); s.run(6000);
+  assert.equal(dial[1], "Saturn");
+  assert.ok(Math.abs(dial[0]!) > 3 && Math.abs(dial[0]!) < 30, `Saturn leans against the orbits: ${dial[0]}`);
+  s.h.buttons.faceBearing(0); s.run(2500);
+  assert.ok(off(dial[0]!, 0) < 0.2, "a press stands it up");
+  s.h.flyTo("uranus"); s.run(500);
+  assert.equal(dial[1], "Uranus");
+  s.run(6000);
+  s.h.flyTo("io"); s.run(6000);
+  assert.equal(dial[1], "Io");
+  s.h.dispose();
+});
+
+test("every button works at a planet, at the Moon seen whole and low over a site", async () => {
+  const s = await rig();
+  for (const go of [() => s.h.flyTo("saturn"), () => s.h.flyTo("moon"), () => s.h.flyToSite("apollo15")]) {
+    go(); s.run(6000);
+    const b = s.h.buttons, st = () => s.h.getState();
+    const eye = () => JSON.stringify([st().distM, st().tiltDeg, st().headingDeg, st().bodies.find((x) => x.id === st().focusId)!.litFraction, st().bodies.find((x) => x.id === "sun")!.screenX, st().bodies.find((x) => x.id === "sun")!.behind]);
+    const hold = (f: () => void) => { for (let i = 0; i < 30; i++) { f(); s.run(16); } s.run(1500); };
+    let was = eye(), d = st().distM;
+    hold(() => b.zoomBy(-0.02)); assert.ok(st().distM < d, "zoom in"); d = st().distM;
+    hold(() => b.zoomBy(0.03)); assert.ok(st().distM > d, "zoom out");
+    was = eye(); hold(() => b.rotateBy(1)); assert.notEqual(eye(), was, "turn");
+    was = eye(); hold(() => b.tiltBy(-1)); hold(() => b.tiltBy(1.5)); assert.notEqual(eye(), was, "tilt");
+    was = eye(); hold(() => b.panBy(-7, 0)); assert.notEqual(eye(), was, "pan");
+    const rest = eye(); s.run(3000); assert.equal(eye(), rest, "and it comes to rest");
+  }
+  assert.ok(s.h.getState().tiltDeg > 20, "low over the ground a tilt leans");
+  s.h.dispose();
+});
+
+test("the mouse and the fingers do what they do on the map: right button turns and tilts, two fingers up tilt, a double click steps in", async () => {
+  for (const id of ["moon", "mars", "jupiter"]) {
+    const s = await rig();
+    s.h.flyTo(id); s.run(6000);
+    const h0 = s.h.getState().headingDeg;
+    s.ptr("down", 1, 700, 450, 2); for (let i = 1; i <= 25; i++) { s.ptr("move", 1, 700 + 2 * i, 450, 2); s.run(16); } s.ptr("up", 1, 0, 0);
+    assert.ok(off(s.h.getState().headingDeg - h0, 40) < 3, `${id}: 50 px is 40 degrees, as on the map (${(s.h.getState().headingDeg - h0).toFixed(1)})`);
+    const d = s.h.getState().distM; s.twice(W / 2, H / 2); s.run(1500);
+    const R = s.h.getState().bodies.find((b) => b.id === id)!, back = s.h.getState().distM;
+    assert.ok(back < d * 0.75, `${id}: a double click goes in`);
+    s.twice(W / 2, H / 2, true); s.run(1500);
+    assert.ok(s.h.getState().distM > back * 1.2, `${id}: with Shift, out`);
+    assert.ok(Math.hypot(R.screenX - W / 2, R.screenY - H / 2) < 5, `${id}: still in the middle`);
+    s.h.dispose();
+  }
+  const s = await rig();
+  s.h.flyToSite("apollo12"); s.run(6000); s.h.buttons.tiltBy(-90); s.run(2000);
+  assert.ok(s.h.getState().tiltDeg < 1);
+  s.ptr("down", 1, 650, 600); s.ptr("down", 2, 790, 600);
+  for (let i = 1; i <= 20; i++) { s.ptr("move", 1, 650, 600 - 5 * i); s.ptr("move", 2, 790, 600 - 5 * i); s.run(16); }
+  s.ptr("up", 1, 0, 0); s.ptr("up", 2, 0, 0);
+  assert.ok(s.h.getState().tiltDeg > 30, `${s.h.getState().tiltDeg}`);
+  s.h.dispose();
+});
+
+test("a double click on a body is one flight, not a flight and a zoom that ends it", async () => {
+  const s = await rig();
+  s.h.flyTo("moon"); s.run(6000);
+  for (let i = 0; i < 14; i++) { s.wheel(100); s.run(64); }
+  const l = s.h.getState().labelRects.find((x) => x.id !== "moon" && x.id !== "earth")!;
+  s.tap(l.x + 4, l.y + 7); s.run(100); s.tap(l.x + 4, l.y + 7); s.twice(l.x + 4, l.y + 7); s.run(7000);
+  assert.equal(s.h.getState().focusId, l.id);
+  assert.equal(s.h.getState().view, "fly", "it arrived");
+  s.h.dispose();
+});
+
+test("a map turned before it leaves for space stays turned, both ways through the seam", async () => {
+  let roll = NaN, handed: number | null = null;
+  const seam = { zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 };
+  const s = await rig(0, { bearingDeg: 40, applyEarthAnchor: (a) => { if (a?.visible) roll = a.rollDeg; }, onExitToMap: (b) => { handed = b; }, getMapSeam: () => seam });
+  assert.ok(off(roll, -40) < 0.01, `the first picture is the map's own: ${roll}`);
+  let last = roll, most = 0;
+  const watch = (): void => { most = Math.max(most, off(roll, last)); last = roll; };
+  for (let i = 0; i < 10; i++) { s.wheel(100); s.run(64, watch); }
+  for (let i = 0; i < 40 && handed === null; i++) { s.wheel(-100); s.run(64, watch); }
+  assert.ok(handed !== null && off(handed, 40) < 0.01, `${handed}`);
+  assert.ok(off(roll, -40) < 0.6, `${roll}`);
+  assert.ok(most < 4, `${most.toFixed(1)} degrees in one frame`);
+  s.h.dispose();
+});
+
+test("a press in the middle of a flight keeps the turn the picture has", async () => {
+  const s = await rig();
+  s.h.flyTo("moon"); s.run(6000);
+  s.h.buttons.rotateBy(60); s.run(1500);
+  s.h.flyTo("jupiter"); s.run(700);
+  // where every body in view stands, seen from the one flown to
+  const places = () => { const b = s.h.getState().bodies, o = b.find((x) => x.id === "jupiter")!; return new Map(b.filter((x) => !x.behind && Math.hypot(x.screenX, x.screenY) < 4000).map((x) => [x.id, Math.atan2(x.screenY - o.screenY, x.screenX - o.screenX) / DEG] as const)); };
+  const a = places();
+  s.h.buttons.zoomBy(0.0001); s.run(16);
+  assert.equal(s.h.getState().flying, false);
+  const b = places();
+  let seen = 0;
+  a.forEach((deg, id) => { if (id !== "jupiter" && b.has(id)) { seen++; assert.ok(off(deg, b.get(id)!) < 25, `${id} swung ${off(deg, b.get(id)!).toFixed(0)} degrees`); } });
+  assert.ok(seen > 0);
   s.h.dispose();
 });

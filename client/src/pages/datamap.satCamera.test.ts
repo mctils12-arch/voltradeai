@@ -90,7 +90,7 @@ test("every camera button, key and the dial drive the locked satellite, and the 
   const frame = between(nav, "const frame = (now: number) => {", "const lc = map.getCenter()");
   assert.ok(/if \(craft\(\)\) \{[\s\S]*return;\s*\}/.test(frame), "the rig's frame ends before its jumpTo");
   for (const verb of ["rotateBy", "tiltBy", "panBy", "zoomBy", "faceBearing", "reset"]) assert.ok(new RegExp(`c\\.${verb}\\(`).test(nav), verb);
-  assert.ok(/craftCamera=\{\(\) => \{ const h = craftCamRef\.current; return h\?\.active \? h\.cam : null; \}\}/.test(page));
+  assert.ok(/craftCamera=\{\(\) => \{ if \(spaceActiveRef\.current\) return spaceHandleRef\.current\?\.buttons \?\? null; const h = craftCamRef\.current; return h\?\.active \? h\.cam : null; \}\}/.test(page));
   // no hold verb reaches past the shared helpers to the rig
   assert.ok(!/hold(Rot|Tilt) = \(sign: 1 \| -1\): HoldFn => \(dt\) => \{ rig\(\)/.test(nav));
 });
