@@ -30,6 +30,7 @@ import { archiveBaseDir, RAW_RETENTION_DAYS, streamJsonlLines } from "./datacore
 import { parseBbox, filterByViewport } from "./viewport";
 import { registerHeapGauge } from "./heapDiag";
 import { openFileStream } from "./gunzipStream";
+import { hiddenVersion, lineFilter } from "./hiddenAircraft";
 
 // ── layers ───────────────────────────────────────────────────────────────────
 // Exactly the archives that exist on disk today (datacoreArchive position
@@ -186,12 +187,13 @@ function scanPositionLayer(dir: string, provenance: string, q: NormalizedQuery,
       (f.endsWith(".jsonl") || f.endsWith(".jsonl.gz")) && daySet.has(f.slice(0, 10)));
   } catch { /* absent archive dir -> zero result, never a throw */ }
   const chain = files.sort().map((f) => () => new Promise<void>((resolve) => {
+    const may = lineFilter(path.join(dir, f));
     try {
       // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
       const stream = openFileStream(path.join(dir, f));
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => {
-        if (!l.trim()) return;
+        if (!l.trim() || (may && !may(l))) return;
         let r: any;
         try { r = JSON.parse(l); } catch { return; }
         if (r?.la == null || r?.lo == null || typeof r.t !== "number") return;
@@ -306,7 +308,7 @@ function cacheKey(q: ReturnType<typeof normalizeQuery>): string {
   // coords rounded to 0.05 deg — nearby repeat queries share a scan
   const la = (Math.round(q.lat / 0.05) * 0.05).toFixed(2);
   const lo = (Math.round(q.lon / 0.05) * 0.05).toFixed(2);
-  return `${[...q.layers].sort().join(",")}|${la}|${lo}|${q.radiusKm}|${q.days}`;
+  return `${[...q.layers].sort().join(",")}|${la}|${lo}|${q.radiusKm}|${q.days}|${hiddenVersion()}`;
 }
 
 export async function queryWindowCached(req: QueryRequest, base = archiveBaseDir(),

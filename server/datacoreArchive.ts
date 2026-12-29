@@ -30,6 +30,7 @@ import { pipeline } from "stream/promises";
 import { intentOf, IntentArchiveEncoder } from "./aircraftIntent";
 import { registerHeapGauge } from "./heapDiag";
 import { gunzipStream } from "./gunzipStream";
+import { fromReceivers, hiddenVersion, lineFilter } from "./hiddenAircraft";
 
 // 7 -> 30 (human directive 2026-08-11: "store all the data some how for up
 // to a month for all planes... this should be for all thing track like
@@ -411,13 +412,17 @@ export function aircraftFixLine(p: AircraftPoint & { tSec: number }, ownTime = t
   });
 }
 
+/** The aircraft archive is the public receivers' record: a row another source sent is never written,
+ *  so whatever is built from it (tracks, day summaries, searches, exports) holds none (hiddenAircraft.ts). */
+const receiverRow = (p: AircraftPoint): boolean => !p.provider || fromReceivers(p.provider);
+
 export function archiveAircraftAt(
   fixes: Array<AircraftPoint & { tSec: number }>, baseDir?: string,
 ): number {
   const base = baseDir || archiveBaseDir();
   const byHour = new Map<string, string[]>();
   for (const p of fixes) {
-    if (p.lat == null || p.lon == null || !p.icao24 || !Number.isFinite(p.tSec)) continue;
+    if (p.lat == null || p.lon == null || !p.icao24 || !Number.isFinite(p.tSec) || !receiverRow(p)) continue;
     const d = new Date(p.tSec * 1000);
     const key = d.toISOString().slice(0, 13);
     const line = aircraftFixLine(p);
@@ -452,7 +457,7 @@ export function archiveAircraft(points: AircraftPoint[], sites: SitePoint[],
   const hourKey = new Date(now).toISOString().slice(0, 13); // the same hour file appendLines picks
   const lines: string[] = [];
   for (const p of points) {
-    if (p.lat == null || p.lon == null || !p.icao24) continue;
+    if (p.lat == null || p.lon == null || !p.icao24 || !receiverRow(p)) continue;
     const key = `a:${p.icao24}`;
     const cadence = intervalMsOverride ?? aircraftIntervalMs(p, sites);
     // record-on-change: a real turn/climb/ground-flip shortens the interval
@@ -758,13 +763,14 @@ export function rollupOldDays(baseDir?: string, nowMs?: number): number {
 
 // Shared rollup internals — extracted so the sync path (tests, back-compat)
 // and the streamed async path below are provably the same computation.
-type RollupTracks = Record<string, { n: number; t0: number; t1: number;
+type RollupTracks = Record<string, { n: number; pv: Set<string>; t0: number; t1: number;
   minLa: number; maxLa: number; minLo: number; maxLo: number;
   pl: Array<[number, number, number]> }>;
 
 function accumulateTrackLine(tracks: RollupTracks, line: string): void {
   let r: any; try { r = JSON.parse(line); } catch { return; }
-  const tr = (tracks[r.i] ||= { n: 0, t0: r.t, t1: r.t, minLa: r.la, maxLa: r.la, minLo: r.lo, maxLo: r.lo, pl: [] });
+  const tr = (tracks[r.i] ||= { n: 0, t0: r.t, t1: r.t, minLa: r.la, maxLa: r.la, minLo: r.lo, maxLo: r.lo, pl: [], pv: new Set() });
+  tr.pv.add(typeof r.pv === "string" ? r.pv : r.ft === 1 ? "adsblol" : ""); // `ft` without a name: an adsb.lol day trace (trackedPlanes.ts until 2026-12-29)
   tr.n++; tr.t0 = Math.min(tr.t0, r.t); tr.t1 = Math.max(tr.t1, r.t);
   tr.minLa = Math.min(tr.minLa, r.la); tr.maxLa = Math.max(tr.maxLa, r.la);
   tr.minLo = Math.min(tr.minLo, r.lo); tr.maxLo = Math.max(tr.maxLo, r.lo);
@@ -778,7 +784,9 @@ function emitDaySummary(tracks: RollupTracks, day: string): string[] {
     const step = Math.max(1, Math.floor(tr.pl.length / 50));
     const pl = tr.pl.filter((_, idx) => idx % step === 0).map(([, la, lo]) => [la, lo]);
     out.push(JSON.stringify({ i: id, d: day, n: tr.n, t0: tr.t0, t1: tr.t1,
-      bbox: [tr.minLa, tr.minLo, tr.maxLa, tr.maxLo], pl }));
+      bbox: [tr.minLa, tr.minLo, tr.maxLa, tr.maxLo], pl,
+      // the networks the day was made from; left out when a line did not name one
+      ...(tr.pv.has("") ? {} : { pv: Array.from(tr.pv).sort() }) }));
   }
   return out;
 }
@@ -817,7 +825,7 @@ export async function rollupOldDaysAsync(baseDir?: string, nowMs?: number): Prom
         const tracks: RollupTracks = {};
         let allReadOk = true;
         for (const f of files) {
-          const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line));
+          const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line), { whole: true });
           if (!ok) allReadOk = false;
         }
         // Same fix as the sync path above: a file streamJsonlLines couldn't
@@ -867,7 +875,7 @@ export async function rollupDayAsync(kind: ArchiveKind, day: string, baseDir?: s
   if (!files.length) return [];
   const tracks: RollupTracks = {};
   for (const f of files) {
-    const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line));
+    const ok = await streamJsonlLines(path.join(dir, f), f.endsWith(".gz"), (line) => accumulateTrackLine(tracks, line), { whole: true });
     if (!ok) return null;
   }
   const out = emitDaySummary(tracks, day);
@@ -933,8 +941,9 @@ export function recentTrack(kind: ArchiveKind, id: string,
     try {
       const fp = path.join(dir, f);
       const raw = f.endsWith(".gz") ? zlib.gunzipSync(fs.readFileSync(fp)).toString() : fs.readFileSync(fp, "utf8");
+      const may = lineFilter(fp);
       for (const line of raw.split("\n")) {
-        if (!line) continue;
+        if (!line || (may && !may(line))) continue;
         try {
           const r = JSON.parse(line);
           if (r.i === id) pts.push({ t: r.t, la: r.la, lo: r.lo, al: r.al });
@@ -991,7 +1000,10 @@ export async function recentTrackAsync(kind: ArchiveKind, id: string,
  * propagate through pipe() to the readline iterator and would crash the
  * process. Shared by recentTrackAsync + rollupOldDaysAsync.
  */
-export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: string) => void): Promise<boolean> {
+export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: string) => void, o: { whole?: boolean } = {}): Promise<boolean> {
+  // a listed aircraft's lines of no known receiver are not read (hiddenAircraft.ts). `whole` is for
+  // the writers that turn one of our files into another, which must not lose a line.
+  const may = o.whole ? null : lineFilter(fp);
   return new Promise<boolean>((resolve) => {
     let src: fs.ReadStream;
     try { src = fs.createReadStream(fp); } catch { resolve(false); return; }
@@ -1021,7 +1033,7 @@ export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: strin
     // platformStats/queryEngine/shadowFleet(x2)/siteTimeline) — fixed there
     // too, same PR.
     rl.on("error", bail);
-    rl.on("line", (line) => { if (line) onLine(line); });
+    rl.on("line", (line) => { if (line && (!may || may(line))) onLine(line); });
     rl.on("close", () => resolve(true));
   });
 }
@@ -1037,7 +1049,7 @@ const TRACK_CACHE_MAX = 64;
 export async function recentTrackCached(kind: ArchiveKind, id: string,
                                         baseDir?: string, nowMs?: number): Promise<Array<{ t: number; la: number; lo: number; al?: number }>> {
   const now = nowMs ?? Date.now();
-  const key = `${kind}:${id}:${baseDir ?? ""}`;
+  const key = `${kind}:${id}:${baseDir ?? ""}:${hiddenVersion()}`;
   const hit = trackCache.get(key);
   if (hit && now - hit.at < TRACK_CACHE_TTL_MS) return hit.points;
   const points = await recentTrackAsync(kind, id, baseDir, nowMs);

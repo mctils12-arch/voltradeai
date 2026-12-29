@@ -25,7 +25,7 @@ import {
   airportRefFromIdent, capPoints, filedCandidate, type AirportRef, type FlightPlanResponse,
 } from "./flightPlans";
 import { LADD_WITHHELD_NOTE } from "./laddRegistry";
-import { holdFor, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
+import { holdFor, ownerPlansFor, PLAN_HELD_NOTE, type OwnerPlans, type PlanHold } from "./filedPlanPrivacy";
 import { estimateVerticalProfile, polylineLengthNm, typicalCruiseFt } from "../shared/flightPlanGeometry";
 
 export interface FiledTimes {
@@ -48,6 +48,8 @@ export interface FiledRouteDeps {
   isLadd: LaddCheck;
   /** flights held back until the FAA's own private-aircraft list is in place (filedPlanPrivacy.ts) */
   hold?: PlanHold;
+  /** the signed-in owner with the switch for listed aircraft on (ownerPlaneView.ts) */
+  own?: OwnerPlans | null;
   /** the loaded CIFP index for SID/STAR expansion, null when none (never blocks) */
   cifp?: () => Parameters<typeof filedCandidate>[2];
   resolveAirport?: (id: string | null) => AirportRef | null;
@@ -66,7 +68,7 @@ export function filedRoute(ident: string, hex: string | null, deps: FiledRouteDe
     events: [], fetchedAt: now, ageSec: 0, honesty: reason, pathEstimated: false, routeKind: null,
     terminalVectoring: false, filed: null, ...(ladd ? { privacy: "LADD" as const } : {}),
   });
-  const p = lookupFiledPlan(deps.store(), deps.isLadd, ident, hex, now, deps.hold);
+  const p = lookupFiledPlan(deps.store(), deps.isLadd, ident, hex, now, deps.hold, deps.own);
   if (p === "ladd") return none(`No route is drawn. ${LADD_WITHHELD_NOTE}`, true);
   if (p === "held") return none(`No route is drawn. ${PLAN_HELD_NOTE}`, false, true);
   if (!p) return none(`No route is drawn: no US flight plan for ${ident} is held right now. Plans cover flights in US-controlled airspace, usually from a few hours before departure.`);
@@ -105,7 +107,7 @@ export function registerFiledRoute(app: Express, deps: FiledRouteDeps): void {
     if (hexRaw && !/^[0-9a-f]{6}$/.test(hexRaw)) return res.status(400).json({ error: "hex must be a 6-digit ICAO address" });
     res.set("Cache-Control", "no-store");
     try {
-      res.json(filedRoute(q.ident, hexRaw || null, { ...deps, hold: holdFor(req, deps.hold) }));
+      res.json(filedRoute(q.ident, hexRaw || null, { ...deps, hold: holdFor(req, deps.hold), own: ownerPlansFor(req) }));
     } catch (e: unknown) {
       console.error("[filedRoute]", e instanceof Error ? e.message : String(e));
       res.status(500).json({ error: "the filed route could not be built" });

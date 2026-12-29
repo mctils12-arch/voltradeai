@@ -56,6 +56,8 @@
 
 import type { Express } from "express";
 import { isOwnerSession } from "./ownerAccess";
+import { ownerExempt } from "./filedPlanPrivacy";
+import { clearOnHiddenChange } from "./hiddenAircraft";
 import { adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
 import type { FixBatch } from "./aircraftFixBus";
 import { mapPointAircraft } from "./aircraftTiling";
@@ -228,6 +230,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
   const timeoutMs = deps.timeoutMs ?? FIND_TIMEOUT_MS;
   const cache = new Map<string, { at: number; res: FindResult }>();
   const inflight = new Map<string, Promise<FindResult>>();
+  clearOnHiddenChange(cache); // an answer carries a filed plan
   const upstreamSent: number[] = [];
   const counts = { requests: 0, cache_hits: 0, coalesced: 0, upstream_requests: 0, upstream_limited: 0, upstream_quota_skips: 0, upstream_errors: 0, archive_reads: 0, archive_timeouts: 0 };
   let lastError: string | null = null;
@@ -435,7 +438,7 @@ export function registerAircraftFindRoute(app: Express, deps: FindDeps): Aircraf
       return res.status(400).json({ error: "q must be a tail number, a callsign or a 6-digit ICAO hex (2-10 characters: letters, digits, '-')" });
     }
     try {
-      const owner = isOwnerSession(req), out = await finder.find(q, owner);
+      const owner = isOwnerSession(req), out = await finder.find(q, ownerExempt(req));
       res.set("Cache-Control", "no-store");
       res.json(owner ? out : { ...out, tracked: null }); // what is on the list is the owner's (trackedAccess.ts)
     } catch (e) {

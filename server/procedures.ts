@@ -46,7 +46,7 @@ import { georeferencePlate, type GeorefResult } from "./plateGeoref";
 import { placeDiagram, type PlacedDiagram } from "./airportDiagram";
 import { getFlightPlanContext } from "./flightPlans";
 import { laddRegistry } from "./laddRegistry";
-import { holdFor, holdUnlistedPlan } from "./filedPlanPrivacy";
+import { holdFor, holdUnlistedPlan, ownerPlansFor, planHidden } from "./filedPlanPrivacy";
 import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
@@ -609,9 +609,11 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 
 /** SWIM SFDPS store lookup — the same singleton store flightPlans.ts fills
  *  (getFlightPlanContext never opens a connection; registerFlightPlanRoutes does). */
-function defaultFiledPlan(callsign: string, req: object): FiledPlanLite | null {
+export function defaultFiledPlan(callsign: string, req: object): FiledPlanLite | null {
+  const own = ownerPlansFor(req);
+  if (own) return filedPlanUnlessLadd(callsign, (cs) => own.swim.lookup(cs, Date.now()) ?? getFlightPlanContext().swim.lookup(cs, Date.now()), () => false);
   return filedPlanUnlessLadd(callsign,
-    (cs) => getFlightPlanContext().swim.lookup(cs, Date.now()),
+    (cs) => { const p = getFlightPlanContext().swim.lookup(cs, Date.now()); return p && !planHidden(p) ? p : null; },
     (cs) => laddRegistry().isLadd(null, cs) || !!holdFor(req, holdUnlistedPlan)?.(cs));
 }
 

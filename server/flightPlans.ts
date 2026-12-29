@@ -40,8 +40,8 @@ import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraf
 import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, etaCounters, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
-import { isOwnerSession } from "./ownerAccess";
-import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
+import { onHiddenChange } from "./hiddenAircraft";
+import { holdUnlistedPlan, ownerExempt, ownerPlansFor, planHidden, PLAN_HELD_NOTE, type OwnerPlans, type PlanHold } from "./filedPlanPrivacy";
 import { swimEnvVarNames, swimProductsEnvStatus } from "./swimConnector";
 import { registerSwimCaptureRoutes, startSwimCapture, startSwimStoreKeep, runFlightRestrictionTextCheck } from "./swimCapture";
 import { bootFaaTfrList } from "./faaTfrList";
@@ -684,6 +684,8 @@ export interface TrackState {
   /** cumulative along-plan distance per vertex */
   planCum: number[];
   events: PlanEvent[];
+  /** those of `events` that say something of a filed plan */
+  filedEvents: WeakSet<PlanEvent>;
 }
 
 export class DeviationTracker {
@@ -691,6 +693,7 @@ export class DeviationTracker {
   constructor(private opts: { max?: number; idleMs?: number; append?: (rec: FlightEventRecord) => void } = {}) {}
   get size(): number { return this.tracks.size; }
   get(hex: string): TrackState | undefined { return this.tracks.get(hex); }
+  clear(): void { this.tracks.clear(); }
 
   /** get-or-create the track for hex; a changed plan resets the state machine
    *  (events are kept — they are history) */
@@ -699,7 +702,7 @@ export class DeviationTracker {
     if (!t) {
       t = {
         hex, callsign, source, planKey, plan, state: "UNKNOWN", offCount: 0, crossTrackNm: null, since: null,
-        lastFixT: 0, lastReplanT: 0, lastSeen: now, archiveCheckedAt: 0, replan: null, replanLog: null, events: [],
+        lastFixT: 0, lastReplanT: 0, lastSeen: now, archiveCheckedAt: 0, replan: null, replanLog: null, events: [], filedEvents: new WeakSet(),
         planCum: cumulativeNm(plan),
       };
     } else if (t.planKey !== planKey) {
@@ -720,7 +723,9 @@ export class DeviationTracker {
   }
 
   addEvent(t: TrackState, type: PlanEventType, detail: string, at: number, fix?: { lat: number; lon: number } | null): void {
-    t.events.push({ t: at, type, detail });
+    const ev: PlanEvent = { t: at, type, detail };
+    t.events.push(ev);
+    if (t.source === "FILED_FAA" || type === "PLAN_AMENDED") t.filedEvents.add(ev);
     if (t.events.length > TRACK_EVENTS_MAX) t.events.splice(0, t.events.length - TRACK_EVENTS_MAX);
     try {
       this.opts.append?.({
@@ -892,6 +897,8 @@ export interface PlanContext {
   /** flights whose filed plan is held back until the FAA's own private-aircraft list is in
    *  place (server/filedPlanPrivacy.ts). Absent = none (production sets it). */
   holdPlan?: PlanHold;
+  /** the signed-in owner with the switch for listed aircraft on (ownerPlaneView.ts): their plans, from their own store */
+  own?: OwnerPlans | null;
   /** FAA CIFP for SID/STAR expansion of filed route text; MUST NOT block
    *  (production: the shared store's peek()). Absent = procedures unresolved. */
   cifp?: (() => { idx: CifpIndex; cycle: { ident: string } } | null) | null;
@@ -1152,7 +1159,11 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
   // this aircraft's data, and the FAA's feed carries that obligation. Skip
   // the SWIM plan; non-FAA predictions (route DB, our own ADS-B history) stay.
   const ladd = (ctx.isLadd ?? ((h, c) => laddRegistry().isLadd(h, c)))(q.hex, cs);
-  const held = !ladd && !!cs && !!ctx.holdPlan?.(cs);
+  // a listed aircraft's plan (hiddenAircraft.ts) is as if nobody had filed it; the route database and
+  // the flights public receivers recorded stay. `held`: nothing names the aircraft, or no list yet.
+  const onFile = cs ? ctx.own?.swim.lookup(cs, now) ?? ctx.swim.lookup(cs, now) : null;
+  const gone = !ctx.own && !!cs && (planHidden({ callsign: cs, hex: q.hex }) || (!!onFile && planHidden(onFile)));
+  const held = !ladd && !!cs && !!ctx.holdPlan?.(cs, gone ? null : onFile?.registration);
   const withLaddNote = (r: FlightPlanResponse): FlightPlanResponse =>
     ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" }
       : held ? { ...r, honesty: `${r.honesty} ${PLAN_HELD_NOTE}` } : r;
@@ -1162,7 +1173,7 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
 
   let cand: Candidate | null = null;
   let noneReason = "";
-  const filed = ladd || held ? null : ctx.swim.lookup(cs, now);
+  const filed = ladd || held || gone ? null : onFile;
   if (filed) cand = filedCandidate(filed, airportRefFromIdent, ctx.cifp ? ctx.cifp() : null);
   if (!cand) {
     // route DB and the (bounded, cached) history scan run concurrently
@@ -1290,8 +1301,8 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
     points: capPoints(points),
     originalPoints: originalPoints ? capPoints(originalPoints) : null,
     deviation: { state: track.state, crossTrackNm: track.crossTrackNm, since: track.since },
-    // PLAN_AMENDED details are FAA (SWIM) data
-    events: ladd ? track.events.filter((e) => e.type !== "PLAN_AMENDED") : track.events.slice(),
+    // what an event says of a filed plan came from the filed plan
+    events: ladd || gone ? track.events.filter((e) => !track.filedEvents.has(e)) : track.events.slice(),
     fetchedAt: cand.fetchedAt,
     ageSec: Math.max(0, Math.round((now - cand.fetchedAt) / 1000)),
     honesty,
@@ -1410,7 +1421,10 @@ export function startPlanHistoryPersistence(
  *  those of a held plan must never reach a visitor's answer. */
 const ownerCtx = new WeakMap<PlanContext, PlanContext>();
 export function planContextFor(req: object, ctx: PlanContext): PlanContext {
-  return isOwnerSession(req) ? ownerPlanContext(ctx) : ctx;
+  const own = ownerPlansFor(req);
+  // apart from both other contexts: its tracker goes when the switch does
+  if (own) return { ...ctx, holdPlan: undefined, isLadd: () => false, own, tracker: own.tracker };
+  return ownerExempt(req) ? ownerPlanContext(ctx) : ctx;
 }
 export function ownerPlanContext(ctx: PlanContext): PlanContext {
   let o = ownerCtx.get(ctx);
@@ -1439,11 +1453,11 @@ export function getFlightPlanContext(): PlanContext {
       if (!plan.callsign) return;
       const note = (tr: DeviationTracker) => {
         for (const t of tr.forCallsign(plan.callsign as string)) {
-          if (laddRegistry().isLadd(t.hex, plan.callsign)) continue; // its filed plan is not shown
+          if (laddRegistry().isLadd(t.hex, plan.callsign) || planHidden({ ...plan, hex: t.hex })) continue; // its filed plan is not shown
           tr.addEvent(t, "PLAN_AMENDED", detail, Date.now());
         }
       };
-      if (!holdUnlistedPlan(plan.callsign)) note(tracker);
+      if (!holdUnlistedPlan(plan.callsign, plan.registration)) note(tracker);
       if (defaultCtx) note(ownerPlanContext(defaultCtx).tracker);
     },
   });
@@ -1459,6 +1473,9 @@ export function getFlightPlanContext(): PlanContext {
     versions,
     holdPlan: holdUnlistedPlan,
   };
+  const ctx = defaultCtx;
+  // another list: its plans and versions go, and what a tracker remembers of any plan is started anew
+  onHiddenChange(() => { swim.dropHidden(); versions.dropHidden(); ctx.tracker.clear(); ownerPlanContext(ctx).tracker.clear(); });
   return defaultCtx;
 }
 

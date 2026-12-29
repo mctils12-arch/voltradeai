@@ -49,6 +49,7 @@ import { IntentArchiveDecoder } from "./aircraftIntent";
 import { bestAltitude, cleanFixes, fixFromLine, fixScore, type AltKind, type TimeSrc, type TrackFix } from "./aircraftTrackData";
 import { scanArchiveRows, splitTrips, type NearestAirportFn, type Trip } from "./aircraftTrips";
 import { registerHeapGauge } from "./heapDiag";
+import { clearOnHiddenChange, partHidden } from "./hiddenAircraft";
 
 export const FLIGHT_MAX_DEFAULT = 600;
 export const FLIGHT_MAX_LIMIT = 2_000;
@@ -220,8 +221,9 @@ export class FlightTrackStore {
     let r: Record<string, unknown>;
     try { r = JSON.parse(line) as Record<string, unknown>; } catch { return; }
     if (r.i !== hex) return;
-    const f = storedFix(r, dec);
-    if (f) out.push(f);
+    const f = storedFix(r, dec); // decoded even when it is not kept: later lines build on it
+    const src = typeof r.pv === "string" ? r.pv : r.ft === 1 ? "adsblol" : null; // as hiddenAircraft.ts reads a line
+    if (f && !partHidden(src, { hex, registration: r.rg as string | undefined, callsign: r.c as string | undefined }, f.t)) out.push(f);
   }
 
   /** test hook */
@@ -282,6 +284,7 @@ export function parseMax(raw: unknown): number {
 }
 
 const shared = new FlightTrackStore();
+clearOnHiddenChange(shared);
 registerHeapGauge("aircraftFlightTrack.store", () => ({ entries: shared.size(), cap: STORE_MAX_HEXES }));
 
 /** The route body for kind=aircraft. */

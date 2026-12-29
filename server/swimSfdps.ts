@@ -52,6 +52,7 @@ import { expandRouteText, placeDirectFixes, placeDirectFixesWithRadials, placeFi
 import { airportByIdent, haversineKm } from "./airportsIndex";
 import { startSwimProduct, swimProductStatus, type SwimConnectorHandle, type SwimProductOptions } from "./swimConnector";
 import { trackMap } from "./heapDiag";
+import { isHidden } from "./hiddenAircraft";
 
 // ── 1a. XML-lite ────────────────────────────────────────────────────────────
 export interface XNode {
@@ -875,6 +876,14 @@ function savedPlan(r: unknown): StoredSwimPlan | null {
   };
 }
 
+/** Messages about a listed aircraft's plan, which no store here keeps: for the owner's own view (ownerPlaneView.ts). */
+export type WithheldPlanSubscriber = (m: SwimFlightMessage, now: number) => void;
+const withheldPlans = new Set<WithheldPlanSubscriber>();
+export function subscribeWithheldPlans(fn: WithheldPlanSubscriber): () => void { withheldPlans.add(fn); return () => { withheldPlans.delete(fn); }; }
+const withhold = (m: SwimFlightMessage, now: number): void => withheldPlans.forEach((fn) => { try { fn(m, now); } catch { console.error("[swim] withheld-plan hook failed"); } });
+
+const mayNotHold = (p: Pick<StoredSwimPlan, "callsign" | "registration">): boolean => isHidden({ callsign: p.callsign, registration: p.registration });
+
 export class SwimPlanStore {
   private byKey = new Map<string, StoredSwimPlan>(); // insertion order = last-message (LRU) order
   private keysByCallsign = new Map<string, Set<string>>();
@@ -887,6 +896,8 @@ export class SwimPlanStore {
   constructor(
     private opts: {
       ttlMs?: number; max?: number;
+      /** the owner's own store: listed aircraft's plans are what it is for, and nothing goes on from it */
+      own?: boolean;
       onAmended?: (plan: StoredSwimPlan, detail: string) => void;
       /** version recorder (server/flightPlanVersionStore.ts): called after a message that carried
        *  plan content (route, cruise altitude) or changed the plan. NOT called for track/handoff
@@ -947,7 +958,7 @@ export class SwimPlanStore {
     if (!Array.isArray(rows)) return 0;
     const ttl = this.opts.ttlMs ?? SWIM_PLAN_TTL_MS;
     const plans = rows.map((r) => savedPlan(r))
-      .filter((p): p is StoredSwimPlan => !!p && now - p.updatedAt <= ttl && p.updatedAt <= now + 60_000 && !this.byKey.has(p.key))
+      .filter((p): p is StoredSwimPlan => !!p && now - p.updatedAt <= ttl && p.updatedAt <= now + 60_000 && !this.byKey.has(p.key) && !mayNotHold(p))
       .sort((a, b) => a.updatedAt - b.updatedAt)
       .slice(-(this.opts.max ?? SWIM_STORE_MAX));
     // eviction reads the map from its oldest end, so restored plans go in front of any heard since
@@ -989,7 +1000,7 @@ export class SwimPlanStore {
     const restored = !prev && this.seed.size ? this.seed.get(rawKey) : undefined;
     if (restored) this.seed.delete(rawKey);
     if (m.isCancellation || m.isCompleted) {
-      if (prev) this.remove(key, "ended");
+      if (prev) this.remove(key, "ended"); else if (!this.opts.own) withhold(m, now); // the end of a plan not held here
       return { key, amended: null };
     }
     // fields absent from this message keep their previous values (track /
@@ -1017,6 +1028,8 @@ export class SwimPlanStore {
       updatedAt: now,
       amendments: prev?.amendments ?? restored?.amendments ?? 0,
     };
+    // on the FAA's private list, by its call sign or the tail this or an earlier message named: not kept
+    if (!this.opts.own && mayNotHold(merged)) { if (prev) this.remove(key); withhold(m, now); return { key: null, amended: null }; }
     let amended: string | null = null;
     if (prev) {
       // a geometry/destination/cruise change is an amendment whatever the
@@ -1043,6 +1056,9 @@ export class SwimPlanStore {
     }
     return { key, amended };
   }
+
+  /** a new private list: the plans of what it names go now */
+  dropHidden(): void { for (const [k, p] of Array.from(this.byKey)) if (mayNotHold(p)) this.remove(k); }
 
   private remove(key: string, reason: "ended" | "expired" = "expired") {
     const p = this.byKey.get(key);

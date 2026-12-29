@@ -84,7 +84,7 @@ export function keepLivePositions(snapshot: GlobalSnapshot, deps: {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   /** an aircraft whose position is never written */
-  isPrivate: (hex: string, callsign: string | null) => boolean;
+  isPrivate: (hex: string, callsign: string | null, registration: string | null, src: string) => boolean;
   saveMs?: number;
 }): LivePositionsHandle {
   const env = deps.env ?? process.env;
@@ -114,7 +114,7 @@ export function keepLivePositions(snapshot: GlobalSnapshot, deps: {
         const good: SnapRow[] = [];
         for (const v of rows) {
           const r = savedPosition(v);
-          if (r && r.seenAt <= t + LIVE_POSITIONS_MAX_AHEAD_MS && allowed(r.src) && !deps.isPrivate(r.hex, r.callsign)) good.push(r);
+          if (r && r.seenAt <= t + LIVE_POSITIONS_MAX_AHEAD_MS && allowed(r.src) && !deps.isPrivate(r.hex, r.callsign, r.reg, r.src)) good.push(r);
         }
         restored = snapshot.restore(good, t);
         restoredFrom = copy.at;
@@ -130,7 +130,7 @@ export function keepLivePositions(snapshot: GlobalSnapshot, deps: {
     const version = snapshot.version;
     const t = now();
     const rows = snapshot.rows({ sinceMs: t - snapshot.evictMs })
-      .filter((r) => allowed(r.src) && !deps.isPrivate(r.hex, r.callsign));
+      .filter((r) => allowed(r.src) && !deps.isPrivate(r.hex, r.callsign, r.reg, r.src));
     if (!saveSnapshot(LIVE_POSITIONS_SNAPSHOT, { at: t, data: { rows: rows.map(toSaved) } }, dir)) {
       errors++;
       if (errors === 1 || errors % 100 === 0) console.error(`[live-positions] could not write the copy (x${errors})`);

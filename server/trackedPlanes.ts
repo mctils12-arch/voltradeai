@@ -838,7 +838,7 @@ export function startTrackedPoller(deps: {
         const mark = tp.backfilled_to ?? 0;
         const fresh = fixes.filter((f) => f.tSec > mark - 60); // 60s overlap; read-dedupe collapses
         if (!fresh.length) continue;
-        const n = archiveAircraftAt(fresh, deps.baseDir);
+        const n = archiveAircraftAt(fresh.map((f) => ({ ...f, provider: "adsblol" })), deps.baseDir); // a day trace is adsb.lol's
         const newest = fresh[fresh.length - 1].tSec;
         registry = {
           planes: registry.planes.map((p) => (p.reg === tp.reg ? { ...p, backfilled_to: newest } : p)),

@@ -258,6 +258,7 @@ import { countLimiter, ipOf } from "./accountGuards";
 import { checkDiagToken } from "./diag";
 import { registerPublicGlobe } from "./publicGlobe";
 import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
+import { OwnerPlaneView, registerOwnerPlaneRoutes } from "./ownerPlaneView";
 
 const execAsync = promisify(exec);
 
@@ -326,6 +327,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }));
   profiles.register(app);
   registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
+  const ownerPlanes = new OwnerPlaneView(); // the owner's own switch for listed aircraft, locked (ownerPlaneView.ts)
+  ownerPlanes.start();
+  registerOwnerPlaneRoutes(app, requireOwner, ownerPlanes);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────

@@ -81,6 +81,8 @@ import { foldIntentDays, intentDailyInventory } from "./aircraftIntentDaily";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { registerAircraftGroupRoute } from "./aircraftGroupFind";
+import { onHiddenChange, partHidden } from "./hiddenAircraft";
+import { setLiveTail } from "./filedPlanPrivacy";
 
 export const GLOBAL_EVICT_TICK_MS = 30_000;
 /** sweep/OpenSky archive floor — 2x the shared MIN_FREE_BYTES (1 GiB) */
@@ -239,11 +241,18 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   // back at once, each at its own fix time (2026-12-28)
   const keepDir = deps.positionsDir === undefined ? (deps.fetchImpl ? null : undefined) : deps.positionsDir;
   const kept = keepDir === null ? null : keepLivePositions(snapshot, {
-    dir: keepDir, env, now, isPrivate: (hex, callsign) => (deps.ladd ?? laddRegistry()).isLadd(hex, callsign),
+    dir: keepDir, env, now, isPrivate: (hex, callsign, registration, src) => (deps.ladd ?? laddRegistry()).isLadd(hex, callsign) || partHidden(src, { hex, callsign, registration }),
   });
   // AIRCRAFT INTENT A (2026-10-14): mode bits / selected altitude / derived
   // state per aircraft, fed by the same bus — no extra provider calls
   const intent = new IntentStore();
+  // a new private list: a row that no public receiver sent leaves the live map at once
+  const offHidden = onHiddenChange(() => {
+    snapshot.drop((r) => partHidden(r.src, { hex: r.hex, callsign: r.callsign, registration: r.reg }));
+    bodyCache.clear();
+  });
+  // which aircraft is flying under a call sign now: a plan filed under a flight number is checked against the list by it
+  const offTail = setLiveTail((callsign) => { const r = snapshot.byCallsign(callsign); return r ? { hex: r.hex, registration: r.reg } : null; });
   // flight plans fill a request that arrived without the aircraft's
   // callsign/position (a watched plane opened off-viewport) from this snapshot
   setPlanLiveLookup((hex) => {
@@ -636,6 +645,8 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       if (liveLookup === lookup) liveLookup = null;
       clearAircraftSourceReader(sourceReader);
       unsubscribe();
+      offHidden();
+      offTail();
       kept?.stop();
       clearInterval(evictTimer);
       clearTimeout(foldBoot);

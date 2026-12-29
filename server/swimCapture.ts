@@ -30,6 +30,7 @@ import { createSwimKeeper, type SwimKeeper, type SwimKeepView } from "./swimStor
 import { sharedFaaTfrList, faaTfrListEnabled } from "./faaTfrList";
 import { sharedFaaTfrTextCheck, saveFaaTfrTextCheck, type FaaTfrTextCheck } from "./faaTfrTextCheck";
 import { faaTfrListedSince, faaTfrArchiveView, readFaaTfrHistory, faaTfrHistoryDays, FAA_TFR_HISTORY_MAX_DAYS, FAA_TFR_HISTORY_MAX_EVENTS } from "./faaTfrArchive";
+import { isHidden, nothingHidden } from "./hiddenAircraft";
 
 // TFMS parser (written against the captured samples): every TFMS payload is
 // profiled AND parsed into programs / airport configs / per-flight
@@ -91,6 +92,13 @@ export function xmlShape(payload: string, tags = SHAPE_TAGS): string {
   return parts.length ? parts.join(">") : "(not xml)";
 }
 
+/** does a raw message name a hidden aircraft (hiddenAircraft.ts)? Every word that could be a mark is asked. */
+export function namesHidden(payload: string): boolean {
+  if (nothingHidden()) return false;
+  for (const w of Array.from(new Set(payload.match(/[A-Z0-9][A-Z0-9-]{1,8}/g) ?? []))) if (isHidden({ registration: w, callsign: w })) return true;
+  return false;
+}
+
 interface ShapeState {
   count: number;
   firstAt: number;
@@ -147,7 +155,7 @@ export class SwimCapture {
     const out: Array<{ sig: string; at: number; bytes: number; truncated: boolean; payload: string }> = [];
     for (const [k, s] of Array.from(this.shapes.entries())) {
       if (sig && k !== sig) continue;
-      for (const x of s.samples) out.push({ sig: k, ...x });
+      for (const x of s.samples) if (!namesHidden(x.payload)) out.push({ sig: k, ...x });
     }
     return out;
   }

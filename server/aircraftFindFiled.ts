@@ -15,7 +15,7 @@
 // checked for the query AND for the plan's own flight number and tail.
 
 import type { StoredSwimPlan } from "./swimSfdps";
-import { isScheduledAirlineFlight, type PlanHold } from "./filedPlanPrivacy";
+import { isScheduledAirlineFlight, ownerPlansOn, planHidden, type OwnerPlans, type PlanHold } from "./filedPlanPrivacy";
 import type { FindFiledPlan } from "./aircraftFind";
 
 export const FILED_SOURCE = "filed US flight plan, as filed and amended (times are air traffic control's estimates until reported actual)";
@@ -65,11 +65,14 @@ export type LaddCheck = (hex: string | null, callsign: string) => boolean;
 
 /** The plan for a callsign or tail; "ladd" when it must not be shown; "held" when it may not be shown until the FAA's
  *  own list is in place (filedPlanPrivacy.ts), said alike whether or not a plan exists; null = none on file. */
-export function lookupFiledPlan(store: FiledPlanStore, isLadd: LaddCheck, ident: string, hex: string | null, now: number, hold?: PlanHold): StoredSwimPlan | null | "ladd" | "held" {
+export function lookupFiledPlan(store: FiledPlanStore, isLadd: LaddCheck, ident: string, hex: string | null, now: number, hold?: PlanHold, own?: OwnerPlans | null): StoredSwimPlan | null | "ladd" | "held" {
+  // the owner with the switch on (ownerPlaneView.ts): listed aircraft's plans too, from their own store
+  if (own) return pickFiledPlan([...own.swim.plansFor(ident, now), ...store.plansFor(ident, now)], now);
   if (isLadd(hex, ident)) return "ladd";
-  const p = pickFiledPlan(store.plansFor(ident, now), now);
+  // a plan of an aircraft on the FAA's own list is as if nobody had filed it
+  const p = pickFiledPlan(store.plansFor(ident, now).filter((x) => !planHidden({ hex, callsign: x.callsign, registration: x.registration })), now);
   if (!p || !p.callsign) return !isScheduledAirlineFlight(ident) && hold?.(ident) ? "held" : null;
-  if (hold?.(p.callsign)) return "held";
+  if (hold?.(p.callsign, p.registration)) return "held";
   if (isLadd(null, p.callsign) || (p.registration && isLadd(null, p.registration))) return "ladd";
   return p;
 }
@@ -83,7 +86,7 @@ export function filedPlanFromSwim(
 ): (callsign: string, hex: string | null, all?: boolean) => FindFiledPlan | null | "ladd" | "held" {
   return (callsign, hex, all) => {
     const t = now();
-    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t, all ? undefined : hold);
+    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t, all ? undefined : hold, all ? ownerPlansOn() : null);
     if (p === null || p === "ladd" || p === "held") return p;
     return {
       callsign: p.callsign as string,

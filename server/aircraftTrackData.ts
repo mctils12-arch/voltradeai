@@ -59,6 +59,7 @@ import { TRACKED_OWNER_NOTE } from "./trackedAccess";
 import { HOT_TIER_FLOOR_DAYS, effectiveRetentionDays, retentionConfig } from "./archiveOffload";
 import { r2ConfigFromEnv } from "./r2Client";
 import { registerHeapGauge, trackMap } from "./heapDiag";
+import { clearOnHiddenChange, hiddenVersion } from "./hiddenAircraft";
 
 // ── limits (every one is stated in the responses) ───────────────────────────
 /** default window when no from/to is given */
@@ -951,7 +952,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
   const readTrack = (hex: string, fromExact: number, toExact: number): Promise<ArchivePart> => {
     const from = Math.floor(fromExact / 60) * 60;
     const to = Math.ceil(toExact / 60) * 60;
-    const key = `${hex}|${from}|${to}`;
+    const key = `${hex}|${from}|${to}|${hiddenVersion()}`;
     for (const [k, c] of trackCache) if (now() - c.at > TRACK_CACHE_MS) trackCache.delete(k); // nothing stale is held
     const hit = trackCache.get(key);
     if (hit) return Promise.resolve(hit.data);
@@ -1086,6 +1087,7 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
   const regCache = new Map<string, Cached<{ hex: string; t: number } | null>>();
   trackMap("aircraftTrackData.histCache", histCache, 64);
   trackMap("aircraftTrackData.regCache", regCache, 256);
+  clearOnHiddenChange(histCache, regCache);
   let lastRegScan: { files_scanned: number; bytes_scanned: number; oldest_hour_t: number | null } | null = null;
   // archive scans run one at a time: concurrent fleet requests queue, then
   // find the per-aircraft cache filled
