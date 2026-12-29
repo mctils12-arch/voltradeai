@@ -151,8 +151,9 @@ export class Builder {
     this.grid(P, { wrapV: true, rev: true, ...opts }); // rev: skin faces out
   }
   cyl(a, b, r, seg = 10, caps = true, r2 = r) {
-    const L = Math.hypot(...sub(b, a));
+    const L = Math.hypot(...sub(b, a)), i0 = this.v.length;
     this.lathe(a, sub(b, a), [[0, r], [L, r2]], seg, { capStart: caps, capEnd: caps });
+    if (Math.max(r, r2) < 0.03) for (let i = i0; i < this.v.length; i++) this.v[i].thin = true; // wipers, aerials, links: never the skin a decal sits on
   }
   /** thin rod */
   rod(a, b, r = 0.02) { this.cyl(a, b, r, 5, false); }
@@ -247,13 +248,14 @@ export class Builder {
     const { mn, mx } = this.bounds((v) => v.mat !== MAT.FOAM), diag = Math.hypot(...sub(mx, mn)), R = reach ?? diag * 0.12, eps = diag * 4e-4;
     const solid = this.t.filter(([a]) => !(this.v[a].flags & (FLAG.DECAL | FLAG.GEAR)) && this.v[a].mat !== MAT.DISC && this.v[a].mat !== MAT.FOAM);
     const hit = bvh(solid.map((t) => t.map((i) => this.v[i].p)));
+    const skin = bvh(solid.filter(([i]) => !this.v[i].thin).map((t) => t.map((i) => this.v[i].p)));
     // decals face away from the skin they sit on, whichever way they were drawn
     const turned = new Set();
     this.t = this.t.map((t) => {
       const v = t.map((i) => this.v[i]); if (!(v[0].flags & FLAG.DECAL)) return t;
       const e = cross(sub(v[1].p, v[0].p), sub(v[2].p, v[0].p)), n = norm(e), o = mul(add(add(v[0].p, v[1].p), v[2].p), 1 / 3), lim = diag * 0.012;
       if (Math.hypot(...e) < 1e-12) return t;
-      const back = hit(o, mul(n, -1), lim) ?? 9e9, front = hit(o, n, lim) ?? 9e9;
+      const back = skin(o, mul(n, -1), lim) ?? 9e9, front = skin(o, n, lim) ?? 9e9; // a wiper lying on the glass must not turn it over
       const out = front < back ? [t[0], t[2], t[1]] : t, w = front < back ? mul(n, -1) : n;
       for (const i of t) if (!turned.has(i)) { turned.add(i); if (dot(this.v[i].n, w) < 0) this.v[i].n = mul(this.v[i].n, -1); }
       return out;

@@ -141,7 +141,7 @@ export function buildAircraft(sp0, hi = 1) {
   if (xh && f.H > 1.9 && panes.length) b.with({ c: hex("#1b1e22"), mat: MAT.MATTE }, () => b.mirror(() => { // wipers, parked along the sill
     const [c] = panes, at = (u, v, o) => { const k = u * u, q = lerp(lerp(c[0][0], c[1][0], k), lerp(c[3][0], c[2][0], k), v), z = lerp(lerp(c[0][1], c[1][1], k), lerp(c[3][1], c[2][1], k), v), st = c.abs ? lerp(sAt(z) + post(z), lerp(c.abs[1], c.abs[2], v), k) : sAt(z) + q; return skin(st, thAt(st, z), o); };
     const run = (p, r) => { for (let i = 0; i < 6; i++) b.cyl(at(...p.map(([a, z]) => lerp(a, z, i / 6))), at(...p.map(([a, z]) => lerp(a, z, (i + 1) / 6))), r, 6); };
-    run([[0.1, 0.4], [-0.08, 0.1], [0.03, 0.04]], 0.011); run([[0.14, 0.7], [0.07, 0.14], [0.034, 0.034]], 0.009); // arm, then blade
+    run([[0.1, 0.4], [-0.08, 0.1], [0.03, 0.056]], 0.011); run([[0.14, 0.7], [0.07, 0.14], [0.05, 0.05]], 0.01); // arm, then blade
   }));
   // ── cabin windows ──
   const oval = (s, z, w, h, n, off = 0.014, sq) => { // each point set at its own height, so a big window keeps its shape on a squarish cabin
