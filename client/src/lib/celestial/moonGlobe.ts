@@ -617,6 +617,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     return false;
   }
 
+  let plain = false;
   let drawn = 0;
   let finest = 0;
   let frameMs = 0;
@@ -669,8 +670,10 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     const W = Math.max(1, Math.round(gl.drawingBufferWidth * scale)), H = Math.max(1, Math.round(gl.drawingBufferHeight * scale));
     const crew = beside && landers ? { v, near, far, map: light.mapLight, realistic: light.realistic, sunlit: light.sunlit, heightM: (lon: number, lat: number) => heightAt(lon, lat, t0, true) } : null;
     craftPx = crew ? landers!.reach(crew) : 0;
-    const smooth = craftPx > 24 && !lowPower && v.dpr < 1.75 && useSoft(W, H);
-    if (!craftPx) dropSoft();
+    if (scale < 1) plain = true;                    // frames come late here: do without the smooth edges for this visit
+    const smooth = craftPx > 24 && !plain && !lowPower && v.dpr < 1.75 && useSoft(W, H);
+    if (!craftPx) plain = false;
+    if (!smooth) dropSoft();
     gl.viewport(0, 0, W, H);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

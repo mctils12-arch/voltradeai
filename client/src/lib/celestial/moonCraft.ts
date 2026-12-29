@@ -73,7 +73,9 @@ export function nearestCraft(lonDeg: number, latDeg: number, reachM = 3000): { c
 /** Lowest camera distance over a point: beside a craft down to the craft itself, rising to `usual` as you leave it. */
 export function craftFloorM(lonDeg: number, latDeg: number, usual: number): number {
   const near = nearestCraft(lonDeg, latDeg, usual);
-  return near ? Math.min(usual, craftSizeM(near.c) * CLOSE + near.distM * 0.8) : usual;
+  if (!near) return usual;
+  const close = Math.min(usual, craftSizeM(near.c) * CLOSE);
+  return close + (usual - close) * (near.distM / usual);
 }
 
 /** How far over the ground the camera's middle is held beside a craft, metres: nearly half its height, gone a few lengths away. */
