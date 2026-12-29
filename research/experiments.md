@@ -128877,21 +128877,6 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 STARVED: yes. Queued: the first zoom out's last second, and one set of pieces for the layers that never move.
 
-<<<<<<< HEAD
-## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
-
-**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
-
-**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
-
-**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
-
-**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
-
-**Rollback:** clear the watch paths on the Railway service. No code to revert.
-
-STARVED: no.
-=======
 ## 2026-12-28 — [REPAIR] Towers in 3D London and New York stood as stubs (v1.0.1912)
 TERRITORY: T-CLIENT, the 3D cities.
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
@@ -128963,4 +128948,17 @@ FALSIFIED BY: a photo on open water, a streak on a roof, or a frame over 10% slo
 ROLLBACK: revert.
 STARVED: no.
 THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
->>>>>>> origin/main
+
+## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
+
+**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
+
+**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
+
+**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
+
+**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
+
+**Rollback:** clear the watch paths on the Railway service. No code to revert.
+
+STARVED: no.
