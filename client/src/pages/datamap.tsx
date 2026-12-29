@@ -141,7 +141,7 @@ import { installTerrainCamera, type CameraMapLike } from "@/lib/terrainCamera";
 import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terrainCoordCache";
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
-import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { type DeviceNote, classifyDevice, govInit, govStep, median, ratioOn, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
 import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
@@ -270,6 +270,7 @@ import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selected
 import { installLabelMatch } from "@/lib/labelMatch";
 import { installLabelRounds } from "@/lib/labelRounds";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
+import { framePace, installFramePace } from "@/lib/framePace";
 import { installGroundFill } from "@/lib/groundFill";
 import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
@@ -282,7 +283,7 @@ import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
 import { installSettledTiles } from "@/lib/settledTiles";
 import { installDateLine } from "@/lib/dateLine";
-import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, SOURCE_UPDATE_BUDGET_MS, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -4870,10 +4871,15 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installFastValidation(map);
         // Labels: a landed tile rewrites its own layer's labels, not every layer's.
         installLabelUpdateFilter(map);
-        installPlacementPace(map);
+        // Both take what the frame has left on this screen while the map moves (lib/framePace.ts).
+        let spreadMs = 0;
+        const spent = (ms: number) => { spreadMs += ms; };
+        installPlacementPace(map, undefined, { movingMs: () => framePace.allow(2), spent });
         installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
         (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
-          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+          installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"], budgetMs: () => framePace.allow(SOURCE_UPDATE_BUDGET_MS), spent });
+        (window as unknown as { __vtFramePace?: typeof framePace }).__vtFramePace = framePace; // harness seam (prod-inert)
+        installFramePace(map, () => { const ms = spreadMs; spreadMs = 0; return ms; });
         // Which ground is in view: once per frame, not once per layer (lib/viewOnce.ts).
         installViewOnce(map);
         // Once everything has loaded: a frame costs what is in view, not what is
@@ -5849,11 +5855,24 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const samples: number[] = [];
     let last = 0;
     let raf = requestAnimationFrame(function tick(t) {
+      framePace.refresh(t); // how often this screen shows a picture (lib/framePace.ts)
       if (last) { samples.push(t - last); if (samples.length > 150) samples.shift(); }
       last = t;
       raf = requestAnimationFrame(tick);
     });
+    let screenRatio = dpr;
     const iv = window.setInterval(() => {
+      // the window went to another monitor: a ratio kept from the old one would be softer or heavier than this one needs
+      const nowRatio = window.devicePixelRatio || 1;
+      if (Math.abs(nowRatio - screenRatio) > 1e-3) {
+        screenRatio = nowRatio;
+        const on = ratioOn(nowRatio, tier.pixelRatioCap);
+        try { (map as unknown as { setPixelRatio?(r: number | null): void }).setPixelRatio?.(on.override); } catch (e) { void e; /* map torn down */ }
+        gov = govInit(on.ceil, performance.now());
+        samples.length = 0;
+        noteDevice("soft", false);
+        return;
+      }
       if (samples.length < 30) return; // need a real window before judging
       const now = performance.now();
       const d = govStep(gov, median(samples), now);
