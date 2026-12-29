@@ -12,6 +12,7 @@
 import { UpstreamGovernor } from "./adsbGovernor";
 import { fetchDiscs, planDiscs, type DiscProvider } from "./aircraftTiling";
 import { createGroundWatch } from "./cltGround";
+import { createGapFiller } from "./coverageGapFill";
 import type { PlanDisc } from "./globalDiscPlan";
 import { ProviderBudget } from "./providers/aircraft/budget";
 import type { ProviderLane } from "./providers/aircraft/lane";
@@ -71,6 +72,8 @@ export interface ReplayResult {
   turnsRefused: Record<string, number>;
   /** places in the line given up to somebody ahead, by caller */
   gaveWay: Record<string, number>;
+  /** the followed plane (`follow`): ms after the start of every answer about it, and how often it was asked for */
+  followed: { asked: number; answeredAt: number[] };
   /** the worldwide pass: requests sent */
   sweepSent: number;
 }
@@ -91,6 +94,8 @@ export async function replayAdsbFi(o: {
   viewportEveryMs?: number;
   /** what a person looks at (the box: lamin, lamax, lomin, lomax); while one is looked at it is asked again every 30 s */
   views?: ReplayView[];
+  /** somebody follows one plane, asked for every 2 s, one question at a time, as the page does */
+  follow?: boolean;
   /** also run the Charlotte ground watch, as production does */
   ground?: boolean;
   /** false = turns first come, first served, as they were before 2026-12-28 (default: the line's own order) */
@@ -176,6 +181,19 @@ export async function replayAdsbFi(o: {
       });
     }
   }
+  const followed: ReplayResult["followed"] = { asked: 0, answeredAt: [] };
+  if (o.follow) {
+    const filler = createGapFiller({ env, enabled: true, now: vt.now, sleep: vt.sleep, fetchImpl: fetchAs("selected"), budget, lane });
+    void (async () => {
+      for (;;) {
+        await vt.sleep(2_000);
+        const sent = filler.stats().hex_requests;
+        followed.asked++;
+        await filler.fetchHex("a1b2c3");
+        if (filler.stats().hex_requests > sent) followed.answeredAt.push(vt.t - o.start);
+      }
+    })();
+  }
   if (o.ground) {
     const watch = createGroundWatch({ center: { lat: 35.214, lon: -80.95 }, tz: "America/New_York", env, now: vt.now, sleep: vt.sleep, publish: () => {}, fetchImpl: fetchAs("ground"), budget, lane });
     void (async () => {
@@ -188,5 +206,5 @@ export async function replayAdsbFi(o: {
   let minArrivalGapMs = Infinity;
   for (let i = 1; i < arrivals.length; i++) minArrivalGapMs = Math.min(minArrivalGapMs, arrivals[i].at - arrivals[i - 1].at);
   return { arrivals, refused: arrivals.filter((a) => a.status === 429).length, minArrivalGapMs, answered, viewport,
-    views, turnsRefused: budget.stats(vt.t).refused, gaveWay: budget.stats(vt.t).gave_way, sweepSent: arrivals.filter((a) => a.who === "sweep").length };
+    views, followed, turnsRefused: budget.stats(vt.t).refused, gaveWay: budget.stats(vt.t).gave_way, sweepSent: arrivals.filter((a) => a.who === "sweep").length };
 }

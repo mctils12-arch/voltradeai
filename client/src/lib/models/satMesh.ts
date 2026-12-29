@@ -10,10 +10,11 @@
 // position now, and dim while it is in Earth's shadow.
 
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from "../glElev.js";
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, VT_NEAR_GLSL, NearFrame, bindNear, inDoubles, customLayerTransition, projectFrameClip, type FrameProjection } from "../glElev.js";
 import { VT_LIT_GLSL } from "./litShader.js";
 import { craftUrl, requestCraft, sunEnu } from "./craftField.js";
 import { craftShaderKind, sharedProgram } from "./programCache.js";
+import { boundsBox, type PixelBox } from "./smoothPass.js";
 import { VTM2_VERTEX_BYTES, craftMeshNow, type CraftMesh } from "./vtm2.js";
 
 /** half the model's longest side, in the same units as the class forms */
@@ -25,6 +26,7 @@ ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
 ${VT_PROJECT_3D_GLSL}
+${VT_NEAR_GLSL}
 in vec3 a_pos; in vec2 a_meta; in vec4 a_nrm; in vec4 a_col;
 uniform vec3 u_anchor;     // mercX, mercY, altMeters
 uniform vec3 u_mn, u_mx;
@@ -49,7 +51,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = vtProject3D(u_anchor.xy, u_anchor.z);
+  vec4 anchor = vtNear3D(vec2(0.0), u_vtRef.z); // worked out in doubles: 32 bits on the whole earth jump by metres
   vec3 p = u_att * ((loc - 0.5 * (u_mn + u_mx)) * u_unit);
   gl_Position = anchor + vec4(p.x * u_scaleClip / u_aspect, p.y * u_scaleClip, 0.0, 0.0) * anchor.w;
   gl_Position.z = (-p.z * 0.4 - ((v_kind.y & 1) != 0 ? 0.002 : 0.0)) * gl_Position.w;
@@ -113,7 +115,15 @@ export function satLight(sun: readonly [number, number, number], view: readonly 
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 
-const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_anchor", "u_mn", "u_mx", "u_att", "u_scaleClip", "u_aspect", "u_unit", "u_view", "u_sun", "u_day"] as const;
+/** Pure: a model's box corners on screen, px from its middle (x right, y up), its longest side `px` long. */
+export function satCorners(m: Pick<CraftMesh, "bboxMin" | "bboxMax">, att: ArrayLike<number>, px: number): number[] {
+  const s = [0, 1, 2].map((k) => m.bboxMax[k] - m.bboxMin[k]), k = px / Math.max(...s), out: number[] = [];
+  for (let i = 0; i < 8; i++) { const c = s.map((v, j) => (i >> j & 1 ? 0.5 : -0.5) * v * k); for (const r of [0, 1]) out.push(att[r] * c[0] + att[3 + r] * c[1] + att[6 + r] * c[2]); }
+  return out;
+}
+const _clip = new Float64Array(3);
+
+const U = ["u_projection_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_projection_fallback_matrix", "u_vtRef", "u_vtRefFlat", "u_vtRefGlobe", "u_anchor", "u_mn", "u_mx", "u_att", "u_scaleClip", "u_aspect", "u_unit", "u_view", "u_sun", "u_day"] as const;
 interface GpuMesh { vbo: WebGLBuffer; ibo: WebGLBuffer; mesh: CraftMesh; used: number }
 
 export interface SatPose { mercX: number; mercY: number; altMeters: number; /** screen rotation, column-major */ rot: ArrayLike<number>; /** longest side, device px */ px: number; hi: boolean }
@@ -124,6 +134,8 @@ export class SatMeshes {
   private a = { pos: -1, meta: -1, nrm: -1, col: -1 };
   private meshes = new Map<string, GpuMesh>();
   private frame = 0;
+  private readonly near = new NearFrame();
+  private view: { pd: ReturnType<typeof inDoubles>; t: number } | null = null;
   constructor(private readonly budgetMB: number) {}
 
   /** True once this design can be drawn; otherwise its download starts. */
@@ -151,12 +163,20 @@ export class SatMeshes {
     if (u.u_projection_tile_mercator_coords) gl.uniform4f(u.u_projection_tile_mercator_coords, pd.tileMercatorCoords[0], pd.tileMercatorCoords[1], pd.tileMercatorCoords[2], pd.tileMercatorCoords[3]);
     if (u.u_projection_clipping_plane) gl.uniform4f(u.u_projection_clipping_plane, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
     if (u.u_projection_transition) gl.uniform1f(u.u_projection_transition, customLayerTransition(map, pd));
+    this.view = { pd: inDoubles(map, pd), t: customLayerTransition(map, pd) };
     if (u.u_projection_fallback_matrix) gl.uniformMatrix4fv(u.u_projection_fallback_matrix, false, pd.fallbackMatrix);
     gl.uniform1f(u.u_aspect!, (gl.drawingBufferWidth || 1) / (gl.drawingBufferHeight || 1));
     gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     gl.depthRange(0, 0.004); // in front of planes and ships (craftField DEPTH_SLICE)
     for (const l of Object.values(this.a)) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribDivisor(l, 0); }
+  }
+
+  /** The pixels this craft can touch, for SmoothPass: its box's corners at the attitude it is drawn in. */
+  boxOf(gl: WebGL2RenderingContext, frame: FrameProjection, model: string, p: SatPose): PixelBox | "off" | null {
+    const m = craftMeshNow(craftUrl(model)), c = projectFrameClip(frame, p.mercX, p.mercY, p.altMeters, _clip); if (!m || !(c[2] > 0)) return null;
+    const w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1, x = (c[0] / c[2] * 0.5 + 0.5) * w, y = (c[1] / c[2] * 0.5 + 0.5) * h;
+    return boundsBox(satCorners(m, satAttitude(p.rot), p.px).map((v, i) => v + (i % 2 ? y : x)), w, h) ?? "off";
   }
 
   draw(gl: WebGL2RenderingContext, model: string, p: SatPose, dateMs: number): void {
@@ -168,6 +188,7 @@ export class SatMeshes {
     const lon = p.mercX * 360 - 180, lat = (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * p.mercY))) - Math.PI / 2) * 180 / Math.PI;
     const sun = sunEnu(lon, lat, dateMs), view: [number, number, number] = [att[2], att[5], att[8]];
     gl.uniform3f(u.u_anchor!, p.mercX, p.mercY, p.altMeters);
+    if (this.view) bindNear(gl, { ref: u.u_vtRef!, flat: u.u_vtRefFlat!, globe: u.u_vtRefGlobe! }, this.near.aim(this.view.pd, this.view.t, p.mercX, p.mercY, p.altMeters));
     gl.uniform3fv(u.u_mn!, mn); gl.uniform3fv(u.u_mx!, mx);
     gl.uniformMatrix3fv(u.u_att!, false, att);
     gl.uniform1f(u.u_unit!, (2 * HALF) / ext);
