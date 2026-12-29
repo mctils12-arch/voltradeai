@@ -284,7 +284,7 @@ export function buildDossier(
           detail: { date: q.d, magnitude: q.m ?? null, depth_km: q.dep ?? null } })),
       nuclear_tests: nearbyHazards(opts.nuclearTests ?? null, anchor.lat, anchor.lon, radiusKm,
         (t) => ({ lat: t.lat, lon: t.lon }),
-        (t, km) => ({ id: `${t.d}:${t.n}`, label: t.n, km: Math.round(km * 10) / 10,
+        (t, km) => ({ id: `${t.d}:${t.n}`, label: t.n && t.n !== "NA" ? t.n : `Unnamed test, ${String(t.d).slice(0, 4)}`, km: Math.round(km * 10) / 10,
           detail: { date: t.d, country: t.c, yield_kt: t.kt ?? null } })),
       flood_zone: opts.floodZone ?? FLOOD_ZONE_NOT_LOOKED_UP,
       cancer_county: opts.cancerCounty ?? CANCER_COUNTY_NOT_LOOKED_UP,

@@ -23,7 +23,8 @@
 // Pure: the map and the custom layers come in as small interfaces.
 
 import { clickTargetFor } from "./mapInteractions";
-import { clickTargetCandidates, humanizeLayerId, type LinePickFeature } from "./linePick";
+import { clickTargetCandidates, humanizeLayerId, isNotAPick, type LinePickFeature } from "./linePick";
+import { pickLabel } from "./pickLabels";
 import { LEAD_ICON, standingLift } from "./standingSymbols";
 
 export interface Pt { x: number; y: number }
@@ -78,7 +79,10 @@ export function registerOwnPicker(map: object, id: string, picker: OwnPicker): (
 // ── what is near ──
 export interface PickMap {
   /** a spot as [x, y] or a box: MapLibre takes a plain { x, y } for options and answers for the whole screen */
-  queryRenderedFeatures(at: [number, number] | [[number, number], [number, number]]): LinePickFeature[];
+  queryRenderedFeatures(at: [number, number] | [[number, number], [number, number]], options?: { layers: string[] }): LinePickFeature[];
+  getLayersOrder?(): string[];
+  getLayer?(id: string): unknown;
+  getZoom?(): number;
   getPaintProperty(id: string, name: string): unknown;
   getLayoutProperty(id: string, name: string): unknown;
   project(ll: [number, number]): Pt;
@@ -141,13 +145,32 @@ function ownHeight(id: string, p: Record<string, unknown> | null | undefined): n
   return p?.ground === true ? 0 : typeof p?.alt === "number" ? p.alt : undefined;
 }
 
+interface DrawnLayer { type?: string; isHidden?: (zoom: number) => boolean }
+/** The layers a pick can come from: drawn at this zoom, and of a kind that opens something. MapLibre works
+ *  out every property of every feature near the spot for each layer it is asked about, so ask no others.
+ *  null where the map doesn't say. */
+export function askable(map: PickMap): string[] | null {
+  if (!map.getLayersOrder || !map.getLayer || !map.getZoom) return null;
+  const zoom = map.getZoom(), ids: string[] = [];
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id) as DrawnLayer | undefined;
+    if (!l || typeof l.isHidden !== "function") { if (l?.type === "custom") continue; return null; }
+    if (l.type === "custom" || l.type === "raster" || l.type === "hillshade" || l.type === "background" || l.type === "color-relief" || l.isHidden(zoom) || NOT_THINGS.test(id) || BACKDROP.test(id)) continue;
+    if (l.type === "line" || clickTargetFor(map, id)) ids.push(id);
+  }
+  return ids;
+}
+
 /** Everything that can be picked near `p`, nearest first within its kind. */
 export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (layerId: string) => string, layerHeight?: (layerId: string) => number | undefined): Candidate[] {
   const R = reach(coarse), r = Math.max(R.point, R.line);
-  const near = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]]) ?? [];
+  const layers = askable(map);
+  const box: [[number, number], [number, number]] = [[p.x - r, p.y - r], [p.x + r, p.y + r]];
+  const near = (!layers ? map.queryRenderedFeatures(box) : layers.length ? map.queryRenderedFeatures(box, { layers }) : null) ?? [];
   // painted at the very spot, the top one first
   const under = new Map<string, number>();
-  if (near.length) for (const f of map.queryRenderedFeatures([p.x, p.y]) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
+  const found = layers && Array.from(new Set(near.map((f) => f.layer?.id ?? "").filter(Boolean)));
+  if (near.length) for (const f of (found ? map.queryRenderedFeatures([p.x, p.y], { layers: found }) : map.queryRenderedFeatures([p.x, p.y])) ?? []) if (!under.has(sameThing(f))) under.set(sameThing(f), under.size);
   const seen = new Map<string, boolean>();
   const drawn = (id: string, type: string) => {
     let v = seen.get(id);
@@ -164,7 +187,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   };
   for (const f of near) {
     const id = f.layer?.id ?? "", type = f.layer?.type ?? "";
-    if (!id || NOT_THINGS.test(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
+    if (!id || NOT_THINGS.test(id) || isNotAPick(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
     const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
@@ -181,7 +204,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
       if (hit && kind === "name") dist = top * 1e-3; else if (hit && dist > R.point && named(id)) dist = R.point; // on its name, away from its mark
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
-    const label = featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
+    const label = pickLabel(id, f.properties) || featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
     add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
   }
   own.get(map)?.forEach((picker, id) => {
@@ -202,6 +225,11 @@ const score = (c: Candidate): number => c.dist - (c.moving ? 3 : 0);
 const propsKey = (f: LinePickFeature): string => JSON.stringify(f.properties ?? {}).slice(0, 300);
 const sameThing = (f: LinePickFeature): string => `${f.layer?.id}|${propsKey(f)}`;
 export const MAX_LIST = 8;
+
+/** The look under a moving mouse: every 70 ms, or, where the last one took long, once the mouse rests.
+ *  With every layer on one took 0.25 to 0.31 s, and a mouse on its way got 7 to 9 frames a second (2026-12-28). */
+export const HOVER_MS = 70, REST_MS = 110, LONG_LOOK_MS = 16;
+export const lookPace = (lastTookMs: number): { after: number; atRest: boolean } => (lastTookMs > LONG_LOOK_MS ? { after: REST_MS, atRest: true } : { after: HOVER_MS, atRest: false });
 
 /** How far in front a thing is for an eye `eyeM` above the ground: in space 3, in the air 2, on the ground 1, under it 0; above the eye -1. */
 export function inFront(c: Pick<Candidate, "height">, eyeM: number): number {

@@ -18,6 +18,7 @@ import {
   type DecodeLike, type FetchLike, type TileId, type TileNode, type UVSubset,
 } from "../../render/tileCore.ts";
 
+import { holdGl, releaseGl } from "../glContexts";
 import { surfacePixelRatio } from "../deviceTier";
 import { versioned } from "../fileVersions";
 import {
@@ -758,6 +759,7 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
   const canvas = document.createElement("canvas");
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: "high-performance" });
   if (!gl) return null;
+  holdGl(gl, "Moon");
   const opts: ImageBitmapOptions = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
   const nav = navigator as Navigator & { deviceMemory?: number };
   const maps = mapLoader();
@@ -778,13 +780,14 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
     });
   } catch (err) {
     maps.close();
+    releaseGl(gl);
     console.error("[moonGlobe] falling back to the CPU Moon", err);
     return null;
   }
   const dispose = globe.dispose.bind(globe);
   return Object.assign(globe, {
     canvas,
-    dispose(): void { maps.close(); dispose(); },
+    dispose(): void { maps.close(); dispose(); releaseGl(gl); },
     resize(w: number, h: number, dpr: number): void {
       const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
       if (canvas.width !== W) canvas.width = W;

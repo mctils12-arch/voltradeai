@@ -1,6 +1,7 @@
 // Pole caps (human 2026-12-10: the radial "fan" at the poles on the globe).
 // Run: npx tsx --test client/src/lib/poleCapLayer.test.ts
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
   buildCapMesh, blurRing, binRow, meanColor, spherePos, CAP_LON_SEGMENTS, CAP_RINGS, CAP_STRIDE,
@@ -95,4 +96,15 @@ test("polarImageryNote names each pole's source and daily share, and says nothin
   const m = polarImageryNote({ south: { date: "2026-12-09", daily: 0, variant: "map" } }, false);
   assert.match(m, /NASA Blue Marble shaded relief/);
   assert.doesNotMatch(m, /VIIRS pass/);
+});
+
+test("a cap's picture is handed over without a question to the graphics chip: MapLibre has asked for the limit already", () => {
+  const did: string[] = [], gl = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => k === "getExtension" ? () => ({ MAX_TEXTURE_MAX_ANISOTROPY_EXT: 1, TEXTURE_MAX_ANISOTROPY_EXT: 2 }) : /^[A-Z_0-9]+$/.test(k) ? k : (...a: unknown[]) => { did.push(k === "texParameterf" ? `${k} ${a[2]}` : k); return k === "getParameter" ? 4 : {}; } });
+  const cap = new PoleCapLayer() as unknown as { map: unknown; images: { north: unknown }; uploadTexture(gl: unknown, pole: string): void };
+  cap.images.north = {}; cap.map = { painter: { context: { extTextureFilterAnisotropicMax: 16 } } };
+  cap.uploadTexture(gl, "north");
+  assert.ok(did.includes("texImage2D") && did.includes("texParameterf 16")); assert.ok(!did.includes("getParameter"));
+  cap.map = {}; cap.uploadTexture(gl, "north");
+  assert.ok(did.includes("texParameterf 4"), "a MapLibre that keeps it elsewhere: asked for, as before");
+  assert.match(readFileSync(new URL("../../../node_modules/maplibre-gl/src/webgl/context.ts", import.meta.url), "utf8"), /this\.extTextureFilterAnisotropicMax = gl\.getParameter/);
 });

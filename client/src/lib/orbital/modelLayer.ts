@@ -22,9 +22,11 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
+import { DRAW_WHOLE, satSizeShare } from '../models/satDesigns.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
 import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 import { SmoothPass } from '../models/smoothPass.js';
@@ -141,6 +143,13 @@ export function glideMini(m: MiniModel, dt: number): { mercX: number; mercY: num
   return { mercX: x - Math.floor(x), mercY: Math.min(1, Math.max(0, m.mercY + (m.velY ?? 0) * dt)), altMeters: m.altMeters + (m.velAlt ?? 0) * dt };
 }
 
+/** Pure: a followed design's longest side in px. `focusPx` is the focus size the camera gives any craft. From afar the
+ *  real sizes show in how large each is drawn; moving in, that fades, so a CubeSat fills the view as the station does. */
+export function designPixels(focusPx: number, model: string): number {
+  const u = Math.min(1, Math.max(0, Math.log2(focusPx / MODEL_PIXELS) / Math.log2(5))), near = u * u * (3 - 2 * u);
+  return focusPx * DESIGN_SPAN * satSizeShare(model) ** (1 - near);
+}
+
 export class SatModelLayer implements CustomLayerInterface {
   readonly id: string;
   readonly type = 'custom' as const;
@@ -209,6 +218,8 @@ export class SatModelLayer implements CustomLayerInterface {
     // caller holding a `gl`. MapLibre only hands one to onAdd/onRemove/render,
     // so a no-arg teardown is impossible without this.
     this.glRef = gl;
+    // only the wide map shows it: begun now, it is there when the first zoom out needs it
+    beginGlobeProgram(gl, map, MODEL_VERT_SRC, MODEL_FRAG_SRC);
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -328,14 +339,14 @@ export class SatModelLayer implements CustomLayerInterface {
     if (!this.anchor || !c) return 0;
     if (!this.design && !this.mesh) return RING_PIXELS;
     const w = c.clientWidth || 1, h = c.clientHeight || 1, ratio = (c.width || w) / w;
-    return Math.min((this.focusPixels() * (this.design ? DESIGN_SPAN : 1)) / 2 / ratio, 0.35 * Math.min(w, h));
+    return Math.min((this.design ? designPixels(this.focusPixels(), this.design) : this.focusPixels()) / 2 / ratio, 0.35 * Math.min(w, h));
   }
 
   /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
   miniRadiusPx(index: number): number | null {
     const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
     if (!m) return null;
-    return m.design ? DESIGN_MINI_PIXELS / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
+    return m.design ? (DESIGN_MINI_PIXELS * satSizeShare(m.design)) / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
   }
 
   getRenderFailed(): boolean {
@@ -394,7 +405,7 @@ export class SatModelLayer implements CustomLayerInterface {
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
 
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.meshDirty = true;
@@ -550,15 +561,15 @@ export class SatModelLayer implements CustomLayerInterface {
       const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
       if (designed.size) this.designs.begin(gl2, args, this.map);
       for (const m of Array.from(designed)) {
-        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * ratio, hi: false }, now);
+        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * satSizeShare(m.design as string) * ratio, hi: DRAW_WHOLE.has(m.design as string) }, now);
       }
       if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
-        const size = px * DESIGN_SPAN;
+        const size = designPixels(px, focusDesign);
         this.frame.capture(pd, customLayerTransition(this.map, pd));
         this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
           this.designs.begin(gl2, args, this.map);
-          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio || DRAW_WHOLE.has(focusDesign) }, now);
           this.designs.end(gl2);
         });
       }
@@ -582,20 +593,24 @@ export class SatModelLayer implements CustomLayerInterface {
       }
       return sh;
     };
-    const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
-    const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('SatModelLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('SatModelLayer: program link failed: ' + log);
+    let p = takeProgram(gl, MODEL_VERT_SRC(prelude, define), MODEL_FRAG_SRC);
+    if (!p) {
+      const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
+      const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('SatModelLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('SatModelLayer: program link failed: ' + log);
+      }
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
     this.program = p;
     this.cachedVariant = variant;
     this.aPos = gl.getAttribLocation(p, 'a_pos');

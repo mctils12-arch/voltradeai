@@ -5,11 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
-import { candidatesAt, decide, decideAgain, decideHeld, withPicked, type Candidate, type Held, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
+import { candidatesAt, decide, decideAgain, decideHeld, lookPace, withPicked, type Candidate, type Held, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
 import { outlinePicked } from "@/lib/pickedOutline";
 import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
 import { fmtBandHeight } from "@/lib/heightLegend";
 import { getUnits } from "@/lib/units";
+import { airportUnder } from "@/lib/air/airportCode";
+import type { AirportCoord } from "@/lib/faaAirports";
 
 type Ref<T> = { readonly current: T };
 type Event = MouseEvent & PickedEvent & { pointerType?: string };
@@ -25,12 +27,14 @@ export interface TapPickArgs {
   held: (p: { x: number; y: number }) => Omit<Held, "coarse"> | null;
   /** a line with no card of its own gets the general one */
   openLine: (c: Candidate, e: MapMouseEvent) => void;
+  /** the airports a tap on bare ground may mean */
+  airports: Readonly<Record<string, AirportCoord>>;
+  openAirport: (code: string) => void;
   /** the open card, as one string; null when none is open: the mark ends with it */
   card: string | null;
 }
 /** a card may open this long after the tap (its data is fetched first) */
 const CARD_MS = 4000;
-const HOVER_MS = 70;
 /** how high the camera is, by the map's height on the page: the canvas has two or three times as many pixels on a phone */
 const eyeKm = (map: MapLibreMap): number | null => {
   const height = map.getCanvas().clientHeight || map.getCanvas().height;
@@ -75,7 +79,10 @@ export function useTapPick(a: TapPickArgs) {
     // `picked`: a tap on what is already picked asks what else is there
     const look = (p: { x: number; y: number }, coarse: boolean, picked?: Candidate | null) => {
       try {
-        const all = withPicked(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight), picked, spot(picked), p, coarse);
+        const near = candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight);
+        const field = airportUnder(map as never, p, args.current.airports, args.current.openAirport);
+        if (field) near.push(field);
+        const all = withPicked(near, picked, spot(picked), p, coarse);
         const held = args.current.held(p);
         if (held) return decideHeld(all, { ...held, coarse });
         const km = eyeKm(map);
@@ -111,7 +118,7 @@ export function useTapPick(a: TapPickArgs) {
     };
 
     // the name of what a click would pick, once the mouse slows down
-    let timer = 0, last: Event | null = null;
+    let timer = 0, last: Event | null = null, took = 0;
     const hover = (c: Candidate | null, p?: { x: number; y: number }, more = 0) => {
       hovered.current = c;
       const t = tip.current;
@@ -127,13 +134,17 @@ export function useTapPick(a: TapPickArgs) {
     const onMove = (e: Event) => {
       if (e.pointerType !== "mouse" || e.buttons) { if (hovered.current) hover(null); return; }
       last = e;
-      if (!timer) timer = window.setTimeout(() => {
+      const { after, atRest } = lookPace(took);
+      if (timer && !atRest) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
         timer = 0;
         if (!last || map.isMoving() || args.current.spaceActiveRef.current || menuRef.current) return;
-        const p = at(last), pick = look(p, false);
+        const p = at(last), t0 = performance.now(), pick = look(p, false);
+        took = performance.now() - t0;
         if (!pick) hover(null); else if (pick.kind === "list") hover(pick.items[0] ?? null, p, pick.items.length - 1); else hover(pick, p);
         map.getCanvas().style.cursor = pick && !(pick.kind === "list" && !pick.items.length) ? "pointer" : "";
-      }, HOVER_MS);
+      }, after);
     };
     const onLeave = () => { last = null; hover(null); };
 

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   JUNK_NAME_QUERIES, breakupStory, centreOn, colorByKind, countKinds, fetchJunk, glidePositions, junkCard, junkKind, junkShapes,
   junkStatusNote, junkUrl, mergeJunk, parseJunkCsv, sameLaunchCount, type JunkRecord,
@@ -108,7 +109,7 @@ test('the card: what it is, the break-up it came from, and what is not known', (
   setUnits('metric');
   const recs = all();
   const r = named('FENGYUN 1C DEB');
-  const card = junkCard(r, recs, { altKm: 850, nowMs: NOW }, null, 'loading');
+  const card = junkCard(r, sameLaunchCount(r, recs), { altKm: 850, nowMs: NOW }, null, 'loading');
   assert.equal(card.subtitle, 'Debris · launched 1999');
   assert.match(card.body, /anti-satellite missile test in January 2007/);
   assert.match(card.body, new RegExp(`${sameLaunchCount(r, recs)} tracked pieces`));
@@ -118,11 +119,27 @@ test('the card: what it is, the break-up it came from, and what is not known', (
   assert.ok(!card.facts.some((f) => f.label === 'Radar size'), 'nothing is filled in before it is known');
 
   const sc = { rcsMeters2: 0.0212, launchDate: '1999-05-10', owner: 'PRC' } as never;
-  const full = junkCard(r, recs, { altKm: null, nowMs: NOW }, sc, 'ready');
+  const full = junkCard(r, sameLaunchCount(r, recs), { altKm: null, nowMs: NOW }, sc, 'ready');
   assert.deepEqual(full.facts.find((f) => f.label === 'Radar size')?.value, '0.021 m²');
   assert.equal(full.facts.find((f) => f.label === 'Owner')?.value, 'China');
   assert.match(full.body, /No position right now/);
   assert.equal(full.stats[0].value, '—');
+});
+
+test('an open card is written again with the height of the moment, in the units and words the satellites use', () => {
+  const r = named('FENGYUN 1C DEB');
+  const at = (altKm: number) => junkCard(r, 1, { altKm, nowMs: NOW }, null, 'ready');
+  try {
+    setUnits('metric');
+    assert.equal(at(850).stats[0].value, '850');
+    assert.equal(at(861).stats[0].value, '861');
+    assert.notEqual(at(850).stats[1].value, at(1600).stats[1].value, 'and its speed with it');
+    setUnits('imperial');
+    assert.equal(at(850).stats[0].label, 'Alt mi');
+  } finally { setUnits('imperial'); }
+  assert.equal(at(850).stats[3].label, 'Orbit time, min');
+  const hook = readFileSync(new URL('../../hooks/useSpaceJunk.ts', import.meta.url), 'utf-8');
+  assert.match(hook, /openCard\(\{ \.\.\.face\(\), refresh: face, where \}\)/);
 });
 
 test('a break-up story needs the launch and the name', () => {

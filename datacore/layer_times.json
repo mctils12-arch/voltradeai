@@ -5,7 +5,10 @@
     "stop_ms": 100
   },
   "max_waiting": 10,
-  "layers": {},
+  "layers": {
+    "ocean_salinity": { "waits": "#2256" },
+    "radiation_belts": { "waits": "#2226" }
+  },
   "before_the_limit": [
     "aerosol",
     "air_monitors",
