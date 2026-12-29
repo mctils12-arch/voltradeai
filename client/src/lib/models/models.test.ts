@@ -112,6 +112,13 @@ test("aircraft: no part hangs in the air and no window is smeared (build.mjs che
   const off = structuredClone({ ...s, extra: undefined }); for (const q of off.htail.secs) q.z += 3; off.bullet = undefined;
   assert.ok(looseParts(buildAircraft(off, 1), s.L).length > 0, "a tailplane lifted off the tail is caught");
 });
+test("aircraft: every skin faces out, so none is lit from the wrong side", async () => {
+  // @ts-ignore: plain JavaScript, not part of the site's own code
+  const [{ FLEET }, { FLEET2 }, { buildAircraft }, { insideOut }] = await Promise.all([import("../../../../scripts/models/aircraft.mjs"), import("../../../../scripts/models/aircraft2.mjs"), import("../../../../scripts/models/airframe.mjs"), import("../../../../scripts/models/insideout.mjs")]);
+  const of = (id: string) => [...FLEET, ...FLEET2].find((q: any) => q.id === id) as any, area = (m: any, L: number) => insideOut(m, L).reduce((q: number, t: any) => q + t.A, 0);
+  for (const id of ["fa7x", "a320", "f15", "c172"]) { const s = of(id); assert.ok(area(buildAircraft(s, 1).faceOut(), s.L) < s.L * 0.05, `${id}: no dark patch`); }
+  const s = of("fa7x"); assert.ok(area(buildAircraft(s, 1), s.L) > 5, "the trijet's intake, as drawn, is seen to face in");
+});
 test("aircraft: a relative is said to be one, and an unknown type gets no model", () => {
   const rel = airModelFor("GL6T")!;
   assert.equal(rel.exact, false);
