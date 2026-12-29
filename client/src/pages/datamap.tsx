@@ -499,6 +499,7 @@ import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
+import { GRID_SCHEME, gridProtocol, gridSetIds, gridSets, type GridSet } from "@/lib/gridSets";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
@@ -4736,8 +4737,16 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // pmtiles:// protocol (single static file on our origin, range
         // requests — powers the OSM grid layer; registration is idempotent)
         try {
-          const { Protocol } = await import("pmtiles");
+          const { Protocol, PMTiles } = await import("pmtiles");
           maplibregl.addProtocol("pmtiles", new Protocol().tile);
+          // the power grid's region files in a few sets (lib/gridSets.ts)
+          const gridFiles = new Map<string, InstanceType<typeof PMTiles>>();
+          maplibregl.addProtocol(GRID_SCHEME, gridProtocol(async (file, z, x, y, signal) => {
+            let f = gridFiles.get(file);
+            if (!f) gridFiles.set(file, (f = new PMTiles(`${window.location.origin}${tilePath(file)}`)));
+            const t = await f.getZxy(z, x, y, signal);
+            return t ? new Uint8Array(t.data) : null;
+          }));
         } catch {}
         // W1 globe: feature-detect on the loaded library (an older bundle
         // or constrained runtime without setProjection degrades to flat
@@ -10697,15 +10706,17 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const openArea = (card: GridAreaCard) => setDetail(card);
     // add the 6 voltage/element sublayers for one grid source (national or a
     // state); `role` places them in the family's zoom handoff
-    const addGrid = (src: string, file: string, role?: { fam: GridFamilyKey; master: boolean }) => {
+    const addGrid = (src: string, file: string | GridSet, role?: { fam: GridFamilyKey; master: boolean }) => {
       gridDetach.push(registerGridAreas(map, [src], openArea));
-      if (!map.getSource(src)) {
+      const has = map.getSource(src) as { setTiles?: (tiles: string[]) => void; tiles?: string[] } | undefined;
+      if (!has) {
         map.addSource(src, {
           type: "vector",
-          url: `pmtiles://${window.location.origin}${tilePath(file)}`,
+          ...(typeof file === "string" ? { url: `pmtiles://${window.location.origin}${tilePath(file)}` }
+            : { tiles: [file.tiles], minzoom: 0, maxzoom: file.maxzoom, bounds: [...file.bounds] }),
           attribution: "© OpenStreetMap contributors, ODbL",
         } as any);
-      }
+      } else if (typeof file !== "string" && has.tiles?.[0] !== file.tiles) has.setTiles?.([file.tiles]);
       add({ id: `${src}-substation`, type: "fill", source: src, "source-layer": "power",
             minzoom: 9, filter: ["==", ["get", "power"], "substation"],
             paint: { "fill-color": "rgba(250,204,21,0.14)", "fill-outline-color": "rgba(250,204,21,0.6)" } });
@@ -11016,57 +11027,77 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       setStatus(pSrc, "off");
     }
 
+    // The regions' files reach the map in a few sets (lib/gridSets.ts), the toggles stay one each. Returns what each region
+    // that is on calls: it throws when its continent's sets could not be added, so that the row says so.
+    const regionSets = (fam: GridFamilyKey, regions: readonly { code: string; file: string }[], put: (src: string, file: string | GridSet) => void) => {
+      const on = regions.filter((r) => enabled[`powergrid_${r.code}`]);
+      const { sets, alone } = gridSets(fam, on.map((r) => r.file));
+      const own = on.filter((r) => alone.includes(r.file));
+      let failed: unknown = null;
+      const wanted = new Set([...sets.map((s) => s.id), ...own.map((r) => `powergrid_${r.code}`)]);
+      [...gridSetIds(fam), ...regions.map((r) => `powergrid_${r.code}`)].forEach((id) => { if (!wanted.has(id) && map.getSource(id)) removeGrid(id); });
+      try {
+        sets.forEach((s) => put(s.id, s));
+        own.forEach((r) => put(`powergrid_${r.code}`, r.file));
+      } catch (e) { failed = e; }
+      return () => { if (failed) throw failed; };
+    };
     // individual per-state layers (each its own toggle, independent of the master)
+    const usOn = regionSets("us", POWER_STATES, (src, file) => addGrid(src, file, { fam: "us", master: false }));
     POWER_STATES.forEach((st) => {
       const src = `powergrid_${st.code}`;
-      if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
+      if (!enabled[src]) { setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, st.file, { fam: "us", master: false });
+        usOn();
         setStatus(src, "active", undefined,
           `${st.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); no CEII/underground detail`);
       } catch { setStatus(src, "error"); }
     });
     // Canada per-province/territory layers (each its own toggle, like the US states)
+    const caOn = regionSets("ca", CANADA_PROVINCES, (src, file) => addGrid(src, file, { fam: "ca", master: false }));
     CANADA_PROVINCES.forEach((pr) => {
       const src = `powergrid_${pr.code}`;
-      if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
+      if (!enabled[src]) { setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, pr.file, { fam: "ca", master: false });
+        caOn();
         setStatus(src, "active", undefined,
           `${pr.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
     });
     // South America per-country layers (each its own toggle, like Canada)
+    const saOn = regionSets("sa", SA_COUNTRIES, (src, file) => addGrid(src, file, { fam: "sa", master: false }));
     SA_COUNTRIES.forEach((co) => {
       const src = `powergrid_${co.code}`;
-      if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
+      if (!enabled[src]) { setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file, { fam: "sa", master: false });
+        saOn();
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
     });
     // Europe per-country layers (each its own toggle, like Canada/South America)
+    const euOn = regionSets("eu", EU_COUNTRIES, (src, file) => addGrid(src, file, { fam: "eu", master: false }));
     EU_COUNTRIES.forEach((co) => {
       const src = `powergrid_${co.code}`;
-      if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
+      if (!enabled[src]) { setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file, { fam: "eu", master: false });
+        euOn();
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
     });
     // Asia per-country layers (R2-served via the same-origin proxy)
+    const asOn = regionSets("as", AS_COUNTRIES, (src, file) => addGrid(src, file, { fam: "as", master: false }));
     AS_COUNTRIES.forEach((co) => {
       const src = `powergrid_${co.code}`;
-      if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
+      if (!enabled[src]) { setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file, { fam: "as", master: false });
+        asOn();
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
