@@ -429,22 +429,6 @@ export function altimeterRows(obs: Iterable<MetarObs>, now: number = Date.now())
   return out;
 }
 
-/** One airport's lowest cloud layer that covers a real part of the sky (scattered or more; else its lowest few clouds;
- *  else how far up it can see into fog), as [id, lat, lon, ft above the airport, cover, airport's height in m, time].
- *  null feet = none reported, and most US stations' lasers stop at 12,000 ft. Read by the 3D clouds (client lib/clouds3d/bases.ts). */
-export type CloudBaseRow = [string, number, number, number | null, string | null, number, number];
-export const CLOUD_BASE_MAX_AGE_MS = 100 * 60_000;
-export function cloudBaseRows(obs: Iterable<MetarObs>, now: number = Date.now()): CloudBaseRow[] {
-  const out: CloudBaseRow[] = [], lowest = (l: SkyLayer[]): SkyLayer | null => l.reduce<SkyLayer | null>((a, b) => (b.baseFt == null || (a && a.baseFt! <= b.baseFt) ? a : b), null);
-  for (const o of obs) {
-    if (now - o.t > CLOUD_BASE_MAX_AGE_MS || o.elevM == null || o.elevM > 9000 || !(Math.abs(o.lat) <= 90) || !(Math.abs(o.lon) <= 180)) continue; // 9999 and -99.99 stand for "unknown"
-    const l = lowest(o.sky.filter((x) => x.cover !== "FEW")) ?? lowest(o.sky) ?? (o.vertVisFt != null ? { cover: "OVX", baseFt: o.vertVisFt } : null);
-    if (!l && !o.sky.length) continue; // it said nothing about the sky
-    out.push([o.id, Math.round(o.lat * 1e3) / 1e3, Math.round(o.lon * 1e3) / 1e3, l?.baseFt ?? null, l?.cover ?? o.sky[0].cover, Math.round(o.elevM), o.t]);
-  }
-  return out;
-}
-
 /** Wind for the procedures context: from the bulk poll when this station reported within 90 min. */
 export function airportWxWind(icao: string, now: number = Date.now()): { dirDeg: number | null; speedKt: number; gustKt: number | null; obsTime: string; raw: string } | null {
   const o = state?.obs.get(icao.toUpperCase());
@@ -540,11 +524,6 @@ export function registerAirportWxRoutes(app: { get(path: string, h: (req: { para
     if (!rowsOf || rowsOf.of !== state.at || now - rowsOf.at > 600_000) rowsOf = { of: state.at, at: now, s: altimeterRows(state.obs.values(), now) }; // again by the clock: a poll that fails must not keep old reports
     res.set("Cache-Control", "public, max-age=300");
     return res.json({ kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", time: state.at, error: lastError, fields: "lat x 100, lon x 100, hPa x 10", s: rowsOf.s });
-  });
-  app.get("/api/data/cloud-bases", (_req, res) => {
-    if (!state) return res.json({ kind: "raw", warming_up: true, time: 0, rows: [] });
-    res.set("Cache-Control", "public, max-age=300");
-    return res.json({ kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", time: state.at, error: lastError, rows: cloudBaseRows(state.obs.values()) });
   });
   app.get("/api/data/airport-wx/:id", async (req, res) => {
     const id = resolveStationId(String(req.params.id || ""));

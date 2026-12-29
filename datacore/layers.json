@@ -107,37 +107,6 @@
    "field": true
   },
   {
-   "id": "clouds_3d",
-   "name": "Clouds and rain in 3D",
-   "kind": "raw",
-   "status": "live",
-   "altitudeRef": "msl",
-   "band": {
-    "id": "flight_levels",
-    "floorM": 0,
-    "ceilM": 18500,
-    "basis": "measured",
-    "note": "cloud tops from NOAA's satellites; bases measured by airports where one is near, estimated elsewhere; rain at the radar's own heights, 0.5 to 19 km"
-   },
-   "group": "base",
-   "costTier": "heavy",
-   "source": "NOAA GOES-18 and GOES-19 cloud top height and optical depth; NOAA GMGSI world satellite mosaic; NOAA MRMS radar; airport weather reports (METAR); NOAA GFS forecast (all US public domain)",
-   "description": "Clouds drawn as a soft see-through gas at their true height, all over the world, with the rain inside them over the US. Where the cloud is, how high its top is and how thick it looks come from weather satellites: every 10 minutes over the Americas, every hour elsewhere. The base is measured at airports, most in the US up to 12,000 ft, and is sharp and flat there; between airports it is an estimate from the cloud's thickness or from NOAA's forecast, and is drawn softer. Low cloud hidden under high cloud, and cloud near the poles, come from the forecast. The small billows are for looks. Tap a cloud to see what was measured and what was estimated. Not for flying. Off by default.",
-   "field": true,
-   "renderKind": "volume",
-   "lod": {
-    "camMaxKm": 40000
-   },
-   "provenance": {
-    "license": "NOAA open data on AWS and NOAA/NWS airport reports: US government works, public domain",
-    "commercialOk": true,
-    "updateFreq": "GOES every 10 min, radar every 2 min (read every 5), world mosaic every hour, forecast every 3 h",
-    "resolution": "2 km over the Americas, about 8 km elsewhere, radar 1 km every 0.25 to 1 km of height",
-    "coverage": "whole Earth; rain over the US only; satellites see to about 72 degrees north and south",
-    "confidence": "estimated"
-   }
-  },
-  {
    "id": "weather_temp",
    "name": "Temperature (global)",
    "kind": "raw",

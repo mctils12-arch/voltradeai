@@ -20,22 +20,6 @@
     {"id": "noaa-etopo", "name": "NOAA NCEI ETOPO (relief and bathymetry)", "credit": "NOAA National Centers for Environmental Information. 2022: ETOPO 2022 15 Arc-Second Global Relief Model. doi:10.25921/fd45-gt74 (and ETOPO1)", "on_screen_text": "", "license": "US public domain", "url": "https://www.ncei.noaa.gov/products/etopo-global-relief-model", "commercial_ok": true, "on_screen": "credits_page", "reason": "US government work, public domain: courtesy credit lives here.", "match": ["ETOPO"]},
     {"id": "noaa-enc-anchorages", "name": "NOAA ENC Direct (charted anchorage areas, port congestion)", "credit": "Anchorage areas: NOAA Office of Coast Survey, ENC Direct (Anchorage_Area / ACHARE). Not for navigation.", "on_screen_text": "", "license": "US public domain", "url": "https://encdirect.noaa.gov/", "commercial_ok": true, "on_screen": "credits_page", "reason": "US government work, public domain: courtesy credit lives here; the port card names the source and NOAA's not-for-navigation notice.", "match": ["ENC Direct"]},
     {"id": "noaa-cfsv2", "name": "NOAA NCEP Climate Forecast System v2 (ocean salinity)", "credit": "Ocean salinity model field: NOAA/NCEP Climate Forecast System Version 2, accessed from the NOAA Open Data Dissemination program on AWS (registry.opendata.aws/noaa-cfs)", "on_screen_text": "", "license": "US public domain (US Government work; NOAA open data, no restriction on use)", "url": "https://registry.opendata.aws/noaa-cfs/", "commercial_ok": true, "on_screen": "credits_page", "reason": "US government work, public domain: courtesy credit lives here; the salinity card and legend name the model as an estimate.", "match": ["NOAA CFSv2"]},
-    {
-     "id": "noaa-clouds-3d",
-     "name": "NOAA GOES-R cloud products, GMGSI satellite mosaic, MRMS radar and GFS (3D clouds and rain)",
-     "credit": "Clouds and rain: NOAA GOES-R ABI, GMGSI, MRMS and GFS, via the NOAA Open Data Dissemination program on AWS",
-     "on_screen_text": "",
-     "license": "US government work, public domain (NOAA Open Data on AWS: no restrictions)",
-     "url": "https://registry.opendata.aws/noaa-goes/",
-     "commercial_ok": true,
-     "on_screen": "credits_page",
-     "reason": "Public domain courtesy credit; the tap card names NOAA too.",
-     "match": [
-      "GOES-R ABI",
-      "GMGSI",
-      "MRMS"
-     ]
-    },
     {"id": "noaa-nowcoast", "name": "NOAA/NWS radar (nowCOAST)", "credit": "Radar: NOAA/NWS nowCOAST", "on_screen_text": "", "license": "US public domain", "url": "https://nowcoast.noaa.gov/", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; moved here.", "match": ["nowCOAST"]},
     {"id": "noaa-spc", "name": "NOAA/NWS Storm Prediction Center (storm reports, Day 1 outlook)", "credit": "Preliminary local storm reports and Day 1 convective outlook: NOAA/NWS Storm Prediction Center", "on_screen_text": "", "license": "US public domain (US Government work)", "url": "https://www.spc.noaa.gov/", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; every report and outlook card names SPC and links its page.", "match": ["Storm Prediction Center"]},
     {"id": "noaa-nhc", "name": "NOAA National Hurricane Center / Central Pacific Hurricane Center (tropical cyclone advisories)", "credit": "Tropical cyclone advisories, forecast cones, tracks and wind radii: NOAA/NWS National Hurricane Center and Central Pacific Hurricane Center", "on_screen_text": "", "license": "US public domain (US Government work; nhc.noaa.gov/disclaimer.shtml)", "url": "https://www.nhc.noaa.gov/disclaimer.shtml", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; every storm card names NHC (or CPHC) and links the advisory.", "match": ["National Hurricane Center"]},
