@@ -222,6 +222,7 @@ export function govStep(st: GovState, medianFrameMs: number, now: number): GovDe
 // that explains itself when pressed. Nothing pops up over the map by itself.
 export const DEVICE_NOTES = {
   recovered: "The 3D view crashed and restarted. Terrain height went back to normal to keep it steady; you can raise it again in Map settings.",
+  strained: "The 3D view failed twice in a few minutes, so the 3D ground and the sky are off for now to keep the map running. You can turn the 3D ground on again under Layers.",
   software: "This browser is drawing the map without the graphics chip, so heavy layers feel slow. Turning on hardware acceleration in the browser fixes that.",
   capped: "The map is drawn a little softer on this device, which has less graphics power or memory.",
   soft: "The map is drawn a little softer for now, because nothing else kept it moving. It goes back to full sharpness by itself.",
@@ -232,7 +233,7 @@ export type DeviceNote = keyof typeof DEVICE_NOTES;
 /** the lines the mark shows, in a fixed order; the data line only when something was eased */
 export function deviceNoteLines(notes: readonly DeviceNote[]): string[] {
   const on = (Object.keys(DEVICE_NOTES) as DeviceNote[]).filter((k) => notes.includes(k)).map((k) => DEVICE_NOTES[k]);
-  return on.length ? [...on, "Every layer and all the data stay on."] : [];
+  return on.length ? [...on, ...(notes.includes("strained") ? [] : ["Every layer and all the data stay on."])] : [];
 }
 
 /** median of an array (probe/governor shared helper) */

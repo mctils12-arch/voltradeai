@@ -238,3 +238,9 @@ export function fmtCubicMetersPerSec(m3s: number | null | undefined, system: Uni
   const s = a >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(a >= 10 ? 1 : 2);
   return `${s} ${unit}`;
 }
+
+/** Global Energy Monitor's "ttpa" is thousand metric tonnes per annum: 1950 -> "1.95 million tonnes a year". */
+export function kilotonnesWords(kt: number, perYear = true): string {
+  const n = Math.abs(kt) >= 1000 ? `${(kt / 1000).toLocaleString("en-US", { maximumFractionDigits: 2 })} million tonnes` : `${kt.toLocaleString("en-US")} thousand tonnes`;
+  return perYear ? `${n} a year` : n;
+}

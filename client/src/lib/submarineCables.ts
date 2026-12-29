@@ -24,6 +24,7 @@
 // Hermetic (no React, no maplibre import): unit-testable with
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
+import { notPublishedRow } from "./cardText.ts";
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, KM_PER_NM, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
@@ -299,7 +300,7 @@ export function tgFor(p: CableProps, extra: CableExtraDoc | null | undefined): {
   return hit && cat[hit[0]] ? { id: hit[0], rec: cat[hit[0]], basis: hit[1] } : null;
 }
 
-const TG_JOIN_WORDS: Readonly<Record<string, string>> = {
+export const TG_JOIN_WORDS: Readonly<Record<string, string>> = {
   "wikidata P13628": "the Wikidata item's TeleGeography ID",
   "geometry+name": "route overlap plus the same cable name",
 };
@@ -320,7 +321,7 @@ export function landingDetail(lid: string, extra: CableExtraDoc | null | undefin
   return {
     title: row[3],
     subtitle: row[5] ? "Cable landing station · planned cables only" : "Cable landing station",
-    body: `Landing station and cable list from ${TG_SOURCE_WORDS} (CC BY-NC-SA 3.0, archived copy of TeleGeography's last open data release). Shown while the site is not commercial; listed for removal under the monetization tripwire.`,
+    body: `Landing station and cable list from ${TG_SOURCE_WORDS} (CC BY-NC-SA 3.0, non-commercial use; the last data TeleGeography released openly).`,
     stats: [{ label: "Cables", value: String(cables.length) }],
     facts, links: [], sourceTag: "TELEGEOGRAPHY 2022 · NC",
     sourceUrl: "https://github.com/stevesong/open_undersea_cable_map",
@@ -490,8 +491,8 @@ export function applyCableColorMode(map: { getLayer(id: string): unknown; setPai
  *  DETAILS lists the full answers in the owner's order of questions: what it is,
  *  who owns it, where it lands (every named landing point), when it entered
  *  service, its design capacity, what an open-water section end is; then the
- *  remaining facts. The asked-for rows always show, reading "not in our
- *  sources" when no source we hold states them; every other row appears only
+ *  remaining facts. What no source we hold states is named in one last row,
+ *  "Not published: owners, operator, …"; every other row appears only
  *  when the file has it. Each value names its source when that is not OSM. */
 export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, units: UnitSystem = getUnits()): CableCard {
   const t: CableType = isCableType(p.t) ? p.t : "untagged";
@@ -515,12 +516,15 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const title = sysName || segName || CABLE_TYPE_LABEL[t];
 
   const facts: { label: string; value: string }[] = [];
-  const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
+  const missing: string[] = [];
+  const add = (label: string, value: string | null | undefined) => {
+    if (value === NOT_IN_SOURCES) missing.push(label.toLowerCase()); else if (value) facts.push({ label, value });
+  };
 
   // 1. what it is
   const basis = str(p.tb);
   add("Type", CABLE_TYPE_LABEL[t]);
-  if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `OSM tag ${basis}`);
+  if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `the OpenStreetMap label ${basis}`);
   if (emod) add("Type from", `the ${str(p.org) || "originator"} record's own fields (EMODnet layer ${str(p.lyr)})`);
   if (schematic) add("Type from", "TeleGeography maps telecom cables only; the medium is not stated");
   if (segName && segName !== title) add("This section", segName);
@@ -604,7 +608,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (oe > 0) {
     add("Why it stops here", CABLE_WHY_IT_STOPS);
     const src = str(p.src);
-    add("Drawn from", src ? `${src} (this OSM way's source tag)` : "not named: this OSM way has no source tag");
+    add("Drawn from", src ? `${src} (as named in OpenStreetMap)` : "not named in OpenStreetMap");
   }
   for (const r of faultFactRows(faultsForCable(qid, { faults: doc?.faults || [], markers: { type: "FeatureCollection", features: [] } }))) add(r.label, r.value);
   const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
@@ -621,13 +625,15 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     : wd?.wp?.length_km ? `${fmtKm(wd.wp.length_km, 0, units)} (Wikipedia, whole system)`
     : tg?.km ? `${fmtKm(tg.km, 0, units)} (${TG_SOURCE_WORDS}, whole system)` : NOT_IN_SOURCES);
   const segLen = parseOsmLengthKm(p.len);
-  if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
-  add("Capacity (OSM tag)", str(p.cap));
+  if (segLen != null) add("Length (OpenStreetMap)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
+  add("Capacity (OpenStreetMap)", str(p.cap));
   add("Circuits", str(p.ci) || sys?.circuits || null);
   add("Cables", str(p.cb));
   if (qid && wd) add("Wikidata", qid);
+  const none = notPublishedRow(missing);
+  if (none) facts.push(none);
   const replaced = emod ? arr(p.osm) : [];
-  if (replaced.length) add("Replaces", `${replaced.length} OpenStreetMap way${replaced.length === 1 ? "" : "s"} of the same route (${replaced.slice(0, 4).join(", ")}${replaced.length > 4 ? ", …" : ""}): EMODnet's charted route is drawn instead, so the cable is drawn once`);
+  if (replaced.length) add("Replaces", `${replaced.length} OpenStreetMap line${replaced.length === 1 ? "" : "s"} of the same route (${replaced.slice(0, 4).join(", ")}${replaced.length > 4 ? ", …" : ""}): EMODnet's charted route is drawn instead, so the cable is drawn once`);
 
   // compact chips: short answers to the first questions (full answers in DETAILS)
   const mappedKm = grp ? grp.km : segKm;
@@ -663,14 +669,14 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     }
   }
   const body = [
-    sys ? `Part of OSM relation ${sys.rel}: https://www.openstreetmap.org/relation/${sys.rel}` : null,
+    sys ? `This cable in OpenStreetMap: https://www.openstreetmap.org/relation/${sys.rel}` : null,
     qid && wd ? `Wikidata item: https://www.wikidata.org/wiki/${qid}` : null,
     wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
     wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
     links.length ? "The country links open each landing country's live internet connectivity on IODA and Cloudflare Radar: a country can be served by many cables, so those pages are context, never this cable's traffic." : null,
     tg?.url ? `The system's own website (from TeleGeography's record): ${tg.url}` : null,
     approx || emod || schematic ? null : CABLE_COVERAGE_NOTE,
-    tg ? `Facts marked TeleGeography come from TeleGeography's last open data release (late 2022, CC BY-NC-SA 3.0, non-commercial; archived copy github.com/stevesong/open_undersea_cable_map): shown while the site is not commercial, and listed for removal under the monetization tripwire.` : null,
+    tg ? `Facts marked TeleGeography come from TeleGeography's last open data release (late 2022, CC BY-NC-SA 3.0, non-commercial use).` : null,
     emod ? `Route © EMODnet Human Activities (CC BY 4.0), data originator ${str(p.org)}.` : schematic ? null :
     approx ? `Facts from Wikidata (CC0)${wd?.wp ? ` and the Wikipedia article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}; not charted in OpenStreetMap.` :
     `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${wd?.wp ? `; facts marked Wikipedia from the article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}${wd?.fcc ? "; facts marked FCC from US government records (public domain)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,

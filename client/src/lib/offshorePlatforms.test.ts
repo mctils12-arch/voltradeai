@@ -84,9 +84,9 @@ test("card: a BOEM complex states what it is, where its facts come from, and wha
   assert.equal(c.title, "GC 640 A");
   assert.equal(f["What it is"], "Floating production unit (FPSO, semi, spar, TLP)");
   assert.equal(f.Operator, "Shell Offshore Inc. (BOEM)");
-  assert.equal(f.Owners, NOT_IN_SOURCES);
-  assert.equal(f["What it produces"], NOT_IN_SOURCES);
-  assert.equal(f["Production volume"], NOT_IN_SOURCES);
+  // what no source states is one row, not a row each
+  assert.equal(f["Not published"], "owners, what it produces, production volume (in the sources we use)");
+  assert.ok(!Object.values(f).includes(NOT_IN_SOURCES));
   assert.match(f.Status, /no removal recorded/);
   assert.equal(f["Water depth"], "1311 m (BOEM, published in feet)");
   assert.equal(facts(platformDetail({ s: "boem", k: "fixed", dm: 1311 }, "imperial"))["Water depth"], "4301 ft (BOEM, published in feet)");
@@ -109,9 +109,9 @@ test("card: Sodir and OSM records name their own sources; no production figure i
   const fo = facts(o);
   assert.equal(o.title, "Platform, structure type not stated");
   assert.equal(fo["What it produces"], "oil and gas (OSM)");
-  assert.equal(fo.Operator, NOT_IN_SOURCES);
+  assert.match(fo["Not published"], /operator/);
   assert.equal(o.sourceUrl, "https://www.openstreetmap.org/node/9");
-  for (const c of [s, o]) assert.equal(facts(c)["Production volume"], NOT_IN_SOURCES);
+  for (const c of [s, o]) { assert.equal(facts(c)["Production volume"], undefined); assert.match(facts(c)["Not published"], /production volume/); }
 });
 
 test("status line carries counts by source and the data's age (Law V)", () => {
