@@ -17,7 +17,7 @@ export interface CityPhoto {
 export interface CityPhotoGap { x: number; y: number; r: number; photos: readonly string[]; stands?: boolean; /** lettering between these heights above the sea, metres: it is never cut up and repeated, the plain floors under it go there */ sign?: readonly [number, number]; /** where part of the wall is hidden, only the rows above this height are repeated into it: under it a dark machine floor would come back again and again */ plain?: number; what: string }
 export interface CityPhotoSet { id: string; lng: number; lat: number; /** asked for when the camera looks at a point this near, metres */ reach: number; photos: readonly CityPhoto[]; gaps: readonly CityPhotoGap[];
   /** where a set needs other limits than Midtown's (PhotoMore in client/src/lib/city3d/photo.ts) */
-  rules?: { sharp?: readonly [number, number]; own?: number; across?: number } }
+  rules?: { sharp?: readonly [number, number]; own?: number; across?: number; ground?: number } }
 
 export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   id: "midtown", lng: -73.98566, lat: 40.74844, reach: 2600,
@@ -86,6 +86,18 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
     { x: 522, y: -274, r: 18, photos: ["dh18"], what: "161 Maiden Lane, built after the photo" },
     { x: 400, y: 126, r: 24, photos: ["dh18"], what: "130 William Street, 2020" },
     { x: -212, y: -66, r: 18, photos: ["dh18"], what: "77 Greenwich Street, 2022" },
+  ],
+}, {
+  // one view of the whole skyline from the east. What was built since stands in our own drawing
+  id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.12, across: 0.3, ground: 228 },
+  photos: [
+    { id: "ue16", title: "Skyline of Charlotte (2016)", by: "Brandon Walker", license: "CC0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/", year: 2016, file: "0/0b/Skyline_of_Charlotte_2016.jpg", width: 4217, height: 2433, cam: [1340.6638, -691.028, 237.5084, -67.5999, 0.6403, -1.1842, 7545.0233, -0.0003, -0.3983, 201.6417], haze: 0.00005, veil: 0.6, right: 0.965 },
+  ],
+  gaps: [
+    { x: -370, y: -434, r: 36, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: -414, y: -420, r: 40, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: -448, y: -399, r: 24, photos: ["ue16"], what: "Duke Energy Plaza, 2023" },
+    { x: 530, y: -484, r: 62, photos: ["ue16"], what: "a block on McDowell Street, built after the photo" },
   ],
 }];
 

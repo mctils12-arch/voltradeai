@@ -21,8 +21,9 @@ export interface PhotoCam {
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
 /** `sharp`: a wall gets no photo with fewer dots a metre than the first, and its full say from the second on; `own`, `across`: the part of a wall's rows
  * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
- * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each */
-export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; water?: readonly (readonly (readonly number[])[])[] }
+ * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each;
+ * `ground`: how high the city's own ground lies, metres above the sea */
+export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; ground?: number; water?: readonly (readonly (readonly number[])[])[] }
 export const PHOTO_MAX = 8, NOT_MAX = 24;
 export { COL_M, PLAN_W, ROW_M };
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
@@ -35,7 +36,7 @@ export function photoCams(set: CityPhotoSet, px: number): { cams: PhotoCam[]; no
 }
 /** The pictures, px x px each: `plain` one after another, four bytes a dot, or `packed` (bc7.ts), one stack of copies a photo, where the graphics card reads those: a quarter of the size, so twice as sharp a photo fits. */
 export type PhotoPictures = { px: number } & ({ plain: Uint8Array } | { packed: Uint8Array[] });
-/** a photo taken from lower than this was taken from the water or its edge: trees, boats and piers then hide what stands lower than SHORE_M, metres above the sea */
+/** a photo taken from lower than this was taken from the water, a street or a low roof: trees, boats and piers then hide what stands lower than SHORE_M, metres above the place's own ground */
 export const WATER_M = 60, SHORE_M = 26;
 export const PLAIN_PX = 2048, PACKED_PX = 3840;
 /** the plan of what lies flat, roofs and streets: seen from straight above, this far around the anchor, this many dots a side */
@@ -52,7 +53,7 @@ export function photoUniforms() {
   return {
     uPhotos: { value: null as unknown }, uSeen: { value: null as unknown }, uPhotoN: { value: 0 }, uLay: { value: new Vector3(0, 0, 1) }, uLayMap: { value: null as unknown }, uNot: { value: many(NOT_MAX, () => new Vector4()) }, uNotFor: { value: many(NOT_MAX, () => new Vector4()) },
     uCamAt: { value: many(PHOTO_MAX, () => new Vector4()) }, uCamR: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamU: { value: many(PHOTO_MAX, () => new Vector3()) }, uCamF: { value: many(PHOTO_MAX, () => new Vector3()) },
-    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) }, uSharp: { value: new Vector2(0.7, 2) }, uShare: { value: new Vector2(0, 0) },
+    uLens: { value: many(PHOTO_MAX, () => new Vector4()) }, uMid: { value: many(PHOTO_MAX, () => new Vector4()) }, uTone: { value: many(PHOTO_MAX, () => new Vector4()) }, uSharp: { value: new Vector2(0.7, 2) }, uShare: { value: new Vector3(0, 0, 0) },
   };
 }
 export type PhotoUniforms = ReturnType<typeof photoUniforms>;
@@ -70,7 +71,7 @@ export class PhotoSet {
   /** x, y: the anchor in the scene, metres. */
   constructor(readonly photos: PhotoCam[], not: PhotoNot[], x: number, y: number, private readonly pictures: PhotoPictures, readonly u: PhotoUniforms, more: PhotoMore = {}) {
     const n = Math.min(PHOTO_MAX, photos.length); this.at.set(x, y, 0);
-    u.uSharp.value.set(...(more.sharp ?? [0.7, 2])); u.uShare.value.set(more.own ?? 0, more.across ?? 0);
+    u.uSharp.value.set(...(more.sharp ?? [0.7, 2])); u.uShare.value.set(more.own ?? 0, more.across ?? 0, more.ground ?? 0);
     const { at, index } = waterMesh(more.water ?? []);
     if (index.length) { const g = new BufferGeometry(); g.setAttribute("position", new BufferAttribute(at, 3)); g.setIndex(index); const m = new Mesh(g, new MeshBasicMaterial({ color: 0x000000, depthTest: false, depthWrite: false })); m.position.set(x, y, 0); m.frustumCulled = false; this.wet.add(m); }
     const { px } = pictures, t = (this.texture = "plain" in pictures ? new DataArrayTexture(pictures.plain, px, px, n) : stack(pictures.packed.slice(0, n), px)); t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.wrapS = t.wrapT = ClampToEdgeWrapping; t.anisotropy = 4;
@@ -122,17 +123,18 @@ const NOT = `uniform vec4 uNot[${NOT_MAX}], uNotFor[${NOT_MAX}];
 int newer(vec2 p, int i) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (distance(p, uNot[j].xy) < uNot[j].z && ((int(uNotFor[j].x) >> i) & 1) == 1) return uNot[j].w > 0.5 ? 2 : 1; } return 0; }
 `;
 const COMMON = `
-uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN; uniform vec2 uSharp, uShare;
+uniform highp sampler2DArray uSeen; uniform vec4 uCamAt[${PHOTO_MAX}], uLens[${PHOTO_MAX}], uMid[${PHOTO_MAX}], uTone[${PHOTO_MAX}]; uniform vec3 uCamR[${PHOTO_MAX}], uCamU[${PHOTO_MAX}], uCamF[${PHOTO_MAX}]; uniform int uPhotoN; uniform vec2 uSharp; uniform vec3 uShare;
 ${NOT}
 const float ROW = ${ROW_M.toFixed(1)};
 const float WATER = ${WATER_M.toFixed(1)}, SHORE = ${SHORE_M.toFixed(1)};
+bool low(int i) { return uCamAt[i].z < WATER + uShare.z; }
 vec2 along(vec3 n) { return vec2(-n.y, n.x) / max(length(n.xy), 1e-4); }
 vec2 inPhoto(int i, vec3 d) { float w = max(dot(d, uCamF[i]), 0.01); vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; return (q * uLens[i].xy * (1.0 + uLens[i].z * dot(q, q)) + uMid[i].xy) * 0.5 + 0.5; }
 /** a lens that bends inwards folds back over itself far outside its picture: what lies there would come back into it as streaks */
 const float FOLD = -0.25;
 /** is p, on a face looking along n, in plain sight of photo i? */
 float inSight(int i, vec3 p, vec3 n, bool soft) {
-  if (uCamAt[i].z < WATER && p.z < SHORE) return 0.0;
+  if (low(i) && p.z < SHORE + uShare.z) return 0.0;
   vec3 d = p - uCamAt[i].xyz; float w = dot(d, uCamF[i]); if (w < 26.0 || w > 2600.0) return 0.0; vec2 q = vec2(dot(d, uCamR[i]), dot(d, uCamU[i])) / w; if (uLens[i].z * dot(q, q) < FOLD) return 0.0; float face = dot(n, -d) / length(d); if (face < 0.02) return 0.0;
   vec2 c = inPhoto(i, d), e = min(c, 1.0 - c); if (min(e.x, e.y) < 0.004 || c.x > uMid[i].w) return 0.0;
   vec2 s = (q * uLens[i].xy + uMid[i].xy) / uLens[i].w * 0.5 + 0.5; float slack = 1.8 + 2.4 * (1.0 - face) + w * 0.005;
@@ -155,7 +157,7 @@ const SKY = `
 uniform highp sampler2DArray uPhotos;
 /** open sky where our building says there is a wall: the real one is lower or narrower there. Only what stands above the camera's own horizon can be sky */
 bool sky(int i, vec3 q) { vec3 d = q - uCamAt[i].xyz; bool fog = uTone[i].x > 0.0005; if (d.z < (fog ? -0.07 : -0.012) * length(d)) return false; vec2 c = inPhoto(i, d); vec3 t = textureLod(uPhotos, vec3(c.x, 1.0 - c.y, float(i)), 2.0).rgb; if (fog && min(t.r, t.b) > 0.5) return true; // a foggy day's sky is white
-  bool blue = (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); if (!blue || uCamAt[i].z > WATER) return blue;
+  bool blue = (min(t.g, t.b) > 0.42 && t.b >= t.r + 0.015) || (t.b > 0.40 && t.b > t.r + 0.12); if (!blue || !low(i)) return blue;
   // from the water every tower stands higher than the camera, and glass is as blue as the sky it mirrors: the sky is also plain, without the lines of floors, and has the color at the top of the picture
   vec2 s = uLens[i].xy * ROW * 0.2 / max(dot(d, uCamF[i]), 1.0); float lo = 1.0, hi = 0.0;
   for (int k = 0; k < 9; k++) { vec2 a = c + s * vec2(float(k % 3) - 1.0, float(k / 3) - 1.0) * vec2(0.6, 1.0); float l = dot(textureLod(uPhotos, vec3(a.x, 1.0 - a.y, float(i)), 0.5).rgb, vec3(0.3, 0.59, 0.11)); lo = min(lo, l); hi = max(hi, l); }
@@ -179,7 +181,7 @@ float under(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.
 float lowest(vec3 p) { for (int j = 0; j < ${NOT_MAX}; j++) { if (uNot[j].z <= 0.0) break; if (uNotFor[j].w > 0.0 && distance(p.xy, uNot[j].xy) < uNot[j].z) return uNotFor[j].w; } return 0.0; }
 /** one piece of a wall, all of it in sight? Across the water a dot of error is meters: no sky at its edges either, and nothing may stand close by in front, whose pointed roof or water tank our model lacks */
 bool whole(int i, vec3 q, vec3 m) { if (sky(i, q)) return false; vec3 a = vec3(along(m) * cw * 0.40, 0.0), b = vec3(0.0, 0.0, ROW * 0.40); if (!(inSight(i, q, m, false) > 0.5 && inSight(i, q + a + b, m, false) > 0.5 && inSight(i, q - a + b, m, false) > 0.5 && inSight(i, q + a - b, m, false) > 0.5 && inSight(i, q - a - b, m, false) > 0.5)) return false;
-  return uCamAt[i].z > WATER || !(behind(i, q + a * 2.5) || behind(i, q - a * 2.5) || behind(i, q - b * 6.0) || sky(i, q + a) || sky(i, q - a) || sky(i, q + b)); }
+  return !low(i) || !(behind(i, q + a * 2.5) || behind(i, q - a * 2.5) || behind(i, q - b * 6.0) || sky(i, q + a) || sky(i, q - a) || sky(i, q + b)); }
 void main() {
   vec3 n = normalize(vN); vec2 cell = floor(vPlan); cw = vMate.w; S = along(n); float col = cell.x - vRect.x, row = cell.y - vRect.y, cols = vRect.z, rows = vRect.w; vec2 f = vPlan - cell; outColor = vec4(0.0);
   vec3 p = vTrue; // the middle of this piece

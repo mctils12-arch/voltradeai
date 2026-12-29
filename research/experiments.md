@@ -128564,3 +128564,15 @@ KNOWN: handing the finished walls to the graphics card stays on the page.
 FALSIFIED BY: a stop of over 50 ms from tileWorker's work on the page, or a tile that looks different.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 — [PRODUCT] Uptown Charlotte's towers wear a real photo (v1.0.1923)
+TERRITORY: T-CLIENT, the 3D cities. Stands on the tile helpers (v1.0.1922).
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time"; "It need to look real some how".
+FOUND: Wikimedia Commons has one large, sharp, freely licensed picture of the whole of Uptown: Skyline of Charlotte (2016), 4217 x 2433, CC0, from the east. Most others are share-alike, small, or from before 550 South Tryon was finished.
+CAMERA: worked out from 24 edges and tops of eight towers of our own laser-measured model; 21 of them fall within 4 dots of a 1409 dots wide view, about 2 m at that distance. The lens found, 7545 dots, is 4% under the one the camera wrote into the picture.
+SHIPPED: a photo place "uptown". What was built since (Duke Energy Plaza, a block on McDowell Street) stays drawn. "Low" and "near the ground" now count from a place's own ground: Uptown lies 228 m above the sea, and a photo from a low roof there was taken for one from the air.
+KNOWN: one view, from the east. Walls facing west stay drawn unless a tower's own other side covers for them.
+NOT CHECKED: a browser.
+FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaza.
+ROLLBACK: revert.
+STARVED: no.

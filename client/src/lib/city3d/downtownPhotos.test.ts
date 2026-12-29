@@ -23,7 +23,7 @@ test("Lower Manhattan's photos: the tip of One World Trade Center falls where ea
 test("photos taken from the water: what boats, piers and trees hide near the ground is not put on a wall, and a tree at the edge is left out", () => {
   const low = set.photos.filter((p) => p.cam[2] < WATER_M).map((p) => p.id); assert.deepEqual(low, ["dw23", "ds23", "de23", "dn23"]);
   for (const s of CITY_PHOTO_SETS) if (s !== set) for (const p of s.photos) assert.ok(p.cam[2] > WATER_M, `${p.id} was taken from the air: nothing changes for it`);
-  assert.ok(SHORE_M > 20 && SHORE_M < 40); assert.match(PLAN_FRAG, /if \(uCamAt\[i\]\.z < WATER && p\.z < SHORE\) return 0\.0;/); assert.match(PLAN_FRAG, /c\.x > uMid\[i\]\.w/);
+  assert.ok(SHORE_M > 20 && SHORE_M < 40); assert.match(PLAN_FRAG, /bool low\(int i\) \{ return uCamAt\[i\]\.z < WATER \+ uShare\.z; \}[\s\S]*if \(low\(i\) && p\.z < SHORE \+ uShare\.z\) return 0\.0;/); assert.match(PLAN_FRAG, /c\.x > uMid\[i\]\.w/);
   assert.deepEqual(cams.map((c) => c.right ?? 1), [1, 1, 1, 0.79, 1]);
 });
 
