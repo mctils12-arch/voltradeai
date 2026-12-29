@@ -12,6 +12,8 @@ import { oneOf } from "@/lib/layerUnit";
 import { fmtBandHeight } from "@/lib/heightLegend";
 import { getUnits } from "@/lib/units";
 import { PICK_MENU_OBSTACLES, placePickMenu } from "@/lib/pickMenuPlace";
+import { airportUnder } from "@/lib/air/airportCode";
+import type { AirportCoord } from "@/lib/faaAirports";
 
 type Ref<T> = { readonly current: T };
 type Event = MouseEvent & PickedEvent & { pointerType?: string };
@@ -27,6 +29,9 @@ export interface TapPickArgs {
   held: (p: { x: number; y: number }) => Omit<Held, "coarse"> | null;
   /** a line with no card of its own gets the general one */
   openLine: (c: Candidate, e: MapMouseEvent) => void;
+  /** the airports a tap on bare ground may mean */
+  airports: Readonly<Record<string, AirportCoord>>;
+  openAirport: (code: string) => void;
   /** the open card, as one string; null when none is open: the mark ends with it */
   card: string | null;
 }
@@ -77,7 +82,10 @@ export function useTapPick(a: TapPickArgs) {
     // `picked`: a tap on what is already picked asks what else is there
     const look = (p: { x: number; y: number }, coarse: boolean, picked?: Candidate | null) => {
       try {
-        const all = withPicked(candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight), picked, spot(picked), p, coarse);
+        const near = candidatesAt(map as unknown as PickMap, p, coarse, args.current.layerName, args.current.layerHeight);
+        const field = airportUnder(map as never, p, args.current.airports, args.current.openAirport);
+        if (field) near.push(field);
+        const all = withPicked(near, picked, spot(picked), p, coarse);
         const held = args.current.held(p);
         if (held) return decideHeld(all, { ...held, coarse });
         const km = eyeKm(map);
