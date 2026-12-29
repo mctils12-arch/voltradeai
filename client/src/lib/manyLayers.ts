@@ -149,6 +149,8 @@ interface SourceMapLike {
   addSource(id: string, spec: never): unknown;
   getSource(id: string): unknown;
   style?: { tileManagers?: Record<string, TileManagerLike | undefined> };
+  on?(event: string, f: () => void): unknown;
+  off?(event: string, f: () => void): unknown;
 }
 
 /** Give every source, present and future, the fast tile zoom function. A
@@ -165,8 +167,12 @@ export function installFastTileZoom(map: SourceMapLike, fast: TileZoomFn = creat
     return r;
   };
   map.addSource = wrapped;
-  for (const id of Object.keys(map.style?.tileManagers ?? {})) give(map.getSource(id));
-  return () => { if (map.addSource === wrapped) map.addSource = orig; };
+  // The sources of the map's own style (the photo) are made a moment after the map is. Without this they were the only
+  // ones left with the slow function, and the photo has the most tiles of all.
+  const all = () => { for (const id of Object.keys(map.style?.tileManagers ?? {})) give(map.getSource(id)); };
+  all();
+  map.on?.("style.load", all);
+  return () => { map.off?.("style.load", all); if (map.addSource === wrapped) map.addSource = orig; };
 }
 
 // ── 3b. a fixed time per frame for source updates ───────────────────────────

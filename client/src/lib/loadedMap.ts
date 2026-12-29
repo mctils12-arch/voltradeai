@@ -366,9 +366,9 @@ interface OrderedView {
   getAllTiles?(): OrderedTile[];
 }
 /** The tiles that show and, in MapLibre's order, their names, places and where each lies: zoom, x and y in a row (null for a made-up place). */
-interface OrderMemo { names?: LabelList; coords: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; lie: Float64Array | null }
+interface OrderMemo { names?: LabelList; coords: OrderedTile["tileID"][]; tiles: OrderedTile[]; ids: OrderedTile["tileID"][]; bearing: number; keys: string[]; lie: Float64Array | null }
 /** `fresh`: the list hasn't been asked yet; `saw`: the news when it was */
-interface Look { news: News; saw: number; list: OrderedTile[] | null; fresh: boolean; shows: number[]; ids: object[]; frame: number; slots: [OrderMemo?, OrderMemo?] }
+interface Look { news: News; saw: number; list: OrderedTile[] | null; fresh: boolean; shows: number[]; ids: OrderedTile["tileID"][]; frame: number; slots: [OrderMemo?, OrderMemo?] }
 /** What MapLibre's placement does with a source's label tiles: .map(to the tile).sort(near ones first) */
 interface LabelList { map(f: unknown): { sort(f: Nearer): OrderedTile[] } }
 type Nearer = (a: OrderedTile, b: OrderedTile) => number;
@@ -404,6 +404,12 @@ function turnedSame(lie: Float64Array | null, bearing: number): boolean {
     z = cz; x = X; y = Y;
   }
   return true;
+}
+/** That order made anew: MapLibre's sort of label tiles, on numbers instead of two points a comparison. */
+function turned(lie: Float64Array, bearing: number): number[] {
+  const cos = Math.cos(-bearing), sin = Math.sin(-bearing), n = lie.length / 3, X = new Float64Array(n), Y = new Float64Array(n), out = Array.from({ length: n }, (_, i) => i);
+  for (let i = 0; i < n; i++) { X[i] = cos * lie[i * 3 + 1] - sin * lie[i * 3 + 2]; Y[i] = sin * lie[i * 3 + 1] + cos * lie[i * 3 + 2]; }
+  return out.sort((a, b) => lie[a * 3] - lie[b * 3] || Y[b] - Y[a] || X[b] - X[a]);
 }
 function lieOf(places: OrderedTile["tileID"][]): Float64Array | null {
   const lie = new Float64Array(places.length * 3);
@@ -483,11 +489,15 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
       if (turnedSame(m.lie, bearing)) { m.bearing = bearing; return m; }
     }
     const tiles = m?.tiles ?? listOf(v, l).filter((_, i) => l.shows[i] & bit), at = bearing ?? 0;
-    // MapLibre's own sort, given the tiles that show
-    const keys = tiles.length ? stock.call({ getAllIds: () => tiles.map((_, i) => i), isIdRenderable: () => true, getTileById: (i: number) => tiles[i] } as unknown as OrderedView, at, symbolLayer) : [];
-    const byKey = new Map(tiles.map((t) => [t.tileID.key, t.tileID])), coords = keys.map((k) => byKey.get(k) as OrderedTile["tileID"]);
+    const ids = m?.ids ?? tiles.map((t) => t.tileID), lie = slot ? lieOf(ids) : null;
+    let coords: OrderedTile["tileID"][];
+    if (lie) coords = turned(lie, at).map((i) => ids[i]);
+    else { // MapLibre's own sort, given the tiles that show
+      const byKey = new Map(ids.map((id) => [id.key, id]));
+      coords = !tiles.length ? [] : stock.call({ getAllIds: () => tiles.map((_, i) => i), isIdRenderable: () => true, getTileById: (i: number) => tiles[i] } as unknown as OrderedView, at, symbolLayer).map((k) => byKey.get(k) as OrderedTile["tileID"]);
+    }
     // the same tiles in another order: what doesn't go by the order stays
-    return l.slots[slot] = { tiles, ids: tiles.map((t) => t.tileID), bearing: at, keys, coords, lie: slot ? lieOf(coords) : null, names: m?.names };
+    return l.slots[slot] = { tiles, ids, bearing: at, keys: coords.map((c) => c.key), coords, lie: slot ? lieOf(coords) : null, names: m?.names };
   };
   if (typeof getAllTiles === "function") proto.getAllTiles = function (this: OrderedView) { return listOf(this, lookOf(this)); };
   proto.getRenderableIds = function (this: OrderedView, bearing = 0, symbolLayer?: boolean): string[] {
