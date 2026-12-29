@@ -23,7 +23,7 @@ function piece(x: number, y: number, s: number, d: number): Piece {
   };
 }
 
-async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "sharp" | "end" = "end") {
+async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "first" | "fallback" | "sharp" | "end" = "end") {
   const { TilesRenderer } = await import("3d-tiles-renderer/three");
   let fetched = 0, clock = 0;
   const waiting: Array<[number, () => void]> = [];
@@ -43,19 +43,21 @@ async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "shar
       return m;
     },
   } as never);
-  tiles.downloadQueue.maxJobsPerOrigin = 8;
+  tiles.downloadQueue.maxJobsPerOrigin = 8; // the same for all: what is compared is which pieces
   const cam = new PerspectiveCamera(50, 360 / 780, 1, 1e5);
   cam.up.set(0, 0, 1);
   const look = (x: number, y: number) => { cam.position.set(x, y - 500, 350); cam.lookAt(x, y, 0); cam.updateMatrixWorld(); };
   look(0, 0);
   tiles.setCamera(cam);
   tiles.setResolution(cam, 360, 780);
-  let ends = 0, sharp = 0, sharpFetched = 0;
+  let ends = 0, first = 0, sharp = 0, sharpFetched = 0;
+  const sharpEnd = mode === "steps" ? 3 : 2, stopAt = { first: 1, fallback: 2, sharp: sharpEnd, end: Infinity }[touchAt];
   const steps = mode === "steps" ? new LoadSteps(tiles, SHARP) : null;
   if (!steps) tiles.errorTarget = SHARP * 3;
   if (mode === "onlyInView") tiles.loadAncestors = tiles.loadSiblings = false;
   tiles.addEventListener("tiles-load-end", () => {
-    if (++ends === 2) { sharp = clock; sharpFetched = fetched; }
+    if (++ends === 1) first = clock;
+    if (ends === sharpEnd) { sharp = clock; sharpFetched = fetched; }
     if (steps) steps.loaded(); else tiles.errorTarget = SHARP;
   });
 
@@ -81,10 +83,10 @@ async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "shar
     for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i][0] <= clock) waiting.splice(i, 1)[0][1]();
     for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
   };
-  const settle = async (untilSharp = false) => { for (let calm = 0, n = 0; calm < 12 && n < 3000 && !(untilSharp && sharp); n++) { await frame(); calm = (tiles as unknown as { isLoading: boolean }).isLoading ? 0 : calm + 1; } };
+  const settle = async (until = Infinity) => { for (let calm = 0, n = 0; calm < 12 && n < 3000 && ends < until; n++) { await frame(); calm = (tiles as unknown as { isLoading: boolean }).isLoading ? 0 : calm + 1; } };
   let emptyWhileMoving = 0;
-  await settle(touchAt === "sharp");
-  const opened = { sharp, sharpFetched, fetched, empty: empty(), shown: tiles.stats.visible };
+  await settle(stopAt);
+  const opened = { first, sharp, sharpFetched, fetched, empty: empty(), shown: tiles.stats.visible };
   steps?.touched();
   for (let i = 1; i <= 30; i++) { look(i * 12, i * 6); await frame(); emptyWhileMoving = Math.max(emptyWhileMoving, empty()); }
   await settle();
@@ -94,12 +96,15 @@ async function visit(mode: "everything" | "steps" | "onlyInView", touchAt: "shar
 }
 
 test("Google 3D is sharp after fewer pieces, and moving never shows bare ground", async () => {
-  const before = await visit("everything"), steps = await visit("steps"), early = await visit("steps", "sharp"), bare = await visit("onlyInView");
+  const before = await visit("everything"), steps = await visit("steps"), early = await visit("steps", "sharp"), fallback = await visit("steps", "fallback"), atOnce = await visit("steps", "first"), bare = await visit("onlyInView");
   assert.equal(steps.opened.shown, before.opened.shown, "just as sharp");
   assert.ok(steps.opened.sharpFetched < before.opened.sharpFetched * 0.9, `${steps.opened.sharpFetched} of ${before.opened.sharpFetched} pieces`);
   assert.ok(steps.opened.sharp < before.opened.sharp * 0.9, `${steps.opened.sharp} of ${before.opened.sharp} frames`);
   assert.equal(steps.opened.fetched, before.opened.fetched, "in the end the same pieces are ready for a move");
   assert.equal(steps.opened.empty + steps.emptyWhileMoving + steps.moved.empty, 0);
   assert.equal(early.opened.empty + early.emptyWhileMoving + early.moved.empty, 0, "a touch as soon as it is sharp");
+  assert.equal(fallback.opened.empty + fallback.emptyWhileMoving + fallback.moved.empty, 0, "a touch as soon as the neighbours are there");
+  assert.equal(atOnce.opened.empty + atOnce.emptyWhileMoving + atOnce.moved.empty, 0, "a touch on the first picture");
+  assert.ok(steps.opened.first < before.opened.first * 0.5, `${steps.opened.first} of ${before.opened.first} frames to the first picture`);
   assert.ok(bare.emptyWhileMoving > 0.2, "why the neighbours are fetched too");
 });

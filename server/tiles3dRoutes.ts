@@ -33,6 +33,7 @@ import type { Express, Request, Response, NextFunction, RequestHandler } from "e
 import { checkDiagToken } from "./diag";
 import { scrubString, REDACTED } from "./sentryScrub";
 import { is3dTilesUrl, withKey, ROOT_URL } from "./tiles3dProxy";
+import { streamTile, type TileGet } from "./tiles3dStream";
 import {
   authorizeRoot, budgetStatus, loadLedger, recordRoot, tiles3dStateDir, LEDGER,
 } from "./tiles3dBudget";
@@ -170,6 +171,8 @@ export interface Tiles3dDeps {
   ownerGate: RequestHandler;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
+  /** How a tile is asked for when it is handed on as it arrives; https in production. */
+  tileGet?: TileGet;
   ledgerFile?: string;
   stateFile?: string;
   now?: () => number;
@@ -243,6 +246,8 @@ export function registerTiles3dRoutes(app: Express, deps: Tiles3dDeps): void {
     if (!key) return res.status(503).end();
     const u = String(req.query.u || "");
     if (!is3dTilesUrl(u)) return res.status(400).json({ error: "url not allowed" });
+    // TILES3D_STREAM=off goes back to the whole tile at a time, below, without a release
+    if (env().TILES3D_STREAM !== "off" && (deps.tileGet || !deps.fetchImpl)) return streamTile(withKey(u, key), req, res, deps.tileGet);
     try {
       const r = await doFetch(withKey(u, key), { signal: AbortSignal.timeout(20000) });
       if (!r.ok) return res.status(502).end();

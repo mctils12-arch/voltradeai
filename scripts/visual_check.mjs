@@ -20477,21 +20477,26 @@ async function main() {
     const N = 6378137 / Math.sqrt(1 - 0.00669437999014 * sa * sa);
     const transform = [-so, co, 0, 0, -sa * co, -sa * so, ca, 0, ca * co, ca * so, sa, 0, N * ca * co, N * ca * so, N * (1 - 0.00669437999014) * sa, 1];
     const box = [0, 0, 250, 1600, 0, 0, 0, 1600, 0, 0, 0, 260];
-    const ROOT3D = { asset: { version: "1.1" }, geometricError: 1e6, root: { boundingVolume: { box }, transform, geometricError: 1e5, refine: "REPLACE",
-      children: [{ boundingVolume: { box }, geometricError: 0, content: { uri: "/v1/3dtiles/datasets/CgA/files/city.glb?session=STANDIN" } }] } };
-    let refuse = false; const roots = [], tiles = [];
+    // like Google's: the root names a second file by a box in Earth-centred metres, and that file names the city
+    const near = [...transform.slice(12, 15), 3000, 0, 0, 0, 3000, 0, 0, 0, 3000], earth = [0, 0, 0, 7e6, 0, 0, 0, 7e6, 0, 0, 0, 7e6];
+    const ROOT3D = { asset: { version: "1.1" }, geometricError: 1e6, root: { boundingVolume: { box: earth }, geometricError: 1e5, refine: "REPLACE",
+      children: [{ boundingVolume: { box: near }, geometricError: 1e4, content: { uri: "/v1/3dtiles/datasets/CgA/files/index.json?session=STANDIN" } }] } };
+    const INDEX3D = { asset: { version: "1.1" }, geometricError: 1e4, root: { boundingVolume: { box }, transform, geometricError: 1e4, refine: "REPLACE", children: [{ boundingVolume: { box }, geometricError: 0, content: { uri: "city.glb" } }] } };
+    let refuse = false, tileWait = 0; const roots = [], tiles = [];
     await page.route("**/api/auth/me", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }) }));
     await page.route("**/api/data/3dtiles/status", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ enabled: true, available: true }) }));
     await page.route("**/api/data/3dtiles/root", (r) => { roots.push(1); return refuse
       ? r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "google 3dtiles root 404", google: { http: 404, status: "NOT_FOUND", reason: null, message: "Requested entity was not found." } }) })
       : r.fulfill({ contentType: "application/json", body: JSON.stringify(ROOT3D) }); });
-    await page.route("**/api/data/3dtiles/proxy?**", (r) => { tiles.push(new URL(r.request().url()).searchParams.get("u")); return r.fulfill({ contentType: "model/gltf-binary", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "google3d_standin.glb")) }); });
+    await page.route("**/api/data/3dtiles/proxy?**", async (r) => { const u = new URL(r.request().url()).searchParams.get("u"); tiles.push(u);
+      if (u.includes("index.json")) return r.fulfill({ contentType: "application/json", body: JSON.stringify(INDEX3D) });
+      await new Promise((done) => setTimeout(done, tileWait)); return r.fulfill({ contentType: "model/gltf-binary", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "google3d_standin.glb")) }); });
     const openBtn = page.locator(".vt-g3d-open");
     const go = async (z) => { await page.evaluate(([c, zz]) => window.__vtMap.jumpTo({ center: c, zoom: zz, pitch: 0, bearing: 0 }), [[LON, LAT], z]); await page.waitForTimeout(1200); };
     const state = () => page.locator("[data-vt-google3d]").getAttribute("data-vt-google3d").catch(() => null);
     const isTop = (sel) => page.evaluate((s) => { const b = document.querySelector(s); if (!b) return "missing"; const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === t || b.contains(t) ? "ok" : `covered by ${t?.className || t?.tagName}`; }, sel);
     try {
-      for (const [w, h] of [[1440, 900], [390, 844]]) {
+      for (const [w, h] of [[1440, 900], [1280, 551], [390, 844]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.reload({ waitUntil: "load" });
         for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break; await page.waitForTimeout(250); }
@@ -20508,7 +20513,21 @@ async function main() {
         const top = await isTop(".vt-g3d-open"); if (top !== "ok") fail(`${w}: the button is ${top}`);
         await page.screenshot({ path: path.join(OUT, `google3d-button-${w}.png`) }).catch(() => {});
         if (roots.length) fail(`${w}: Google was asked before the tap`);
+        // a press that slides off opens nothing and stops loading
+        const b = await openBtn.boundingBox(), mid = [b.x + b.width / 2, b.y + b.height / 2];
+        await page.mouse.move(...mid); await page.mouse.down(); await page.waitForTimeout(700);
+        if (!tiles.some((u) => u.includes("index.json"))) fail(`${w}: a press does not start down the index`);
+        await page.mouse.move(mid[0], mid[1] - 160); await page.mouse.up(); await page.waitForTimeout(500);
+        if (await page.locator(".vt-g3d").count()) fail(`${w}: a press that slid off opened the view`);
+        if (tiles.some((u) => u.includes("city.glb"))) fail(`${w}: a press that slid off went on loading`);
+        await go(15); tiles.length = 0; tileWait = 1500;
         await openBtn.click();
+        // the map stays in sight until the city is whole
+        await page.waitForSelector(".vt-g3d-canvas canvas", { state: "attached", timeout: 60_000 }).catch(() => fail(`${w}: no view`));
+        const over = await page.evaluate(() => { const v = document.querySelector(".vt-g3d"), c = document.querySelector(".vt-g3d-canvas"); return v && c && v.getAttribute("data-vt-google3d") === "loading" ? [getComputedStyle(v).backgroundColor, getComputedStyle(c).opacity] : null; });
+        if (over && (over[0] !== "rgba(0, 0, 0, 0)" || over[1] !== "0")) fail(`${w}: the map is covered while the city loads (${over})`);
+        await page.screenshot({ path: path.join(OUT, `google3d-loading-${w}.png`) }).catch(() => {});
+        tileWait = 0;
         for (let i = 0; i < 80 && (await state()) !== "ready"; i++) await page.waitForTimeout(250);
         await page.waitForTimeout(1500);
         const shot = path.join(OUT, `google3d-${w}.png`);
@@ -20516,6 +20535,7 @@ async function main() {
         g3Info[w] = { state: await state(), roots: roots.length, tile: tiles[0], credit: await page.locator(".vt-g3d-credit").innerText() };
         if (g3Info[w].state !== "ready") fail(`${w}: state ${g3Info[w].state}`);
         if (roots.length !== 1) fail(`${w}: ${roots.length} root requests for one opening`);
+        for (const f of ["index.json", "city.glb"]) if (tiles.filter((u) => u.includes(f)).length !== 1) fail(`${w}: ${f} was fetched ${tiles.filter((u) => u.includes(f)).length} times`);
         if (!/session=STANDIN/.test(tiles[0] || "")) fail(`${w}: the tile request carries no session (${tiles[0]})`);
         if (!/Google Maps/.test(g3Info[w].credit) || !/Stand-in data/.test(g3Info[w].credit)) fail(`${w}: credit line reads "${g3Info[w].credit}"`);
         const x = await isTop(".vt-g3d-close"); if (x !== "ok") fail(`${w}: the close button is ${x}`);
