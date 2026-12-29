@@ -68,7 +68,6 @@ import {
   mercatorZFromAltitude,
 } from '../orbital/occlusion.js';
 import { VT_BEHIND_GLSL, behindUniforms, bindBehind, type BehindUniforms } from '../behindGround.js';
-import { craftShaderKind } from '../models/programCache.js';
 import { VT_HAZE_GLSL, bindHaze, farWidth, hazeOf, hazeUniforms, type HazeUniforms } from '../haze.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { metersPerPixel } from '../lod.js';
