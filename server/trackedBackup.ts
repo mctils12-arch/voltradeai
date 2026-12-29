@@ -48,7 +48,7 @@ import { parseRetryAfter } from "./adsbGovernor";
 import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
-import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { TURN_ORDER, providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 import { failoverBackoffMs } from "./providers/aircraft/backoff";
 import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
@@ -211,6 +211,8 @@ export function createTrackedBackup(deps: {
     (tm as { unref?: () => void }).unref?.();
   }));
   let failures = 0; // in a row
+  /** the last tick got no turn */
+  let turnedAway = false;
   let backoffUntil = 0;
   let lastAt: number | null = null;
   let lastOkAt: number | null = null;
@@ -283,9 +285,12 @@ export function createTrackedBackup(deps: {
       // for it. No turn within the wait (a long queue of viewers' discs):
       // the tick sends nothing and the next one asks again (10 s or 30 s on).
       if (budget) {
-        const wait = budget.reserve(nowMs, "tracked-backup", TRACKED_BACKUP_BUDGET_WAIT_MS);
-        if (wait == null) { c.skipped_budget++; return none("budget", null, null, 0); }
-        if (wait > 0) await sleep(wait);
+        // viewers go ahead of it, but not twice running: turned away once, it asks as a view's first disc does
+        const t0 = now();
+        const turn = await budget.acquire("tracked-backup", TRACKED_BACKUP_BUDGET_WAIT_MS, sleep, () => nowMs + (now() - t0),
+          { rank: turnedAway ? TURN_ORDER.first : TURN_ORDER.tracked, asked: nowMs });
+        turnedAway = !turn;
+        if (!turn) { c.skipped_budget++; return none("budget", null, null, 0); }
       }
       let status = 0;
       let raw: unknown = null;

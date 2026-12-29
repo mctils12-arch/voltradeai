@@ -235,7 +235,7 @@ function rig(o: { now?: number; status?: number; reserve?: number | null; held?:
   const w = createGroundWatch({
     center: KCLT.center, tz: KCLT.tz, env: {}, now: () => t, sleep: async () => {}, publish: (b) => { published.push(b); },
     fetchImpl: (async (u: string) => { asked.push(u); const s = o.status ?? 200; return { ok: s === 200, status: s, headers: { get: () => null }, json: async () => ({ now: t / 1000, ac: [{ hex: "a1b2c3", lat: 35.21, lon: -80.94, alt_baro: "ground", gs: 0, seen_pos: 1 }] }) }; }) as never,
-    budget: { reserve: (_n: number, c: string) => { callers.push(`turn ${c}`); return o.reserve === undefined ? 0 : o.reserve; } } as never,
+    budget: { acquire: async (c: string) => { callers.push(`turn ${c}`); return o.reserve !== null; } } as never,
     lane: { heldUntil: () => o.held ?? 0, send: async (c: string, f: () => Promise<unknown>) => { callers.push(`lane ${c}`); return { sent: true, res: await f() }; } } as never,
   });
   return { w, asked, callers, published, set: (x: number) => { t = x; } };
