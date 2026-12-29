@@ -2741,4 +2741,18 @@ const VELO = traced({
   gear: { z: -1.2, nose: [0.95, 0.01, 1], main: [[4.1, 0.95, 0.01, 1]] },
 });
 VELO.wing.secs.forEach((q, i) => (q.t = [0.085, 0.09, 0.13, 0.13, 0.12][i]));
-export const LIGHT = [VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
+const LEG2 = traced({
+  id: "leg2", name: "Lancair Legacy", L: 6.73, span: 7.71, x0: 75, y0: 255, k: 169, ref: "the Lancair Legacy three-view on doc8643.com, all three views traced; maker's figures: length 22 ft, span 25 ft 6 in",
+  top: [[133, 228], [160, 223], [250, 217], [350, 217], [420, 184], [480, 168], [540, 165], [620, 177], [700, 197], [830, 225], [940, 244], [1080, 262]],
+  bot: [[133, 285], [160, 305], [220, 332], [310, 346], [440, 352], [560, 350], [700, 328], [860, 314], [1000, 306], [1080, 302]],
+  wid: [[0.34, 0.37], [0.42, 0.42], [0.75, 0.5], [1.4, 0.545], [1.88, 0.56], [2.88, 0.55], [3.36, 0.5], [4.0, 0.36], [4.9, 0.165], [5.6, 0.07], [5.95, 0.04]], n: 0.8,
+  panes: [], windows: [{ s0: 3.4, s1: 3.4, n: 1, z: 0.22, w: 0.4, h: 0.23, e: 0.4 }], stripe: [{ s0: 0.6, s1: 5.4, z0: -0.12, z1: 0.0, w: 0.1, taper: true }],
+  wing: [[0, 1.88, 1.2, -0.38], [0.6, 1.89, 1.17, -0.355], [2.25, 1.92, 1.02, -0.28]], tip: [[3.42, 2.04, 0.66, -0.225], [3.63, 2.17, 0.51, -0.215], [3.78, 2.34, 0.32, -0.21], [3.84, 2.45, 0.18, -0.205]],
+  flaps: [{ x0: 0.7, x1: 2.2, c: 0.86 }, { x0: 2.3, x1: 3.38, c: 0.85 }],
+  htail: [[0.03, 5.6, 0.59, 0.08], [1.14, 5.73, 0.41, 0.08], [1.22, 5.79, 0.35, 0.08]],
+  le: [[1003, 303], [1000, 205], [1045, 170], [1080, 128], [1110, 92], [1125, 84]], te: [[1078, 302], [1138, 299], [1150, 285], [1213, 88], [1208, 84]], dorsal: [[830, 226], [1003, 206]], hinge: 0.62,
+  prop: { s: 0.34, z: 0, D: 1.75, n: 3, r: 0.17, len: 0.34 },
+  extra: [bubble(1.72, 3.09, 0.2, 0.09), mouth(0.28, 0.335, 0, 0.09, 0.09), folds(fixed([0.87, -0.4], [2.37, 1.11, -0.33, 1.08], -1.24, 0.17, false))],
+  gear: { z: -1.24, nose: [0.87, 0.01, 1], main: [[2.37, 1.11, 0.01, 1]] },
+});
+export const LIGHT = [LEG2, VELO, WACF, AEST, MQ9, BE50, EVOT, EPIC, K100, OV1, BALL, VALI, HUNT, PT26, BC12, M18T, COY2, CL415, PA36, NT07, F86, A4, B26, L29, MG17, MG15, T33, G73, L18, RC3, TWEN, F4F, F8F, G44, U16, F6F, TBM, S2P, PT22, SVNH, CH60, CORS, P47, P38, B24, B29, LA4, PBY, P40, PA16, CH7A, CGA7, F28, Y12, DR40, P06T, FOX, FDCT, CRUZ, L101, CONI, F50, SPIT, BL17, ICA5, M7, C303, B722, BN2P, E2C, GLAS, DHC1, CH75, AN12, AN26, L188, GC1, L8, S108, NAVI, LGEZ, E300, TOBA, YK52, WW24, SBR1, P68, ERCO, G164, ST75, BE17, DHC3, C188, C212, BE80, A37, BE77, CVLP, CVLT, DC4, PA25, L39, C46, G21, G150, DHC7, B17, B25, E110, PAY4, LNC2, RV12, C650, L410, D328, DC6, GA8, AC50, E120, C162, LNC4, PTS2, GLST, MU2, BE99, SH36, AA5, PA22, T6, PA38, PA27, AC11, T34, C195, T28, AT8T, C337, SF50, P51, DC3, BE18, BE23, C402, C207, C140, C152, C170, C172, C177, C180, C182, C185, PA18, J3, P28A, SR22, SR20, BE36, BE33, BE35, C206, C210, C208, DA40, BE20, BE30, B350, P28R, PA32, M20P, C310, C421, BE55, BE58, PA34, PA46, P46T];
