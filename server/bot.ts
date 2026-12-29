@@ -66,6 +66,7 @@ import { readArchiveDay, oldestRawHour, archiveDayFiles, archiveFileTimestampRan
 import { listChainDays, iv30ForDays, IV30_MAX_COMPUTE_PER_CALL } from "./chainIv";
 import { cspEntryForDays, CSP_ENTRY_MAX_COMPUTE_PER_CALL } from "./chainCspEntry";
 import { vsForDays, vsGate1Summary, VS_MAX_COMPUTE_PER_CALL } from "./chainVs";
+import { paperLogReport } from "./optionsPaperLog";
 import { cachedOptionsEntitlements, optionsFeedView, type FetchLike as OptionsEntitlementsFetch } from "./optionsEntitlements";
 import { cachedBarsCoverage } from "./barsCoverage";
 import { pricePanelStatus } from "./pricePanel";
@@ -5112,6 +5113,12 @@ print(json.dumps(insider_cusum_probe.run_probe()))
             gate1: sanitizeDiag(vsGate1Summary(r.rows)),
             rows: rows.map((x) => sanitizeDiag(x)),
           });
+        }
+        case "options_paper_log": {
+          // ADDED 2026-12-27: the log-only sold-put test (server/optionsPaperLog.ts).
+          // Read-only over its one JSON file. ?rows=1 adds the logged puts.
+          const { log, ...head } = paperLogReport(String(req.query.rows || "") === "1");
+          return res.json({ ...sanitizeDiag({ probe: "options_paper_log", ...head }), ...(log ? { log: log.map((r) => sanitizeDiag(r)) } : {}) });
         }
         case "options_entitlements": {
           // ADDED 2026-10-27 (Phase 6 part A, [PIPELINE]): one minimal READ-ONLY
