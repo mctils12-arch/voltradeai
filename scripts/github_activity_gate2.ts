@@ -88,8 +88,8 @@
  * Session-run: `npx tsx scripts/github_activity_gate2.ts [--dry] [prodBaseUrl]`
  * --dry skips the live fetch (production RAW history endpoint + Yahoo)
  * and only prints the pure-function behavior exercised by
- * github_activity_gate2.test.ts. No DIAG_TOKEN needed — the RAW history
- * endpoint this pulls from is public. Touches no runtime path; result
+ * github_activity_gate2.test.ts. The RAW history endpoint it pulls from
+ * needs DIAG_TOKEN since 2026-12-28 (the site's data needs an account). Touches no runtime path; result
  * goes in research/experiments.md + datacore/signal_ladder.json.
  */
 import { pathToFileURL } from "url";
@@ -111,7 +111,7 @@ const BASE = process.argv.find((a, i) => i >= 2 && !a.startsWith("--")) || proce
 
 async function fetchTickerHistory(ticker: string): Promise<OrgWeek[]> {
   const url = `${BASE}/api/data/github-activity/history?ticker=${encodeURIComponent(ticker)}&weeks=90`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(20000) as unknown as AbortSignal });
+  const r = await fetch(url, { ...(process.env.DIAG_TOKEN ? { headers: { "x-diag-token": process.env.DIAG_TOKEN } } : {}), signal: AbortSignal.timeout(20000) as unknown as AbortSignal });
   if (!r.ok) throw new Error(`${ticker}: HTTP ${r.status}`);
   const body = (await r.json()) as { series?: GithubActivityRecord[] };
   const series = Array.isArray(body?.series) ? body.series : [];

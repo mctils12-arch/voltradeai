@@ -1,6 +1,6 @@
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { Route, Switch, useLocation } from "wouter";
-import { queryClient, apiRequest } from "@/lib/queryClient";
+import { queryClient } from "@/lib/queryClient";
 import { onSessionExpired } from "@/lib/authExpiry";
 import { Toaster } from "@/components/ui/toaster";
 import Home from "@/pages/home";
@@ -17,6 +17,10 @@ import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
 import CameraWallPage from "@/pages/cameraWall";
+import ProfilePage from "@/pages/profile";
+import { RequireAccount, useMe, type Me } from "@/components/RequireAccount";
+import { isOwnPage, safeNext } from "@/lib/account";
+import "./account.css";
 import PlanesPage from "@/pages/planes";
 import { Component, ReactNode, useState, useEffect } from "react";
 
@@ -79,19 +83,9 @@ function useMobile(breakpoint = 768) {
 }
 
 /** The actual product: the tabbed dashboard. Lives at /app/* */
-function AppDashboard() {
-  const { data, isLoading } = useQuery({
-    queryKey: ["/api/auth/me"],
-    queryFn: async () => {
-      const r = await apiRequest("GET", "/api/auth/me");
-      return r.json();
-    },
-    staleTime: 60000,
-    retry: false,
-  });
-
-  const authenticated = !isLoading && !!data?.authenticated;
-  const isOwner = !isLoading && !!data?.isOwner;
+function AppDashboard({ me }: { me: Me }) {
+  const authenticated = me.authenticated;
+  const isOwner = authenticated && !!me.isOwner;
   const isMobile = useMobile();
 
   // Handle Stripe checkout success — invalidate auth (so tier=pro picks up),
@@ -113,16 +107,20 @@ function AppDashboard() {
     }
   }, []);
 
-  // Password reset flow — always show login page when token present
-  const hasResetToken = window.location.search.includes("token=");
-  if (hasResetToken) {
+  return <Home authenticated={authenticated} authLoading={false} isMobile={isMobile} isOwner={isOwner} />;
+}
+
+/** Everything under /app needs an account; an old password-reset link still opens there. */
+function AppRoute() {
+  const [resetting, setResetting] = useState(() => window.location.search.includes("token="));
+  if (resetting) {
     return <LoginPage onLogin={() => {
       window.history.replaceState({}, "", window.location.pathname);
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      setResetting(false);
     }} />;
   }
-
-  return <Home authenticated={authenticated} authLoading={isLoading} isMobile={isMobile} isOwner={isOwner} />;
+  return <RequireAccount>{(me) => <AppDashboard me={me} />}</RequireAccount>;
 }
 
 /**
@@ -131,16 +129,26 @@ function AppDashboard() {
  * picks them up automatically). Defaults to /app.
  */
 function LoginRoute() {
-  const [, navigate] = useLocation();
-  return <LoginPage onLogin={() => {
-    queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-    const params = new URLSearchParams(window.location.search);
-    const next = params.get("next");
-    // Only allow internal paths (defense against open-redirect)
-    const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/app";
-    navigate(safeNext);
-  }} />;
+  const [location, navigate] = useLocation();
+  const [asked] = useState(() => new URLSearchParams(window.location.search));
+  const [next] = useState(() => safeNext(window.location.search)); // internal pages only
+  const { data: me } = useMe();
+  const go = () => { if (isOwnPage(next)) window.location.assign(next); else navigate(next, { replace: true }); };
+  // already signed in: nothing to do here (a password reset still goes ahead)
+  const skip = location === "/login" && !asked.has("token") && !!me?.authenticated;
+  useEffect(() => { if (skip) go(); }, [skip]);
+  if (skip) return <div className="vt-acct-wait" />;
+  return (
+    <LoginPage
+      create={asked.has("new")}
+      intro={asked.has("ended") ? "Your sign-in ran out. Sign in again to go back to where you were." : asked.has("next") ? "You need an account for this page. Some features are free." : null}
+      onLogin={async () => { await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); go(); }}
+    />
+  );
 }
+
+/** The plane page has no sign-in view of its own, so an ended session goes to the sign-in page and back. */
+const PlanesRoute = () => <RequireAccount leave>{() => <PlanesPage />}</RequireAccount>;
 
 function AppShell() {
   return (
@@ -166,11 +174,12 @@ function AppShell() {
           the same reason; keep new ones flat too. */}
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
-      <Route path="/cameras" component={CameraWallPage} />
-      <Route path="/app" component={AppDashboard} />
-      <Route path="/app/:rest*" component={AppDashboard} />
-      <Route path="/planeapp" component={PlanesPage} />
-      <Route path="/planeapp/:rest*" component={PlanesPage} />
+      <Route path="/profile">{() => <RequireAccount>{(me) => <ProfilePage me={me} />}</RequireAccount>}</Route>
+      <Route path="/cameras">{() => <RequireAccount leave>{() => <CameraWallPage />}</RequireAccount>}</Route>
+      <Route path="/app" component={AppRoute} />
+      <Route path="/app/:rest*" component={AppRoute} />
+      <Route path="/planeapp" component={PlanesRoute} />
+      <Route path="/planeapp/:rest*" component={PlanesRoute} />
       {/* Fallback — anything else returns to landing */}
       <Route component={LandingPage} />
     </Switch>

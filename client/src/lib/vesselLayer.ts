@@ -87,6 +87,7 @@ export class VesselLayer implements CustomLayerInterface {
   private covered = false;
   private fails = 0;
   private readonly onCovered?: (all: boolean, selected: string | null) => void;
+  private readonly onSail?: (at: { lon: number; lat: number }) => void;
   private readonly one = new CraftField();
   private readonly smooth = new SmoothPass();
   private selected: string | null = null;
@@ -96,7 +97,7 @@ export class VesselLayer implements CustomLayerInterface {
   private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   private shown: string | null = null; // the selected ship, while its own large model is on the map
 
-  constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; }
+  constructor(opts: { id?: string; onCovered?: (all: boolean, selected: string | null) => void; /** the open ship is drawn a pixel or more further on */ onSail?: (at: { lon: number; lat: number }) => void } = {}) { this.id = opts.id ?? "vessels-3d"; this.onCovered = opts.onCovered; this.onSail = opts.onSail; }
 
   onAdd(map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.map = map; this.gl = gl; }
   onRemove(_m: MapLibreMap | null, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.field.dropGl(gl); this.one.dropGl(gl); this.smooth.dropGl(gl); this.map = null; }
@@ -139,22 +140,34 @@ export class VesselLayer implements CustomLayerInterface {
   }
   private inView = new Set<string>();
 
+  private told: { x: number; y: number; t: number } | null = null;
+  /** The ring, the end of the track and a view that holds the ship go with it. After the frame: what is told moves the map. */
+  private tellSail(nowMs: number): void {
+    const at = this.onSail && this.map ? this.getSelectedLonLat() : null; if (!at) return;
+    const m = lonLatToMercator(at.lon, at.lat), was = this.told;
+    if (was && (nowMs - was.t < 100 || Math.hypot(m.x - was.x, m.y - was.y) * 512 * 2 ** this.map!.getZoom() < 1)) return;
+    this.told = { x: m.x, y: m.y, t: nowMs };
+    queueMicrotask(() => { if (this.map) this.onSail?.(at); });
+  }
+
   getDrawn(): number { return this.field.size; }
 
   /** the ship whose card is open (null = none), and its Inspect size */
   setSelected(mmsi: string | null): void {
     if (mmsi === this.selected) return;
-    this.selected = mmsi; this.planAt = -1e9; this.planKey = "";
+    this.selected = mmsi; this.told = null; this.planAt = -1e9; this.planKey = "";
     this.map?.triggerRepaint();
   }
+  private selectedShip(): Ship | undefined { return this.selected ? this.ships.find((x) => x.id === this.selected) : undefined; }
+  /** the open ship where it is drawn, now or a little ahead */
   getSelectedLonLat(aheadMs = 0): { lon: number; lat: number } | null {
     const at = this.selected ? this.motion?.at(this.selected, performance.now() + aheadMs, _p0) : null;
     if (at) return { lon: at.lon, lat: at.lat };
-    const s = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined;
+    const s = this.selectedShip();
     return s ? { lon: s.mercX * 360 - 180, lat: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * s.mercY))) * 180) / Math.PI - 90 } : null;
   }
   /** its length, metres (its broadcast one, or its class's) */
-  getSelectedLengthM(): number | null { return (this.selected && this.ships.find((x) => x.id === this.selected)?.lengthM) || null; }
+  getSelectedLengthM(): number | null { return this.selectedShip()?.lengthM || null; }
   /** the selected ship drawn as its large model, or null (harness seam) */
   getSelectedShown(): string | null { return this.shown; }
   /** how long it is on screen, CSS px (0 = its symbol) */
@@ -164,7 +177,7 @@ export class VesselLayer implements CustomLayerInterface {
   private shownPx = 0;
   /** gets the selected ship ready to paint, large; false = its symbol or ordinary model stays */
   private readySelected(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): boolean {
-    const held = this.selected ? this.ships.find((x) => x.id === this.selected) : undefined, dt = this.dtSec(performance.now());
+    const held = this.selectedShip(), dt = this.dtSec(performance.now());
     const s = held && { ...held, mercX: held.mercX + held.velX * dt, mercY: held.mercY + held.velY * dt, velX: 0, velY: 0 };
     const wake = () => { this.map?.triggerRepaint(); };
     if (!s || !requestCraft(s.model, wake) || !this.one.prepare(gl, args, this.map, wake)) return false;
@@ -225,6 +238,7 @@ export class VesselLayer implements CustomLayerInterface {
       const pd = args.defaultProjectionData;
       this.frame.capture(pd, customLayerTransition(this.map, pd));
       this.place(performance.now());
+      this.tellSail(performance.now());
       this.paintSelected = null;
       this.shown = this.readySelected(gl, args) ? this.selected : null;
       const selected = this.paintSelected as (() => void) | null;

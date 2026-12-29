@@ -11,6 +11,8 @@ interface Tr {
   width: number; height: number; fov: number; elevation: number; zoom: number; bearing: number; pitch: number;
   center: { lng: number; lat: number };
   setCenter(c: unknown): void; setZoom(z: number): void; setBearing(b: number): void; setPitch(p: number): void;
+  roll?: number;
+  setRoll?(r: number): void;
   setElevation(m: number): void; setFov(f: number): void;
   padding?: { top: number; bottom: number; left: number; right: number };
   setPadding(p: { top: number; bottom: number; left: number; right: number }): void;
@@ -57,7 +59,7 @@ export function readView(map: CameraMap): View {
 export function readPose(map: CameraMap): MapPose {
   const t = map.transform, p = t.padding; // a card can hold the middle of the view off the middle of the map
   return {
-    lng: t.center.lng, lat: t.center.lat, elevM: 0, zoom: t.zoom, bearing: t.bearing, pitch: t.pitch,
+    lng: t.center.lng, lat: t.center.lat, elevM: 0, zoom: t.zoom, bearing: t.bearing, pitch: t.pitch, roll: t.roll ?? 0,
     shiftX: p ? (p.left - p.right) / 2 : 0, shiftY: p ? (p.top - p.bottom) / 2 : 0,
   };
 }
@@ -127,13 +129,14 @@ export class CraftCameraWriter {
         t.setZoom(f.pose.zoom);
         t.setBearing(f.pose.bearing);
         t.setPitch(f.pose.pitch);
+        t.setRoll?.(f.pose.roll ?? 0);
       });
       if (own) delete map._requestedCameraState; // MapLibre's copy of where the camera was asked to be: now it is here
       else map._applyUpdatedTransform(t);
       map.fire("move");
       if (Math.abs(f.pose.zoom - this.lastZoom) > 1e-3) { this.lastZoom = f.pose.zoom; map.fire("zoom"); }
     } else {
-      this.jump.call(map, { center, zoom: f.pose.zoom, bearing: f.pose.bearing, pitch: f.pose.pitch, elevation: f.pose.elevM, padding: pad });
+      this.jump.call(map, { center, zoom: f.pose.zoom, bearing: f.pose.bearing, pitch: f.pose.pitch, roll: f.pose.roll ?? 0, elevation: f.pose.elevM, padding: pad });
     }
     if (f.released) { this.letGo(); return; }
     if (nowMs - this.lastSettle >= SETTLE_EVERY_MS) { this.lastSettle = nowMs; map.fire("zoomend"); map.fire("moveend"); }
@@ -246,7 +249,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
     const turn = ((g - pair.a + 540) % 360) - 180;
     pair.twist += turn;
     if (!pair.turning && Math.abs(pair.twist) > TWIST_SLOP_DEG) pair.turning = true;
-    else if (pair.turning) cam.rotateBy(-turn);
+    else if (pair.turning) cam.twistBy(-turn);
     pair.slide = { x: pair.slide.x + c.x - pair.c.x, y: pair.slide.y + c.y - pair.c.y };
     if (!pair.sliding && Math.hypot(pair.slide.x, pair.slide.y) > PINCH_PAN_SLOP_PX) pair.sliding = true;
     else if (pair.sliding) cam.panBy(c.x - pair.c.x, c.y - pair.c.y);

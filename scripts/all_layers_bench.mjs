@@ -106,7 +106,9 @@ function instrument() {
 }
 
 async function main() {
-  const reg = await (await fetch(`${ORIGIN}/api/data/layers`)).json();
+  // the site's data needs an account (2026-12-28): the bench reads it with the operator's DIAG_TOKEN
+  const AUTH = process.env.DIAG_TOKEN ? { "x-diag-token": process.env.DIAG_TOKEN } : {};
+  const reg = await (await fetch(`${ORIGIN}/api/data/layers`, { headers: AUTH })).json();
   if (LOCAL_LAYERS.length) {
     const localReg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
     for (const id of LOCAL_LAYERS) if (!reg.layers.some((l) => l.id === id)) { const e = localReg.find((l) => l.id === id); if (e) reg.layers.push(e); }
@@ -217,6 +219,15 @@ async function measure(browser, ids, label) {
   if (TIER === "weak") await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 
   const t0 = Date.now();
+  if (process.env.DIAG_TOKEN) {
+    // the token goes to this site alone, and the page is told it is signed in
+    const site = new URL(ORIGIN).host;
+    await page.route((u) => u.host === site, (route) => {
+      const r = route.request();
+      if (new URL(r.url()).pathname === "/api/auth/me") return route.fulfill({ contentType: "application/json", body: '{"authenticated":true}' });
+      return route.fallback({ headers: { ...r.headers(), "x-diag-token": process.env.DIAG_TOKEN } });
+    });
+  }
   await page.goto(`${ORIGIN}/app?perf=1#/data`, { waitUntil: "load", timeout: 90000 });
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton")).catch(() => false)) break;

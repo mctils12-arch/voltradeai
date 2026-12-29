@@ -55,6 +55,7 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
+import { scheduleFirstTick } from "./firstTick";
 import type { FetchLike } from "./optionsEntitlements";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { vendorMsgClass } from "./barsCoverage";
@@ -802,8 +803,8 @@ export function pricePanelStatus(env: Record<string, string | undefined> = proce
 // ── scheduler ────────────────────────────────────────────────────────────────
 let booted = false;
 
-/** Nightly tick (every 15 min, unref'd; first tick one TICK_MS after boot —
- *  a boot never starts a build by itself). One session at a time; a session
+/** Nightly tick (every 15 min, unref'd; first tick about 2 min after
+ *  boot, firstTick.ts, so a build cut by a release resumes). One session at a time; a session
  *  works only inside the 20:00-04:00 ET window. */
 export function bootPricePanel(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
@@ -845,5 +846,6 @@ export function bootPricePanel(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("price_panel_build", () => { void tick(); });
   setInterval(() => { void tick(); }, TICK_MS).unref?.();
 }
