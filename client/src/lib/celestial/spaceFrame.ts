@@ -4600,7 +4600,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const floor = floorDistM("moon", n) - pivotR("moon", n);
     const craft = apolloSitesOn ? siteCraft(siteId) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
-      const mid = pivotR("moon", n), size = craftSizeM(craft);
+      // farther off in a narrow window, so the legs are not cut by its sides
+      const { w, h } = cssSize(), mid = pivotR("moon", n), size = craftSizeM(craft) * Math.max(1, (0.8 * h) / Math.max(1, w));
       return view === "inspect" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
     }
     if (view === "inspect") return { toDist: ground + SITE_INSPECT_FLOORS * floor, toTilt: SITE_INSPECT_TILT_DEG };
