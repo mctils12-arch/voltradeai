@@ -63,6 +63,7 @@ import { BEFORE_BATCHER } from "./terrainBakeBatcher.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 import { skipEmptyLayers } from "./emptyLayers.ts";
 import { quietTiles } from "./quietTiles.ts";
+import { joins, leaves, newsOf, type News } from "./tileNews.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -364,10 +365,10 @@ interface OrderedView {
   handleWrapJump?(...a: unknown[]): unknown;
   getAllTiles?(): OrderedTile[];
 }
-/** the tiles that show, and their names in MapLibre's order with where each stands in `tiles` */
-interface OrderMemo { names?: LabelList; coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; at: number[] }
-/** `fresh`: the list hasn't been asked yet */
-interface Look { list: OrderedTile[] | null; fresh: boolean; shows: number[]; ids: object[]; frame: number; slots: [OrderMemo?, OrderMemo?] }
+/** The tiles that show and, in MapLibre's order, their names, places and where each lies: zoom, x and y in a row (null for a made-up place). */
+interface OrderMemo { names?: LabelList; coords: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; lie: Float64Array | null }
+/** `fresh`: the list hasn't been asked yet; `saw`: the news when it was */
+interface Look { news: News; saw: number; list: OrderedTile[] | null; fresh: boolean; shows: number[]; ids: object[]; frame: number; slots: [OrderMemo?, OrderMemo?] }
 /** What MapLibre's placement does with a source's label tiles: .map(to the tile).sort(near ones first) */
 interface LabelList { map(f: unknown): { sort(f: Nearer): OrderedTile[] } }
 type Nearer = (a: OrderedTile, b: OrderedTile) => number;
@@ -393,17 +394,25 @@ const noOrder: TileOrder = { restore: none, hold: none, release: none, placing: 
 /** Labels go from the top of the screen down, so a turn of the map made every
  *  source sort its tiles again on every frame. A small turn rarely changes the
  *  order: MapLibre's own comparison, of neighbours only, tells. */
-function turnedSame(tiles: OrderedTile[], at: number[], bearing: number): boolean {
+function turnedSame(lie: Float64Array | null, bearing: number): boolean {
+  if (!lie) return false;
   const cos = Math.cos(-bearing), sin = Math.sin(-bearing);
   let z = 0, x = 0, y = 0;
-  for (let i = 0; i < at.length; i++) {
-    const id = tiles[at[i]].tileID;
-    if (!id.canonical || id.overscaledZ === undefined) return false;
-    const { x: cx, y: cy } = id.canonical, X = cos * cx - sin * cy, Y = sin * cx + cos * cy;
-    if (i && (z - id.overscaledZ || Y - y || X - x) > 0) return false;
-    z = id.overscaledZ; x = X; y = Y;
+  for (let i = 0; i < lie.length; i += 3) {
+    const cz = lie[i], X = cos * lie[i + 1] - sin * lie[i + 2], Y = sin * lie[i + 1] + cos * lie[i + 2];
+    if (i && (z - cz || Y - y || X - x) > 0) return false;
+    z = cz; x = X; y = Y;
   }
   return true;
+}
+function lieOf(places: OrderedTile["tileID"][]): Float64Array | null {
+  const lie = new Float64Array(places.length * 3);
+  for (let i = 0; i < places.length; i++) {
+    const { canonical: c, overscaledZ } = places[i];
+    if (!c || overscaledZ === undefined) return null;
+    lie[i * 3] = overscaledZ; lie[i * 3 + 1] = c.x; lie[i * 3 + 2] = c.y;
+  }
+  return lie;
 }
 
 /** Patch the tile manager's class and the class of its list of tiles in view.
@@ -419,18 +428,34 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   if (proto.__vtOrder || typeof stock !== "function" || typeof stockCoords !== "function" || typeof setTile !== "function"
     || typeof deleteTileById !== "function" || typeof handleWrapJump !== "function") return noOrder;
   // Each source's tiles as an array, until one is added or removed: walking the object itself was most of the
-  // cost. Once a frame each tile is asked whether it shows (3), shows its labels only (1) or not (0).
+  // cost. When something about them changed (tileNews.ts), each is asked whether it shows (3), shows its labels only (1) or not (0).
   const looks = new WeakMap<object, Look>();
   let frame = 0, held = false, round = false;
-  const changed = (v: object) => { const l = looks.get(v); if (l) { l.list = null; l.fresh = true; l.frame = -1; } };
-  proto.setTile = function (this: OrderedView, ...a) { changed(this); return setTile.apply(this, a); };
-  proto.deleteTileById = function (this: OrderedView, ...a) { changed(this); return deleteTileById.apply(this, a); };
+  const lookOf = (v: OrderedView): Look => {
+    let l = looks.get(v);
+    if (!l) {
+      looks.set(v, l = { news: { shows: 0, parts: 0, sure: true }, saw: -1, list: null, fresh: true, shows: [], ids: [], frame: -1, slots: [] });
+      for (const key in v._tiles) joins(v._tiles[key], l.news);
+    }
+    return l;
+  };
+  const changed = (v: OrderedView): News => { const l = lookOf(v); l.list = null; l.fresh = true; l.frame = -1; return l.news; };
+  proto.setTile = function (this: OrderedView, key: unknown, tile: unknown) {
+    const news = changed(this), was = this._tiles?.[key as string];
+    if (was !== tile) leaves(was, news);
+    joins(tile as object, news);
+    return setTile.call(this, key, tile);
+  };
+  proto.deleteTileById = function (this: OrderedView, key: unknown) { leaves(this._tiles?.[key as string], changed(this)); return deleteTileById.call(this, key); };
   proto.handleWrapJump = function (this: OrderedView, ...a) { changed(this); return handleWrapJump.apply(this, a); };
-  const lookOf = (v: OrderedView): Look => { let l = looks.get(v); if (!l) looks.set(v, l = { list: null, fresh: true, shows: [], ids: [], frame: -1, slots: [] }); return l; };
-  const listOf = (v: OrderedView, l: Look): OrderedTile[] => l.list ??= Object.values(v._tiles ?? {});
+  const listOf = (v: OrderedView, l: Look): OrderedTile[] => {
+    if (!l.list) newsOf.set(l.list = Object.values(v._tiles ?? {}), l.news);
+    return l.list;
+  };
   /** drop the answers that no longer hold */
   const look = (v: OrderedView, l: Look): void => {
-    if (held && l.frame === frame) return;
+    if ((held && l.frame === frame) || (l.news.sure && !l.fresh && l.saw === l.news.shows)) return;
+    l.saw = l.news.shows;
     const list = listOf(v, l), { fresh, shows, ids } = l;
     let differs = 0; // which of the two answers: 1 labels, 2 the rest
     for (let i = 0; i < list.length; i++) {
@@ -455,14 +480,14 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
     const m = l.slots[slot];
     if (m) {
       if (!slot || bearing === null || m.bearing === bearing) return m;
-      if (turnedSame(m.tiles, m.at, bearing)) { m.bearing = bearing; return m; }
+      if (turnedSame(m.lie, bearing)) { m.bearing = bearing; return m; }
     }
     const tiles = m?.tiles ?? listOf(v, l).filter((_, i) => l.shows[i] & bit), at = bearing ?? 0;
     // MapLibre's own sort, given the tiles that show
     const keys = tiles.length ? stock.call({ getAllIds: () => tiles.map((_, i) => i), isIdRenderable: () => true, getTileById: (i: number) => tiles[i] } as unknown as OrderedView, at, symbolLayer) : [];
-    const byKey = new Map(tiles.map((t, i) => [t.tileID.key, i]));
+    const byKey = new Map(tiles.map((t) => [t.tileID.key, t.tileID])), coords = keys.map((k) => byKey.get(k) as OrderedTile["tileID"]);
     // the same tiles in another order: what doesn't go by the order stays
-    return l.slots[slot] = { tiles, ids: tiles.map((t) => t.tileID), bearing: at, keys, at: keys.map((k) => byKey.get(k) as number), names: m?.names };
+    return l.slots[slot] = { tiles, ids: tiles.map((t) => t.tileID), bearing: at, keys, coords, lie: slot ? lieOf(coords) : null, names: m?.names };
   };
   if (typeof getAllTiles === "function") proto.getAllTiles = function (this: OrderedView) { return listOf(this, lookOf(this)); };
   proto.getRenderableIds = function (this: OrderedView, bearing = 0, symbolLayer?: boolean): string[] {
@@ -475,20 +500,19 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
     if (!tiles || typeof this.getRenderableIds !== "function") return stockCoords.call(this, symbolLayer);
     if (this.getRenderableIds !== ids && this.getRenderableIds !== stockIds) return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
     // asked four times a frame for every source; the list handed out is the caller's own to turn round
-    const m = order(v, this.transform?.bearingInRadians ?? 0, symbolLayer);
-    return (m.coords ??= m.at.map((i) => m.ids[i])).slice();
+    return order(v, this.transform?.bearingInRadians ?? 0, symbolLayer).coords.slice();
   };
   /** style._updatePlacement: getRenderableIds(true).map(id => its tile).sort(nearest zoom first, then by name).
    *  No two tiles are level in that order, so which way the list came in doesn't matter. */
-  const named = (m: OrderMemo): LabelList => {
+  const named = (m: OrderMemo, news: News): LabelList => {
     let sorted: OrderedTile[] | null = null;
-    return { map: () => ({ sort: (nearer) => (sorted ??= m.tiles.slice().sort(nearer)) }) };
+    return { map: () => ({ sort: (nearer) => { if (!sorted) newsOf.set(sorted = m.tiles.slice().sort(nearer), news); return sorted; } }) };
   };
   const ids = function (this: OrderedManager, symbolLayer?: boolean): string[] {
     const v = this._inViewTiles;
     if (!round || symbolLayer !== true || !v?._tiles) return stockIds!.call(this, symbolLayer);
     const m = order(v, null, true);
-    return (m.names ??= named(m)) as unknown as string[];
+    return (m.names ??= named(m, lookOf(v).news)) as unknown as string[];
   };
   if (typeof stockIds === "function") mgr.getRenderableIds = ids;
   proto.__vtOrder = true;
@@ -690,7 +714,7 @@ export function rememberLabelTiles(map: unknown): Restore {
   const index = (map as { style?: LabelStyle } | null)?.style?.crossTileSymbolIndex;
   const stock = index?.addLayer;
   if (!index?.layerIndexes || typeof stock !== "function") return none;
-  const seen = new WeakMap<LayerIndexLike, { tiles: LabelTile[]; ids: object[]; buckets: (object | undefined)[] }>();
+  const seen = new WeakMap<LayerIndexLike, { tiles: LabelTile[]; shows: number; parts: number; ids: object[]; buckets: (object | undefined)[] }>();
   // each frame every layer of the map was also written down by name, to find indexes of layers that are gone
   const prune = index.pruneUnusedLayers;
   let had: string[] = [];
@@ -700,15 +724,15 @@ export function rememberLabelTiles(map: unknown): Restore {
     prune.call(this, used);
   };
   const add: AddLayer = function (this: NonNullable<typeof index>, layer, tiles, lng) {
-    const li = this.layerIndexes?.[layer.id], m = li && seen.get(li);
+    const li = this.layerIndexes?.[layer.id], m = li && seen.get(li), news = newsOf.get(tiles);
     if (li && m && m.tiles.length === tiles.length && Math.round((lng - li.lng) / 360) === 0
-      && tiles.every((t, i) => t === m.tiles[i] && t.tileID === m.ids[i] && t.buckets === m.buckets[i])) {
+      && ((m.tiles === tiles && news?.sure && m.shows === news.shows && m.parts === news.parts) || tiles.every((t, i) => t === m.tiles[i] && t.tileID === m.ids[i] && t.buckets === m.buckets[i]))) {
       li.lng = lng; // as handleWrapJump leaves it
       return false;
     }
     const r = stock.call(this, layer, tiles, lng);
     const now = this.layerIndexes?.[layer.id];
-    if (now) seen.set(now, { tiles, ids: tiles.map((t) => t.tileID), buckets: tiles.map((t) => t.buckets) });
+    if (now) seen.set(now, { tiles, shows: news?.shows ?? -1, parts: news?.parts ?? -1, ids: tiles.map((t) => t.tileID), buckets: tiles.map((t) => t.buckets) });
     return r;
   };
   index.addLayer = add;
