@@ -4856,6 +4856,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
         (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
           installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"], budgetMs: () => framePace.allow(SOURCE_UPDATE_BUDGET_MS), spent });
+        (window as unknown as { __vtFramePace?: typeof framePace }).__vtFramePace = framePace; // harness seam (prod-inert)
         installFramePace(map, () => { const ms = spreadMs; spreadMs = 0; return ms; });
         // Which ground is in view: once per frame, not once per layer (lib/viewOnce.ts).
         installViewOnce(map);
