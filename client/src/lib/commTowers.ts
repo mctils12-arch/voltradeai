@@ -16,6 +16,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/commTowers.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
@@ -147,7 +148,7 @@ export function addTowerLayer(map: TowerMap, tileUrl: string, beforeId?: string)
   if (!map.getSource(COMM_TOWERS_SOURCE_ID)) {
     map.addSource(COMM_TOWERS_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: COMM_TOWERS_ATTRIBUTION });
   }
-  if (!map.getLayer(COMM_TOWERS_LAYER_ID)) map.addLayer(towerLayerDef(), beforeId);
+  if (!map.getLayer(COMM_TOWERS_LAYER_ID)) map.addLayer(zoomedInOnly(towerLayerDef()), beforeId);
 }
 
 /** Teardown on toggle-off (Law IV): layer then source; false when the style is already gone. */

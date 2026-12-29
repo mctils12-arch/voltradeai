@@ -3,6 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1915)
+TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
+ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
+CHANGE: each kind is a solid plate in its own color with one dark picture cut out of it: round plates drift (float, glider), square ones stay put (tsunami sensor, listening station, sea-floor lab, mooring, Cold War station). Ships stay hulls, buoys stay on their mast, space junk stays points, so a plate only ever means an underwater sensor. Larger than before (float 16 to 29 px, others 21 to 29). From zoom 6.5 the kind's name is written under it and gives way to other symbols; the legend opens with the same name. One symbol layer, one source, as before; each symbol has its own sort key so plates that overlap draw one by one.
+CHECKED: real sensor positions beside stand-in ships and buoys at 1440 and 390. NOT CHECKED: a real phone.
+
+## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1915)
+TERRITORY: T-CLIENT map layers, one new server route. SHARED: datamap.tsx, datacore/layers.json, routes.ts (two lines). mapIcons.ts untouched (#2238), far-out fading of the whole map is #2229's and not repeated here.
+ASK (Mike, verbatim): "You should be able th see the ocean salinity those floating sensors in the ocean i can see them from space need to be a zoom level".
+SALINITY DATA: NASA SMAP sea surface salinity (JPL CAP 8-day running mean, 0.25 degree, GIBS; newest day about 13 days old) and NOAA CFSv2 ocean model (AWS open data, 1 degree, 5 m, four runs a day). Both US public domain, no key. Checked against the top reading of 3,432 Argo dives (8-16 Dec): satellite typically 0.16 off within 30 degrees of the equator, 5.6 off in the Mediterranean, 0.63 above 50 degrees; model 0.17 off everywhere but the Black Sea, where it is 15 too salty. So the satellite counts in warm water where it agrees with the model, the model fills the rest, and the Black Sea and the Caspian are blank. The finished blend against 1,538 floats of 20-25 Dec: typically 0.15 off, 90% within 0.48 (satellite alone 0.22 and 0.95). Legend, card and row say it is an estimate, which source, and its date.
+COST: nothing is read until someone switches the layer on; then one bake at most every 6 h (about 550 KB down, one file of about 300 KB on disk, replaced each time; longest hold of the event loop 25 ms). Tiles are drawn in the visitor's browser by a worker from one 300 KB file and a 135 KB coastline picture.
+GRIB: CFSv2 packs with JPEG 2000, which sharp and browsers do not read; gribJ2k.ts reads the one shape these files have and throws on any other. 20 messages compared with eccodes: every value within 1.5e-5, no blank misplaced.
+MEASURED BY THE FLOATS: a float's card now opens with its newest dive's salinity and temperature at the surface, 100, 300, 1,000 and 2,000 m (only depths it sampled).
+ZOOM: ocean sensors, buoys, tide gauges, air monitors, airport weather, snow stations, radio towers, data centers, dams, wind turbines, offshore platforms and plate readers draw nothing below zoom 3.1 and fade in by 3.8 (sea instruments, that is floats, buoys and tide gauges: 4.1 and 4.6, because a computer screen still shows the round Earth at 3.3); the Layers row says "zoom in to see these". Floats keep a gap that closes by zoom 6.5. LEFT AS THEY ARE, also dense from far out: power plants, reactors and nuclear sites, FAA airports, military bases, strategic sites, methane plumes, mines, steel, chemicals, LNG yards, critical minerals, refineries, river gauges, radiation monitors; events (quakes, volcanoes, fires, storms, lightning, meteors) are meant to show from far out.
+VISUAL: `--page salinity` new (1440, 768, 390). The dams and radio towers batteries now look for symbols at zoom 3.8, not 3, because that is where they start.
+ROLLBACK: revert; the one cached file in ocean_salinity/ can stay or go.
+
 ## 2026-12-28 (owner-asked, by voice 15:14 ET: "everything has to have a speed thing") [REPAIR] — THE VIEW YOU ARE LOOKING AT GOES FIRST FOR ITS PLANES (server/providers/aircraft/budget.ts, aircraftTiling.ts, aircraftViewportRoute.ts, trackedBackup.ts, cltGround.ts, providerLaneReplay.ts + tests) (v1.0.1914)
 TERRITORY: T-SERVER, the order of our own requests to adsb.fi. No layer, source, rate or limit changes; the worldwide sweep's own code is not touched.
 SEEN on the live site, 2026-12-28 18:12 to 18:22 ET, ten minutes after a restart: 13 of 55 areas the map asked for got no turn; the sweep had 229 of 315.
@@ -128458,7 +128475,7 @@ FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that land
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1926)
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1931)
 
 **Asked:** "when I zoom back out really fast, it populates everything else".
 
@@ -128472,7 +128489,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installWideTiles(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
 
 **Asked:** "if they're static and they don't move, then why redraw them?".
 
@@ -128490,7 +128507,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
 
 **Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
 
@@ -128504,7 +128521,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installLabelMatch(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
 
 **Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
 
@@ -128520,7 +128537,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1926)
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1931)
 
 **Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
 

@@ -64,7 +64,7 @@ const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
   buoys: { icon: "vt-buoy", color: "#22d3ee" },
   tide_gauges: { icon: "vt-tide-gauge", color: PLAIN },
   air_monitors: { icon: "vt-aq-monitor", color: GREEN },
-  ocean_sensors: { icon: "vt-argo-float", color: "#fbbf24" },
+  ocean_sensors: { icon: "vt-argo-float", color: "#38bdf8" },
   plate_readers: { icon: "vt-plate-reader", color: PLAIN },
   infra_events: { icon: "vt-infra-event", color: RED },
   superfund: { icon: "vt-superfund", color: "#fbbf24" },
