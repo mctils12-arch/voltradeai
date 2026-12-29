@@ -162,6 +162,7 @@ import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPri
 import { bootAirQualityExpiry, currentAirQuality, airQualityEnabled, AQ_ATTRIBUTION } from "./airQuality";
 import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
+import { bootDeepSpacePoll, deepSpaceAnswer } from "./deepSpace";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
 import { bootOccPoll, latestOcc } from "./occVolume";
 import { bootCboeVixPoll, latestCboeVix } from "./cboeVix";
@@ -2890,6 +2891,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const { status, body } = satellitesResponse(req.query.group);
     if (status === 200) res.set("Cache-Control", "public, max-age=1800");
     res.status(status).json(body);
+  });
+
+  // the craft far from Earth, for the space view (NASA/JPL Horizons; server/deepSpace.ts). Our kept copy, never a call
+  // to JPL from here.
+  bootDeepSpacePoll();
+  app.get("/api/data/deep-space", (_req, res) => {
+    res.set("Cache-Control", "public, max-age=1800");
+    res.json(deepSpaceAnswer());
   });
 
   // EIA-930 hourly grid demand (RAW — DATACORE MAXIMUS Phase 0,

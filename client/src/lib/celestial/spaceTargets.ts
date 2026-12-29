@@ -34,18 +34,23 @@ export function spotAt<T extends NamedSpot>(spots: readonly T[], x: number, y: n
 export interface NameBox { x: number; y: number; w: number; h: number }
 export type NameSide = "right" | "left" | "above" | "below";
 const SIDES: readonly NameSide[] = ["right", "left", "below", "above"];
+/** The whole box is on a screen this large. */
+export const fitsWindow = (b: NameBox, w: number, h: number): boolean => b.x >= 2 && b.y >= 0 && b.x + b.w <= w - 2 && b.y + b.h <= h;
 export const boxesMeet = (a: NameBox, b: NameBox): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** Where a name goes beside its symbol: the first side that is clear of everything written so far, trying the side it had
  *  last so names do not hop about while the view turns. Null where there is no room: the symbol stands without it. */
-export function placeName(s: { x: number; y: number }, r: number, w: number, taken: readonly NameBox[], last?: NameSide): { box: NameBox; side: NameSide } | null {
+export function placeName(s: { x: number; y: number }, r: number, w: number, taken: readonly NameBox[], last?: NameSide, screen?: { w: number; h: number }): { box: NameBox; side: NameSide } | null {
   const h = 15, at = (side: NameSide): NameBox => ({
     x: side === "right" ? s.x + r + 1 : side === "left" ? s.x - r - 1 - w : s.x - w / 2,
     y: side === "above" ? s.y - r - h : side === "below" ? s.y + r : s.y - 8, w, h,
   });
+  let cut: { box: NameBox; side: NameSide } | null = null;
   for (const side of last ? [last, ...SIDES.filter((x) => x !== last)] : SIDES) {
     const box = at(side);
-    if (!taken.some((b) => boxesMeet(box, b))) return { box, side };
+    if (taken.some((b) => boxesMeet(box, b))) continue;
+    if (!screen || fitsWindow(box, screen.w, screen.h)) return { box, side };
+    cut ??= { box, side };          // the edge of the screen would cut it: only where no other side is clear
   }
-  return null;
+  return cut;
 }
