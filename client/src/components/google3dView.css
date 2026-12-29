@@ -1,7 +1,12 @@
 /* Google 3D (Google3dView.tsx): full screen over everything. The credit line is Google's
    requirement: always visible, never covered (developers.google.com/maps/documentation/tile/policies). */
 .vt-g3d { position: fixed; inset: 0; z-index: 1190; background: #0b1220; overscroll-behavior: contain; }
-.vt-g3d-canvas { position: absolute; inset: 0; }
+.vt-g3d-canvas { position: absolute; inset: 0; transition: opacity 150ms ease-out; }
+/* until the first picture is whole the map stays in sight, and nothing on it can be tapped */
+.vt-g3d[data-vt-google3d="loading"] { background: none; }
+.vt-g3d[data-vt-google3d="loading"] .vt-g3d-canvas { opacity: 0; pointer-events: none; }
+.vt-g3d[data-vt-google3d="ready"] { transition: background-color 0s 150ms; }
+@media (prefers-reduced-motion: reduce) { .vt-g3d-canvas { transition: none; } }
 .vt-g3d-canvas canvas { display: block; touch-action: none; }
 .vt-g3d-close {
   position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));

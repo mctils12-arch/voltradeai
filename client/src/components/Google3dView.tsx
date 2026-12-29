@@ -13,7 +13,7 @@ import { MathUtils, Matrix4, PerspectiveCamera, Raycaster, Scene, Vector2, Vecto
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
 import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
-import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, LoadSteps, Pace, detailFor, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { Copyrights, GOOGLE_ROOT, GROUND_LOOK, GROUND_OFF, TOGETHER, LoadSteps, Pace, detailFor, FOV_DEG, endWay, google3dFetch, isPhone, rangeForZoom, zoomForRange } from "@/lib/google3d";
 import { groundElevationSync } from "@/lib/elevation";
 import { surfacePixelRatio } from "@/lib/deviceTier";
 import { frameCore, PRIORITY } from "@/render/frameCore";
@@ -22,6 +22,7 @@ import "./google3dView.css";
 
 export interface Place { lat: number; lng: number; zoom: number; bearing: number }
 
+const NOT_LOADED = "Google 3D did not load. Check your connection and try again.";
 const MB = 1024 * 1024;
 const PITCH_DEG = 58; // from straight down: high enough to see roofs, low enough to see walls
 
@@ -46,12 +47,12 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
 
     const scene = new Scene();
     scene.background = new Color(0x9cc3e6);
-    const camera = new PerspectiveCamera(50, 1, 1, 1e8);
+    const camera = new PerspectiveCamera(FOV_DEG, 1, 1, 1e8);
     const tiles = new TilesRenderer(GOOGLE_ROOT);
     const steps = new LoadSteps(tiles, detail.errorTarget);
     tiles.lruCache.maxBytesSize = detail.maxMB * MB;
     tiles.lruCache.minBytesSize = detail.maxMB * 0.75 * MB;
-    tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
+    tiles.downloadQueue.maxJobsPerOrigin = TOGETHER;
 
     const draco = new DRACOLoader().setDecoderPath("/draco/").preload(); // while the list of pieces is still on its way
     const copyrights = new Copyrights();
@@ -61,10 +62,12 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     tiles.registerPlugin(new TilesFadePlugin({ fadeDuration: 200 }));
     // Choosing the pieces took 45 to 70 ms in the owner's Chrome, on every frame: it runs when the
     // camera moved or a piece arrived, for at most a quarter of the time.
-    const choose = new Pace(100, 4);
+    // Until the first picture is whole nothing else is drawn, so it runs on every frame then.
+    const pace = { first: new Pace(0), after: new Pace(100, 4) };
+    let choose = pace.first;
     // A still picture is drawn again only for what changed in it, at most ten times a second.
     const redraw = new Pace(100);
-    let chose = false;
+    let chose = false, whole = false, failed = false;
     tiles.registerPlugin({ name: "VOLTRADE_PACE", doTilesNeedUpdate: () => (chose = choose.take(performance.now())) });
     const on = (types: string[], fn: () => void) => { for (const t of types) tiles.addEventListener(t as "needs-update", fn); };
     on(["needs-update", "load-error"], () => { choose.dirty = true; });
@@ -110,8 +113,8 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
     // start on the map's own ground height, then settle once on Google's if that is well off
     const ground = groundElevationSync(start.lng, start.lat) ?? 0;
     place(ground);
-    let touched = false, settled = false;
-    const onTouch = () => { touched = true; if (steps.touched()) choose.dirty = true; };
+    let settled = false;
+    const onTouch = () => { if (steps.touched()) choose.dirty = true; };
     renderer.domElement.addEventListener("pointerdown", onTouch);
     renderer.domElement.addEventListener("wheel", onTouch, { passive: true });
     const ray = new Raycaster();
@@ -123,22 +126,22 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       const hit = ray.intersectObject(tiles.group, true)[0];
       return hit ? 9000 - hit.distance : null;
     };
-    tiles.addEventListener("tiles-load-end", () => {
-      setReady(true);
-      controls.adjustHeight = true;
+    /** Every piece of a step is here. The first time that is the first picture: false while it has to move once more. */
+    const loaded = (): boolean => {
       choose.dirty = true;
-      if (!settled && !touched) {
+      if (!whole && !settled) {
         // the lowest of five places close by: the middle of the map can be a tower's roof
         const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), step = far * GROUND_LOOK / ell.radius.x;
         const found = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([n, e]) => groundUnder(lat + n * step, lon + e * step / Math.cos(lat)));
         const heights = found.filter((h): h is number => h != null), g = heights.length ? Math.min(...heights) : null;
         settled = g != null;
-        // a new place has no rough picture under it yet: load that with the rest, not only what is on screen
-        if (g != null && Math.abs(g - ground) > far * GROUND_OFF) { place(g); steps.touched(); return; }
+        if (g != null && Math.abs(g - ground) > far * GROUND_OFF) { place(g); return false; }
       }
       steps.loaded();
-    });
-    tiles.addEventListener("load-error", (e: unknown) => { if ((e as { tile?: unknown }).tile == null) setProblem((p) => p ?? "Google 3D did not load. Check your connection and try again."); });
+      return true;
+    };
+    tiles.addEventListener("tiles-load-end", () => { if (whole) loaded(); else choose.dirty = true; });
+    tiles.addEventListener("load-error", (e: unknown) => { failed = true; if ((e as { tile?: unknown }).tile == null) setProblem((p) => p ?? NOT_LOADED); });
 
     whereRef.current = () => {
       const c = { lat: 0, lon: 0, height: 0 } as { lat: number; lon: number; height: number };
@@ -178,15 +181,22 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       const t0 = performance.now();
       chose = false;
       tiles.update();
+      const loading = (tiles as unknown as { isLoading: boolean }).isLoading;
       if (chose) choose.ran(t0, performance.now());
       // a dropped request ends without an event: while anything loads, look again twice a second
-      else if ((tiles as unknown as { isLoading: boolean }).isLoading && choose.since(t0) > 500) choose.dirty = true;
-      if (moved || redraw.take(now)) { redraw.ran(now, now); renderer.render(scene, camera); }
+      else if (loading && choose.since(t0) > 500) choose.dirty = true;
+      // the first picture: chosen again, nothing more to fetch, and there is something to show
+      const first = !whole && chose && !loading && tiles.visibleTiles.size > 0 && loaded();
+      if (first) { whole = true; choose = pace.after; choose.dirty = true; controls.adjustHeight = true; }
+      else if (!whole && chose && !loading && failed && !tiles.visibleTiles.size) setProblem((p) => p ?? NOT_LOADED);
+      if (first || moved || redraw.take(now)) { redraw.ran(now, now); renderer.render(scene, camera); }
+      if (first) setReady(true); // drawn: now the map can go
       if (creditsDirty && now - creditsAt > 500) { creditsAt = now; creditsDirty = false; setCredits(copyrights.toString()); }
     }, PRIORITY.RENDER, { label: "google3d" });
 
     return () => {
       off();
+      endWay();
       ro.disconnect();
       whereRef.current = () => null;
       controls.dispose();
@@ -220,7 +230,7 @@ export default function Google3dView({ start, onClose }: { start: Place; onClose
       ) : !ready ? (
         <div className="vt-g3d-load" role="status">Loading Google 3D…</div>
       ) : null}
-      <div className="vt-g3d-credit"><b translate="no">Google Maps</b>{credits && <span>{credits}</span>}</div>
+      {ready && <div className="vt-g3d-credit"><b translate="no">Google Maps</b>{credits && <span>{credits}</span>}</div>}
     </div>,
     document.body,
   );

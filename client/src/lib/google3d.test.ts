@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Copyrights, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, isPhone, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
+import { Copyrights, LoadSteps, LOAD_STEPS, boxHolds, endWay, firstError, startWay, GOOGLE_ROOT, Pace, ROOT_TTL_MS, __clearRoot, google3dFetch, googleRoot, detailFor, isPhone, pauseMap, rangeForZoom, refusalWords, sessionOf, tileProxyUrl, zoomForRange } from "./google3d";
 import { is3dTilesUrl } from "../../../server/tiles3dProxy";
 
 const ROOT = { root: { children: [{ children: [{ content: { uri: "/v1/3dtiles/datasets/CgA/files/x.json?session=S1" } }] }] } };
@@ -60,6 +60,103 @@ test("a busy answer for a tile is asked again, later each time, and is not a ref
   assert.equal((await go(tile)).status, 429, "it gives up in the end");
   assert.equal(asked, 4);
   __clearRoot();
+});
+
+// a made-up index: the root names a.json, that names b.json, and that names the city
+const HERE = { lat: 35.2271, lng: -80.8431, ground: 220 };
+const P = [830240, -5149590, 3658880]; // about there, in Earth-centred metres
+const boxAt = (c: number[], half: number) => ({ box: [...c, half, 0, 0, 0, half, 0, 0, 0, half] });
+const index = () => {
+  const node = (half: number, uri?: string, geometricError = half) => ({ boundingVolume: boxAt(P, half), geometricError, ...(uri ? { content: { uri } } : {}) });
+  const far = { boundingVolume: boxAt([-P[0], P[1], P[2]], 1e5), geometricError: 1e5, content: { uri: "/v1/3dtiles/datasets/C/files/elsewhere.json?session=S2" } };
+  const files: Record<string, unknown> = {
+    "a.json": { root: { ...node(1e5), children: [far, node(5e4, "b.json")] } },
+    "b.json": { root: { ...node(5e4), children: [node(2000, "city.glb"), node(1000, "fine.json", 5)] } },
+  };
+  return { root: { root: { children: [{ ...node(6e6, "/v1/3dtiles/datasets/C/files/a.json?session=S2") }] } }, files };
+};
+const quiet = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+function indexNet(calls: string[], signals: Array<AbortSignal | null | undefined> = []): typeof fetch {
+  const { root, files } = index();
+  return (async (u: string, o?: RequestInit) => {
+    if (u.endsWith("/root")) { calls.push("root"); return new Response(JSON.stringify(root)); }
+    const f = new URL(new URL(u, "https://x.test").searchParams.get("u")!), name = f.pathname.split("/").pop()!;
+    assert.equal(f.searchParams.get("session"), "S2");
+    calls.push(name); signals.push(o?.signal);
+    return new Response(JSON.stringify(files[name] ?? {}));
+  }) as unknown as typeof fetch;
+}
+
+test("a press goes down Google's index to the place, and no further than the first picture needs", async () => {
+  __clearRoot(); endWay();
+  const calls: string[] = [], net = indexNet(calls);
+  startWay(net, HERE, 20);
+  await quiet();
+  assert.deepEqual(calls, ["root", "a.json", "b.json"], "not elsewhere, no city pieces, nothing finer than 20 m");
+  startWay(net, { ...HERE }, 20); // the tap after the press
+  const go = google3dFetch(net, () => assert.fail("no refusal"));
+  await go(GOOGLE_ROOT);
+  const a = await (await go("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json?session=S2")).json();
+  assert.equal(a.root.children.length, 2);
+  assert.equal(calls.length, 3, "the view takes what is there");
+  await go("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json");
+  assert.equal(calls.length, 4, "given out once, not kept");
+  endWay(); __clearRoot();
+});
+
+test("a press that slides off stops the way down; the one counted answer is kept for the next tap", async () => {
+  __clearRoot(); endWay();
+  const calls: string[] = [], signals: Array<AbortSignal | null | undefined> = [], net = indexNet(calls, signals);
+  startWay(net, HERE, 20);
+  endWay();
+  await quiet();
+  assert.deepEqual(calls, ["root"], "nothing after the root");
+  startWay(net, HERE, 20);
+  await quiet();
+  assert.equal(calls.filter((c) => c === "root").length, 1);
+  endWay();
+  assert.ok(signals.length > 0 && signals.every((s) => s?.aborted));
+  await google3dFetch(net, () => {})("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json");
+  assert.equal(calls.at(-1), "a.json", "the view fetches for itself");
+  __clearRoot();
+});
+
+test("a file that fails on the way down is asked for again by the view", async () => {
+  __clearRoot(); endWay();
+  let bad = true;
+  const calls: string[] = [], good = indexNet(calls);
+  const net = (async (u: string, o?: RequestInit) => { if (!u.endsWith("/root") && bad) return new Response("", { status: 502 }); return good(u, o); }) as unknown as typeof fetch;
+  startWay(net, HERE, 20);
+  await quiet();
+  bad = false;
+  assert.equal((await google3dFetch(net, () => {})("https://tile.googleapis.com/v1/3dtiles/datasets/C/files/a.json")).status, 200);
+  assert.deepEqual(calls, ["root", "a.json"]);
+  endWay(); __clearRoot();
+});
+
+test("a box holds the points inside it, turned or not", () => {
+  assert.ok(boxHolds(boxAt(P, 500).box, P));
+  assert.ok(!boxHolds(boxAt(P, 500).box, [P[0] + 700, P[1], P[2]]));
+  const r = Math.SQRT1_2 * 1000, turned = [0, 0, 0, r, r, 0, -r, r, 0, 0, 0, 1000];
+  assert.ok(boxHolds(turned, [1300, 0, 0]));
+  assert.ok(!boxHolds(turned, [1000, 1000, 0]));
+  assert.ok(!boxHolds(undefined, P));
+});
+
+test("the view loads rough first, and a move never skips the step with the neighbours", () => {
+  const t = { errorTarget: 0, loadSiblings: true, loadAncestors: true };
+  let s = new LoadSteps(t, 8);
+  assert.deepEqual(t, { errorTarget: 48, loadSiblings: false, loadAncestors: false });
+  for (let i = 1; i < LOAD_STEPS.length; i++) assert.equal(s.loaded(), true);
+  assert.equal(s.loaded(), false);
+  assert.deepEqual(t, { errorTarget: 8, loadSiblings: true, loadAncestors: true });
+  s = new LoadSteps(t, 8);
+  assert.equal(s.touched(), true);
+  assert.deepEqual(t, { errorTarget: 48, loadSiblings: true, loadAncestors: true });
+  assert.equal(s.touched(), false, "still waiting for them");
+  assert.equal(s.loaded(), true);
+  assert.equal(t.errorTarget, 8);
+  assert.ok(Math.abs(firstError(1000, 612, 8) - 73) < 1);
 });
 
 test("a phone is asked for detail that shows windows; a very big window accepts a little less", () => {

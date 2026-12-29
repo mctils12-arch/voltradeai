@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, 22:47 ET Dec 28) [REPAIR] — GOOGLE 3D SHOWS A FIRST PICTURE SOONER, IN SIMULATION UNDER A SECOND (client/src/lib/google3d.ts, components/Google3dView.tsx, Google3dButton.tsx, google3dView.css, scripts/visual_check.mjs) (v1.0.1995)
+TERRITORY: T-CLIENT, the owner's Google 3D view. No server file, no new request that Google counts: one opening is one root, as before.
+ASK (the owner): "Can we get speeds to under idk 1sec like you said it take 4sec why how could we increase this".
+MEASURED, v1.0.1930 in the owner's Chrome over Uptown Charlotte (1422 x 612), from the server's request log: 3.9 s to the first picture, 13.6 s and 905 files until all is there. 0.34 s for Google's first answer; to about 1.1 s down its index, one file after the other; to 3.7 s some 250 files, 8 at a time; 0.2 s to unpack and draw. The split between the second and the third part is read from the file sizes.
+CHANGED: 1 the first picture is rougher (6 times the final error, was 3) and holds only what is on screen; the neighbours that a move falls back on come right after it, then the sharp pieces. 2 24 files at a time, was 8. 3 the page goes down Google's index itself from the moment the button is pressed, beside the 3D start-up, and before the first picture the renderer chooses pieces on every frame, not ten times a second. 4 the map stays in sight until the first picture is whole and drawn, then a fade of 150 ms.
+NOT DONE, on purpose: nothing loads because a city is on screen. Google's Map Tiles policies say not to pre-fetch, and a visitor who does not tap must not use up an opening. A press that slides off the button stops the files; the one root it asked for is kept in memory for the next tap.
+SIMULATED (the real renderer, a made-up index and city, no graphics; the old code gives 3.7 and 12.2 s there): computer 0.9 s to the first picture, sharp 5.6, all 7.5. Phone at 100 Mbps 1.0 s (was 3.6), at 30 Mbps 1.2 s or a little more (was 6.0).
+UNIT, a made-up 4 km city: the first picture after 20 frames, was 92; as sharp at the end; no bare ground when a move starts on the first picture, on the second step, when sharp, or at the end.
+LIMITS: under 1,000 files an opening; our server allows 3,000 a minute (the owner is not limited), Google 12,000. A busy answer is still asked again.
+NOT PROVEN YET: real tiles, and how soft the first picture looks on them; a real phone.
+TESTS: google3d (5 new), google3dPieces (3 new moves); visual_check --page google3d now also at 1280 x 551, with a press that slides off and the map in sight while it loads.
+FALSIFIED BY: a first picture later than 1.5 s on the owner's PC.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
