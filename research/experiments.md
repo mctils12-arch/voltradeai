@@ -128581,7 +128581,7 @@ FALSIFIED BY: Lower Manhattan full screen over 10% slower a frame than Midtown w
 ROLLBACK: revert; the drawn walls come back.
 STARVED: no.
 
-## 2026-12-28 — [PRODUCT] The four photo places after a look in the owner's Chrome (v1.0.1921)
+## 2026-12-28 — [PRODUCT] The four photo places after a look in the owner's Chrome (v1.0.1951)
 TERRITORY: T-CLIENT, the 3D cities. One release for Midtown (v1.0.1890), London (v1.0.1911), Canary Wharf (v1.0.1913) and Lower Manhattan (v1.0.1914).
 ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
 DONE THERE (6:19 to 6:50 PM ET, a test page with this branch's own code): 18 cameras fitted to the photos' edges, each move judged by eye on the photo; most moved 2 to 6 m. Two first fits slid to a wrong place 20 and 28 m off with a better score, so a fit counts only when it stays near the hand-solved camera. The tests then caught six fits that left a far tower's tip 12 to 43 dots off (in a picture 1,351 wide): each camera is now the one that meets both the edges and the tips, 1 to 7 dots from the fitted edges and 6 at most from a tip.
@@ -128600,3 +128600,4 @@ NOT CHECKED: 8 in a browser.
 FALSIFIED BY: a photo on open water, a streak on a roof, or a frame over 10% slower than before with a slanted tower filling half the screen.
 ROLLBACK: revert.
 STARVED: no.
+THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
