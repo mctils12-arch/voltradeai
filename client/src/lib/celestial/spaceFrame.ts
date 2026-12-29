@@ -283,11 +283,6 @@ import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { edgedText, spaceFont } from "./spaceText.js";
 import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
-import { craftBodies, craftCard, craftFacts, layerLine, loadDeepSpace, type CraftDraw } from "./deepSpace.js";
-import { CraftLayer, craftGlyphDataURL, foldCraft, tickFor, type CraftDef } from "./craftLayer.js";
-import { getCraftPref } from "./craftPref.js";
-import type { SpaceCard } from "./spaceCards.js";
-import type { CraftHome, DeepSpaceAnswer } from "@shared/deepSpace";
 
 // B2 scale system: the user-controlled layout mapping is re-exported so the
 // frame's public surface keeps one name per contract (the zoomSeam pattern).
@@ -596,11 +591,6 @@ const LEAN_WORTH_DEG = 5;
 /** once round in a minute: slow enough to read the ground by. */
 const ROUND_DEG_PER_S = 6;
 /** close up, leaning enough to see what stands there from the side; never nearer than its pictures are sharp. */
-const CRAFT_VIEW_SIDE_DEG = 25;
-/** the body a craft circles fills about half the picture from this many of its radii. */
-const CRAFT_VIEW_HOME_RADII = 5;
-const CRAFT_FLOOR_M = 2_000;
-const CRAFT_ASK_MS = 31 * 60_000;
 const SITE_INSPECT_TILT_DEG = 60;
 const SITE_INSPECT_FLOORS = 1.15;
 /** beside a lander the camera looks across the ground, not down on it. */
@@ -1211,8 +1201,6 @@ export interface SpaceBodyDef {
    *  the closed-ellipse anomalistic period). Absent/null ⇒ no orbit line
    *  (the Sun). */
   orbitPeriodDays?: number | null;
-  /** a spacecraft far from Earth (deepSpace.ts): drawn as a symbol by craftLayer.ts, never as a disc. */
-  craft?: CraftDraw;
 }
 
 /** Approximate naked-eye display colors — presentation only, not data. */
@@ -1435,11 +1423,6 @@ export interface SpaceFrameOptions {
   /** Apollo landing-site flag markers on the Moon (default: the persisted
    *  preference — ON). Human directive 2026-08-12. */
   apolloSites?: boolean;
-  /** the craft far from Earth (default: the persisted preference, on). */
-  craft?: boolean;
-  /** where their positions come from (default: our server), and the layer's own line whenever they come in. */
-  loadCraft?: () => Promise<DeepSpaceAnswer | null>;
-  onCraft?: (line: string) => void;
   /** Space-view visual toggles (defaults: the persisted preferences). */
   milkyWay?: boolean;
   /** Real bright-star point layer (Yale BSC). Default: the persisted pref (ON). */
@@ -1527,7 +1510,7 @@ export interface SpaceFrameHandle {
   /** fly to an Apollo landing site: camera lands on the site's local
    *  vertical inside the surface-patch band so real imagery fills the view. */
   flyToSite(siteId: string, view?: SpaceView): void;
-  /** the site or craft whose card is open: its symbol is ringed and its name is always written. */
+  /** the site whose card is open: its symbol is ringed and its name is always written. */
   setSelectedSite(siteId: string | null): void;
   /** what the page's card leaves free (px from each edge): the view's middle glides to the middle of that. */
   setPadding(pad: { left: number; top: number; right: number; bottom: number }): void;
@@ -1565,10 +1548,6 @@ export interface SpaceFrameHandle {
   projectSkyRaDec(raDeg: number, decDeg: number): { x: number; y: number; front: boolean };
   /** display-ready card data for a body at the frame's current instant. */
   getBodyCard(id: string): BodyCardInfo | null;
-  /** the switch of the craft far from Earth. */
-  setCraftOn(on: boolean): void;
-  /** the card of one of them, with its symbol; null for anything else. */
-  getCraftCard(id: string): { card: SpaceCard; symbolUrl?: string } | null;
   getState(): SpaceFrameState;
   dispose(): void;
 }
@@ -1674,9 +1653,6 @@ export interface SpaceFrameState {
   /** Apollo landing-site markers as drawn (click → site card + fly-to).
    *  Circular hit targets; empty whenever the Moon face is not showing. */
   siteRects: NamedSpot[];
-  /** the craft far from Earth as drawn, and how soon their places are a pixel out (ms). */
-  craftSpots: NamedSpot[];
-  tickMs: number;
   /** where the view's middle is, CSS px from the canvas's own (a card pushes it aside). */
   middle: { x: number; y: number };
   view: SpaceView | null;
@@ -1749,7 +1725,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   // ── the registry: which bodies exist, who lights them, who carries the
   // live map (Earth today) — declaration, not architecture ──
-  const defs = [...(opts.bodies && opts.bodies.length ? opts.bodies : defaultBodyRegistry())];
+  const defs = opts.bodies && opts.bodies.length ? opts.bodies : defaultBodyRegistry();
   const defById = new Map(defs.map((d) => [d.id, d] as const));
   const sunDef = defs.find((d) => d.emissive) ?? defs[0];
   const anchorDef = defs.find((d) => d.mapAnchor === "maplibre") ?? defs[0];
@@ -1801,50 +1777,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // true-geometry sphere (no cap-pinned "stuck then snap" zoom).
       defById.get(id)?.parentId === anchorDef.id,
     );
-
-  // ── the craft far from Earth: bodies like the others for the camera, symbols on the screen (craftLayer.ts) ──
-  const craftDefs: CraftDef[] = [];
-  const craftLayer = new CraftLayer();
-  let craftOn = opts.craft ?? getCraftPref();
-  let craftTickMs = 60_000;
-  const isCraft = (id: string): boolean => !!defById.get(id)?.craft;
-  let craftSaid: DeepSpaceAnswer | null = null, craftAskedAt = Number.NEGATIVE_INFINITY;
-  /** our server's copy of NASA/JPL's positions: on the way in, and again while the view stays open. */
-  function askCraft(): void {
-    if (!craftOn || performance.now() - craftAskedAt < CRAFT_ASK_MS) return;
-    craftAskedAt = performance.now();
-    void (opts.loadCraft ?? loadDeepSpace)().then((a) => {
-      if (disposed || !a) return;
-      takeCraft(a);
-      opts.onCraft?.(layerLine(a));
-      kick();
-    });
-  }
-  function takeCraft(a: DeepSpaceAnswer): void {
-    craftSaid = a;
-    for (const b of craftBodies(a, (id, t) => defById.get(id)!.ephemeris(t))) {
-      const was = defById.get(b.id);
-      if (was) { Object.assign(was, b); continue; }          // newer positions for one that is already there
-      defs.push(b);
-      defById.set(b.id, b);
-      scaleInput.push({ id: b.id, parentId: b.parentId ?? null, pos: { x: 0, y: 0, z: 0 } });
-      layoutMemo.pos[b.id] = { x: 0, y: 0, z: 0 };
-    }
-    craftDefs.length = 0;
-    for (const d of defs) if (d.craft) craftDefs.push({ id: d.id, name: d.name, home: (d.parentId ?? "sun") as CraftHome, draw: d.craft });
-    trueMemo.t = layoutMemo.t = Number.NaN;
-  }
-  /** Where to look at a craft from: its body behind it, the whole of it in the picture, the craft in front. */
-  function craftView(id: string): { toDir: Vec3; toDist: number } {
-    const pos = layoutNow(timeMs), home = defById.get(id)!.parentId ?? sunDef.id;
-    const off = sub(pos[id], pos[home]), far = Math.max(1, len3(off)), out = scale3(off, 1 / far);
-    // to the side the Sun is on, so what lies behind the craft is lit where it can be
-    const toSun = sub(pos[sunDef.id], pos[home]), up = camBasis(out, CAMERA_UP_ECL).u;
-    const [one, other] = [CRAFT_VIEW_SIDE_DEG, -CRAFT_VIEW_SIDE_DEG].map((a) => rotateAbout(out, up, a));
-    const side = dot(one, toSun) >= dot(other, toSun) ? one : other;
-    const toDir = norm3(add(side, scale3(CAMERA_UP_ECL, 0.3)));
-    return { toDir, toDist: home === sunDef.id ? 0.9 * far : Math.max(1.1 * far, CRAFT_VIEW_HOME_RADII * radiusM(home) - far) };
-  }
 
   // ── orbit lines: the real ephemeris, as fine as the zoom shows (orbitCurve.ts). The coarse points are worked out a
   // few hundred a frame, nearest the body first, and slide along with the clock. ──
@@ -2338,7 +2270,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const canTilt = (): boolean => globeOn(focusId);
 
   function floorDistM(id: string, n: Vec3): number {
-    if (isCraft(id)) return CRAFT_FLOOR_M;              // a symbol has no more to show from nearer by
     if (!globeOn(id)) return MIN_ZOOM_RADII * radiusM(id);
     const ll = lonLatOf(id, n);
     const usual = solids[id].minAltM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
@@ -3207,8 +3138,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (o?.toDir && o?.toDist) {
       toDir = o.toDir;
       toDist = o.toDist;
-    } else if (isCraft(toId)) {
-      ({ toDir, toDist } = craftView(toId));
     } else {
       // arrival pose: swing PAST the target and look back the way you came,
       // offset sideways so the place you left hangs beside the target's limb
@@ -3433,12 +3362,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // Geometry (projection, disc, occlusion, shading) is LAYOUT space;
     // distM carried per body is the TRUE camera distance (label truth). ──
     const sunPos = pos[sunDef.id];
-    const curveView = { x: camPos.x, y: camPos.y, z: camPos.z, r: basis.r, u: basis.u, f: basis.f, k: kNow, cx, cy, w, h };
-    /** how far off the near side of a ball is, along the line to a point. */
-    const nearestOnSphere = (to: Vec3, mid: Vec3, R: number): number => {
-      const hit = raycastSphere(camPos, norm3(sub(to, camPos)), mid, R);
-      return hit ? len3(sub(hit, camPos)) : Infinity;
-    };
     const drawn: Array<{
       id: string; p: ProjectedPoint; discPx: number; distM: number;
       layoutDistM: number; lit: number; behind: boolean;
@@ -3464,7 +3387,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
     const margin = 60;
     const onScreen = drawn.filter(
-      (d) => !d.behind && !isCraft(d.id) && d.p.x > -margin && d.p.x < w + margin && d.p.y > -margin && d.p.y < h + margin,
+      (d) => !d.behind && d.p.x > -margin && d.p.x < w + margin && d.p.y > -margin && d.p.y < h + margin,
     );
     // close to a body its CENTRE can be far off screen, or behind a leaning camera, while its ground fills the view
     const moonD = drawn.find((x) => x.id === "moon");
@@ -3778,7 +3701,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         foldedMoons.set(parentId, (foldedMoons.get(parentId) ?? 0) + 1);
       }
     }
-    const craftSeen = craftOn && craftDefs.length ? foldCraft(craftDefs, pos, curveView, timeMs) : null;
     // bodies hidden BEHIND a nearer disc get no dot, no label, no fly-to
     // target — clicking the Moon's face must never fly to Saturn behind it
     const occCand = onScreen.map((b) => ({
@@ -3794,11 +3716,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const behindIt = c.layoutDistM > nearD!.layoutDistM && !!raycastSphere(camPos, norm3(toward), pos[nearId], radiusM(nearId));
         if (behindIt) occluded.add(c.id); else occluded.delete(c.id);
       }
-    }
-    // what circles a moon that is itself folded away goes with it into the planet's name
-    if (craftSeen) for (const [id, n] of Array.from(craftSeen.folded)) {
-      const up = insideParent.has(id) ? defById.get(id)!.parentId : null;
-      if (up) { craftSeen.folded.delete(id); craftSeen.folded.set(up, (craftSeen.folded.get(up) ?? 0) + n); }
     }
     const labeled = [...onScreen].reverse()
       .filter((d) => !insideParent.has(d.id) && !occluded.has(d.id));
@@ -3865,8 +3782,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // B3: satellites folded into this body's footprint surface here —
       // never silently absent (zoom/fly closer and they resolve)
       const folded = foldedMoons.get(d.id) ?? 0;
-      const withCraft = craftSeen?.folded.get(d.id) ?? 0;
-      const moonsNote = (folded ? ` · +${folded} moon${folded > 1 ? "s" : ""}` : "") + (withCraft ? ` · +${withCraft} craft` : "");
+      const moonsNote = folded ? ` · +${folded} moon${folded > 1 ? "s" : ""}` : "";
       // reference label typography: bright name, dim real-distance readout
       // (the number is the TRUE camera→body distance — never layout space)
       const name = defById.get(d.id)!.name;
@@ -3883,23 +3799,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // the label text is a fly-to hit target (reference: click a label)
       labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + dimW, h: 14 });
     });
-
-    // ── the craft, over everything they are not behind ──
-    let craftSpots: NamedSpot[] = [];
-    craftTickMs = 60_000;
-    if (craftSeen) {
-      const painted = craftLayer.paint(craftSeen.shown, {
-        c: ctx, view: curveView, timeMs, squeeze: scaleSt.c, pos, atId: flight ? flight.toId : focusId, picked: selectedSite, names: labelsOn, paths: orbitsOn,
-        taken: [...labelRects, ...siteRects.flatMap((s) => (s.label ? [s.label] : []))],
-        radiusM,
-        hidden: (id, x, y, distM) => {
-          if (nearId && distM > nearestOnSphere(pos[id], pos[nearId], radiusM(nearId))) return true;
-          return occludedByNearerDisc({ id, x, y, layoutDistM: distM }, nearId ? occCand.filter((b) => b.id !== nearId) : occCand);
-        },
-      });
-      craftSpots = painted.spots;
-      craftTickMs = tickFor(painted.fastestPxPerS);
-    }
 
     // ── chrome (x=72 clears the page's left button rail; the bottom-left
     // caption slot is free because the parent hides the map-meta overlays
@@ -3928,7 +3827,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const tId = flight ? flight.toId : focusId;
         const dC = flight ? len3(sub(camTrue, posT[flight.toId])) : focus.distM;
         const up = scale3(sub(camPos, pos[tId]), 1 / (len3(sub(camPos, pos[tId])) || 1));
-        if (isCraft(tId)) return `${flight ? "Flying to " : ""}${hudName} · ${fmtSpaceDistance(dC)} away`;
         return `${flight ? "Flying to " : ""}${hudName} · ${fmtSpaceDistance(Math.max(0, dC - pivotR(tId, up)))} up`;
       })();
     ctx.font = spaceFont(13, 600);
@@ -3949,7 +3847,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       for (const id of solidIds) if (solids[id].drew && drawn.find((x) => x.id === id)!.discPx >= 160) credits.push(...globeOf(id)!.credits());
       if (moonPatchDrewThisFrame && moonCreditOn && patchCreditText) credits.push({ text: patchCreditText });
       if (milkyShown > 0.02) credits.push({ text: MILKY_WAY_CREDIT });
-      if (craftSpots.length) credits.push({ text: "Spacecraft positions: NASA/JPL Horizons" });
       const c: SpaceCaption = { credits, trueScale: isTrueScale(scaleSt), squeezePct: Math.round(scaleSt.c * 100), sizeTimes: Math.round(scaleSt.s), sunCap: SUN_SIZE_MULT_CAP };
       const key = JSON.stringify(c);
       if (key !== captionKey) { captionKey = key; opts.onCaption(c); }
@@ -4109,12 +4006,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       },
       labelRects,
       siteRects,
-      craftSpots,
-      tickMs: craftTickMs,
       middle: { x: midX, y: midY },
       view: camView,
       anchor: anchorOut,
-      bodies: drawn.filter((d) => !isCraft(d.id)).map((d) => ({
+      bodies: drawn.map((d) => ({
         id: d.id,
         name: defById.get(d.id)!.name,
         screenX: d.p.x,
@@ -4665,8 +4560,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  by its name, then the nearest disc. */
   const targetAt = (mx: number, my: number, touch: boolean): { site?: string; body?: string } | null => {
     if (!lastState) return null;
-    const spot = spotAt([...lastState.siteRects, ...lastState.craftSpots], mx, my, touch);
-    if (spot) return isCraft(spot.id) ? { body: spot.id } : { site: spot.id };
+    const site = spotAt(lastState.siteRects, mx, my, touch);
+    if (site) return { site: site.id };
     const pad = touch ? 10 : 2;
     for (const lr of lastState.labelRects) {
       if (mx >= lr.x - pad && mx <= lr.x + lr.w + pad && my >= lr.y - pad && my <= lr.y + lr.h + pad) return { body: lr.id };
@@ -4805,12 +4700,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   }
 
   draw(); // first frame: anchor at scale 1/opacity 1 — the seam, untouched
-  askCraft();
 
   return {
     setTime(dateMs: number): void {
       timeMs = dateMs;
-      askCraft();
       draw();
     },
     render(): void {
@@ -4925,20 +4818,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     getBodyCard(id: string): BodyCardInfo | null {
       return bodyCardInfo(id, timeMs);
     },
-    setCraftOn(v: boolean): void {
-      if (v === craftOn) return;
-      craftOn = v;
-      askCraft();
-      lastInputAt = performance.now();
-      kick();
-    },
-    getCraftCard(id: string) {
-      const d = defById.get(id);
-      if (!d?.craft || !craftSaid) return null;
-      const p = positionsNow(timeMs);
-      const card = craftCard(id, craftSaid, len3(sub(p[id], p[anchorDef.id])), len3(sub(p[id], p[d.parentId ?? sunDef.id])), timeMs);
-      return card && { card, symbolUrl: craftGlyphDataURL(craftFacts(id)!.state) };
-    },
     getState(): SpaceFrameState {
       if (!lastState) draw();
       return lastState!;
@@ -4958,7 +4837,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       container.removeEventListener("click", onClick, { capture: true });
       container.removeEventListener("dblclick", onDblClick);
       container.removeEventListener("contextmenu", onContextMenu);
-      craftLayer.dispose();
       spriteCache.clear();
       lutCache.clear();
       upgrade = null;
