@@ -88,7 +88,7 @@ import { publicPython, PublicPythonBusy } from "./publicPython";
 import { engineSentence } from "./engineSentence";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
-import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
+import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources, vesselReachNote } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
 import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, aisSize, aisHeading, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
@@ -897,6 +897,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // down only when nothing delivers; the worldwide source alone is `sources[0]`
       feed_down: (vh.down && !regional.some((r) => r.ok)) || undefined,
       coverage_limited: (vh.down && regional.some((r) => r.ok)) || undefined,
+      reach_note: hit.data.count === 0 ? vesselReachNote(vesselPositions, now) : undefined,
       feed_silent_s: vh.silentMs != null ? Math.round(vh.silentMs / 1000) : undefined,
       last_message_at: vesselLastMsgAt || undefined,
       sources: [

@@ -8,6 +8,7 @@ import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { candidatesAt, decide, decideAgain, decideHeld, withPicked, type Candidate, type Held, type PickMap, type PickedEvent, type TapPick } from "@/lib/tapPick";
 import { outlinePicked } from "@/lib/pickedOutline";
 import { cameraAltitudeKmFromMap, type MapLike } from "@/lib/lod";
+import { oneOf } from "@/lib/layerUnit";
 import { fmtBandHeight } from "@/lib/heightLegend";
 import { getUnits } from "@/lib/units";
 import { PICK_MENU_OBSTACLES, placePickMenu } from "@/lib/pickMenuPlace";
@@ -40,7 +41,7 @@ const eyeKm = (map: MapLibreMap): number | null => {
 /** "Live aircraft, 34k ft up": the height only where the thing's own is known */
 const about = (c: Candidate): string => {
   const h = !c.measured || c.height == null ? "" : c.height < 1 ? "on the ground" : `${fmtBandHeight(c.height, getUnits())} up`;
-  return [c.label === c.layer ? "" : c.layer, h].filter(Boolean).join(", ");
+  return [c.label === c.layer || c.label === oneOf(c.layer) ? "" : c.layer, h].filter(Boolean).join(", ");
 };
 
 export function useTapPick(a: TapPickArgs) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, VESSEL_SILENT_THRESHOLD_MS, AISSTREAM_ENDS_MS, AISSTREAM_AFTER_END_REDIAL_MS, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
+import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, VESSEL_SILENT_THRESHOLD_MS, AISSTREAM_ENDS_MS, AISSTREAM_AFTER_END_REDIAL_MS, aisstreamDialDue, aisstreamNote, withRegionalSources, vesselReachNote } from "./vesselStream";
 
 // KNOWN BROKEN #9: the aisstream websocket connected lazily, only on the
 // first /api/data/vessels request, so every deploy left the vessels layer
@@ -143,4 +143,13 @@ test("withRegionalSources: regional ships keep the layer live and the note says 
   assert.equal(withRegionalSources(live, [fi]), live);
   const key = { status: "awaiting_key", status_note: "x" };
   assert.equal(withRegionalSources(key, [fi]), key);
+});
+
+test("a view with no ships says so when every ship heard is off northern Europe", () => {
+  const now = 1_800_000_000_000, at = now - 60_000;
+  const norway = ["1", { lat: 57.7, lon: 2.2, at }] as const;
+  assert.match(vesselReachNote(new Map([norway]), now)!, /northern Europe/);
+  assert.equal(vesselReachNote(new Map([norway, ["2", { lat: 40.6, lon: -74, at }]]), now), undefined, "ships are heard at New York too");
+  assert.match(vesselReachNote(new Map([norway, ["2", { lat: 40.6, lon: -74, at: now - 3_600_000 }]]), now)!, /northern Europe/, "an hour-old ship is not live");
+  assert.equal(vesselReachNote(new Map(), now), undefined);
 });

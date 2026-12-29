@@ -133,3 +133,17 @@ export function withRegionalSources<T extends { status: string; status_note?: st
   if (base.status !== "down" || !up.length) return base;
   return { status: "live", status_note: `Worldwide ship feed is down. Showing ships only in: ${up.join("; ")}.` };
 }
+
+const REACH_FRESH_MS = 20 * 60_000;
+/** Why a view has no ships while the feeds deliver: every ship heard in the last 20 minutes is off northern Europe
+ *  (measured 2026-12-28: the worldwide source was sending ships there and nowhere else). undefined when ships are
+ *  heard elsewhere too, or none at all: then an empty view is just an empty view, or the feed's own status says it. */
+export function vesselReachNote(positions: ReadonlyMap<string, { lat: number; lon: number; at: number }>, nowMs: number): string | undefined {
+  let north = 0;
+  for (const v of Array.from(positions.values())) {
+    if (nowMs - v.at > REACH_FRESH_MS) continue;
+    if (v.lat < 50 || v.lon < -20 || v.lon > 45) return undefined;
+    north++;
+  }
+  return north ? "Live ships reach us only from northern Europe right now." : undefined;
+}

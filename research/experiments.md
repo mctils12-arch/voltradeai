@@ -128774,3 +128774,10 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome ... the cards should work ui should look correct as a user should", ~20:00 ET) [REPAIR] — 104 of 141 map layers switched on, tapped and read at the owner's window; the small faults it found (v1.0.1922)
+HOW: this branch's build on the live data in Chrome, 1280x551; each layer on, something of it tapped, its card and the list of near things read, off again. Every layer came on and left cleanly, no page error, longest stop 0.6 s.
+FOUND AND FIXED: six camera rows named the missing key to every visitor (now only "waiting for access to the source"); counts named a layer by its code ("5,381 offshore_platforms"; lib/layerUnit.ts gives each its word, tested over the whole registry); a count of nothing had a green dot (now grey, "none right now"); the "sign in to see the tracked planes" sentence was cut into three columns; a card's name was cut after one line (now two); the list of near things and the name under the mouse showed codes or only the layer's name for substations, buoys, trains, shipyards, coal mines, quakes, meteors and river gauges (lib/pickLabels.ts); "date n/a" is "photo date unknown"; a quake's place follows the units setting.
+FOUND, SHIPS: the worldwide ship source is up (99,414 frames since the restart) but sends only ships off northern Europe: 0 between 60 S and 58 N in the Americas and the Atlantic, 29 from 9 W to 100 E, all in the North Sea. Kystverket's own feed is silent. An empty view now says "Live ships reach us only from northern Europe right now." (server/vesselStream.ts vesselReachNote; gone by itself once ships are heard elsewhere).
+STILL OPEN: one storm report that opened no card within 1.6 s; cameras, base maps and grid regions not run yet.
+FALSIFIED BY: a layer row that shows a code or a key's name. ROLLBACK: revert.
