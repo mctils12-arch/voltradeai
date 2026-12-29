@@ -129109,3 +129109,13 @@ FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share
 NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner: "What about more than that just 20"; "if they're static and they don't move, then why redraw them?") [PRODUCT] — The power grid's 165 region files reach the map as 19 sources (v1.0.1993)
+
+**What (client/src/lib/gridSets.ts new).** With every layer on, the grid's region files were 1,162 of the map's 1,353 style layers and 165 of its 282 sources, and MapLibre goes through all of them in every frame, in view or not. Files of one continent that stop at the same zoom are now one source with the same seven layers. It has an address of its own (`vtgrid://`): asked for a tile, it asks the files whose box touches the tile. One file nearly everywhere, whose bytes go through untouched; on a border the pieces are put in one tile. The files stay as they are, nothing is thinned, cut or moved, and each region keeps its own switch: which regions are on is part of the address. The table of files (gridFiles.json) is made by scripts/grid_files.mjs from the dataset manifests; a file it doesn't know is read as before.
+
+**Measured, the owner's browser, 23:01 to 23:10 ET Dec 28, all 296 layers, 3D ground, 1280 x 529 at 1.5, one after the other.** Style layers 1,353 to 345, sources 282 to 138. Frames a second with the map turning 47.9 and 51.3 without, 53.7 and 54.9 with; the page's work 17.9 and 17.7 ms a frame. So most of what the many files cost a frame was gone before (layers with nothing in view are passed over), and this is worth more for the list MapLibre keeps than for a frame. One run each.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the other still layers in sets, one family at a time, only where the opening or the memory shows a gain.
