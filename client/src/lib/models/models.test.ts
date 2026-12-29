@@ -117,7 +117,8 @@ test("aircraft: a relative is said to be one, and an unknown type gets no model"
   assert.equal(rel.exact, false);
   assert.match(airModelLabel("GL6T"), /closest shape .* GL6T; not the real type/);
   assert.match(airModelLabel("FA7X"), /3D model of the Dassault Falcon 7X.*not this aircraft's own colors/);
-  assert.match(airModelLabel("EN48"), /light helicopter.*not the real type/);
+  assert.match(airModelLabel("GAZL"), /Shown as a light helicopter.*not the real type/);
+  assert.match(airModelLabel("EN48"), /Shown as an Enstrom.*not the real type/);
   assert.match(airModelLabel("GLID"), /general glider shape.*not the real type/);
   for (const t of ["", null, undefined, "A225", "ZZZZ"]) assert.equal(airModelFor(t), null);
   assert.match(airModelLabel(""), /no aircraft type/);

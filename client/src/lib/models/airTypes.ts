@@ -242,7 +242,7 @@ const ROWS: Row[] = [
   ["c130", "Lockheed C-130", 29.79, "C130 C30J"],
   ["f16", "Lockheed Martin F-16", 15.06, "F16"],
   ["helil", "light helicopter", 12.94, "", "GAZL S269 B105"],
-  ["helim", "medium twin helicopter", 16.66, "", "B430 AS65 AS32 EC55 EC75 EC25"],
+  ["helim", "medium twin helicopter", 16.66, "", "AS65 AS32 EC55 EC75 EC25"],
   ["a318", "Airbus A318", 31.45, "A318"],
   ["a19n", "Airbus A319neo", 33.84, "A19N"],
   ["a306", "Airbus A300-600", 54.08, "A306 A30B"],
@@ -360,7 +360,7 @@ const ROWS: Row[] = [
   ["c414", "Cessna 414 / 421", 10.29, "C414 C421", "C404 C425 C441 C335 C411"],
   ["pa31", "Piper Navajo", 9.94, "PA31", "PAY1 PAY2 PAY3"],
   ["pa34", "Piper Seneca", 8.72, "PA34"],
-  ["pa44", "Piper Seminole", 8.41, "PA44", "BE76"],
+  ["pa44", "Piper Seminole", 8.41, "PA44", ""],
   ["be60", "Beechcraft Duke", 10.3, "BE60", "B60T"],
   ["da42", "Diamond DA42 Twin Star", 8.56, "DA42"],
   ["da62", "Diamond DA62", 9.17, "DA62"],
@@ -412,6 +412,7 @@ const ROWS: Row[] = [
   ["nh90", "NHIndustries NH90", 19.56, "NH90"],
   ["be10", "Beechcraft King Air 100", 12.17, "BE10"],
   ["rv10", "Van's RV-10", 7.44, "RV10"],
+  ["be76", "Beechcraft Duchess", 8.86, "BE76"],
   ["b222", "Bell 222", 15.2, "B222", "B230 B430"],
   ["en28", "Enstrom F-28 / 280", 11.23, "EN28", "EN48"],
   ["b47g", "Bell 47G", 12.62, "B47G", "KH4"],
@@ -461,5 +462,5 @@ export function airModelLabel(type: string | null | undefined, callsign?: string
         : m.model === "j3" ? "in the yellow nearly all of them left the factory in, not this aircraft's own"
         : "in plain paint, not this aircraft's own colors";
   if (m.exact) return `3D model of the ${m.of}, ${paint}`;
-  return `Shown as a ${m.of}, the closest shape we have to the ${t}; not the real type. Drawn ${paint}`;
+  return `Shown as ${/^(?:[AEIOU]|MD |F-|L-|RV-|SB|H\d)/i.test(m.of) ? "an" : "a"} ${m.of}, the closest shape we have to the ${t}; not the real type. Drawn ${paint}`;
 }
