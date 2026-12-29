@@ -182,7 +182,7 @@ export function trafficHeadline(v: AirportTrafficView, nowMs: number): string {
   // therefore said of what the server HOLDS, with the number, never of the FAA's system. Since 2026-11-21 the server
   // saves its list each minute and reads it back at a start (route field `kept`); the bracketed warning is for a
   // server that does not, and the opened list's source line says what a restart can still lose (restartWords).
-  const held = `${v.searched} program${v.searched === 1 ? "" : "s"} and restriction${v.searched === 1 ? "" : "s"} held from the FAA feed`;
+  const held = `${v.searched} program${v.searched === 1 ? "" : "s"} and restriction${v.searched === 1 ? "" : "s"} held from the traffic-management feed`;
   // with restrictions to list, the same caveat is in the opened list's source line (the control opens it)
   return rest ? `No ground stop or delay program · ${rest}` : `Nothing for ${v.code} among the ${held}${v.kept ? "" : " (the list restarts with the server)"}`;
 }
@@ -190,10 +190,10 @@ export function trafficHeadline(v: AirportTrafficView, nowMs: number): string {
  *  list; it keeps it and read rows back at its last start; it keeps it and had nothing to read back. */
 export function restartWords(v: AirportTrafficView, nowMs: number): string {
   const k = v.kept;
-  if (!k) return "The list starts again when the server restarts: a program sent before then is missing until the FAA sends it again.";
-  const gap = "What the FAA sent while the server was restarting is missing until it is sent again, and a program cancelled then stays listed until its end.";
+  if (!k) return "The list starts again when the server restarts: a program sent before then is missing until it is sent again.";
+  const gap = "What was sent while the server was restarting is missing until it is sent again, and a program cancelled then stays listed until its end.";
   if (k.carried === null || k.savedAtMs === null) {
-    return "The list is saved each minute to be kept across a server restart, but nothing was read back at the last one: a program sent before it is missing until the FAA sends it again.";
+    return "The list is saved each minute to be kept across a server restart, but nothing was read back at the last one: a program sent before it is missing until it is sent again.";
   }
   const at = k.restoredAtMs !== null ? `, read back ${zuluAt(k.restoredAtMs, nowMs)}` : "";
   return `The list is kept across a server restart: ${k.carried} program${k.carried === 1 ? "" : "s"} and restriction${k.carried === 1 ? "" : "s"} carried over the last one (saved ${zuluAt(k.savedAtMs, nowMs)}${at}). ${gap}`;

@@ -223,9 +223,9 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
         {/* FAA LIVE FEEDS ([PRODUCT] 2026-11-20): connections the server holds open, not files on the volume — kept
             apart from the archive list above so a count of "archived streams" stays a count of archives */}
         {feeds ? (
-          <section className="vt-streams-feeds" data-vt-faa-feeds data-state={feeds.view ? (feeds.failed ? "stale" : "ready") : "unreadable"} aria-label="FAA live feeds">
+          <section className="vt-streams-feeds" data-vt-faa-feeds data-state={feeds.view ? (feeds.failed ? "stale" : "ready") : "unreadable"} aria-label="US air traffic feeds">
             <div className="vt-streams-feedshead">
-              <span className="vt-streams-name">FAA live feeds</span>
+              <span className="vt-streams-name">US air traffic feeds</span>
               <span className="vt-filings-sub" data-vt-faa-feeds-say>
                 {feeds.view ? feedsSentence(feeds.view) : "The feed status could not be read just now."}
                 {feeds.view && feeds.failed ? " · the last refresh failed; showing the previous reading" : ""}
@@ -251,9 +251,9 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
               </div>
             ) : null}
             <div className="vt-filings-sub vt-streams-foot">
-              Source: FAA System Wide Information Management (SWIM), read by this server. These are live connections, not archives: no message is stored,
+              Source: the US air traffic system's live message feeds, read by this server. These are live connections, not archives: no message is stored,
               and every count starts again when the server restarts. Only the traffic programs, airport runway reports and flight restrictions still in
-              force are saved, each minute, so those lists are read back after a restart. FAA-sourced data for an aircraft on the FAA's privacy (LADD) list is
+              force are saved, each minute, so those lists are read back after a restart. Filed flight data for an aircraft on the FAA's privacy (LADD) list is
               not served. Status as of {new Date(feeds.at).toISOString().slice(11, 19)}Z.
             </div>
           </section>

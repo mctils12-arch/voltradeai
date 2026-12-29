@@ -411,7 +411,7 @@ export function statusWords(v: FlightRestrictionsView, nowMs: number): string {
   // with rows from the list on the map, "of N held" would mix two sources: the feed's count is said apart
   const held = v.held !== null ? (fromList ? ` (${fromList} from the FAA's public list, ${n - fromList} from the notice feed, which holds ${v.held})` : ` of ${v.held} held`) : "";
   const head = n === 0
-    ? `None in force or starting within 6 hours${v.held !== null ? ` among the ${v.held} held from the FAA notice feed` : ""}`
+    ? `None in force or starting within 6 hours${v.held !== null ? ` among the ${v.held} held from the notice feed` : ""}`
     : `${n - starting} in force, ${starting} starting within 6 hours${held}`;
   const tail = [
     v.cut ? `${v.cut} more not drawn (limit ${FLIGHT_RESTRICTIONS_MAX_FEATURES.toLocaleString("en-US")})` : null,
@@ -511,7 +511,7 @@ export function restrictionCard(r: FlightRestriction, nowMs: number, u: UnitWord
   ].filter((f): f is { label: string; value: string } => !!f);
   const restart = kept
     ? "The server keeps its list across a restart; a cancellation sent while it was restarting is not known, so such a restriction stays listed until its published end."
-    : "The list starts again when the server restarts: a restriction sent before then is missing until the FAA sends it again.";
+    : "The list starts again when the server restarts: a restriction sent before then is missing until it is sent again.";
   return {
     title: `Flight restriction ${r.notice}`,
     subtitle: `${RESTRICTION_KIND_LABEL[r.kind]} · ${periodWords(r, nowMs)}`,
@@ -522,12 +522,12 @@ export function restrictionCard(r: FlightRestriction, nowMs: number, u: UnitWord
       { label: "Upper", value: limitChip(r.maxFl) },
     ],
     facts,
-    sourceTag: "FAA notice feed",
+    sourceTag: "Notice feed",
     body: `${r.text ? `Notice text, as sent:\n${r.text}\n\n` : ""}`
       + (r.minFl === null && r.maxFl === null
       ? "This notice has no index limits; its lower and upper limits are written in its text. "
       : "The lower and upper limits are the notice's index values; they can be wider than the limits written in its text. ")
-      + `FAA notice feed (SWIM FNS NOTAM), as received. ${listOk(list) ? FEED_ROW_WITH_LIST_SENTENCE : NOT_COMPLETE_SENTENCE} ${restart} Displayed as-is; not for flight planning or any operational use.`,
+      + `US notice feed (NOTAMs), as received. ${listOk(list) ? FEED_ROW_WITH_LIST_SENTENCE : NOT_COMPLETE_SENTENCE} ${restart} Displayed as-is; not for flight planning or any operational use.`,
   };
 }
 
