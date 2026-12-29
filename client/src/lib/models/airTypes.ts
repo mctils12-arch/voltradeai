@@ -163,6 +163,7 @@ const ROWS: Row[] = [
   ["lgez", "Rutan Long-EZ", 5.06, "LGEZ", "VEZE COZY"],
   ["e300", "Extra 300", 6.78, "E300", "E200 E230 XA41 XA42 EDGE"],
   ["toba", "Socata TB-10 Tobago", 7.7, "TOBA", "TAMP"],
+  ["rall", "Socata Rallye", 7.24, "RALL"],
   ["trin", "Socata TB-20 Trinidad", 7.71, "TRIN"],
   ["yk52", "Yakovlev Yak-52", 7.75, "YK52", "CJ6 YK50"],
   ["glas", "Glasair", 6.31, "GLAS"],
