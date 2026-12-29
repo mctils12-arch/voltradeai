@@ -12,6 +12,7 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Timing**, node, 1440 x 900 at 2x, drawn on the CPU: at the Moon 5.9 to 7.3 ms a frame, whole solar system 9.6 to 13.3 ms. Nearly all of the difference is strokes, which a browser gives to the graphics chip; the craft code itself is under 0.2 ms.
 - **3D models:** each craft has a slot for one; until its model is in, the symbol shows.
 - **Not checked yet:** whether JPL answers Railway's address (known only once live; until then the switch says the positions have not come in), and a real screen and phone. Positions in the test pictures are made up and say so.
+- **On a phone (owner, 2026-12-29: "any phone in general ... any new updates as well").** Drawn at 320, 360 and 412 px wide: names of craft, sites and bodies ran off the edge. A name now takes the side of its symbol where the screen holds it whole; a planet's line falls back to its name alone. The scale's plate is as wide as its number. Test on a 360 px screen, red before.
 - **Credits registry:** the rows for JPL Horizons, JAXA's notice and the Apollo landers, held back from the page-only releases before this one because datacore/ starts a server deployment.
 ROLLBACK: revert.
 

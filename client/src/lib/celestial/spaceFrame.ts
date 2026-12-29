@@ -277,7 +277,7 @@ import {
 // far-side sites (Chang'e 4/6, LADEE) cull correctly with no gate change.
 import { LUNAR_SITES } from "./lunarMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
-import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
+import { boxesMeet, fitsWindow, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { edgedText, spaceFont } from "./spaceText.js";
 import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
 import { craftBodies, craftCard, craftFacts, layerLine, loadDeepSpace, type CraftDraw } from "./deepSpace.js";
@@ -3709,7 +3709,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           const nameW = ctx.measureText(o.site.mission).width;
           const marks = siteRects.filter((m) => m.id !== o.spot.id).map((m) => ({ x: m.x - 8, y: m.y - 8, w: 16, h: 16 }));
           const over = o.over !== null ? { x: o.spot.x - nameW / 2, y: o.over - 8, w: nameW, h: 15 } : null;
-          const put = over ? (labelBoxes.some((b) => boxesMeet(over, b)) ? null : { box: over, side: undefined }) : placeName(o.spot, GLYPH_HIT_R, nameW, [...labelBoxes, ...marks], siteSides.get(o.site.id));
+          const put = over ? (labelBoxes.some((b) => boxesMeet(over, b)) ? null : { box: over, side: undefined }) : placeName(o.spot, GLYPH_HIT_R, nameW, [...labelBoxes, ...marks], siteSides.get(o.site.id), { w, h });
           if (!put) continue;
           if (put.side) siteSides.set(o.site.id, put.side);
           labelBoxes.push(put.box);
@@ -3839,14 +3839,18 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // reference label typography: bright name, dim real-distance readout
       // (the number is the TRUE camera→body distance — never layout space)
       const name = defById.get(d.id)!.name;
-      const dim = ` · ${fmtSpaceDistance(d.distM)}${extra}${moonsNote}`;
-      const nameW = ctx.measureText(name).width, dimW = ctx.measureText(dim).width;
-      // beside the Moon's own names it goes to the other side of its body, or waits until there is room
-      const onNames = (x: number): boolean => siteBoxes.some((m) => boxesMeet({ x, y: ly - 7, w: nameW + dimW, h: 14 }, m));
-      if (siteBoxes.length && onNames(anchorX)) {
-        anchorX = d.p.x - Math.max(r, 8) - 6 - nameW - dimW;
-        if (onNames(anchorX)) return;
-      }
+      let dim = ` · ${fmtSpaceDistance(d.distM)}${extra}${moonsNote}`;
+      const nameW = ctx.measureText(name).width, fullW = nameW + ctx.measureText(dim).width;
+      // where the Moon's own names or another label are, or the edge of the screen would cut it, it goes to the other side of
+      // its body, then there with its name alone, then where it is cut the least. Where all are taken it waits for room.
+      const right = anchorX, left = d.p.x - Math.max(r, 8) - 6, taken = [...siteBoxes, ...labelRects.map((b) => ({ ...b, y: b.y + 3, h: b.h - 6 }))];   // rows of labels stand 12 px apart
+      const free = ([x, tw]: [number, number]): boolean => !taken.some((m) => boxesMeet({ x, y: ly - 7, w: tw, h: 14 }, m));
+      const sides: [number, number][] = [[right, fullW], [left - fullW, fullW], [right, nameW], [left - nameW, nameW]];
+      const put = sides.find((c) => fitsWindow({ x: c[0], y: ly - 7, w: c[1], h: 14 }, w, h) && free(c)) ?? (d.p.x > 0 && d.p.x < w ? [sides[2], sides[3]].find(free) : undefined);
+      if (!put) return;
+      anchorX = put[0];
+      if (put[1] === nameW) dim = "";
+      const dimW = put[1] - nameW;
       edgedText(ctx, name, anchorX, ly, "rgba(220,230,244,0.95)");
       edgedText(ctx, dim, anchorX + nameW, ly, "rgba(150,164,188,0.95)");
       // the label text is a fly-to hit target (reference: click a label)
@@ -3942,7 +3946,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         scaleBarOut = bar;
         const bx = 16;
         const by = h - 20; // baseline of the bar
-        plate(bx - 6, by - 22, bar.widthPx + 12, 28);
+        plate(bx - 6, by - 22, Math.max(bar.widthPx, ctx.measureText(bar.label).width + 8) + 12, 28);
         ctx.strokeStyle = "rgba(190,206,230,0.75)";
         ctx.lineWidth = 1;
         ctx.beginPath(); // left tick, bottom rule, right tick — the classic bar

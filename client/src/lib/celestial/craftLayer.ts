@@ -201,7 +201,7 @@ export class CraftLayer {
     const taken = p.taken.slice();
     for (const n of names) {
       if (!p.names && n.d.id !== p.picked) continue;
-      const put = placeName(n, CRAFT_HIT_R, c.measureText(n.d.name).width, taken, this.sides.get(n.d.id));
+      const put = placeName(n, CRAFT_HIT_R, c.measureText(n.d.name).width, taken, this.sides.get(n.d.id), v);
       if (!put) continue;
       this.sides.set(n.d.id, put.side);
       taken.push(put.box);

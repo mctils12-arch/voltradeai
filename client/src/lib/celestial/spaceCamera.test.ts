@@ -34,13 +34,13 @@ const W = 1440, H = 900, DEG = Math.PI / 180;
 interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number, button?: number): void; twice(x: number, y: number, shift?: boolean): void; tap(x: number, y: number, type?: string): void; said: { site: string[]; body: string[]; empty: number; views: (SpaceView | null)[]; captions: SpaceCaption[] } }
 /** the stand-in's ground height, metres, and how tall it says a lander stands, CSS px. */
 const ground = { m: 0, tall: 0, tell: () => { /* the Moon says it has changed */ } };
-async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig> {
+async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}, [wide, tall] = [W, H]): Promise<Rig> {
   const { mountSpaceFrame } = await import("./spaceFrame.ts");
   frames = new Map();
   let view: MoonView | null = null;
   const on: Record<string, (e: unknown) => void> = {};
   const said: Rig["said"] = { site: [], body: [], empty: 0, views: [], captions: [] };
-  const box = { clientWidth: W, clientHeight: H, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
+  const box = { clientWidth: wide, clientHeight: tall, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: wide, height: tall }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
   const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
     timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never,
@@ -53,7 +53,7 @@ async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig>
     said, tap: (x, y, pointerType = "mouse") => { on.pointerdown({ pointerId: 9, clientX: x, clientY: y, button: 0 }); on.pointerup({ pointerId: 9 }); on.click({ clientX: x, clientY: y, pointerType, target: null, stopPropagation() { /* */ } }); },
     h, view: () => view!,
     run(ms, each) { for (let t = 0; t < ms; t += 16) { now += 16; const f = [...frames.values()]; frames.clear(); f.forEach((g) => g(now)); each?.(); } },
-    wheel: (deltaY, x = W / 2, y = H / 2) => on.wheel({ deltaY, clientX: x, clientY: y, preventDefault() { /* */ } }),
+    wheel: (deltaY, x = wide / 2, y = tall / 2) => on.wheel({ deltaY, clientX: x, clientY: y, preventDefault() { /* */ } }),
     ptr: (t, id, x, y, button = 0) => on[`pointer${t}`]({ pointerId: id, clientX: x, clientY: y, button }),
     twice: (x, y, shiftKey = false) => on.dblclick({ clientX: x, clientY: y, shiftKey, target: null }),
   };
@@ -389,14 +389,14 @@ const craftRows = (r: number, periodH: number, from: number, to: number, stepS: 
   for (let s = from; s <= to; s += stepS) rows.push([s, r * Math.cos(w * s), r * Math.sin(w * s), 0, -r * w * Math.sin(w * s), r * w * Math.cos(w * s), 0]);
   return rows;
 };
-const far = async (): Promise<Rig> => {
+const far = async (size?: [number, number]): Promise<Rig> => {
   const t0 = Date.UTC(2026, 11, 29, 16), D = 86_400;
   const craft = {
     webb: { t0, gotAt: t0, rows: craftRows(1.5e6, 24 * 180, -90 * D, 90 * D, D) },
     lro: { t0, gotAt: t0, rows: craftRows(1840, 1.97, -7200, 2 * D, 600) },
     voyager1: { t0, gotAt: t0, rows: [[-300 * D, 2.4e10, 0, 5e9, 16, 0, 3], [300 * D, 2.4e10 + 16 * 600 * D, 0, 5e9 + 3 * 600 * D, 16, 0, 3]] },
   };
-  const s = await rig(0, { loadCraft: async () => ({ source: "NASA/JPL Horizons", craft, missing: {} }) } as Partial<SpaceFrameOptions>);
+  const s = await rig(0, { loadCraft: async () => ({ source: "NASA/JPL Horizons", craft, missing: {} }) } as Partial<SpaceFrameOptions>, size);
   await new Promise((f) => setImmediate(f));
   s.run(200);
   return s;
@@ -417,6 +417,25 @@ test("craft far from Earth: close to the Earth they are counted in its name, far
   assert.ok(!st.bodies.some((b) => b.id === "webb"), "a craft is not a body with a disc");
   const earth = st.bodies.find((b) => b.id === "earth")!;
   assert.ok(!earth.behind && Math.abs(earth.screenX - W / 2) < W / 2, "the Earth is in the picture behind it");
+  s.h.dispose();
+});
+
+test("OWNER 2026-12-29 (the phone): on a narrow screen no name is cut by the edge while another side of its symbol has room", async () => {
+  const [w, h] = [360, 780], s = await far([w, h]);
+  let seen = 0;
+  for (const id of ["moon", "webb", "mars", "jupiter", "sun"]) {
+    s.h.flyTo(id); s.run(7000);
+    for (let i = 0; i < 24; i++) {
+      s.wheel(100); s.run(96);
+      const st = s.h.getState(), names = [...st.labelRects, ...st.siteRects.flatMap((r) => (r.label ? [r.label] : [])), ...st.craftSpots.flatMap((c) => (c.label ? [c.label] : []))];
+      for (const n of names) {
+        seen++;
+        const whole = n.x >= 0 && n.x + n.w <= w, tight = n.w > w / 2 - 20;   // a long word in the middle of the screen has no side that holds it
+        assert.ok(whole || tight || n.y < 14 || n.y > h - 28 || n.x > w - 14 || n.x + n.w < 14, `${id} ${i}: ${JSON.stringify(n)}`);
+      }
+    }
+  }
+  assert.ok(seen > 200, `${seen} names`);
   s.h.dispose();
 });
 

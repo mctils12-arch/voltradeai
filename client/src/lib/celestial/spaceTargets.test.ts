@@ -36,3 +36,11 @@ test("a name takes the first clear side of its symbol, keeps the side it had, an
     assert.ok(!boxesMeet(b, { x: 92, y: 92, w: 16, h: 16 }), `${side} is clear of its own symbol`);
   }
 });
+
+test("a name the edge of the screen would cut goes to a side where it is whole, and is cut only where no other side is clear", () => {
+  const phone = { w: 360, h: 780 }, at = (x: number, y: number) => ({ x, y });
+  assert.equal(placeName(at(340, 300), 11, 60, [], undefined, phone)!.side, "left");
+  assert.equal(placeName(at(340, 300), 11, 60, [], "right", phone)!.side, "left", "the side it had doesn't hold it at the edge");
+  assert.equal(placeName(at(20, 300), 11, 60, [{ x: 32, y: 292, w: 60, h: 16 }], undefined, phone)!.side, "left", "nowhere whole: the first clear side");
+  assert.equal(placeName(at(180, 300), 11, 60, [], undefined, phone)!.side, "right");
+});
