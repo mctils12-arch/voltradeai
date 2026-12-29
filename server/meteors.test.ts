@@ -4,8 +4,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
-  parseFireballs, groundHeading, mergeEvents, eventKey,
-  loadStore, saveStore, METEORS_POLL_MS,
+  parseFireballs, groundHeading, entryAngle, mergeEvents, eventKey,
+  loadStore, saveStore, METEORS_POLL_MS, METEORS_URL,
 } from "./meteors";
 
 // real CNEOS rows (probed live 2026-08-13) — the wire format, verbatim
@@ -72,4 +72,35 @@ test("store round-trips through the volume path", () => {
 
 test("poll cadence is provider-polite (4×/day for a ~weekly-event feed)", () => {
   assert.equal(METEORS_POLL_MS, 21_600_000);
+});
+
+test("entryAngle: straight down, grazing and upward vectors at analytic points", () => {
+  // at (0,0) local up = +X in the Earth-fixed frame
+  assert.ok(Math.abs(entryAngle(-1, 0, 0, 0, 0) - 90) < 1e-9, "straight down");
+  assert.ok(Math.abs(entryAngle(0, 1, 0, 0, 0)) < 1e-9, "level (east)");
+  assert.ok(Math.abs(entryAngle(1, 0, 0, 0, 0) + 90) < 1e-9, "straight up: negative, kept signed");
+  assert.ok(Math.abs(entryAngle(-1, 1, 0, 0, 0) - 45) < 1e-9, "45 degrees down, eastward");
+  // at the north pole up = +Z
+  assert.ok(Math.abs(entryAngle(0, 0, -3, 90, 0) - 90) < 1e-9, "down at the pole");
+  assert.ok(Number.isNaN(entryAngle(0, 0, 0, 10, 10)), "a zero vector has no angle");
+});
+
+test("parseFireballs: entry angle and vector speed beside the heading, only where the vector exists", () => {
+  const ev = parseFireballs(FIXTURE);
+  const may = ev.find((e) => e.date.startsWith("2026-05-21"))!;
+  // value produced by this math for the real vector, pinned against refactors
+  assert.equal(may.ent, 36.0);
+  assert.equal(may.vsp, 15.83, "the vector's own speed: within 0.03 km/s of the published 15.8");
+  const aug = ev[0];
+  assert.equal(aug.ent, null, "no vector, no angle");
+  assert.equal(aug.vsp, null);
+  // this fixture row is the 2026-08-13 probe's vector, which NASA has since revised:
+  // as probed it points UPWARD, which the client refuses to draw; it is stored as published
+  const old = ev.find((e) => e.date.startsWith("2025-08-19"))!;
+  assert.ok(old.ent != null && old.ent < 0, `kept signed: ${old.ent}`);
+});
+
+test("the poll asks for the whole catalogue, so archived rows are re-derived too", () => {
+  assert.ok(!/limit=/.test(METEORS_URL), METEORS_URL);
+  assert.ok(METEORS_URL.includes("vel-comp=true"), "the velocity components are what the angle comes from");
 });

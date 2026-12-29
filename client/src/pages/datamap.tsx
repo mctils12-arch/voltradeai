@@ -22,7 +22,7 @@ import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { versioned } from "@/lib/fileVersions";
 import { DeviceStoreRow } from "@/components/DeviceStoreRow";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
-import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
+import { burstsOf, burstStatusNote, entryCounts, entryStatus, METEOR_HEIGHT_NOTE, METEOR_PATH_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
@@ -16780,6 +16780,10 @@ export default function DataMapPage() {
       const altKm = p.alt != null && p.alt !== "null" ? Number(p.alt) : null;
       const velKms = p.vel != null && p.vel !== "null" ? Number(p.vel) : null;
       const hdg = p.hdg != null && p.hdg !== "null" ? Number(p.hdg) : null;
+      const ent = p.ent != null && p.ent !== "null" ? Number(p.ent) : null;
+      const vsp = p.vsp != null && p.vsp !== "null" ? Number(p.vsp) : null;
+      // the way in (lib/meteorBurst/ entryStatus): drawn, refused (the vector contradicts itself) or none
+      const way = altKm != null ? entryStatus({ hdg, ent, vsp, vel: velKms }) : "none";
       const imp = Number(p.imp);
       const sys = getUnits();
       const verdict = meteorCoverageVerdict(tSec, Number(p.la), Number(p.lo));
@@ -16804,6 +16808,10 @@ export default function DataMapPage() {
               (altKm != null
                 ? `On the 3D globe it is ${METEOR_HEIGHT_NOTE}.\n\n`
                 : `NASA published no altitude for this blast, so it is drawn on the ground only.\n\n`) +
+              // the card shows four figures at most, so the entry angle is said here
+              (way === "drawn" ? `It came in ${Math.round(ent as number)}° below the horizon. ${METEOR_PATH_NOTE}\n\n`
+                : way === "refused" ? `NASA's velocity vector for this blast contradicts itself (it points upward, or its speed differs from the published speed by more than 1 km/s), so no entry path is drawn.\n\n`
+                : "") +
               `Coverage links are searches and report browsers, not curated stories.`,
         links: meteorCoverageLinks(String(p.date), Number(p.la), Number(p.lo)),
         dossierKey: `meteor:${p.date}:${Date.now()}`,
@@ -16842,6 +16850,7 @@ export default function DataMapPage() {
             properties: {
               t: ev.t, date: ev.date, e: ev.e, imp: ev.imp, alt: ev.alt,
               vel: ev.vel, hdg: ev.hdg, la: ev.la, lo: ev.lo,
+              ent: ev.ent ?? null, vsp: ev.vsp ?? null,
               color: meteorSeverity(ev.imp).color,
               size: meteorIconSize(ev.e),
             },
@@ -16888,7 +16897,7 @@ export default function DataMapPage() {
         const placed = burstsOf(d);
         setStatus("meteors", "active", pts.features.length,
           `NASA/JPL CNEOS · ${pts.features.length} blasts · ${streaks.features.length} with direction · ` +
-          `${burstStatusNote(placed.bursts.length, placed.unplaced)} · self-archived`);
+          `${burstStatusNote(placed.bursts.length, placed.unplaced, entryCounts(placed.bursts))} · self-archived`);
       } catch {
         if (!stop) setStatus("meteors", "error");
       }

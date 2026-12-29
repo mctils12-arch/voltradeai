@@ -18,12 +18,27 @@
 // heading is the projection of that vector onto the local east/north axes
 // at the event point. Events without a vector get NO heading — the client
 // draws no streak for them (never an invented direction).
+//
+// ENTRY ANGLE (Map Master Prompt 19.5 step 5, open_questions mb1, 2026-12-28):
+// the same vector's local vertical component gives the angle the meteor came
+// in at, below the horizon (`ent`, deg; positive = descending, as a meteor
+// must). It is kept SIGNED, with the vector's own speed (`vsp`), so the client
+// can refuse a vector that contradicts itself (on the live catalogue 5 of 363
+// point upward and 7 disagree with the published speed by more than 1 km/s,
+// the 2018 Bering Sea event among them) instead of drawing it. Gate-1 data
+// check (2026-12-28, 363 vectors): 9/16/27/24/15/7% across 15° bins from
+// grazing to vertical, median 43°, the sin(2θ) shape random arrival
+// directions give (7/18/25/25/18/7%, median 45°).
+// research/meteor_entry_check_2026-12-28.md.
 
 import fs from "fs";
 import path from "path";
 import { archiveBaseDir } from "./datacoreArchive";
 
-export const METEORS_URL = "https://ssd-api.jpl.nasa.gov/fireball.api?limit=500&vel-comp=true";
+// No row limit (2026-12-28): the whole catalogue (~1,000 rows, ~80 KB) comes
+// back each poll, so every archived event's derived fields (ent, vsp) are
+// re-derived from NASA's own numbers, not only the newest 500 rows'.
+export const METEORS_URL = "https://ssd-api.jpl.nasa.gov/fireball.api?vel-comp=true";
 export const METEORS_POLL_MS = 6 * 3_600_000; // 4×/day — events land ~weekly
 /** newest-event age above which the layer must label itself quiet, not
  *  broken (events are sparse: 30 days without one is NORMAL). */
@@ -46,6 +61,26 @@ export interface MeteorEvent {
   /** ground-track heading degrees (direction of travel), or null when the
    *  velocity vector wasn't published — no streak then. */
   hdg: number | null;
+  /** entry angle below the horizon, degrees (positive = descending), from the
+   *  same vector; null when no vector. Rows archived before 2026-12-28 lack
+   *  the field until the next poll re-derives it (read absent as null). */
+  ent?: number | null;
+  /** the vector's own speed, km/s, so the client can check it against `vel`. */
+  vsp?: number | null;
+}
+
+/** Entry angle below the local horizon (deg; +90 = straight down; negative =
+ *  the vector points UP, which no arriving meteor does) from the geocentric
+ *  Earth-fixed velocity at (laDeg, loDeg): asin(-v_up / |v|). NaN for a zero vector. */
+export function entryAngle(
+  vx: number, vy: number, vz: number, laDeg: number, loDeg: number,
+): number {
+  const lam = (loDeg * Math.PI) / 180;
+  const phi = (laDeg * Math.PI) / 180;
+  const vu = Math.cos(phi) * Math.cos(lam) * vx + Math.cos(phi) * Math.sin(lam) * vy + Math.sin(phi) * vz;
+  const sp = Math.hypot(vx, vy, vz);
+  if (!(sp > 0)) return NaN;
+  return (Math.asin(Math.max(-1, Math.min(1, -vu / sp))) * 180) / Math.PI;
 }
 
 /** Ground-track heading (deg, 0=N, 90=E) from the geocentric Earth-fixed
@@ -78,10 +113,17 @@ export function parseFireballs(json: any): MeteorEvent[] {
     const tMs = Date.parse(String(r.date).replace(" ", "T") + "Z");
     if (!Number.isFinite(tMs)) continue;
     let hdg: number | null = null;
+    let ent: number | null = null;
+    let vsp: number | null = null;
     if (r.vx != null && r.vy != null && r.vz != null) {
       const vx = Number(r.vx), vy = Number(r.vy), vz = Number(r.vz);
       if (Number.isFinite(vx) && Number.isFinite(vy) && Number.isFinite(vz)) {
         hdg = Math.round(groundHeading(vx, vy, vz, la, lo) * 10) / 10;
+        const a = entryAngle(vx, vy, vz, la, lo);
+        if (Number.isFinite(a)) {
+          ent = Math.round(a * 10) / 10;
+          vsp = Math.round(Math.hypot(vx, vy, vz) * 100) / 100;
+        }
       }
     }
     out.push({
@@ -93,6 +135,8 @@ export function parseFireballs(json: any): MeteorEvent[] {
       alt: r.alt != null && Number.isFinite(Number(r.alt)) ? Number(r.alt) : null,
       vel: r.vel != null && Number.isFinite(Number(r.vel)) ? Number(r.vel) : null,
       hdg,
+      ent,
+      vsp,
     });
   }
   out.sort((a, b) => b.t - a.t);

@@ -10,6 +10,7 @@ import {
   buildBurstGeometry, burstRadiusM, burstsOf, burstStatusNote, pickBurst, worstCaseBytes,
   BURST_MAX_R_M, BURST_MIN_R_M, BURST_STRIDE, METEOR_BAND_CEIL_M, METEOR_BAND_FLOOR_M,
   METEOR_BURST_LAYER_ID, METEOR_HEIGHT_NOTE, PICK_RADIUS_PX, maxFeatures, vramBudget, type Burst,
+  entryStatus, entryCounts, entryPath, ENTRY_SEGMENTS, ENTRY_TOP_M, ENTRY_SPEED_TOL_KMS, METEOR_PATH_NOTE,
 } from "./meteorBurstModel.ts";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
@@ -157,6 +158,7 @@ test("layer: a payload is only stored; RENDER builds the bursts and fades in; to
   assert.ok(layer.getAlpha() > 0.95, "faded in by a lerp, not an assignment");
   assert.equal(layer.pickAt(10, 10), null, "no pick before the first drawn frame");
   assert.equal(layer.burstScreenPoint(0), null);
+  assert.equal(layer.pathTopScreenPoint(0), null, "EV_ALT has no angle: no path to project");
   assert.equal(liveLayers().some((l) => l.id === METEOR_BURST_LAYER_ID), true);
   layer.setPayload({});
   step(16);
@@ -168,4 +170,73 @@ test("layer: a payload is only stored; RENDER builds the bursts and fades in; to
   layer.setPayload(payload([EV_ALT]));
   step(16);
   assert.equal(layer.getBursts().length, 0, "a disposed layer ignores late payloads");
+});
+
+// ── the way in (open_questions mb1): a dashed path back along NASA's vector ──
+const EV_PATH = { ...EV_ALT, alt: 30, vel: 18.6, vsp: 18.62, hdg: 90, ent: 45 };
+const burstOf = (ev: Record<string, unknown>) => burstsOf(payload([ev])).bursts[0];
+const KM_PER_DEG = 111.195; // on the 6371 km sphere
+
+test("entry: a path only for a consistent vector; a self-contradicting one is refused, never drawn", () => {
+  assert.equal(entryStatus(burstOf(EV_PATH)), "drawn");
+  assert.equal(entryStatus(burstOf(EV_ALT)), "none", "a heading without an angle (an archive row from before the angle) draws no path");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, hdg: null })), "none");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, ent: -40 })), "refused", "a vector pointing up is not a way in");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, ent: 0 })), "refused", "level is not arriving either");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, vsp: 18.6 + ENTRY_SPEED_TOL_KMS + 0.01 })), "refused", "its own speed disagrees with the published one");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, vsp: 18.6 + ENTRY_SPEED_TOL_KMS - 0.01 })), "drawn");
+  assert.equal(entryStatus(burstOf({ ...EV_PATH, vel: null })), "drawn", "no published speed to check against: the angle alone decides");
+  const all = burstsOf(payload([EV_PATH, EV_ALT, { ...EV_PATH, t: 9, ent: -5 }])).bursts;
+  assert.deepEqual(entryCounts(all), { drawn: 1, refused: 1 });
+});
+
+test("entry path: starts at the burst, ends at 100 km, climbs all the way, and comes FROM where the meteor came from", () => {
+  const b = burstOf(EV_PATH);
+  const path = entryPath(b)!;
+  assert.equal(path.length, ENTRY_SEGMENTS + 1);
+  assert.ok(Math.abs(path[0].lon - b.lo) < 1e-9 && Math.abs(path[0].lat - b.la) < 1e-9 && Math.abs(path[0].altM - 30_000) < 1e-3, "burst first");
+  assert.ok(Math.abs(path[ENTRY_SEGMENTS].altM - ENTRY_TOP_M) < 1, `top ${path[ENTRY_SEGMENTS].altM}`);
+  for (let k = 1; k < path.length; k++) assert.ok(path[k].altM > path[k - 1].altM, "climbs");
+  // travelling east (heading 90): it came from the WEST
+  assert.ok(path[ENTRY_SEGMENTS].lon < b.lo, "the path lies behind the direction of travel");
+  // 45 degrees from 30 km to 100 km: about 70 km back (a little less, the ground curves away)
+  const backKm = (b.lo - path[ENTRY_SEGMENTS].lon) * KM_PER_DEG * Math.cos((b.la * Math.PI) / 180);
+  assert.ok(backKm > 62 && backKm < 71, `${backKm.toFixed(1)} km back`);
+  assert.ok(Math.abs(path[ENTRY_SEGMENTS].lat - b.la) < 0.05, "an east-west path stays near its latitude");
+});
+
+test("entry path: straight down stays over the burst; a grazing one runs long; the antimeridian is one piece", () => {
+  const down = entryPath(burstOf({ ...EV_PATH, ent: 90 }))!;
+  for (const q of down) assert.ok(Math.abs(q.lon - EV_PATH.lo) < 1e-6 && Math.abs(q.lat - EV_PATH.la) < 1e-6, "vertical");
+  const graze = entryPath(burstOf({ ...EV_PATH, ent: 5 }))!;
+  assert.ok(Math.abs(graze[ENTRY_SEGMENTS].lon - EV_PATH.lo) > 5, "a 5-degree entry comes in from hundreds of km away");
+  // heading west at 179.9E: it came from the east, past 180, drawn without a jump to -180
+  const wrap = entryPath(burstOf({ ...EV_PATH, lo: 179.9, la: 0, hdg: 270, ent: 20 }))!;
+  for (let k = 1; k < wrap.length; k++) assert.ok(Math.abs(wrap[k].lon - wrap[k - 1].lon) < 5, "no jump across the antimeridian");
+  assert.ok(wrap[ENTRY_SEGMENTS].lon > 180, "kept beside the burst, past 180");
+  assert.equal(entryPath(burstOf({ ...EV_PATH, ent: -3 })), null);
+  assert.equal(entryPath(burstOf(EV_ALT)), null);
+});
+
+test("geometry: a pathed burst adds the dashes, all between the burst and the top, faint at the top", () => {
+  const b = burstsOf(payload([EV_PATH])).bursts;
+  const g = buildBurstGeometry(b);
+  assert.equal(g.verts.length / BURST_STRIDE, 14 + (ENTRY_SEGMENTS / 2) * 8);
+  assert.equal(g.indices.length, 36 + (ENTRY_SEGMENTS / 2) * 12);
+  for (const ix of g.indices) assert.ok(ix < g.verts.length / BURST_STRIDE, "no index past the vertices");
+  const pathAlts: number[] = [], pathAlpha: number[] = [];
+  for (let v = 14; v < g.verts.length / BURST_STRIDE; v++) { pathAlts.push(g.verts[v * BURST_STRIDE + 2]); pathAlpha.push(g.verts[v * BURST_STRIDE + 6]); }
+  assert.ok(Math.min(...pathAlts) >= 30_000 - 1_500 && Math.max(...pathAlts) <= ENTRY_TOP_M + 1_500, "the dashes stay between the burst and the top, give or take the ribbon's half-width");
+  assert.ok(pathAlpha[0] > pathAlpha[pathAlpha.length - 1], "strong at the burst, faint at the top");
+  // the refused and the unpathed add nothing
+  assert.equal(buildBurstGeometry(burstsOf(payload([{ ...EV_PATH, ent: -40 }])).bursts).verts.length / BURST_STRIDE, 14);
+  assert.ok(fitsBudget(worstCaseBytes(), vramBudget), "the worst case still fits with every burst pathed");
+});
+
+test("status note: counts the paths and the refused vectors by name; the card note says what is measured", () => {
+  assert.equal(burstStatusNote(3, 1, { drawn: 2, refused: 1 }),
+    "3 at published burst altitude · 1 altitude not published (ground only) · 2 with entry path (dashed: approximate) · 1 entry vector inconsistent (no path)");
+  assert.equal(burstStatusNote(3, 0, { drawn: 0, refused: 0 }), "3 at published burst altitude");
+  assert.match(METEOR_PATH_NOTE, /approximation/);
+  assert.match(METEOR_PATH_NOTE, /100 km/);
 });

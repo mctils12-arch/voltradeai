@@ -19,7 +19,7 @@ import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { VolumeMesh, VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
 import {
-  buildBurstGeometry, burstsOf, maxFeatures, pickBurst, vramBudget,
+  buildBurstGeometry, burstsOf, entryPath, maxFeatures, pickBurst, vramBudget,
   BURST_STRIDE, METEOR_BURST_LAYER_ID, type Burst,
 } from "./meteorBurstModel.ts";
 
@@ -105,6 +105,15 @@ export class MeteorBurstLayer implements CustomLayerInterface {
   burstScreenPoint(k: number): { x: number; y: number } | null {
     const b = this.bursts[k];
     return b ? this.mesh.screenPoint(b.lo, b.la, b.altM) : null;
+  }
+
+  /** CSS px of the top of burst k's entry path (100 km) as the last frame drew it; null when it has no path. */
+  pathTopScreenPoint(k: number): { x: number; y: number } | null {
+    const b = this.bursts[k];
+    const path = b ? entryPath(b) : null;
+    if (!path) return null;
+    const top = path[path.length - 1];
+    return this.mesh.screenPoint(top.lon, top.lat, top.altM);
   }
 
   /** CSS px of burst k's ground point as the last frame drew it. */

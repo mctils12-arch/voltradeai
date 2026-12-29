@@ -4162,7 +4162,7 @@ const FIXTURES = {
     count: 2, with_direction: 1,
     note: "Fixture: bolides — large meteors that exploded in the atmosphere, published after the fact.",
     events: [
-      { t: 1758931200, date: "2026-09-27", la: 41.2, lo: -95.9, e: 8.4, imp: 8.4, alt: 34.1, vel: 18.6, hdg: 245 },
+      { t: 1758931200, date: "2026-09-27", la: 41.2, lo: -95.9, e: 8.4, imp: 8.4, alt: 34.1, vel: 18.6, hdg: 245, ent: 38.2, vsp: 18.61 },
       { t: 1758585600, date: "2026-09-23", la: -12.4, lo: 132.1, e: 1.2, imp: 1.2, alt: null, vel: null, hdg: null },
     ],
   },
@@ -13576,7 +13576,7 @@ async function main() {
   // altitude): nothing drawn while off; switched on, ONE custom layer holding exactly the one placed burst; tilted, the
   // burst projects ABOVE its ground point on screen (it is really up there); the row counts 1 placed and 1 "altitude not
   // published (ground only)" (never a silent drop and never an invented height); tapping the burst in the air opens the
-  // meteor card saying where it is drawn, inside the window at 1440 and 390; switched off, the custom layer, the seam and
+  // meteor card saying where it is drawn, inside the window at 1440, 390 and 768; switched off, the custom layer, the seam and
   // the registry entry go (Law IV). `--page meteorburst` runs this battery alone.
   if (!only || only === "data" || only === "meteorburst") {
     const mbFailures = [];
@@ -13617,6 +13617,7 @@ async function main() {
       return { layer, seam: !!b, bursts: b ? b.getBursts().length : 0, unplaced: b ? b.getUnplaced() : null,
                alt: b && b.getBursts()[0] ? b.getBursts()[0].altM : null,
                air: b ? b.burstScreenPoint(0) : null, ground: b ? b.groundScreenPoint(0) : null,
+               pathTop: b ? b.pathTopScreenPoint(0) : null,
                alpha: b ? b.getAlpha() : null, renderErrors: b ? b.renderErrors : null };
     });
     // tilted, looking north at the Nebraska fixture blast (41.2N 95.9W, 34.1 km up)
@@ -13648,7 +13649,8 @@ async function main() {
                  top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight), pageOver: document.documentElement.scrollWidth - window.innerWidth };
       });
       mbInfo[`card${w}`] = { title: c?.title };
-      for (const want of ["Meteor blast", "2026-09-27", "On the 3D globe", "peak-brightness altitude", "measured height", "NASA/JPL CNEOS"]) {
+      for (const want of ["Meteor blast", "2026-09-27", "On the 3D globe", "peak-brightness altitude", "measured height", "NASA/JPL CNEOS",
+                          "38° below the horizon", "back up to 100 km", "approximation"]) {
         if (!(c?.text || "").includes(want)) fail(`${w}: the card does not say "${want}"`);
       }
       if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
@@ -13677,6 +13679,12 @@ async function main() {
       mbInfo.row = r1.slice(0, 240);
       if (!r1.includes("1 at published burst altitude")) fail(`the row does not count the placed burst: "${r1.slice(0, 200)}"`);
       if (!r1.includes("1 altitude not published (ground only)")) fail(`the row does not count the event left on the ground: "${r1.slice(0, 200)}"`);
+      // the way in (open_questions mb1): the fixture blast's published vector is self-consistent, so it has a dashed path
+      // up to 100 km, which the row counts and which projects ABOVE the burst when tilted (it climbs away from it)
+      if (!r1.includes("1 with entry path (dashed: approximate)")) fail(`the row does not count the entry path: "${r1.slice(0, 240)}"`);
+      mbInfo.pathTop = st?.pathTop || null;
+      if (!st?.pathTop) fail("the entry path's top did not project (no path built for a consistent vector)");
+      else if (st.air && !(st.pathTop.y < st.air.y)) fail(`tilted, the entry path's top is not drawn above the burst (top y ${Math.round(st.pathTop.y)}, burst y ${Math.round(st.air.y)})`);
       await page.screenshot({ path: path.join(OUT, "data-meteorburst-1440.png") }).catch(() => {});
       const on0 = await demandSample(page);
       mbInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
@@ -13685,6 +13693,9 @@ async function main() {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(1200);
       await tapBurst(390);
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await page.waitForTimeout(1200);
+      await tapBurst(768);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(800);
       await page.keyboard.press("Escape").catch(() => {});
