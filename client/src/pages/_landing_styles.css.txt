@@ -135,6 +135,19 @@
 .vt-landing-root .form-msg { min-height: 22px; font-size: 14px; }
 .vt-landing-root .form-note { font-size: 13px; color: var(--muted); }
 
+/* signed in or not: landing.tsx sets data-account once the site has answered; until then, signed out */
+.vt-landing-root [data-when="in"] { display: none; }
+.vt-landing-root[data-account="in"] [data-when="in"] { display: inline-flex; }
+.vt-landing-root[data-account="in"] [data-when="out"] { display: none; }
+/* api */
+.vt-landing-root .api-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; align-items: center; }
+.vt-landing-root .api-grid .plan-list { margin-top: 0; }
+@media (max-width: 900px) { .vt-landing-root .api-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+/* contact */
+.vt-landing-root .contact-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px 72px; }
+.vt-landing-root .contact-mail { display: inline-flex; align-items: center; min-height: 52px; font-size: clamp(22px, 3vw, 36px); font-weight: 600; letter-spacing: -0.03em; color: var(--alpha-bright); border-bottom: 1px solid var(--hairline-2); }
+.vt-landing-root .contact-mail:hover { border-color: var(--alpha-bright); }
+
 /* data section: live globe behind, counters in front */
 #data-intel { overflow: hidden; background: radial-gradient(ellipse at 77% 34%, #0a1428 0%, #04070f 65%); }
 #data-intel #di-globe { position: absolute; inset: 0; z-index: 0; pointer-events: none; }

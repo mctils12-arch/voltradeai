@@ -149,12 +149,12 @@ export default function PricingPage() {
             lineHeight: 1,
             marginBottom: 20,
           }}>
-            Free for the read.<br/>
-            <span style={{ color: "#4d9fff" }}>Pro for the depth.</span>
+            Some features free.<br/>
+            <span style={{ color: "#4d9fff" }}>Pro for the rest.</span>
           </h1>
           <p style={{ fontSize: 18, color: "#b3c2d8", maxWidth: 600, margin: "0 auto", lineHeight: 1.5 }}>
-            Look up any stock for free. Upgrade for full decision intelligence —
-            tax math, risk monitoring, every variable that matters.
+            You need an account to use VolTradeAI, and some features are free. Pro adds
+            tax math, risk monitoring and the full read on every stock.
           </p>
         </div>
 
@@ -229,14 +229,14 @@ export default function PricingPage() {
           <Tier
             name="Free"
             price="$0"
-            period="forever"
+            period="with an account"
             tagline="Everything you need to look up a stock."
             features={FEATURES_FREE}
-            ctaLabel={me?.authenticated ? (isPro ? "Downgrade in portal →" : "Current plan") : "Sign up free →"}
+            ctaLabel={me?.authenticated ? (isPro ? "Downgrade in portal →" : "Current plan") : "Create an account →"}
             ctaDisabled={me?.authenticated && !isPro}
             ctaSecondary={!isPro}
             onCta={() => {
-              if (!me?.authenticated) navigate("/login");
+              if (!me?.authenticated) navigate("/login?new=1");
               else if (isPro) handleManage();
             }}
           />

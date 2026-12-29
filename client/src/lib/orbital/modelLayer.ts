@@ -22,12 +22,13 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
 import { DRAW_WHOLE, satSizeShare } from '../models/satDesigns.js';
 import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
-import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
+import { FrameProjection, NearFrame, VT_NEAR_GLSL, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, bindNear, customLayerTransition, inDoubles, nearUniforms, type NearUniforms } from '../glElev.js';
 import { SmoothPass } from '../models/smoothPass.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -45,6 +46,7 @@ ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
 ${VT_PROJECT_3D_GLSL}
+${VT_NEAR_GLSL}
 in vec3 a_pos;             // model space, ~[-1.2, 1.2]
 in vec3 a_normal;
 in vec3 a_color;
@@ -76,7 +78,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = vtProject3D(u_anchor.xy, u_anchor.z);
+  vec4 anchor = vtNear3D(vec2(0.0), u_vtRef.z); // the anchor, worked out in doubles (glElev)
   vec3 p = u_rot * a_pos;
   // constant-pixel-size: clip-space offset scaled by w cancels perspective
   gl_Position = anchor + vec4(p.x * u_scaleClip / u_aspect, p.y * u_scaleClip, 0.0, 0.0) * anchor.w;
@@ -164,6 +166,8 @@ export class SatModelLayer implements CustomLayerInterface {
   private aNor = -1;
   private aCol = -1;
   private uAnchor: WebGLUniformLocation | null = null;
+  private uNear: NearUniforms | null = null;
+  private readonly near = new NearFrame();
   private uRot: WebGLUniformLocation | null = null;
   private uScale: WebGLUniformLocation | null = null;
   private uAspect: WebGLUniformLocation | null = null;
@@ -217,6 +221,8 @@ export class SatModelLayer implements CustomLayerInterface {
     // caller holding a `gl`. MapLibre only hands one to onAdd/onRemove/render,
     // so a no-arg teardown is impossible without this.
     this.glRef = gl;
+    // only the wide map shows it: begun now, it is there when the first zoom out needs it
+    beginGlobeProgram(gl, map, MODEL_VERT_SRC, MODEL_FRAG_SRC);
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -402,7 +408,7 @@ export class SatModelLayer implements CustomLayerInterface {
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
 
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.meshDirty = true;
@@ -424,6 +430,11 @@ export class SatModelLayer implements CustomLayerInterface {
     // B1: MapLibre's own globeness through the globe→mercator band (glElev)
     if (this.uProjTrans) gl.uniform1f(this.uProjTrans, customLayerTransition(this.map, pd));
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
+    const exact = inDoubles(this.map, pd), trans = customLayerTransition(this.map, pd);
+    const setAnchor = (p: ModelAnchor) => {
+      if (this.uAnchor) gl.uniform3f(this.uAnchor, p.mercX, p.mercY, p.altMeters);
+      if (this.uNear) bindNear(gl, this.uNear, this.near.aim(exact, trans, p.mercX, p.mercY, p.altMeters));
+    };
 
     const h = gl.drawingBufferHeight || 1;
     const w = gl.drawingBufferWidth || 1;
@@ -462,7 +473,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // past the focus zoom the model grows with the camera, up to a cap
     const px = this.focusPixels();
     if (focused && mesh && anchor && !focusDesign) {
-      if (this.uAnchor) gl.uniform3f(this.uAnchor, anchor.mercX, anchor.mercY, anchor.altMeters);
+      setAnchor(anchor);
       if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, attitude);
       if (this.uScale) gl.uniform1f(this.uScale, ((px / (2 * MODEL_HALF_EXTENT)) * 2) / h);
       const bind = (buf: WebGLBuffer | null, loc: number, data: Float32Array) => {
@@ -502,10 +513,7 @@ export class SatModelLayer implements CustomLayerInterface {
           fb = { pos: mk(m.positions), nor: mk(m.normals), col: mk(m.colors), count: m.vertexCount };
           this.formBuffers.set(mini.form, fb);
         }
-        if (this.uAnchor) {
-          const p = glideMini(mini, dt);
-          gl.uniform3f(this.uAnchor, p.mercX, p.mercY, p.altMeters);
-        }
+        setAnchor(glideMini(mini, dt));
         if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(mini.index * 2.399, 0.35));
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.pos); enableAttrs(this.aPos);
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.nor); enableAttrs(this.aNor);
@@ -532,7 +540,7 @@ export class SatModelLayer implements CustomLayerInterface {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.ringBuffer);
         gl.bufferData(gl.ARRAY_BUFFER, ring, gl.STATIC_DRAW);
       }
-      if (this.uAnchor) gl.uniform3f(this.uAnchor, this.anchor.mercX, this.anchor.mercY, this.anchor.altMeters);
+      setAnchor(this.anchor);
       if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]));
       if (this.uScale) gl.uniform1f(this.uScale, ((RING_PIXELS / MODEL_HALF_EXTENT) * 2) / h);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.ringBuffer);
@@ -563,12 +571,13 @@ export class SatModelLayer implements CustomLayerInterface {
       if (designed.size) this.designs.end(gl2);
       if (focusDesign && anchor) {
         const size = designPixels(px, focusDesign);
-        this.frame.capture(pd, customLayerTransition(this.map, pd));
+        this.frame.capture(exact, trans);
+        const pose = { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio || DRAW_WHOLE.has(focusDesign) };
         this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
           this.designs.begin(gl2, args, this.map);
-          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio || DRAW_WHOLE.has(focusDesign) }, now);
+          this.designs.draw(gl2, focusDesign, pose, now);
           this.designs.end(gl2);
-        });
+        }, this.designs.boxOf(gl2, this.frame, focusDesign, pose));
       }
     }
   }
@@ -590,26 +599,31 @@ export class SatModelLayer implements CustomLayerInterface {
       }
       return sh;
     };
-    const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
-    const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('SatModelLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('SatModelLayer: program link failed: ' + log);
+    let p = takeProgram(gl, MODEL_VERT_SRC(prelude, define), MODEL_FRAG_SRC);
+    if (!p) {
+      const vs = mk(gl.VERTEX_SHADER, MODEL_VERT_SRC(prelude, define));
+      const fs = mk(gl.FRAGMENT_SHADER, MODEL_FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('SatModelLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('SatModelLayer: program link failed: ' + log);
+      }
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
     this.program = p;
     this.cachedVariant = variant;
     this.aPos = gl.getAttribLocation(p, 'a_pos');
     this.aNor = gl.getAttribLocation(p, 'a_normal');
     this.aCol = gl.getAttribLocation(p, 'a_color');
     this.uAnchor = gl.getUniformLocation(p, 'u_anchor');
+    this.uNear = nearUniforms(gl, p);
     this.uRot = gl.getUniformLocation(p, 'u_rot');
     this.uScale = gl.getUniformLocation(p, 'u_scaleClip');
     this.uAspect = gl.getUniformLocation(p, 'u_aspect');

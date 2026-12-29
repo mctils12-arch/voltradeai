@@ -49,6 +49,7 @@ import { archiveBaseDir } from "./datacoreArchive";
 import { FILINGS13F_ARCHIVE_START, archive13FFilings, fetch13FFilingDocs, readTextCapped, type Filing13F } from "./edgar13f";
 import { filingDirUrl, type CompletenessFetch } from "./edgarForm4Completeness";
 import { filingsOfForms, indexSourcesDetail, parseFormIndex, readDailyIndex, type IndexSource } from "./edgarDailyIndex";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, heartbeatDir, zonedParts } from "./jobHeartbeat";
 
 const ET = "America/New_York";
@@ -504,11 +505,18 @@ export async function run13FNight(
 
 let booted = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+let first: ReturnType<typeof setTimeout> | null = null;
 const TICK_MS = 30 * 60_000;
 
-/** 30-minute tick (unref'd; a boot never starts a pass by itself). One pass
- *  per ET morning inside the window; a restart inside the window may run it
- *  again, which is harmless (the pass is idempotent). */
+/** Pure: is this morning's pass over (its state was written on this ET day)? */
+export function filings13fNightDone(nowMs: number, run: Completeness13FRun | null): boolean {
+  const at = run ? Date.parse(run.finished_at) : NaN;
+  return Number.isFinite(at) && zonedParts(at, ET).date === zonedParts(nowMs, ET).date;
+}
+
+/** 30-minute tick (unref'd; first tick about 4 min after boot, firstTick.ts).
+ *  One pass per ET morning inside the window. A pass cut by a restart starts
+ *  again (it is idempotent); a finished one does not. */
 export function boot13FCompleteness(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -521,6 +529,7 @@ export function boot13FCompleteness(env: NodeJS.ProcessEnv = process.env): void 
     const night = zonedParts(nowMs, ET).date;
     if (lastNight === night) return;
     lastNight = night;
+    if (filings13fNightDone(nowMs, readJson<Completeness13FRun>(statePath(env), "state"))) return;
     running = true;
     beat("filings13f_completeness_nightly", "start");
     try {
@@ -532,6 +541,7 @@ export function boot13FCompleteness(env: NodeJS.ProcessEnv = process.env): void 
       running = false;
     }
   };
+  first = scheduleFirstTick("filings13f_completeness_nightly", () => { void tick(); });
   timer = setInterval(() => { void tick(); }, TICK_MS);
   timer.unref?.();
 }
@@ -539,6 +549,7 @@ export function boot13FCompleteness(env: NodeJS.ProcessEnv = process.env): void 
 /** Test-only: stop the tick and allow a fresh boot. */
 export function _reset13FCompletenessForTests(): void {
   if (timer) clearInterval(timer);
-  timer = null;
+  if (first) clearTimeout(first);
+  timer = first = null;
   booted = false;
 }

@@ -398,18 +398,21 @@ export function installLabelUpdateFilter(map: unknown): { stats(): { done: numbe
 
 // ── 6. label placement: catch up when the camera rests ──────────────────────
 
-/** share of a frame that label placement may take with the camera at rest */
-export const PLACEMENT_SHARE_STILL = 0.5;
+/** share of a frame that label placement may take with the camera at rest. It was
+ *  half of a smoothed frame that had placement itself in it: in the second after a
+ *  fast zoom out labels took 70 to 110 ms of each frame with 30 to 45 for all the
+ *  rest (owner's PC, 43 layers, 2026-12-28) */
+export const PLACEMENT_SHARE_STILL = 0.4;
 /** and never longer than this at once, ms */
 export const PLACEMENT_SLICE_MAX_MS = 120;
 /** rounds that are hurried after the camera stops or a tile's labels change */
 const CATCH_UP_ROUNDS = 2;
 const FRAME_CAP_MS = 400; // a hidden tab's pause is not a frame
 
-/** time for placement in one frame; 0 = MapLibre's own 2 ms and no more */
-export function placementSliceMs(frameMs: number, moving: boolean): number {
+/** time for placement in one frame whose other work takes `restMs`; 0 = MapLibre's own 2 ms and no more */
+export function placementSliceMs(restMs: number, moving: boolean): number {
   if (moving) return 0;
-  return Math.min(PLACEMENT_SLICE_MAX_MS, Math.min(FRAME_CAP_MS, Math.max(0, frameMs)) * PLACEMENT_SHARE_STILL);
+  return Math.min(PLACEMENT_SLICE_MAX_MS, Math.min(FRAME_CAP_MS, Math.max(0, restMs)) * PLACEMENT_SHARE_STILL / (1 - PLACEMENT_SHARE_STILL));
 }
 
 interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): void }
@@ -429,7 +432,8 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
   const style = (map as { style?: { _updatePlacement?: (...args: unknown[]) => unknown; pauseablePlacement?: Pauseable; crossTileSymbolIndex?: { addLayer?: AddLayer } } } | null)?.style;
   if (!style || typeof style._updatePlacement !== "function") return () => undefined;
   let camera = "", moving = true, owed = CATCH_UP_ROUNDS;
-  let frameMs = 16; // smoothed time between two frames in a row
+  let restMs = 16; // smoothed time between two frames in a row, without placement's own
+  let spent = 0; // placement's own in the last one
   let lastAt = 0, wantsMore = false;
   const paced: { on: Pauseable | null } = { on: null };
   let stockContinue: Pauseable["continuePlacement"] | undefined;
@@ -437,8 +441,9 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
     const t0 = now();
     const run = stockContinue as Pauseable["continuePlacement"];
     run.apply(this, args);
-    const slice = owed ? placementSliceMs(frameMs, moving) : 0;
+    const slice = owed ? placementSliceMs(restMs, moving) : 0;
     while (!this.isDone() && now() - t0 < slice) run.apply(this, args);
+    spent = now() - t0;
     if (owed && !moving && this.isDone()) owed--;
   };
   const index = style.crossTileSymbolIndex, stockAdd = index?.addLayer;
@@ -452,8 +457,8 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
   const place = function (this: typeof style, ...args: unknown[]): unknown {
     const at = now();
     // only when the last call asked for this frame: otherwise the gap is rest, not work
-    if (wantsMore) frameMs += (Math.min(FRAME_CAP_MS, at - lastAt) - frameMs) * 0.2;
-    lastAt = at;
+    if (wantsMore) restMs += (Math.min(FRAME_CAP_MS, Math.max(0, at - lastAt - spent)) - restMs) * 0.4;
+    lastAt = at; spent = 0;
     const cam = cameraKey(args[0]);
     moving = cam !== camera;
     camera = cam;

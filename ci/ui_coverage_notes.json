@@ -1,6 +1,10 @@
 {
  "_about": "Hand classification for scripts/ui_coverage.py: backend items the client does not reference directly. [status, note]. status: surfaced | partial | missing | plumbing | legacy. Regenerate UI_COVERAGE.md with: python3 scripts/ui_coverage.py --write",
  "routes": {
+  "GET /api/data/aircraft/key": [
+   "surfaced",
+   "The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys)."
+  ],
   "GET /api/data/rivergauges": [
    "surfaced",
    "The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot."
@@ -168,6 +172,10 @@
   "GET /api/news": [
    "legacy",
    "Polygon news passthrough from before the refocus. No page reads it: the News tab reads /api/market/news. It was counted as called by a page until 2026-11-20 because /api/newsletter starts the same way. Removal candidate."
+  ],
+  "GET /api/data/aircraft/track/:hex": [
+   "partial",
+   "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
   ],
   "GET /api/data/polar/status": [
    "plumbing",

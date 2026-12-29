@@ -5,7 +5,8 @@ mercator metres in one real metre there. It returns the parts to draw, and for s
 block can give also a middle point and [(row, faces)]: a face is (solid_tile.py's kind, its corners in metres from that middle
 and above the ground). `wall_kit` names a wall type of client/src/lib/city3d/kits.ts
 made for that building; `bare_roof` keeps the aerial photo off a roof. Heights and shapes are from published descriptions of
-each building; nothing here is measured from, or a copy of, anyone's photo or model.
+each building; nothing here is a copy of anyone's photo or model. One roof, the Scalpel's, is measured: its three corners as
+three credited photos see them (shared/cityPhotoSets.ts).
 """
 import math
 import os
@@ -268,6 +269,18 @@ def leadenhall(b, whole, parts, k):
     return out, c, [(glass, faces)]
 
 
+def scalpel(b, whole, parts, k):
+    """52 Lime Street: a dark glass blade folded along sharp edges. Its roof is one white slope with three corners, 190, 168 and
+    156 m up, and the north side leans back to the edge between the two high ones. The source has it as an upright box."""
+    glass = {**b, "facade_color": "#4a5a63", "facade_material": "glass", "wall_kit": KIT["glass_dark"], "roof_shape": None, "bare_roof": True}
+    nw, sw, se, ne = (-36, 19, 0), (-7, -25, 0), (22, -25, 0), (27, 17, 0)
+    high, mid, low = (-19, 1, 190), (21, -4, 168), (-7, -21, 156)
+    walls = [(nw, sw, low), (nw, low, high), (sw, se, mid), (sw, mid, low), (se, ne, mid), (ne, nw, high), (ne, high, mid)]
+    faces = [(0, facing(list(t), (sum(p[0] for p in t), sum(p[1] for p in t), 1))) for t in walls]
+    roof = [(0, facing([high, low, mid], (0, 0, 1)))]
+    return [(glass, whole, 0, 6)], whole.centroid, [(glass, faces), ({**glass, "facade_color": "#d9dcdc", "facade_material": "metal", "wall_kit": KIT["shed"]}, roof)]
+
+
 def st_pauls(b, whole, parts, k):
     """Portland stone, and the lead dome: a smooth curve with ribs, 85 m up to the stone lantern"""
     stone = {"facade_color": "#d4d1c8", "facade_material": "stone", "wall_kit": KIT["cathedral"]}
@@ -391,6 +404,7 @@ SHAPES = {
     "313f7446-64ca-4905-a0a0-656792d9b100": shard,
     "8d4dfacf-e9c9-4365-93ca-24372344ad0f": gherkin,
     "17479afa-8363-40f3-8acc-6088bbfcd900": leadenhall,
+    "c0d26f63-6900-486a-89f4-f244f0d83f8c": scalpel,
     "551debe5-6bb3-4c63-809d-c861141916dd": st_pauls,
     "e8b13135-30b4-49d6-944f-0dca6cd2cd6d": big_ben,
     "358eb2c0-fa53-4607-a2cb-c2c4ba4e60a9": westminster,

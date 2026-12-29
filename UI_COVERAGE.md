@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 332 | 3 | 2 | 25 | 11 |
+| HTTP routes | 344 | 4 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 302 in `datacore/layers.json` (301 live). The /data layers panel, the legend and
+Map layers: 303 in `datacore/layers.json` (302 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -37,11 +37,12 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
-## Partial (25)
+## Partial (26)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/data/aircraft/estimate/:hex` | `server/aircraftEstimate.ts` | Server-side position ESTIMATE for a plane that stopped reporting. Built for the mobile app (contract section 8). CORRECTED 2026-11-20 (was 'missing'): the web card estimates the selected plane in the browser with the same arithmetic (shared/aircraftEstimate.ts through client/src/lib/air/planeMotion.ts) and marks it an estimate. It does not ask the server, so a watched plane that is not selected gets no estimate. |
+| route | `GET /api/data/aircraft/track/:hex` | `server/aircraftTrackData.ts` | A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps. |
 | route | `GET /api/data/query` | `server/routes.ts` | The query engine (console W4). The analyst pane uses it on the server; there is no direct query box. Placement: none proposed until the analyst pane's use shows a need. |
 | route | `GET /api/data/satellites` | `server/routes.ts` | Server-side satellite catalog (relay-gated: CelesTrak blocks Railway). The map reads CelesTrak from the browser instead. Nothing to place until the relay decision. |
 | probe | `archive` | `server/bot.ts /api/diag/archive` | Archive health per stream. Since 2026-11-20 the Data quality panel lists every archive's files, size, first and newest file (/api/data/archive/stats) and the off-site copy (/api/data/archive/offload-status). What this probe reports beyond those two routes has not been compared field by field; do that before placing anything more. |
@@ -127,10 +128,17 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (376)
+## Surfaced (388)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
+| route | `GET /api/account/profile` | `server/accountProfile.ts` | a page calls it |
+| route | `PATCH /api/account/profile` | `server/accountProfile.ts` | a page calls it |
+| route | `POST /api/account/password` | `server/accountProfile.ts` | a page calls it |
+| route | `POST /api/account/sign-out-others` | `server/accountProfile.ts` | a page calls it |
+| route | `GET /api/account/map-settings` | `server/accountProfile.ts` | a page calls it |
+| route | `PUT /api/account/map-settings` | `server/accountProfile.ts` | a page calls it |
+| route | `DELETE /api/account` | `server/accountProfile.ts` | a page calls it |
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/air-monitors` | `server/airNowMonitors.ts` | a page calls it |
@@ -138,7 +146,6 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/aircraft/daytrace/:hex` | `server/aircraftDayTrace.ts` | a page calls it |
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
-| route | `GET /api/data/aircraft/track/:hex` | `server/aircraftTrackData.ts` | a page calls it |
 | route | `GET /api/data/aircraft/fleet` | `server/aircraftTrackData.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/airport-wx` | `server/airportWx.ts` | a page calls it |
@@ -216,6 +223,10 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/data/hurricanes` | `server/nhcStorms.ts` | a page calls it |
 | route | `GET /api/data/ocean-salinity` | `server/oceanSalinity.ts` | a page calls it |
+| route | `GET /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `POST /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `DELETE /api/account/plane-key` | `server/planeKey.ts` | a page calls it |
+| route | `GET /api/data/aircraft/key` | `server/planeKey.ts` | The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys). |
 | route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage` | `server/portAnchorage.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage/areas` | `server/portAnchorage.ts` | a page calls it |
@@ -228,6 +239,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
 | route | `GET /api/data/airport-diagram/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/public/globe` | `server/publicGlobe.ts` | a page calls it |
 | route | `GET /api/data/replay/chokepoints` | `server/replayChokepoints.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
 | route | `GET /api/data/gnss_cloud` | `server/replayGnss.ts` | a page calls it |
@@ -286,6 +298,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/rivergauges` | `server/routes.ts` | The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot. |
 | route | `GET /api/data/alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/meteors` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/spaceweather/belts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/spaceweather` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/treasury-auctions` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/fleet-utilization` | `server/routes.ts` | a page calls it |

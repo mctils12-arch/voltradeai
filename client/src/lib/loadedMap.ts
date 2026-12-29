@@ -17,7 +17,9 @@
 //     frame. It is given the layers that have a tile in view.
 //  C. styleActiveLayersOnly(): every zoom step evaluated the paint and layout
 //     of every layer. A layer with no tile in view is evaluated when it gets
-//     one, before anything reads it.
+//     one, before anything reads it. And at a zoom it was evaluated at, with
+//     nothing of its own changed and nothing fading, a layer is left as it is:
+//     one layer's new colour made all of them be worked out again.
 //  D. uploadHeightsOnce(): the seafloor relief sent the same height picture to
 //     the graphics chip on every draw. It is sent when it has changed.
 //  E. rememberTileOrder(): five times a frame each source listed and sorted
@@ -31,24 +33,33 @@
 //  I. reuseTileMasks(): the outline of a source's tiles was drawn as a mask
 //     before each source, also when the mask that stood had the same tiles.
 //  J. drapeDrapedOnly(): the tiles of label and icon sources were sorted into
-//     the ground tiles too, though they are never drawn into the ground.
+//     the ground tiles too, though they are never drawn into the ground. And a
+//     source whose tiles stand where they stood isn't sorted again.
 //  G. writeChangedLabels(): after each round of placement (about three a
 //     second) the visibility of every label of every layer was written and
 //     uploaded again. Now a tile's labels are, when one of them changed.
+//     installLabelStage() (./labelStage.ts) does the same and makes it ready
+//     over a few frames; G stands in where that can't be installed.
 //  L. installGroundPictures() (./groundPictures.ts): the ground pictures still
 //     in view are kept, however many a tilted view needs.
 //  M. installIconsTogether() (./iconsTogether.ts): icons with a draw order are
 //     drawn a tile at a time, not one by one.
 //  N. depthsAtHalfSize() (./groundDepth.ts): the 3D ground's unseen depth
 //     picture at half size.
+//  O. skipEmptyLayers() (./emptyLayers.ts): a layer whose source has a tile
+//     here but nothing of that layer in it is passed over, its mask too.
 //
 // NOTHING VISIBLE CHANGES: the same layers are drawn from the same data in the
 // same order. These read MapLibre internals; each does nothing when a piece is
 // missing, and loadedMap.test.ts pins the pieces against the installed source.
 
+import { installLabelStage } from "./labelStage.ts";
+import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
 import { installGroundPictures } from "./groundPictures.ts";
+import { BEFORE_BATCHER } from "./terrainBakeBatcher.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
+import { skipEmptyLayers } from "./emptyLayers.ts";
 
 type Restore = () => void;
 const none: Restore = () => undefined;
@@ -67,6 +78,7 @@ interface StyleLike {
   _layers?: Record<string, LayerLike>;
   tileManagers?: Record<string, ManagerLike>;
   _updatedPaintProps?: Record<string, unknown>;
+  _updatedLayers?: Record<string, unknown>; _updatedSources?: Record<string, unknown>; _changed?: boolean; _globalState?: object; _availableImages?: unknown;
   update?(...args: unknown[]): unknown;
   _updateSources?(...args: unknown[]): unknown;
 }
@@ -194,6 +206,8 @@ export function drawActiveLayersOnly(map: unknown): Restore {
 
 // ── C. evaluate the styling of the layers that have a tile in view ──────────
 
+interface Params { zoom: number; fadeDuration?: number; zoomHistory?: { lastIntegerZoom?: number }; crossFadingFactor?(): number }
+
 export function styleActiveLayersOnly(map: unknown): Restore {
   const style = (map as MapLike | null)?.style;
   const stockUpdate = style?.update, stockSources = style?._updateSources;
@@ -205,6 +219,23 @@ export function styleActiveLayersOnly(map: unknown): Restore {
   const fading = new Set<string>();
   // while style.update runs, a layer without a tile only notes that it is behind
   const later = function (this: LayerLike, ...args: unknown[]): void { last = args; behind.add(this.id); };
+  // What a layer's styling was last worked out from. The zoom, the crossfade of patterns
+  // after a whole zoom level, the images there are and the map's own variables are all
+  // it goes by; a fade of its own goes by the clock and is worked out to its end.
+  interface From { layer: LayerLike; key: string; images: unknown }
+  const done = new Map<string, From>();
+  const nothing = (): void => undefined;
+  const basis = (s: StyleLike, p: Params): string | null => {
+    if (typeof p?.crossFadingFactor !== "function" || !p.zoomHistory) return null;
+    const f = p.crossFadingFactor();
+    return f === 1 ? `${p.zoom} ${p.zoomHistory.lastIntegerZoom} ${p.fadeDuration} ${s._globalState ? JSON.stringify(s._globalState) : ""}` : null;
+  };
+  const note = (s: StyleLike, l: LayerLike, key: string | null) => {
+    if (key === null || l.hasTransition?.()) done.delete(l.id); else done.set(l.id, { layer: l, key, images: s._availableImages });
+  };
+  /** whatever changed in the style says which layers it is about */
+  const named = (s: StyleLike) => { const any = (o?: object) => { for (const _ in o) return true; return false; };
+    return !s._changed || ((any(s._updatedPaintProps) || any(s._updatedLayers)) && !any(s._updatedSources)); };
   const catchUp = (s: StyleLike) => {
     if (!behind.size || !last) return;
     const inView = sourcesInView(s);
@@ -212,7 +243,7 @@ export function styleActiveLayersOnly(map: unknown): Restore {
       const l = s._layers?.[id];
       if (l && !isActive(l, inView)) continue;
       behind.delete(id);
-      if (l) (l.recalculate as (...a: unknown[]) => void)(...last);
+      if (l) { (l.recalculate as (...a: unknown[]) => void)(...last); note(s, l, basis(s, last[0] as Params)); }
     }
   };
   const update = function (this: StyleLike, ...args: unknown[]): unknown {
@@ -220,17 +251,27 @@ export function styleActiveLayersOnly(map: unknown): Restore {
     const inView = sourcesInView(this);
     const skipped: LayerLike[] = [];
     for (const id in this._updatedPaintProps) fading.add(id);
+    const key = basis(this, args[0] as Params), some = key !== null && named(this), worked: LayerLike[] = [];
     for (const id in layers) {
       const l = layers[id] as LayerLike & { paint?: unknown };
       // never evaluated yet (no paint): evaluate it once, other code may read it
-      if (isActive(l, inView) || fading.has(id) || l.paint === undefined || typeof l.recalculate !== "function") { behind.delete(id); continue; }
+      if (isActive(l, inView) || fading.has(id) || l.paint === undefined || typeof l.recalculate !== "function") {
+        const from = some && !behind.has(id) && !fading.has(id) && !this._updatedLayers?.[id] && !l.hasTransition?.() ? done.get(id) : undefined;
+        if (from && from.layer === l && from.key === key && from.images === this._availableImages && l.paint !== undefined && typeof l.recalculate === "function") { l.recalculate = nothing; skipped.push(l); }
+        else { behind.delete(id); worked.push(l); }
+        continue;
+      }
       l.recalculate = later;
       skipped.push(l);
     }
+    let whole = false;
     try {
-      return stockUpdate.apply(this, args);
+      const r = stockUpdate.apply(this, args);
+      whole = true;
+      return r;
     } finally {
       for (const l of skipped) delete l.recalculate; // back to the class's own
+      if (whole) { for (const l of worked) if (layers[l.id] === l) note(this, l, key); } else done.clear();
       for (const id of fading) if (!layers[id]?.hasTransition?.()) fading.delete(id);
     }
   };
@@ -296,7 +337,7 @@ export function uploadHeightsOnce(tile: HeightTile | null | undefined): Restore 
 
 // ── E. the sorted tile list of a source ─────────────────────────────────────
 
-interface OrderedTile { tileID: { key: string }; isRenderable(symbolLayer?: boolean): boolean }
+interface OrderedTile { tileID: { key: string; overscaledZ?: number; canonical?: { x: number; y: number } }; isRenderable(symbolLayer?: boolean): boolean }
 interface OrderedView {
   _tiles?: Record<string, OrderedTile>;
   getRenderableIds?(bearing?: number, symbolLayer?: boolean): string[];
@@ -304,8 +345,9 @@ interface OrderedView {
   deleteTileById?(...a: unknown[]): unknown;
   handleWrapJump?(...a: unknown[]): unknown;
 }
-interface OrderMemo { tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
+interface OrderMemo { coords?: object[]; tiles: OrderedTile[]; ids: object[]; bearing: number; keys: string[]; frame: number }
 interface OrderedManager {
+  transform?: { bearingInRadians?: number };
   _inViewTiles?: OrderedView;
   getRenderableIds?(symbolLayer?: boolean): string[];
   getVisibleCoordinates?(symbolLayer?: boolean): object[];
@@ -320,6 +362,22 @@ export interface TileOrder {
 }
 const noOrder: TileOrder = { restore: none, hold: none, release: none };
 
+/** Labels go from the top of the screen down, so a turn of the map made every
+ *  source sort its tiles again on every frame. A small turn rarely changes the
+ *  order: MapLibre's own comparison, of neighbours only, tells. */
+function turnedSame(v: OrderedView, keys: string[], bearing: number): boolean {
+  const cos = Math.cos(-bearing), sin = Math.sin(-bearing);
+  let z = 0, x = 0, y = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const id = v._tiles?.[keys[i]]?.tileID;
+    if (!id?.canonical || id.overscaledZ === undefined) return false;
+    const { x: cx, y: cy } = id.canonical, X = cos * cx - sin * cy, Y = sin * cx + cos * cy;
+    if (i && (z - id.overscaledZ || Y - y || X - x) > 0) return false;
+    z = id.overscaledZ; x = X; y = Y;
+  }
+  return true;
+}
+
 /** Patch the tile manager's class and the class of its list of tiles in view.
  *  The order depends on which tiles are renderable, their ids and, for labels,
  *  the bearing; with those unchanged the last answer is returned (a copy). */
@@ -329,7 +387,7 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   const mgr = Object.getPrototypeOf(manager) as OrderedManager;
   const proto = Object.getPrototypeOf(view) as OrderedView & { __vtOrder?: true };
   const { getRenderableIds: stock, setTile, deleteTileById, handleWrapJump } = proto;
-  const stockCoords = mgr.getVisibleCoordinates;
+  const stockCoords = mgr.getVisibleCoordinates, stockIds = mgr.getRenderableIds;
   if (proto.__vtOrder || typeof stock !== "function" || typeof stockCoords !== "function" || typeof setTile !== "function"
     || typeof deleteTileById !== "function" || typeof handleWrapJump !== "function") return noOrder;
   // the tiles as an array, until one is added or removed: walking the object
@@ -347,15 +405,15 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
     let slots = memo.get(v);
     if (!slots) memo.set(v, slots = []);
     const slot = symbolLayer ? 1 : 0, m = slots[slot];
-    if (m && (!symbolLayer || m.bearing === bearing)) {
-      if (held && m.frame === frame) return m;
+    if (m) {
+      if (held && m.frame === frame && (!symbolLayer || m.bearing === bearing)) return m;
       let n = 0, same = true;
       for (const t of list) {
         if (!t.isRenderable(symbolLayer)) continue;
         if (m.tiles[n] !== t || m.ids[n] !== t.tileID) { same = false; break; }
         n++;
       }
-      if (same && n === m.tiles.length) { m.frame = held ? frame : -1; return m; }
+      if (same && n === m.tiles.length && (!symbolLayer || m.bearing === bearing || turnedSame(v, m.keys, bearing))) { m.bearing = bearing; m.frame = held ? frame : -1; return m; }
     }
     const tiles = list.filter((t) => t.isRenderable(symbolLayer));
     const keys = tiles.length ? stock.call(v, bearing, symbolLayer) : [];
@@ -369,7 +427,10 @@ export function rememberTileOrder(manager: object | null | undefined): TileOrder
   mgr.getVisibleCoordinates = function (this: OrderedManager, symbolLayer?: boolean): object[] {
     const v = this._inViewTiles, tiles = v?._tiles;
     if (!tiles || typeof this.getRenderableIds !== "function") return stockCoords.call(this, symbolLayer);
-    return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
+    if (this.getRenderableIds !== stockIds) return this.getRenderableIds(symbolLayer).map((id) => tiles[id].tileID);
+    // asked four times a frame for every source; the list handed out is the caller's own to turn round
+    const m = order(v, this.transform?.bearingInRadians ?? 0, symbolLayer);
+    return (m.coords ??= m.keys.map((id) => tiles[id].tileID)).slice();
   };
   proto.__vtOrder = true;
   return {
@@ -450,7 +511,15 @@ export function reuseTileMasks(painter: unknown): Restore {
 
 // ── J. the ground picture is prepared from the sources it is made of ────────
 
-interface DrapeLike { prepareForRender?(style: StyleLike, zoom: number): void }
+type Coords = Record<string, { key: string }[]>;
+interface DrapeLike {
+  prepareForRender?(style: StyleLike, zoom: number): void;
+  terrain?: { tileManager?: TerrainTiles }; _coordsAscending?: Record<string, Coords>; _rttFingerprints?: Record<string, Record<string, string>>;
+  _renderableTiles?: { tileID: { key: string }; rtt: unknown[]; rttFingerprint: Record<string, string | undefined> }[];
+}
+interface DrapedManager extends ManagerLike { getSource?(): { terrainTileRanges?: unknown } | undefined; getState?(): { revision?: unknown } }
+/** what a source had in view last time, and what MapLibre made of it */
+interface Draped { manager: ManagerLike; ids: unknown[]; revision: unknown; coords: Coords; prints: Record<string, string> }
 
 /** J: with terrain on, fills, lines and pictures are drawn into a picture of the
  *  ground. Each frame MapLibre sorts every tile of every source into the ground
@@ -459,18 +528,43 @@ interface DrapeLike { prepareForRender?(style: StyleLike, zoom: number): void }
 export function drapeDrapedOnly(renderToTexture: object | null | undefined): Restore {
   if (!renderToTexture) return none;
   const proto = Object.getPrototypeOf(renderToTexture) as DrapeLike;
-  const stock = proto.prepareForRender;
+  // inside the batcher that decides which pictures wait (terrainBakeBatcher.ts), if it was first
+  const place = (proto.prepareForRender as { [BEFORE_BATCHER]?: { stock: DrapeLike["prepareForRender"] } } | undefined)?.[BEFORE_BATCHER];
+  const stock = place ? place.stock : proto.prepareForRender;
   if (typeof stock !== "function") return none;
+  // Which ground tile a source's tiles lie on, and the text that says whether that
+  // changed, were made again for every source on every frame: 2.7 ms for 130 sources
+  // on the test bench. They are kept while the same tiles stand on the same ground.
+  const kept = new WeakMap<object, { ground: string; by: Map<string, Draped> }>();
   const prepare = function (this: DrapeLike, style: StyleLike, zoom: number): void {
-    const { _order: order, _layers: layers, tileManagers: all } = style;
+    const { _order: order, _layers: layers, tileManagers: all } = style, keys = this.terrain?.tileManager?._renderableTilesKeys;
     if (!order || !layers || !all) return stock.call(this, style, zoom);
-    const some: Record<string, ManagerLike> = {};
+    const ground = keys?.join(), tiles = this.terrain?.tileManager;
+    let k = tiles && kept.get(tiles);
+    if (tiles && ground !== undefined && k?.ground !== ground) kept.set(tiles, (k = { ground, by: new Map() }));
+    const fresh: Record<string, ManagerLike> = {}, still: Record<string, Draped> = {}, seen: Record<string, Pick<Draped, "ids" | "revision">> = {};
     for (const id of order) {
-      const l = layers[id];
-      if (l?.source && DRAPED.has(l.type) && all[l.source]) some[l.source] = all[l.source];
+      const l = layers[id], src = l?.source;
+      if (!src || !DRAPED.has(l.type) || !all[src] || fresh[src] || still[src]) continue;
+      const manager = all[src] as DrapedManager, was = k?.by.get(src);
+      // a picture laid over the ground lies on tiles of its own
+      if (!k || !manager.getVisibleCoordinates || !manager.getState || !manager.getSource || manager.getSource()?.terrainTileRanges) { fresh[src] = manager; continue; }
+      const ids = manager.getVisibleCoordinates(), revision = manager.getState().revision;
+      if (was && was.manager === manager && was.revision === revision && was.ids.length === ids.length && ids.every((c, i) => c === was.ids[i])) still[src] = was;
+      else { fresh[src] = manager; seen[src] = { ids, revision }; }
     }
-    stock.call(this, Object.create(style, { tileManagers: { value: some } }) as StyleLike, zoom);
+    stock.call(this, Object.create(style, { tileManagers: { value: fresh } }) as StyleLike, zoom);
+    const { _coordsAscending: coords, _rttFingerprints: prints } = this;
+    if (!k || !coords || !prints) return;
+    for (const src in seen) if (coords[src] && prints[src]) k.by.set(src, { manager: fresh[src], ...seen[src], coords: coords[src], prints: prints[src] });
+    const at = new Map((this._renderableTiles ?? []).map((t) => [t.tileID.key, t]));
+    for (const src in still) {
+      const s = still[src];
+      coords[src] = s.coords; prints[src] = s.prints;
+      for (const key in s.prints) { const t = at.get(key); if (t && t.rttFingerprint[src] !== s.prints[key]) t.rtt = []; }
+    }
   };
+  if (place) { place.stock = prepare; return () => { if (place.stock === prepare) place.stock = stock; }; }
   proto.prepareForRender = prepare;
   return () => { if (proto.prepareForRender === prepare) proto.prepareForRender = stock; };
 }
@@ -668,7 +762,7 @@ interface HeightView { getAllTiles?(): HeightTile[] }
 export function installLoadedMap(map: unknown): Restore {
   const m = map as MapLike | null;
   if (!m?.style || !m.painter) return none;
-  const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter)];
+  const undo: Restore[] = [styleActiveLayersOnly(map), drawActiveLayersOnly(map), rememberLabelTiles(map), reuseTileMasks(m.painter), skipEmptyLayers(m.painter)];
   let ground: ReturnType<typeof terrainDataOnce> | null = null;
   let terrain = false, heights = false, labels = false, icons = false, order: TileOrder | null = null;
   const painter = m.painter, stock = painter.render;
@@ -680,7 +774,12 @@ export function installLoadedMap(map: unknown): Restore {
     }
     if (!labels) {
       const st = m.style as LabelStyle | undefined;
-      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) { labels = true; undo.push(writeChangedLabels(st)); }
+      if (st?.placement && Object.keys(st.crossTileSymbolIndex?.layerIndexes ?? {}).length) {
+        labels = true;
+        undo.push(installLabelWrite(st.placement));
+        const stage = installLabelStage(st); // it compares each tile's lists itself, so G is not needed beside it
+        undo.push(stage.on ? stage.undo : writeChangedLabels(st));
+      }
     }
     if (!heights) for (const id in m.style?.tileManagers) {
       const tm = m.style!.tileManagers![id] as ManagerLike & { _source?: { type?: string } };
