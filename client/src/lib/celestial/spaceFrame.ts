@@ -2825,7 +2825,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     moonGlobeBusy = moonGlobe.render(view, {
       realistic, sunlit,
       mapLight: realistic ? approachLitBlend(d.layoutDistM, R) : 1,
-    }, moonScale);
+    }, moonScale, !inLoop);
     const cv = moonGlobe.canvas;
     const sw = Math.max(1, Math.round(cv.width * moonScale));
     const sh = Math.max(1, Math.round(cv.height * moonScale));
@@ -4121,7 +4121,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   }
 
   // ── rAF only while something moves — idle frames cost nothing ──
-  let rafId = 0;
+  let rafId = 0, inLoop = false;
   let lastInputAt = 0;
   function kick(): void {
     if (rafId || disposed || exited) return;
@@ -4147,7 +4147,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // focusOff == focusOffTarget so this is a no-op mid-pan.
       if (!flight) { advanceZoomEase(); goRound(); easeTurn(); }
       easeMiddle();
-      draw();
+      inLoop = true;
+      try { draw(); } finally { inLoop = false; }
       const coasting = Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG;
       // sky fades (milky/star ease) + skyRenderPending (progressive panorama
       // build) + zoomEaseActive (smooth zoom-to-cursor easing to rest)
@@ -4156,7 +4157,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         rafId = requestAnimationFrame(loop);
       } else {
         lastLoopAt = 0;
-        if (moonGlobeDrew && moonScale < 1) { moonScale = 1; draw(); }   // at rest: every pixel
+        if (moonGlobeDrew && moonGlobe && (moonScale < 1 || moonGlobe.stats().plain)) { moonScale = 1; draw(); }   // at rest: every pixel, and smooth edges
       }
     };
     rafId = requestAnimationFrame(loop);
