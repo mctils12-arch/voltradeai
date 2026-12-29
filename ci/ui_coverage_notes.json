@@ -1,6 +1,10 @@
 {
  "_about": "Hand classification for scripts/ui_coverage.py: backend items the client does not reference directly. [status, note]. status: surfaced | partial | missing | plumbing | legacy. Regenerate UI_COVERAGE.md with: python3 scripts/ui_coverage.py --write",
  "routes": {
+  "GET /api/data/rivergauges": [
+   "surfaced",
+   "The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot."
+  ],
   "GET /api/_admin/security-stats": [
    "plumbing",
    "operator token only; not a user feature"
@@ -12,10 +16,6 @@
   "GET /api/data/aircraft/estimate/:hex": [
    "partial",
    "Server-side position ESTIMATE for a plane that stopped reporting. Built for the mobile app (contract section 8). CORRECTED 2026-11-20 (was 'missing'): the web card estimates the selected plane in the browser with the same arithmetic (shared/aircraftEstimate.ts through client/src/lib/air/planeMotion.ts) and marks it an estimate. It does not ask the server, so a watched plane that is not selected gets no estimate."
-  ],
-  "GET /api/data/aircraft/fleet": [
-   "partial",
-   "Past flights for saved tail numbers. Built for the mobile app (docs/aircraft_app_data_contract.md, section 4). CORRECTED 2026-11-20 (was 'missing'): the web flight card lists the same flight objects for one plane through /api/data/aircraft/trips/:hex. What the web lacks is the all-saved-tails view in one answer. Whether the app shows it cannot be checked from this repository."
   ],
   "POST /api/auth/reset-request": [
    "legacy",
@@ -168,10 +168,6 @@
   "GET /api/news": [
    "legacy",
    "Polygon news passthrough from before the refocus. No page reads it: the News tab reads /api/market/news. It was counted as called by a page until 2026-11-20 because /api/newsletter starts the same way. Removal candidate."
-  ],
-  "GET /api/data/aircraft/track/:hex": [
-   "partial",
-   "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
   ],
   "GET /api/data/polar/status": [
    "plumbing",

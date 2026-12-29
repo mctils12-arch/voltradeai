@@ -1,6 +1,8 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, cp } from "fs/promises";
+import { rm, readFile, cp, writeFile } from "fs/promises";
+import { computeFileVersions } from "./fileVersions";
+import { precompress } from "./precompress";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times. Only names in package.json can matter here
@@ -20,6 +22,19 @@ async function buildAll() {
 
   console.log("building client...");
   await viteBuild();
+
+  // The plane app's own page (/planeapp/), built apart from the main site into
+  // dist/public/planeapp so neither one's file names change when the other does.
+  // After the client build, because that one empties dist/public.
+  console.log("building plane app...");
+  await viteBuild({ configFile: "vite.planeapp.config.ts" });
+
+  // The on-device map store's worker (client/src/sw.ts): one small file at the
+  // site's root, because a worker only covers addresses below its own.
+  await esbuild({ entryPoints: ["client/src/sw.ts"], bundle: true, minify: true, format: "iife", platform: "browser", target: "es2020", outfile: "dist/public/sw.js", logLevel: "info" });
+  await writeFile("dist/file-versions.json", JSON.stringify(computeFileVersions(process.cwd())));
+  const br = await precompress("dist/public");
+  console.log(`compressed ${br.files} text files: ${(br.from / 1e6).toFixed(1)} MB -> ${(br.to / 1e6).toFixed(1)} MB`);
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
@@ -48,6 +63,12 @@ async function buildAll() {
     // on every build — silenced here, deliberately, for that one known site.
     logOverride: { "empty-import-meta": "silent" },
   });
+
+  // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
+  // and so is the night step that makes a day file (server/skyNight.ts), with its reading thread
+  for (const [from, to] of [["skyReader", "sky-reader"], ["skyNightJob", "sky-night"], ["skyBuildWorker", "sky-worker"]]) {
+    await esbuild({ entryPoints: [`server/${from}.ts`], platform: "node", bundle: true, format: "cjs", outfile: `dist/${to}.cjs`, define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+  }
 
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo

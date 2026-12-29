@@ -16,6 +16,7 @@ import {
 } from "./flightPlans";
 import { SwimPlanStore, parseSfdpsMessages, type StoredSwimPlan } from "./swimSfdps";
 import { LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
 import { densifyPlan, haversineNm, type PlanPoint } from "../shared/flightPlanGeometry";
 
 // ── fixtures: live adsb.lol route files (captured 2026-09-28) ───────────────
@@ -466,7 +467,7 @@ test("contract: FILED_FAA outranks every prediction", async () => {
   const r = await resolveFlightPlan(q({ callsign: "SKW5000", lat: "36.2", lon: "-120.1" }), ctxWith({ routes: { SKW5000: KSFO_KLAX }, swim }));
   assertContract(r);
   assert.equal(r.source, "FILED_FAA");
-  assert.equal(r.label, "FILED — FAA SWIM flight plan KSFO→KLAX");
+  assert.equal(r.label, "FILED — US flight plan KSFO→KLAX");
   assert.equal(r.pathEstimated, false);
   assert.equal(r.cruiseAltFt, 24000);
   assert.equal(r.cruiseAltEstimated, false);
@@ -503,6 +504,13 @@ test("FAA LADD aircraft: the SWIM-filed plan is withheld, predictions still work
   const open = await resolveFlightPlan(q({ callsign: "SKW5000", lat: "36.2", lon: "-120.1" }), { ...base, isLadd: () => false });
   assert.equal(open.source, "FILED_FAA");
   assert.equal(open.privacy, undefined);
+
+  // held back until the FAA's own list is in place (filedPlanPrivacy.ts): the same prediction, its own reason, no LADD claim
+  const held = await resolveFlightPlan(q({ callsign: "SKW5000", lat: "36.2", lon: "-120.1" }), { ...base, isLadd: () => false, holdPlan: () => true });
+  assert.equal(held.source, "ROUTE_DB_PREDICTED");
+  assert.ok(held.honesty.includes(PLAN_HELD_NOTE));
+  assert.equal(held.privacy, undefined);
+  assert.equal(held.planHistory, undefined);
 
   // LADD with nothing else to show: NONE, still explained
   const none = await resolveFlightPlan(q({ callsign: "NOROUTE1", lat: "36.2", lon: "-120.1" }), { ...ctxWith({ swim }), isLadd: () => true });
@@ -635,7 +643,7 @@ test("corridor (v1.0.1072): a 1-fix route text between the filed airports is dra
   assert.equal(r.source, "FILED_FAA");
   assert.equal(r.pathEstimated, false, "the path runs through the filed fix, not a great circle");
   assert.equal(r.routeKind, "corridor");
-  assert.equal(r.label, "FILED — FAA SWIM flight plan KSFO→KLAX (route text names 1 fix; legs between them drawn direct)");
+  assert.equal(r.label, "FILED — US flight plan KSFO→KLAX (route text names 1 fix; legs between them drawn direct)");
   assert.match(r.honesty, /corridor between the filed airports/);
   assert.equal(r.deviation.state, "UNKNOWN", "a 1-2 fix path is too coarse to call OFF_PLAN against");
   assert.equal(r.originalPoints, null);

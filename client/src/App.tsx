@@ -146,6 +146,8 @@ function AppShell() {
     <Switch>
       <Route path="/" component={LandingPage} />
       <Route path="/login" component={LoginRoute} />
+      {/* the address in the password e-mail; without this route it fell through to the front page */}
+      <Route path="/reset" component={LoginRoute} />
       <Route path="/pricing" component={PricingPage} />
       <Route path="/about" component={AboutPage} />
       <Route path="/newsletter/:slug" component={NewsletterIssuePage} />

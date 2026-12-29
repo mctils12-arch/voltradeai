@@ -23,7 +23,11 @@ import type {
   Map as MapLibreMap,
 } from 'maplibre-gl';
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
-import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
+import { modelRotation } from './craftPose.js';
+import { cssPixelRatio } from '../models/craftField.js';
+import { SatMeshes, noseForward, satViewElevation, satViewYaw } from '../models/satMesh.js';
+import { FrameProjection, VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
+import { SmoothPass } from '../models/smoothPass.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -99,6 +103,16 @@ export const MODEL_PIXELS = 72;
 export const MODEL_MAX_PIXELS = 1600;
 /** On-screen size of an O6-2 auto-3D mini (browse-zoom form, not focused). */
 export const MINI_PIXELS = 34;
+/** Same for a mini drawn as its own design: solar wings take most of the
+ *  width, so it needs a little more room to read. */
+export const DESIGN_MINI_PIXELS = 58;
+/** A design's px is its whole wing span, a class form's roughly its body:
+ *  this evens the two out, so the real shape never looks smaller. */
+const DESIGN_SPAN = 1.9;
+/** Focused size up to which the light mesh is enough. */
+const LIGHT_MESH_PX = 60;
+/** GPU memory for the designed models; the least recently drawn go first. */
+const MESH_BUDGET_MB = 16;
 /** Focus ring RADIUS in px — drawn at the anchor's rendered altitude. */
 export const RING_PIXELS = 17;
 /** Model-space half-extent the meshes are built to (model3d contract). */
@@ -109,9 +123,22 @@ export interface MiniModel {
   mercX: number;
   mercY: number;
   altMeters: number;
+  /** per second, for the glide between passes */
+  velX?: number;
+  velY?: number;
+  velAlt?: number;
   form: FormKind;
+  /** model id under /models (lib/models/satDesigns); drawn instead of the
+   *  class form once it has loaded. */
+  design?: string | null;
   /** stable per-object index → deterministic static orientation. */
   index: number;
+}
+
+/** Where a mini is `dt` seconds after its fix, moved as the dots' shader moves the dots. */
+export function glideMini(m: MiniModel, dt: number): { mercX: number; mercY: number; altMeters: number } {
+  const x = m.mercX + (m.velX ?? 0) * dt;
+  return { mercX: x - Math.floor(x), mercY: Math.min(1, Math.max(0, m.mercY + (m.velY ?? 0) * dt)), altMeters: m.altMeters + (m.velAlt ?? 0) * dt };
 }
 
 export class SatModelLayer implements CustomLayerInterface {
@@ -139,10 +166,17 @@ export class SatModelLayer implements CustomLayerInterface {
   private uProjFallback: WebGLUniformLocation | null = null;
 
   private mesh: Mesh | null = null;
-  private realMesh: Mesh | null = null;
   private meshDirty = false;
   private form: FormKind | null = null;
+  private sizeZoom: number | null = null;
   private anchor: ModelAnchor | null = null;
+  private course: number | null = null;
+  /** the followed craft's design, null = class form only */
+  private design: string | null = null;
+  private readonly designs = new SatMeshes(MESH_BUDGET_MB);
+  private readonly smooth = new SmoothPass();
+  private readonly frame = new FrameProjection();
+  private readonly wake = (): void => { this.map?.triggerRepaint(); };
   // SELF-HEALING failures (stability audit 2026-07-20; the flightTrackLayer
   // pattern — see satLayer for the full rationale): drop GL objects on a
   // throw, count a streak, re-arm on fresh anchors/minis from the worker.
@@ -151,9 +185,10 @@ export class SatModelLayer implements CustomLayerInterface {
 
   // O6-2 minis: class forms drawn at browse zoom without a click. Static
   // per-form GPU buffers (uploaded once), one small uniform-anchored draw
-  // per mini, NO self-repaint (minis move only when the worker tick
-  // replaces them — static orientation, no tumble animation).
+  // per mini, NO self-repaint: they glide with the dots they stand on, in the
+  // frames the point layer asks for (static orientation, no tumble animation).
   private minis: MiniModel[] = [];
+  private miniGlideSec: () => number = () => 0;
   private formBuffers = new Map<FormKind, { pos: WebGLBuffer; nor: WebGLBuffer; col: WebGLBuffer; count: number }>();
   // O6 ring fix: the focus ring is drawn HERE, at the anchor's rendered
   // (altitude-projected) position — the old geojson circle sat at the
@@ -183,6 +218,7 @@ export class SatModelLayer implements CustomLayerInterface {
       gl.deleteBuffer(fb.pos); gl.deleteBuffer(fb.nor); gl.deleteBuffer(fb.col);
     }
     this.formBuffers.clear();
+    this.designs.dropGl(gl); this.smooth.dropGl(gl);
     if (this.ringBuffer) gl.deleteBuffer(this.ringBuffer);
     this.ringBuffer = null;
     this.program = null;
@@ -205,11 +241,15 @@ export class SatModelLayer implements CustomLayerInterface {
     this.map = null;
   }
 
-  /** O6-2: replace the auto-3D minis (empty/null clears). */
-  setMinis(minis: MiniModel[] | null): void {
+  /** O6-2: replace the auto-3D minis (empty/null clears). `glideSec` is the point
+   *  layer's own clock (SatLayer.getGlideSec): the forms used to move once a second,
+   *  when a pass landed, over dots that never stopped. */
+  setMinis(minis: MiniModel[] | null, glideSec?: () => number): void {
+    const drew = this.minis.length > 0;
     this.minis = minis ?? [];
+    if (glideSec) this.miniGlideSec = glideSec;
     this.failStreak = 0; // fresh data re-arms rendering after transient GL failures
-    this.map?.triggerRepaint();
+    if (drew || this.minis.length) this.map?.triggerRepaint(); // none before, none now: the same picture
   }
 
   getMiniCount(): number {
@@ -231,25 +271,19 @@ export class SatModelLayer implements CustomLayerInterface {
     return this.form;
   }
 
-  /** O5-3b: a REAL model of the followed unit (decoded .vtm from a verified
-   *  public asset — see lib/orbital/realMesh). Takes precedence over the
-   *  class-representative form while set; null falls back to the form.
-   *  Callers clear this when the follow target changes so one satellite's
-   *  real model can never appear on another. */
-  setRealMesh(mesh: Mesh | null): void {
-    if (mesh === this.realMesh) return;
-    this.realMesh = mesh;
-    this.meshDirty = true;
+  /** The followed craft's design (lib/models/satDesigns), a model id under
+   *  /models. It takes the class form's place as soon as it has loaded; a
+   *  failed download leaves the form. Set on every new follow target, so one
+   *  satellite's model can never appear on another. */
+  setDesign(model: string | null): void {
+    if (model === this.design) return;
+    this.design = model;
+    this.failStreak = 0;
     this.map?.triggerRepaint();
   }
 
-  getRealMesh(): Mesh | null {
-    return this.realMesh;
-  }
-
-  /** The mesh render() actually draws: real model first, then the form. */
-  getActiveMesh(): Mesh | null {
-    return this.realMesh ?? this.mesh;
+  getDesign(): string | null {
+    return this.design;
   }
 
   /** The followed satellite's live position (null = not following).
@@ -262,8 +296,46 @@ export class SatModelLayer implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
+  /** The way the craft flies (compass degrees): it then stands in the picture
+   *  as it does over the Earth, so turning, tilting and going under it show
+   *  its other sides. Null = the old three-quarter pose. */
+  setCourse(deg: number | null): void {
+    this.course = deg;
+  }
+
   getAnchor(): ModelAnchor | null {
     return this.anchor;
+  }
+
+  /** The zoom the model is sized from while the satellite camera holds the
+   *  view (null = the map's own). MapLibre's zoom carries a cos(latitude)
+   *  factor, so at a fixed distance it swings by a whole level as the craft
+   *  crosses latitudes and the model would swell and shrink with it. */
+  setSizeZoom(z: number | null): void {
+    this.sizeZoom = z;
+  }
+
+  /** the followed craft's size in the canvas's own pixels, before a design's wing span */
+  private focusPixels(): number {
+    const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
+    return Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+  }
+
+  /** Half of what is drawn of the followed craft, page px: what a finger can hit. 0 = nothing followed. It never claims
+   *  the whole view: however close the camera is, there is somewhere to tap off it. */
+  focusRadiusPx(): number {
+    const c = this.map?.getCanvas();
+    if (!this.anchor || !c) return 0;
+    if (!this.design && !this.mesh) return RING_PIXELS;
+    const w = c.clientWidth || 1, h = c.clientHeight || 1, ratio = (c.width || w) / w;
+    return Math.min((this.focusPixels() * (this.design ? DESIGN_SPAN : 1)) / 2 / ratio, 0.35 * Math.min(w, h));
+  }
+
+  /** Half the drawn size of a small form, page px; null when this one is drawn as a plain mark. */
+  miniRadiusPx(index: number): number | null {
+    const m = this.minis.find((x) => x.index === index), c = this.map?.getCanvas();
+    if (!m) return null;
+    return m.design ? DESIGN_MINI_PIXELS / 2 : MINI_PIXELS / 2 / ((c?.width || 1) / (c?.clientWidth || c?.width || 1));
   }
 
   getRenderFailed(): boolean {
@@ -288,12 +360,13 @@ export class SatModelLayer implements CustomLayerInterface {
     this.bufPos = this.bufNor = this.bufCol = null;
     this.formBuffers.clear();
     this.ringBuffer = null;
-    this.meshDirty = this.getActiveMesh() != null;
+    this.designs.dropGl(gl ?? null); this.smooth.dropGl(gl ?? null);
+    this.meshDirty = this.mesh != null;
   }
 
   render(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (this.failStreak >= SatModelLayer.MAX_FAIL_STREAK) return;
-    const focused = !!(this.anchor && this.getActiveMesh());
+    const focused = !!(this.anchor && (this.design || this.mesh));
     // an anchor with NO mesh (unknown class) still draws the focus RING
     if (!this.anchor && this.minis.length === 0) return; // nothing to draw → zero cost, no repaint
     try {
@@ -312,6 +385,15 @@ export class SatModelLayer implements CustomLayerInterface {
   }
 
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput, focused: boolean): void {
+    // which craft can be drawn as their own design this frame; the rest keep
+    // the class form while a model downloads
+    const gl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext ? gl : null;
+    const wanted = !!(this.anchor && this.design) || this.minis.some((m) => m.design);
+    const lit = wanted && gl2 && this.designs.prepare(gl2, args, this.map, this.wake) ? gl2 : null;
+    const focusDesign = lit && this.anchor && this.design && this.designs.ready(this.design, this.wake) ? this.design : null;
+    const designed = new Set<MiniModel>();
+    if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
+
     const sd = args.shaderData;
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
@@ -354,19 +436,26 @@ export class SatModelLayer implements CustomLayerInterface {
     // doing the rotating"): the model holds still in space; rotating/
     // pitching the MAP views it from a different side. No animation, no
     // self-repaint — the map repaints during gestures anyway. ──
-    const mesh = this.getActiveMesh();
+    const mesh = this.mesh;
     const anchor = this.anchor;
-    if (focused && mesh && anchor) {
+    const bearingRad = ((this.map?.getBearing?.() ?? 0) * Math.PI) / 180;
+    const pitchRad = ((this.map?.getPitch?.() ?? 0) * Math.PI) / 180;
+    // Locked on (lib/orbital/craftPose): how a craft flying its course looks
+    // from where the camera is, underside included. Otherwise a base 3/4
+    // attitude + the camera's own bearing/pitch: drag-rotate orbits the
+    // craft, tilt looks over/under it.
+    const c = this.course == null ? null : this.map?.getCenter();
+    const flown = this.course != null && c && anchor
+      ? modelRotation({ lng: c.lng, lat: c.lat, bearing: this.map?.getBearing() ?? 0, pitch: this.map?.getPitch() ?? 0 },
+        { lonDeg: anchor.mercX * 360 - 180, latDeg: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * anchor.mercY))) * 180) / Math.PI - 90 }, this.course)
+      : null;
+    const attitude = flown ?? rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7);
+    // zoom-to-inspect (human directive: "get really close and see it"):
+    // past the focus zoom the model grows with the camera, up to a cap
+    const px = this.focusPixels();
+    if (focused && mesh && anchor && !focusDesign) {
       if (this.uAnchor) gl.uniform3f(this.uAnchor, anchor.mercX, anchor.mercY, anchor.altMeters);
-      const bearingRad = ((this.map?.getBearing() ?? 0) * Math.PI) / 180;
-      const pitchRad = ((this.map?.getPitch() ?? 0) * Math.PI) / 180;
-      // base 3/4 attitude + the camera's own bearing/pitch — drag-rotate
-      // orbits the craft, tilt looks over/under it
-      if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7));
-      // zoom-to-inspect (human directive: "get really close and see it"):
-      // past the focus zoom the model grows with the camera, up to a cap
-      const zoom = this.map?.getZoom() ?? 0;
-      const px = Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
+      if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, attitude);
       if (this.uScale) gl.uniform1f(this.uScale, ((px / (2 * MODEL_HALF_EXTENT)) * 2) / h);
       const bind = (buf: WebGLBuffer | null, loc: number, data: Float32Array) => {
         if (!buf || loc < 0) return;
@@ -389,7 +478,9 @@ export class SatModelLayer implements CustomLayerInterface {
     // deterministic per-object orientation (no animation) ──
     if (this.minis.length) {
       if (this.uScale) gl.uniform1f(this.uScale, ((MINI_PIXELS / (2 * MODEL_HALF_EXTENT)) * 2) / h);
+      const dt = this.miniGlideSec();
       for (const mini of this.minis) {
+        if (designed.has(mini)) continue;
         let fb = this.formBuffers.get(mini.form);
         if (!fb) {
           const m = buildFormMesh(mini.form);
@@ -403,7 +494,10 @@ export class SatModelLayer implements CustomLayerInterface {
           fb = { pos: mk(m.positions), nor: mk(m.normals), col: mk(m.colors), count: m.vertexCount };
           this.formBuffers.set(mini.form, fb);
         }
-        if (this.uAnchor) gl.uniform3f(this.uAnchor, mini.mercX, mini.mercY, mini.altMeters);
+        if (this.uAnchor) {
+          const p = glideMini(mini, dt);
+          gl.uniform3f(this.uAnchor, p.mercX, p.mercY, p.altMeters);
+        }
         if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(mini.index * 2.399, 0.35));
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.pos); enableAttrs(this.aPos);
         gl.bindBuffer(gl.ARRAY_BUFFER, fb.nor); enableAttrs(this.aNor);
@@ -416,7 +510,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // no model to see (unknown class): the human was clear that a circle
     // around a visible spacecraft is clutter ("i don't want a circle
     // around the sat"); with a mesh drawn, the model IS the focus marker ──
-    if (this.anchor && !(focused && mesh)) {
+    if (this.anchor && !focusDesign && !(focused && mesh)) {
       if (!this.ringBuffer) {
         const segs = 36;
         const ring = new Float32Array(segs * 3);
@@ -448,6 +542,26 @@ export class SatModelLayer implements CustomLayerInterface {
     gl.disable(gl.CULL_FACE);
     for (const loc of [this.aPos, this.aNor, this.aCol]) {
       if (loc >= 0) gl.disableVertexAttribArray(loc);
+    }
+
+    // ── the designed models, lit by the real sun (lib/models/satMesh)
+    if (gl2 && (focusDesign || designed.size)) {
+      const ratio = cssPixelRatio(this.map, w), now = Date.now(), dt = this.miniGlideSec();
+      const att = (model: string) => rotationMat3(satViewYaw(model) - bearingRad, satViewElevation(pitchRad, model));
+      if (designed.size) this.designs.begin(gl2, args, this.map);
+      for (const m of Array.from(designed)) {
+        this.designs.draw(gl2, m.design as string, { ...glideMini(m, dt), rot: att(m.design as string), px: DESIGN_MINI_PIXELS * ratio, hi: false }, now);
+      }
+      if (designed.size) this.designs.end(gl2);
+      if (focusDesign && anchor) {
+        const size = px * DESIGN_SPAN;
+        this.frame.capture(pd, customLayerTransition(this.map, pd));
+        this.smooth.at(gl2, this.frame, { mercX: anchor.mercX, mercY: anchor.mercY, altZ: anchor.altMeters }, size * 0.9, 0, this.wake, () => {
+          this.designs.begin(gl2, args, this.map);
+          this.designs.draw(gl2, focusDesign, { mercX: anchor.mercX, mercY: anchor.mercY, altMeters: anchor.altMeters, rot: flown ? noseForward(flown) : att(focusDesign), px: size, hi: px > LIGHT_MESH_PX * ratio }, now);
+          this.designs.end(gl2);
+        });
+      }
     }
   }
 
@@ -505,4 +619,4 @@ export class SatModelLayer implements CustomLayerInterface {
 // this renderer uploads, hence the larger budget against a much smaller
 // feature cap.
 export const maxFeatures = 64;
-export const vramBudget = 8; // MB
+export const vramBudget = 8 + MESH_BUDGET_MB; // MB

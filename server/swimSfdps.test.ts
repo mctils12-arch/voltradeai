@@ -4,7 +4,8 @@ import {
   parseXmlLite, attr, findAll, parseSfdpsMessages, altitudeFeet, SwimPlanStore, planDiff,
   rootElementName, classifySfdpsPayload, flightChunks, needsFullParse, lightFlight,
   handleSfdpsPayload, sfdpsCounters, sfdpsStatus, startSfdps, routePointsOf, packRoute,
-  _resetSfdpsCountersForTests, SWIM_ROUTE_MAX_POINTS, routeShapeSamples, xmlShape, detachString, type StoredSwimPlan,
+  _resetSfdpsCountersForTests, droppedPlanOver, SWIM_ROUTE_MAX_POINTS, routeShapeSamples, xmlShape, detachString, type StoredSwimPlan,
+  etaPossible, etaCounters, type SwimFlightMessage,
 } from "./swimSfdps";
 import { _resetSwimConnectorForTests } from "./swimConnector";
 
@@ -89,9 +90,20 @@ const HZ = `<ns5:MessageCollection ${NS}>
   </flight></message>
 </ns5:MessageCollection>`;
 
-const HX = `<ns5:MessageCollection ${NS}><message><flight source="HX" timestamp="2026-09-28T17:00:00Z">
+// HX = converted route: ERAM's fixes with the time over each, sent again with every
+// FH and AH (SFDPS Data Consumer Reference Manual v2.1.4, 2.1). Not a cancellation.
+const HX = `<ns5:MessageCollection ${NS}><message><flight source="HX" timestamp="2026-09-28T14:02:12Z">
   <flightIdentification aircraftIdentification="DAL1234"/><gufi>5a8c6a52-2f2b-4d1e-9a4f-0f0b8b2f1c11</gufi>
+  <flightStatus fdpsFlightStatus="PROPOSED"/>
+  <agreed><route><ns5:expandedRoute>
+    <ns5:routePoint estimatedTime="2026-09-28T14:40:00Z"><ns2:point fix="SEY"><ns2:location><ns2:pos>41.1675 -71.5761</ns2:pos></ns2:location></ns2:point></ns5:routePoint>
+  </ns5:expandedRoute></route></agreed>
 </flight></message></ns5:MessageCollection>`;
+const status = (code: string, source: string, at = "2026-09-28T17:00:00Z") => `<ns5:MessageCollection ${NS}><message><flight source="${source}" timestamp="${at}">
+  <flightIdentification aircraftIdentification="DAL1234"/><gufi>5a8c6a52-2f2b-4d1e-9a4f-0f0b8b2f1c11</gufi>
+  <flightStatus fdpsFlightStatus="${code}"/>
+</flight></message></ns5:MessageCollection>`;
+const CANCELLED = status("CANCELLED", "CL");
 
 // FIXM 4.x element forms (aerodromes as elements, flight level as element)
 const FIXM4 = `<fx:Flight xmlns:fx="http://www.fixm.aero/flight/4.2">
@@ -170,7 +182,9 @@ test("parseSfdpsMessages: amendment, track-only and cancellation message types",
   assert.equal(h.departure, null);
   assert.deepEqual(h.position, { lat: 41.5, lon: -72.1, altFt: 28000 });
   const [x] = parseSfdpsMessages(HX);
-  assert.equal(x.isCancellation, true);
+  assert.equal(x.isCancellation, false, "a converted route is not a cancellation");
+  assert.equal(parseSfdpsMessages(CANCELLED)[0].isCancellation, true);
+  assert.equal(parseSfdpsMessages(status("DROPPED", "RH"))[0].isCancellation, false, "updates stopped before landing: not a cancellation");
 });
 
 test("parseSfdpsMessages: FIXM 4.x element forms are accepted", () => {
@@ -239,6 +253,8 @@ test("needsFullParse: plan-bearing types/contents only", () => {
   assert.equal(needsFullParse(fh.chunk, "FH"), true);
   const [hz] = flightChunks(HZ);
   assert.equal(needsFullParse(hz.chunk, "HZ"), false);
+  assert.equal(needsFullParse(flightChunks(HX)[0].chunk, "HX"), false, "a converted route only refreshes its plan");
+  assert.equal(needsFullParse("<flight/>", "DH"), true, "a departure carries times");
   assert.equal(needsFullParse("<flight><agreed><route nasRouteText='X'/></agreed></flight>", "OH"), true);
 });
 
@@ -277,7 +293,7 @@ test("SwimPlanStore: track messages never erase the filed route; amendments are 
   assert.equal(p.amendments, 1);
   assert.equal(routePointsOf(p)[3].lat, 39.9);
   assert.equal(store.size, 1, "same GUFI = same entry");
-  for (const f of parseSfdpsMessages(HX)) store.upsert(f, t0 + 180_000);
+  for (const f of parseSfdpsMessages(CANCELLED)) store.upsert(f, t0 + 180_000);
   assert.equal(store.lookup("DAL1234", t0 + 181_000), null, "cancellation drops the plan");
 });
 
@@ -289,6 +305,63 @@ test("SwimPlanStore: COMPLETED status removes the plan (store holds active fligh
   for (const f of done) store.upsert(f, 2000);
   assert.equal(store.lookup("DAL1234", 2001), null);
   assert.equal(store.size, 0);
+});
+
+test("SwimPlanStore: the converted route that follows a plan (HX) keeps the plan, its times, route and tail number", () => {
+  const amended: string[] = [];
+  const store = new SwimPlanStore({ onAmended: (_p, d) => amended.push(d) });
+  const t0 = Date.parse("2026-09-28T14:02:11Z");
+  for (const f of parseSfdpsMessages(FH.replace("<gufi codeSpace", '<aircraftDescription registration="N123DL"/><gufi codeSpace'))) store.upsert(f, t0);
+  const before = store.lookup("DAL1234", t0 + 1)!;
+  assert.equal(before.arrivalTime, Date.parse("2026-09-28T16:40:00Z"));
+  // through the payload path the server runs, not only the parser
+  assert.equal(handleSfdpsPayload(HX, store, t0 + 1000), 1);
+  const p = store.lookup("DAL1234", t0 + 1001)!;
+  assert.ok(p, "the plan is still on file");
+  assert.equal(p.arrivalTime, before.arrivalTime);
+  assert.equal(p.departureTime, before.departureTime);
+  assert.equal(p.registration, "N123DL");
+  assert.equal(p.cruiseAltFt, 35000);
+  assert.deepEqual(routePointsOf(p), routePointsOf(before), "the filed route is kept, not replaced by the converted fixes");
+  assert.equal(p.amendments, 0);
+  assert.deepEqual(amended, [], "and it is not an amendment");
+  assert.equal(store.plansFor("N123DL", t0 + 1001).length, 1);
+});
+
+test("SwimPlanStore: a flight whose updates stopped before landing (DROPPED) keeps its plan until 90 min past its ETA", () => {
+  const store = new SwimPlanStore();
+  const t0 = Date.parse("2026-09-28T14:02:11Z"), eta = Date.parse("2026-09-28T16:40:00Z"), min = 60_000;
+  for (const f of parseSfdpsMessages(FH)) store.upsert(f, t0);
+  handleSfdpsPayload(status("DROPPED", "RH", "2026-09-28T15:00:00Z"), store, eta - 100 * min);
+  const p = store.lookup("DAL1234", eta - 99 * min)!;
+  assert.equal(p.flightStatus, "DROPPED");
+  assert.equal(p.arrivalTime, eta);
+  assert.equal(store.plansFor("DAL1234", eta + 89 * min).length, 1);
+  assert.equal(store.plansFor("DAL1234", eta + 91 * min).length, 0);
+  assert.equal(store.lookup("DAL1234", eta + 91 * min), null);
+  // no ETA on file: two hours after the last message
+  assert.equal(droppedPlanOver({ flightStatus: "DROPPED", updatedAt: 0 }, 119 * min), false);
+  assert.equal(droppedPlanOver({ flightStatus: "DROPPED", updatedAt: 0 }, 121 * min), true);
+  assert.equal(droppedPlanOver({ flightStatus: "ACTIVE", updatedAt: 0, arrivalTime: 0 }, 999 * min), false, "only a dropped flight is over by its times");
+});
+
+test("SwimPlanStore: a departure message (DH) brings the actual departure and the new ETA", () => {
+  const store = new SwimPlanStore();
+  const t0 = Date.parse("2026-09-28T14:02:11Z");
+  for (const f of parseSfdpsMessages(FH)) store.upsert(f, t0);
+  const DH = `<ns5:MessageCollection ${NS}><message><flight source="DH" timestamp="2026-09-28T14:41:00Z">
+    <arrival arrivalPoint="KATL"><runwayPositionAndTime><runwayTime><estimated time="2026-09-28T16:52:00Z"/></runwayTime></runwayPositionAndTime></arrival>
+    <departure departurePoint="KBOS"><runwayPositionAndTime><runwayTime><actual time="2026-09-28T14:40:00Z"/></runwayTime></runwayPositionAndTime></departure>
+    <flightIdentification aircraftIdentification="DAL1234"/><flightStatus fdpsFlightStatus="ACTIVE"/><gufi>5a8c6a52-2f2b-4d1e-9a4f-0f0b8b2f1c11</gufi>
+  </flight></message></ns5:MessageCollection>`;
+  const unplaced = routeShapeSamples().counters.noExpanded;
+  handleSfdpsPayload(DH, store, t0 + 40 * 60_000);
+  const p = store.lookup("DAL1234", t0 + 41 * 60_000)!;
+  assert.equal(p.departureTime, Date.parse("2026-09-28T14:40:00Z"));
+  assert.equal(p.arrivalTime, Date.parse("2026-09-28T16:52:00Z"));
+  assert.equal(p.flightStatus, "ACTIVE");
+  assert.equal(routePointsOf(p).length, 5, "the route is kept");
+  assert.equal(routeShapeSamples().counters.noExpanded, unplaced, "a message with no route is not a route that failed to place");
 });
 
 test("SwimPlanStore: AH with no drawable change is still recorded honestly", () => {
@@ -535,4 +608,64 @@ test("arrival ETA (2026-12-04): parsed from <arrival> runwayTime, kept through m
   const p = store.lookup("DAL1234", now + 60_000);
   assert.equal(p?.arrivalTime, Date.parse("2026-09-28T16:40:00Z"));
   assert.equal(p?.arrivalTimeActual, false);
+});
+
+// ── the ETA follows the departure (2026-12-28: AAL2486 held an ETA 18 min after leaving CLT for STL) ──
+const T = (hhmm: string) => Date.parse(`2026-12-28T${hhmm}:00Z`);
+const times = (o: Partial<SwimFlightMessage>): SwimFlightMessage => ({
+  gufi: "g-eta", callsign: "AAL2486", departure: "KCLT", arrival: "KSTL", cruiseAltFt: null, routeText: null, routePoints: [],
+  messageType: "FH", isAmendment: false, isCancellation: false, isCompleted: false, timestamp: null, departureTime: null, position: null,
+  flightStatus: "ACTIVE", ...o,
+});
+
+test("SwimPlanStore: a departure that moves without a new ETA takes the old ETA along; a new ETA is taken as sent", () => {
+  const store = new SwimPlanStore();
+  store.upsert(times({ departureTime: T("14:40"), arrivalTime: T("16:13") }), T("14:00"));
+  store.upsert(times({ departureTime: T("15:35"), departureTimeActual: true }), T("15:36"));
+  let p = store.lookup("AAL2486", T("15:37"))!;
+  assert.equal(p.departureTime, T("15:35"));
+  assert.equal(p.arrivalTime, T("17:08"), "an hour and 33 minutes after leaving, as first filed");
+  // no departure in the message: nothing moves
+  store.upsert(times({}), T("15:40"));
+  assert.equal(store.lookup("AAL2486", T("15:41"))!.arrivalTime, T("17:08"));
+  // both in the message: as sent
+  store.upsert(times({ departureTime: T("15:35"), departureTimeActual: true, arrivalTime: T("17:02") }), T("15:50"));
+  p = store.lookup("AAL2486", T("15:51"))!;
+  assert.equal(p.arrivalTime, T("17:02"));
+  // a reported departure is final: a later estimate moves neither time
+  store.upsert(times({ departureTime: T("15:55") }), T("15:56"));
+  p = store.lookup("AAL2486", T("15:57"))!;
+  assert.deepEqual([p.departureTime, p.departureTimeActual, p.arrivalTime], [T("15:35"), true, T("17:02")]);
+  // a reported landing never moves
+  store.upsert(times({ arrivalTime: T("17:05"), arrivalTimeActual: true }), T("17:06"));
+  store.upsert(times({ departureTime: T("15:34"), departureTimeActual: true }), T("17:07"));
+  assert.equal(store.lookup("AAL2486", T("17:08"))!.arrivalTime, T("17:05"));
+});
+
+test("SwimPlanStore: an ETA the flight could not make is not kept, whatever sent it", () => {
+  assert.equal(etaPossible("KCLT", "KSTL", T("15:55"), T("16:13")), false, "500 nm in 18 minutes");
+  assert.equal(etaPossible("KCLT", "KSTL", T("15:35"), T("17:06")), true);
+  assert.equal(etaPossible("KJFK", "KLAX", T("12:00"), T("17:00")), true);
+  assert.equal(etaPossible("KCLT", "KCLT", T("12:00"), T("12:30")), true, "a local flight");
+  assert.equal(etaPossible("ZZZZ", "KSTL", T("12:00"), T("12:01")), true, "an airport we cannot place: not judged by distance");
+  assert.equal(etaPossible(null, null, T("12:00"), T("11:59")), false, "but never before it leaves");
+  const store = new SwimPlanStore();
+  const n = etaCounters.impossibleDropped;
+  store.upsert(times({ departureTime: T("15:55"), arrivalTime: T("16:13") }), T("15:42"));
+  const p = store.lookup("AAL2486", T("16:16"))!;
+  assert.equal(p.arrivalTime, undefined);
+  assert.equal(p.departureTime, T("15:55"), "the plan and its departure stay");
+  assert.equal(etaCounters.impossibleDropped, n + 1);
+});
+
+test("SwimPlanStore: an actual departure is read from the message and survives a restart", () => {
+  const xml = FH.replace(/<estimated time="2026-09-28T14:\d\d:00Z"\/>/, '<actual time="2026-09-28T14:35:00Z"/>');
+  assert.notEqual(xml, FH);
+  const [m] = parseSfdpsMessages(xml);
+  assert.equal(m.departureTimeActual, true);
+  assert.equal(parseSfdpsMessages(FH)[0].departureTimeActual, undefined);
+  const a = new SwimPlanStore(), b = new SwimPlanStore();
+  a.upsert(m, 1000);
+  assert.equal(b.restorePlans(JSON.parse(JSON.stringify(a.exportPlans())), 2000), 1);
+  assert.equal(b.lookup("DAL1234", 2001)!.departureTimeActual, true);
 });

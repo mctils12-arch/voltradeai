@@ -38,6 +38,7 @@ import { trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import type { UpstreamGovernor } from "./adsbGovernor";
 import type { ProviderBudget } from "./providers/aircraft/budget";
+import { providerLane, type ProviderLane } from "./providers/aircraft/lane";
 
 export interface AircraftViewportDeps {
   /** the archive's strategic sites (adaptive thinning keeps more near them) */
@@ -59,6 +60,8 @@ export interface AircraftViewportDeps {
   heldRows?: (bbox: BBox) => SnapRow[];
   /** a provider's request budget (default in production: the process-wide one, providers/aircraft/budget.ts) */
   budgets?: (providerKey: string) => ProviderBudget | null;
+  /** a provider's one send lane (default in production: the process-wide one, providers/aircraft/lane.ts) */
+  lanes?: (providerKey: string) => ProviderLane | null;
 }
 
 export interface AircraftViewportHandle {
@@ -82,11 +85,12 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   const archiveAircraft = deps.archiveAircraft ?? archiveAircraftToDisk;
   const gapFiller = (): GapFiller => deps.gapFill ?? sharedGapFiller();
   const heldRows = deps.heldRows ?? ((bbox: BBox): SnapRow[] => aircraftLiveLookup()?.inBbox(bbox) ?? []);
-  /** ms each registered provider's viewport backoff still has to run (0 or less = none) */
-  const backoffWaits = (): number[] => AIRCRAFT_PROVIDERS.map((p) => backoffUntil(p.key) - Date.now());
+  const lanes = deps.lanes ?? (deps.fetchImpl ? () => null : (key: string) => providerLane(key));
+  /** ms until each registered provider may be asked again: this path's own backoff, or the one all paths keep (0 or less = now) */
+  const backoffWaits = (): number[] => AIRCRAFT_PROVIDERS.map((p) => Math.max(backoffUntil(p.key), lanes(p.key)?.heldUntil() ?? 0) - Date.now());
   // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
   // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
-  const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
+  const aircraftCache = idleTtlMap<string, { at: number; data: any; holes: boolean }>("routes.aircraftCache");
   trackMap("routes.aircraftCache", aircraftCache, 20); // memory audit 2026-11-03 A0
   const aircraftInflight: Map<string, InflightSlot<any>> = new Map();
   // how far each in-flight refresh has got (discs settled), by the same key:
@@ -97,6 +101,10 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   // the payload may be outdated (a full missed refresh cycle, not routine
   // handoff) — see swrDecision's doc comment in routeGuards.ts.
   const AIRCRAFT_TTL_MS = 30_000;
+  // a view that lacks discs because newer views took the turns (budget.ts, the
+  // line's order) is filled in when somebody looks at it again, not 30 s later
+  const AIRCRAFT_HOLES_TTL_MS = 5_000;
+  const gaps = new WeakSet<object>();
   const AIRCRAFT_STALE_WARN_MS = 60_000;
 
   async function fetchAircraft(lamin: number, lamax: number, lomin: number, lomax: number, tiled = false) {
@@ -135,6 +143,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       onDisc: (ok) => progress?.note(ok),
       // tests only (absent in production: fetchDiscs' own defaults apply)
       fetchImpl: deps.fetchImpl, governor: deps.governor, env: deps.env, budgets: deps.budgets,
+      lanes: deps.lanes,
     });
     const { sources, discsOk } = fetched;
     // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes
@@ -150,7 +159,9 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
     // tilingEnvelope keeps the legacy coverage/coverage_note contract and
     // adds { tiling: { discs, needed, cappedAt, bboxCovered } } so the
     // layers panel can state true coverage.
-    return { source: sources.join(" + "), kind: "raw", time, ...tilingEnvelope(plan, discsOk, !tiled), count: aircraft.length, aircraft };
+    const answer = { source: sources.join(" + "), kind: "raw", time, ...tilingEnvelope(plan, discsOk, !tiled), count: aircraft.length, aircraft };
+    if (fetched.noTurn) gaps.add(answer);
+    return answer;
   }
 
   // Shared in-flight-deduped fetch: the route's cold path awaits this via
@@ -172,7 +183,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   }
 
   function setAircraftCache(key: string, data: any) {
-    aircraftCache.set(key, { at: Date.now(), data });
+    aircraftCache.set(key, { at: Date.now(), data, holes: gaps.has(data) });
     if (aircraftCache.size > 20) {
       const oldest = Array.from(aircraftCache.entries()).sort((a, b) => a[1].at - b[1].at)[0];
       if (oldest) aircraftCache.delete(oldest[0]);
@@ -241,7 +252,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       // stream — upstream hits stay bounded (one background fetch per
       // cache key per window; the rate limiter guards the ceiling, and
       // adsb.lol's own cadence caps how fresh real fixes can be anyway).
-      const ttlMs = String(req.query.fresh || "") === "1" ? Math.min(4_000, AIRCRAFT_TTL_MS) : AIRCRAFT_TTL_MS;
+      const ttlMs = String(req.query.fresh || "") === "1" ? Math.min(4_000, AIRCRAFT_TTL_MS) : hit.holes ? AIRCRAFT_HOLES_TTL_MS : AIRCRAFT_TTL_MS;
       const { refresh, stale } = swrDecision(Date.now() - hit.at, ttlMs, AIRCRAFT_STALE_WARN_MS);
       if (refresh) refreshAircraftInBackground(key, lamin, lamax, lomin, lomax, tiled);
       // Delta support: if the client already holds this snapshot, don't

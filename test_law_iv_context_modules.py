@@ -99,7 +99,18 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "celestialSky.ts",
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
+                # 2026-12-28: the lit landing runway and the FAA airport diagram
+                # under it (lib/air/landingRunwayLayer.ts): one line and one
+                # 1400 px picture. Declares maxFeatures / vramBudget, dispose()
+                # frees sources, layers and the frame hook; the caller frees
+                # the picture
+                "landingRunwayLayer.ts",
                 "modelLayer.ts",
+                # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
+                # offscreen WebGL2 canvas spaceFrame.ts composites. Declares
+                # maxFeatures / vramBudget; dispose() frees every texture,
+                # buffer and program and aborts its loads
+                "moonGlobe.ts",
                 "planCurtainLayer.ts",
                 # 2026-09-30: instrument-procedure path + georeferenced plate
                 # raster (lib/air/procedureLayer.ts) — declares maxFeatures /
@@ -107,6 +118,15 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "procedureLayer.ts",
                 "satLayer.ts",
                 "spaceFrame.ts",
+                # 2026-12-27: tracked debris + dead rocket stages. Owns no GL
+                # code: it holds two SatLayers and an ArcLayer, and dispose()
+                # frees them with its worker, timer, frame hook and listeners
+                "spaceJunkLayer.ts",
+                # 2026-12-27: the stars behind a locked satellite
+                # (lib/orbital/starLayer.ts), drawn in the map's own context;
+                # declares maxFeatures / vramBudget, dispose() frees its
+                # program and buffer
+                "starLayer.ts",
             ],
             "Law IV context-acquiring module set changed (a new mount*() module "
             "or *Layer.ts file appeared or disappeared). Update this list "

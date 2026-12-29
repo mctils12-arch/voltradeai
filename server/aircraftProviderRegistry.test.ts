@@ -225,7 +225,8 @@ test("a non-commercial provider can never be enabled while billing signals are p
         assert.match(d.reason, /billing signals/);
       }
       const on = enabledAircraftProviders(e, allOn).map((p) => p.key);
-      assert.deepEqual(on, ["adsblol"], `with everything switched on, billing leaves only the cleared provider (${JSON.stringify(e)})`);
+      // CHANGED ASSERTION 2026-12-27: FlyItalyADSB joins adsb.lol: its terms, read that day, allow commercial use
+      assert.deepEqual(on, ["adsblol", "flyitalyadsb"], `with everything switched on, billing leaves only the cleared providers (${JSON.stringify(e)})`);
     }
   }
 });
@@ -237,7 +238,7 @@ test("the same provider runs with no billing signal in non-commercial mode, and 
   const d = enableDecision(fi, env({ AIRCRAFT_MODE: "commercial" }));
   assert.equal(d.enabled, false);
   assert.match(d.reason, /commercial mode/);
-  assert.deepEqual(enabledAircraftProviders(env({ AIRCRAFT_MODE: "commercial" }), allOn).map((p) => p.key), ["adsblol"]);
+  assert.deepEqual(enabledAircraftProviders(env({ AIRCRAFT_MODE: "commercial" }), allOn).map((p) => p.key), ["adsblol", "flyitalyadsb"]);
   assert.deepEqual(
     enabledAircraftProviders(env(), allOn).map((p) => p.key),
     ["adsblol", "airplaneslive", "adsbfi", "flyitalyadsb"],
@@ -259,8 +260,12 @@ test("a licensed provider never runs until the licence is held, in either mode",
 });
 
 test("a commercial claim that was not read in the provider's own terms does not count under billing", () => {
-  const fly = allOn.find((p) => p.key === "flyitalyadsb")!;
-  assert.equal(fly.licence.termsRead, false);
+  // CHANGED ASSERTION 2026-12-27: FlyItalyADSB's terms have now been read (termsRead true), so the unread case is
+  // built here from its spec; the rule itself is unchanged
+  const read = allOn.find((p) => p.key === "flyitalyadsb")!;
+  assert.equal(read.licence.termsRead, true);
+  assert.equal(read.licence.termsUrl, "https://flyitalyadsb.com/terms/");
+  const fly = { ...read, licence: { ...read.licence, termsRead: false } };
   assert.equal(enableDecision(fly, env()).enabled, true);
   for (const e of [{ BILLING_ENABLED: "true" }, { STRIPE_SECRET_KEY: "x" }, { AIRCRAFT_MODE: "commercial" }]) {
     const d = enableDecision(fly, env(e));
@@ -341,13 +346,21 @@ test("every provider a legacy path still calls is declared so, and the tripwire 
     assert.equal(legacyActive(p, env(Object.fromEntries(g.envAll.map((k) => [k, "x"])))), true);
   }
   // a provider nothing calls says so
-  for (const key of ["flyitalyadsb", "adsbexchange"]) assert.equal(aircraftProvider(key)!.legacy, null);
+  assert.equal(aircraftProvider("adsbexchange")!.legacy, null);
+  // CHANGED ASSERTION 2026-12-27: FlyItalyADSB is called by the sweep failover, only while its key is set
+  const fly = aircraftProvider("flyitalyadsb")!;
+  assert.deepEqual(fly.legacy!.gatedByEnv, ["FLYITALYADSB_API_KEY"]);
+  assert.equal(fly.enabled, false);
+  assert.equal(legacyActive(fly, env()), false, "no key: not in the data path");
+  assert.equal(legacyActive(fly, env({ FLYITALYADSB_API_KEY: "x" })), true);
+  assert.deepEqual(legacyUnclearedProviders(env({ FLYITALYADSB_API_KEY: "x" })), ["airplaneslive", "adsbfi"], "it is cleared: the tripwire's list does not grow");
   assert.equal(ADSB_LOL.legacy, null, "adsb.lol is governed, not legacy");
 });
 
 test("each declared legacy path is a module that really names the provider's host", () => {
   const hosts: Record<string, RegExp> = {
     airplaneslive: /api\.airplanes\.live/, adsbfi: /opendata\.adsb\.fi|adsbFiDiscUrl|adsbFiHexUrl|gapFiller/, opensky: /opensky-network\.org/,
+    flyitalyadsb: /FLYITALY_ADSB\.endpoints\.disc/, // its host is written only in the registry entry
   };
   for (const p of AIRCRAFT_PROVIDERS) {
     if (!p.legacy) continue;
@@ -363,7 +376,7 @@ test("each declared legacy path is a module that really names the provider's hos
 test("no new provider is called: the registry folder fetches nothing and reads no secret", () => {
   const dir = path.join(HERE, "providers", "aircraft");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts"));
-  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "budget.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts"]);
+  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "backoff.ts", "budget.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "lane.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts"]);
   for (const f of files) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     assert.doesNotMatch(src, /\bfetch\s*\(/, `${f} sends no request`);
@@ -371,7 +384,8 @@ test("no new provider is called: the registry folder fetches nothing and reads n
     // the registry is map/data-side code: nothing from the trading bot
     assert.doesNotMatch(src, /from "\.\.\/\.\.\/(bot|billing|auth)"/, `${f} imports no bot, billing or auth code`);
   }
-  // FlyItalyADSB and ADS-B Exchange are named nowhere else in the server
+  // the hosts of FlyItalyADSB and ADS-B Exchange are named nowhere else in the server (the one FlyItalyADSB
+  // caller, flyItalyFeed.ts, takes its URL from the registry entry)
   for (const f of fs.readdirSync(HERE).filter((x) => x.endsWith(".ts") && !x.endsWith(".test.ts"))) {
     const src = fs.readFileSync(path.join(HERE, f), "utf8");
     assert.doesNotMatch(src, /flyitalyadsb\.com|adsbexchange\.com|rapidapi\.com/i, `${f} must not call a provider that is only declared`);
