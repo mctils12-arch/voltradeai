@@ -107,6 +107,7 @@ const ROWS: Row[] = [
   ["k100", "Daher Kodiak 100", 10.4, "K100", "K900"],
   ["epic", "Epic E1000", 10.9, "EPIC"],
   ["evot", "Lancair Evolution", 9.1, "EVOT", "EVOP"],
+  ["har", "AV-8B Harrier II", 14.12, "HAR"],
   ["leg2", "Lancair Legacy", 6.73, "LEG2", "LEGA"],
   ["velo", "Velocity XL", 6.15, "VELO"],
   ["wacf", "Waco UPF-7", 7.16, "WACF", "WACO WACA WACM"],
