@@ -41,6 +41,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
+import { stepPad, type Pad } from "@/lib/cardSheet";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
 import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, rideZoom, centreHeight, groundShare, holdGround, type CraftCam, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
@@ -129,6 +130,8 @@ interface MapNavClusterProps {
    *  the gesture, and glides back to its target after (lib/centreHold.ts).
    *  "slide": the page only moves the middle of the view for a moment, and a view on its way goes on after it. */
   yieldRig?: () => boolean | "slide";
+  /** what the panels cover: the held craft stands in the middle of the rest, however its flight there ended */
+  viewPad?: () => Pad;
   /** a glide the held craft's camera is on (Inspect); the rig sets it to null when it is over, or when a hand takes the
    *  zoom or the tilt */
   heldGlide?: { current: HeldGlide | null };
@@ -178,6 +181,7 @@ export default function MapNavCluster({
   followActive = false,
   craftCamera,
   yieldRig,
+  viewPad,
   heldGlide,
   onFollowFrame,
   onRecenter,
@@ -211,6 +215,8 @@ export default function MapNavCluster({
   const craft = (): CraftCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
+  const viewPadRef = useRef(viewPad);
+  viewPadRef.current = viewPad;
   const aimedRef = useRef(onFollowFrame);
   aimedRef.current = onFollowFrame;
   const followWasRef = useRef(false); // follow engaged last frame — restore ground clamp on release
@@ -472,6 +478,8 @@ export default function MapNavCluster({
       const write = !!ft || (Object.keys(was) as Array<keyof typeof was>).some((k) => was[k] !== rig.cur[k]);
       if (write) try {
         const fc = ft ? followCamera(ft) : null;
+        // the padding is the page's (cardSheet viewPadding): the plane sits mid of what the panels leave
+        const pad = ft && viewPadRef.current ? stepPad(map.getPadding(), viewPadRef.current(), dt) : null;
         // elevation rides INSIDE the jumpTo options: with terrain enabled
         // maplibre's jumpTo unconditionally re-clamps center elevation to
         // the ground FIRST and only then applies options.elevation
@@ -483,7 +491,8 @@ export default function MapNavCluster({
           bearing: rig.cur.bearing,
           pitch: rig.cur.pitch,
           zoom: fc ? fc.zoom : rig.cur.zoom,
-          ...(fc ? { elevation: fc.elevM } : {}), // the padding is the page's (cardSheet viewPadding): the plane sits mid of what the panels leave
+          ...(fc ? { elevation: fc.elevM } : {}),
+          ...(pad ? { padding: pad } : {}),
         } as any);
         if (ft) aimedRef.current?.(ft);
         // TERRAIN CAMERA COLLISION (round-17 smeared-wall screenshot):

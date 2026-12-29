@@ -19509,6 +19509,7 @@ export default function DataMapPage() {
         followActive={flightFollow || centredKind === "plane"}
         onFollowFrame={onFollowFrame}
         heldGlide={heldGlideRef}
+        viewPad={() => viewPadRef.current}
         yieldRig={() => (centreHoldRef.current?.busy() ? true : padSlideRef.current && "slide")}
       />
       {/* ALTITUDE / TIME profile (handoff §3) — mounts with an open flight
