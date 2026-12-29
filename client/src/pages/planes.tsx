@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Globe, Plane } from "lucide-react";
 import type { Map as MlMap } from "maplibre-gl";
 import DataMapPage from "./datamap";
-import { PLANES_PATH, type PlanesHost, type PlanesMapApi } from "@/lib/planesPage";
+import { type PlanesHost, type PlanesMapApi } from "@/lib/planesPage";
 import { httpGet, httpSave } from "@/planeapp/api";
 import { addAirportNames } from "@/planeapp/airportNames";
 import { backSteps } from "@/planeapp/back";
@@ -51,7 +51,6 @@ export default function PlanesPage() {
     const el = root.current!; el.innerHTML = SCREENS;
     const s = startScreens({
       root: el, get: httpGet, save: httpSave, kept, keep,
-      signIn: () => window.location.assign(`/login?next=${encodeURIComponent(PLANES_PATH)}`),
       open: (p, trip) => { api.current?.open(p, trip?.start_t); if (!isWide()) goRef.current("map"); },
     });
     screens.current = s;

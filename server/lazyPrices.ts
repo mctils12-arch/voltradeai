@@ -20,12 +20,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { scheduleFirstTick } from "./firstTick";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { pricePanelRoot } from "./pricePanel";
 import { lazyPricesBackfillStatus } from "./lazyPricesBackfill";
 import {
-  WALKFORWARD_ENV_CAPS, currentPanelBuild, isoWeekKey, type RunOutcome, type WalkforwardExec,
+  WALKFORWARD_ENV_CAPS, currentPanelBuild, finishedWeek, isoWeekKey, type RunOutcome, type WalkforwardExec,
 } from "./walkforward";
 import { version as pkgVersion } from "../package.json";
 
@@ -169,7 +170,7 @@ export function lazyPricesStatus(env: Record<string, string | undefined> = proce
 
 let booted = false;
 
-/** Weekly tick (unref'd; first tick one interval after boot). One run at a time. */
+/** Weekly tick (unref'd; first tick 2 to 5 min after boot, firstTick.ts). One run at a time. */
 export function bootLazyPrices(env: NodeJS.ProcessEnv = process.env): void {
   if (booted) return;
   booted = true;
@@ -180,9 +181,11 @@ export function bootLazyPrices(env: NodeJS.ProcessEnv = process.env): void {
     const root = lazyPricesRoot(env);
     let free: number | null = null;
     try { const s = fs.statfsSync(root.startsWith("/data") ? "/data" : path.dirname(root)); free = Number(s.bavail) * Number(s.bsize); } catch { free = null; }
+    const latest = lazyPricesLatest(root);
+    if (!lastAttemptWeek) lastAttemptWeek = finishedWeek(latest?.generated_at, Date.now());
     const d = decideLazyPrices(Date.now(), {
       enabled: lazyPricesFlag(env).on, panelBuildId: currentPanelBuild(pricePanelRoot(env)),
-      latest: lazyPricesLatest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
+      latest, lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
     });
     if (d.action === "idle") return;
     lastAttemptWeek = d.week;
@@ -201,5 +204,6 @@ export function bootLazyPrices(env: NodeJS.ProcessEnv = process.env): void {
       running = false;
     }
   };
+  scheduleFirstTick("lazy_prices_weekly", () => { void tick(); });
   setInterval(() => { void tick(); }, LAZY_PRICES_TICK_MS).unref?.();
 }
