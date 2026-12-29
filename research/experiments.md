@@ -13,6 +13,31 @@ CHECKED: made-up marks only. 13 live, search, plan, track and day-track answers,
 COST: none while no list is in place (one check per batch); with a list, a set look-up per row.
 LEFT: drawing the owner's own rows on the map, after the FAA's answer.
 ROLLBACK: revert; the store's files stay readable by the server's user only.
+## 2026-12-29 (owner, following FLYLAB2: "the dot at the bottom lags on the ground spot look at this") [REPAIR] — THE GROUND SPOT'S DOT MOVES WITH THE SATELLITE AND ITS LINE (client/src/lib/orbital/groundDotLayer.ts new, groundMark.ts) (v1.0.1979)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
+WHY IT LAGGED: the dot, its ring and its shade were circle layers on a geojson source given a new position every frame. In MapLibre 5.24 (geojson_source.ts, _dispatchWorkerUpdate) that is a trip to the worker and back, then a second one to build the tiles again, and newer positions are held until the first is through. The satellite and the dashed line are drawn from the frame's own position. So the dot stood where the satellite had been, longer ago on a busy map. The comment in smoothFollowFrame that none can lag another was not true for the dot.
+CHANGED: one small layer draws dot, ring and shade as one square of a few pixels, from the same position and in the same frame as the line. No source, no worker, no buffers. Same sizes and colours. datamap.tsx is untouched.
+ALSO: with 3D ground on, the line's foot stood at sea level while the dot stood on the hill. Both stand on the hill now; its height is asked for five times a second and eased, so the mark does not hop from peak to valley.
+CHECKED: on MapLibre's own globe transform, dot and line foot within 0.6 px in the same frame at zoom 2 to 12.5, turned and tilted, in the change from globe to flat, over the poles, across the date line, on 3D ground, with time running fast; gone together behind the Earth. The real shaders on a software graphics chip (Mesa): compile, and the picture is the old target.
+DIFFERENT ON PURPOSE: a hill in front no longer fades the dot, as it never faded the line.
+COST: 0.01 ms a frame on the page's thread for dot and line; the two worker trips per frame are gone.
+NOT CHECKED YET: the owner's Chrome, with many layers on, and the lag there before and after in pixels.
+PRIOR: 95% that the dot no longer trails.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.1978)
+TERRITORY: T-CLIENT, the ship, satellite and plane cards.
+1. OVER LAND. WHY: a ship's place is saved every 10 minutes in open water (server/datacoreArchive.ts vesselIntervalMs) and the places were joined by straight lines. REPRODUCED with the map's own height data at Drøbak, where the owner saw it: trips from Oslo to Moss at 8, 12 and 16 knots, a place every 10 minutes: 0.24 to 2.2 km of 57 km over land. NOW: a straight line over land becomes the shortest way by water a ship could sail in that time, drawn thin and dim, and the card says it is an estimate; with no such way the line stops and goes on at the next place. Silent for over 40 minutes and more than 1.5 km on: thin too. Same trips now: 0 to 0.47 km, all of it within a few hundred metres of a steep shore, where the height data itself is off. Saving more often at turns would show more of the true way; it costs storage, so it isn't done.
+2. FLICKER. WHY: the line was dashed, and MapLibre blends two sizes of dash at every whole zoom level. NOW: a full line, for ships and trains.
+3. JUMP. (a) Pressing Inspect in a window under 640 px folds the Legend, and the page then slid the camera for 260 ms; the camera that rides the plane was pushed off, its glide ran on by the clock, and it came back about 0.6 of a zoom level on, in one frame (worked out: 9 to 17.5 in 1.6 s). On a phone the folding card did the same. NOW the riding camera takes the new middle over itself, with no slide. (b) A ship off the middle was flown to with easeTo: 300 px off at zoom 9 became 3,843 px on the way in to 16.5. NOW flyTo: never further off than at the start. The same for a tap from far out. (c) "Inspect" turned into "Stand back", "Watch" into "Watching": each press shifted the buttons beside it. NOW the word stays, or its longer form has its room from the start.
+4. LIT BUTTON. WHY: Inspect was drawn as the main button for good. NOW: Inspect, Orbit and Onboard light up with the view you're in; let go, none is lit. A ship's and a plane's Inspect light up while you're up close, and a second press stands back.
+5. WHERE THE SHIP IS. The track ended at the last saved place, up to 10 minutes behind the ship. NOW it goes on to the ship with each live report (20 s); a white ring marks the ship while it's small; the view goes along while the ship is in the middle, until the first drag (up close it sailed off the screen within a minute); the edge arrow brings it back to the middle and keeps it there.
+MEASURED (no browser, this machine): a day's track 3 to 18 ms once, 3 days over open sea 2 ms, then 0.3 ms per report. Ground: 7 to 21 tiles for a trip, kept in the same store as before.
+PRIOR: 85% that the owner sees no line over land at Drøbak or Bergen. Risk: water beside land as low as itself (polders), which the height data can't tell apart.
+NOT CHECKED: any of it on a real screen yet; that needs a turn in Chrome.
+WITH #2308 (ships sail on between reports): its movement replaces the short glide of the open ship here (VesselLayer `glide`, SHIP_GLIDE_MS); whichever is second takes that out.
+TESTS: shipTrack, shipTrail, cardViews (new), cardSheet (stepPad, as in #2306). scripts/visual_check.mjs: the button row doesn't shift, Inspect is pressed twice.
+ROLLBACK: revert.
 
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
@@ -129144,4 +129169,61 @@ COST, while somebody follows a plane: the worldwide pass sends 23% fewer (201 to
 FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share of granted.selected; any lanes.adsbfi.refused.
 NOT CHECKED: the live site.
 ROLLBACK: revert.
+
+## 2026-12-29 (owner-asked, 05:17Z: "Start the free fixes") [PIPELINE] — A release that changes only notes, tests or session tools no longer restarts the server (ops/railway_watch_patterns.txt, server/watchPatterns.test.ts new; the setting itself is on the Railway service)
+
+**Found.** Railway rebuilds and restarts on every merge to main, whatever it changed. Of the 275 releases from 2026-12-04 to 28, 44 changed nothing the site runs (counted with this list).
+
+**Built.** The service's watch paths: everything deploys, except what the list names: research/, docs/, root .md files, .github/, ci/, ops/, scripts/ (but not the one file there that the server is built from), test files, and package.json, whose version line every release changes. A changed dependency also changes package-lock.json, and that deploys. A new folder nobody listed deploys.
+
+**Proof that nothing needed is skipped.** The test reads the build itself: every input of the page's bundle and the server's four, every file script/build.ts stages, every COPY of the Dockerfile. A skipped file among them fails the test, so the list cannot fall behind the build.
+
+**What reads differently now.** After a skipped release `server_version` stays at the older number until the next release that deploys. That is not a failed deploy: check the merge's files first. And one gap: if a release fails to build, a notes-only release after it does not try again; redeploy by hand or with the next change.
+
+**Rollback:** clear the watch paths on the Railway service. No code to revert.
+
+STARVED: no.
+
+## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
+
+**Found.** Every release restarts the server. Railway's log for 2026-12-27 to 29: 48 gaps between restarts, median 28 minutes, 26 of them under 30. Fifteen scheduled jobs looked at their window for the first time one whole interval after a boot (10, 15, 20 or 30 minutes), so on an evening of releases most never started, and a one-hour window (earnings_qoq, github_gate2) was usually gone before the new process looked. The rest of (jw-1): five weekly jobs kept "attempted this week" in memory only.
+
+**Built.** 1: each job looks 110 to 260 seconds after boot, then every interval as before. A few seconds apart, in an order the jobs need: the walk-forward before the event study, which waits for it; the jobs of 00:00 to 03:00 ET before the sky night, which waits for them; the DTCC test last. 2: a finished weekly test is not run a second time after a release. Its saved result carries the older code version, so until now a release on the same weekend made it "not fresh"; now a result from this weekend settles the week, which is what "once per ISO week" says. 3: the Form 4 and 13F passes read their own saved state and leave a finished night alone; a pass cut between its two halves starts again. 4: an XBRL read cut by a release no longer counts as one of the night's two tries.
+
+**After a crash the early look is left out.** If a job is what ran the container out of memory, starting it two minutes after every boot would restart the server every few minutes, and Railway stops after ten failures in a row. The exit recorder knows how the process before ended; after anything but SIGTERM or SIGINT the job waits its interval, as before. Railway's log for 12-28 has 38 restarts, all SIGTERM, none unclean.
+
+**Not changed.** No window, budget, memory limit, threshold or registered statistic. No weekday rerun of earnings_qoq (the held half of jw-1). The bot, its loop and its orders are not touched; a run that is cut starts from the beginning, except the panel build and the backfills, which resume.
+
+**Not measured yet:** a live evening of releases. Look at the job view after the first weekend.
+
+**Rollback:** revert; or drop the `scheduleFirstTick` line of one job.
+
+STARVED: no. Queued: jobs that run beside the site and never stop for a release (needs the owner's yes to a small monthly cost).
+
+## 2026-12-29 (owner-asked, 13:21Z: "Set up the server") [PIPELINE] — A release that changes only the page reaches the site without a restart (server/pageRelease.ts, server/pageServer.ts, script/pageRelease.ts, Dockerfile.page new; server/static.ts)
+
+**Found.** Every release restarts the one server, and each restart cancels the bot's open orders and cuts what is being recorded. A large part of the releases change only client/.
+
+**Built.** A second, small Railway service, voltradeai-pages, builds the page from main and hands its files over on the private network. It has no public address, no keys, no volume. The main server asks it every 30 s. When the release was built beside the same server code (a hash of every file that would redeploy the main server), is not older than its own page and opens no new top-level address, the files that differ are downloaded, each is checked against its hash, and the page is switched in one step. Everything is still served by the main server: addresses, sign-in, cache headers and byte ranges are as before. Scripts of the last five pages stay up for tabs still open on them.
+
+**When something fails** nothing changes: the page that is up stays. A release that changes page and server waits for the main server's own deploy, which brings both.
+
+**Watch lists.** client/ and the page's own build files no longer redeploy the main server (ops/railway_watch_patterns.txt); ops/railway_page_watch_patterns.txt says what builds a page. server/watchPatterns.test.ts holds both against the build: nothing that is built can fall between them.
+
+**Checked.** Two real builds, signed in and out, at 1440x900 and 360x780: the page changed 30 s after the page server came up, with 37 files and 5.3 MB; a tab opened before the switch then opened the map, whose script it had not loaded yet; /api/data/layers says both versions. On Railway the page server takes 30 MB of memory and next to no processor time.
+
+**Not checked.** The private network between the two services: only the live main server can ask.
+
+**Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+STARVED: no.
+
+## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
+TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
+FOUND on the site's own page run in node (302 layers on, a graphics chip that only counts): each fast zoom out and in has one frame far longer than the rest on each way. The map turns from flat to round at zoom 10 on 3D ground (12 without), and there MapLibre works out which labels fit for every layer in that one frame, in place of a few ms a frame. It does the same whenever a layer is switched on, off or moved.
+CHANGED: both go over several frames, as while the map moves. The two pictures are the same where the map turns, so the labels of a frame ago still fit. With layers coming in all the time a round is still done at once after 0.7 s without one. The switch between globe and flat map by hand and the first labels of a visit are as before.
+TIMED, page work only, 1280 x 551, 3D ground, six cities one after another, zoom 10.5 to 5.5 and back in 41 frames, live v1.0.1972 and this in turn, twice: mean frame 74.5 and 64.0 ms, with this 63.0 and 60.2; 95th percentile 164 and 153, with this 113 and 103. On top of the drafts #2321 to #2327: mean 50.4 and 46.1 to 34.8 and 39.8, longest frames 232 to 395 before and 148 to 280 after. The bench's own times swing by a tenth.
+NOT CHECKED: a browser. The graphics chip's time doesn't change.
+FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
+ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
 STARVED: no.
