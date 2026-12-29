@@ -105,6 +105,7 @@ export const SAMPLE_BYTES = 16_000_000;
 /** aircraft heard per ten minutes in three short stretches of the archive (its order has nothing to do with time or place) */
 export async function sampleSlots(parts: SkyPart[], t0: number): Promise<number[]> {
   const n = new Array<number>(DAY_SLOTS).fill(0), total = parts.reduce((s, p) => s + p.size, 0);
+  let bad = 0;
   for (const share of [0.2, 0.5, 0.8]) {
     const at = Math.floor((total * share) / 512) * 512;
     let base = 0, k = 0;
@@ -117,7 +118,7 @@ export async function sampleSlots(parts: SkyPart[], t0: number): Promise<number[
       if (!h || !Number.isFinite(h.size)) { o += 512; continue; } // inside a file: on to the next head
       if (traceHex(h) && o + 512 + h.size <= b.length) {
         let tr = null;
-        try { tr = parseTraceFile(b.subarray(o + 512, o + 512 + h.size)); } catch { /* one bad trace of a sample */ }
+        try { tr = parseTraceFile(b.subarray(o + 512, o + 512 + h.size)); } catch (e) { if (bad++ === 0) console.warn("[sky] unreadable trace in the sample:", (e as Error).message); }
         if (tr) countSlots(n, tr.fixes.map((f) => f.t), t0);
       }
       o += 512 + padded(h.size);

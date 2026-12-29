@@ -8,6 +8,7 @@ import {
   tracePath, yRange, RESID_BINS, RESID_NONE_COLOR, TIDE_ICON, TIDE_LAYER_ID, TIDE_SOURCE_ID, TIDE_MAX_FEATURES, type TideDetail,
   tideOpeningCard,
 } from "./tideGauges.ts";
+import { iconNames, twoToneIcon } from "./mapIcons.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,8 +28,7 @@ test("legend rows are worded in the viewer's units", () => {
 });
 
 test("the tide-gauge symbol is drawn in the shared icon registry", () => {
-  const src = fs.readFileSync(path.join(here, "mapIcons.ts"), "utf8");
-  assert.ok(src.includes(`shapes["${TIDE_ICON}"]`));
+  assert.ok(iconNames().includes(TIDE_ICON));
 });
 
 const PAYLOAD = {
@@ -55,7 +55,8 @@ test("features: class from the residual, bigger residuals sort on top, bad posit
 
 test("layer def + upsert + teardown", () => {
   const def = tideLayerDef() as { layout: Record<string, unknown>; paint: Record<string, unknown> };
-  assert.equal(def.layout["icon-image"], TIDE_ICON);
+  // the gauge in its residual colour over blue water: "<icon>~<colour>", asked for by name
+  assert.deepEqual(def.layout["icon-image"], twoToneIcon(TIDE_ICON, def.paint["icon-color"]));
   assert.ok(JSON.stringify(def.paint["icon-color"]).includes("#ef4444"));
   const srcs = new Map<string, unknown>(), lays = new Set<string>(); const log: string[] = [];
   const map = {

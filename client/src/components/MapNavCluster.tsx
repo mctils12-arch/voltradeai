@@ -43,8 +43,9 @@ import { PanelGrip } from "@/components/PanelGrip";
 import { groundCamera } from "@/lib/centreHold";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
-import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
+import { camMetersAtZoom, closestPlaneZoom, CLOSEST_LENGTH_M, glideEase, globenessOf, zoomAtLength, planeCamera, planeZoomFromMap, engageLock, rideZoom, stepLock, type FollowLock, type HeldGlide } from "@/lib/planeCamera";
 import { freeShortSide } from "@/lib/models/craftField";
+import { imageryZoomStop } from "@/render/imageryZoomLimit";
 import { TwoFingerGesture } from "@/lib/twoFinger";
 import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
@@ -342,7 +343,7 @@ export default function MapNavCluster({
       // a plane that comes down to land under a close camera: it backs off, to where the map still has a picture
       rig.goal.zoom = Math.min(rig.goal.zoom, closest(ft, FOLLOW_MAP_MAX_ZOOM));
       const want = at();
-      const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom));
+      const zoom = rideZoom(map.getZoom(), Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), want.zoom + f.lock.dZoom)));
       f.mapZoom = zoom;
       return { lng: want.lng + f.lock.dLng, lat: clampLat(want.lat + f.lock.dLat), zoom };
     };
@@ -626,7 +627,8 @@ export default function MapNavCluster({
     const ft = lockRef.current ? followRef.current?.() : null;
     // on a held plane the zoom is the distance to it: way in, and a stop before the camera goes through it
     if (ft) r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, Infinity, Math.max(r.goal.zoom, closest(ft, Math.min(maxZ, RIG_BUTTON_MAX_ZOOM))));
-    else r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ);
+    // where the photo's sharpness is known, that is how close the buttons go too (render/imageryZoomLimit)
+    else r.goal.zoom = zoomGoalStep(r.cur.zoom, r.goal.zoom, delta, minZ, maxZ, map && imageryZoomStop(map) != null ? maxZ : RIG_BUTTON_MAX_ZOOM);
   };
 
   // hold-to-repeat wiring (pointer capture; touch-friendly). Press/release
