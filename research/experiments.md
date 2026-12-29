@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (version: set at release)
+TERRITORY: T-CLIENT, one new map row (`clouds_3d`), off until switched on. The row itself comes from the server's layer list, which is the second half and its own release; until then nothing on the page changes.
+- **Before.** Weather on the map was flat radar.
+- **After.** Clouds are drawn as gas with their tops, thickness and bases at true height, rain inside them at the radar's own heights, lit by the real sun, from orbit down to under a cloud. Flat sharp base = measured at an airport, soft base = estimated; a tap says which, and by what. Never for flying: the row, legend and card say so.
+- **Data.** All public NOAA files read by the browser itself: no load on the server, no cost, no key. Sources, fits and errors: research/clouds_3d.md. Bases over the US off by about 1 km on average against VIIRS on a pass not used for the fit; the world mosaic alone is far rougher (2 to 5 km).
+- **Speed.** At rest the view is walked 24 times over 24 frames, then nothing is drawn (0 draws in 4 s). Moving: fewer pixels and steps, the last picture slid under the new camera. No blank frame in fast zooms, turns, jumps, following. Page thread 0.1 to 0.3 ms a frame. Shaders compile beside the page (was a 105 ms freeze when the globe turns flat).
+- **NOT MEASURED**: time on a real graphics card or phone. All pictures and timings are from software drawing.
+TESTS: clouds3d.test.ts, cloudView.test.ts, grib2.test.ts.
+STARVED: no.
+ROLLBACK: revert; or take the `clouds_3d` row out of datacore/layers.json.
+
 ## 2026-12-29 (owner: "can I get the pop-up card on the left of the screen like the plane cards and the same functions"; "when clicking on the stuff on the moon on the text, nothing happens; it's just the symbol"; "Can you make it smaller like a hover and popup for the credits on the moon") [PRODUCT] — THE MOON'S SITES OPEN THE SAME CARD AS A PLANE, FROM THEIR NAME TOO, AND THE CREDITS ARE ONE SHORT LINE (client/src/lib/celestial/{spaceFrame,moonGlobe,textureSphere}.ts, spaceCards.ts + spaceTargets.ts new, components/SpaceCredits.tsx new, pages/datamap.tsx) (v1.0.1984)
 - **Before.** A landing site and a body in space each had a card of its own on the right: no fold, no view buttons, no phone sheet. Only the symbol could be pressed, and the first symbol in the list won over the nearest. Pressing the body you were already at did nothing. Up to five lines of credits and scale notes were written on the picture.
 - **After.** Both open the page's one card on the left: move, lock, size, fold to the selection bar, Details, sources, the phone's sheet. Three views, the one you are in lit: Fly to, Inspect (as low as the pictures of that spot are sharp), Orbit (once round a minute; a drag stops it, a zoom goes on). Follow is left out: a site does not move, and the view already turns with the Moon. A symbol and its name are one target; a finger may miss a word by 12 px. Names are 11 px, were 9.

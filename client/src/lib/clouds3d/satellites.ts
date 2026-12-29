@@ -144,8 +144,15 @@ export function mend(out: Uint8Array, n: number, deep = 4): void {
   const seen = new Uint8Array(n * n);
   let edge: number[] = [];
   const beside = (i: number, f: (j: number) => void): void => { const x = i % n, y = (i / n) | 0; for (let b = Math.max(0, y - 1); b <= Math.min(n - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(n - 1, x + 1); a++) if (a !== x || b !== y) f(b * n + a); };
+  // a low cloud right beside a high one that hangs over it: read between the two they'd be one wall. The low one becomes the layer underneath.
+  // Two dots wide: the inner takes the high one's height (below), the outer keeps its own, and between them there is nothing to see.
+  const inner = new Map<number, number>(), outer = new Set<number>(), gap = 1500 / M_STEP;
+  for (let i = 0; i < n * n; i++) if (out[i * 4 + 1] && out[i * 4] + gap < 220) { let over = 0; beside(i, (j) => { if (out[j * 4 + 1]) over = Math.max(over, out[j * 4 + 2]); }); if (over > out[i * 4] + gap) inner.set(i, over); }
+  inner.forEach((over, i) => beside(i, (j) => { if (out[j * 4 + 1] && !inner.has(j) && out[j * 4] + gap < over) outer.add(j); }));
+  const under = (i: number): void => { out[i * 4 + 3] = Math.max(out[i * 4 + 3], Math.min(255, out[i * 4 + 1] * 2)); out[i * 4 + 1] = 0; };
+  inner.forEach((_, i) => under(i)); outer.forEach((i) => { under(i); seen[i] = 3; });
   for (let i = 0; i < n * n; i++) if (out[i * 4 + 1]) seen[i] = 1;
-  for (let i = 0; i < n * n; i++) if (!seen[i]) { let near = false; beside(i, (j) => { if (seen[j]) near = true; }); if (near) edge.push(i); }
+  for (let i = 0; i < n * n; i++) if (!seen[i]) { let near = false; beside(i, (j) => { if (seen[j] === 1) near = true; }); if (near) edge.push(i); }
   for (let k = 0; k < deep && edge.length; k++) {
     const next: number[] = [], got = edge.map((i) => { let t = 0, b = 0, w = 0; beside(i, (j) => { if (seen[j] === 1) { t += out[j * 4]; b += out[j * 4 + 2]; w++; } }); return [t / w, b / w]; });
     edge.forEach((i, q) => { out[i * 4] = Math.round(got[q][0]); out[i * 4 + 2] = Math.round(got[q][1]); seen[i] = 1; });

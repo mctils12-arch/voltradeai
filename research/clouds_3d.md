@@ -33,5 +33,14 @@ taller than 12 km read about 1.4 km low; optical depth within a factor of about 
 The first thickness rule (280 m + 95 m per unit of depth) put bases 2.2 km too high; the fit halved the error. Over
 storms in the tropics without GOES (Africa, Asia) the base is a rough guess: drawn soft, and the tap says "estimated".
 
+**A storm's spread-out top (anvil).** From above it looks as thick as the storm. Where the US radar has echoes within a
+degree and hears nothing at 3 km under a cloud taller than 8.5 to 11 km, its base is put 4.2 km under its top, and low
+cloud below becomes a layer of its own. This is an estimate and is NOT checked against VIIRS, whose base over storms is
+itself a guess. Outside US radar nothing changes.
+
+**Files change shape.** Trying 4 July 2026 (storm line over Kansas) turned up three things the winter files don't show:
+GOES files whose list of names stands at the very end, a world mosaic one column wider, a radar height left out of a
+scan. All three are read now and have a test.
+
 Decoration: the billows inside one data dot are noise, made so that they thin one place as much as they thicken the next.
 Never for flying: the row, the legend and the card say so.

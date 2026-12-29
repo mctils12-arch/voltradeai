@@ -194,7 +194,7 @@ test("a column always stands on or over the ground, base under top, and says whe
 });
 
 test("where the radar sees nothing fall, a storm's top hangs; where it rains the storm stands on its base", () => {
-  const storm = columnOf(14000, 60, 1, 900, 0, 0.3, true);
+  const storm = columnOf(14000, 90, 1, 900, 0, 0.3, true);
   assert.deepEqual(hang(storm, 0, 1, 0.3), storm, "rain"); assert.deepEqual(hang(storm, 0, null, 0.3), storm, "no radar there");
   const top = hang(storm, 0, 0, 0.3); near(top.baseM, 14000 - ANVIL_M, 1); assert.equal(top.from, BASE_FROM.satellite, "an estimate, not the airport's"); assert.ok(top.under >= 0.7, "what the airport measured is still there, below");
   let last = 0; for (const r of [1, 0.6, 0.4, 0.2, 0]) { const b = hang(storm, 0, r, 0).baseM; assert.ok(b >= last); last = b; }
@@ -207,6 +207,10 @@ test("clear dots beside a cloud take its height, never its density", () => {
   d.set([200, 90, 150, 0], (5 * n + 5) * 4); mend(d, n, 2);
   const at = (x: number, y: number): number[] => [...d.subarray((y * n + x) * 4, (y * n + x) * 4 + 4)];
   assert.deepEqual(at(5, 5), [200, 90, 150, 0]); assert.deepEqual(at(4, 6), [200, 0, 150, 0]); assert.deepEqual(at(7, 5), [200, 0, 150, 0]); assert.deepEqual(at(8, 5), [10, 0, 5, 0]);
+  // low cloud right under a storm's edge: a layer below, not a wall up to it; two dots away it is left alone
+  for (let i = 0; i < n * n; i++) d.set([20, 60, 12, 0], i * 4);
+  d.set([200, 90, 150, 0], (5 * n + 5) * 4); mend(d, n, 2);
+  assert.deepEqual(at(5, 5), [200, 90, 150, 0]); assert.deepEqual([at(4, 5)[1], at(4, 5)[3]], [0, 120]); assert.deepEqual(at(4, 5).slice(0, 3), [200, 0, 150]); assert.deepEqual(at(3, 5), [20, 0, 12, 120]); assert.deepEqual(at(2, 5), [20, 60, 12, 0]);
   const none = new Uint8Array(64); mend(none, 4); assert.ok(none.every((v) => v === 0));
 });
 
