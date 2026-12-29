@@ -128949,7 +128949,7 @@ ROLLBACK: revert.
 STARVED: no.
 THIRD LOOK (8:16 to 8:20 PM ET): Lower Manhattan again from the north: the sky is gone, but towers there still wear a neighbor's crown and trees from the far bank. Its five photos are taken out of this release and go on in a draft of their own; what was built for them (water, low photos) stays.
 
-## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1964)
+## 2026-12-28 — [REPAIR] The 3D cities' tiles are built beside the map, not on it (v1.0.1965)
 TERRITORY: T-CLIENT, the 3D cities. Stands on the four photo places (v1.0.1921).
 ASK (owner, verbatim, through the main chat): "everything has to have a speed thing".
 FOUND on the live map in the owner's Chrome (v1.0.1901, 6:44 to 6:50 PM ET): of the stops over 100 ms while moving over Midtown most were one thing, a tile's walls worked out on the page the moment its file arrived: 70 to 157 ms each, two in one frame at worst (156 ms).
