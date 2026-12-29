@@ -46,6 +46,7 @@ export const FIRST_TICK_S = {
   gtrends_archive_nightly: 230,
   filings13f_clusters_nightly: 240,
   filings13f_completeness_nightly: 250,
+  small_stock_study_nightly: 255,
   dtcc_trs_gate2_weekly: 260,
 } as const;
 export type FirstTickJob = keyof typeof FIRST_TICK_S;

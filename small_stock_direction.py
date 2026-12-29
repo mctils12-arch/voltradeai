@@ -9,9 +9,10 @@ before this file existed. Universes, signals, models, the 33 tests, the periods
 and both pass marks are that document's; test_small_stock_direction.py pins the
 constants to it. No trading is involved and no trade path reads the output.
 
-Runs on the server, once per study code (server/smallStockStudy.ts, nights and
-weekends), because the 2016+ delisting-inclusive price panel (price_panel.py)
-exists only there. OUTPUT: DATA_DIR/small_stock_direction/latest.json, derived
+Runs ONCE, on the server at night (server/smallStockStudy.ts), because the 2016+
+delisting-inclusive price panel (price_panel.py) exists only there. A run whose
+inputs are not fit (no names, too few stocks, no delisted ones) stops before any
+statistic and is tried again another night. OUTPUT: DATA_DIR/small_stock_direction/latest.json, derived
 statistics only: no ticker and no price (Alpaca data licence).
 
 CLI: python3 small_stock_direction.py --run [--panel-root DIR] [--out-dir DIR]
@@ -20,6 +21,7 @@ CLI: python3 small_stock_direction.py --run [--panel-root DIR] [--out-dir DIR]
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -53,6 +55,8 @@ SPREAD_DAYS = 60
 TREES = {"objective": "binary", "num_leaves": 15, "learning_rate": 0.05, "min_data_in_leaf": 2000, "seed": SEED,
          "deterministic": True, "force_row_wise": True, "num_threads": 1, "verbose": -1}
 TREE_ROUNDS = 150
+# inputs that would make the answer about something else: no statistic is taken
+MAX_UNKNOWN_NAMES, MIN_NAMES_A_DAY, MIN_DELISTED = 0.25, 100, 200
 
 SIGNALS = ("F1", "F2", "F3", "F4", "F5", "F6", "F7")
 TRAITS = ("price", "vol", "adv")
@@ -400,6 +404,24 @@ def evaluate(rows: Dict[str, np.ndarray], days: np.ndarray, tests: Sequence[dict
     return res
 
 
+def unfit(rows: Dict[str, np.ndarray], st: dict) -> Optional[str]:
+    """Why the inputs may not be tested, or None. Counts only: no outcome is read."""
+    m = rows["S"] & (rows["day"] >= pp.day_num(HOLDOUT_FROM))
+    a_day = m.sum() / max(1, len(np.unique(rows["day"][m])))
+    if st["name_unknown"] > MAX_UNKNOWN_NAMES * st["used"]:
+        return f"{st['name_unknown']} of {st['used']} series have no name, so funds cannot be told from stocks"
+    if st["delisted_used"] < MIN_DELISTED:
+        return f"only {st['delisted_used']} delisted series: the panel would leave out the failures"
+    if a_day < MIN_NAMES_A_DAY:
+        return f"only {a_day:.0f} small stocks a day in the holdout"
+    return None
+
+
+def code_hash() -> str:
+    with open(os.path.abspath(__file__), "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()[:16]
+
+
 def verdict(tests: Sequence[dict]) -> Tuple[str, str]:
     signal = [t for t in tests if t["predicts"] and t["ref"]]
     traits = [t for t in tests if t["predicts"] and not t["ref"]]
@@ -414,6 +436,27 @@ def verdict(tests: Sequence[dict]) -> Tuple[str, str]:
     if traits:
         return "TRAITS_ONLY", "no signal predicts; only the kind of stock (price, volatility, size) changes how often it rises"
     return "NOTHING_PREDICTS", f"none of {len(tests)} tests beat the base rate"
+
+
+def summary(path: str) -> Optional[dict]:
+    """The result cut down for the owner's Forecast page (forecast.py daily_report), or None before the run."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            r = json.load(fh)
+        s = r["universes"]["S"]
+        rows = [{"id": t["id"], "universe": t["universe"], "target": t["target"], "predicts": t["predicts"], "pays": t["pays"],
+                 "skill_pct": (t["holdout"] or {}).get("skill_pct"), "p": (t["holdout"] or {}).get("p"),
+                 "selection_skill_pct": (t["selection"] or {}).get("skill_pct"),
+                 "gross_pct": (t["money"]["holdout"] or {}).get("gross_pct"), "net_pct": (t["money"]["holdout"] or {}).get("net_pct"),
+                 "net_p": (t["money"]["holdout"] or {}).get("p")} for t in r["tests"]]
+        return {**{k: r[k] for k in ("verdict", "why", "generated_at", "as_of", "holdout_from", "n_tests", "predicts", "pays", "bar_p", "series")},
+                "doc": r["preregistration"], "names_a_day": s["names_a_day"], "up_rate": s["up_rate"],
+                "round_trip_cost_pct": s["median_round_trip_cost_pct"], "movers": r["universes"]["P"], "tests": rows}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"[small_stock] unreadable result {path}: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
 
 
 def run(panel_root: Optional[str], out_dir: str, names: Optional[Dict[str, str]] = None, max_rss: float = 1500.0,
@@ -437,6 +480,9 @@ def run(panel_root: Optional[str], out_dir: str, names: Optional[Dict[str, str]]
     rows, st = collect(build["dir"], names, market_moves(iwm), pp.day_num(as_of), max_rss)
     if not rows:
         return {"status": "insufficient", "reason": "no eligible rows"}
+    bad = unfit(rows, st)
+    if bad:
+        return {"status": "insufficient", "reason": bad}
     order = np.argsort(rows["day"], kind="stable")
     for k in rows:
         rows[k] = rows[k][order]
@@ -452,7 +498,7 @@ def run(panel_root: Optional[str], out_dir: str, names: Optional[Dict[str, str]]
                   "up_rate": {t: round(float((rows[t][m & np.isfinite(rows[t])] > 0).mean()), 4) for t in TARGETS} if m.any() else None,
                   "median_round_trip_cost_pct": round(float(np.median(rows["cost"][m])) * 200, 4) if m.any() else None}
     payload = {"schema": SCHEMA, "status": "ok", "generated_at": datetime.now(timezone.utc).isoformat(), "code_version": code_version,
-               "preregistration": PREREG, "as_of": as_of, "build_id": build["build_id"], "verdict": v, "why": why,
+               "study_code": code_hash(), "preregistration": PREREG, "as_of": as_of, "build_id": build["build_id"], "verdict": v, "why": why,
                "bar_p": round(BAR, 6), "n_tests": len(out), "predicts": sum(t["predicts"] for t in out), "pays": sum(t["pays"] for t in out),
                "holdout_from": HOLDOUT_FROM, "universes": uni, "series": st, "corrupt_lines": len(pp.corrupt_lines()), "tests": out,
                "elapsed_s": round(time.time() - t0, 1), "peak_rss_mb": round(rss_mb(), 1)}
@@ -466,7 +512,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Pre-registered small-stock direction study.")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--panel-root", default=None)
-    ap.add_argument("--out-dir", default=os.path.join(storage_config.DATA_DIR, "small_stock_direction"))
+    ap.add_argument("--out-dir", default=storage_config.SMALL_STOCK_DIR)
     ap.add_argument("--names", default=None, help="JSON {asset id: name} instead of asking Alpaca")
     ap.add_argument("--max-rss-mb", type=float, default=1500.0)
     ap.add_argument("--nice", type=int, default=0)

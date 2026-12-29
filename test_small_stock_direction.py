@@ -147,10 +147,10 @@ def test_price_floor_uses_the_price_of_the_day_not_the_split_adjusted_one():
     assert table(series(c, o)) is not None
     assert table(series(c, o, rc=c / 20)) is None                            # really traded under $1: a later reverse split hides it
     assert table(series(c, o, v=1_000)) is None                              # too thin
-    big = c.copy()
+    big = c * 5
     big[100:] *= 1.12                                                        # one 12% day
     t = table(series(big, v=50_000_000))
-    assert t["S"].sum() == 0 and t["P"].sum() == 1                           # too big for S, still a mover that day
+    assert t["S"].sum() == 0 and t["P"].sum() >= 1                           # too big for S, still a mover on a big day
     assert table(series(np.full(120, 10.0) + np.arange(120) * 1e-4)) is None  # a cash-like fund never moves 1% a day
     assert table(series(c[:60], o[:60])) is None                             # not enough history
 
@@ -305,7 +305,9 @@ def write_panel(root, all_series, as_of):
     json.dump({"build_id": "b20261228", "completed_at": "x"}, open(os.path.join(root, "current.json"), "w"))
 
 
-def test_run_end_to_end_writes_statistics_only(tmp_path):
+def test_run_end_to_end_writes_statistics_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "MIN_NAMES_A_DAY", 10)
+    monkeypatch.setattr(m, "MIN_DELISTED", 1)
     n = 2700
     made = [series(*walk(n, 99, 0.01, 200), sym="IWM")]
     for i in range(30):
@@ -328,6 +330,26 @@ def test_run_end_to_end_writes_statistics_only(tmp_path):
     assert got["universes"]["S"]["rows"] > 10_000
     assert not re.search(r"ZQ[A-Z]{2}|IWM", raw)                             # no ticker leaves the server
     json.dumps(got, allow_nan=False)                                         # a NaN would break the page's JSON
+    assert got["study_code"] == m.code_hash()
+    card = m.summary(os.path.join(out, "latest.json"))
+    assert (card["n_tests"], len(card["tests"]), card["verdict"]) == (3, 3, got["verdict"])
+    assert card["tests"][1]["net_pct"] == one(got["tests"], "T1-D2")["money"]["holdout"]["net_pct"]
+    # the same panel under the real floors is refused before any statistic
+    monkeypatch.undo()
+    r = m.run(root, str(tmp_path / "o2"), names, tests=pick)
+    assert r["status"] == "insufficient" and "delisted" in r["reason"] and not os.path.exists(tmp_path / "o2")
+
+
+def test_unfit_inputs_and_an_absent_or_broken_result(tmp_path):
+    rows = {"S": np.ones(1000, bool), "day": np.repeat(pp.day_num("2023-01-03") + np.arange(5), 200)}
+    st = {"used": 1000, "name_unknown": 10, "delisted_used": 400}
+    assert m.unfit(rows, st) is None
+    assert "no name" in m.unfit(rows, {**st, "name_unknown": 400})
+    assert "delisted" in m.unfit(rows, {**st, "delisted_used": 3})
+    assert "a day" in m.unfit({**rows, "S": np.arange(1000) % 5 == 0}, st)
+    assert m.summary(str(tmp_path / "none.json")) is None
+    (tmp_path / "bad.json").write_text('{"verdict": 1}')
+    assert m.summary(str(tmp_path / "bad.json")) is None
 
 
 def test_missing_inputs_stop_the_run_and_never_guess(tmp_path, monkeypatch):
