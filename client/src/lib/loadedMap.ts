@@ -31,7 +31,8 @@
 //  I. reuseTileMasks(): the outline of a source's tiles was drawn as a mask
 //     before each source, also when the mask that stood had the same tiles.
 //  J. drapeDrapedOnly(): the tiles of label and icon sources were sorted into
-//     the ground tiles too, though they are never drawn into the ground.
+//     the ground tiles too, though they are never drawn into the ground. And a
+//     source whose tiles stand where they stood isn't sorted again.
 //  G. writeChangedLabels(): after each round of placement (about three a
 //     second) the visibility of every label of every layer was written and
 //     uploaded again. Now a tile's labels are, when one of them changed.
@@ -454,7 +455,15 @@ export function reuseTileMasks(painter: unknown): Restore {
 
 // ── J. the ground picture is prepared from the sources it is made of ────────
 
-interface DrapeLike { prepareForRender?(style: StyleLike, zoom: number): void }
+type Coords = Record<string, { key: string }[]>;
+interface DrapeLike {
+  prepareForRender?(style: StyleLike, zoom: number): void;
+  terrain?: { tileManager?: TerrainTiles }; _coordsAscending?: Record<string, Coords>; _rttFingerprints?: Record<string, Record<string, string>>;
+  _renderableTiles?: { tileID: { key: string }; rtt: unknown[]; rttFingerprint: Record<string, string | undefined> }[];
+}
+interface DrapedManager extends ManagerLike { getSource?(): { terrainTileRanges?: unknown } | undefined; getState?(): { revision?: unknown } }
+/** what a source had in view last time, and what MapLibre made of it */
+interface Draped { manager: ManagerLike; ids: unknown[]; revision: unknown; coords: Coords; prints: Record<string, string> }
 
 /** J: with terrain on, fills, lines and pictures are drawn into a picture of the
  *  ground. Each frame MapLibre sorts every tile of every source into the ground
@@ -465,15 +474,37 @@ export function drapeDrapedOnly(renderToTexture: object | null | undefined): Res
   const proto = Object.getPrototypeOf(renderToTexture) as DrapeLike;
   const stock = proto.prepareForRender;
   if (typeof stock !== "function") return none;
+  // Which ground tile a source's tiles lie on, and the text that says whether that
+  // changed, were made again for every source on every frame: 2.7 ms for 130 sources
+  // on the test bench. They are kept while the same tiles stand on the same ground.
+  const kept = new WeakMap<object, { ground: string; by: Map<string, Draped> }>();
   const prepare = function (this: DrapeLike, style: StyleLike, zoom: number): void {
-    const { _order: order, _layers: layers, tileManagers: all } = style;
+    const { _order: order, _layers: layers, tileManagers: all } = style, keys = this.terrain?.tileManager?._renderableTilesKeys;
     if (!order || !layers || !all) return stock.call(this, style, zoom);
-    const some: Record<string, ManagerLike> = {};
+    const ground = keys?.join(), tiles = this.terrain?.tileManager;
+    let k = tiles && kept.get(tiles);
+    if (tiles && ground !== undefined && k?.ground !== ground) kept.set(tiles, (k = { ground, by: new Map() }));
+    const fresh: Record<string, ManagerLike> = {}, still: Record<string, Draped> = {}, seen: Record<string, Pick<Draped, "ids" | "revision">> = {};
     for (const id of order) {
-      const l = layers[id];
-      if (l?.source && DRAPED.has(l.type) && all[l.source]) some[l.source] = all[l.source];
+      const l = layers[id], src = l?.source;
+      if (!src || !DRAPED.has(l.type) || !all[src] || fresh[src] || still[src]) continue;
+      const manager = all[src] as DrapedManager, was = k?.by.get(src);
+      // a picture laid over the ground lies on tiles of its own
+      if (!k || !manager.getVisibleCoordinates || !manager.getState || !manager.getSource || manager.getSource()?.terrainTileRanges) { fresh[src] = manager; continue; }
+      const ids = manager.getVisibleCoordinates(), revision = manager.getState().revision;
+      if (was && was.manager === manager && was.revision === revision && was.ids.length === ids.length && ids.every((c, i) => c === was.ids[i])) still[src] = was;
+      else { fresh[src] = manager; seen[src] = { ids, revision }; }
     }
-    stock.call(this, Object.create(style, { tileManagers: { value: some } }) as StyleLike, zoom);
+    stock.call(this, Object.create(style, { tileManagers: { value: fresh } }) as StyleLike, zoom);
+    const { _coordsAscending: coords, _rttFingerprints: prints } = this;
+    if (!k || !coords || !prints) return;
+    for (const src in seen) if (coords[src] && prints[src]) k.by.set(src, { manager: fresh[src], ...seen[src], coords: coords[src], prints: prints[src] });
+    const at = new Map((this._renderableTiles ?? []).map((t) => [t.tileID.key, t]));
+    for (const src in still) {
+      const s = still[src];
+      coords[src] = s.coords; prints[src] = s.prints;
+      for (const key in s.prints) { const t = at.get(key); if (t && t.rttFingerprint[src] !== s.prints[key]) t.rtt = []; }
+    }
   };
   proto.prepareForRender = prepare;
   return () => { if (proto.prepareForRender === prepare) proto.prepareForRender = stock; };

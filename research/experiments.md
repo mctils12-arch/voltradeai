@@ -128564,6 +128564,8 @@ STARVED: yes. Queued: the end of a round of label placement in small parts, and 
 
 **The same labels.** labelStage.test.ts runs MapLibre's own end of a round beside ours for 58 rounds of twelve layers in six kinds, with tiles arriving, leaving and being renumbered in the middle: every corner, hidden mark, flag and state the same, the fades' step being given to both. In a map that draws evenly the hand-over comes within one frame of where it was expected.
 
+**Also: what lies on which piece of 3D ground is kept (loadedMap.ts J).** With 3D ground, MapLibre sorted the tiles of every source into the ground's tiles on every frame and made the text that says whether that changed: 2.7 ms for 130 sources on the test bench. A source whose tiles, data and ground are those of the last frame is passed over: 0.7 ms. drapedSources.test.ts flies MapLibre's own class beside it for 400 frames of changing tiles, data, layers and ground, a moved picture among them: the same tiles on the same ground, drawn again in the same frames.
+
 **On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
 
 **Not measured yet:** his browser.
