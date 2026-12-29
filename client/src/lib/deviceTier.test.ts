@@ -369,3 +369,15 @@ test("datamap.tsx — the one exempt reader — still clamps to the tier cap", a
     "datamap.tsx must keep publishing __vtDeviceTier — surfacePixelRatio() " +
     "reads it so all surfaces share one classification");
 });
+
+test("another monitor: the ratio is worked out anew, from that screen and the tier's cap", async () => {
+  const { ratioOn } = await import("./deviceTier.ts");
+  assert.deepEqual(ratioOn(1, 2), { ceil: 1, override: null }, "a laptop at 1.5 plugged into a plain monitor: the monitor's own");
+  assert.deepEqual(ratioOn(1.5, 2), { ceil: 1.5, override: null });
+  assert.deepEqual(ratioOn(3, 2), { ceil: 2, override: 2 });
+  assert.deepEqual(ratioOn(0, 2), { ceil: 1, override: null });
+  const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  const at = page.indexOf("Math.abs(nowRatio - screenRatio) > 1e-3"), judged = page.indexOf("if (samples.length < 30) return;");
+  assert.ok(at > 0 && at < judged, "looked at before anything is judged");
+  assert.match(page.slice(at, judged), /setPixelRatio\?\.\(on\.override\)[\s\S]*gov = govInit\(on\.ceil[\s\S]*samples\.length = 0/);
+});

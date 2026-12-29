@@ -152,6 +152,13 @@ export interface GovState {
   sharpHoldMs: number;
 }
 
+/** The window is on a screen of another sharpness (another monitor, or the page zoomed): what the map draws at there.
+ *  null: at the screen's own, nothing to override. `ceil` is where the governor starts again. */
+export function ratioOn(dpr: number, cap: number): { ceil: number; override: number | null } {
+  const ceil = Math.min(dpr || 1, cap);
+  return { ceil, override: ceil < (dpr || 1) - 1e-6 ? ceil : null };
+}
+
 export function govInit(startRatio: number, now = 0): GovState {
   return {
     ratio: startRatio, ceil: startRatio, startedAt: now, overloadSince: null, calmSince: null, sharpSince: null,
