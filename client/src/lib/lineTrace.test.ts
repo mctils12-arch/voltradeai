@@ -183,7 +183,7 @@ test("cables: one TeleGeography id lights OSM ways, EMODnet routes and the schem
     assert.equal(t.label, "CANTAT-3");
     assert.deepEqual(t.filters.map((f) => f.source), ["submarine-cables", "submarine-cables-extra"]);
     assert.deepEqual(t.catalogued, ["Vestmannaeyjar, Iceland (TeleGeography 2022 landing list)"]);
-    assert.match(t.basis, /wikidata P13628/);
+    assert.match(t.basis, /by the Wikidata item's TeleGeography ID, in OpenStreetMap/);
     // an unjoined cable falls back to the generic identity (never borrows another cable's)
     const g = resolveTarget(layers, "submarine-cables-active", line([[0, 0], [1, 1]], { id: 5, n: "Local link", t: "power" }, "submarine-cables-active"))!;
     assert.match(g.basis, /"n" field is "Local link"/);

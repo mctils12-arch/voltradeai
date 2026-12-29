@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GroundHold, holdGroundZ, resolveGroundDisplayZ } from "./groundDatum";
+import { GroundHold, holdGroundZ, overStretchedGround, resolveGroundDisplayZ } from "./groundDatum";
 
 // ── the field defect (repair 2026-08-07) ────────────────────────────────────
 // Phone screenshots: the blue ground trace floated above valleys / cut
@@ -115,4 +115,24 @@ test('GroundHold: a tile still loading keeps the last ground nearby; far away or
   assert.equal(h.read(-105.1, 39.7, null), 1600, 'no 1,600 m step at the tile edge');
   assert.equal(h.read(-105.1, 39.7, 1650), 1650);
   assert.equal(h.read(-90, 39.7, null), 0, 'another plane far away does not inherit it');
+});
+
+test('over stretched ground: a landing reaches its runway, cruise is untouched, higher is always drawn higher', () => {
+  const field = 1655, scale = 1.3, drawn = field * scale; // Denver
+  const at = (agl: number) => overStretchedGround(field + agl, drawn, scale);
+  assert.equal(at(0), drawn, 'on the runway');
+  assert.equal(at(-20), drawn, 'a height a little under the ground stands on it');
+  const over = at(300) - drawn; // 1,000 ft up on final
+  assert.ok(over > 240 && over <= 300, `${over.toFixed()} m over the ground drawn (it was 0, sliding along it)`);
+  assert.equal(at(3000), field + 3000);
+  assert.equal(at(9000), field + 9000, 'a jet at cruise does not move with the slider');
+  for (const [g, k] of [[1655, 1.3], [4200, 3], [228, 1.3], [0, 2], [-80, 1.3], [1655, 1]]) {
+    let last = -Infinity;
+    for (let h = -200; h < 14000; h += 25) {
+      const v = overStretchedGround(g + h, g * k, k);
+      assert.ok(v >= last && v >= g * k - 1e-6, `${g} m, ${k} times, ${h} m up`);
+      last = v;
+    }
+  }
+  assert.equal(overStretchedGround(900, 0, 1.3), 900, 'ground not known yet, or the sea: the height itself');
 });

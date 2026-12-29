@@ -121,7 +121,9 @@ export function infraEventCard(eid: unknown, doc: InfraDoc | null | undefined, s
   add("What happened", e.what);
   add("Where (reports' words)", e.where);
   add("Who did it", e.attribution);
-  e.assets.forEach((a, i) => add(e.assets.length > 1 ? `Hit ${i + 1}` : "Hit",
+  // what the sources say was damaged is numbered as hit; a line that came through is listed apart ("intact")
+  const hit = e.assets.filter((a) => a.state_after === "damaged" || /\brepaired\b/i.test(a.note ?? "")); // repaired: it was hit first
+  e.assets.forEach((a) => add(!hit.includes(a) ? (hit.length ? "Not hit" : "Asset") : hit.length > 1 ? `Hit ${hit.indexOf(a) + 1}` : "Hit",
     `${a.name} (${INFRA_ASSET_LABEL[a.type]}): ${INFRA_STATE_LABEL[a.state_after]} after the event${a.note ? `, ${a.note}` : ""} (${pub(e.sources[a.source])})`));
   const site = e.sites.find((s) => s.label === String(siteLabel ?? "")) || e.sites[0];
   if (site) add("This marker", site.basis === "official"
@@ -134,11 +136,11 @@ export function infraEventCard(eid: unknown, doc: InfraDoc | null | undefined, s
   return {
     title: e.name,
     subtitle: `${e.date} · ${INFRA_KIND_LABEL[e.kind]}`,
-    peek: `${e.date}: ${e.assets.length} asset${e.assets.length === 1 ? "" : "s"} hit, ${INFRA_KIND_LABEL[e.kind].toLowerCase()}`,
+    peek: [`${e.date}:`, hit.length ? `${hit.length} asset${hit.length === 1 ? "" : "s"} hit,` : null, INFRA_KIND_LABEL[e.kind].toLowerCase()].filter(Boolean).join(" "),
     body: `What the named sources reported, each line citing its source. Who did it is given as reported or alleged, never as fact. Not a measurement of ours.`,
     stats: [
       { label: "Date", value: e.date },
-      { label: "Assets hit", value: String(e.assets.filter((a) => a.state_after === "damaged").length || e.assets.length) },
+      ...(hit.length ? [{ label: "Assets hit", value: String(hit.length) }] : []),
       { label: "Position", value: site?.basis === "official" ? "published" : "named area" },
     ],
     facts,

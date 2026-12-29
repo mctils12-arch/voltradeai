@@ -143,3 +143,10 @@ test("cards: a short source tag per source, and names without stray spaces", () 
   }
   assert.ok(seen.size >= 6);
 });
+
+test("an Argo float's depths follow the units setting", async () => {
+  const { whatItIs } = await import("./oceanSensors.ts");
+  assert.match(whatItIs("float", "metric"), /about 1,000 m deep, dives to 2,000 m,/);
+  assert.match(whatItIs("float", "imperial"), /about 3,300 ft deep, dives to 6,600 ft,/);
+  assert.doesNotMatch(whatItIs("float", "imperial"), /\d m\b/);
+});

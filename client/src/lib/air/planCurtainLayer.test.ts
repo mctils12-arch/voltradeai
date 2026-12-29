@@ -203,8 +203,8 @@ test('geometry builds from the contract fixture: trace | curtain | edge groups, 
   assert.equal(g.groupEnd[PG_TRACE], g.nSeg, 'one trace quad per segment');
   assert.equal(g.groupEnd[PG_CURTAIN] - g.groupEnd[PG_TRACE], g.nSeg, 'one curtain quad per segment (all altitudes known)');
   assert.equal(g.groupEnd[PG_EDGE] - g.groupEnd[PG_CURTAIN], g.nSeg, 'one edge quad per segment');
-  // trace vertex at ground + 16 m
-  near(vert(g.verts, 0)[2], 120 + TRACE_ABOVE_TERRAIN_M, 1e-3, 'trace rides ground + 16 m');
+  // trace vertex on the ground
+  near(vert(g.verts, 0)[2], 120 + TRACE_ABOVE_TERRAIN_M, 1e-3, 'trace lies on the ground');
   // first curtain quad: [top_a, bottom_a, top_b, bottom_b]
   const q = g.groupEnd[PG_TRACE] * FT_VERTS_PER_SEG;
   const top = vert(g.verts, q), bot = vert(g.verts, q + 1);

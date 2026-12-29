@@ -39,6 +39,9 @@ export const RIG_ROTATE_DEG_S = 1.5 * R2D;
 export const RIG_TILT_DEG_S = 0.9 * R2D;
 /** zoom rate in zoom-levels/s (prototype dist ×e^(∓1.6·dt)). */
 export const RIG_ZOOM_LEVELS_S = 1.6 / LN2;
+/** what one tap on + or - (button or key) moves at the least, in zoom levels. The hold alone moved a tenth of a second's
+ *  worth, 0.2 of a level: the button looked broken (2026-12-28 audit). It is a goal like any other, so it glides. */
+export const RIG_TAP_ZOOM_LEVELS = 0.5;
 /** pan rate: fraction of camera distance per second. */
 export const RIG_PAN_DIST_PER_S = 0.9;
 /** wheel: zoom-level change per deltaY unit (prototype ×e^(0.0011·ΔY)). */
