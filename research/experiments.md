@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, following FLYLAB2: "the dot at the bottom lags on the ground spot look at this") [REPAIR] — THE GROUND SPOT'S DOT MOVES WITH THE SATELLITE AND ITS LINE (client/src/lib/orbital/groundDotLayer.ts new, groundMark.ts) (v1.0.1979)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
+WHY IT LAGGED: the dot, its ring and its shade were circle layers on a geojson source given a new position every frame. In MapLibre 5.24 (geojson_source.ts, _dispatchWorkerUpdate) that is a trip to the worker and back, then a second one to build the tiles again, and newer positions are held until the first is through. The satellite and the dashed line are drawn from the frame's own position. So the dot stood where the satellite had been, longer ago on a busy map. The comment in smoothFollowFrame that none can lag another was not true for the dot.
+CHANGED: one small layer draws dot, ring and shade as one square of a few pixels, from the same position and in the same frame as the line. No source, no worker, no buffers. Same sizes and colours. datamap.tsx is untouched.
+ALSO: with 3D ground on, the line's foot stood at sea level while the dot stood on the hill. Both stand on the hill now; its height is asked for five times a second and eased, so the mark does not hop from peak to valley.
+CHECKED: on MapLibre's own globe transform, dot and line foot within 0.6 px in the same frame at zoom 2 to 12.5, turned and tilted, in the change from globe to flat, over the poles, across the date line, on 3D ground, with time running fast; gone together behind the Earth. The real shaders on a software graphics chip (Mesa): compile, and the picture is the old target.
+DIFFERENT ON PURPOSE: a hill in front no longer fades the dot, as it never faded the line.
+COST: 0.01 ms a frame on the page's thread for dot and line; the two worker trips per frame are gone.
+NOT CHECKED YET: the owner's Chrome, with many layers on, and the lag there before and after in pixels.
+PRIOR: 95% that the dot no longer trails.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.1978)
 TERRITORY: T-CLIENT, the ship, satellite and plane cards.
 1. OVER LAND. WHY: a ship's place is saved every 10 minutes in open water (server/datacoreArchive.ts vesselIntervalMs) and the places were joined by straight lines. REPRODUCED with the map's own height data at Drøbak, where the owner saw it: trips from Oslo to Moss at 8, 12 and 16 knots, a place every 10 minutes: 0.24 to 2.2 km of 57 km over land. NOW: a straight line over land becomes the shortest way by water a ship could sail in that time, drawn thin and dim, and the card says it is an estimate; with no such way the line stops and goes on at the next place. Silent for over 40 minutes and more than 1.5 km on: thin too. Same trips now: 0 to 0.47 km, all of it within a few hundred metres of a steep shore, where the height data itself is off. Saving more often at turns would show more of the true way; it costs storage, so it isn't done.
