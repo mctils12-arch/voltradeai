@@ -128533,8 +128533,10 @@ FOUND AND CHANGED:
 5 far buildings in smeared blue: outside Midtown a wall needs 1.3 dots a meter, and has its full say from 3.2.
 6 the colors worked out by the page itself were too strong; all four places now use the plain setting.
 7 the Gherkin, the Shard, 122 Leadenhall Street, the Scalpel, One World Trade Center and other slanted shapes stayed drawn: no plan holds them. Each of their pixels now picks its photo.
-MEASURED (same PC, 1920 x 826 dots, Midtown): drawn walls 39.2 ms a frame, photos 37.8. 7 came after this and is not timed yet.
-NOT CHECKED: 2 and 7 in a browser.
+MEASURED (same PC, 1920 x 826 dots): Midtown before 7, drawn walls 39.2 ms a frame, photos 37.8. With 7 and a slanted tower close by: London 23.8 and 23.6, Lower Manhattan 23.4 and 25.9.
+SECOND LOOK (7:08 to 7:14 PM ET, window 1280 x 551): London and Canary Wharf good from every side, river edges clean, 7 works. Lower Manhattan good from the harbor; from the north and east pale strips of sky stood on tower edges, and 7 World Trade Center wore the red crown of a brick tower in front of it.
+8 after that look: near the horizon the sky is paler than at the top of the photo, so it passed for a wall. It now also counts as sky when only sky stands above it. For photos taken from the water a wall piece is refused with sky at its sides or top, or with something of ours close below or beside it in the photo: roofs and tanks our model lacks reach higher than we draw them.
+NOT CHECKED: 8 in a browser.
 FALSIFIED BY: a photo on open water, a streak on a roof, or a frame over 10% slower than before with a slanted tower filling half the screen.
 ROLLBACK: revert.
 STARVED: no.
