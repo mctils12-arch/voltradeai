@@ -22,6 +22,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { craftShaderKind } from "../models/programCache.js";
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
 import { modelRotation } from './craftPose.js';
 import { cssPixelRatio } from '../models/craftField.js';
@@ -402,7 +403,7 @@ export class SatModelLayer implements CustomLayerInterface {
     const designed = new Set<MiniModel>();
     if (lit) for (const m of this.minis) if (m.design && this.designs.ready(m.design, this.wake)) designed.add(m);
 
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.meshDirty = true;
