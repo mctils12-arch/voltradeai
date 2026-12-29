@@ -24,7 +24,7 @@ export interface PhotoCam {
 /** x, y, r (metres from the anchor): what stands there now is not what these photos show; `blocks`: it still hides what is behind it */
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
 /** `sharp`: a wall gets no photo with fewer dots a metre than the first, and its full say from the second on; `own`, `across`: the part of a wall's rows
- * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
+ * that has to be seen before the wall wears the photo at all, its own and one it borrows; `water`: outlines round open water, x and y in
  * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each;
  * `ground`: how high the city's own ground lies, metres above the sea */
 export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; ground?: number; water?: readonly (readonly (readonly number[])[])[] }
@@ -202,16 +202,28 @@ void main() {
       for (int a = 0; a < 5; a++) for (int b = 0; b < 5; b++) { float c = floor((float(a) + 0.5) / 5.0 * cols), r = floor((float(b) + 0.3) / 5.0 * rows); vec3 q = borrowed(face, p + vec3(S * (c - col) * cw, (row - r) * ROW), n, vMate, c, 0.5, m); got += inSight(i, q, m, false); }
       got = got / 25.0; float v = got < 0.04 ? 0.0 : (0.25 + got) * worth(i, mid, m); if (v > s1) { two = one; s2 = s1; one = i; s1 = v; } else if (v > s2) { two = i; s2 = v; }
     }
-    for (int t = 0; t < 2 && best < 0.0; t++) { int i = t == 0 ? one : two; if (i < 0) break; vec3 m, q = borrowed(face, p, n, vMate, col, 0.5, m);
-      if (whole(i, q, m)) { best = 1.0; pick = vec4(float(i + 1 + 16 * face), 128.0, 128.0, 255.0); } }
-    // hidden: the same building's own rows, from under the roof down as far as they are seen, over again; from the nearest column that shows enough of them
-    for (int t = 0; t < 2 && best < 0.0; t++) { int i = t == 0 ? one : two; if (i < 0) break; float most = 0.0, from = 0.0, need = min(rows - 1.0, 5.0);
-      for (int g = 0; g < 9; g++) { float c = g == 0 ? 0.0 : float((g + 1) / 2) * ((g & 1) == 1 ? 1.0 : -1.0) * (g > 4 ? 1.5 : 1.0); c = floor(c); if (col + c < 0.0 || col + c >= cols) continue;
-        float seen = 0.0; for (float r = rows > 2.0 ? 1.0 : 0.0; r < min(rows, 26.0); r += 1.0) { if (seen >= 3.0 && p.z + (row - r - 0.5) * ROW < low) break; vec3 m, q = borrowed(face, p + vec3(S * c * cw, (row - r) * ROW), n, vMate, col + c, 0.5, m); if (!whole(i, q, m)) break; seen += 1.0; }
-        if (seen > most) { most = seen; from = c; } if (most >= need) break; }
-      float first = rows > 2.0 ? 1.0 : 0.0; if (most >= min(need, rows > 12.0 ? 3.0 : 2.0) && most > 0.0 && most >= rows * (face > 0 ? uShare.y : uShare.x)) { // a sign, a crown or dishes near the roof show once: only the plain rows below them repeat, and half a word borrowed from the next piece reads as nonsense
-        float r = row; if (row >= first + most) { float top = most > 6.0 ? 3.0 : most > 3.0 ? 1.0 : 0.0; r = first + top + mod(row - first - most, most - top); }
-        else if (from != 0.0 && most > 5.0 && row < 3.0) r = row + 3.0; best = 0.6; pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + from, 255.0); } }
+    for (int t = 0; t < 2 && best < 0.0; t++) { int i = t == 0 ? one : two; if (i < 0) break;
+      // A WALL WEARS THE PHOTO AS A WHOLE OR NOT AT ALL. Nine columns spread over it say whether enough rows, from under the roof down, are in sight; every piece asks the same nine, so all of them hear the same answer.
+      float first = rows > 2.0 ? 1.0 : 0.0, need = min(rows - 1.0, 5.0), least = max(min(need, rows > 12.0 ? 3.0 : 2.0), min(rows, 26.0) * (face > 0 ? uShare.y : uShare.x)), most = 0.0, from = 0.0, own = 0.0, near = -1.0, seenThere = 0.0, enough = 0.0, last = -1.0;
+      // then its own column, then the nearest ones beside it
+      for (int g = 0; g < 18; g++) {
+        float c = g < 9 ? floor((float(g) + 0.5) / 9.0 * cols) : col + float((g - 8) / 2) * ((g & 1) == 0 ? 1.0 : -1.0) * (g > 13 ? 2.0 : 1.0);
+        if (g < 9) { if (c == last || most >= max(need, least)) continue; last = c; }
+        if (g == 9) { if (most <= 0.0 || most < least) break; enough = max(need, most * 0.6); }
+        if (g > 9 && (near >= 0.0 || c < 0.0 || c >= cols)) continue;
+        float seen = 0.0; for (float r = first; r < min(rows, 26.0); r += 1.0) { if (seen >= 3.0 && p.z + (row - r - 0.5) * ROW < low) break; vec3 m, q = borrowed(face, p + vec3(S * (c - col) * cw, (row - r) * ROW), n, vMate, c, 0.5, m); if (!whole(i, q, m)) break; seen += 1.0; }
+        if (g < 9) { if (seen > most) { most = seen; from = c; } } else { if (g == 9) own = seen; if (seen >= enough) { near = c; seenThere = seen; } }
+      }
+      if (most <= 0.0 || most < least) continue;
+      best = 1.0; if (near < 0.0) { near = from; seenThere = most; }
+      // its own place on the photo, where it is in sight all the way down from the roof, or stands in the middle of a piece that is: a loose scrap shows a tree or the sky between two towers
+      bool plain = row >= first && row < first + own;
+      if (!plain) { plain = true; for (int k = 0; k < 5 && plain; k++) { vec2 o = k == 0 ? vec2(0.0) : k == 1 ? vec2(1.0, 0.0) : k == 2 ? vec2(-1.0, 0.0) : k == 3 ? vec2(0.0, 1.0) : vec2(0.0, -1.0); if (col + o.x < 0.0 || col + o.x >= cols || row + o.y < 0.0 || row + o.y >= rows) continue; vec3 m, q = borrowed(face, p + vec3(S * o.x * cw, -o.y * ROW), n, vMate, col + o.x, 0.5, m); plain = whole(i, q, m); } }
+      if (plain) { pick = vec4(float(i + 1 + 16 * face), 128.0, 128.0, 255.0); continue; }
+      // hidden: the same wall's own rows, from under the roof down as far as they are seen, over again. A sign, a crown or dishes near the roof show once: only the plain rows below them repeat, and half a word borrowed from the next piece reads as nonsense
+      float r = row, top = seenThere > 6.0 ? 3.0 : seenThere > 3.0 ? 1.0 : 0.0;
+      if (row < first) r = first + top; else if (row >= first + seenThere) r = first + top + mod(row - first - seenThere, seenThere - top); else if (near != col && seenThere > 5.0 && row < 3.0) r = row + 3.0;
+      pick = vec4(float(i + 1 + 16 * face), 128.0 + row - r, 128.0 + near - col, 255.0); }
   }
   pick.y -= down; outColor = pick / 255.0;
 }`;

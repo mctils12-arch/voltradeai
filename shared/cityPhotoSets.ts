@@ -97,7 +97,7 @@ export const CITY_PHOTO_SETS: readonly CityPhotoSet[] = [{
   ],
 }, {
   // one view of the whole skyline from the east. What was built since stands in our own drawing
-  id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.3, across: 0.4, ground: 228 },
+  id: "uptown", lng: -80.8431, lat: 35.2271, reach: 2100, rules: { sharp: [1.3, 3.2], own: 0.12, across: 0.12, ground: 228 },
   photos: [
     { id: "ue16", title: "Skyline of Charlotte (2016)", by: "Brandon Walker", license: "CC0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/", year: 2016, file: "0/0b/Skyline_of_Charlotte_2016.jpg", width: 4217, height: 2433, cam: [1340.6638, -691.028, 237.5084, -67.5999, 0.6403, -1.1842, 7545.0233, -0.0003, -0.3983, 201.6417], haze: 0.00005, veil: 0.6, gain: 0.72, color: 0.62, right: 0.965 },
     // the stadium from a drone: its whole bowl and the field. Its big screens and masts are not in our model, so the photo stops there
