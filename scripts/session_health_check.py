@@ -1374,7 +1374,8 @@ def gather_ops(base_url, health, samples=5):
 def gather(base_url, diag_token, tier2_since=None):
     health = _fetch_json(f"{base_url}/api/health")
     layers = _fetch_json(f"{base_url}/api/data/layers")
-    server_version = (layers or {}).get("server_version")
+    # page_version is the release visitors get: page files can be newer than the server (server/pageRelease.ts)
+    server_version = (layers or {}).get("page_version") or (layers or {}).get("server_version")
     daemon = diagnostic_entries = tier2_error_entries = ml = None
     if diag_token:
         daemon = _fetch_json(f"{base_url}/api/diag/daemon?token={diag_token}")
