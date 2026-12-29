@@ -129180,3 +129180,12 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — Whether a layer's data is all there takes one look, not all its tiles (v1.0.2009)
+**MEASURED (the site's own page run without a screen, all 302 layers, 2560x1440, fast zooms out and in):** 6.3 of the page's 80 ms a frame went into one question. MapLibre tells the page about every tile it asks for, gets or gives up, and adds each time whether the source is loaded; for that it lists all tiles of the source.
+**After:** the tile found waiting last time is asked first (tilesWaiting.ts). While it waits, the answer is no.
+**Times, new and old in turn, a frame of four fast zooms:** 86.7, 83.6 and 75.6 ms against 88.3, 91.7 and 79.5, with the other speed drafts on in both. About 5 percent, better in all three.
+**Checked:** the same answer as MapLibre's own function in 40,000 random steps of tiles that come, load, fail, load again and go.
+**Not checked yet:** in the owner's browser. Nothing on the screen changes.
+**Rollback:** revert.
+STARVED: no. Queued: seafloor in a large window; what fills the memory in a fast zoom.

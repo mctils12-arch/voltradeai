@@ -266,6 +266,7 @@ import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLabelMatch } from "@/lib/labelMatch";
+import { installTilesWaiting } from "@/lib/tilesWaiting";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
 import { installGroundFill } from "@/lib/groundFill";
 import { installWideTiles } from "@/lib/wideTiles";
@@ -4869,6 +4870,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // switched on (lib/loadedMap.ts).
         installLabelMatch(map); // new tiles' labels find the ones on the map at once (lib/labelMatch.ts)
         installLoadedMap(map);
+        installTilesWaiting(map); // whether a source is loaded, asked for every tile, is one look (lib/tilesWaiting.ts)
         // A source that has all the view needs is passed over (lib/settledTiles.ts),
         // and a tilted globe at the 180° line asks for the tiles in view only (lib/dateLine.ts).
         installSettledTiles(map);
