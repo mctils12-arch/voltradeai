@@ -25,14 +25,9 @@ export interface PhotoCam {
 export interface PhotoNot { x: number; y: number; r: number; photos: number[]; blocks?: boolean; /** heights between which there is lettering */ sign?: readonly [number, number]; /** rows above this height only are repeated where the wall is hidden */ plain?: number }
 /** `sharp`: a wall gets no photo with fewer dots a metre than the first, and its full say from the second on; `own`, `across`: the part of a wall's rows
  * that has to be seen before they are repeated over the rest, on the wall itself and on one that borrows; `water`: outlines round open water, x and y in
-<<<<<<< HEAD
  * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each;
  * `ground`: how high the city's own ground lies, metres above the sea */
 export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; ground?: number; water?: readonly (readonly (readonly number[])[])[] }
-=======
- * metres from the anchor one after another, holes after their outline: the photos stop there (photoWater.ts, fetched with them), a river has another color in each */
-export interface PhotoMore { sharp?: readonly [number, number]; own?: number; across?: number; water?: readonly (readonly (readonly number[])[])[] }
->>>>>>> tile-helper
 export const PHOTO_MAX = 8, NOT_MAX = 24;
 export { COL_M, PLAN_W, ROW_M };
 /** a listed photo as a camera, its picture asked of our own server at px x px; and what has changed since, by the photos' places in the list */
