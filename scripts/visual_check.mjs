@@ -10504,7 +10504,7 @@ async function main() {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
         await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
-        await press("Stand back"); const back = await landed(2200);
+        await press("Inspect"); const back = await landed(2200);
         cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
         if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
         return { tapped, near, back };
@@ -10533,12 +10533,13 @@ async function main() {
         const row = await page.evaluate(() => {
           const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
           const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
-          const now = cut(); ["Watching", "Following", "Stand back"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
-          const long = cut(); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
-          return { was, y, now, long };
+          const now = cut(); ["Watching", "Following", "Inspect"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
+          const at = (xs) => { ["Watch", "Follow"].forEach((x, i) => { if (t[i]) t[i].textContent = xs ? xs[i] : x; }); return b.map((e) => Math.round(e.getBoundingClientRect().left)); };
+          const long = cut(), shift = at(["Watching", "Following"]).map((x, i) => x - at()[i]); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
+          return { was, y, now, long, shift };
         });
         (cmInfo.row ??= {})[w] = row;
-        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
+        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1) || row.shift.some((d) => Math.abs(d) > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
       // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
@@ -10563,9 +10564,9 @@ async function main() {
         await view(12.5, 40); await page.waitForTimeout(700);
         await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
         const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
-        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), says = await page.locator("[data-vt-plane-inspect]").textContent({ timeout: 2000 }).catch(() => "none");
-        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), says]);
-        if (Math.abs(home.z - 3.6) > 0.3 || says !== "Inspect") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and the button says ${says}`);
+        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), lit = await page.locator("[data-vt-plane-inspect]").getAttribute("aria-pressed", { timeout: 2000 }).catch(() => "none");
+        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), lit]);
+        if (Math.abs(home.z - 3.6) > 0.3 || lit !== "false") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and Inspect lit is ${lit}`);
       }
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
