@@ -3,6 +3,23 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [REPAIR] — A FAILED LOOK AT THE PAGE SERVER ENDS ONLY WHEN BOTH ITS DOWNLOADS HAVE (server/pageRelease.ts) (version set at its turn)
+SERVER CODE, one restart.
+WHY: new page files are fetched two at a time. When one failed, the look ended while the other still wrote into the folder that the next look clears and fills again. On the site the next look comes 30 s later, so this needs a download slower than that; it has not been seen there. In a test that looks again at once it failed 23 of 400 runs under load.
+NOW: the look waits for both, then reports the failure. One page is still never half switched: files are checked against their hash and moved in one step, as before.
+TEST: a look with one failed and one slow download; it fails on the old code. 0 of 640 runs fail under load, with the wait taken out of the older test.
+COST: a failed look can take as long as its slower download, two minutes at most; the page that is up stays up.
+ROLLBACK: revert.
+
+## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (version set at its turn)
+TESTS ONLY, no restart.
+SEEN: the test job of #2352 stood still for 13 minutes after its last line and was cut off at 25.
+WHY: "when anything goes wrong ..." asked for the next look at once. Under load that look can meet the failed look's other download, still writing into the same folder, and then fails too. The failed check left the test's small servers open, so the process never ended.
+NOW: every server a test opened is closed when it ends, also when it fails; and that one test looks again until the other download has ended, as the server does every 30 s.
+MEASURED on Node 20.20.2, 16 at a time: 23 of 400 runs stood still before, 0 of 640 now. Made to fail on purpose, the file ends in about a second.
+NEXT: the download itself (server/pageRelease.ts) is a release of its own.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, 14:36 ET: "it like i can rotate under it and it get all messed up"; and 2026-12-28: any view, any angle) [PRODUCT] — THE VIEW TURNS ALL THE WAY ROUND A SATELLITE (client/src/lib/orbital/{craftCamera,craftCameraMap,craftPose,modelLayer}.ts) (v1.0.1988)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1987 (the flicker and the freeze).
 BEFORE: the view stopped straight above and straight below the satellite.

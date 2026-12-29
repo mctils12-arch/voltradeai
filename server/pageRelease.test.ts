@@ -1,6 +1,6 @@
 // pageRelease — new page files without a restart (2026-12-29).
 // Run: npx tsx --test server/pageRelease.test.ts
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -19,6 +19,9 @@ const KEY = sha("the server's code"), MIN = 60_000;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vt-page-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 let n = 0;
+/** what a test opened is closed when it ends, also when it fails: one server left open keeps the whole run waiting */
+const open: http.Server[] = [];
+afterEach(async () => { for (const srv of open.splice(0)) { srv.closeAllConnections(); await new Promise((ok) => srv.close(ok)); } });
 
 /** a dist folder as a build leaves it */
 function dist(version: string, files: Record<string, string>, over: Partial<PageRelease> = {}): { dir: string; release: PageRelease } {
@@ -32,10 +35,11 @@ function dist(version: string, files: Record<string, string>, over: Partial<Page
   fs.writeFileSync(path.join(dir, "file-versions.json"), JSON.stringify(versions));
   return { dir, release };
 }
-async function listen(h: http.Server | express.Express): Promise<{ base: string; close: () => Promise<void> }> {
+async function listen(h: http.Server | express.Express): Promise<{ base: string }> {
   const srv = h instanceof http.Server ? h : http.createServer(h);
   await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
-  return { base: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => new Promise((ok) => { srv.closeAllConnections(); srv.close(() => ok()); }) };
+  open.push(srv);
+  return { base: `http://127.0.0.1:${(srv.address() as AddressInfo).port}` };
 }
 /** a main server on `own` and a page server whose build can be replaced */
 async function site(own: ReturnType<typeof dist>, gate?: express.RequestHandler) {
@@ -50,7 +54,7 @@ async function site(own: ReturnType<typeof dist>, gate?: express.RequestHandler)
   serveStatic(app, path.join(own.dir, "public"), follower);
   const main = await listen(app);
   const text = async (p: string) => { const r = await fetch(main.base + p); return `${r.status} ${await r.text()}`; };
-  return { follower, lines, main, text, build: (d: ReturnType<typeof dist> | null) => { page = d && createPageServer(d.dir); }, close: async () => { await main.close(); await pages.close(); } };
+  return { follower, lines, main, text, build: (d: ReturnType<typeof dist> | null) => { page = d && createPageServer(d.dir); } };
 }
 
 test("a new page is shown without a restart: changed files new, the others as they were, old scripts still there for open tabs", async () => {
@@ -78,7 +82,6 @@ test("a new page is shown without a restart: changed files new, the others as th
   assert.equal((await fetch(`${s.main.base}/`)).headers.get("cache-control"), "no-cache, no-store, must-revalidate");
   assert.equal(await s.follower.check(), "same");
   assert.match(s.lines.join("\n"), /now showing v1\.0\.2: 3 files/);
-  await s.close();
 });
 
 test("compressed files: the new one in front, never the old one beside a new original", async () => {
@@ -90,7 +93,6 @@ test("compressed files: the new one in front, never the old one beside a new ori
   assert.equal(await s.follower.check(), "switched");
   assert.equal(await raw("/cables/a.json"), "plain new, too short to compress");
   assert.equal(await raw("/cables/b.json"), "br B-BR");
-  await s.close();
 });
 
 test("a page built beside other server code, an older one, or one with a new top-level address waits for a deploy", async () => {
@@ -108,7 +110,6 @@ test("a page built beside other server code, an older one, or one with a new top
     assert.equal(await s.follower.check(), "same", "it is not fetched again while it waits");
   }
   assert.equal(notForThisServer(own.release, own.release), null);
-  await s.close();
 });
 
 test("when anything goes wrong the page that is up stays up, and the next look tries again", async () => {
@@ -132,7 +133,22 @@ test("when anything goes wrong the page that is up stays up, and the next look t
   s.build(null);
   assert.equal(await s.follower.check(), "failed");
   assert.equal(await s.text("/tiles/a.json"), "200 the new file", "the page server going away changes nothing");
-  await s.close();
+});
+
+test("a failed look ends only when its other download has: the next one, at once, finds nobody else in its folder", async () => {
+  const own = dist("1.0.1", { "tiles/a.json": "a" }), next = dist("1.0.2", { "tiles/a.json": "new" });
+  const p = await listen(createPageServer(next.dir));
+  let broken = true, slow = 0;
+  const fetchFn = (async (url: string, init?: RequestInit) => {
+    if (broken && url.endsWith("/tiles/a.json")) return new Response("", { status: 500 });
+    if (broken && url.endsWith("/index.html")) { slow++; await new Promise((ok) => setTimeout(ok, 100)); slow--; }
+    return fetch(url, init);
+  }) as typeof fetch;
+  const f = createPageFollower({ base: p.base, own: own.release, workDir: path.join(tmp, `work${n++}`), fetchFn, log: () => {} });
+  assert.equal(await f.check(), "failed");
+  assert.equal(slow, 0, "a download of the failed look is still running");
+  broken = false;
+  assert.equal(await f.check(), "switched");
 });
 
 test("page after page: going back works, and the scripts of the last few stay", async () => {
@@ -151,7 +167,6 @@ test("page after page: going back works, and the scripts of the last few stay", 
   s.build(own);
   assert.equal(await s.follower.check(), "switched", "back to the built-in page");
   assert.equal(await s.text("/"), "200 <!doctype html><title>1.0.0</title>");
-  await s.close();
 });
 
 test("the account check stands in front of new files as it does of old ones", async () => {
@@ -162,7 +177,6 @@ test("the account check stands in front of new files as it does of old ones", as
   assert.equal(await s.follower.check(), "switched");
   for (const p of ["/tiles/a.json", "/tiles/b.json", "/%74iles/b.json"]) assert.equal(await s.text(p), "401 sign in", p);
   assert.equal(await (await fetch(`${s.main.base}/tiles/b.json`, { headers: { cookie: "in=1" } })).text(), "b");
-  await s.close();
 });
 
 test("the page server gives out its list and the files on it, and nothing else", async () => {
@@ -176,7 +190,6 @@ test("the page server gives out its list and the files on it, and nothing else",
   assert.equal(await at(`/file/${id}/tiles/a.json`), 200);
   for (const u of ["/", "/health", "/file/", `/file/${id}/`, `/file/${id}/not-listed.txt`, `/file/${id}/..%2fpage-release.json`, `/file/${id}/constructor`, `/file/0000000000000000/tiles/a.json`, "/page-release.json"]) assert.equal(await at(u), 404, u);
   assert.equal(await at("/release", "POST"), 405);
-  await p.close();
 });
 
 test("a release is taken exactly or not at all", () => {
