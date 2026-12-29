@@ -2852,10 +2852,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-card-actbtn {
   background: rgba(120, 168, 255, 0.1); border: 1px solid rgba(120, 168, 255, 0.18);
   color: #c4d6f7; font-size: 12.5px; font-weight: 600;
-  border-radius: 8px; padding: 6px 14px; cursor: pointer;
+  border-radius: 8px; padding: 6px 16px; cursor: pointer;
 }
 .vt-card-actbtn:hover { background: rgba(120, 168, 255, 0.16); }
-.vt-card-actbtn-primary { background: #2563eb; border-color: #2563eb; color: #fff; padding: 7px 16px; }
+.vt-card-actbtn-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .vt-card-actbtn-primary:hover { background: #3b76f0; }
 .vt-card-srctag {
   margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: #43587e;
@@ -6709,6 +6709,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 .vt-card-toggle svg { flex: 0 0 auto; }
 .vt-card-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* as wide as its longer word from the start: pressing one must not shift the others */
+.vt-card-toggle > span[data-wide]::after { content: attr(data-wide); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .vt-card-toggle:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
 .vt-card-toggle:active:not(:disabled) { background: rgba(120, 168, 255, 0.16); }
 .vt-card-toggle:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }

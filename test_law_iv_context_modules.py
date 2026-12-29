@@ -105,6 +105,11 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "craftLayer.ts",
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
+                # 2026-12-29: the target of the satellite's ground spot
+                # (lib/orbital/groundDotLayer.ts), one square of a few pixels in
+                # the map's own context. No buffers; declares maxFeatures /
+                # vramBudget, dispose() frees its program
+                "groundDotLayer.ts",
                 # 2026-12-28: the lit landing runway and the FAA airport diagram
                 # under it (lib/air/landingRunwayLayer.ts): one line and one
                 # 1400 px picture. Declares maxFeatures / vramBudget, dispose()
