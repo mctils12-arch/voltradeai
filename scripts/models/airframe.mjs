@@ -146,7 +146,8 @@ export function buildAircraft(sp0, hi = 1) {
   // ── cabin windows ──
   const oval = (s, z, w, h, n, off = 0.014, sq) => { // each point set at its own height, so a big window keeps its shape on a squarish cabin
     const zc = Math.min(z, P.top(s) - h / 2 - 0.04), ring = (k) => Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI + Math.PI / n, e = sq ?? (w <= 0.44 ? 0.82 : sp.engines?.some((q) => q.prop) ? 0.6 : 0.88), cx = Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** e, cz = Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** e, q = s + cx * k * w / 2; return skin(q, thAt(q, zc + cz * k * h / 2), off); });
-    if (!xh || w < 0.4) b.poly(ring(1)); else b.grid([0, 0.35, 0.7, 1].map(ring).reverse(), { wrapV: true });
+    const R = ring(1), mid = ring(0)[0], bow = Math.hypot(...[0, 1, 2].map((i) => R.reduce((q, p) => q + p[i], 0) / n - mid[i])); // how far the skin bows out behind a flat pane
+    if (!xh || (w < 0.4 && bow < 0.006)) b.poly(R); else b.grid([0, 0.35, 0.7, 1].map(ring).reverse(), { wrapV: true });
   };
   if (sp.rearGlass) { const [s0, s1, a] = sp.rearGlass, g = 0.03; if (hi) b.with({ c: hex("#565c64"), mat: MAT.MATTE, flags: FLAG.DECAL }, () => patch([[s0 - g, -a - 2], [s1 + g, -a * 0.86 - 2], [s1 + g, a * 0.86 + 2], [s0 - g, a + 2]], 6, xh ? 22 : 8, 0.012)); b.with({ c: GLASSC, mat: MAT.GLASS, flags: FLAG.DECAL }, () => patch([[s0, -a], [s1, -a * 0.86], [s1, a * 0.86], [s0, a]], hi ? 6 : 2, xh ? 22 : hi ? 8 : 4, 0.02)); } // the back window of a high-wing single
   const wins = sp.windows ? [].concat(sp.windows) : [];
