@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-29 (owner: "when i zoon into the moon it does this weird turny thing"; "how are we drawing the lines in space are they like that not curved ?") [REPAIR] — ZOOMING INTO THE MOON NO LONGER TURNS THE VIEW, AND ORBITS ARE CURVES AT ANY ZOOM (client/src/lib/celestial/{surfaceNav,spaceFrame,orbitPath}.ts, orbitCurve.ts new) (v1.0.2011)
+## 2026-12-29 (owner: "when i zoon into the moon it does this weird turny thing"; "how are we drawing the lines in space are they like that not curved ?") [REPAIR] — ZOOMING INTO THE MOON NO LONGER TURNS THE VIEW, AND ORBITS ARE CURVES AT ANY ZOOM (client/src/lib/celestial/{surfaceNav,spaceFrame,orbitPath}.ts, orbitCurve.ts new) (v1.0.1983)
 TERRITORY: T-CLIENT, the space view, and one number of the satellite track. No server file, no data source.
 FOUND by driving the real space view in node with a stand-in Moon that writes down its camera (now spaceCamera.test.ts):
 1. A landing site is reached leaning 48 degrees. That lean was kept and only faded with height, so every later zoom in, anywhere, leaned over by itself again: 0 to 46 degrees, with the ground under the camera moving 20 degrees of latitude.
