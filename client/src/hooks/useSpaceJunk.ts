@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { SpaceJunkLayer, fetchJunkOffThread } from "@/lib/orbital/spaceJunkLayer";
 import {
-  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, type JunkCard, type JunkRecord,
+  JUNK_RETRY_MS, JUNK_TTL_MS, centreOn, junkCard, junkStatusNote, sameLaunchCount, type JunkCard, type JunkRecord,
 } from "@/lib/orbital/spaceJunk";
 import { propagate } from "@/lib/orbital/propagate";
 import { simNow } from "@/lib/celestial/simClock";
@@ -121,19 +121,17 @@ export function useSpaceJunk(a: UseSpaceJunkArgs): void {
         window.clearInterval(waiting);
         if (layer.selectedId() === r.noradId) centre();
       }, 100);
-      const live = { altKm: layer.altMetersOf(index) / 1000, nowMs: Date.now() };
-      const show = () => {
-        const { satcat, openCard } = args.current;
-        openCard(junkCard(r, layer.records(), live, satcat.row(r.noradId), satcat.state()));
+      // written now and again every second while the card is open (lib/liveCard.ts): its height and speed as it flies,
+      // and its launch date, owner and radar size once their list (7 MB, read on the first tap) is here
+      const siblings = sameLaunchCount(r, layer.records());
+      const now = () => propagate(r, simNow());
+      const face = () => {
+        const { satcat } = args.current;
+        return junkCard(r, siblings, { altKm: now()?.altKm ?? null, nowMs: Date.now() }, satcat.row(r.noradId), satcat.state());
       };
-      const { satcat } = args.current;
-      if (satcat.row(r.noradId)) { show(); return; }
-      // launch date, owner and radar size are a separate 7 MB list, read on the first tap
-      const more = satcat.ensure();
-      show();
-      void more.then(() => {
-        if (layerRef.current === layer && args.current.cardKind === ID && layer.selectedId() === r.noradId) show();
-      });
+      const where = () => { const p = now(); return p && { lon: p.lonDeg, lat: p.latDeg, altM: p.altKm * 1000 }; };
+      if (!args.current.satcat.row(r.noradId)) void args.current.satcat.ensure();
+      args.current.openCard({ ...face(), refresh: face, where });
     };
     map.on("click", onClick as never);
     return () => {

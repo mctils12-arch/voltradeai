@@ -75,7 +75,7 @@ test("Mountain Pass card: the release's own fields verbatim; no operator invente
   const x = facts(c);
   assert.equal(x["Critical minerals"], "REE");
   assert.equal(x["Operator"], NOT_IN_RELEASE);
-  assert.match(x["Status (USGS category)"], /^CM-recent producer\+resources \(rank 5 of 5\)$/);
+  assert.equal(x.Status, "Production reported since 2015, with resources", "the release's own code (CM-recent producer+resources) in words");
   assert.match(x["What \"recent\" means"], /since 2015; not a statement that the mine runs today/);
   assert.equal(x["Latest year cited in the record"], "2022");
   assert.match(x["Source"], /ver\. 3\.0, September 2026/);

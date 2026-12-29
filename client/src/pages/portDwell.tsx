@@ -24,7 +24,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Anchor } from "lucide-react";
 import {
   type PortDwellFilter, type PortDwellPortRow,
-  sortPortsByActivity, filterPorts, totalAnomalies,
+  sortPortsByActivity, filterPorts, totalAnomalies, dwellCaveatText,
 } from "../lib/portDwellView";
 
 interface DwellPayload {
@@ -177,7 +177,7 @@ export default function PortDwellView({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          {data?.caveat && <div className="vt-filings-sub vt-streams-foot">{data.caveat}</div>}
+          {data?.caveat && <div className="vt-filings-sub vt-streams-foot">{dwellCaveatText(data.caveat)}</div>}
         </>
       )}
     </div>

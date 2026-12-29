@@ -26,7 +26,7 @@ export const LIGHTNING_FOV_LAYER_ID = "lightning-fov-line";
 export const LIGHTNING_ICON = "vt-lightning";
 export const LIGHTNING_POLL_MS = 60_000;
 export const LIGHTNING_ATTRIBUTION = "NOAA GOES-R GLM (NOAA Open Data on AWS)";
-export const LIGHTNING_SOURCE_URL = "https://registry.opendata.aws/noaa-goes/";
+export const LIGHTNING_SOURCE_URL = "https://www.goes-r.gov/";
 /** Time between paint rewrites for the age fade. The two expressions read each
  *  flash's time, so MapLibre builds every lightning tile again for each rewrite
  *  (up to 12,000 symbols, and all their labels' cross-tile matching). At 4 a
@@ -223,7 +223,7 @@ export function lightningDetail(i: number, d: LightningResponse | null | undefin
       (() => { const h = splitUnit(fmtMeters(hKm * 1000, 0, units)); return { label: `Cloud ht ${h.unit ?? ""}`.trim(), value: h.num }; })(),
     ],
     facts,
-    links: [{ label: "NOAA GOES on AWS", href: LIGHTNING_SOURCE_URL }],
+    links: [{ label: "NOAA GOES-R satellites", href: LIGHTNING_SOURCE_URL }],
     sourceTag: "NOAA GLM",
     sourceUrl: LIGHTNING_SOURCE_URL,
   };

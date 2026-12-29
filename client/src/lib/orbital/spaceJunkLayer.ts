@@ -166,10 +166,6 @@ export class SpaceJunkLayer {
     return nearInLayer(this.points, this.recs, this.map, p, r, max, (g) => `${g.name ?? "Unnamed"} (${g.noradId})`);
   }
 
-  altMetersOf(index: number): number {
-    return this.points.getPositions()?.[index * this.points.getStride() + 2] ?? 0;
-  }
-
   /** Mark one piece and draw its orbit; -1 clears. */
   select(index: number): void {
     this.selected = index;

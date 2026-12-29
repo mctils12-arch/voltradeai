@@ -54,7 +54,7 @@ test("classes: a thin cell is never colored by a share; bands at 2% and 10% of a
 });
 
 test("status line: plain words for every state, and the age against the playhead (Law V)", () => {
-  assert.match(gnssStatusLine(answer(), T0, false), /^GPS integrity: 3 cells, 1 with over 10% of aircraft at NIC 0 · newest fix 30 s before the playhead$/);
+  assert.match(gnssStatusLine(answer(), T0, false), /^GPS integrity: 3 cells, 1 with over 10% of aircraft reporting no GPS accuracy · newest fix 30 s before the playhead$/);
   assert.match(gnssStatusLine(answer(), T0 + 600, false), /newest fix 11 min before the playhead · catching up/);
   assert.match(gnssStatusLine(answer({ status: "missing", cells: [] }), T0, false), /recorded no aircraft at this time/);
   assert.match(gnssStatusLine(answer({ status: "expired", cells: [] }), T0, false), /past the aircraft archive's replay retention/);

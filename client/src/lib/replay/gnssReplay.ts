@@ -107,9 +107,9 @@ export const GNSS_CLASS_COLOR: Record<GnssClass, string> = {
 };
 
 export const GNSS_CLASS_LABEL: Record<GnssClass, string> = {
-  low: `under ${GNSS_MID_SHARE * 100}% of aircraft NIC 0`,
-  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% NIC 0`,
-  high: `over ${GNSS_HIGH_SHARE * 100}% NIC 0`,
+  low: `under ${GNSS_MID_SHARE * 100}% of aircraft without GPS accuracy`,
+  mid: `${GNSS_MID_SHARE * 100}-${GNSS_HIGH_SHARE * 100}% without it`,
+  high: `over ${GNSS_HIGH_SHARE * 100}% without it`,
   thin: `fewer than ${GNSS_MIN_AIRCRAFT} aircraft (no share shown)`,
 };
 
@@ -148,7 +148,7 @@ export function gnssStatusLine(a: GnssAtAnswer | null, playheadSec: number, load
   const behind = playheadSec - a.at;
   const age = a.newest_fix == null ? "" : `newest fix ${fmtAge(playheadSec - a.newest_fix)} before the playhead`;
   return `GPS integrity: ${a.cells.length}${a.capped ? ` of ${a.cells_total}` : ""} cells, ${flagged} with over ` +
-    `${GNSS_HIGH_SHARE * 100}% of aircraft at NIC 0 · ${age}` +
+    `${GNSS_HIGH_SHARE * 100}% of aircraft reporting no GPS accuracy · ${age}` +
     (Math.abs(behind) >= GNSS_BUCKET_SEC ? ` · catching up to the playhead` : "");
 }
 

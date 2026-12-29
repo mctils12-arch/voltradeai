@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { payloadFromFixture } from "../../../server/nhcStorms.ts";
 import {
   stormFeatures, hurricaneLayerDefs, addHurricaneLayers, removeHurricaneLayers, stormCard, hurricaneStatusNote,
-  intensityOf, compass, ageWords, pickStormHit, HURRICANE_LAYER, HURRICANE_LAYER_ORDER, HURRICANES_SOURCE_ID, HURRICANES_MAX_FEATURES,
+  intensityOf, compass, ageWords, pickStormHit, stormHitForTap, HURRICANE_LAYER, HURRICANE_LAYER_ORDER, HURRICANES_SOURCE_ID, HURRICANES_MAX_FEATURES,
   HURRICANES_VRAM_MB, STORM_GLYPH_ICON, STORM_GLYPH_ORDER, INTENSITY_ORDER, INTENSITY_COLOR,
 } from "./hurricanes.ts";
 import { lineSpecFor } from "./lineHierarchy.ts";
@@ -118,4 +118,12 @@ test("long ages read in days; a tap names the most specific feature", () => {
 test("a past position's time carries its date", () => {
   const c = stormCard("al142024", P, { part: "point", when: "past", t: "2024-10-07T12:00:00.000Z", kt: 140, mb: 905 }, NOW, "imperial", { mode: "zulu" })!;
   assert.equal(Object.fromEntries(c.facts.map((x) => [x.label, x.value]))["This past position"], "Oct 7 12:00Z: 140 kt, 905 hPa");
+});
+
+test("a tap beside a thin track opens the track, not nothing and not the cone under it", () => {
+  const hit = (part: string) => ({ properties: { part } });
+  assert.equal(stormHitForTap([], [hit("track")])?.properties.part, "track", "the exact pixel holds nothing");
+  assert.equal(stormHitForTap([hit("cone")], [hit("track")])?.properties.part, "track");
+  assert.equal(stormHitForTap([hit("cone"), hit("point")], [hit("cone")])?.properties.part, "point");
+  assert.equal(stormHitForTap(null, undefined), null);
 });

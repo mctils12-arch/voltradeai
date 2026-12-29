@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { breakSilences, currentFlight, dayPoints, fillFixes, leadInPoints, loadDayTrace } from "./wholeFlight.ts";
+import { breakSilences, currentFlight, DAY_HELD_MS, DAY_READS_MAX, dayPoints, dayTraceDue, fillFixes, leadInPoints, loadDayTrace } from "./wholeFlight.ts";
 import { startLeadIn, LEAD_IN_LAYER_ID } from "./leadInRoute.ts";
 import { buildTrackSamples, distMeters, type RawTrackPoint } from "./trackModel.ts";
 import { createPlanRouteStore } from "./planRouteController.ts";
@@ -42,10 +42,25 @@ test("day rows: bad ones dropped, thinned, ground without a height, a failure is
   assert.deepEqual(dayPoints({ rows }), [{ t: T0, la: 1, lo: 2 }, { t: T0 + 20, la: 1.1, lo: 2, al: 300 }]);
   assert.deepEqual(dayPoints({ rows: null }), []);
   const asked: string[] = [];
-  const ok = (async (u: string) => { asked.push(u); return { ok: true, json: async () => ({ rows }) }; }) as unknown as typeof fetch;
-  assert.equal((await loadDayTrace("A11FA1", ok)).length, 2);
+  const ok = (async (u: string) => { asked.push(u); return { ok: true, json: async () => ({ rows, at: 7 }) }; }) as unknown as typeof fetch;
+  const day = await loadDayTrace("A11FA1", ok);
+  assert.deepEqual([day.pts.length, day.at], [2, 7]);
   assert.deepEqual(asked, ["/api/data/aircraft/daytrace/a11fa1"]);
   await assert.rejects(loadDayTrace("a11fa1", (async () => ({ ok: false, status: 404 })) as unknown as typeof fetch), /404/);
+});
+
+test("a day read before the plane was picked is read again once, when it leaves a hole before our own fixes", () => {
+  const at = (T0 + 60 * 60) * 1000, day = { pts: jet(0, 60, climb), at }, later = at + DAY_HELD_MS;
+  const own = jet(68, 75); // picked 8 minutes after the server read the day
+  assert.equal(dayTraceDue(own, day, 1, later), true);
+  assert.equal(dayTraceDue(own, day, 1, later - 1), false, "the server would answer the same");
+  assert.equal(dayTraceDue(own, day, DAY_READS_MAX, later), false, "a hole nobody heard is not asked for all day");
+  assert.equal(dayTraceDue(jet(61, 75), day, 1, later), false, "no hole");
+  assert.equal(dayTraceDue(jet(40, 75), day, 1, later), false, "our own fixes run past its end");
+  assert.equal(dayTraceDue([], day, 1, later), false);
+  const fresh = { pts: jet(0, 74, climb), at: later };
+  assert.equal(dayTraceDue(own, fresh, 2, later + DAY_HELD_MS), false);
+  assert.ok(fillFixes(own, fresh.pts).every((p, i, a) => !i || (p.t as number) - (a[i - 1].t as number) < 180), "the hole is closed");
 });
 
 test("an ocean without receivers stays one flight, a landing in between does not", () => {
@@ -123,6 +138,6 @@ test("wiring: the selected plane asks for its day, a replayed trip never does", 
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
   assert.match(page, /const whole = kind === "aircraft" && !range;/);
   assert.match(page, /if \(whole\) askDayTrace\(id, own\);/);
-  assert.match(page, /activeTrailRangeRef\.current \? standOnGround\(raw, groundElevationSync\) : breakSilences\(currentFlight\(raw\)\)/);
+  assert.match(page, /activeTrailRangeRef\.current \? standOnGround\(raw, groundElevationSync\)\s+: standOnGround\(groundMarks\(breakSilences\(currentFlight\(raw\)\)/);
   assert.match(page, /detail\?\.kind === "aircraft" && tripReplay == null \? String\(detail\.trailId/);
 });
