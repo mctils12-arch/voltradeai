@@ -29,6 +29,7 @@
 // layer draws GPU points), so their group carries none rather than a made-up
 // one.
 
+import { airportCode } from "../air/airportCode";
 import { AIRLINE_PRESETS, type AirlinePreset } from "../air/airFilter";
 import { AIRCRAFT_ICON, VESSEL_ICON } from "../mapIcons";
 import { shipIcon, shipSubtitle, type ShipHit } from "./shipFind";
@@ -186,8 +187,9 @@ function shipResult(h: ShipHit, q: string): SearchResult {
 
 function airportResults(q: string, table: Readonly<Record<string, AirportCoord>>): SearchResult[] {
   const out: SearchResult[] = [];
+  const exact = airportCode(q, table); // "KCLT" as well as "CLT"
   for (const [code, a] of Object.entries(table)) {
-    const s = best(matchScore(code, q), matchScore(a.name, q), matchScore(a.city, q) ? Math.min(1, matchScore(a.city, q)) : 0);
+    const s = best(code === exact ? 3 : 0, matchScore(code, q), matchScore(a.name, q), matchScore(a.city, q) ? Math.min(1, matchScore(a.city, q)) : 0);
     if (!s) continue;
     out.push({
       key: `airport:${code}`, kind: "airport", title: `${code} · ${a.name}`, subtitle: `${a.city}, ${a.state}`,
