@@ -1,0 +1,32 @@
+# Railway "watch paths" of the voltradeai service (Settings > Build).
+# A release whose changed files are all skipped here starts no deployment, so
+# the site, the bot and the scheduled jobs keep running.
+#
+# The setting lives in Railway, not in railway.json (frozen); this file is its
+# copy, line for line without the comments. server/watchPatterns.test.ts holds
+# it against what the site is really built from. Change the test's findings
+# here first, then the setting.
+#
+# HOW IT READS: gitignore style, last match wins. The first line takes every
+# file, so a new folder nobody listed DOES deploy. Only what is named after it
+# is skipped.
+**
+# notes and rules
+!/research/**
+!/docs/**
+!/*.md
+# checks and tools that run on GitHub or in a session, never in the image
+!/.github/**
+!/ci/**
+!/ops/**
+!/scripts/**
+# tests
+!/**/*.test.ts
+!/**/*.test.tsx
+!/test_*.py
+!/conftest.py
+# every release changes its version line; a changed dependency changes
+# package-lock.json too, and that one deploys
+!/package.json
+# the one file under scripts/ that the server is built from
+/scripts/statsUtils.ts
