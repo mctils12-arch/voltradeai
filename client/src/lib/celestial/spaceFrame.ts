@@ -4541,6 +4541,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const globe = globeOf(body);
     if (!globe) return { toDist: Math.max(MIN_ZOOM_RADII * R, (view === "inspect" ? 1.1 : 1.35) * R) };
     const ground = R + globe.heightM(site.lon, site.lat);
+    // the goal is over the ground as it is now: what came in while the view stood still is in it already, and rideGround must not add it again
+    rideAt = { id: body, lon: site.lon, lat: site.lat, h: standHeight(body, site) };
     const floor = solids[body].minAltM(site.lon, site.lat, liveK());      // its maps may still be on their way
     const craft = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
@@ -4565,10 +4567,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const a = axesOf(body), n = normalFromLonLat(site.lon, site.lat, a.X, a.Y, a.Z, a.wDeg);
     selectedSite = siteId;
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    const arrival = siteArrival(body, site.id, site, n, view);
-    // the goal is over the ground as it is now: what came in while the view stood still is in it already, and must not be added again
-    if (globeOf(body)) rideAt = { id: body, lon: site.lon, lat: site.lat, h: standHeight(body, site) };
-    beginFlight(body, { toDir: n, ...arrival, siteClaim: true, view });
+    beginFlight(body, { toDir: n, ...siteArrival(body, site.id, site, n, view), siteClaim: true, view });
     opts.onFocusSite?.(siteId);
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body
