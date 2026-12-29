@@ -89,7 +89,7 @@ for (const [name, o] of Object.entries({ flat: {}, globe: { globe: true }, "3D g
     await fly(a, b, 7, 700);
     same(b.log, a.log);
     const s = b.x!.stats();
-    assert.ok(s.skipped > 1000 && s.walked > 1000, `${s.skipped} skipped, ${s.walked} not`);
+    assert.ok(s.skipped > 1000 && s.waited > 100 && s.walked > 1000, `${s.skipped} skipped, ${s.waited} still waiting, ${s.walked} not`);
     b.x!.undo();
     assert.equal(M.TileManager.prototype.update, stockUpdate);
   });
@@ -142,6 +142,27 @@ test("passed over all the way round the world and through a new window size, a s
   }
   same(b.holds(), a.holds());
   assert.ok(b.x!.stats().skipped > 2); b.x!.undo();
+});
+
+test("a source that waits for tiles is left alone until one comes, goes, fails, or a wider one is ready to stand in", async () => {
+  const s = scene(true, { size: [300, 200] }), one = { maxzoom: 14 };
+  s.add("a", one); s.add("b", one); s.t.setZoom(11.4); s.t.setCenter(new M.LngLat(-80.84, 35.23));
+  const b = s.tileManagers.b, waited = () => { const n = s.x!.stats().waited; s.frame(); return s.x!.stats().waited - n; };
+  s.frame(); s.frame();
+  assert.equal(waited(), 1, "the first of its kind does the walk, the other waits");
+  assert.equal(waited(), 1);
+  const mine = s.asked.filter((q: Any) => q.id === "b");
+  assert.ok(mine.length > 1);
+  mine[0].tile.state = "loaded"; mine[0].ok(); await turn();
+  assert.equal(waited(), 0, "one came"); assert.equal(waited(), 1);
+  mine[1].tile.state = "errored"; mine[1].ok(); await turn();
+  assert.equal(waited(), 0, "one failed: MapLibre asks for the wider one"); s.frame();
+  b._outOfViewCache.add(mine[0].tile.tileID.scaledTo(6), { tileID: mine[0].tile.tileID.scaledTo(6), hasData: () => true, state: "loaded" });
+  assert.equal(waited(), 0, "a wider one is ready"); assert.equal(waited(), 1);
+  s.t.setZoom(11.6); assert.equal(waited(), 0, "nearer the next level, rounded"); assert.equal(waited(), 1);
+  b._source = { ...b._source }; assert.equal(waited(), 0, "another source under the same name"); assert.equal(waited(), 1);
+  b._source.hasTile = () => true; assert.equal(waited(), 0, "it says something else of which tiles it has");
+  s.x!.undo();
 });
 
 test("a map without the parts it needs stays as it is", () => {

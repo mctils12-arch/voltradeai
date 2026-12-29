@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { candidatesAt, decide, decideAgain, decideHeld, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
+import { candidatesAt, decide, decideAgain, decideHeld, HOVER_MS, lookPace, REST_MS, withPicked, featureLabel, inFront, layerHeights, layerNamer, lineDistance, ownPick, reach, registerOwnPicker, taken, type Candidate, type PickMap, type Pt } from "./tapPick";
 import { attachLayerInteractions, registerClickTarget } from "./mapInteractions";
 import type { LinePickFeature } from "./linePick";
 import { LEAD_ICON } from "./standingSymbols";
@@ -13,19 +13,26 @@ const line = (layer: string, a: Pt, b: Pt, name: string): F => ({ layer: { id: l
 const area = (layer: string, name: string): F => ({ layer: { id: layer, type: "fill" }, geometry: { type: "Polygon", coordinates: [] }, properties: { name } });
 /** how wide each question to the map was, px */
 const asked: number[] = [];
-function fake(features: F[], hidden: string[] = []): PickMap {
+const askedOf: (string[] | undefined)[] = [];
+function fake(features: F[], hidden: string[] = [], offAtZoom: string[] = []): PickMap {
+  const ids = Array.from(new Set(features.map((f) => f.layer!.id!)));
   const map: PickMap = {
+    getLayersOrder: () => ids,
+    getLayer: (id) => ({ type: features.find((f) => f.layer!.id === id)?.layer!.type, isHidden: () => offAtZoom.includes(id) }),
+    getZoom: () => 9,
     project: ([lng, lat]) => ({ x: lng * 100, y: -lat * 100 }),
     unproject: ([x, y]) => ({ lng: x / 100, lat: -y / 100 }),
     getPaintProperty: (id) => (hidden.includes(id) ? 0 : undefined),
     getLayoutProperty: (id, prop) => (id.includes("label") && prop === "text-field" ? "{name}" : undefined),
-    queryRenderedFeatures(at) {
+    queryRenderedFeatures(at, options) {
+      askedOf.push(options?.layers);
       // as MapLibre reads it: anything but an array (or its own Point) asks for the whole screen
       const [a, b] = !Array.isArray(at) ? [[0, 0], [1000, 1000]] : typeof at[0] === "number" ? [at, at] as number[][] : at as number[][];
       asked.push(Array.isArray(at) ? b[0] - a[0] : Infinity);
       const box = { x0: a[0], y0: a[1], x1: b[0], y1: b[1] };
       const mid = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, r = (box.x1 - box.x0) / 2;
       return features.filter((f) => {
+        if (options && !options.layers.includes(f.layer!.id!)) return false;
         if (f.layer!.type === "fill") return !f.box || (f.box[0] <= box.x1 && f.box[2] >= box.x0 && f.box[1] <= box.y1 && f.box[3] >= box.y0);
         if (f.layer!.type === "line") return lineDistance(map, mid, f.geometry) <= r + 1;
         const q = map.project(f.geometry!.coordinates as [number, number]), h = f.half ?? 8;
@@ -247,4 +254,43 @@ test("the list calls each layer by its name in the Layers list", () => {
   const used = Array.from(src.matchAll(/attachLayerInteractions\(\s*map[^,]*,\s*"([^"]+)"/g), (m) => m[1]);
   assert.ok(used.length > 25);
   assert.deepEqual(used.filter((id) => !names.has(n(id)) && id !== "portdwell-labels"), []);
+});
+
+test("the look under a moving mouse waits for the mouse to rest where it takes long, and only there", () => {
+  assert.deepEqual([0, 5, 16].map((ms) => lookPace(ms).atRest), [false, false, false]);
+  assert.deepEqual(lookPace(5).after, HOVER_MS);
+  assert.deepEqual(lookPace(250), { after: REST_MS, atRest: true });
+});
+
+test("only layers that open something are asked, and the picks are those of asking about all of them", () => {
+  const seed = (n: number) => () => { n = (n * 1103515245 + 12345) & 0x7fffffff; return n / 0x7fffffff; };
+  const kinds = ["plants-pt", "sites-pt", "city-label", "cables-line", "ne-borders-line", "trail-line", "vt-picked-pt", "alerts-fill", "nobody-pt"];
+  let picks = 0;
+  for (let run = 0; run < 60; run++) {
+    const r = seed(run + 1), xy = () => [r() * 200, r() * 200];
+    const fs = Array.from({ length: 14 }, (_, i) => {
+      const id = kinds[Math.floor(r() * kinds.length)], [x, y] = xy(), [u, v] = xy();
+      return id.endsWith("-line") ? line(id, { x, y }, { x: u, y: v }, `L${i}`) : id.endsWith("-fill") ? { ...area(id, `A${i}`), box: [x, y, x + 60, y + 60] } as F : point(id, x, y, `P${i}`);
+    });
+    const map = fake(fs), all = Object.assign(fake(fs), { getLayersOrder: undefined });
+    for (const m of [map, all]) registerClickTarget(m, "nobody-pt", () => {})();
+    for (let k = 0; k < 12; k++) {
+      const [x, y] = xy(), coarse = k % 2 === 0;
+      const brief = (m: PickMap) => candidatesAt(m, { x, y }, coarse, (id) => id).map((c) => [c.layerId, c.label, c.kind, c.on]);
+      askedOf.length = 0;
+      const got = brief(map);
+      assert.ok(askedOf.every((l) => l && !l.some((id) => /^(ne-|trail-|vt-)/.test(id))));
+      assert.deepEqual(got, brief(all));
+      picks += got.length;
+    }
+  }
+  assert.ok(picks > 200, `${picks} picks`);
+});
+
+test("a layer the map no longer draws at this zoom is not picked, and with nothing to ask the map is left alone", () => {
+  const a = point("plants-pt", 100, 100, "Plant");
+  askedOf.length = 0;
+  assert.equal(at(fake([a], [], ["plants-pt"]), 100, 100), null);
+  assert.equal(askedOf.length, 0);
+  assert.equal(name(at(fake([a]), 100, 100)), "Plant");
 });
