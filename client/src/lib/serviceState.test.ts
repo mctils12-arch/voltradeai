@@ -75,8 +75,8 @@ test("later news on a cable planned in 2022 replaces the 2022 answer, names its 
   const c = cableDetail(tg("part"), doc);
   assert.match(c.subtitle, /partly in service/);
   assert.ok(c.links.some((l) => l.href === "https://example.com/b"));
-  assert.equal(facts(c).Operator, NOT_IN_SOURCES);
-  assert.deepEqual(c.facts.slice(0, 5).map((f) => f.label), ["Type", "Status", "Owners", "Operator", "About its status"]);
+  assert.match(facts(c)["Not published"], /operator/);
+  assert.deepEqual(c.facts.slice(0, 3).map((f) => f.label), ["Type", "Status", "About its status"]);
 });
 
 test("the committed update list: every row is a cable planned in the 2022 release, with a source and a link", () => {

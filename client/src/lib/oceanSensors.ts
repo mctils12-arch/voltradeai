@@ -13,8 +13,9 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
+import { cardTime, titleCaseName } from "./cardText.ts";
 import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
-import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
 
@@ -158,8 +159,7 @@ export function ageWords(iso: string | null | undefined, now: number = Date.now(
   return `${Math.round(h / 24)} d ago`;
 }
 
-const WHAT: Readonly<Record<SensorKind, string>> = {
-  float: "An autonomous float that drifts at about 1,000 m, dives to 2,000 m, and rises to the surface about every 10 days to send a temperature and salinity profile by satellite.",
+const WHAT: Readonly<Record<Exclude<SensorKind, "float">, string>> = {
   glider: "A buoyancy-driven underwater glider that dives and climbs along a planned track, reporting its position when it surfaces.",
   pressure: "A bottom-pressure recorder on the sea floor that detects tsunami waves passing overhead, relayed through a surface buoy by acoustic link and satellite.",
   hydrophone: "A station of the CTBTO International Monitoring System that listens for underwater explosions: hydrophones moored in the ocean's sound channel, cabled to shore, or an island seismometer that picks up the T-phase.",
@@ -178,6 +178,14 @@ export interface SensorCard {
   argoId?: string;
 }
 
+/** What this kind of instrument does; an Argo float's parking and profile depths (1,000 m and 2,000 m) in the reader's units. */
+export function whatItIs(k: SensorKind, units: UnitSystem = getUnits()): string {
+  const depth = (m: number) => { const { num, unit } = splitUnit(fmtMeters(m, 0, units)); return `${(Math.round(Number(num) / 100) * 100).toLocaleString("en-US")} ${unit ?? ""}`.trim(); };
+  return k === "float"
+    ? `A float that drifts at about ${depth(1000)} deep, dives to ${depth(2000)}, and comes up about every 10 days to send the temperature and salinity it measured by satellite.`
+    : WHAT[k];
+}
+
 /** The click card, from the row the clicked feature points at (`i`). */
 export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits()): SensorCard | null {
   const r = doc?.rows?.[i];
@@ -185,13 +193,13 @@ export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: 
   const src = doc?.sources?.[r.src];
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  add("What it is", WHAT[r.k]);
+  add("What it is", whatItIs(r.k, units));
   if (r.k === "hydrophone") add("Station type", r.sub === "t-phase" ? "T-phase station (island seismometer)" : "Hydrophone station (underwater, cabled to shore)");
   add("Operator", r.org || NOT_IN_SOURCES);
   add("Identifier", r.k === "float" ? `WMO ${r.id}` : r.k === "pressure" ? `NDBC ${r.id}` : r.id);
   const age = ageWords(r.t, now);
-  if (r.k === "float") add("Last surfaced", r.t ? `${r.t.replace("T", " ").replace("Z", " UTC")}${age ? ` (${age})` : ""}: it has drifted since` : NOT_IN_SOURCES);
-  else if (r.k === "glider" || r.k === "observatory" || r.k === "mooring") add("Last data", r.t ? `${r.t.replace("T", " ").replace("Z", " UTC")}${age ? ` (${age})` : ""}` : null);
+  if (r.k === "float") add("Last surfaced", r.t ? `${cardTime(r.t) ?? r.t}${age ? ` (${age})` : ""}: it has drifted since` : NOT_IN_SOURCES);
+  else if (r.k === "glider" || r.k === "observatory" || r.k === "mooring") add("Last data", r.t ? `${cardTime(r.t) ?? r.t}${age ? ` (${age})` : ""}` : null);
   if (r.k === "pressure") add("Live data feed", r.feed ? "NDBC lists a DART data feed for this station" : "NDBC lists no DART data feed for this station now");
   if (r.k === "sosus") add("In service", r.years || null);
   if (r.depth_m) add("Depth", fmtMeters(r.depth_m, 0, units));
@@ -208,7 +216,7 @@ export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: 
   if (r.loc_src) links.push({ label: "Location source", href: r.loc_src });
   if (r.k === "float") links.push({ label: "Float on Argo Fleet Monitoring", href: `https://fleetmonitoring.euro-argo.eu/float/${encodeURIComponent(r.id)}` });
   if (r.k === "pressure") links.push({ label: "NDBC station page", href: `https://www.ndbc.noaa.gov/station_page.php?station=${encodeURIComponent(r.id)}` });
-  const title = (r.n || "").trim() || (r.k === "float" ? `Argo float ${r.id}` : r.k === "glider" ? `Glider ${r.id}` : r.id);
+  const title = titleCaseName(r.n) || (r.k === "float" ? `Argo float ${r.id}` : r.k === "glider" ? `Glider ${r.id}` : r.id);
   return {
     title,
     subtitle: SENSOR_KIND_LABEL[r.k],

@@ -3,6 +3,105 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner's thread, 15:40 ET) [REPAIR] — Satellites drawn by their real size, and the small Space Station has its body back (v1.0.1899)
+Owner, on a call: "the satellite sizing and things like that, so it has correct size ... you should be able to zoom in and be like, oh, this is". WHY: `SatModelLayer` drew every craft at the same length, so a 1 ft CubeSat stood as large as the 358 ft station; and eight of NASA's models (ISS, TDRS, Hinode, Aqua, GOES 8-12, GPM, CALIPSO, MMS) lost truss, dishes or the whole body in their light version, which is what the map shows from afar. FIX: `SAT_SIZE_M` + `satSizeShare` (sizes squeezed by a 0.3 power, order kept: station 1.7, CubeSat 0.65 of a 12 m craft), fading out as you move in (`designPixels`) so any craft can fill the view; `DRAW_WHOLE` draws those eight whole at any size (one of each flies); the card gains "Real size" for a craft whose design is known. Also `selectedPx` keeps 14 px, so a picked two-seater on a ramp is no speck. CHECKED: all 86 satellite models looked at small, 23 up close; the real page with 75 layers on, 7 zoom jumps from 2.5 to 17 and moving planes: nothing vanishes, no graphics error, median frame 302 ms after and 341 ms before in the software renderer; pick, Inspect and Stand back on a taxiing jet and a parked Cessna. NOT CHECKED: a real graphics card, a phone.
+
+## 2026-12-28 (map sweep, 15:25 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+
+## 2026-12-28 (owner-asked, 15:20 ET, on a call) [PRODUCT] — EVERY PLANE FLIES ON THROUGH A SHORT GAP, HEIGHT INCLUDED (client/src/lib/air/gapFlight.ts, fleetMotion.ts new; planeMotion.ts, airLayer.ts, datamap.tsx, index.css)
+TERRITORY: T-CLIENT, live planes. Draft on claude/map-sweep-planes; the card's words go to the owner with a picture first.
+ASK: "if you lose ADS-B data for a short period of time, you already know its altitude and its direction if it was descending or climbing, and you can just sort of calculate off of that".
+WAS: the tapped plane went on for 2 minutes at its last speed and track, with its height standing still. Every other plane was put down where it had been when it was last heard, glided 25 s, froze, and took the next answer in one step; one that dropped out of an answer vanished at once.
+MEASURED on adsb.lol's recorded flights of Dec 22 (ODbL; one 130 MB stretch of the day's file, 3,091 aircraft), 28,091 gaps cut into 2,347 planes. Off the real place, half / 9 in 10:
+  after 30 s  142 m / 1.2 km    after 1 min  562 m / 3.4 km    after 2 min  2.4 / 9.2 km    after 5 min  11.7 / 35 km    (standing still: 2.4, 4.9, 10 and 23 km, half)
+  cruise after 2 min 258 m / 4.8 km, climb 3.1 / 11.9, descent 1.5 / 8.4, low descent 3.1 / 7.4
+Height off, half: a climb after 30 s 144 ft (held 812), after 2 min 940 (3,485); a descent 70 (697) and 525 (2,506). In cruise the rate is noise: under 300 fpm the height holds.
+Landings, off the real place 60 s after touchdown, report 30 s before it, half: flying on 3.3 km, stopping dead at the field 1.5, slowing to a stop over 30 s 0.56 (1,288 landings).
+SO: 2 minutes for every plane at 40 kt or more, 30 s below that; the last climb rate; the height ends at the field and the plane rolls to a stop there. Keeping a turn going was no better in the middle (154 against 142 m after 30 s), so a turn is still not made up.
+CHANGED: 1) gapFlight.ts holds those rules, for the tapped plane and for all others. 2) fleetMotion.ts flies every other plane on from its own report, at that report's own time, closes on a new report over 1.5 to 12 s, and keeps one that drops out until its report is 2 minutes old. The worldwide view from far out is as it was. 3) The tapped plane's height, tag and card show one number, worked out the same way. 4) Past 30 s the card says "Estimated, last heard 48s ago" under its four readouts and the tag says "estimated"; past 2 minutes "Last known position". The long sentence is the tooltip.
+REPLAYED through the page's own code, 1,200 recorded flights, an answer every 15 s with reports 2 to 10 s old: off the real place, half, 1,275 m before and 32 m after; the largest step in 1,000, 2,384 m before and 184 m after. With a minute's gap in every three: planes on the map 67% of the time before, 99% after.
+COST, before and after: the page's own layer code run frame by frame at 60 a second for a minute on real recorded planes, drawing calls left out (this cloud computer, 3 runs each).
+  500 planes: 0.04 / 0.05 ms a frame, the slow one in 20 0.27 / 0.35, a new answer 1.2 / 3.1 ms.    3,000 planes: 0.16 / 0.17 ms a frame, 1.9 / 2.3, a new answer 4.1 / 10.3 ms.
+  So a frame costs the same (16.7 ms to spend at 60 a second); a new answer, every 15 s or every 2 s with a card open, costs 2 to 6 ms more. The models are picked once a step (3.3 a second, 4 before). NOT TIMED YET: the drawing itself, in a real browser.
+HEIGHTS: the field a plane comes down to is compared in heights as planes send them (lib/air/pressure), so a high or low pressure day does not land it early or late.
+NOT COVERED: ships (next); a plane that turns inside the gap; the selected altitude the autopilot sends is not used (it changed the middle error after 2 min from 940 to 807 ft).
+TESTS: fleetMotion 13. ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 11:40 ET) [PRODUCT] — The plane page looks like its design: Map, Fleet and Schedule, every airport, state names, no banners (client/src/planeapp, client/planeapp/public, vite.planeapp.config.ts, scripts/planeapp_pictures.ts, scripts/planeapp_lines.py) (v1.0.1888)
+TERRITORY: T-CLIENT, the plane page only. One server file changes (the fleet answer names a plane's type) and the shared airport list; no page of the main site.
+WHY: the owner on the live page, 2026-12-28: "get rid of credits and the have the states as well and like airport names and fleet tracking show me first how it would look like"; "Why does the plane tracker not look like what was rendered"; then on the first pictures "So I just wanted to see all airports not have big banners"; on the second set "Yes, put it live", once tested.
+SCREENS: (1) Map: a one-line card says how many of the owner's planes are flying and pulls up to where they are going. (2) Fleet: the saved list with a picture of each type, its route and landing time; add and remove; past flights with arcs between known airports. (3) Schedule: what the site recorded and what is filed with the FAA, and a line that says no trip schedule is connected. The saved list still goes only to the signed-in owner; visitors get "Sign in" and no tail numbers.
+MAP: every airport of the site's list except helipads (5,271 large and medium in airports.json, about 44,000 fields in fields.json, both written at build time). Dots from far out, names of the busiest first, then the large, then public fields, then private strips. The small fields are a GeoJSON address given to the map, so the map's own worker reads them, and only from zoom 4.5. Names people use ("Lincolnton", not "Lincolnton Lincoln County Regional Airport"). All 50 states and 13 provinces have a name: the place tiles drop some of them at low zoom. Finer borders from zoom 5 (Natural Earth 1:10m, public domain, lines.json).
+LABELS: no boxes. The owner's planes carry a white mark and a small plain tail number, and leave the ordinary icons. The map's names lie over the planes and stay out from under the page's own text and buttons: clear squares in a symbol layer, placed first, moved at most once a second.
+CREDITS: the box is gone. One line folds into an "i" with the whole list, because Esri, adsb.fi, OpenStreetMap and GeoNames require one.
+DATA FAULTS FOUND: a recorded flight names the airport nearest its first and last fix, also when the plane was high above it, and its length is only the recorded piece. The page trusts an end only where the recording's own quality says it was seen near the ground, joins pieces of one flight within 4 hours, and gives "Landed", "Left" or "Seen" with one time where it can't give a duration.
+AIRPORT CODES: the site's list knew airports by OurAirports' own ident only, and flight plans use the code in force. Palm Beach is KDJT now and was missing, and so were Lima (SPJC), Tashkent (UZTT) and 31 more large airports under their new codes. `node scripts/build_airports.mjs <airports.csv> --codes` adds the code of today's file to 4,375 of 72,403 airports and changes nothing else; an ident always wins over a second code (server/airportsIndex.ts). The server now places those filed flights too. An airport the list still lacks shows its bare code.
+PICTURES: 244 types drawn from client/public/models by scripts/planeapp_pictures.ts, about 10 KB each.
+COMPUTER WIDTH (owner, 14:12 and 14:21 ET, with a photo of the live page on a large monitor: the phone card stretched over half the map; the page is for the site, the phone and the Flight Department app alike): from 700 px on, search, Fleet, Schedule and the open plane sit in a panel of 380 px and the map keeps its full height beside it; Escape closes what was opened last. The ground takes the main map's groundFill and photoTone, so a tilted view no longer breaks into light and dark squares. Stretches without signal are joined by dashes at height and in the height chart; the readings stay blank there.
+FLIGHT TIMES: the trips code ended a flight at the last fix of the time parked after it, so a landing shared its minute with the next take-off (one plane, 1:59 PM both). Trips now also carry off_t and on_t, the last fix on the ground before and the first one after; start_t and end_t stay as they were. A flight silent over the sea for up to four hours and heard again under the same number is one flight in the schedule. The height chart starts and ends on the ground where the plane was heard there.
+FROM FAR OUT: roads start at zoom 6. The photo's sea is a shade darker in each finer level from 6 on, which drew a straight edge where two levels met: up to zoom 7.5 and a tilt of 45 degrees the whole view takes one level (201 tiles instead of 110 in the largest window tried, 72 instead of 49 on a laptop, 26 instead of 21 on a phone, counted with MapLibre's own code). A plane is drawn dark after five minutes without a fix, not two: after a server restart half the country was dark.
+TESTS: client/src/planeapp/planeapp.test.ts, 31 (14 new). The page itself was also run in jsdom with saved real answers, 13 checks, signed in and as a visitor, and its map style passed MapLibre's validator.
+LIMITS: not seen on a phone. The page's own work with 9,000 made-up planes, in Node: one feed answer packed in 6.6 ms (worker), labels 0.2 ms a frame, airport search 1.7 ms a letter; four times that on a phone-speed processor still fits. Drawing is not in those figures. Timed in Chrome on a laptop (Iris Xe, 824 by 1,560 device pixels, 9,000 made-up planes, map moving): 16.7 ms between frames at zooms 3.6, 6 and 9, of which the page's own work is 9 to 12 ms. A processor three to four times slower was not timed; by that share it would give about 20 to 35 frames a second.
+FOUND IN CHROME, FIXED: (1) the owner's planes were placed with the selected plane's track layer, which knows no projection while no plane is open, so neither mark nor tail number showed; they now use the fleet layer's own frame, tested against MapLibre's globe transform. (2) The website's ten-minute speed lines are gone from this page: the approved pictures have none. (4) A parked plane had no picture when neither the live feed nor the bundled registry knows it: GET /api/data/aircraft/fleet now gives the type code of its newest archived fix. (3) Names of water wait three zooms longer, so coves and creeks no longer take the room of towns.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (map sweep, 15:29 ET) [REPAIR] — LOW PLANES ARE DRAWN AT THEIR REAL HEIGHT WHEN THE AIR PRESSURE IS HIGH OR LOW (client/src/lib/air/pressure.ts new; datamap.tsx, server/airportWx.ts)
+TERRITORY: T-CLIENT, the height of planes, the selected plane's trail, card and altitude chart. Server: one read-only route, /api/data/altimeter, over the airport reports it already holds; no new source, no new poll.
+ASK (owner, 15:14 ET, by voice): any plane, any altitude, "look for any issues with like the track", "being up in the air".
+FOUND: a plane sends its height as if the pressure at the sea were 1013.25 hPa. Reported at 19:50Z today: New York 995.7, so planes on final were drawn 480 ft too high and the last step of the trail fell onto the runway; Chicago 1023.8 and London 1023, so they were drawn 290 ft too low, slid along the ground for the last mile, and a slow one was even called "On the ground" while still flying. The card's "ALT MSL" and its height over the ground were off by the same.
+CHANGED: the pressure each airport reports sets the height right, as pilots do: the airports within 300 km, the near ones first. In full up to 3,000 m, fading out at 18,000 ft, above which everyone flies by the standard pressure. A past flight keeps its heights as sent, since that day's pressures are not here. Our archive keeps every height as sent. The card says which height it shows: ALT MSL when it is set right, PRESS ALT above 18,000 ft, on a past flight and where no airport's report is at hand. Reports older than three hours are not used, here or on the server: every height is then as sent, like before. From one airport to the next it goes over smoothly.
+NOT CHANGED: the tracker page (/planeapp/).
+COST: 36 KB compressed every ten minutes while planes are on; 9,000 low positions take 5 ms.
+TESTS: pressure 7, airportWx 1. NOT CHECKED YET: the real map in a browser.
+ROLLBACK: revert; without the pressures every height is as sent.
+
+## 2026-12-28 (map sweep, 15:22 ET) [REPAIR] — A TRAIL STANDS ON THE GROUND, AND A LANDING COMES DOWN TO ITS RUNWAY ON THE 3D GROUND (client/src/lib/air/trackModel.ts, groundDatum.ts, flightTrackLayer.ts, planRouteController.ts, fleetModel.ts, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's trail and the height every plane is drawn at.
+ASK (owner, 15:14 ET, by voice): look at every craft "in any view, any angle, any altitude" and "look for any issues with like the track".
+HOW: the layer's own shaders run on a software graphics chip, five types (A320, G600, Dash 8, Cessna 172, Bell 407), on the ground, climbing, descending and cruising, seven views each, 140 pictures.
+FOUND AND CHANGED: 1) the trail's wall went 40 m into the ground, and the blue ground line and the dot under the plane hung 14 to 16 m over it. That was there to keep hills from cutting through, but the ground hides nothing of a track, so close up a plane on the runway stood on a wall going down into it, with its ground line over its roof. All three are on the ground now. 2) The 3D ground is drawn 1.3 times as tall and planes are not, so a plane low over high ground was put on it: at Denver everything under 496 m above the airport slid along the ground, at Charlotte everything under 69 m. Near the ground a height now counts from the ground as drawn; the lift shrinks with height and is gone at 3,000 m, so cruise is where it was. One rule for plane, tag, trail, filed route and camera.
+TESTS: groundDatum 1 new; five wiring values follow. NOT CHECKED YET: the real map in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (found in the map sweep, 14:58 ET) [REPAIR] — A GROUND PHOTO THAT HAD FADED OUT COMES BACK OVER 3D GROUND (client/src/lib/groundFill.ts)
+TERRITORY: T-CLIENT, the photo under the map.
+FOUND: southeast of Charlotte a flat olive square about eight miles wide lay on the 3D ground for at least 30 s while every photo tile read as loaded. It was the pinned level 5 copy. On the flat map a coarser tile fades out once sharper ones cover it and then counts as not drawable. MapLibre lifts that when the tile is wanted again, but only without 3D terrain (tile_manager.ts: updateFadingTiles is skipped with terrain). The coarser tiles are kept in view on purpose since v1.0.1878, so going from close up and flat to far off and 3D met such a tile.
+CHANGED: a wanted tile that had faded out is made drawable again, with terrain or without. TESTS: groundFill 1 new, on MapLibre's own tile manager: before, all loaded and a hole; now none.
+NOT CHECKED YET: the same steps in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 14:35 ET) [REPAIR] — THE FILED ROUTE ENDS WHEN THE PLANE HAS LANDED (client/src/lib/air/planLanded.ts new; planRouteController.ts, PlannedRoute.tsx, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's planned route. Goes out with the draft for planes on the ground; the owner sees it first.
+FOUND: on the owner's picture (14:33 ET) and in a browser (14:58 ET, AAL3153 at Charlotte) a plane rolling out still had "KOMA → KCLT · FILED" standing over it and its route line drawn. Nothing ever ended the plan: the server goes on answering with it after the landing.
+CHANGED: on the ground (groundReadout's rule) within 10 km of the plan's destination, the line, the label, the arrival time and the fix names go. The card's row keeps the flight and says "Landed, nothing left ahead". A bounce or one stray row does not bring it back (15 s in the air does, so a go-around gets its route again), a silent plane at the gate stays landed, and the next leg is drawn as soon as its plan is there. A flight out and back to one field counts as landed only once it was seen flying.
+NOT COVERED: a card opened after an out-and-back flight has landed (nothing says it flew); a plane that landed somewhere else keeps its plan; the tracker page (/planeapp/) does not say on the ground yet, so it draws as before.
+TESTS: planLanded 5. NOT CHECKED YET: a real landing in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner's thread, 14:35 ET) [REPAIR] — Planes and ships at their real size near the ground, level on the runway; Inspect moves the camera (v1.0.1899)
+ASK (owner, verbatim, three screenshots of a landing at Charlotte): "you see the issue here why so large on the ground and scaling issues and the plane angle whats up".
+FOUND: (1) ANGLE. The card said -3746 fpm at 86 kt and 0 ft, and the nose pointed 23 degrees down. No such rate was sent: trackModel derives a rate from the recorded fixes, a fix on the ground is stored as height 0, and the step from the last height in the air to 0 (Charlotte lies at 748 ft) read as a dive. Neither setMarker call told climbRatio that the plane was on the ground.
+(2) SIZE. A tapped craft was held up to 72 to 120 px on the ground and 210 px in the sky at every zoom, every other craft to 18 to 76 px, and Inspect scaled the craft itself to 72% of the view: 648 px at zoom 17, where an A321 is 91 px long.
+CHANGED:
+- trackModel: no rate on the ground; in the air only neighbors in the air count. airLayer.onSurface says whether a plane is on the ground, also for a recorded flight, which keeps only heights. climbRatio: level when the rate and the speed cannot belong together (past 22 degrees), at most 15 degrees up and 7 down; a descent is never exaggerated.
+- craftField.fromAfar: the least size of a craft fades out between about zoom 13 and 15.5 (8 to 1.4 m a pixel). From there a craft on the ground or the water is as long as it is; in the sky a small plane keeps 30% of the least size. A tapped plane low down (under 150 m, eased to 1200 m) follows the ground's rule. The least size also shrinks with distance from the middle of the view, to 35%.
+- Inspect: the craft is never scaled. For a plane the follow rig glides to where its real length fills 72% of the free view (planeCamera.zoomAtLength, HeldGlide), so the plane stays in the middle however fast it flies; Stand back glides to the distance and tilt it began at. A ship: the same by a flight of the camera. No closer than zoom 19, where the photo of the ground ends.
+- On the ground the card says "Ground", the tag "on ground", the rate 0.
+- lib/haze.ts, from the map sweep: far trails, routes and now 3D craft lie in the haze the 3D ground has.
+TESTS: models.test.ts (real length at zoom 15.6 to 18.5; no jump in size on the way in or on the way down), airLayer.test.ts (onSurface, climbRatio on that landing's numbers), trackModel.test.ts (that landing), haze.test.ts. visual_check --page craftmodels passes: Inspect goes from zoom 10 to 14.7 on a Falcon 7X and 13 to 16 on a 180 m tanker, and back. Pictures: the same view before and after on Charlotte's own runway, paving and buildings, placed from the FAA diagram.
+NOT CHECKED: the live site, a phone, 3D ground.
+COST: none.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (15:10 ET) [REPAIR] — A TRAIL LOSES NO MINUTES BEFORE THE PLANE WAS PICKED (v1.0.1900; client/src/lib/air/wholeFlight.ts, datamap.tsx), and the plane part of the map sweep seen in a browser
+TERRITORY: T-CLIENT, the selected plane's trail. Draft: the owner sees it before it goes live.
+FOUND: a jet landing at CLT had a hole of about nine minutes in its trail and its altitude chart, right before the landing. The server holds a plane's day for ten minutes, so a plane picked again got a day that ended up to ten minutes ago; our own fixes begin when it is picked, and the page read the day once and never again.
+CHANGED: when the day ends more than three minutes before our own fixes begin, it is read again once the server would answer afresh, at most three times for one plane, because those reads count against a daily limit. TESTS: wholeFlight 1 new.
+SEEN IN THE OWNER'S BROWSER (14:57 to 15:04 ET, 2560 x 1249 and 360 x 700, live planes), for the two entries below: a jet that had just landed at CLT is level on the 3D ground, "On the ground", 0 ft above it; the far trail fades with the ground; Inspect, Stand back and Follow work on a jet at 34,000 ft.
+STILL OPEN: a trail shows through a mountain in front of it. Real sizes for planes and ships on the ground come from a change that joins this one.
+
 ## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1915)
 TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
 ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
@@ -138,6 +237,85 @@ NOT CHECKED: a real phone.
 ROLLBACK: revert.
 
 STARVED: no.
+
+## 2026-12-28 (found in the map sweep) [REPAIR] — A FLIGHT OVER THE DATE LINE IS DRAWN ONCE, THE SHORT WAY (client/src/lib/air/trackModel.ts)
+TERRITORY: T-CLIENT, the selected plane's track. No data source or server file.
+FOUND: positions between two recorded ones were taken straight from 180 to -180, the long way around: a flight to Tokyo got a second line around the whole earth, and its replay crossed Africa for that stretch (a made up track of ten positions: 353 of 3,358 samples nowhere near the date line).
+CHANGED: lonBetween goes the short way, for the track and for the replay.
+TESTS: 1 new. NOT CHECKED YET: in a browser.
+ROLLBACK: revert.
+
+## 2026-12-28 (found in the owner's picture of 14:32 ET) [REPAIR] — A LANDING ENDS AT THE FIELD, NOT AT SEA LEVEL (client/src/lib/air/groundReadout.ts + test new; trackModel.ts, pastFlight.ts, datamap.tsx)
+TERRITORY: T-CLIENT, the selected plane's track, card and tag. No data source or server file.
+SEEN: an A321 rolling out in Charlotte (748 ft): nose down on the runway, ALT MSL 0 ft, VERT SPD -3746 fpm.
+FOUND: a plane on the ground sends no height and our feeds and archive keep that as 0. The track took it as a height, so every landing fell from the last height sent to sea level within seconds: the rate, the nose, the altitude chart under its own terrain line, and the trail's end. In Denver that is 5,430 ft.
+CHANGED: height 0 is marked as the ground and stands at the field's own height; the rate of climb is measured only between positions in the air and is 0 on the ground; replays know the ground too (wheels out, level). The card reads the field's height, 0 above ground and no rate; the tag says On the ground.
+MEASURED (test, an approach at 700 fpm into 748 ft): worst rate beyond -1,500 fpm before, -700 now; never under the runway.
+TESTS: 4 new, one wiring pin follows.
+NOT CHECKED YET: in a browser. The plane page's own track reader (planeapp/data.ts) has the ground flag and was not touched.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner, 14:29 ET, passed on) [REPAIR] — A TRAIL FAR AWAY LIES IN THE HAZE, LIKE THE GROUND UNDER IT (client/src/lib/haze.ts + test new; air/flightTrackLayer.ts, planCurtainLayer.ts, airLayer.ts)
+TERRITORY: T-CLIENT, the selected plane's trail, the filed route and the plain plane shapes. No data source, server file or layer. Draft: the owner sees it first.
+ASK: a trail that runs far off looks as if it floats, because it skips the haze.
+FOUND: on 3D ground MapLibre mixes the photo with the sky's haze by distance from 60 degrees of tilt on. Nothing we draw over it did, and a trail was as wide 60 miles off as beside the camera.
+CHANGED: vtHaze is MapLibre's own sum with its own numbers, for a custom layer's fragment shader; a line keeps a third of its color at the horizon, so it can still be read. Beyond the middle of the view trail and route thin out, to half. Where the ground has no haze (flat map, globe, under 60 degrees) no color changes.
+SEEN: the layer's real shaders on a software graphics chip over a drawn ground with MapLibre's haze, 66 to 74 degrees of tilt, before and after. NOT CHECKED YET: in a browser.
+STILL OPEN: 3D plane models, ships and our 3D buildings skip the haze too and can take the same helper. A trail also shows through a mountain in front of it, because MapLibre gives custom layers no depth of its 3D ground.
+TESTS: 3 new.
+
+## 2026-12-28 (owner-asked, 11:29 ET, and by voice 15:14) [REPAIR] — THE GROUND FILLS IN FASTER STILL, AND A FAST ZOOM OUT HAS NO HOLES (client/src/lib/photoLoader.ts, photoWorker.ts + test new; groundFill.ts, datamap.tsx) (v1.0.1904)
+TERRITORY: T-CLIENT, how ground photos are fetched. No layer, data source or server file. Follows #2255.
+ASK: "Can you make it faster some how not decreasing quality"; "when I zoom back out really fast, it populates everything else".
+FOUND: MapLibre asks for 8 photos at a time while the map moves and 16 at rest, and unpacks each on the page's own thread. A fast zoom out crosses levels nobody has asked for yet, so it shows holes until they come.
+CHANGED: 1 the photos are fetched and unpacked in a worker, 48 at a time, each once; if the worker can't start, MapLibre's own way is used. 2 the ground ahead is asked for 1.5 s ahead of the move. 3 at rest, the coarse photos of every zoom above are kept ready (at most 60 on a large screen, 27 on a phone), last in the queue, and drawn only when a zoom out shows them. Same photos, same addresses, same sharpness; nothing is kept on the device.
+MEASURED against the live site itself (v1.0.1897), owner's PC on power and Wi-Fi, 2026-12-28 17:15 ET, 1280x551, 3D terrain on, tilt 45, zoom out 16.5 to 9 in 1.2 s, three runs each, live against this. Few layers: sharp 0.80, 1.02, 1.02 s after it ends against 0.72, 1.42, 0.84: no clear gain; ground bare or more than 5 levels too soft during the zoom 1.9, 0.2, 2.5% against 0, 0, 0. About 68 layers: sharp 2.54, 2.71, 1.74 s (mean 2.3) against 1.38, 2.24, 1.54 (mean 1.7); bare or too soft 0, 3.5, 9.5% against 8.3, 0, 0. The 8.3 came in the first run after the layers were switched on, with the page's thread stalled up to 834 ms. So no worse than live and not gone. Planes, roads and names were back after 2.6, 4.0, 3.1 s against 3.6, 3.6, 3.9: no gain, that is the layers' own work. Worked out with nothing arriving (five places, three screens): live 4 to 26% bare or too soft on average, this none bare and at most 1.8% too soft up to tilt 60; at tilt 75 both 10 to 20%.
+CORRECTED: an earlier run the same day (2.75 against 1.66 s, 24.6% bare against 0) had part of this change in its "before" and is withdrawn.
+NOT CHECKED: this build itself, the phone page's layout, a real phone.
+TESTS: 9 new. In the test of a fast zoom out from 16.5 to 9, more than 72 of 144 points of the view were bare with MapLibre alone, 0 now.
+FALSIFIED BY: refusals from the photo server (429 or 403) in ordinary use, or a hole in a zoom out over ground that stood sharp before.
+
+## 2026-12-28 (owner-asked, by voice 15:17 ET) [REPAIR] — THE 3D GROUND'S UNSEEN DEPTH PICTURE AT HALF SIZE (client/src/lib/groundDepth.ts + test new; loadedMap.ts) (v1.0.1904)
+TERRITORY: T-CLIENT, how the ground is drawn with 3D terrain on. No layer, data source or server file. Takes over #2274 (its groundDepth.ts and measurements).
+ASK: 3D terrain is "a huge issue ... from the beginning ... are we doing the things in the most efficient way". The sharpness stays as it is.
+CAUSE: with 3D terrain MapLibre draws the whole ground twice a frame, once as seen and once into an unseen picture of depths that only labels, icons and dots read, to fade behind a hill.
+CHANGED: that picture has half the width and height on windows of 1,200 page pixels and up; labels look it up by share of the screen. The browser's own zoom (Ctrl and +) keeps it.
+MEASURED on the live page, owner's PC on power, 2026-12-28 16:31 to 16:45 ET, 1920x826, the chip's own timers, side by side, medians: close and tilted 75: chip 9.1 to 8.4 ms; zoom 10: 4.7 to 4.1; zoom 12.3 tilted 65: 7.1 to 6.4; about 70 layers on, with the nearest tile first as well: 9.4 to 8.8, frame 34 to 32.5. Page's own thread: no change. Earlier by #2274 at 2560x1305, not on power: depths 9.2 to 4.3 ms.
+THE SAME PICTURE: 0.032% of pixels differ by more than 8 of 255 with the change, 0.039% between two frames with nothing changed (planes move).
+TRIED AND LEFT OUT, same session: handing over only the blocks of a tile in view (chip -0.6 ms, page's thread +1.4 ms: a loss); the nearest tile first (-0.3 ms alone, nothing on top of this); triangles in bands (nothing at this size); each tile manager's drawable tiles and the terrain data remembered for a frame (nothing).
+WHERE THE TIME IS: 3D terrain cost 3 ms a frame in the heaviest view (19.9 against 16.8) and nothing measurable at zoom 12.3. With about 70 layers on, 29.5 of 34 ms are the page's own thread: drawing calls 16, tile updates 6.8, label placement 3.8. The next gain is there, not in the ground.
+NOT CHECKED: this build itself on the live page; a real phone.
+FALSIFIED BY: a label that shows through a hill or fades in the open.
+TESTS: 5 new.
+
+## 2026-12-28 (owner-asked, by voice 15:14 ET) [PRODUCT] — THE CLOSEST ZOOM FOLLOWS HOW SHARP THE PHOTO IS IN EACH PLACE (client/src/render/imageryZoomLimit.ts + test, lib/baseImagery.ts, components/MapNavCluster.tsx, pages/datamap.tsx) (v1.0.1904)
+TERRITORY: T-CLIENT, the map's zoom limit. No layer, data source or server file.
+ASK: "you can only zoom in so close to the ground at certain layers ... you only have imagery probably 200 feet in this area, maybe 10 feet in this area ... you sort of have to calculate that".
+FOUND: the limit went by the deepest tile level the photo server has. In many places the deep levels are the coarser photo enlarged, so the map let you into a blur. The zoom buttons stopped at 17.5 everywhere, and two picture modes had no limit.
+CHANGED: 1 the stop is the nearer of two: the deepest tile level, and where one pixel of the photo, by the resolution its owner states, covers 2 screen pixels. 2 every mode with a photo under it has the limit, the zoom buttons too. 3 it never pulls the view back while the map moves; at rest it eases back, only when more than a third of a level past. 4 a plane, ship or satellite the camera holds has no ground stop, and one tapped on the ground can be looked at until it fills the view.
+MEASURED on the live page, 2026-12-28: the stop before and after, by the photo's stated resolution: Charlotte (0.04 m a pixel), New York (0.15), the Blue Ridge (0.15), Lagos, the Sahara, the Amazon, the Congo, Siberia and Tibet (0.34 to 0.5) and Greenland (15 m) keep theirs, 19.48 to 12.48; London 18.48 to 18.26, Tonopah in Nevada (0.5) 18.48 to 17.91. A view 1,280 page pixels wide is then 370 ft across in Charlotte and 3,300 ft in the Sahara. So the photo's resolution moves few places; the buttons and the two modes without a limit are the larger part.
+FOUND IN CHROME before release: zoomed right in where the photo is poor, then taken to a sharp place, the view stayed at the poor place's limit (the Sahara's 16.48 in Charlotte) once a pan or pinch began. Cause: MapLibre's globe camera is three in one and setMaxZoom tells the inner two only when the zoom changes with it; the next pan copies the old limit back. The code that is live has the same fault. FIXED: a changed limit is written to every camera the map keeps, and each sample compares with the map's own limit, not a remembered one.
+NOT CHECKED: this build's buttons and modes in a browser.
+TESTS: 20 for the limit, 12 of them new; nine run a drag, pinch, buttons, search and a followed plane from a poor place to a sharp one on MapLibre's own cameras, globe and flat, 3D terrain on and off, and the globe ones fail without the fix.
+FALSIFIED BY: a place whose photo is sharp at its stop and could be entered further, or a held craft that can't be reached up close.
+ROLLBACK: revert.
+
+## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1905)
+TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
+ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
+CHANGE: each kind is a solid plate in its own color with one dark picture cut out of it: round plates drift (float, glider), square ones stay put (tsunami sensor, listening station, sea-floor lab, mooring, Cold War station). Ships stay hulls, buoys stay on their mast, space junk stays points, so a plate only ever means an underwater sensor. Larger than before (float 16 to 29 px, others 21 to 29). From zoom 6.5 the kind's name is written under it and gives way to other symbols; the legend opens with the same name. One symbol layer, one source, as before; each symbol has its own sort key so plates that overlap draw one by one.
+CHECKED: real sensor positions beside stand-in ships and buoys at 1440 and 390. NOT CHECKED: a real phone.
+
+## 2026-12-28 (owner-asked, 21:21 ET 27 Dec) [PRODUCT] — Ocean salinity as a map layer, and the station layers hidden until you zoom in (server/gribJ2k.ts, server/oceanSalinity.ts, shared/salinityField.ts, client/src/lib/salinity/*, client/src/lib/farPoints.ts, components/SalinityLegend.tsx new; datamap.tsx, ArgoFloatPanel.tsx, argoFloat.ts, 11 station-layer libs, datacore registry) (v1.0.1905)
+TERRITORY: T-CLIENT map layers, one new server route. SHARED: datamap.tsx, datacore/layers.json, routes.ts (two lines). mapIcons.ts untouched (#2238), far-out fading of the whole map is #2229's and not repeated here.
+ASK (Mike, verbatim): "You should be able th see the ocean salinity those floating sensors in the ocean i can see them from space need to be a zoom level".
+SALINITY DATA: NASA SMAP sea surface salinity (JPL CAP 8-day running mean, 0.25 degree, GIBS; newest day about 13 days old) and NOAA CFSv2 ocean model (AWS open data, 1 degree, 5 m, four runs a day). Both US public domain, no key. Checked against the top reading of 3,432 Argo dives (8-16 Dec): satellite typically 0.16 off within 30 degrees of the equator, 5.6 off in the Mediterranean, 0.63 above 50 degrees; model 0.17 off everywhere but the Black Sea, where it is 15 too salty. So the satellite counts in warm water where it agrees with the model, the model fills the rest, and the Black Sea and the Caspian are blank. The finished blend against 1,538 floats of 20-25 Dec: typically 0.15 off, 90% within 0.48 (satellite alone 0.22 and 0.95). Legend, card and row say it is an estimate, which source, and its date.
+COST: nothing is read until someone switches the layer on; then one bake at most every 6 h (about 550 KB down, one file of about 300 KB on disk, replaced each time; longest hold of the event loop 25 ms). Tiles are drawn in the visitor's browser by a worker from one 300 KB file and a 135 KB coastline picture.
+GRIB: CFSv2 packs with JPEG 2000, which sharp and browsers do not read; gribJ2k.ts reads the one shape these files have and throws on any other. 20 messages compared with eccodes: every value within 1.5e-5, no blank misplaced.
+MEASURED BY THE FLOATS: a float's card now opens with its newest dive's salinity and temperature at the surface, 100, 300, 1,000 and 2,000 m (only depths it sampled).
+ZOOM: ocean sensors, buoys, tide gauges, air monitors, airport weather, snow stations, radio towers, data centers, dams, wind turbines, offshore platforms and plate readers draw nothing below zoom 3.1 and fade in by 3.8 (sea instruments, that is floats, buoys and tide gauges: 4.1 and 4.6, because a computer screen still shows the round Earth at 3.3); the Layers row says "zoom in to see these". Floats keep a gap that closes by zoom 6.5. LEFT AS THEY ARE, also dense from far out: power plants, reactors and nuclear sites, FAA airports, military bases, strategic sites, methane plumes, mines, steel, chemicals, LNG yards, critical minerals, refineries, river gauges, radiation monitors; events (quakes, volcanoes, fires, storms, lightning, meteors) are meant to show from far out.
+VISUAL: `--page salinity` new (1440, 768, 390). The dams and radio towers batteries now look for symbols at zoom 3.8, not 3, because that is where they start.
+ROLLBACK: revert; the one cached file in ocean_salinity/ can stay or go.
 
 ## 2026-12-28 (owner-asked, 13:24 ET) [REPAIR] — A PLANE LOOKED AT FROM UP CLOSE HOLDS STILL, STAYS IN THE MIDDLE, AND THE ZOOM GOES WAY IN WITH A STOP (client/src/lib/glElev.ts, planeCamera.ts, models/craftField.ts, air/airLayer.ts, air/flightTrackLayer.ts, cameraRig.ts, MapNavCluster.tsx, datamap.tsx; nearPrecision.test.ts new)
 TERRITORY: T-CLIENT, planes on the map. No server file or data source. Same draft as the tag below.
@@ -128354,25 +128532,6 @@ CHECKED: 36 taps, each 11 px beside its mark, 13 layers on, 412 px wide: v1.0.18
 HARNESS: older batteries click one layer's mark and expect its card; the harness takes the first of a list for them.
 NOT CHECKED: a real phone.
 
-## 2026-12-28 (owner-asked, 11:40 ET) [PRODUCT] — The plane page looks like its design: Map, Fleet and Schedule, every airport, state names, no banners (client/src/planeapp, client/planeapp/public, vite.planeapp.config.ts, scripts/planeapp_pictures.ts, scripts/planeapp_lines.py) (v1.0.1888)
-TERRITORY: T-CLIENT, the plane page only. One server file changes (the fleet answer names a plane's type) and the shared airport list; no page of the main site.
-WHY: the owner on the live page, 2026-12-28: "get rid of credits and the have the states as well and like airport names and fleet tracking show me first how it would look like"; "Why does the plane tracker not look like what was rendered"; then on the first pictures "So I just wanted to see all airports not have big banners"; on the second set "Yes, put it live", once tested.
-SCREENS: (1) Map: a one-line card says how many of the owner's planes are flying and pulls up to where they are going. (2) Fleet: the saved list with a picture of each type, its route and landing time; add and remove; past flights with arcs between known airports. (3) Schedule: what the site recorded and what is filed with the FAA, and a line that says no trip schedule is connected. The saved list still goes only to the signed-in owner; visitors get "Sign in" and no tail numbers.
-MAP: every airport of the site's list except helipads (5,271 large and medium in airports.json, about 44,000 fields in fields.json, both written at build time). Dots from far out, names of the busiest first, then the large, then public fields, then private strips. The small fields are a GeoJSON address given to the map, so the map's own worker reads them, and only from zoom 4.5. Names people use ("Lincolnton", not "Lincolnton Lincoln County Regional Airport"). All 50 states and 13 provinces have a name: the place tiles drop some of them at low zoom. Finer borders from zoom 5 (Natural Earth 1:10m, public domain, lines.json).
-LABELS: no boxes. The owner's planes carry a white mark and a small plain tail number, and leave the ordinary icons. The map's names lie over the planes and stay out from under the page's own text and buttons: clear squares in a symbol layer, placed first, moved at most once a second.
-CREDITS: the box is gone. One line folds into an "i" with the whole list, because Esri, adsb.fi, OpenStreetMap and GeoNames require one.
-DATA FAULTS FOUND: a recorded flight names the airport nearest its first and last fix, also when the plane was high above it, and its length is only the recorded piece. The page trusts an end only where the recording's own quality says it was seen near the ground, joins pieces of one flight within 4 hours, and gives "Landed", "Left" or "Seen" with one time where it can't give a duration.
-AIRPORT CODES: the site's list knew airports by OurAirports' own ident only, and flight plans use the code in force. Palm Beach is KDJT now and was missing, and so were Lima (SPJC), Tashkent (UZTT) and 31 more large airports under their new codes. `node scripts/build_airports.mjs <airports.csv> --codes` adds the code of today's file to 4,375 of 72,403 airports and changes nothing else; an ident always wins over a second code (server/airportsIndex.ts). The server now places those filed flights too. An airport the list still lacks shows its bare code.
-PICTURES: 244 types drawn from client/public/models by scripts/planeapp_pictures.ts, about 10 KB each.
-COMPUTER WIDTH (owner, 14:12 and 14:21 ET, with a photo of the live page on a large monitor: the phone card stretched over half the map; the page is for the site, the phone and the Flight Department app alike): from 700 px on, search, Fleet, Schedule and the open plane sit in a panel of 380 px and the map keeps its full height beside it; Escape closes what was opened last. The ground takes the main map's groundFill and photoTone, so a tilted view no longer breaks into light and dark squares. Stretches without signal are joined by dashes at height and in the height chart; the readings stay blank there.
-FLIGHT TIMES: the trips code ended a flight at the last fix of the time parked after it, so a landing shared its minute with the next take-off (one plane, 1:59 PM both). Trips now also carry off_t and on_t, the last fix on the ground before and the first one after; start_t and end_t stay as they were. A flight silent over the sea for up to four hours and heard again under the same number is one flight in the schedule. The height chart starts and ends on the ground where the plane was heard there.
-FROM FAR OUT: roads start at zoom 6. The photo's sea is a shade darker in each finer level from 6 on, which drew a straight edge where two levels met: up to zoom 7.5 and a tilt of 45 degrees the whole view takes one level (201 tiles instead of 110 in the largest window tried, 72 instead of 49 on a laptop, 26 instead of 21 on a phone, counted with MapLibre's own code). A plane is drawn dark after five minutes without a fix, not two: after a server restart half the country was dark.
-TESTS: client/src/planeapp/planeapp.test.ts, 31 (14 new). The page itself was also run in jsdom with saved real answers, 13 checks, signed in and as a visitor, and its map style passed MapLibre's validator.
-LIMITS: not seen on a phone. The page's own work with 9,000 made-up planes, in Node: one feed answer packed in 6.6 ms (worker), labels 0.2 ms a frame, airport search 1.7 ms a letter; four times that on a phone-speed processor still fits. Drawing is not in those figures. Timed in Chrome on a laptop (Iris Xe, 824 by 1,560 device pixels, 9,000 made-up planes, map moving): 16.7 ms between frames at zooms 3.6, 6 and 9, of which the page's own work is 9 to 12 ms. A processor three to four times slower was not timed; by that share it would give about 20 to 35 frames a second.
-FOUND IN CHROME, FIXED: (1) the owner's planes were placed with the selected plane's track layer, which knows no projection while no plane is open, so neither mark nor tail number showed; they now use the fleet layer's own frame, tested against MapLibre's globe transform. (2) The website's ten-minute speed lines are gone from this page: the approved pictures have none. (4) A parked plane had no picture when neither the live feed nor the bundled registry knows it: GET /api/data/aircraft/fleet now gives the type code of its newest archived fix. (3) Names of water wait three zooms longer, so coves and creeks no longer take the room of towns.
-ROLLBACK: revert.
-STARVED: no.
-
 ## 2026-12-28 (owner's thread, 11:45 ET) [REPAIR] — Whole-day plane tracks: asked at the provider's present address, and a failure is recorded instead of read as "no flights" (server/dayTraceSource.ts, trackedPlanes.ts, aircraftDayTrace.ts, routes.ts) (v1.0.1875)
 TERRITORY: server aircraft modules. DRAFT until the owner has seen it.
 SEEN: on the live site GET /api/data/aircraft/daytrace answered "empty" for planes in the air, so the plane page drew their start as a dashed estimate. Found by the plane page's thread.
@@ -128468,6 +128627,19 @@ COST: none.
 ROLLBACK: revert.
 STARVED: no.
 
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome for issues ... the cards should work ui should look correct as a user should", 15:40 ET) [REPAIR] — Map cards, panels and controls: 63 faults found by reading every card and control (v1.0.1889)
+TERRITORY: T-CLIENT, one line in server/dossier.ts, shared last-and-minimal (package.json, research/*). No bot, account, payment, poller or archive code.
+WHY: three read-only audits of the map page: object cards, the panels around the map, the cards of every other layer.
+WORST: a large ocean quake was called a tsunami advisory (the USGS flag only says to look at tsunami.gov); substations and plants of the power grid layers opened nothing; a burned area could not be opened with Active fires on; satellite and ship height, speed and heading froze at the tap while looking live; a ship opened from search said heading 0 and no destination; Ctrl+F, Ctrl+R and Ctrl +/- moved the map; the full screen button opened a blank strip; one Escape in the search box closed four things behind it.
+CHANGED: (cards) lib/shipCard.ts, lib/liveCard.ts, lib/cardChips.ts, lib/cardText.ts, lib/hazardCards.ts, lib/gemCards.ts, lib/gridAreas.ts, lib/militaryCard.ts, lib/siteCard.ts, lib/pickLabels.ts, lib/orbital/satCard.ts; (controls) lib/escOrder.ts, lib/mapKeys.ts, lib/mapFullscreen.ts, lib/yearBar.ts, lib/navMenu.ts, lib/replay/snapshotRead.ts, lib/panelArbiter.ts; (new, small) a "Find a layer" box in the Layers panel, "Turn on Satellites to find ISS" in the search, an arrow back to a ship that left the view. Words: "As reported" and "Our estimate" for RAW and SIGNAL, and lib/plainWords.ts and lib/layerText.ts rewrite layer notes at display only: datacore/layers.json is untouched and no estimate lost its caution.
+AIRPORT TABLE: MTN is Martin State in Baltimore, not Dobbins; Duluth is DLH, not DUL.
+TESTS: about 20 new files; the visual harness text pins follow the new words. tsc 5 as before.
+NOT CHECKED YET: a real browser, at computer and phone width.
+PRIOR: 80% that no visitor-facing control regresses; the likeliest trouble is a tap on a substation area taking the place of a symbol above it.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-28 (follow-up to v1.0.1887, the satellites) [REPAIR] — SATELLITES: no zoom out when one is picked, names make way for the locked one, and a still map draws less (client/src/lib/orbital/{craftCamera,nameShade,glidePace,satLayer,modelLayer}.ts + tests; client/src/pages/datamap.tsx)
 VERSION: v1.0.1897 (main read v1.0.1887; open drafts hold 1.0.1888 to 1.0.1890 and 1.0.1900).
 TERRITORY: T-CLIENT, the satellites layer. No data source, server file or bot code. Draft.
@@ -128509,7 +128681,7 @@ NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1931)
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1947)
 
 **Asked:** "when I zoom back out really fast, it populates everything else".
 
@@ -128523,7 +128695,7 @@ STARVED: no.
 
 **Rollback:** revert; or drop the one line `installWideTiles(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1947)
 
 **Asked:** "if they're static and they don't move, then why redraw them?".
 
@@ -128541,7 +128713,7 @@ STARVED: no.
 
 **Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1947)
 
 **Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
 
@@ -128555,7 +128727,7 @@ STARVED: no.
 
 **Rollback:** revert; or drop the one line `installLabelMatch(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1931)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1947)
 
 **Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
 
@@ -128571,7 +128743,7 @@ STARVED: no.
 
 **Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1931)
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1947)
 
 **Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
 
