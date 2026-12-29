@@ -267,7 +267,7 @@ test("sunlight: noon is high, midnight is below, Earth's shadow dims a low satel
   const noon = Date.UTC(2026, 5, 21, 12), up = sunEnu(0, 23.4, noon);
   assert.ok(up[2] > 0.99); assert.ok(sunEnu(180, -23.4, noon)[2] < -0.99);
   assert.equal(dayFactor(1), 1); assert.equal(dayFactor(-1), 0);
-  assert.equal(satSunlight(0.5, 400), 1); assert.ok(satSunlight(-0.99, 400) < 0.3);
+  assert.equal(satSunlight(0.5, 400), 1); assert.ok(satSunlight(-0.99, 400) < 0.8 && satSunlight(-0.99, 400) >= 0.5, "dimmer in Earth's shadow, never a black shape over the bright map");
   assert.equal(satSunlight(-0.1, 35786), 1, "a high satellite just past the terminator is still lit");
 });
 
@@ -276,7 +276,8 @@ test("satellite attitude: a proper rotation, away-from-Earth side up on screen",
   const det = a[0] * (a[4] * a[8] - a[5] * a[7]) - a[3] * (a[1] * a[8] - a[2] * a[7]) + a[6] * (a[1] * a[5] - a[2] * a[4]);
   assert.ok(Math.abs(det - 1) < 1e-5); assert.ok(a[7] > 0.9);
   const l = satLight([0, 0, -1], [0, 0, 1]); // sun straight behind
-  assert.ok(l[2] > -0.5 && Math.abs(Math.hypot(...l) - 1) < 1e-9 || l[2] >= 0);
+  assert.ok(l[2] > 0.3 && Math.abs(Math.hypot(...l) - 1) < 1e-9);
+  assert.ok(satLight([0.1, 0, -0.99], [0.8, 0, 0.3])[2] > 0.3, "a sun below the craft's horizon still lights it");
 });
 
 test("night light on a craft is neutral, so white paint never reads as the blue cruise band", () => {

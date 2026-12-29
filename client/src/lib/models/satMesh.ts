@@ -73,11 +73,14 @@ void main() {
   o = vtLit(v_col.rgb, v_kind.x, N, u_view, u_sun, v_col.a, u_day, 1.0, v_loc);
 }`;
 
-/** Pure: 0.16 inside Earth's shadow, 1 in sunlight. */
+/** What is left of the light in Earth's shadow. The photo map under a craft is
+ *  bright at any hour, so a darker one crossed it as a solid black shape. */
+const IN_SHADOW = 0.6;
+/** Pure: IN_SHADOW inside Earth's shadow, 1 in sunlight. */
 export function satSunlight(sunUp: number, altKm: number): number {
   if (sunUp >= 0) return 1;
   const miss = Math.sqrt(Math.max(0, 1 - sunUp * sunUp)) * (EARTH_KM + Math.max(0, altKm));
-  return miss < EARTH_KM ? 0.16 : 1;
+  return miss < EARTH_KM ? IN_SHADOW : 1;
 }
 
 /** Pure: model->screen attitude from the layer's column-major screen rotation
@@ -108,10 +111,11 @@ export function satViewElevation(mapPitchRad: number, model?: string): number {
 }
 
 /** Pure: light direction for shading, in the model's axes. The true sun, but
- *  never from behind the craft: it must stay recognisable. */
+ *  never from behind the craft or from below its horizon, where the shader
+ *  gives no light at all: it must stay recognisable. */
 export function satLight(sun: readonly [number, number, number], view: readonly [number, number, number]): [number, number, number] {
   const d = sun[0] * view[0] + sun[1] * view[1] + sun[2] * view[2], add = d < 0.6 ? 0.6 - d : 0;
-  const v = [sun[0] + view[0] * add, sun[1] + view[1] * add, sun[2] + view[2] * add], l = Math.hypot(v[0], v[1], v[2]) || 1;
+  const v = [sun[0] + view[0] * add, sun[1] + view[1] * add, Math.max(0.35, sun[2] + view[2] * add)], l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
 }
 

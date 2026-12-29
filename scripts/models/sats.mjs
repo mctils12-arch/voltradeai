@@ -7,7 +7,7 @@
 import { Builder, MAT, FLAG, hex, lerp } from "./meshkit.mjs";
 
 const GOLD = hex("#d2a03a"), AMBER = hex("#b9802a"), SILVER = hex("#c3c8ce"), WHITE = hex("#eceef0"), BLACK = hex("#17181b"), GREY = hex("#8b9097"), DARK = hex("#3a3d42"),
-  CELL = hex("#22366f"), CELLD = hex("#141c33"), CELLB = hex("#2b55a8"), OSR = hex("#d9dde2"), BLUE = hex("#2f55b8"), COPPER = hex("#a5673a");
+  CELL = hex("#22366f"), CELLD = hex("#2b3c70"), CELLB = hex("#2b55a8"), OSR = hex("#d9dde2"), BLUE = hex("#2f55b8"), COPPER = hex("#a5673a");
 const foil = (c = GOLD) => ({ c, mat: MAT.FOIL }), metal = (c = SILVER) => ({ c, mat: MAT.METAL }), matte = (c = BLACK) => ({ c, mat: MAT.MATTE });
 /** solar wings both sides (or one): yoke arms, then panels along x */
 function wings(b, hi, { x0, len, chord, panels = 1, yoke = 0.6, z = 0, y = 0, cols = 8, rows = 8, cell = CELL, back = hex("#c9ccd2"), one = false, tilt = 0, gap = 0.04, spread = 0.36, frame, strut = "v" }) {
@@ -60,7 +60,7 @@ S.starlink_v2 = { name: "Starlink v2 Mini", ref: SLREF, make: v2(false) };
 S.starlink_d2c = { name: "Starlink v2 Mini, direct to cell", ref: SLREF + "; phone antenna panel size as published", make: v2(true) };
 S.starlink_v1 = { name: "Starlink v1.0 / v1.5", ref: SLREF, make: (b, hi) => {
   slBody(b, hi, 2.8, 1.4, 0.2, false);
-  b.at({ p: [0, 0.75, 0], x: [0, 1, 0], y: [-1, 0, 0] }, () => { b.with(metal(), () => b.box(0.05, 0, 0, 0.2, 0.7, 0.08)); wings(b, hi, { x0: 0, len: 8.1, chord: 2.8, panels: 12, gap: 0.03, yoke: 0.12, one: true, strut: "bar", cols: 2, rows: 1, cell: hex("#18254a"), back: hex("#50565f") }); });
+  b.at({ p: [0, 0.75, 0], x: [0, 1, 0], y: [-1, 0, 0] }, () => { b.with(metal(), () => b.box(0.05, 0, 0, 0.2, 0.7, 0.08)); wings(b, hi, { x0: 0, len: 8.1, chord: 2.8, panels: 12, gap: 0.03, yoke: 0.12, one: true, strut: "bar", cols: 2, rows: 1, cell: hex("#30437c"), back: hex("#50565f") }); });
   for (const x of [1.5, -1.5]) slDish(b, hi, x, -0.4, -0.2, 0.17);
 } };
 
@@ -246,7 +246,7 @@ S.gen_cubesat = { name: "Small CubeSat", general: true, ref: "the CubeSat standa
 S.gen_smallsat = { name: "Small satellite", general: true, ref: "a typical 100 to 500 kg layout", make(b, hi) { bus(b, hi, 0.9, 1.0, 1.0); b.with(matte(), () => b.lathe([0, 0, -0.5], [0, 0, -1], [[0, 0.24], [0.28, 0.26], [0.281, 0.22], [0.06, 0.2]], hi ? 18 : 8)); b.with({ c: WHITE }, () => b.dish([0, 0.62, -0.42], [0, 0.3, -1], 0.2, 0.06, { seg: hi ? 16 : 7 })); wings(b, hi, { x0: 0.45, len: 1.9, chord: 0.95, panels: 2, yoke: 0.35, cols: 7, rows: 7, cell: CELL }); thrusters(b, hi, 0.9, 1.0, 1.0, 0.03); } };
 S.gen_bus = { name: "Large satellite", general: true, ref: "a typical layout above 1,000 kg", make(b, hi) { bus(b, hi, 1.8, 2.4, 2.6); b.with({ c: WHITE }, () => { b.box(0, 0.2, -1.45, 1.3, 1.5, 0.3); b.dish([0, 1.45, -1.2], [0, 0.35, -1], 0.6, 0.18, { seg: hi ? 24 : 9 }); }); b.with(matte(), () => b.cyl([0.2, -0.1, -1.6], [0.2, -0.1, -2.0], 0.36, hi ? 18 : 8)); wings(b, hi, { x0: 0.9, len: 6.2, chord: 2.1, panels: 3, yoke: 0.9, cols: 10, rows: 10, cell: CELL }); thrusters(b, hi, 1.8, 2.4, 2.6, 0.07); } };
 S.gen_geo = { name: "Communications satellite", general: true, ref: "a typical geostationary layout: long wings, folding dishes", make(b, hi) { bus(b, hi, 2.2, 2.4, 3.6, { radK: 0.86 }); b.with({ c: WHITE }, () => { for (const s of [1, -1]) { b.dish([0, s * 2.35, -1.4], [0, -s * 0.28, -1], 1.15, 0.26, { seg: hi ? 30 : 10, feed: false, back: hex("#3a3d42") }); b.with(metal(DARK), () => b.rod([0, s * 1.2, -1.5], [0, s * 2.35, -1.38], 0.05)); } b.dish([0, 0, -2.2], [0, 0, -1], 0.55, 0.14, { seg: hi ? 24 : 9 }); }); if (hi) b.with(metal(), () => { for (const s of [1, -1]) for (const x of [-0.3, 0, 0.3]) b.lathe([x, s * 0.85, -1.8], [0, s * 0.5, -1], [[0, 0.04], [0.22, 0.12]], 10); }); wings(b, hi, { x0: 1.1, len: 13.2, chord: 2.4, panels: 5, gap: 0.03, yoke: 1.6, cols: 10, rows: 8, cell: CELL }); b.with(metal(DARK), () => b.lathe([0, 0, 1.8], [0, 0, 1], [[0, 0.1], [0.5, 0.28]], 12)); } };
-S.gen_flat = { name: "Flat-panel internet satellite", general: true, ref: "a typical stacked flat design; the maker has not published this one's exact shape", make(b, hi) { slBody(b, hi, 2.6, 1.7, 0.3, false); wings(b, hi, { x0: 1.3, len: 6.0, chord: 1.7, panels: 4, gap: 0.03, yoke: 0.5, strut: "bar", cols: 4, rows: 5, cell: hex("#18254a") }); } };
+S.gen_flat = { name: "Flat-panel internet satellite", general: true, ref: "a typical stacked flat design; the maker has not published this one's exact shape", make(b, hi) { slBody(b, hi, 2.6, 1.7, 0.3, false); wings(b, hi, { x0: 1.3, len: 6.0, chord: 1.7, panels: 4, gap: 0.03, yoke: 0.5, strut: "bar", cols: 4, rows: 5, cell: hex("#30437c") }); } };
 S.gen_rocket = { name: "Spent rocket stage", general: true, ref: "a typical upper stage", make: stage({ D: 2.8, L: 7.8, nr: 0.7, nl: 1.5, c: hex("#d5d8da"), top: 0.7 }) };
 export const SATS = Object.entries(S).map(([id, v]) => ({ id, ...v }));
 export function buildSat(s, hi) { const b = new Builder(); s.make(b, hi); return b; }
