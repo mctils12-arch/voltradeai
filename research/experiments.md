@@ -128743,7 +128743,6 @@ FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the ai
 ROLLBACK: revert.
 STARVED: no.
 
-<<<<<<< HEAD
 ## 2026-12-28 (edge routine, 21:37 ET) [PIPELINE] — Cushing tank-fill v1 archive caught up (5th stall, 24 days); thrash alarm diagnosed (not thrash); 13 bot restarts inside today's market hours, no measured harm; regime replay: still CRISIS / 0 with SPY 5% off its high (datacore/sentinel2/readings.jsonl only) (v1.0.1958)
 TERRITORY: T-DATACORE data only (datacore/sentinel2/readings.jsonl) + shared (package.json, research/experiments.md). No code changed; no trading or measurement code touched.
 SESSION START (~02:40Z 12-29): /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.7% from the $99,962 peak; jobs degraded = sky_day_nightly missing, charts degraded = FAA editions, both product-side). Open PRs: 55, oldest #2165 at ~31 h, none past 48 h, none in files this touches; manual-review ones are Mike's (counted, not touched). No DIAG_TOKEN (thirteenth night). Railway connector read-only (RailQL logs, deployment list).
@@ -128758,7 +128757,7 @@ NO SIGNAL CLAIM: tank_fill stays "planned" (gate 2 unpassed); accumulation only.
 FOR MIKE: (1) the three reaction-speed choices stay his (no new evidence tonight); (2) today's 13 market-hours deploys — confirm whether they were his hand merges; if not, a session is merging past the gate with his login; (3) the tank-fill archive needs a schedule (wishlist 2026-12-05) or it stalls a sixth time; v2/v3 also need CDSE credentials in the session.
 NEXT: GNSS gate re-run on/after 12-30 (needs the token for fc2); ll2 ~2027-02-05; rg1-judge 2027-03-24.
 STARVED: no — the queue left waits on Mike's calls, the token and dates.
-=======
+
 ## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1957)
 
 **Asked:** "when I zoom back out really fast, it populates everything else".
@@ -128836,4 +128835,3 @@ STARVED: no — the queue left waits on Mike's calls, the token and dates.
 **Rollback:** revert.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
->>>>>>> origin/main
