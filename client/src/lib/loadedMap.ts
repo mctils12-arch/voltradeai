@@ -57,6 +57,7 @@ import { installLabelStage } from "./labelStage.ts";
 import { installLabelWrite } from "./labelWrite.ts";
 import { depthsAtHalfSize } from "./groundDepth.ts";
 import { installGroundPictures } from "./groundPictures.ts";
+import { BEFORE_BATCHER } from "./terrainBakeBatcher.ts";
 import { installIconsTogether } from "./iconsTogether.ts";
 import { skipEmptyLayers } from "./emptyLayers.ts";
 
@@ -527,7 +528,9 @@ interface Draped { manager: ManagerLike; ids: unknown[]; revision: unknown; coor
 export function drapeDrapedOnly(renderToTexture: object | null | undefined): Restore {
   if (!renderToTexture) return none;
   const proto = Object.getPrototypeOf(renderToTexture) as DrapeLike;
-  const stock = proto.prepareForRender;
+  // inside the batcher that decides which pictures wait (terrainBakeBatcher.ts), if it was first
+  const place = (proto.prepareForRender as { [BEFORE_BATCHER]?: { stock: DrapeLike["prepareForRender"] } } | undefined)?.[BEFORE_BATCHER];
+  const stock = place ? place.stock : proto.prepareForRender;
   if (typeof stock !== "function") return none;
   // Which ground tile a source's tiles lie on, and the text that says whether that
   // changed, were made again for every source on every frame: 2.7 ms for 130 sources
@@ -561,6 +564,7 @@ export function drapeDrapedOnly(renderToTexture: object | null | undefined): Res
       for (const key in s.prints) { const t = at.get(key); if (t && t.rttFingerprint[src] !== s.prints[key]) t.rtt = []; }
     }
   };
+  if (place) { place.stock = prepare; return () => { if (place.stock === prepare) place.stock = stock; }; }
   proto.prepareForRender = prepare;
   return () => { if (proto.prepareForRender === prepare) proto.prepareForRender = stock; };
 }

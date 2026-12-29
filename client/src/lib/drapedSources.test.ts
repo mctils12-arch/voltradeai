@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { drapeDrapedOnly, terrainTileMatches } from "./loadedMap.ts";
+import { installTerrainBakeBatcher } from "./terrainBakeBatcher.ts";
 
 const require = createRequire(import.meta.url);
 const ML = join(dirname(require.resolve("maplibre-gl/package.json")), "src");
@@ -80,4 +81,34 @@ test("nothing is sorted while nothing moves", async () => {
   for (let i = 0; i < 9; i++) rtt.prepareForRender(style, 5);
   assert.equal(sorted, 1); assert.equal(rtt._coordsAscending.s[g.key][0], g);
   undo(); rtt.prepareForRender(style, 5); assert.equal(sorted, 2);
+});
+
+test("a ground picture the batcher keeps back stays back, whichever of the two came first", async () => {
+  for (const first of ["batcher", "sources"]) {
+    const { RenderToTexture, TerrainTileManager, OverscaledTileID } = await load();
+    const tm = Object.create(TerrainTileManager.prototype), rtt = Object.create(RenderToTexture.prototype);
+    const ground = [0, 1, 2].map((x) => new OverscaledTileID(5, 0, 5, 3 + x, 3));
+    Object.assign(tm, { _tiles: Object.fromEntries(ground.map((g) => [g.key, { tileID: g, rtt: [], rttFingerprint: {} }])), _renderableTilesKeys: ground.map((g) => g.key) });
+    let revision = 1, now = 0;
+    const transform = { zoom: 5, pitch: 0, bearing: 0, center: { lng: 0, lat: 0 } };
+    const painter = { renderToTexture: rtt, transform };
+    Object.assign(rtt, { terrain: { tileManager: tm }, painter, pool: {} });
+    const batcher = () => installTerrainBakeBatcher({ painter, on() {}, off() {}, triggerRepaint() {} }, undefined, () => now);
+    if (first === "batcher") batcher();
+    const undo = drapeDrapedOnly(rtt);
+    if (first === "sources") batcher();
+    const style = { _order: ["l"], _layers: { l: { id: "l", type: "fill", source: "s", isHidden: () => false } }, tileManagers: { s: { getVisibleCoordinates: () => ground, getSource: () => ({}), getState: () => ({ revision }) } } };
+    let drawn = 0;
+    const frame = () => { // the map moves; what has no picture is drawn, as MapLibre does
+      now += 30; transform.center.lng += 0.01;
+      rtt.prepareForRender(style, 5);
+      for (const t of rtt._renderableTiles) if (!t.rtt.length) { drawn++; t.rtt = [{}]; t.rttFingerprint.s = rtt._rttFingerprints.s[t.tileID.key]; }
+    };
+    frame(); frame();
+    assert.equal(drawn, 3, first);
+    revision++; // the source has something new, and then stays as it is
+    for (let i = 0; i < 20; i++) frame();
+    assert.equal(drawn, 3, `${first}: nothing is drawn again while the map moves`);
+    undo();
+  }
 });
