@@ -83,7 +83,7 @@ export function useRunwayStatus(opts: {
   /** the map the landing runway is lit on (components/LandingRunway.tsx) */
   mapRef?: { current: unknown };
   mapReady?: boolean;
-}): { row: JSX.Element | null; atcRow: JSX.Element | null } {
+}): { row: JSX.Element | null; atcRow: JSX.Element | null; /** the timed landing, for the top of the card */ landingRow: JSX.Element | null } {
   const hex = opts.hex && HEX_RE.test(opts.hex) && !opts.suppressed ? opts.hex.toLowerCase() : null;
   const [data, setData] = useState<RunwayStatusData | null>(null);
   const getLiveRef = opts.getLive;
@@ -119,12 +119,12 @@ export function useRunwayStatus(opts: {
   const atcRow = hex && data?.atc ? <AtcFrequencyRows atc={data.atc} airport={data.airport?.icao} /> : null;
   if (landing) {
     // runway, touchdown and when it should be in: this replaces the one-line runway state
-    return { atcRow, row: <LandingRows landing={landing} now={Date.now()} /> };
+    return { atcRow, row: null, landingRow: <LandingRows landing={landing} now={Date.now()} /> };
   }
-  if (!hex || !line) return { row: null, atcRow };
+  if (!hex || !line) return { row: null, atcRow, landingRow: null };
   const active = !!data?.current;
   return {
-    atcRow,
+    atcRow, landingRow: null,
     row: (
       <p className={`vt-runway-row${active ? " vt-runway-row-active" : ""}`} data-vt-runway title={data?.honesty}>
         <span className="vt-runway-label">{line}</span>

@@ -128646,3 +128646,14 @@ NOT YET: clicks on the live map with many layers on, and the picture before and 
 FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that lands on other ground than the picture shows.
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
+
+## 2026-12-28 (follow-up to v1.0.1901, Charlotte's landings) [REPAIR] — The way to an airport's landings: from search by either code, by a tap on the airport, and on both of its cards (client/src/lib/air/airportCode.ts new; useTapPick.tsx, mapSearch.ts, RunwayStatus.tsx, datamap.tsx)
+VERSION: v1.0.1937, on top of joined fixes 2 (#2275, v1.0.1925).
+TERRITORY: T-CLIENT, the map page. No server file, data source or bot code.
+BACKTEST: N/A.
+FOUND, on the live page in the owner's Chrome at 7:45 PM ET: the landing runways, the FAA plate and the taxi times at CLT could not be opened. They are drawn on the FAA airport card, and that card opened only from a symbol the map shows while the FAA reports a delay there; that evening there was none. Search flew to the airport and opened nothing; #2275 makes it open the weather card, which had no landings on it. "KCLT" found nothing. The feature had been checked on a test page that opened the card itself, which is why it was missed.
+CHANGED: 1 the FAA traffic and landing rows are on the weather card too. 2 search takes the station code as well (KCLT, PHNL, PANC). 3 a tap on the field, within 2.5 km of the airport's reference point and from zoom 9 in, opens its card and leaves the map where it is; whatever is drawn there still goes first, and under an airspace the reader chooses. 4 the plane card's landing line ("Landed 7:39 PM on runway 01L") stands above the flight log instead of under the filed plan.
+TESTS: 9 new.
+FALSIFIED BY: a tap on a plane, a ship or a line at an airport that opens the airport instead; a tap on bare ground away from an airport that opens one.
+ROLLBACK: revert.
+STARVED: no.
