@@ -25,6 +25,28 @@ export function usableClimb(rateMs: number | null | undefined, onGround?: boolea
   return a < CLIMB_MIN_MPS || a > CLIMB_MAX_MPS ? 0 : rateMs;
 }
 
+/** m; a plane that has come down to less than this over the field is landing (100 ft) */
+export const LANDING_BELOW_M = 30;
+/** m/s; how it comes down the rest of the way (600 ft/min) */
+export const LANDING_SINK_MPS = 3;
+
+/** Is it on its way down? By the last two heights where they differ, by the rate before there are two. */
+export function comingDown(was: boolean, wasAltM: number | null | undefined, altM: number | null, rateMs: number | null | undefined, onGround?: boolean | null): boolean {
+  if (onGround || altM == null) return false;
+  if (wasAltM != null && Math.abs(altM - wasAltM) > 5) return altM < wasAltM;
+  return was || (wasAltM == null && rateMs != null && rateMs < -0.3);
+}
+
+/**
+ * The climb rate of a plane that may be landing. Over the runway a plane levels off, so its last rate is noise and it
+ * flew on: seen at Charlotte (Dec 28, 2026), where a jet whose reports stopped just before touchdown ran off the far
+ * end at landing speed and came back with the next one. One that has come down to the field lands.
+ */
+export function landingClimb(climbMs: number, altM: number | null, fieldM: number | null | undefined, down: boolean): number {
+  if (!down || altM == null || fieldM == null || climbMs > 0 || !(altM - fieldM < LANDING_BELOW_M)) return climbMs;
+  return Math.min(climbMs, -LANDING_SINK_MPS);
+}
+
 /** Seconds until a descent meets the field; Infinity = it does not, or the field is not known. */
 export function secondsToField(altM: number | null, climbMs: number, fieldM: number | null | undefined): number {
   if (altM == null || !(climbMs < 0) || fieldM == null || !Number.isFinite(altM - fieldM)) return Infinity;

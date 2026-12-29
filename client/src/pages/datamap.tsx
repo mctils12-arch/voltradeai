@@ -255,7 +255,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { HeldPlane, SteadyTag } from "@/lib/air/planeTag";
 import { readout } from "@/lib/air/groundReadout";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, nearsField, setMotionField, planeMotionNote, planeMotionWord, PLANE_HOLD_AFTER_SEC, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix, type MotionOut, type MotionPhase } from "@/lib/air/planeMotion";
 import { FleetMotion, type FleetAt, type FleetRow } from "@/lib/air/fleetMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { installLoadedMap, letPagePaintFirst } from "@/lib/loadedMap";
@@ -7075,7 +7075,7 @@ export default function DataMapPage() {
       // (a plane the camera holds stands where the camera was aimed, until the camera moves again)
       const aim = heldPlaneRef.current.get(), aimed = aim?.id === fid ? aim : null;
       // coming down without a report: the height ends at the field (lib/air/gapFlight)
-      if (lv.motion.climb < 0) setMotionField(lv.motion, groundElevationSync(lv.motion.lon, lv.motion.lat), frameNowMs ?? performance.now());
+      if (nearsField(lv.motion)) setMotionField(lv.motion, groundElevationSync(lv.motion.lon, lv.motion.lat), frameNowMs ?? performance.now());
       const out = aimed?.drawn ?? stepPlaneMotion(lv.motion, frameNowMs ?? performance.now());
       const lo = out.lon, la = out.lat;
       const estimated = out.phase !== "live";

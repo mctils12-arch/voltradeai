@@ -9,7 +9,7 @@
 
 import { reckonLimitSec } from './planeMotion.js';
 import { glideDegPerSec } from './airGlide.js';
-import { groundSeconds, heightAfter, secondsToField, usableClimb } from './gapFlight.js';
+import { comingDown, groundSeconds, heightAfter, landingClimb, secondsToField, usableClimb } from './gapFlight.js';
 import { distMeters } from './trackModel.js';
 
 export interface FleetRow {
@@ -31,7 +31,7 @@ export const FLEET_STALE_MS = 2_000;
 interface Craft<T> {
   row: T;
   lon: number; lat: number; altM: number | null;
-  dLon: number; dLat: number; climb: number;
+  dLon: number; dLat: number; climb: number; down: boolean;
   /** when the report was true, ms in the caller's monotonic clock */
   atMs: number;
   limitSec: number; touchSec: number;
@@ -84,15 +84,17 @@ export class FleetMotion<T extends FleetRow = FleetRow> {
       const v = glideDegPerSec(r.lat, r.heading, r.velocity_ms, r.on_ground), age = (nowMs - atMs) / 1000;
       let limitSec = reckonLimitSec(r.velocity_ms, v != null);
       if (!c && age > limitSec) limitSec = 0; // first seen already too old: drawn where it was
-      const climb = limitSec > 0 ? usableClimb(r.vertical_rate_ms, r.on_ground) : 0;
+      let climb = limitSec > 0 ? usableClimb(r.vertical_rate_ms, r.on_ground) : 0;
       const altM = r.on_ground ? 0 : r.altitude_m ?? null;
+      const down = comingDown(!!c?.down, c?.row.on_ground ? null : c?.altM, altM, r.vertical_rate_ms, r.on_ground);
+      if (down && limitSec > 0 && altM != null && altM < 5000 && o.fieldAt) climb = landingClimb(climb, altM, o.fieldAt(r.lon, r.lat), down);
       let touchSec = Infinity;
       if (climb < 0 && altM != null && altM + climb * limitSec < 5000 && o.fieldAt) {
         touchSec = secondsToField(altM, climb, o.fieldAt(r.lon + v!.dLon * limitSec, r.lat + v!.dLat * limitSec));
         if (touchSec < limitSec) touchSec = secondsToField(altM, climb, o.fieldAt(r.lon + v!.dLon * touchSec, r.lat + v!.dLat * touchSec));
       }
       const next = c ?? ({} as Craft<T>); // the same record for as long as the plane is held: nothing for the browser to clear away
-      next.row = r; next.lon = r.lon; next.lat = r.lat; next.altM = altM; next.dLon = v?.dLon ?? 0; next.dLat = v?.dLat ?? 0; next.climb = climb;
+      next.row = r; next.lon = r.lon; next.lat = r.lat; next.altM = altM; next.dLon = v?.dLon ?? 0; next.dLat = v?.dLat ?? 0; next.climb = climb; next.down = down;
       next.atMs = atMs; next.limitSec = limitSec; next.touchSec = touchSec;
       next.offLon = next.offLat = next.offAlt = 0; next.easeFrom = nowMs; next.easeMs = 0; next.answer = n;
       if (c && fresh) {

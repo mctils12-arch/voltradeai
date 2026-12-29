@@ -53,7 +53,7 @@
 // monotonic domain (performance.now()).
 
 import { glideDegPerSec } from './airGlide.js';
-import { ROLLOUT_SEC, groundSeconds, heightAfter, secondsToField, usableClimb } from './gapFlight.js';
+import { ROLLOUT_SEC, comingDown, groundSeconds, heightAfter, landingClimb, secondsToField, usableClimb } from './gapFlight.js';
 import { FRAME, lerpTowards } from '../../render/frameCore.js';
 import {
   DEAD_RECKONING_MAX_SEC, DEAD_RECKONING_SHORT_SEC, ESTIMATE_MIN_GS_KT,
@@ -126,6 +126,8 @@ export interface PlaneMotion {
   limitSec: number;
   /** the climb rate carried on with, m/s up (0 = the height holds) */
   climb: number;
+  /** its heights have been getting less: near the field it is landing */
+  comingDown: boolean;
   /** the ground's height where the plane is, m MSL; null = not known */
   fieldM: number | null;
   /** correction offset (drawn - reckoned), metres east / north, and its rate */
@@ -195,7 +197,10 @@ export function setMotionField(m: PlaneMotion, groundM: number | null, nowMs: nu
   if (groundM == null || !Number.isFinite(groundM)) return;
   if (m.fieldM != null && Math.min(ageSecOf(m.anchorMs, nowMs), m.limitSec) >= touchSecOf(m)) return;
   m.fieldM = groundM;
+  m.climb = m.vel ? landingClimb(usableClimb(m.fix.climbMs, m.fix.onGround), m.fix.altM, groundM, m.comingDown) : 0;
 }
+/** does it need to be told the ground's height? */
+export const nearsField = (m: PlaneMotion): boolean => m.climb < 0 || (m.comingDown && (m.fix.altM ?? Infinity) < 5000);
 
 /** live / estimated / held from the age of the last real fix. */
 export function motionPhase(ageSec: number, reckoned: boolean, limitSec: number): MotionPhase {
@@ -208,12 +213,13 @@ function setTarget(m: PlaneMotion, fix: MotionFix, anchorMs: number, nowMs: numb
   let limit = reckonLimitSec(fix.speedMs, vel != null);
   // a fix already past its limit when first seen is not extrapolated at all
   const tooOld = !allowStale && ageSecOf(anchorMs, nowMs) > limit;
+  m.comingDown = comingDown(m.comingDown, m.fix === fix || m.fix.onGround ? null : m.fix.altM, fix.altM, fix.climbMs, fix.onGround);
   m.fix = fix;
   m.anchorMs = anchorMs;
   m.vel = tooOld ? null : vel;
   if (!m.vel) limit = 0;
   m.limitSec = limit;
-  m.climb = m.vel ? usableClimb(fix.climbMs, fix.onGround) : 0;
+  m.climb = m.vel ? landingClimb(usableClimb(fix.climbMs, fix.onGround), fix.altM, m.fieldM, m.comingDown) : 0;
   const rad = ((fix.headingDeg ?? 0) * Math.PI) / 180;
   const s = m.vel ? (fix.speedMs as number) : 0;
   m.vE = s * Math.sin(rad);
@@ -246,7 +252,7 @@ export function createPlaneMotion(
   drawnAt?: { lon: number; lat: number } | null,
 ): PlaneMotion {
   const m: PlaneMotion = {
-    fix, anchorMs, vel: null, vE: 0, vN: 0, limitSec: 0, climb: 0, fieldM: null,
+    fix, anchorMs, vel: null, vE: 0, vN: 0, limitSec: 0, climb: 0, comingDown: false, fieldM: null,
     offE: 0, offN: 0, offVE: 0, offVN: 0, rateMps: MOTION_MIN_CORR_MPS,
     headingDeg: fix.headingDeg, altM: fix.altM,
     lon: fix.lon, lat: fix.lat, lastMs: nowMs,

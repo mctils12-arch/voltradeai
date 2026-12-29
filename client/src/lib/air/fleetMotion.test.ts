@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ROLLOUT_SEC, groundSeconds, heightAfter, secondsToField, usableClimb } from "./gapFlight.js";
+import { ROLLOUT_SEC, comingDown, groundSeconds, landingClimb, heightAfter, secondsToField, usableClimb } from "./gapFlight.js";
 import { FleetMotion, type FleetRow } from "./fleetMotion.js";
 import { createPlaneMotion, planeMotionWord, retargetPlaneMotion, setMotionField, stepPlaneMotion, type MotionFix } from "./planeMotion.js";
 import { AirLayer, buildAircraftInstances } from "./airLayer.js";
@@ -53,6 +53,27 @@ test("the tapped plane comes down to the field, says so, and stays on the spot i
   setMotionField(m, 180, 95_000); // rolling over lower ground does not make it fly again
   const p = run(m, 95_000, 119_000);
   assert.ok(Math.abs(p.altM! - 228) < 1 && Math.abs(p.lat - at) < 1e-9);
+});
+
+test("over the runway a plane levels off: one that came down to the field lands, though its last rate says level", () => {
+  assert.deepEqual([comingDown(false, 300, 250, 0), comingDown(true, 250, 251, 0), comingDown(true, 250, 300, 0), comingDown(false, undefined, 250, -200 * FPM), comingDown(true, 300, 0, 0, true)], [true, true, false, true, false]);
+  assert.deepEqual([landingClimb(0, 245, 228, true), landingClimb(-5, 245, 228, true), landingClimb(0, 245, 228, false), landingClimb(0, 300, 228, true), landingClimb(3, 245, 228, true), landingClimb(0, 245, null, true)], [-3, -5, 0, 0, 3, 0]);
+  // the tapped plane: 11 m up at 70 m/s, 100 ft/min down, then nothing more
+  const m = createPlaneMotion(fix({ altM: 260, climbMs: -4, speedMs: 70 }), 0, 0);
+  setMotionField(m, 228, 0); run(m, 0, 5000);
+  retargetPlaneMotion(m, fix({ lat: 35 + 350 / 111320, altM: 239, climbMs: -0.5, speedMs: 70 }), 5000, 5000);
+  const a = run(m, 5000, 60_000), b = run(m, 60_000, 124_000), ran = (b.lat - 35) * 111320 - 350;
+  assert.ok(a.down && Math.abs(b.altM! - 228) < 1 && b.lat === a.lat, "it stands");
+  assert.ok(ran > 1000 && ran < 1400, `${ran} m from its last report: on the runway, not 8 km off it`);
+  // every other plane, by the same rule; one that never came down (low along the coast) flies on
+  const f = new FleetMotion(), r = (o: object) => row({ velocity_ms: 70, vertical_rate_ms: 0, heading: 0, ...o }), o = { ageMs: age, fieldAt: () => 228, carry: true };
+  f.take([r({ altitude_m: 270, vertical_rate_ms: -4 })], 0, o); f.drawn(5000); f.take([r({ lat: 35 + 350 / 111320, altitude_m: 239 })], 5000, o);
+  assert.equal(at(f, 60_000).altM, 228); assert.equal(at(f, 60_000).lat, at(f, 120_000).lat);
+  const low = new FleetMotion(); low.take([r({ altitude_m: 239 })], 0, o);
+  assert.ok(at(low, 100_000).lat > at(low, 60_000).lat && at(low, 100_000).altM === 239);
+  // taking off is not landing: the height goes up, or the report before it was from the ground
+  const up = new FleetMotion(); up.take([r({ on_ground: true, altitude_m: 0 })], 0, o); up.take([r({ altitude_m: 232 })], 5000, o);
+  assert.equal(at(up, 60_000).altM, 232);
 });
 
 test("the signal is back: height closes on the new report without a step", () => {
