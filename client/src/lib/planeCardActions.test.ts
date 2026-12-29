@@ -197,13 +197,13 @@ test("RATCHET: each is a real toggle (aria-pressed, a lit class, a disabled form
   assert.match(w, /aria-pressed=\{row\.watch\.pressed\}/);
   assert.match(w, /disabled=\{!row\.watch\.enabled\}/);
   assert.match(w, /title=\{row\.watch\.title\}/);
-  assert.match(w, /<span>\{row\.watch\.label\}<\/span>/);
+  assert.match(w, /<span data-wide=\{WATCH_LABEL\.on\}>\{row\.watch\.label\}<\/span>/);
   const f = buttonWith("data-vt-flight-follow");
   assert.match(f, /className=\{`vt-card-toggle\$\{row\.follow\.lit \? " on" : ""\}`\}/);
   assert.match(f, /aria-pressed=\{flightFollow\}/);
   assert.match(f, /disabled=\{!row\.follow\.enabled\}/);
   assert.match(f, /title=\{row\.follow\.title\}/);
-  assert.match(f, /<span>\{row\.follow\.label\}<\/span>/);
+  assert.match(f, /<span data-wide=\{FOLLOW_LABEL\.on\}>\{row\.follow\.label\}<\/span>/);
 });
 
 test("RATCHET: Watch's press only touches the watch list; Follow's press only touches the camera", () => {
