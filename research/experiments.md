@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (owner-asked, by voice 15:14 ET: "everything has to have a speed thing") [REPAIR] — THE VIEW YOU ARE LOOKING AT GOES FIRST FOR ITS PLANES (server/providers/aircraft/budget.ts, aircraftTiling.ts, aircraftViewportRoute.ts, trackedBackup.ts, cltGround.ts, providerLaneReplay.ts + tests) (v1.0.1914)
+TERRITORY: T-SERVER, the order of our own requests to adsb.fi. No layer, source, rate or limit changes; the worldwide sweep's own code is not touched.
+SEEN on the live site, 2026-12-28 18:12 to 18:22 ET, ten minutes after a restart: 13 of 55 areas the map asked for got no turn; the sweep had 229 of 315.
+FOUND: not the sweep. It already waits while a viewer is in the line and holds at most half the rate. The line itself was first come, first served: a wide view asks for eight areas, 9 s of turns, and a new view stood behind the areas of the view just left.
+CHANGED: 1 a place in the line goes by who is waiting: the middle of a view, the rest of it (the latest view first), the watched planes (never turned away twice running), the Charlotte ground watch; the sweep still takes only what is free. Turns stay 1,112 ms apart and none is added: callers exchange them. 2 a view that lost areas this way is filled in at the next look after 5 s, not 30 s. 3 /api/health counts places given up (`gave_way`) apart from `refused`.
+MEASURED by replaying the real paths against a stand-in adsb.fi, the same ten minutes before and after, 20 runs each (medians). Four wide views 2.5 to 6.5 s apart, the last one kept: first planes 6.2 to 3.0 s; last view whole within 30 s 18 of 60 to 52 of 60; its areas 268 of 480 to 470 of 480. Two wide, then a middle one: 5.8 to 2.5 s, whole after 20.9 to 12.3 s, with holes 9 of 60 to 0. Zooming in: 5.5 to 2.6 s. One view alone: no change (1.0, 1.1 s). Requests in ten minutes: 330 to 329, 324 to 319, 314 to 312, 316 to 316. Refusals by the stand-in: 0 and 0.
+COST: a view that was left loses areas it would have got late; with several people moving at once, the last to move is served first.
+NOT CHECKED: the live site. After release compare `budgets.adsbfi.refused.viewport` and `gave_way` over ten minutes; expected: refused.viewport near 0.
+FALSIFIED BY: any growth of `lanes.adsbfi.refused`, or refused.viewport above 5% of what the map asks for.
+TESTS: 6 new. ROLLBACK: revert.
+
 ## 2026-12-28 (owner-asked, 11:29 ET, and by voice 15:14) [REPAIR] — THE GROUND FILLS IN FASTER STILL, AND A FAST ZOOM OUT HAS NO HOLES (client/src/lib/photoLoader.ts, photoWorker.ts + test new; groundFill.ts, datamap.tsx) (v1.0.1904)
 TERRITORY: T-CLIENT, how ground photos are fetched. No layer, data source or server file. Follows #2255.
 ASK: "Can you make it faster some how not decreasing quality"; "when I zoom back out really fast, it populates everything else".
@@ -128447,7 +128458,7 @@ FALSIFIED BY: a mouse move of more than 10 ms over terrain, or a click that land
 OVERLAP: #2265 and #2267 change other lines of MapNavCluster.tsx.
 ROLLBACK: revert.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1910)
+## 2026-12-28 (owner-asked on a call, 15:14 ET) [REPAIR] — A fast zoom out: lines, borders, names and planes are there at once (client/src/lib/wideTiles.ts new; client/src/lib/air/globalFeed.ts, client/src/pages/datamap.tsx) (v1.0.1926)
 
 **Asked:** "when I zoom back out really fast, it populates everything else".
 
@@ -128461,7 +128472,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installWideTiles(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+## 2026-12-28 (owner-asked on a call, 15:18 ET) [REPAIR] — Names along roads, rails and rivers: the same places for a third of the work, and none while the map stands still (client/src/lib/lineNames.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
 
 **Asked:** "if they're static and they don't move, then why redraw them?".
 
@@ -128479,7 +128490,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installLineNames(map)` or `installNameDraw(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on", zooming fast) [REPAIR] — New tiles' labels and icons find the ones on the map without stopping it, and their numbers stay small (client/src/lib/labelMatch.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
 
 **Asked:** what runs in the long frames of a fast zoom out with about 70 layers on (0.5 s and more in one piece, measured by the terrain task on the owner's PC).
 
@@ -128493,7 +128504,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installLabelMatch(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1910)
+## 2026-12-28 (owner-asked on a call, 15:16 ET: "all 200, 300 layers on"; "if they're static and they don't move, then why redraw them?") [REPAIR] — A layer that has everything the view needs does nothing that frame, and a tilted globe at the 180° line no longer asks for thousands of tiles (client/src/lib/settledTiles.ts, client/src/lib/dateLine.ts new; client/src/pages/datamap.tsx) (v1.0.1926)
 
 **Found.** While the camera moves, MapLibre walks the tile tree for every source on every frame, lists what to keep and compares it with what it has. Nearly always nothing changes. The terrain task measured 6.8 of 29.5 ms a frame for tile updates with about 70 layers on the owner's PC; about 26 of those sources are points, lines and areas.
 
@@ -128509,7 +128520,7 @@ ROLLBACK: revert.
 
 **Rollback:** revert; or drop the one line `installSettledTiles(map)` or `installDateLine(map)`.
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1910)
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast") [REPAIR] — What the first run of this release in the owner's Chrome found: the zoom itself drew two frames, and preparing wide tiles cost a still map a quarter of its frames (client/src/lib/labelWrite.ts new; wideTiles.ts, manyLayers.ts, models/programCache.ts, volume/volumeRenderer.ts, orbital/arcLayer.ts, satLayer.ts, modelLayer.ts, air/planCurtainLayer.ts, fleetReplayLayer.ts, loadedMap.ts) (v1.0.1926)
 
 **Measured, his PC, 43 layers, 1280 x 551 at 1.5, own build against live.** Names back after a fast zoom out in 0.8 and 1.8 s, live 3.6 and 8.3. But standing still 43 to 49 frames a second for as long as the wide tiles were prepared, live 50 to 59. And during the 0.9 s of the zoom two frames were drawn, live the same.
 
@@ -128525,7 +128536,7 @@ ROLLBACK: revert.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
 
-## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts)
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts, poleCapLayer.ts) (v1.0.1927)
 
 **Measured, the owner's PC, 43 layers, 1280 x 551 at 1.5, own build of 1.0.1910.** The FIRST fast zoom out of a visit has one frame of 1.46 s where the flat map turns into the globe, then 0.50 and 0.21 s. In the first: MapLibre's own programs 0.61 s, the 3D planes 0.55, the polar caps 0.17, the hills 0.10. In the second: space junk 0.20, lightning 0.13. A second zoom out in the same visit has none of it. Live is the same. And with all 294 layers on, each look under a moving mouse takes 0.25 to 0.31 s.
 
@@ -128545,7 +128556,7 @@ STARVED: yes. Queued: the programs built at the first change from flat map to gl
 
 STARVED: yes. Queued: the end of a round of label placement in small parts, and one set of pieces for the layers that never move.
 
-## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts)
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts) (v1.0.1927)
 
 **Measured, the owner's PC, 43 and 294 layers, 1280 x 551 at 1.5.** MapLibre places labels a few ms at a time but ends each round in one frame: it works out how visible every label is, then writes that for every corner of every letter in every layer. In a fast zoom out 24 ms and 54 ms of one frame, two or three times a second; with every layer on it is 1.7 of the 9.5 ms that placement takes from the average frame, all of it in the round's last one.
 
