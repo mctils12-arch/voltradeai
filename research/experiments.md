@@ -64,7 +64,6 @@ ROLLBACK: revert.
 - **Not checked yet:** a real screen, a real graphics chip and a real phone.
 - ROLLBACK: revert.
 
-## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.2015)
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
