@@ -3,6 +3,32 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, following FLYLAB2: "the dot at the bottom lags on the ground spot look at this") [REPAIR] — THE GROUND SPOT'S DOT MOVES WITH THE SATELLITE AND ITS LINE (client/src/lib/orbital/groundDotLayer.ts new, groundMark.ts) (v1.0.1979)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
+WHY IT LAGGED: the dot, its ring and its shade were circle layers on a geojson source given a new position every frame. In MapLibre 5.24 (geojson_source.ts, _dispatchWorkerUpdate) that is a trip to the worker and back, then a second one to build the tiles again, and newer positions are held until the first is through. The satellite and the dashed line are drawn from the frame's own position. So the dot stood where the satellite had been, longer ago on a busy map. The comment in smoothFollowFrame that none can lag another was not true for the dot.
+CHANGED: one small layer draws dot, ring and shade as one square of a few pixels, from the same position and in the same frame as the line. No source, no worker, no buffers. Same sizes and colours. datamap.tsx is untouched.
+ALSO: with 3D ground on, the line's foot stood at sea level while the dot stood on the hill. Both stand on the hill now; its height is asked for five times a second and eased, so the mark does not hop from peak to valley.
+CHECKED: on MapLibre's own globe transform, dot and line foot within 0.6 px in the same frame at zoom 2 to 12.5, turned and tilted, in the change from globe to flat, over the poles, across the date line, on 3D ground, with time running fast; gone together behind the Earth. The real shaders on a software graphics chip (Mesa): compile, and the picture is the old target.
+DIFFERENT ON PURPOSE: a hill in front no longer fades the dot, as it never faded the line.
+COST: 0.01 ms a frame on the page's thread for dot and line; the two worker trips per frame are gone.
+NOT CHECKED YET: the owner's Chrome, with many layers on, and the lag there before and after in pixels.
+PRIOR: 95% that the dot no longer trails.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.1978)
+TERRITORY: T-CLIENT, the ship, satellite and plane cards.
+1. OVER LAND. WHY: a ship's place is saved every 10 minutes in open water (server/datacoreArchive.ts vesselIntervalMs) and the places were joined by straight lines. REPRODUCED with the map's own height data at Drøbak, where the owner saw it: trips from Oslo to Moss at 8, 12 and 16 knots, a place every 10 minutes: 0.24 to 2.2 km of 57 km over land. NOW: a straight line over land becomes the shortest way by water a ship could sail in that time, drawn thin and dim, and the card says it is an estimate; with no such way the line stops and goes on at the next place. Silent for over 40 minutes and more than 1.5 km on: thin too. Same trips now: 0 to 0.47 km, all of it within a few hundred metres of a steep shore, where the height data itself is off. Saving more often at turns would show more of the true way; it costs storage, so it isn't done.
+2. FLICKER. WHY: the line was dashed, and MapLibre blends two sizes of dash at every whole zoom level. NOW: a full line, for ships and trains.
+3. JUMP. (a) Pressing Inspect in a window under 640 px folds the Legend, and the page then slid the camera for 260 ms; the camera that rides the plane was pushed off, its glide ran on by the clock, and it came back about 0.6 of a zoom level on, in one frame (worked out: 9 to 17.5 in 1.6 s). On a phone the folding card did the same. NOW the riding camera takes the new middle over itself, with no slide. (b) A ship off the middle was flown to with easeTo: 300 px off at zoom 9 became 3,843 px on the way in to 16.5. NOW flyTo: never further off than at the start. The same for a tap from far out. (c) "Inspect" turned into "Stand back", "Watch" into "Watching": each press shifted the buttons beside it. NOW the word stays, or its longer form has its room from the start.
+4. LIT BUTTON. WHY: Inspect was drawn as the main button for good. NOW: Inspect, Orbit and Onboard light up with the view you're in; let go, none is lit. A ship's and a plane's Inspect light up while you're up close, and a second press stands back.
+5. WHERE THE SHIP IS. The track ended at the last saved place, up to 10 minutes behind the ship. NOW it goes on to the ship with each live report (20 s); a white ring marks the ship while it's small; the view goes along while the ship is in the middle, until the first drag (up close it sailed off the screen within a minute); the edge arrow brings it back to the middle and keeps it there.
+MEASURED (no browser, this machine): a day's track 3 to 18 ms once, 3 days over open sea 2 ms, then 0.3 ms per report. Ground: 7 to 21 tiles for a trip, kept in the same store as before.
+PRIOR: 85% that the owner sees no line over land at Drøbak or Bergen. Risk: water beside land as low as itself (polders), which the height data can't tell apart.
+NOT CHECKED: any of it on a real screen yet; that needs a turn in Chrome.
+WITH #2308 (ships sail on between reports): its movement replaces the short glide of the open ship here (VesselLayer `glide`, SHIP_GLIDE_MS); whichever is second takes that out.
+TESTS: shipTrack, shipTrail, cardViews (new), cardSheet (stepPad, as in #2306). scripts/visual_check.mjs: the button row doesn't shift, Inspect is pressed twice.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
@@ -129181,7 +129207,30 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.
 
-## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1995)
+## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
+TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
+FOUND on the site's own page run in node (302 layers on, a graphics chip that only counts): each fast zoom out and in has one frame far longer than the rest on each way. The map turns from flat to round at zoom 10 on 3D ground (12 without), and there MapLibre works out which labels fit for every layer in that one frame, in place of a few ms a frame. It does the same whenever a layer is switched on, off or moved.
+CHANGED: both go over several frames, as while the map moves. The two pictures are the same where the map turns, so the labels of a frame ago still fit. With layers coming in all the time a round is still done at once after 0.7 s without one. The switch between globe and flat map by hand and the first labels of a visit are as before.
+TIMED, page work only, 1280 x 551, 3D ground, six cities one after another, zoom 10.5 to 5.5 and back in 41 frames, live v1.0.1972 and this in turn, twice: mean frame 74.5 and 64.0 ms, with this 63.0 and 60.2; 95th percentile 164 and 153, with this 113 and 103. On top of the drafts #2321 to #2327: mean 50.4 and 46.1 to 34.8 and 39.8, longest frames 232 to 395 before and 148 to 280 after. The bench's own times swing by a tenth.
+NOT CHECKED: a browser. The graphics chip's time doesn't change.
+FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
+ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
+STARVED: no.
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — Power plants no longer stop a fast zoom (v1.0.1981)
+**MEASURED (the site's own page run without a screen, power plants alone, 2560x1440, four fast zooms out and in):** single frames of 150 to 350 ms. Each was one new tile whose symbols looked for themselves in the widest tile, which holds all 14,138 plants on about 2,000 grid points: 1,200 to 3,500 symbols, 50 to 150 ms.
+**Why:** a symbol went through every plant of its kind in squares 8 grid points wide, hundreds each, most of them already taken, and compared their positions as text.
+**After:** under a tile three or more levels wider, the symbols of one kind are kept by grid point in the order that counts, and each point remembers where its first free one is (labelMatch.ts). The order of positions as text is one number.
+**Checked:** the same numbers as MapLibre's own code over the 60 random walks there were, and for 14,000 symbols under one wide tile. That case: 236 ms with MapLibre's, 36 with this. On a bench with the real plants 4,300 ms before, 440 after.
+**On the site's page, twice in turn:** a frame of the zoom 27.6 and 26.4 ms before, 18.2 and 16.1 after; one in twenty took 121 and 133, now 32 and 28; the longest 217 and 171, now 118 and 119.
+**With all 302 layers on (1280x551):** no difference beyond the noise (29.8 and 40.7 before, 34.5 and 42.5 after): other layers fill those frames.
+**Where it costs a little:** layers without such a wide tile, 0.5 ms more for a whole level of new tiles on the bench.
+**Not checked yet:** in the owner's browser.
+**Rollback:** revert.
+STARVED: no. Queued: seafloor and ships in a large window.
+
+## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1982)
 
 **What it does (client/src/lib/framePace.ts new).** A browser doesn't say how often a screen shows a new picture, but it calls the page once for each, so the time between two calls with nothing to draw is it. That is read all the time, and moving the window to another monitor is noticed within about a second. Two pieces of a moving frame have a fixed time in MapLibre and in ours and go on in the next frame: working out each source's tiles (4 ms, manyLayers.ts) and placing labels (2 ms). They now get what the frame has left on that screen, a third at least; in a frame too long for the screen anyway, 15 percent of the rest. At rest nothing is held back. Nothing about the device leaves the page.
 
@@ -129195,7 +129244,7 @@ STARVED: no.
 
 STARVED: yes. Queued: what grows with the window, page and chip, counted part by part; the power grid in few sets.
 
-## 2026-12-29 (own finding, on the owner's "I should be able to have all the layer on as well and have speed") [REPAIR] — A large window that turns works out the 3D ground piece by piece (v1.0.1995)
+## 2026-12-29 (own finding, on the owner's "I should be able to have all the layer on as well and have speed") [REPAIR] — A large window that turns works out the 3D ground piece by piece (v1.0.1982)
 **MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, v1.0.1969, all 296 layers on 3D ground, map turning, the PC in a slow spell).** Every part of a frame with the page's and the chip's time apart. At 1280x551: 24.6 frames a second, page 35.7 ms, chip 9.7. At 2560x1440: 12.7 frames, page 70.3, chip 32.2. What the page's time went to in the large window: names and icons 10.1, each source's tiles 10.4, placing labels 8.9, sorting the sources into the pieces of ground 6.6, drawing new ground pictures 6.0 (the chip 10.2), lists of tiles 4.9, new tiles 4.9. No single cause. Sorting grew most: 1.2 to 6.6 ms for 2.3 times the points.
 **Why it grew:** which tiles of a source lie on which piece of ground was kept while the pieces in view stayed the same. A small window has 10 pieces, a large one 22, and in a turning map one of 22 comes or goes on most frames. Then all of it was worked out again, for every source.
 **Before:** one piece new, everything sorted again. **After:** only the new piece is, and for a source whose own tiles changed only the lists that differ are written again (loadedMap.ts A and J).
