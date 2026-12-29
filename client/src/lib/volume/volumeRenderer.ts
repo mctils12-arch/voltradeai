@@ -24,6 +24,7 @@
 // idempotent and safe after the GL context is lost.
 
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
+import { craftShaderKind } from "../models/programCache.ts";
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { cameraAltitudeKmFromMap, lodOpacity, type LodEnvelope, type MapLike } from "../lod.ts";
@@ -154,7 +155,7 @@ export class VolumeMesh {
     if (this.disposed || !this.verts || !this.indices || this.indices.length === 0 || this.renderErrors > VOLUME_MAX_RENDER_ERRORS) return;
     const gl = glIn as WebGL2RenderingContext;
     try {
-      const sd = args.shaderData;
+      const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
       if (!this.program || this.variant !== sd.variantName) {
         this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
         this.dirty = true;
