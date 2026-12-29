@@ -7,10 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MAX_STARTS, NEED_FREE_MB, SMALL_STOCK_JOB, SMALL_STOCK_TIMEOUT_MS, SMALL_STOCK_WAITS_FOR, SMALL_STOCK_WINDOW_END_MIN,
+  MAX_STARTS, SMALL_STOCK_JOB, SMALL_STOCK_TIMEOUT_MS, SMALL_STOCK_WAITS_FOR, SMALL_STOCK_WINDOW_END_MIN,
   decideSmallStock, inSmallStockWindow, parseSmallStockSummary, runSmallStock, smallStockCmd, smallStockFlag, smallStockRoot, smallStockVerdict,
 } from "./smallStockStudy";
 import { WALKFORWARD_ENV_CAPS, type WalkforwardExec } from "./walkforward";
+import { NEED_FREE_MB } from "./skyNight";
 import { JOB_REGISTRY, type JobRun } from "./jobHeartbeat";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

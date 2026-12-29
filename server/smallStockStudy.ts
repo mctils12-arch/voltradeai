@@ -14,7 +14,7 @@
  * before the bot's own day begins at 04:00 ET and never runs in market hours.
  * It waits, without spending the night, while a job that reads or writes the
  * price panel or the recorded-sky night has an open run, and while the
- * container has less than NEED_FREE_MB free. At most MAX_STARTS starts a night,
+ * container has less free than the sky night asks for (NEED_FREE_MB, twice this run's budget). At most MAX_STARTS starts a night,
  * counted from the job log on the volume so a restart does not reset it.
  * HOW: walkforward.ts's long-job lane (detached process group, thread caps,
  * niceness 19, a peak-RSS budget enforced by the Python).
@@ -31,6 +31,7 @@ import { busyPanelReader, PANEL_READER_JOBS } from "./eventStudy";
 import { beat, heartbeatStore, zonedParts, type JobRun } from "./jobHeartbeat";
 import { memoryCeiling } from "./memoryCeiling";
 import { execGroupKill } from "./pythonExec";
+import { NEED_FREE_MB } from "./skyNight";
 import { pricePanelRoot } from "./pricePanel";
 import { WALKFORWARD_ENV_CAPS, currentPanelBuild, type RunOutcome, type WalkforwardExec } from "./walkforward";
 import { version as pkgVersion } from "../package.json";
@@ -45,8 +46,6 @@ export const SMALL_STOCK_WINDOW_END_MIN = 3 * 60 + 15;
 /** The night's one line in the job log when nothing could start: written after the window closes, before 04:00 ET. */
 export const SMALL_STOCK_CLOSE_MIN = 4 * 60;
 export const MAX_STARTS = 2;
-/** The run's own budget twice over, as the recorded-sky night asks for. */
-export const NEED_FREE_MB = 3000;
 export const SMALL_STOCK_WAITS_FOR: readonly string[] = [
   ...PANEL_READER_JOBS, "event_study_weekly", "lazy_prices_weekly", "dtcc_trs_gate2_weekly", "sky_day_nightly", "ml_retrain", "daily_reset",
 ];
