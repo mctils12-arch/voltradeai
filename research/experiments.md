@@ -128990,3 +128990,78 @@ SEEN AGAIN (9:08 PM ET): the towers' color is natural, no scraps but one patch o
 FALSIFIED BY: a tower wearing a neighbour's wall, or a photo on Duke Energy Plaza.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-28 (owner-asked on a call, 15:14 ET: "when I zoom back out really fast"; 15:16: "all 200, 300 layers on") [REPAIR] — The first fast zoom out of a visit no longer builds 40 programs in one frame, and a look under the mouse asks only the layers that open something (client/src/lib/mapOpening.ts, models/programCache.ts, tapPick.ts, poleCapLayer.ts) (v1.0.1968)
+
+**Measured, the owner's PC, 43 layers, 1280 x 551 at 1.5, own build of 1.0.1910.** The FIRST fast zoom out of a visit has one frame of 1.46 s where the flat map turns into the globe, then 0.50 and 0.21 s. In the first: MapLibre's own programs 0.61 s, the 3D planes 0.55, the polar caps 0.17, the hills 0.10. In the second: space junk 0.20, lightning 0.13. A second zoom out in the same visit has none of it. Live is the same. And with all 294 layers on, each look under a moving mouse takes 0.25 to 0.31 s.
+
+**Found.** The other half of MapLibre's programs was built ahead since 2026-12-27, but only for layers that may wait (not the photo, the ground, the hills, the sky), only the first time a kind of layer was drawn (terrain comes on after that and makes every program a new one), and only when a frame was drawn. Taking a finished one still asks the browser for its parts, 5 to 20 ms each while the chip is busy. Satellites, space junk and the caps draw only on the wide map and built theirs right there. The look under the mouse asked about every layer twice; MapLibre works out every property of every feature near the spot for each, and most layers near it can't open anything or aren't drawn at that zoom.
+
+**Built.** 1: every kind MapLibre builds has its other half built ahead, again after terrain is switched, and in spare moments, one at a time, also taken and put where the painter looks, so the change asks for nothing. None of it while the map moves. 2: layers that waited get their programs four a frame. 3: satellites, orbits, their models and the caps hand theirs to the browser when they are added and take it at their first draw. 4: a look asks the layers that are drawn at this zoom and open something; the second question goes only to the layers the first one found. 5: where a look took over 16 ms, the next waits until the mouse rests.
+
+**The same picture and the same picks.** The programs are MapLibre's own, from the same text (compared part by part in mapOpening.test.ts). 720 looks over made-up maps give the same picks as asking about everything. One difference: a layer that is no longer drawn at this zoom can't be picked any more.
+
+**First run in his browser, 18:47 ET, same window.** Moving mouse with all 294 layers: 29 frames a second, 7 to 9 before; one look 0.01 s, 0.25 to 0.31 before. MapLibre's own programs at the first zoom out: under 0.08 s, 0.61 before. But that zoom still had a frame of 1.06 and 1.46 s: 0.75 and 1.08 of it the plane silhouettes, which compile their program again at the change, and 0.12 the caps.
+
+**So, added.** The page hands the silhouettes and flight tracks the globe's kind always (oneShaderKind), as the other 3D layers have it: one program, built when the map opens. A program begun early is asked about once in a spare moment, so whoever takes it has the answer. And the caps no longer ask the chip for its limit right after handing it their picture.
+
+**Second run in his browser, 19:24 ET.** The silhouettes cost nothing at the change any more, the caps 0.06 s. One frame of 1.08 s was left, 0.89 of it the air's glow round the globe: MapLibre draws it on the globe alone, so nothing on the flat map told of its program. It, the globe's depth and its measuring of the chip are now built ahead by name, once with 3D ground and once without. Standing still 59 frames a second.
+
+**The glow, 23:08 ET:** no stop left at the change; see the entry on label placement below.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: the end of a round of label placement in small parts, and one set of pieces for the layers that never move.
+
+## 2026-12-28 (owner-asked, 11:29 ET) [REPAIR] — A tap asks the map once what is under it, not once per layer (client/src/lib/groundLookups.ts) (v1.0.1968)
+ASK (Mike): the map is still slow; every layer on with no slowdown, same sharpness.
+CAUSE: MapLibre runs one question per clickable layer on every click or tap. With terrain on, each reads the graphics chip back, which waits for the drawing to end. #2254 did this for mouse moves only; a phone sends a mouse move and a click for each tap.
+CHANGED: a click is answered from one question for all layers, asked again after each layer that was hit and whenever a listener moved the view, so what a listener does is seen by the next one. A question about several layers with nothing under it needs no second question.
+MEASURED (Node, MapLibre's own listener code): 48 questions a tap became 1 on empty ground, at most 5 with two layers hit. Not yet timed in Chrome: from the mouse-move timing, about 0.3 s a tap with 24 layers at 2560x1249.
+FALSIFIED BY: a tap that opens something else, or in another order, than without it.
+TESTS: 3 new, 2 sharpened, one of them with the tap decision of #2242 in front (only the picked thing opens); that change's own 15 tests pass; tsc ratchet 5 <= 5.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-29 (owner-asked on a call, 15:16 ET Dec 28: "all 200, 300 layers on ... zoom around fast") [REPAIR] — The end of a round of label placement is made ready over a few frames and shown in one (client/src/lib/labelStage.ts new; labelWrite.ts, loadedMap.ts) (v1.0.1968)
+
+**Measured, the owner's PC, 43 and 294 layers, 1280 x 551 at 1.5.** MapLibre places labels a few ms at a time but ends each round in one frame: it works out how visible every label is, then writes that for every corner of every letter in every layer. In a fast zoom out 24 ms and 54 ms of one frame, two or three times a second; with every layer on it is 1.7 of the 9.5 ms that placement takes from the average frame, all of it in the round's last one.
+
+**Built.** The same work goes into lists of its own, 3 to 10 ms a frame over about four frames, while the map goes on with the labels of the round before. When all is ready one frame copies and sends the lists and the round counts as ended then. How far the fades will have come by that frame is worked out from the last rounds. A layer that changed meanwhile, layers whose labels change sides or direction, a round that must be done at once and collision drawing go MapLibre's own way.
+
+**The same labels.** labelStage.test.ts runs MapLibre's own end of a round beside ours for 58 rounds of twelve layers in six kinds, with tiles arriving, leaving and being renumbered in the middle: every corner, hidden mark, flag and state the same, the fades' step being given to both. In a map that draws evenly the hand-over comes within one frame of where it was expected.
+
+**Also: what lies on which piece of 3D ground is kept (loadedMap.ts J).** With 3D ground, MapLibre sorted the tiles of every source into the ground's tiles on every frame and made the text that says whether that changed: 2.7 ms for 130 sources on the test bench. A source whose tiles, data and ground are those of the last frame is passed over: 0.7 ms. drapedSources.test.ts flies MapLibre's own class beside it for 400 frames of changing tiles, data, layers and ground, a moved picture among them: the same tiles on the same ground, drawn again in the same frames.
+
+**Also: a layer's styling is worked out when something it goes by has changed (loadedMap.ts C).** In the owner's browser with 294 layers a moving frame spent 4.6 ms on it: one layer's new colour made MapLibre work out all of them. At the same zoom, with nothing of its own changed, no fade and no crossfade under way, a layer keeps what it has. styledLayers.test.ts runs MapLibre's own style beside it for 1,500 frames of zooms, colours, layouts, images, map variables and swapped layers: every value the same, for less than half the work. And the list of a source's tiles in view, asked for four times a frame, is made once.
+
+**Also: a layer with nothing in the piece of map being drawn is passed over (client/src/lib/emptyLayers.ts).** With 294 layers a moving frame spent 13.4 ms drawing layers into the pictures of the 3D ground and 2.8 ms on the masks around each source's tiles. A set of data about one region has a blank tile in every other region, and MapLibre drew its mask and worked out its settings before it found nothing in the tile. Now the tiles are asked first. emptyLayers.test.ts pins that each of MapLibre's draw functions does nothing for a tile without its data. How much of the 13.4 ms goes is what the next run in his browser counts.
+
+**And a label whose visibility is what it was is passed over whole (labelWrite.ts).** All corners of a label's letters have one number, so the first tells for the rest: 0.63 to 0.44 ms for 8,000 labels on the bench.
+
+**And a source that waits for tiles is left alone until something has come (settledTiles.ts).** The shortcut for a source that has everything did not hold for one that waits for a single tile, and after a zoom nearly all wait. What MapLibre keeps follows from the tiles in view, the tiles it has and whether each has loaded: with those as they were, it is not gone through again. 150 waiting sources on the bench: 10 ms a frame, now 0.5. Two maps on MapLibre's own class flown the same way for 700 steps in five kinds of view hold and ask for the same tiles in the same order.
+
+**And a turn of the map sorts nothing again (loadedMap.ts E).** Labels go from the top of the screen down, so every source sorted its tiles again on every frame of a turning map (the lists were 3.5 ms of a moving frame with 294 layers). The order stands until two neighbours change places, which MapLibre's own comparison tells. 230 sources on the bench: 1.16 to 0.45 ms a frame. Giving label placement its own order ready made was tried too: 0.37 to 0.30 ms, not worth the code, left out.
+
+**And ground pictures kept back for a later frame stay back.** The kept lists of J cleared them again one frame later, because they came after the batcher that holds them (terrainBakeBatcher.ts): the look in his browser before this counted 2.7 pictures a frame. They now go before it, whichever was put in first; drapedSources.test.ts runs both together.
+
+**And the programs of layers not in view yet are ready before they are needed (client/src/lib/firstDraws.ts new; mapOpening.ts).** The first fast zoom out of a visit still stopped for about a second (994 and 482 ms). With the page made to wait for the chip after every part of the frame, the time showed where it was asked for: the first draw of the sea cables' ends 151 ms, of old earthquakes 75, dashed cables 43, the masks on the globe 85. Those layers had nothing in view before, so their programs didn't exist, and a program is compiled once more at its first draw for the kinds of numbers it is handed (inferred from how Chrome runs WebGL on Windows). Now each layer that is on tells which programs it will need, they are built in spare moments for the flat map and the globe, and each is drawn once into a picture of one dot, a quarter of a second apart, never while the map moves. firstDraws.test.ts holds the programs told against what MapLibre's own draw functions ask for, 24 kinds of layer, and the kinds of numbers against MapLibre's own tables.
+
+**On the way.** Two tests that failed on GitHub by chance: labelWrite's timing asked for under half on a busy machine (now the fastest run, under 0.7), and the harness clock's read the real clock second (1 ms short when it ticked in between).
+
+**His browser, 23:01 to 23:10 ET Dec 28, live v1.0.1954 and this (with v1.0.1957 and #2310 under it) a few minutes apart, 1280 x 529 at 1.5.** The first fast zoom out of a visit with 43 layers: the longest frame 1,918 ms live, 156 ms with this; names and borders back after 5.9 and 3.3 s; 30 programs ready before the zoom live, 76 with this. All 296 layers on 3D ground, map turning: 42 and 43 frames a second live, 48 and 51 with this; the page's work 22.7 and 17.9 ms a frame. One run each. The PC ran two to three times faster than at 21:00, when live gave 8 in the same view, so figures of different hours don't compare.
+
+**Rollback:** revert; or push writeChangedLabels(st) again in loadedMap.ts in place of the stage.
+
+STARVED: yes. Queued: what is drawn outside the window or too fine to see, and one set of pieces for the layers that never move.
+
+## 2026-12-28 — [PRODUCT] Lower Manhattan's photos, kept to what each photo shows well (v1.0.1969)
+TERRITORY: T-CLIENT, the 3D cities. Stands on Uptown Charlotte (v1.0.1953). Brings back the five photos taken out in v1.0.1951.
+ASK (owner, verbatim): "work on better quality and phase out the Google one over time".
+FOUND in the third look: 7 World Trade Center, seen from the north, wore the orange roof of a tower in front of it, over and over down its glass. Our model ends at that tower's flat roof; its crown is 20 to 30 m more. Trees on the walls by the East River came from the test page alone: it left out the photo's own right-hand limit, which the site applies.
+SHIPPED: from across the water a wall piece is taken only when a place 34 m under it is in sight too (17 m before), so nothing just above a roof in front is used. The rows above it are repeated instead.
+LOOKED AT (Chrome on a laptop, 9:08 PM ET): the trees and most borrowed roofs are gone, the harbor side is good. 7 World Trade Center still wore an orange crown, 8 Spruce Street smeared, 30 Park Place had a blurred top. All three keep our drawn walls now; they still hide what stands behind them.
+NOT CHECKED: those three in a browser; their drawn walls are the ones on the live site.
+FALSIFIED BY: a tower that wears a neighbor's crown.
+ROLLBACK: revert.
+STARVED: no.
