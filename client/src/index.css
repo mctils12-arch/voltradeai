@@ -2804,6 +2804,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
      whenever it cannot sit beside a readable name, instead of crushing it. */
   flex-wrap: wrap; row-gap: 6px;
 }
+/* a long line under the name wraps beside the grip; it pushed the whole title below it (a Cherokee's card, 2026-12-28) */
+.vt-site-card-head > .vt-card-grip + div { max-width: calc(100% - 26px); }
 /* Keeps the buttons together so they wrap as ONE unit — ungrouped they would
    peel off one at a time. margin-left:auto right-aligns them on either row. */
 .vt-card-head-actions {
