@@ -1,33 +1,16 @@
 import { useEffect, useRef } from "react";
+import { releaseGl } from "@/lib/glContexts";
 import { useLocation } from "wouter";
 
 // Vite supports importing files as raw strings with the ?raw suffix.
-// This keeps the landing markup, styles, and scripts in plain files
-// (easy to edit) while bundling them into the React component.
+// This keeps the landing markup and styles in plain files (easy to edit)
+// while bundling them into the React component.
 import landingStyles from "./_landing_styles.css.txt?raw";
 import landingBody from "./_landing_body.html.txt?raw";
-import landingScript from "./_landing_script.js.txt?raw";
+import { withObjects } from "./landingObjects";
 import { statViews, STAT_FETCH_TIMEOUT_MS, STAT_RETRY_MS, STAT_MAX_TRIES, type StatView } from "./landingStats";
 
-const D3_CDN = "https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js";
-const TOPOJSON_CDN = "https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js";
-
-/** Load an external script once. Resolves when ready. */
-function loadScriptOnce(src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) {
-      // Already injected — assume loaded
-      resolve();
-      return;
-    }
-    const s = document.createElement("script");
-    s.src = src;
-    s.async = false;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(s);
-  });
-}
+const landingHtml = withObjects(landingBody);
 
 export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -37,51 +20,29 @@ export default function LandingPage() {
     let cancelled = false;
     let cleanups: Array<() => void> = [];
 
-    async function bootLanding() {
-      // 1. Load D3 + topojson from CDN
-      try {
-        await loadScriptOnce(D3_CDN);
-        await loadScriptOnce(TOPOJSON_CDN);
-      } catch (err) {
-        console.error("Landing page: failed to load D3/topojson", err);
-        return;
-      }
-      if (cancelled) return;
-
-      // 2. Run the landing's IIFE script. It manipulates the DOM by id (#world-canvas, #cities, #arcs-svg, etc.)
-      //    Wrap it in an extra IIFE just in case.
-      try {
-        // eslint-disable-next-line no-new-func
-        const fn = new Function(landingScript);
-        fn();
-      } catch (err) {
-        console.error("Landing page: script execution failed", err);
-      }
-
-      // 3. Intercept clicks on internal [data-route] links so wouter handles them
-      //    (without a full page reload).
-      const root = rootRef.current;
-      if (root) {
-        const handler = (e: MouseEvent) => {
-          const target = (e.target as HTMLElement).closest("a[data-route]") as HTMLAnchorElement | null;
-          if (!target) return;
-          const route = target.getAttribute("data-route");
-          if (!route) return;
-          e.preventDefault();
-          navigate(route);
-        };
-        root.addEventListener("click", handler);
-        cleanups.push(() => root.removeEventListener("click", handler));
-      }
+    // [data-route] links go through wouter (no full page reload). Attached
+    // straight away: nothing on this page waits for a third-party script.
+    const root = rootRef.current;
+    if (root) {
+      const onClick = (e: MouseEvent) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const route = (e.target as HTMLElement).closest("a[data-route]")?.getAttribute("data-route");
+        if (!route) return;
+        e.preventDefault();
+        navigate(route);
+      };
+      root.addEventListener("click", onClick);
+      cleanups.push(() => root.removeEventListener("click", onClick));
     }
 
-    bootLanding();
+    // Signed in already: the buttons say "Open the map" instead of "Create account".
+    fetch("/api/auth/me", { credentials: "include" }).then((r) => r.json()).then((me: { authenticated?: boolean }) => {
+      if (!cancelled && root && me?.authenticated) root.dataset.account = "in";
+    }).catch(() => { /* no answer: the signed-out buttons work for everybody */ });
 
     // ── DATA INTELLIGENCE section wiring (additive, directive 2026-07-04).
-    // Lives HERE, not in the D3-gated landing script: live stats and the
-    // waitlist form must work even if the globe's CDN scripts fail —
-    // graceful degradation means content degrades to placeholders, never
-    // to a dead form.
+    // Live stats and the early-access form must work even if the globe
+    // cannot start: content degrades to placeholders, never to a dead form.
     // Real self-updating counters (hero-refinements 2026-07-05): one
     // endpoint computed server-side from the registry + the archive —
     // never hardcoded, never a phantom field (the old code summed a
@@ -129,7 +90,7 @@ export default function LandingPage() {
         const msg = document.getElementById("di-waitlist-msg");
         const email = input?.value?.trim() || "";
         if (!email) { if (msg) msg.textContent = "Enter an email address."; return; }
-        if (msg) msg.textContent = "Joining…";
+        if (msg) msg.textContent = "Sending…";
         fetch("/api/waitlist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -138,13 +99,15 @@ export default function LandingPage() {
           if (!msg) return;
           if (d?.ok) {
             msg.textContent = d.status === "duplicate"
-              ? "Already on the list — you're set."
-              : "You're on the list. No billing, just early-access news.";
+              ? "You're already on the list."
+              : "You're on the list. We'll write when they open.";
             if (input) input.value = "";
           } else {
-            msg.textContent = d?.error || "Something went wrong — try again.";
+            msg.textContent = d?.error === "valid email required"
+              ? "Check that email address and try again."
+              : "That didn't go through. Try again.";
           }
-        }).catch(() => { if (msg) msg.textContent = "Network hiccup — try again."; });
+        }).catch(() => { if (msg) msg.textContent = "No connection. Try again."; });
       };
       form.addEventListener("submit", onSubmit);
       cleanups.push(() => form.removeEventListener("submit", onSubmit));
@@ -172,7 +135,9 @@ export default function LandingPage() {
       const webglOk = () => {
         try {
           const c = document.createElement("canvas");
-          return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
+          const gl = (c.getContext("webgl2") || c.getContext("webgl")) as WebGLRenderingContext | null;
+          releaseGl(gl); // it was only a question
+          return Boolean(gl);
         } catch { return false; }
       };
 
@@ -209,17 +174,15 @@ export default function LandingPage() {
               layers: [{ id: "space", type: "background", paint: { "background-color": "#04070f" } }],
             } as any,
             center: [-50, 22],
-            zoom: phone ? 1.15 : 1.45,
+            // 1200px and up the slot is only the right side of the section
+            zoom: phone ? 1.15 : window.matchMedia("(min-width: 1200px)").matches ? 1.6 : 1.45,
           });
           globeMap.on("load", async () => {
             if (cancelled) return;
             const safeJson = (u: string) => fetch(u).then((r) => r.json()).catch(() => null);
-            const [land, sites, aircraft, vessels] = await Promise.all([
-              safeJson("/api/data/boundaries"),
-              safeJson("/api/data/sites"),
-              safeJson("/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180"),
-              safeJson("/api/data/vessels?lamin=-85&lamax=85&lomin=-180&lomax=180"),
-            ]);
+            // the map's data needs an account (2026-12-28); this page gets a thinned copy (server/publicGlobe.ts)
+            const [land, live] = await Promise.all([safeJson("/api/data/boundaries"), safeJson("/api/public/globe")]);
+            const aircraft = live, vessels = live, sites = live;
             if (cancelled || !globeMap) return;
             if (land?.features) {
               globeMap.addSource("di-land", { type: "geojson", data: land });
@@ -245,28 +208,22 @@ export default function LandingPage() {
               paint: { "line-color": "#1a2f52", "line-width": 0.6, "line-opacity": 0.8 } });
             // Real vehicle symbols (directive 2026-07-05): registry SDF
             // silhouettes per class/type, heading-rotated where the feed
-            // carries it. Where classification is missing, a deterministic
-            // varied default (hashed by track id, stable across refreshes)
-            // keeps the mix believable — real classification always wins
+            // carries it. Where classification is missing, a varied default
+            // (by place in the list) keeps the mix believable — real classification always wins
             // when the feed provides it (ADS-B type/category, AIS shiptype).
-            icons.registerIcons(globeMap);
-            const hash = (s: string) => {
-              let h = 0;
-              for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-              return Math.abs(h);
-            };
+            icons.serveIcons(globeMap);
             const AIR_DEFAULTS = ["vt-jet", "vt-jet", "vt-jet", "vt-prop", "vt-plane"];
             const SEA_DEFAULTS = ["vt-cargo", "vt-tanker", "vt-cargo", "vt-boat"];
             const airFeatures = (rows: any[]) => ({
               type: "FeatureCollection",
-              features: (rows || []).map((a: any) => {
+              features: (rows || []).map((a: any, i: number) => {
                 const cls = icons.classifyAircraft(a.type, a.category);
                 return {
                   type: "Feature",
                   geometry: { type: "Point", coordinates: [a.lon, a.lat] },
                   properties: {
                     icon: cls === "unknown"
-                      ? AIR_DEFAULTS[hash(String(a.icao24 || a.callsign || "")) % AIR_DEFAULTS.length]
+                      ? AIR_DEFAULTS[i % AIR_DEFAULTS.length]
                       : icons.AIRCRAFT_ICON[cls],
                     heading: a.heading ?? 0,
                   },
@@ -275,12 +232,12 @@ export default function LandingPage() {
             });
             const seaFeatures = (rows: any[]) => ({
               type: "FeatureCollection",
-              features: (rows || []).map((v: any) => ({
+              features: (rows || []).map((v: any, i: number) => ({
                 type: "Feature",
                 geometry: { type: "Point", coordinates: [v.lon, v.lat] },
                 properties: {
                   icon: v.shiptype == null
-                    ? SEA_DEFAULTS[hash(String(v.mmsi || v.name || "")) % SEA_DEFAULTS.length]
+                    ? SEA_DEFAULTS[i % SEA_DEFAULTS.length]
                     : icons.VESSEL_ICON[icons.classifyVessel(v.shiptype)],
                   heading: v.cog ?? 0,
                 },
@@ -342,7 +299,7 @@ export default function LandingPage() {
             // refreshes comes from the rotation)
             refreshIv = window.setInterval(async () => {
               if (!inView || document.hidden || cancelled || !globeMap) return;
-              const d = await safeJson("/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180");
+              const d = await safeJson("/api/public/globe");
               const src: any = globeMap.getSource("di-air");
               if (d?.aircraft?.length && src) src.setData(airFeatures(d.aircraft.slice(0, AIR_CAP)));
             }, 30_000);
@@ -385,6 +342,22 @@ export default function LandingPage() {
       });
     })();
 
+    // ── STOCKS section backdrop (2026-12-28, marketsEarth.ts): loaded when the
+    // section is near. If it can't start, the plain dark section stays.
+    const earth = document.getElementById("markets-earth") as HTMLCanvasElement | null;
+    if (earth) {
+      const near = new IntersectionObserver((entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        near.disconnect();
+        import("./marketsEarth")
+          .then((m) => (cancelled ? undefined : m.startMarketsEarth(earth)))
+          .then((stop) => { if (!stop) return; if (cancelled) stop(); else cleanups.push(stop); })
+          .catch(() => { /* the plain dark section stays */ });
+      }, { rootMargin: "500px" });
+      near.observe(earth);
+      cleanups.push(() => near.disconnect());
+    }
+
     return () => {
       cancelled = true;
       cleanups.forEach((fn) => fn());
@@ -396,7 +369,7 @@ export default function LandingPage() {
       {/* Inline the page-specific styles. Scoping isn't needed because this
           page is rendered exclusively at the "/" route. */}
       <style dangerouslySetInnerHTML={{ __html: landingStyles }} />
-      <div dangerouslySetInnerHTML={{ __html: landingBody }} />
+      <div dangerouslySetInnerHTML={{ __html: landingHtml }} />
     </div>
   );
 }

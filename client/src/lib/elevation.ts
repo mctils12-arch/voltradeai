@@ -21,6 +21,8 @@
 import { decodeTerrariumRGBA, terrariumDecode } from "./elevationDecode";
 
 export const ELEV_TILE_Z = 9;
+/** four times as sharp (~20 to 40 m/px), one tile ~10 to 20 km: whether a ship's track crosses land (lib/shipTrack) */
+export const ELEV_FINE_Z = 11;
 /** decoded-tile LRU cap (each ≈ 128 KB as Int16 meters → ≤ 8 MB, Law IV).
  *  40 → 64 (A3, 2026-12-05): a z8 viewport at 1440 px spans ~77 z9 tiles,
  *  so 40 evicted tiles the next poll asked for again. */
@@ -249,14 +251,18 @@ const fetchTile = (z: number, tx: number, ty: number, key: string) => {
  * tick and the track painter both run at a cadence where "answer next
  * tick" is invisible.
  */
-export function groundElevationSync(lon: number, lat: number): number | null {
+export function groundElevationSync(lon: number, lat: number): number | null { return groundAt(lon, lat, ELEV_TILE_Z); }
+/** the same from the sharper tiles */
+export function groundElevationFine(lon: number, lat: number): number | null { return groundAt(lon, lat, ELEV_FINE_Z); }
+
+function groundAt(lon: number, lat: number, z: number): number | null {
   if (typeof document === "undefined") return null;
   if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
-  const { x, y } = tileCoord(lon, lat, ELEV_TILE_Z);
+  const { x, y } = tileCoord(lon, lat, z);
   const tx = Math.floor(x), ty = Math.floor(y);
-  const key = `${ELEV_TILE_Z}/${tx}/${ty}`;
+  const key = `${z}/${tx}/${ty}`;
   const e = cache.get(key);
-  if (!e) { fetchTile(ELEV_TILE_Z, tx, ty, key); return null; }
+  if (!e) { fetchTile(z, tx, ty, key); return null; }
   if (e.state !== "ready" || !e.grid || !e.size) return null;
   e.at = Date.now();
   return bilinearSample(e.grid, e.size, (x - tx) * e.size, (y - ty) * e.size);

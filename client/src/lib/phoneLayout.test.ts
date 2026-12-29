@@ -88,3 +88,20 @@ test("reading and tapping on a phone: 11 px and 44 px floors, and a data table i
   assert.match(shared, /\.vt-shortvol-body > \.vt-filings-tablewrap \{ flex: 0 0 auto; max-height: max\(320px, calc\(100dvh - 240px\)\); \}/);
   for (const [, px] of css.matchAll(/(?<!")font-size: ([\d.]+)px/g)) assert.ok(Number(px) >= 11 || px === "8", `${px}px in phoneLayout.css`); // 8 px: the padlock glyph on a tab
 });
+
+test("the map's layers panel on a phone: readable labels, a name a finger can hit, and a tag that is a pill, not a bar", () => {
+  const shared = css.slice(css.indexOf(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`));
+  for (const c of ["vt-kind-badge", "vt-layer-group-count", "vt-layer-contract", "vt-layer-covnote"]) {
+    assert.match(shared, new RegExp(`\\.vt-layer-panel :is\\([^{]*\\.${c}[^{]*\\{ font-size: 11px; \\}`), c);
+  }
+  const name = shared.match(/\.vt-layer-panel \.vt-layer-namebtn \{ min-height: 44px; padding-block: ([\d.]+)px; margin-block: -([\d.]+)px;/);
+  assert.equal(name?.[1], name?.[2] ?? "none", "a name on two lines takes its two lines, and its tag stands under them");
+  assert.match(read("../index.css"), /\.vt-layer-name \{[^}]*flex-direction: column; align-items: flex-start;/);
+});
+
+test("one trade panel on its own on a phone: the look-up box has a line and a finger's height", () => {
+  const shared = css.slice(css.indexOf(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`));
+  assert.match(read("../trade/TradePage.tsx"), /<div className="vt-bot-col vt-bot-area-centre">\s*<div className="vt-bot-row"[^\n]*\{lookupBox\}<\/span><\/div>/);
+  assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row > span:has\(> \.vt-lookup-box\) \{ flex: 1 1 100%;/);
+  assert.match(shared, /\.vt-bot-area-centre > \.vt-bot-row \.vt-lookup-box input \{[^}]*height: 44px;[^}]*font-size: 16px;/);
+});

@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
-import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
+import { CircleUserRound, BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { onSessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import type { AnalyzeSection } from "./analyze";
@@ -9,7 +9,11 @@ import type { AnalyzeSection } from "./analyze";
 // and the ETF builder are its panels; the old page components stay as the
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
+import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
+import { forgetChat } from "@/lib/analystChat";
+import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
 import DataMapPage from "./datamap";
+import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
 import BotDashboard from "./bot";
 import ForecastPage from "./forecast";
 import BrainPage from "./brain";
@@ -248,28 +252,28 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // Desktop hover dropdowns — which top-nav menu (NavMenuId) is open, with
   // a small close delay so the pointer can travel button → menu without it
   // snapping shut. Only one menu is open at a time.
-  const [openMenuId, setOpenMenuId] = useState<null | NavMenuId>(null);
+  const [menuOpen, setMenuOpen] = useState<OpenMenu<NavMenuId> | null>(null);
   const menuCloseTimer = useRef<number | null>(null);
 
-  const openMenu = (id: NavMenuId) => {
+  const keepMenu = () => {
     if (menuCloseTimer.current) {
       window.clearTimeout(menuCloseTimer.current);
       menuCloseTimer.current = null;
     }
-    setOpenMenuId(id);
   };
+  const openMenu = (id: NavMenuId) => { keepMenu(); setMenuOpen((cur) => menuOnHover(cur, id)); };
   const closeMenu = (delay = 120) => {
     if (menuCloseTimer.current) window.clearTimeout(menuCloseTimer.current);
-    menuCloseTimer.current = window.setTimeout(() => setOpenMenuId(null), delay);
+    menuCloseTimer.current = window.setTimeout(() => setMenuOpen(null), delay);
   };
-  const toggleMenu = (id: NavMenuId) => setOpenMenuId(cur => (cur === id ? null : id));
+  const pressMenu = (id: NavMenuId) => { keepMenu(); setMenuOpen((cur) => menuOnPress(cur, id)); };
 
   // Execute a nav-menu leaf's action. Tab actions honor auth gating via
   // handleTabClick; hash actions open a datamap overlay (its hashchange listener
   // reacts, and the hash-sync effect below won't stomp a "#/data/..." subpath);
   // route actions navigate a wouter page. Closes any open menu after.
   const runNavAction = (action: NavAction) => {
-    setOpenMenuId(null);
+    setMenuOpen(null);
     if (action.kind === "route") { navigate(action.route); return; }
     if (action.kind === "hash") {
       window.location.hash = action.hash; // fires hashchange → datamap opens overlay
@@ -304,6 +308,23 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setSessionNotice(SESSION_EXPIRED_NOTICE);
     setShowLogin(true);
   }), []);
+  // Everything here needs an account (2026-12-28): a sign-in that ended without any
+  // request saying so (App re-reads it every few minutes) opens the same view.
+  const wasSignedIn = useRef(authenticated);
+  useEffect(() => {
+    if (wasSignedIn.current && !authenticated) {
+      setPendingTab(tabRef.current);
+      setSessionNotice(SESSION_EXPIRED_NOTICE);
+      setShowLogin(true);
+    }
+    wasSignedIn.current = authenticated;
+  }, [authenticated]);
+
+  // a panel of the map asks for the sign-in view (lib/askSignIn): it is drawn over the map, which stays as it is
+  useEffect(() => onAskSignIn(() => {
+    if (authRef.current) setSessionNotice(SESSION_EXPIRED_NOTICE);
+    setShowLogin(true);
+  }), []);
 
   // Sync hash with active tab (Bug 1)
   // 2026-05-23: when on the analyze tab, also encode the active section so
@@ -322,6 +343,10 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   }, [activeTab, analyzeSection, activeTicker]);
 
   // Dark-only 2026-05-03: theme persistence effect removed (always dark).
+
+  // the live map has the whole screen: the top bar is put away until the
+  // pointer reaches the top edge (owner 2026-12-27, lib/topBanner.ts)
+  useMapBanner(activeTab);
 
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   useEffect(() => {
@@ -374,12 +399,13 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     setShowLogin(false);
     setActiveTab(tabAfterSignIn(pendingTab, activeTab, "bot"));
     setPendingTab(null);
+    announceSignedIn();
   };
 
   const handleLogout = async () => {
     await apiRequest("POST", "/api/auth/logout");
-    queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-    setActiveTab("analyze");
+    forgetChat();
+    window.location.assign("/"); // a full load: nothing the account saw stays on the page
   };
 
   // ── The Trade world (2026-10-29, human: "it needs to look like the bot UI
@@ -398,7 +424,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     <>
       <div style={{ position: "fixed", top: 16, left: 16, zIndex: 9990 }}>
         <button
-          onClick={() => { setShowLogin(false); setSessionNotice(null); }}
+          onClick={() => { if (!authenticated) { navigate("/"); return; } setShowLogin(false); setSessionNotice(null); }}
           style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "8px 16px", borderRadius: 3,
@@ -456,7 +482,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               instead of four direct buttons. Menu leaves run NavActions. */}
           {(isOwner ? [...NAV_MENUS, ENGINE_MENU] : NAV_MENUS).map(menu => {
             const menuActive = MENU_TABS[menu.id].has(activeTab);
-            const isOpen = openMenuId === menu.id;
+            const isOpen = menuOpen?.id === menu.id;
             return (
               <div
                 key={menu.id}
@@ -466,7 +492,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               >
                 <button
                   className={`tab-btn ${menuActive ? "active" : ""}`}
-                  onClick={() => toggleMenu(menu.id)}
+                  onClick={() => pressMenu(menu.id)}
                   aria-current={menuActive ? "page" : undefined}
                   aria-haspopup="menu"
                   aria-expanded={isOpen}
@@ -552,6 +578,11 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
               several components that didn't render cleanly. Keeping the
               `dark` state variable as a constant `true` so per-theme
               conditional code below remains valid without rewriting it. */}
+          {authenticated && (
+            <button className="theme-toggle-btn" onClick={() => navigate("/profile")} aria-label="Your profile" title="Your profile">
+              <CircleUserRound size={16} />
+            </button>
+          )}
           {authenticated ? (
             <button
               className="theme-toggle-btn"
@@ -575,6 +606,8 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         </div>
       </nav>
 
+      <MapBannerTab />
+
       {/* ── Mobile top bar (shown only on mobile) ── */}
       <nav className="mobile-top-bar" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)', borderBottomColor: 'rgba(0, 80, 120, 0.12)' }} {...shellInert}>
         <div className="tab-nav-logo">
@@ -591,6 +624,11 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
             <Info size={15} />
           </a>
           {/* Light/dark toggle removed 2026-05-03 — dark-only UI */}
+          {authenticated && (
+            <button className="theme-toggle-btn" onClick={() => navigate("/profile")} aria-label="Your profile">
+              <CircleUserRound size={16} />
+            </button>
+          )}
           {authenticated ? (
             <button className="theme-toggle-btn" onClick={handleLogout} aria-label="Sign out">
               <LogOut size={15} />
@@ -731,6 +769,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                   </section>
                   {/* a phone on its side has no top bar (phoneLayout.css): its two buttons are here */}
                   <div className="mobile-more-account">
+                    <button className="mobile-more-item" onClick={() => navigate("/profile")}><CircleUserRound size={20} /><span>Your profile</span></button>
                     <a className="mobile-more-item" href="/#bot"><Info size={20} /><span>About the Bot</span></a>
                     <button className="mobile-more-item"
                             onClick={() => { setMobileMoreOpen(false); if (authenticated) void handleLogout(); else setShowLogin(true); }}>

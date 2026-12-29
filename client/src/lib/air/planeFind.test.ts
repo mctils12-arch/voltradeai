@@ -8,7 +8,7 @@ import {
   SIGNAL_MARK, TRACKED_SIGNAL_MAX_AGE_MS, TRACKED_SIGNAL_STALE_MS, _resetTrackedSignals, decidePlaneFind,
   fetchPlaneFind, findPendingNote, fmtLatLon, heardSentence, heardValues, planeSignal, publishTrackedSignals,
   refreshTrackedSignals, subscribeTrackedSignals, trackedChipText, trackedSignalFor,
-  type PlaneFindAnswer,
+  UNHEARD_RECHECK_MS, watchForSignal, type PlaneFindAnswer,
 } from './planeFind.js';
 
 const NOW = Date.UTC(2026, 10, 12, 19, 49, 45);
@@ -208,17 +208,47 @@ test('no ADS-B + a filed plan: route, ETD and ETA in Zulu with relative times, l
     arrival_time: NOW + 125 * 60_000, arrival_actual: false, cruise_alt_ft: 41000, status: 'PROPOSED', updated_at: NOW,
   };
   const s = filedPlanSentence({ filed: 'found', filed_plan: plan }, NOW);
-  assert.match(s, /^FAA flight plan on file: KCLT → KTEB, departs \d\d:\d\dZ \(in 30 min\), ETA \d\d:\d\dZ \(in 2 h 5 min\) — as filed with the FAA, not a tracked position$/);
+  assert.match(s, /^Filed flight plan: KCLT → KTEB, departs \d\d:\d\dZ \(in 30 min\), ETA \d\d:\d\dZ \(in 2 h 5 min\) — as filed, not a tracked position$/);
   const u = decidePlaneFind('N843S', { state: 'unknown', upstream: 'empty', filed: 'found', filed_plan: plan }, NOW, 'imperial');
   assert.equal(u.kind, 'unknown', 'a plan never promotes the state');
-  assert.match(u.note, /archive\. FAA flight plan on file: KCLT → KTEB/);
+  assert.match(u.note, /archive\. Filed flight plan: KCLT → KTEB/);
   const gone = filedPlanSentence({ filed: 'found', filed_plan: { ...plan, departure_time: NOW - 60 * 60_000, arrival_time: null } }, NOW);
   assert.match(gone, /departed \d\d:\d\dZ \(1 h ago\), no ETA filed/);
 });
 
 test('LADD withheld, none on file, and no feed are each worded honestly', () => {
   assert.match(filedPlanSentence({ filed: 'withheld_ladd', filed_plan: null }, NOW), /LADD privacy program/);
-  assert.equal(filedPlanSentence({ filed: 'none', filed_plan: null }, NOW), 'no FAA flight plan is on file for it right now');
+  assert.equal(filedPlanSentence({ filed: 'none', filed_plan: null }, NOW), 'no US flight plan is on file for it right now');
+  // held until the monthly list is in place: never said to be the owner's wish, never said whether a plan exists
+  assert.equal(filedPlanSentence({ filed: 'held_private', filed_plan: null }, NOW), 'filed plans are shown for airline flights only for now, so none is shown for it');
   assert.equal(filedPlanSentence({ filed: 'unavailable', filed_plan: null }, NOW), '');
   assert.equal(filedPlanSentence({}, NOW), '');
+});
+
+test('a flight nobody has heard: looked up again until it is, then its row is handed over once', async () => {
+  const live: PlaneFindAnswer = {
+    state: 'live', hex: 'ab8c8e', reg: 'N843S', at: NOW, fields: FIELDS,
+    rows: [['ab8c8e', -87.8, 41.787, 2825, 202, 148.2, 'N843S', 'FA7X', NOW - 4_000, 'A2', 0, 'N843S', 'adsblol']],
+  };
+  let answer: PlaneFindAnswer = { state: 'unknown' } as PlaneFindAnswer;
+  let asked = 0, stopped = 0, tick: () => unknown = () => {};
+  const got: string[] = [];
+  const o = {
+    now: () => NOW,
+    fetchImpl: (async () => { asked++; return { ok: true, status: 200, json: async () => answer } as Response; }) as unknown as typeof fetch,
+    poll: ((load: () => unknown, ms: number) => { assert.equal(ms, UNHEARD_RECHECK_MS); tick = load; return () => { stopped++; }; }) as any,
+  };
+  watchForSignal('N843S', (r) => got.push(r.icao24), o);
+  await tick();
+  assert.deepEqual([asked, got.length, stopped], [1, 0, 0]);
+  answer = live;
+  await tick();
+  assert.deepEqual([asked, got, stopped], [2, ['ab8c8e'], 1]);
+  await tick();
+  assert.equal(asked, 2, 'nothing more is asked');
+  const stop = watchForSignal('N843S', (r) => got.push(r.icao24), o);
+  const pending = tick();
+  stop(); // the card was closed while the answer was on its way
+  await pending;
+  assert.equal(got.length, 1);
 });

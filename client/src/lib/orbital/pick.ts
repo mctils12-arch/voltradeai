@@ -23,6 +23,8 @@ export interface PickResult {
   altMeters: number;
   /** 0=LEO, 1=MEO, 2=GEO (packed classCode; sentinel slots are never returned). */
   classCode: number;
+  /** screen pixels from the click (the two screen-space picks) */
+  distPx?: number;
 }
 
 /**
@@ -119,6 +121,8 @@ export function pickNearestSatelliteScreen(
   height: number,
   tolerancePx: number,
   cameraSphere?: Vec3 | null,
+  /** already found: the next nearest is wanted */
+  skip?: ReadonlySet<number>,
 ): PickResult | null {
   const total = Math.min(gp.length, Math.floor(positions.length / stride));
   const tol2 = tolerancePx * tolerancePx;
@@ -126,7 +130,7 @@ export function pickNearestSatelliteScreen(
   let bestD2 = tol2;
   for (let i = 0; i < total; i++) {
     const base = i * stride;
-    if (positions[base + 3] === SENTINEL_SKIP) continue; // not rendered
+    if (positions[base + 3] === SENTINEL_SKIP || skip?.has(i)) continue; // not rendered
     const p = mercatorToSphere(positions[base], positions[base + 1], positions[base + 2]);
     // clip = M * (p, 1)  (column-major)
     const w = matrix[3] * p[0] + matrix[7] * p[1] + matrix[11] * p[2] + matrix[15];
@@ -151,6 +155,7 @@ export function pickNearestSatelliteScreen(
     gp: gp[bestI],
     altMeters: positions[base + 2],
     classCode: positions[base + 3],
+    distPx: Math.sqrt(bestD2),
   };
 }
 
@@ -186,6 +191,8 @@ export function pickNearestSatelliteScreenMercator(
   height: number,
   tolerancePx: number,
   cameraSphere?: Vec3 | null,
+  /** already found: the next nearest is wanted */
+  skip?: ReadonlySet<number>,
 ): PickResult | null {
   const total = Math.min(gp.length, Math.floor(positions.length / stride));
   const tol2 = tolerancePx * tolerancePx;
@@ -193,7 +200,7 @@ export function pickNearestSatelliteScreenMercator(
   let bestD2 = tol2;
   for (let i = 0; i < total; i++) {
     const base = i * stride;
-    if (positions[base + 3] === SENTINEL_SKIP) continue; // not rendered
+    if (positions[base + 3] === SENTINEL_SKIP || skip?.has(i)) continue; // not rendered
     const px = positions[base];
     const py = positions[base + 1];
     let w: number, cx: number, cy: number;
@@ -233,5 +240,6 @@ export function pickNearestSatelliteScreenMercator(
     gp: gp[bestI],
     altMeters: positions[base + 2],
     classCode: positions[base + 3],
+    distPx: Math.sqrt(bestD2),
   };
 }

@@ -96,7 +96,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
           aria-expanded={open}
           data-vt-plan-changes-toggle
           style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: isPhone() ? 44 : 32 }}
-          title="How this aircraft's filed flight plan changed: each version the FAA feed sent, and each change to the route ahead, the destination or the cruise altitude"
+          title="How this aircraft's filed flight plan changed: each version received, and each change to the route ahead, the destination or the cruise altitude"
           onClick={() => setOpen((o) => !o)}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
@@ -116,7 +116,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
              style={{ maxHeight: full ? undefined : 148, overflowY: full ? "visible" : "auto", overflowX: full ? "visible" : "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
           {v.changes.length ? v.changes.map((c) => (
             <div key={c.key} role="listitem" data-vt-plan-change={c.version} style={{ display: "grid", gridTemplateColumns: "50px minmax(0, 1fr)", columnGap: 8 }}>
-              <span title={c.atBasis === "message" ? "the FAA message's own time (UTC)" : "the time WE received the message (UTC); the message carried none"}
+              <span title={c.atBasis === "message" ? "the message's own time (UTC)" : "the time WE received the message (UTC); the message carried none"}
                     style={{ color: "var(--flight-ink)", fontVariantNumeric: "tabular-nums" }}>{zulu(c.atMs)}{c.atBasis === "received" ? "*" : ""}</span>
               <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                 <span style={{ color: "var(--flight-ink)", fontWeight: 600 }}>{c.words}</span>
@@ -129,7 +129,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
           {off ? <div data-vt-plan-offroute>{off}</div> : null}
           <div>
             {originNote(v)}{v.changes.some((c) => c.atBasis === "received") ? " * = the time we received the message; it carried none of its own." : ""}
-            {" "}FAA flight-plan messages as received; the change wording and the off-route judgement are derived by us. Fetched {fmtAge(Date.now() - fetchedAt)} ago.
+            {" "}US flight-plan messages as received; the change wording and the off-route judgement are derived by us. Fetched {fmtAge(Date.now() - fetchedAt)} ago.
           </div>
         </div>
       ) : null}

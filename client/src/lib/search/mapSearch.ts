@@ -12,8 +12,8 @@
 //              to that same finder, whose server lookup is
 //              GET /api/data/aircraft/find (lib/air/planeFind.ts).
 //   satellite  searchSats (lib/orbital/satFind.ts) over the GP catalog the
-//              page loaded for the Satellites layer; absent while it is not
-//              loaded, and said so.
+//              page loaded for the Satellites layer; while it is not
+//              loaded, one entry turns the layer on and then opens the match.
 //   airport    AIRPORT_COORDS (lib/faaAirports.ts): the curated table of
 //              major US airports the FAA status layer places events with.
 //
@@ -29,6 +29,7 @@
 // layer draws GPU points), so their group carries none rather than a made-up
 // one.
 
+import { airportCode } from "../air/airportCode";
 import { AIRLINE_PRESETS, type AirlinePreset } from "../air/airFilter";
 import { AIRCRAFT_ICON, VESSEL_ICON } from "../mapIcons";
 import { shipIcon, shipSubtitle, type ShipHit } from "./shipFind";
@@ -44,8 +45,11 @@ export type SearchAction =
   | { type: "airline"; prefix: string; label: string }
   | { type: "plane"; q: string }
   | { type: "satellite"; index: number }
+  | { type: "satLayer"; q: string }
   | { type: "ship"; hit: ShipHit }
   | { type: "airport"; code: string; lat: number; lon: number };
+
+export type AirportPick = Pick<Extract<SearchAction, { type: "airport" }>, "code" | "lat" | "lon">;
 
 export interface SearchResult {
   key: string;
@@ -53,7 +57,7 @@ export interface SearchResult {
   title: string;
   subtitle: string;
   /** "in view" = only what the map has loaded in the current view */
-  scope: "presets" | "in view" | "anywhere" | "catalog" | "table" | "server";
+  scope: "presets" | "in view" | "anywhere" | "catalog" | "table" | "server" | "layer off";
   score: number;
   action: SearchAction;
   /** a per-result registry icon (ships: by class), else the group's */
@@ -92,6 +96,8 @@ export interface SearchSources {
   ships?: readonly ShipHit[] | null;
   /** the ship lookup's own note (what the server can see) */
   shipNote?: string | null;
+  /** the ship lookup for this query has been asked and has not answered */
+  shipsPending?: boolean;
 }
 
 export interface SearchAnswer {
@@ -181,8 +187,9 @@ function shipResult(h: ShipHit, q: string): SearchResult {
 
 function airportResults(q: string, table: Readonly<Record<string, AirportCoord>>): SearchResult[] {
   const out: SearchResult[] = [];
+  const exact = airportCode(q, table); // "KCLT" as well as "CLT"
   for (const [code, a] of Object.entries(table)) {
-    const s = best(matchScore(code, q), matchScore(a.name, q), matchScore(a.city, q) ? Math.min(1, matchScore(a.city, q)) : 0);
+    const s = best(code === exact ? 3 : 0, matchScore(code, q), matchScore(a.name, q), matchScore(a.city, q) ? Math.min(1, matchScore(a.city, q)) : 0);
     if (!s) continue;
     out.push({
       key: `airport:${code}`, kind: "airport", title: `${code} · ${a.name}`, subtitle: `${a.city}, ${a.state}`,
@@ -192,7 +199,29 @@ function airportResults(q: string, table: Readonly<Record<string, AirportCoord>>
   return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
 }
 
-function satelliteResults(q: string, gp: readonly GpRecord[]): SearchResult[] {
+/** names people use that the catalogue does not */
+const SAT_ALIAS: Readonly<Record<string, string>> = { HUBBLE: "HST", "SPACE STATION": "ISS", "INTERNATIONAL SPACE STATION": "ISS", TIANGONG: "CSS (" };
+const SAT_WORD = /^(ISS|HST|HUBBLE|TIANGONG|(INTERNATIONAL )?SPACE STATION|STARLINK|ONEWEB|IRIDIUM|GLOBALSTAR|INTELSAT|INMARSAT|ORBCOMM|NAVSTAR|GPS|GALILEO|BEIDOU|GLONASS|NOAA|GOES|LANDSAT|SENTINEL|COSMOS|SKYSAT|SATELLITE)\b/;
+
+/** The Satellites layer is off, so its catalogue is not here: one entry that turns it on. First for a name that is a
+ *  satellite's; otherwise only when nothing else matched, and never while the ship lookup may still answer. */
+function satLayerOffer(q: string, src: SearchSources, others: number): SearchResult[] {
+  const sure = SAT_WORD.test(q);
+  if (src.satCatalog || (!sure && (others > 0 || src.shipsPending || q.length < 3))) return [];
+  return [{
+    key: "sat-layer", kind: "satellite", title: `Turn on Satellites to find ${q}`, subtitle: "loads the satellite list, then opens the match",
+    scope: "layer off", score: sure ? 2.5 : 0.4, action: { type: "satLayer", q },
+  }];
+}
+
+/** The best satellite for a typed name, once the catalogue is here. */
+export function bestSat(gp: readonly GpRecord[], text: string): number | null {
+  const a = satelliteResults(text.trim().toUpperCase(), gp)[0]?.action;
+  return a?.type === "satellite" ? a.index : null;
+}
+
+function satelliteResults(typed: string, gp: readonly GpRecord[]): SearchResult[] {
+  const q = SAT_ALIAS[typed] ?? typed;
   return searchSats(gp as GpRecord[], q).map((h) => {
     const s = best(matchScore(h.name, q), String(h.noradId) === q ? 3 : 0, 0.5);
     return {
@@ -214,9 +243,9 @@ const GROUP_META: Record<SearchKind, { label: string; icon: string | null; color
 export function searchMap(query: string, src: SearchSources, perKind = PER_KIND): SearchAnswer {
   const q = query.trim().toUpperCase();
   const unavailable: string[] = [];
-  if (!src.satCatalog) unavailable.push("satellites (turn on the Satellites layer to search its catalogue)");
   if (src.ships == null) unavailable.push("ships (type 4 or more letters of a ship's name, or 5 to 9 digits of its MMSI)");
-  if (q.length < MIN_QUERY) return { query: q, groups: [], unavailable };
+  const satsOff = "satellites (turn on the Satellites layer to search its catalogue)";
+  if (q.length < MIN_QUERY) return { query: q, groups: [], unavailable: src.satCatalog ? unavailable : [satsOff, ...unavailable] };
   const byKind: Record<SearchKind, SearchResult[]> = {
     airline: airlineResults(q, src.airlines ?? AIRLINE_PRESETS),
     plane: planeResults(q, src.planesInView),
@@ -224,6 +253,8 @@ export function searchMap(query: string, src: SearchSources, perKind = PER_KIND)
     satellite: src.satCatalog ? satelliteResults(q, src.satCatalog) : [],
     ship: (src.ships ?? []).map((h) => shipResult(h, q)),
   };
+  byKind.satellite.push(...satLayerOffer(q, src, Object.values(byKind).reduce((n, r) => n + r.length, 0)));
+  if (!src.satCatalog && !byKind.satellite.length) unavailable.unshift(satsOff); // the entry says it otherwise
   const groups: SearchGroup[] = [];
   for (const kind of KIND_ORDER) {
     const all = byKind[kind];
@@ -248,6 +279,15 @@ export function searchMap(query: string, src: SearchSources, perKind = PER_KIND)
 /** The flat option list the keyboard walks (group order, result order). */
 export function flatResults(a: SearchAnswer): SearchResult[] {
   return a.groups.flatMap((g) => g.results);
+}
+
+/** What Enter opens. The list follows the typing a moment later: when it is still the last text's, the typed text is
+ *  searched now, so a quick Enter never opens a result for something the person has typed over. */
+export function enterPick(
+  s: { typed: string; listed: string; list: readonly SearchResult[]; active: number }, searchNow: (q: string) => readonly SearchResult[],
+): SearchResult | null {
+  if (s.typed.trim() === s.listed.trim()) return s.list[s.active] ?? s.list[0] ?? null;
+  return searchNow(s.typed)[0] ?? null;
 }
 
 /** "/" or Ctrl/Cmd-K focuses the field, unless another field has focus. */

@@ -292,7 +292,7 @@ test('wiring: the tail, the plane, and the follow camera all read the one motion
   assert.match(marker, /lon = tailEnd \? tailEnd\.lon : lv\.motion\.lon/, 'the plane is drawn at the tail\'s own end');
   assert.doesNotMatch(marker, /below3d/, 'at every zoom, not only below the 3D hand-off');
   assert.match(marker, /syncHiddenAircraftIcon\(map, fid\)/);
-  assert.match(page, /followTarget=\{\(\) => \{[\s\S]{0,2500}stepPlaneMotion\(lv\.motion/);
+  assert.match(page, /planeTargetRef\.current = \(\) => \{[\s\S]{0,2500}stepPlaneMotion\(lv\.motion/);
   assert.doesNotMatch(page, /airGlideDtSec|tailGlideDtSec/, 'no second glide clock for the selected plane');
 });
 
@@ -301,7 +301,7 @@ test('wiring: the selected plane is hidden from BOTH feed renderers, and advance
   const sync = page.slice(page.indexOf('const syncHiddenAircraftIcon = '), page.indexOf('const updateFlightTail = '));
   assert.match(sync, /map\.setFilter\("aircraft-sym", not\)/);
   assert.match(sync, /airRebuildRef\.current\?\.\(\)/);
-  assert.match(page, /frameCore\(\)\.register\(\(_dtMs, nowMs\) => \{[\s\S]{0,1200}updateFlightTail\(nowMs\);\s*\n\s*\}, PRIORITY\.SIM, \{ label: "selected-plane" \}\)/);
+  assert.match(page, /frameCore\(\)\.register\(\(_dtMs, nowMs\) => \{[\s\S]{0,1400}updateFlightTail\(nowMs\);\s*\n\s*\}, PRIORITY\.SIM, \{ label: "selected-plane" \}\)/);
   assert.match(page, /offPlaneFrame\(\);/, 'unregistered on teardown (Law IV)');
 });
 

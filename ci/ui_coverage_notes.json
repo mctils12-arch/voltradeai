@@ -1,6 +1,18 @@
 {
  "_about": "Hand classification for scripts/ui_coverage.py: backend items the client does not reference directly. [status, note]. status: surfaced | partial | missing | plumbing | legacy. Regenerate UI_COVERAGE.md with: python3 scripts/ui_coverage.py --write",
  "routes": {
+  "GET /api/data/aircraft/key": [
+   "surfaced",
+   "The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys)."
+  ],
+  "GET /api/data/boundaries_admin1": [
+   "surfaced",
+   "The installed plane app (0.2 to 0.4) draws its state lines from it. The /data map reads the detailed tiles instead since the borders change (client/src/lib/borders.ts)."
+  ],
+  "GET /api/data/rivergauges": [
+   "surfaced",
+   "The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot."
+  ],
   "GET /api/_admin/security-stats": [
    "plumbing",
    "operator token only; not a user feature"
@@ -12,10 +24,6 @@
   "GET /api/data/aircraft/estimate/:hex": [
    "partial",
    "Server-side position ESTIMATE for a plane that stopped reporting. Built for the mobile app (contract section 8). CORRECTED 2026-11-20 (was 'missing'): the web card estimates the selected plane in the browser with the same arithmetic (shared/aircraftEstimate.ts through client/src/lib/air/planeMotion.ts) and marks it an estimate. It does not ask the server, so a watched plane that is not selected gets no estimate."
-  ],
-  "GET /api/data/aircraft/fleet": [
-   "partial",
-   "Past flights for saved tail numbers. Built for the mobile app (docs/aircraft_app_data_contract.md, section 4). CORRECTED 2026-11-20 (was 'missing'): the web flight card lists the same flight objects for one plane through /api/data/aircraft/trips/:hex. What the web lacks is the all-saved-tails view in one answer. Whether the app shows it cannot be checked from this repository."
   ],
   "POST /api/auth/reset-request": [
    "legacy",

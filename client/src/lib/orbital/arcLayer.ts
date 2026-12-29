@@ -51,6 +51,7 @@ import type {
   CustomRenderMethodInput,
   Map as MapLibreMap,
 } from 'maplibre-gl';
+import { beginGlobeProgram, craftShaderKind, takeProgram } from "../models/programCache.js";
 import { ARC_GAP } from './orbitArc.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 
@@ -249,6 +250,8 @@ export class ArcLayer implements CustomLayerInterface {
     // caller holding a `gl`. MapLibre only hands one to onAdd/onRemove/render,
     // so a no-arg teardown is impossible without this.
     this.glRef = gl;
+    // only the wide map shows it: begun now, it is there when the first zoom out needs it
+    beginGlobeProgram(gl, map, ARC_VERT_SRC, ARC_FRAG_SRC);
   }
 
   onRemove(_map: MapLibreMap, gl: AnyGl): void {
@@ -331,7 +334,7 @@ export class ArcLayer implements CustomLayerInterface {
   }
 
   private renderInner(gl: AnyGl, args: CustomRenderMethodInput): void {
-    const sd = args.shaderData;
+    const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
     if (this.program == null || this.cachedVariant !== sd.variantName) {
       this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
       this.dirty = true;
@@ -413,20 +416,24 @@ export class ArcLayer implements CustomLayerInterface {
       }
       return sh;
     };
-    const vs = mk(gl.VERTEX_SHADER, ARC_VERT_SRC(prelude, define));
-    const fs = mk(gl.FRAGMENT_SHADER, ARC_FRAG_SRC);
-    const p = gl.createProgram();
-    if (!p) throw new Error('ArcLayer: createProgram failed');
-    gl.attachShader(p, vs);
-    gl.attachShader(p, fs);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      gl.deleteProgram(p);
-      throw new Error('ArcLayer: program link failed: ' + log);
+    let p = takeProgram(gl, ARC_VERT_SRC(prelude, define), ARC_FRAG_SRC);
+    if (!p) {
+      const vs = mk(gl.VERTEX_SHADER, ARC_VERT_SRC(prelude, define));
+      const fs = mk(gl.FRAGMENT_SHADER, ARC_FRAG_SRC);
+      const fresh = gl.createProgram();
+      if (!fresh) throw new Error('ArcLayer: createProgram failed');
+      gl.attachShader(fresh, vs);
+      gl.attachShader(fresh, fs);
+      gl.linkProgram(fresh);
+      if (!gl.getProgramParameter(fresh, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(fresh);
+        gl.deleteProgram(fresh);
+        throw new Error('ArcLayer: program link failed: ' + log);
+      }
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      p = fresh;
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
     this.program = p;
     this.cachedVariant = variant;
     this.aPos = gl.getAttribLocation(p, 'a_pos');

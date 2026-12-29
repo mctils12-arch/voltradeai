@@ -329,6 +329,10 @@ export interface AircraftFeed {
    *  { unchanged: true } when superseded or deduped */
   fetchGlobal(b: Bounds, bypassCache?: boolean): Promise<AdaptedPayload | UnchangedPayload>;
   isGlobal(): boolean;
+  /** Back out to a wide view: the planes of the last wide answer, at once, each as old as it
+   *  is (past two minutes dimmed, past ten gone). Null when there is none, or the view is not
+   *  wide, or was already. The fetch that follows corrects them. */
+  atOnce(b: Bounds, zoom: number): AdaptedPayload | null;
   dispose(): void;
 }
 
@@ -351,11 +355,25 @@ export function createAircraftFeed(opts: {
   let lastAt = 0;
   let disposed = false;
   let held: HeldSet | null = null;
+  /** the last wide answer, while the map is zoomed in; `local` is this device's clock then */
+  let aside: { set: HeldSet; local: number } | null = null;
+  let answeredAt = 0;
   return {
     shouldUseGlobal(b, zoom) {
       global = wantsGlobalFeed(global, b, zoom);
-      if (!global) { inflight?.abort(); inflight = null; lastUrl = ""; held = null; }
+      if (!global) { inflight?.abort(); inflight = null; lastUrl = ""; if (held) aside = { set: held, local: answeredAt }; held = null; }
       return global;
+    },
+    atOnce(b, zoom) {
+      if (disposed || global || !aside || !wantsGlobalFeed(false, b, zoom)) return null;
+      const gone = Math.max(0, now() - aside.local), was = aside.set;
+      aside = null;
+      if (gone >= GLOBAL_EVICT_MS) return null;
+      global = true;
+      // the server's clock now: its last answer plus the time this device has counted since
+      const at = was.at + gone, m = mergeGlobalAnswer(was, { at, fields: was.fields, rows: [], full: false }, was.q, was.lastFullAt);
+      held = { ...m.held, at: was.at }; // the next delta still asks from the last answer on
+      return held.rows.size ? adaptGlobalPayload({ at, fields: held.fields, rows: Array.from(held.rows.values()) }) : null;
     },
     pollMs() { return global ? GLOBAL_FEED_POLL_MS : null; },
     isGlobal() { return global; },
@@ -384,6 +402,7 @@ export function createAircraftFeed(opts: {
         lastAt = t;
         const m = mergeGlobalAnswer(delta ? held : null, d, q, t);
         held = m.held;
+        aside = null; answeredAt = now();
         // nothing on screen changed -> the caller skips the whole rebuild
         // (features, setData, 3D instances): the cheapest poll is no work
         if (!m.changed) return UNCHANGED;
@@ -402,7 +421,7 @@ export function createAircraftFeed(opts: {
       disposed = true;
       inflight?.abort();
       inflight = null;
-      held = null;
+      held = null; aside = null;
     },
   };
 }

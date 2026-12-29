@@ -22,8 +22,9 @@ test("registry symbols, valid symbol layers, Legend rows from the same tables", 
   assert.ok(inc.includes(INCIDENT_COLOR.serious) && inc.includes(INCIDENT_COLOR.other));
   const ch = JSON.stringify(changeLayerDef());
   for (const c of Object.values(WELL_STATUS_COLOR)) assert.ok(ch.includes(c));
-  const rows = assetEventLegendRows();
+  const rows = assetEventLegendRows(true);
   assert.deepEqual(rows.map((r) => r.key), ["hl", "gt", "serious", "change"]);
+  assert.deepEqual(assetEventLegendRows().map((r) => r.key), ["hl", "gt", "serious"], "no change row while the file holds no changes");
   assert.equal(rows[2].color, INCIDENT_COLOR.serious);
 });
 
@@ -64,13 +65,14 @@ test("change card: dated by the two builds, never a claim about the asset when a
   const f = facts(c);
   assert.equal(f.Before, "Shut in, disused or mothballed");
   assert.equal(f.After, "Abandoned or decommissioned");
-  assert.equal(f["Between our builds"], "2026-11-08 and 2026-12-08");
+  assert.equal(f["Between our copies of"], "2026-11-08 and 2026-12-08");
   const r = changeDetail({ layer: "wells", change: "removed", from_status: "completed", prev_build: "a", this_build: "b" });
   assert.match(r.body, /not a claim about the asset/);
   assert.equal(facts(r).After, undefined);
+  assert.equal(c.sourceUrl, undefined, "no link to our own code");
 });
 
-test("Law IV exports, module dispose(), status line from the tileset entry and the clock", async () => {
+test("Law IV exports, module dispose(), status line from the served meta file", async () => {
   const mod = await import("./assetEvents.ts");
   const { verifyLayerContract } = await import("../render/layerContract.ts");
   assert.deepEqual(verifyLayerContract("asset_events", mod as never), []);
@@ -84,12 +86,21 @@ test("Law IV exports, module dispose(), status line from the tileset entry and t
   mod.dispose();
   mod.dispose();
   assert.equal(layers.size + sources.size, 0);
-  const now = Date.parse("2026-12-10T12:00:00Z");
-  const e = { held: null, manifest: { built_at: "2026-12-08T21:25:57Z", source_date: "2026-12-08",
-    tileset: { sublayers: [{ id: "pipeline_incidents", feature_count: 7846 }] } } };
-  const line = mod.assetEventStatusLine(e, now);
+  const m = { built_at: "2026-12-08T21:25:57Z", source_date: "2026-12-08", summary: { count: 7846, newest: "2026-11-30" },
+    tileset: { sublayers: [{ id: "pipeline_incidents", feature_count: 7846 }] } };
+  const line = mod.assetEventStatusLine(m);
   assert.match(line, /7,846 PHMSA reports since 2010/);
-  assert.match(line, /reports as of 2026-12-08 \(2 days ago\)/);
+  assert.match(line, /newest report 2026-11-30/);
   assert.doesNotMatch(line, /status changes/);
-  assert.match(mod.assetEventStatusLine(null, now, "pointer not readable"), /not published yet \(pointer not readable\)/);
+  assert.match(mod.assetEventStatusLine({ ...m, tileset: { sublayers: [...m.tileset.sublayers, { id: "status_changes", feature_count: 3 }] } }), /3 status changes/);
+  assert.match(mod.assetEventStatusLine(null), /could not be read/);
+});
+
+test("served with the site: a pmtiles source at the page's own address, and a restored longitude sign is said on the card", async () => {
+  const { assetEventSource, ASSET_EVENT_TILES } = await import("./assetEvents.ts");
+  const { tilePath } = await import("./tilePath.ts");
+  assert.deepEqual(assetEventSource(`https://x.test${tilePath(ASSET_EVENT_TILES)}`),
+    { type: "vector", url: "pmtiles://https://x.test/tiles/asset_events.pmtiles", minzoom: 0, maxzoom: 10 });
+  assert.match(incidentDetail({ system: "hl", lonfix: true }).body, /minus sign/);
+  assert.doesNotMatch(incidentDetail({ system: "hl" }).body, /minus sign/);
 });

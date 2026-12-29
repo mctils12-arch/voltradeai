@@ -25,9 +25,11 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/dams.test.ts`.
 
+import { zoomedInOnly } from "./farPoints.ts";
 import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
-import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { CFS_TO_M3S, M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
+import { twoToneIcon } from "./mapIcons.ts";
 
 export type DamKind = "embankment" | "concrete" | "arch" | "other";
 export type DamHazard = "H" | "S" | "L" | "U";
@@ -91,7 +93,6 @@ export const DAM_ATTRIBUTION = "U.S. Army Corps of Engineers, National Inventory
 export const DAM_SOURCE_URL = "https://nid.sec.usace.army.mil/";
 export const NOT_STATED = "not stated in the NID";
 const ACFT_TO_M3 = 1233.48183754752;
-const CFS_TO_M3S = 0.028316846592;
 
 export function damKindOfType(ty: unknown): DamKind {
   return (typeof ty === "string" && DAM_KIND_OF_TYPE[ty]) || "other";
@@ -114,12 +115,12 @@ export function damLayerDef(): Record<string, unknown> {
   return {
     id: DAM_LAYER_ID, type: "symbol", source: DAM_SOURCE_ID, "source-layer": DAM_SOURCE_LAYER,
     layout: {
-      "icon-image": damIconExpression(),
+      "icon-image": twoToneIcon(damIconExpression(), damColorExpression()),
       // the biggest dams (gate 0) a little larger; zoom drives the only top-level interpolate (style-spec rule)
       "icon-size": ["interpolate", ["linear"], ["zoom"],
-        2, ["case", ["==", ["get", "zg"], 0], 0.36, 0.28],
-        7, ["case", ["==", ["get", "zg"], 0], 0.5, 0.4],
-        12, ["case", ["==", ["get", "zg"], 0], 0.72, 0.6]],
+        2, ["case", ["==", ["get", "zg"], 0], 0.42, 0.34],
+        7, ["case", ["==", ["get", "zg"], 0], 0.56, 0.46],
+        12, ["case", ["==", ["get", "zg"], 0], 0.8, 0.68]],
       "icon-allow-overlap": ["step", ["zoom"], false, DAM_DECLUTTER_BELOW_ZOOM, true],
       "icon-ignore-placement": ["step", ["zoom"], false, DAM_DECLUTTER_BELOW_ZOOM, true],
       "symbol-sort-key": ["+", ["*", ["get", "zg"], 10], hzRank],
@@ -147,7 +148,7 @@ export function addDamLayer(map: DamMap, tileUrl: string): void {
   if (!map.getSource(DAM_SOURCE_ID)) {
     map.addSource(DAM_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: DAM_ATTRIBUTION });
   }
-  if (!map.getLayer(DAM_LAYER_ID)) map.addLayer(damLayerDef());
+  if (!map.getLayer(DAM_LAYER_ID)) map.addLayer(zoomedInOnly(damLayerDef()));
 }
 
 /** Teardown on toggle-off (Law IV); false when the style is already gone (page leaving). */

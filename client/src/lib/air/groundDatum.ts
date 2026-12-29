@@ -60,3 +60,38 @@ export function holdGroundZ(
   }
   return { g: resolved.g, held: false };
 }
+
+/** How far from the last known ground height it still stands in (degrees). */
+export const GROUND_HOLD_DEG = 0.5;
+
+/** THE GROUND UNDER A MOVING POINT, HELD ACROSS A TILE EDGE. On the flat map a
+ *  plane is drawn at its height above the ground, and that ground comes from
+ *  elevation tiles. Each time the selected plane crossed into a tile still on
+ *  its way the ground read as 0, so the plane, the end of its curtain and the
+ *  camera on it stepped up by the terrain's height (1,600 m over Denver) and
+ *  back down when the tile landed. The last known height stands in instead
+ *  while it is near; with none, 0 as before. One instance per moving thing. */
+export class GroundHold {
+  private last: { lon: number; lat: number; g: number } | null = null;
+  read(lon: number, lat: number, g: number | null): number {
+    if (g != null && Number.isFinite(g)) { this.last = { lon, lat, g }; return g; }
+    const l = this.last;
+    return l && Math.abs(l.lat - lat) <= GROUND_HOLD_DEG && Math.abs(l.lon - lon) <= GROUND_HOLD_DEG ? l.g : 0;
+  }
+}
+
+/** the lift ends this high above the ground, m */
+export const LIFT_ENDS_M = 3000;
+
+/** WHERE A HEIGHT STANDS OVER GROUND THAT IS DRAWN TALLER THAN IT IS (2026-12-28). The 3D ground is stretched (1.3
+ *  times unless changed) and planes are not, since a jet at cruise must not shoot up when the slider moves. So a plane
+ *  low over high ground was inside the ground, and was put on it: at Denver, 5,400 ft up, everything below 1,600 ft
+ *  above the airport slid along the ground, and a landing ended 5 miles before the runway. Near the ground a height now
+ *  counts from the ground as drawn; that lift shrinks with the height above it and is gone at LIFT_ENDS_M.
+ *  Never below the ground drawn, and a higher plane is always drawn higher. `groundZ` is as drawn. */
+export function overStretchedGround(altM: number, groundZ: number, scale: number): number {
+  const real = groundZ / (scale > 0 ? scale : 1), lift = groundZ - real, h = altM - real;
+  if (h <= 0) return groundZ;
+  const ends = Math.max(LIFT_ENDS_M, 2 * lift);
+  return h >= ends ? altM : altM + lift * (1 - h / ends);
+}

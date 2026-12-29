@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   const outI = args.indexOf("--out");
   const out = outI >= 0 ? args[outI + 1] : null;
   const src = args.find((a, i) => !a.startsWith("--") && (outI < 0 || i !== outI + 1));
-  const body = src ? JSON.parse(readFileSync(src, "utf8")) : await (await fetch(LIVE)).json();
+  const body = src ? JSON.parse(readFileSync(src, "utf8")) : await (await fetch(LIVE, { ...(process.env.DIAG_TOKEN ? { headers: { "x-diag-token": process.env.DIAG_TOKEN } } : {}) })).json();
   const v = parseFlightRestrictions(body);
   if (!v) throw new Error("the route's shape did not parse");
   const airports: Airport[] = JSON.parse(readFileSync(path.join(process.cwd(), "datacore", "aircraft", "airports_min.json"), "utf8")).airports;

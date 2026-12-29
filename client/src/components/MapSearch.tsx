@@ -8,8 +8,9 @@
 //                which flies to the densest cluster on the user's pick
 //   plane     -> onFindPlane, the Legend's plane finder (in view, else its
 //                server lookup /api/data/aircraft/find)
-//   satellite -> onFindSat, SatFinder's own entrance
-//   airport   -> onFly to the table's reference point
+//   satellite -> onFindSat, SatFinder's own entrance (layer off: onTurnOnSats
+//                switches it on, then opens the match)
+//   airport   -> onOpenAirport: fly there and open its card
 //   ship      -> onOpenShip: fly to it and open the vessel card through the
 //                vessels layer's own click path (second slice, 2026-12-11)
 // REPLAY (second slice): when the results hold exactly one plane in view or
@@ -23,12 +24,14 @@
 // and "Replay this view" opens the panel even if its range is refused.
 // Nothing visual moves from a map event (Law I): only a pick or a key press.
 // Keyboard: "/" or Ctrl/Cmd-K focuses the field (unless another field has
-// focus); arrows walk the results; Enter picks; Escape closes.
+// focus); arrows walk the results; Enter picks from the text as typed, even
+// before the list has caught up; Escape closes the sheet and nothing else.
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Play, Search, X } from "lucide-react";
 import { iconDataURL } from "@/lib/mapIcons";
 import { AIRPORT_COORDS } from "@/lib/faaAirports";
-import { flatResults, isSearchHotkey, moveActive, searchMap, type PlaneRowLike, type SearchAnswer, type SearchResult } from "@/lib/search/mapSearch";
+import { enterPick, flatResults, isSearchHotkey, moveActive, searchMap, type AirportPick, type PlaneRowLike, type SearchAnswer, type SearchResult } from "@/lib/search/mapSearch";
+import { airlineOnlyLabel } from "@/lib/air/airFilter";
 import { SHIP_DEBOUNCE_MS, fetchShipFind, shipHits, shipNote, shipQueryOf, type ShipFindAnswer, type ShipHit } from "@/lib/search/shipFind";
 import { VIEW_REPLAY_SPAN_SEC, askSearchReplay, isReplayViewQuery, replayTargetOf } from "@/lib/search/searchReplay";
 import { isAnalystQuery, openViewReplay } from "@/lib/search/searchEntries";
@@ -36,8 +39,8 @@ import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 import { AirlineGroupNav } from "./AirlineGroupNav";
+import { MapBannerButton } from "./MapBanner";
 
-export const AIRPORT_ZOOM = 10;
 const DEBOUNCE_MS = 120;
 const LIST_ID = "vt-map-search-list";
 
@@ -48,10 +51,16 @@ export interface MapSearchProps {
   getSatCatalog: () => readonly GpRecord[] | null;
   airFilter: string | null;
   setAirFilter: (p: string | null) => void;
+  /** what the last search said has had its time: a past flight is on the map now, its bar stands where the note does */
+  noteOver?: boolean;
   /** the Legend's plane finder; returns a note, or null when it found and opened the plane */
   onFindPlane: (q: string, setNote: (note: string | null) => void) => string | null;
   onFindSat: (index: number) => void;
+  /** the Satellites layer is off: turn it on, then open the best match; returns a note, and setNote ends it */
+  onTurnOnSats: (q: string, setNote: (note: string | null) => void) => string | null;
   onFly: (t: FlyTarget) => void;
+  /** fly to an airport and open its card */
+  onOpenAirport: (a: AirportPick) => void;
   /** open the symbol key (the Legend, in this slice) */
   onOpenKey: () => void;
   /** fly to a ship and open its card (the vessels layer's click path); returns a note or null */
@@ -68,6 +77,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { if (p.noteOver) setNote(null); }, [p.noteOver]);
   const inputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pRef = useRef(p);
@@ -100,11 +110,15 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   // the sources are re-read on each new query and each time the field gains
   // focus (the satellite catalogue or the rows in view may have arrived since)
   const [readRev, setReadRev] = useState(0);
-  const answer: SearchAnswer = useMemo(
-    () => searchMap(query, {
+  const answerTo = (q: string): SearchAnswer => {
+    const asked = shipQueryOf(q), got = ships && asked && ships.q === asked ? ships : null;
+    return searchMap(q, {
       planesInView: pRef.current.getPlaneRows(), satCatalog: pRef.current.getSatCatalog(), airports: AIRPORT_COORDS,
-      ships: shipsNow ? shipHits(shipsNow.answer) : null, shipNote: shipsNow ? shipNote(shipsNow.answer) : null,
-    }),
+      ships: got ? shipHits(got.answer) : null, shipNote: got ? shipNote(got.answer) : null, shipsPending: !!asked && !got,
+    });
+  };
+  const answer = useMemo(
+    () => answerTo(query),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, readRev, shipsNow],
   );
@@ -196,17 +210,25 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     } else if (a.type === "satellite") {
       setNote(null);
       pRef.current.onFindSat(a.index);
+    } else if (a.type === "satLayer") {
+      setNote(pRef.current.onTurnOnSats(a.q, setNote));
     } else if (a.type === "ship") {
       setNote(pRef.current.onOpenShip(a.hit));
     } else if (a.type === "airport") {
       setNote(null);
-      pRef.current.onFly({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
+      pRef.current.onOpenAirport(a);
     }
     close();
   };
 
+  // Escape anywhere in the field or its sheet closes the sheet; the card and the panels behind it stay
+  const onEscape = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || !(open || e.target === inputRef.current)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setOpen(true);
@@ -215,7 +237,9 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      const r = flat[active] ?? flat[0];
+      const typed = e.currentTarget.value;
+      const r = enterPick({ typed, listed: query, list: flat, active }, (q) => flatResults(answerTo(q)));
+      if (typed !== query) setQuery(typed);
       if (r) pick(r);
     }
   };
@@ -223,8 +247,9 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   const activeId = active >= 0 && flat[active] ? `vt-map-search-opt-${active}` : undefined;
   let optIndex = -1;
   return (
-    <div className="vt-map-search" ref={rootRef} data-vt-map-search>
+    <div className="vt-map-search" ref={rootRef} data-vt-map-search onKeyDown={onEscape}>
       <div className="vt-map-search-field" tabIndex={-1} data-vt-map-search-park>
+        <MapBannerButton />
         <Search size={15} aria-hidden className="vt-map-search-glass" />
         <input
           ref={inputRef}
@@ -235,13 +260,21 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
           aria-controls={LIST_ID}
           aria-autocomplete="list"
           aria-activedescendant={open ? activeId : undefined}
-          placeholder="Search airlines, planes, airports, satellites"
+          placeholder="Search planes, ships, airports, satellites"
           value={text}
           onChange={(e) => { setText(e.target.value); setOpen(true); }}
           onFocus={() => { setOpen(true); setReadRev((n) => n + 1); }}
           onKeyDown={onKeyDown}
           data-testid="map-search-input"
         />
+        {/* an airline picked here (or in the Legend) hides every other plane: said in the field, with its way out */}
+        {p.airFilter && (
+          <button type="button" className="vt-map-search-only" data-testid="map-search-only"
+                  aria-label={`${airlineOnlyLabel(p.airFilter)}: show all planes again`} title="Show all planes again"
+                  onClick={() => { setNote(null); p.setAirFilter(null); }}>
+            {airlineOnlyLabel(p.airFilter)}<X size={13} aria-hidden />
+          </button>
+        )}
         {text && (
           <button type="button" className="vt-map-search-clear" aria-label="Clear the search"
                   onClick={() => { setText(""); setQuery(""); inputRef.current?.focus(); }}>
@@ -265,7 +298,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
               {showViewReplay && (
                 <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay-view"
                         onClick={doViewReplay} title="Open the Time Machine on what this view shows, over the last 6 hours">
-                  {`▶ Replay this view (last ${VIEW_REPLAY_SPAN_SEC / 3600} h)`}
+                  <Play size={12} aria-hidden className="vt-btn-icon" />{`Replay this view (last ${VIEW_REPLAY_SPAN_SEC / 3600} h)`}
                 </button>
               )}
               {showAnalyst && (
@@ -280,7 +313,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
             <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay"
                     disabled={replayBusy} onClick={doReplay}
                     title={`Open the Time Machine on ${replayTarget.label}'s archived ${replayTarget.kind === "plane" ? "flight" : "voyage"}`}>
-              {replayBusy ? "Reading the archive…" : `▶ Replay ${replayTarget.label}`}
+              {replayBusy ? "Reading the archive…" : <><Play size={12} aria-hidden className="vt-btn-icon" />{`Replay ${replayTarget.label}`}</>}
             </button>
           )}
           <ul className="vt-map-search-list" id={LIST_ID} role="listbox" aria-label="Search results">

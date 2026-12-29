@@ -1,6 +1,10 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
-import { rm, readFile, cp } from "fs/promises";
+import { rm, readFile, cp, writeFile } from "fs/promises";
+import { computeFileVersions } from "./fileVersions";
+import { writePlanePage } from "./planePage";
+import { precompress } from "./precompress";
+import { computePageRelease } from "./pageRelease";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times. Only names in package.json can matter here
@@ -15,11 +19,31 @@ const allowlist = [
   "ws",
 ];
 
+/** `--page`: the page server's build (Dockerfile.page) — the page, its list of files and the small server that hands them over */
+const PAGE_ONLY = process.argv.includes("--page");
+
 async function buildAll() {
+  const startedAt = Date.now();
   await rm("dist", { recursive: true, force: true });
 
   console.log("building client...");
   await viteBuild();
+
+  // The plane page's own files (/planeapp/), after the client build, because that one empties dist/public.
+  await writePlanePage("dist/public");
+
+  // The on-device map store's worker (client/src/sw.ts): one small file at the
+  // site's root, because a worker only covers addresses below its own.
+  await esbuild({ entryPoints: ["client/src/sw.ts"], bundle: true, minify: true, format: "iife", platform: "browser", target: "es2020", outfile: "dist/public/sw.js", logLevel: "info" });
+  await writeFile("dist/file-versions.json", JSON.stringify(computeFileVersions(process.cwd())));
+  const br = await precompress("dist/public");
+  console.log(`compressed ${br.files} text files: ${(br.from / 1e6).toFixed(1)} MB -> ${(br.to / 1e6).toFixed(1)} MB`);
+
+  await writeFile("dist/page-release.json", JSON.stringify(computePageRelease(process.cwd(), startedAt)));
+  // In both builds: until 2027-01-01 Railway builds the page service with the root railway.json too, so with
+  // the main Dockerfile, whatever its own settings say. Its start command then finds this file in either image.
+  await esbuild({ entryPoints: ["server/pageServer.ts"], platform: "node", bundle: true, format: "cjs", outfile: "dist/page-server.cjs", define: { "process.env.NODE_ENV": '"production"' }, minify: true, logLevel: "info" });
+  if (PAGE_ONLY) return;
 
   console.log("building server...");
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
@@ -48,6 +72,12 @@ async function buildAll() {
     // on every build — silenced here, deliberately, for that one known site.
     logOverride: { "empty-import-meta": "silent" },
   });
+
+  // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
+  // and so is the night step that makes a day file (server/skyNight.ts), with its reading thread
+  for (const [from, to] of [["skyReader", "sky-reader"], ["skyNightJob", "sky-night"], ["skyBuildWorker", "sky-worker"]]) {
+    await esbuild({ entryPoints: [`server/${from}.ts`], platform: "node", bundle: true, format: "cjs", outfile: `dist/${to}.cjs`, define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+  }
 
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo
@@ -140,6 +170,7 @@ async function buildAll() {
   await cp("datacore/quake_history.json", "dist/datacore/quake_history.json");
   await cp("datacore/nuclear_tests.json", "dist/datacore/nuclear_tests.json");
   await cp("datacore/boundaries/ne_110m_admin0.json", "dist/datacore/boundaries/ne_110m_admin0.json");
+  await cp("datacore/boundaries/ne_50m_admin1_lines.json", "dist/datacore/boundaries/ne_50m_admin1_lines.json");
   await cp("datacore/pfas/ucmr5_detections.json", "dist/datacore/pfas/ucmr5_detections.json");
   await cp("datacore/cdc_cancer/county_rates.json", "dist/datacore/cdc_cancer/county_rates.json");
   await cp("datacore/cdc_cancer/counties-10m.topo.json", "dist/datacore/cdc_cancer/counties-10m.topo.json");

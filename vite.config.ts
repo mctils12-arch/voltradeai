@@ -1,7 +1,8 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { readFileSync } from "fs";
+import { computeFileVersions, pageTable } from "./script/fileVersions";
 
 // THE RELEASE VERSION TRAVELS IN index.html, NOT IN THE HASHED JS (map speed,
 // 2026-11-19). The client compared `import { version } from package.json`
@@ -15,12 +16,19 @@ import { readFileSync } from "fs";
 // states the same fact at no cache cost: a server-only deploy now leaves
 // every hashed asset name unchanged and a returning visitor downloads no JS.
 // Read by client/src/lib/clientVersion.ts.
+//
+// THE MAP FILES' VERSIONS TRAVEL THE SAME WAY (2026-12-27): a short hash per
+// file, so a changed file changes its own address and nothing else's, and a
+// data refresh does not rename the script bundle. Build only: the dev server
+// uses plain addresses. Read by client/src/lib/fileVersions.ts.
 function clientVersionMeta(): Plugin {
   const { version } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf-8"));
   return {
     name: "vt-client-version-meta",
-    transformIndexHtml() {
-      return [{ tag: "meta", attrs: { name: "vt-client-version", content: String(version) }, injectTo: "head" }];
+    transformIndexHtml(_html, ctx) {
+      const tags: HtmlTagDescriptor[] = [{ tag: "meta", attrs: { name: "vt-client-version", content: String(version) }, injectTo: "head" }];
+      if (!ctx.server) tags.push({ tag: "script", attrs: { type: "application/json", id: "vt-file-versions" }, children: pageTable(computeFileVersions(import.meta.dirname)), injectTo: "head" });
+      return tags;
     },
   };
 }

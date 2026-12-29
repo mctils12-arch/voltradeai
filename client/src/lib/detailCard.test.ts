@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   CARD_FULL_QUERY, MIN_HIT_PX, TRIPS_PREVIEW,
-  bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel, isCardFull,
+  bodyShown, visibleTrips, showAllLabel, isCardFull,
 } from "./detailCard";
 
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -47,13 +47,6 @@ test("a phone shows the body always; a wider screen follows its DETAILS expander
   assert.equal(bodyShown(false, true), true);
 });
 
-const trip = (start: number, extra: Record<string, unknown> = {}) => ({ start_t: start, duration_s: 3600, ...extra });
-
-test("the flight log lists flights only, newest first", () => {
-  const out = flightsOf([trip(100), trip(300), trip(200, { is_flight: false }), trip(250)]);
-  assert.deepEqual(out.map((t) => t.start_t), [300, 250, 100]);
-});
-
 test("the newest TRIPS_PREVIEW rows show until Show all, then every flight", () => {
   const fl = Array.from({ length: 9 }, (_, i) => i);
   assert.equal(TRIPS_PREVIEW, 5);
@@ -63,15 +56,6 @@ test("the newest TRIPS_PREVIEW rows show until Show all, then every flight", () 
   assert.equal(showAllLabel(9, true), "Show fewer");
   assert.equal(showAllLabel(5, false), null, "nothing more to show: no control");
   assert.equal(showAllLabel(0, false), null);
-});
-
-test("a row says how long and from where to where — or nothing invented", () => {
-  assert.equal(fmtTripDuration(5400), "1h30");
-  assert.equal(fmtTripDuration(42 * 60), "42m");
-  assert.equal(fmtTripDuration(-5), "0m");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: { id: "KLAS" }, verified: true }), "KPHX → KLAS ✓");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: { id: "KLAS" } }), "KPHX → KLAS");
-  assert.equal(tripRoute({ start_t: 0, duration_s: 1, from_airport: { id: "KPHX" }, to_airport: null }), null);
 });
 
 // ── stylesheet: the phone page ───────────────────────────────────────────
@@ -235,7 +219,11 @@ test("a click on empty ground with a plane selected folds its card too (the plan
 test("the DETAILS expander exists only on the side card; the phone page always renders its body", () => {
   assert.match(page, /\{!cardFull && \(\s*<button className="vt-card-details-toggle"/);
   assert.match(page, /\{bodyShown\(cardFull, detailsOpen\) && \(\s*<div className="vt-card-detbody/);
-  assert.doesNotMatch(page, /className="vt-card-handle"/, "the bottom-sheet handle is gone");
+  // owner 2026-12-27 ("when you click on an object it sends you to it"): the card opens over the lower part of
+  // the map so the object stays in view, and its handle opens the page (lib/cardSheet.ts). The page itself, as of
+  // 2026-12-15, still has none: "Show on map" is the way back.
+  assert.match(page, /\{cardFull && !cardPage && \(\s*<button className="vt-card-handle"/, "only the part-height card has a handle");
+  assert.equal(page.match(/className="vt-card-handle"/g)!.length, 1);
 });
 
 // EVERY LAYER USES THE ONE CARD. The inventory (owner: "inventory them all first"): every kind a /data
@@ -243,12 +231,14 @@ test("the DETAILS expander exists only on the side card; the phone page always r
 // component and no MapLibre popup on the map page. (The Space View body and landing-site cards are the
 // separate space frame, listed in the PR as the follow-up.)
 const INVENTORY = [
-  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert",
+  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert", "stormreport", "hurricane",
+  "airportwx", "tidegauge", "criticalmineral", "refinery",
   "satellite", "coverage", "quake", "volcano", "buoy", "place", "superfund", "nuketest", "waterviolator", "pfas",
   "radiation", "nukeaccident", "nukefacility", "port", "celestial", "military_installation", "methaneplume",
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
   "ironsteelplant", "chemicalplant", "lngshipyard", "steelrawmaterials", "spaceweather", "nrcreactor",
-  "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace",
+  "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace", "airmonitor", "snowstation",
+  "space_junk", "infraevent", "salinity",
 ];
 
 test("every inventoried layer kind opens the one shared card", () => {

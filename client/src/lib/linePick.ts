@@ -15,8 +15,8 @@
 //   2. LINES WITH NO CARD AT ALL. The OSM power grid (every continent),
 //      country and state borders and the time-zone lines drew with nothing
 //      behind them. describeLine() gives each a real card from the feature's
-//      own catalogued fields; any other line gets an honest generic card
-//      (its layer and its tags) rather than silence.
+//      own catalogued fields; any other line gets its name and its layer in
+//      plain words, never the source's raw field names.
 //
 // Honesty: every value shown is a field the source carries (OSM tags,
 // country names) or a lookup with a named source (time zones: the
@@ -25,6 +25,7 @@
 // never a guess.
 
 import { offsetMinAt, sideLabel, zoneOf } from "./air/tzCrossings";
+import { plainDate, titleCaseName } from "./cardText";
 import { borderCard, isBorderLayer } from "./borders";
 
 export interface LinePickFeature {
@@ -45,12 +46,16 @@ export const PICK_RADII_COARSE = [6, 12, 18] as const;
 
 /** line layers that are never a pick target (they belong to an open card) */
 const NEVER_PICK = new Set(["trail-line"]);
+/** and lines that belong to something else that has the card: a line's own halo, a road's one-way arrows, an Argo
+ *  float's track, an approach procedure, the Time Machine's own drawings */
+const PART_OF_ANOTHER = /^(vt-proc-|replay-(straits|tfr)-|argo-track-|roads-oneway$)|-halo$/;
+export const isNotAPick = (id: string): boolean => NEVER_PICK.has(id) || PART_OF_ANOTHER.test(id);
 
 /** the rendered line layers on the map right now */
 export function lineLayerIds(map: LinePickMap): string[] {
   const layers = map.getStyle()?.layers || [];
   // the tap-to-trace highlight (lib/lineTrace.ts, "vt-trace-*") is a selection, not a line: a tap on it picks the line beneath
-  return layers.filter((l) => l.type === "line" && !NEVER_PICK.has(l.id) && !l.id.startsWith("vt-trace")).map((l) => l.id);
+  return layers.filter((l) => l.type === "line" && !isNotAPick(l.id) && !l.id.startsWith("vt-trace")).map((l) => l.id);
 }
 
 /**
@@ -215,7 +220,6 @@ function tzCard(kind: "border" | "dateline", sides: TzSide[]): LineCard {
   };
 }
 
-const HIDDEN_KEYS = /^(color|colour|rank|icon|id|fid|stale|kind|min_zoom|max_zoom|dashed|shape|sort|z|tippecanoe_.*)$/i;
 
 /** "coalmine-outline" → "Coalmine outline" */
 export function humanizeLayerId(id: string): string {
@@ -223,33 +227,46 @@ export function humanizeLayerId(id: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : "Map line";
 }
 
-function genericCard(layerId: string, p: Record<string, unknown>): LineCard {
-  const facts: Array<{ label: string; value: string }> = [];
-  for (const [k, v] of Object.entries(p)) {
-    if (HIDDEN_KEYS.test(k)) continue;
-    if (v == null || typeof v === "object") continue;
-    const s = str(v);
-    if (!s) continue;
-    facts.push({ label: humanizeLayerId(k), value: s.length > 120 ? s.slice(0, 117) + "…" : s });
-    if (facts.length >= 12) break;
-  }
-  const name = str(p.name) || str(p.title) || str(p.label);
-  return {
-    kind: "line",
-    title: name || humanizeLayerId(layerId),
-    subtitle: name ? humanizeLayerId(layerId) : "Map line",
-    facts,
-    body: facts.length
-      ? "The fields this line carries in its source data, as published."
-      : "This line carries no descriptive fields in its source data — its layer is named above.",
-  };
+/** What each remaining line is, in words: lines that only mark an edge or an estimate, so no layer card fits them. */
+const EDGE_CARDS: ReadonlyArray<[RegExp, (p: Record<string, unknown>) => Omit<LineCard, "kind">]> = [
+  [/^portdwell-anchorage-line$/, (p) => ({
+    title: titleCaseName(str(p.name)) || "Charted anchorage", subtitle: "Charted anchorage area",
+    facts: str(p.source_date) ? [{ label: "Chart date", value: chartDate(p.source_date) }] : [],
+    sourceTag: "NOAA",
+    body: "An area NOAA's nautical charts mark for ships to anchor in. Ships stopped inside it count as waiting at anchor on the port's card.\n\nNot for navigation.",
+  })],
+  [/^nuke-ring-/, (p) => ({
+    title: "Estimated blast ring", subtitle: [str(p.y) ? `Nuclear test, ${str(p.y)}` : "Nuclear test", Number(p.kt) > 0 ? `${Number(p.kt).toLocaleString("en-US")} kilotons` : null].filter(Boolean).join(" · "),
+    facts: [],
+    body: "How far severe blast damage (5 psi) would have reached, estimated from the test's catalogued yield. An estimate, not a measurement, and it says nothing about fallout. Tap the symbol in the middle for the test.",
+  })],
+  [/^lightning-fov-/, (p) => ({
+    title: `Edge of ${({ 19: "GOES-19 (GOES-East)", 18: "GOES-18 (GOES-West)" } as Record<number, string>)[Number(p.sat)] ?? "the satellite"}'s lightning view`, subtitle: "Lightning coverage",
+    facts: [], sourceTag: "NOAA GLM",
+    body: "The satellite's lightning mapper sees inside this box. Outside it nothing is observed, so an empty map there does not mean no lightning.",
+  })],
+  [/^seafloor-confidence-.*-extent$/, (p) => ({
+    title: "Edge of the sea floor survey data", subtitle: str(p.region) ? titleCaseName(str(p.region)!.toUpperCase()) : "Sea floor confidence",
+    facts: [], sourceTag: "GEBCO",
+    body: "How each part of the sea floor was measured is shown inside this box only. Outside it we hold no data for this layer.",
+  })],
+];
+/** NOAA writes a chart's source date as "20230801" or "2023-08"; anything else as written. */
+const chartDate = (v: unknown): string => plainDate(String(v).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+
+function edgeOrPlainCard(layerId: string, p: Record<string, unknown>, layerName?: string): LineCard {
+  const edge = EDGE_CARDS.find(([re]) => re.test(layerId))?.[1](p);
+  if (edge) return { kind: "line", ...edge };
+  // a line nobody wrote a card for: its name and its layer, never the source's field names
+  const name = str(p.name) || str(p.title) || str(p.label), layer = layerName || humanizeLayerId(layerId);
+  return { kind: "line", title: name || layer, subtitle: name ? layer : "Map line", facts: [], body: "The source gives no further description of this line." };
 }
 
 /**
  * The card for a picked line that has no handler of its own. `tzSides` is
  * required for the time-zone layers (the caller samples around the click).
  */
-export function describeLine(layerId: string, features: LinePickFeature[], ctx: { tzSides?: TzSide[] } = {}): LineCard | null {
+export function describeLine(layerId: string, features: LinePickFeature[], ctx: { tzSides?: TzSide[]; layerName?: string } = {}): LineCard | null {
   const f = features[0];
   if (!f) return null;
   const p = (f.properties || {}) as Record<string, unknown>;
@@ -258,5 +275,5 @@ export function describeLine(layerId: string, features: LinePickFeature[], ctx: 
   if (layerId === "tz-borders") return tzCard("border", ctx.tzSides || []);
   if (layerId === "tz-dateline") return tzCard("dateline", ctx.tzSides || []);
   if (isBorderLayer(layerId)) return borderCard(layerId, features);
-  return genericCard(layerId, p);
+  return edgeOrPlainCard(layerId, p, ctx.layerName);
 }

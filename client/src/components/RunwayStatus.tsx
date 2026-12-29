@@ -13,10 +13,16 @@
 import { useEffect, useState } from "react";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import { pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
+import { landingLines, parseLanding, type Landing } from "@/lib/air/landing";
+import { fmtClockDay } from "@/lib/timeDisplay";
+import { useLandingRunway } from "@/components/LandingRunway";
 import { AtcFrequencyRows, type AtcContextData } from "@/components/AtcFrequencies";
 
 /** Re-check cadence while a card is open: runway states change in seconds. */
 export const RUNWAY_POLL_MS = 8_000;
+/** a card opened from search is there before the plane's first live fix: ask again this soon, this many times */
+export const RUNWAY_FIRST_MS = 400;
+const FIRST_TRIES = 20;
 
 export interface RunwayLiveFix {
   lat: number;
@@ -32,6 +38,8 @@ export interface RunwayStatusData {
   airport: { icao: string; name: string } | null;
   current: { state: string; runway: string; label: string } | null;
   departure: { airport: string; runway: string; label: string } | null;
+  /** the landing itself, at the airports whose landings are timed (server/arrivalLog.ts) */
+  landing?: unknown;
   /** published ATC frequencies for the same fix (components/AtcFrequencies.tsx) */
   atc?: AtcContextData;
   honesty: string;
@@ -56,13 +64,29 @@ export function runwayLine(d: RunwayStatusData | null): string | null {
   return null;
 }
 
+/** the landing's lines on the plane card */
+export function LandingRows({ landing, now }: { landing: Landing; now: number }) {
+  const said = landingLines(landing, now, (ms) => fmtClockDay(ms, now));
+  const live = landing.state === "on_final" || landing.state === "taxiing";
+  return (
+    <div className="vt-landing" data-vt-landing={landing.state} title={landing.honesty}>
+      <p className={live ? "vt-landing-live" : undefined}>{said.landed}</p>
+      {said.arrival ? <p><b>{said.arrival}</b>{said.estimated ? <span className="vt-runway-tag">estimate</span> : null}</p> : null}
+      {said.detail ? <p className="vt-landing-note">{said.detail}</p> : null}
+    </div>
+  );
+}
+
 let errCount = 0;
 
 export function useRunwayStatus(opts: {
   hex: string | null | undefined;
   suppressed?: boolean;
   getLive: () => RunwayLiveFix | null;
-}): { row: JSX.Element | null; atcRow: JSX.Element | null } {
+  /** the map the landing runway is lit on (components/LandingRunway.tsx) */
+  mapRef?: { current: unknown };
+  mapReady?: boolean;
+}): { row: JSX.Element | null; atcRow: JSX.Element | null; /** the timed landing, for the top of the card */ landingRow: JSX.Element | null } {
   const hex = opts.hex && HEX_RE.test(opts.hex) && !opts.suppressed ? opts.hex.toLowerCase() : null;
   const [data, setData] = useState<RunwayStatusData | null>(null);
   const getLiveRef = opts.getLive;
@@ -70,10 +94,12 @@ export function useRunwayStatus(opts: {
   useEffect(() => {
     setData(null);
     if (!hex) return;
-    let stop = false;
+    let stop = false, tries = 0, first = 0;
     const load = async () => {
+      window.clearTimeout(first);
       const f = getLiveRef();
-      if (!f) return;
+      if (!f) { if (!stop && tries++ < FIRST_TRIES) first = window.setTimeout(load, RUNWAY_FIRST_MS); return; }
+      tries = FIRST_TRIES;
       try {
         const r = await fetch(runwayStatusUrl(hex, f), { signal: timeoutSignal(10_000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -86,17 +112,24 @@ export function useRunwayStatus(opts: {
     };
     void load();
     const iv = pollWhenVisible(load, RUNWAY_POLL_MS);
-    return () => { stop = true; iv(); };
+    return () => { stop = true; window.clearTimeout(first); iv(); };
     // getLive reads refs; re-subscribing on every render would refetch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hex]);
 
+  const landing = hex ? parseLanding(data?.landing) : null;
+  useLandingRunway({ mapRef: opts.mapRef, mapReady: opts.mapReady, landing });
+
   const line = runwayLine(data);
   const atcRow = hex && data?.atc ? <AtcFrequencyRows atc={data.atc} airport={data.airport?.icao} /> : null;
-  if (!hex || !line) return { row: null, atcRow };
+  if (landing) {
+    // runway, touchdown and when it should be in: this replaces the one-line runway state
+    return { atcRow, row: null, landingRow: <LandingRows landing={landing} now={Date.now()} /> };
+  }
+  if (!hex || !line) return { row: null, atcRow, landingRow: null };
   const active = !!data?.current;
   return {
-    atcRow,
+    atcRow, landingRow: null,
     row: (
       <p className={`vt-runway-row${active ? " vt-runway-row-active" : ""}`} data-vt-runway title={data?.honesty}>
         <span className="vt-runway-label">{line}</span>

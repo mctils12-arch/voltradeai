@@ -24,10 +24,12 @@
 // Hermetic (no React, no maplibre import): unit-testable with
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
+import { notPublishedRow } from "./cardText.ts";
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, KM_PER_NM, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
 import { CABLE_LINE_STYLE, lineWidthExpression } from "./lineHierarchy.ts";
+import { SERVICE_COLOR, SERVICE_ORDER, type LineColorMode, type ServiceState } from "./serviceState.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -127,6 +129,9 @@ export interface CableWikidata {
 export interface TgCable { n?: string; km?: number; ow?: string; su?: string; rfs?: string; y?: number; pl?: 1; lp?: string[]; url?: string }
 /** [tg id, how it was joined: "wikidata P13628" | "geometry+name"] */
 export type TgJoin = [string, string];
+/** A cable planned in the 2022 release that a later public source reports on (client/public/cables/cable_status_updates.json,
+ *  hand-compiled, keyed by the release's cable id). partial = only the part `note` names carries traffic. */
+export interface CableStatusUpdate { id: string; state: "in" | "partial" | "planned" | "cancelled"; since?: string; expected?: number | string; note?: string; source: string; url: string; source_date?: string }
 export interface CableExtraDoc {
   retrieved_date?: string;
   count?: number;
@@ -141,6 +146,8 @@ export interface CableExtraDoc {
 export interface CableDoc {
   /** submarine_cables_extra.json (EMODnet routes, TeleGeography 2022 attributes and landing stations). */
   extra?: CableExtraDoc;
+  /** Later news on cables planned in 2022, by TeleGeography id. */
+  updates?: Record<string, CableStatusUpdate>;
   /** Publicly reported faults (lib/cableFaults.ts), joined to a cable by Wikidata id only. */
   faults?: ReportedFault[];
   /** Natural Earth country name -> ISO 3166-1 alpha-2, for the countries the file's ends reach. */
@@ -293,7 +300,7 @@ export function tgFor(p: CableProps, extra: CableExtraDoc | null | undefined): {
   return hit && cat[hit[0]] ? { id: hit[0], rec: cat[hit[0]], basis: hit[1] } : null;
 }
 
-const TG_JOIN_WORDS: Readonly<Record<string, string>> = {
+export const TG_JOIN_WORDS: Readonly<Record<string, string>> = {
   "wikidata P13628": "the Wikidata item's TeleGeography ID",
   "geometry+name": "route overlap plus the same cable name",
 };
@@ -314,7 +321,7 @@ export function landingDetail(lid: string, extra: CableExtraDoc | null | undefin
   return {
     title: row[3],
     subtitle: row[5] ? "Cable landing station · planned cables only" : "Cable landing station",
-    body: `Landing station and cable list from ${TG_SOURCE_WORDS} (CC BY-NC-SA 3.0, archived copy of TeleGeography's last open data release). Shown while the site is not commercial; listed for removal under the monetization tripwire.`,
+    body: `Landing station and cable list from ${TG_SOURCE_WORDS} (CC BY-NC-SA 3.0, non-commercial use; the last data TeleGeography released openly).`,
     stats: [{ label: "Cables", value: String(cables.length) }],
     facts, links: [], sourceTag: "TELEGEOGRAPHY 2022 · NC",
     sourceUrl: "https://github.com/stevesong/open_undersea_cable_map",
@@ -390,6 +397,89 @@ export function chipLength(km: number, units: UnitSystem = getUnits()): string {
   return `${k < 9.95 ? k.toFixed(1) : Math.round(k)}k ${unit}`;
 }
 
+// ── in service, out of service, planned, or not stated ─────────────────────
+/** The year of TeleGeography's open release: what it lists as laid was in service then. */
+export const TG_RELEASE_YEAR = 2022;
+const FCC_CAPACITY_DATE = "31 Dec 2024";
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "2024-06" -> "June 2024"; a bare year stays a year. */
+const monthYear = (d: string): string => {
+  const m = d.match(/^(\d{4})-(\d{2})/), name = m && MONTHS[Number(m[2]) - 1];
+  return m && name ? `${name} ${m[1]}` : d;
+};
+
+/** One cable's service state and the words the card shows, naming the source and its date. First rule that applies:
+ *   1. the drawn line's own lifecycle field (disused / planned);
+ *   2. a stated retirement year that has passed (OSM end date, Wikidata);
+ *   3. a later public source on a cable planned in 2022 (cable_status_updates.json);
+ *      then lit capacity reported to the FCC for 31 Dec 2024;
+ *   4. a stated in-service year after TeleGeography's release (Wikidata, Wikipedia, OSM);
+ *   5. TeleGeography's late-2022 list: laid -> in service then; planned -> planned only while its date is still ahead.
+ *  A start year alone never reads as "in service": the card then says when it started and that nothing says it still runs. */
+export function cableService(p: CableProps, doc: CableDoc | null | undefined, thisYear: number = new Date().getUTCFullYear()): { state: ServiceState; words: string; about?: string; url?: string } {
+  const sysIdx = num(p.s), gIdx = num(p.g);
+  const sys = sysIdx != null ? doc?.systems?.[sysIdx] : undefined;
+  const grp = gIdx != null && p.source !== "emodnet" ? doc?.groups?.[gIdx] : undefined;
+  const qid = str(p.wd) || sys?.wikidata || grp?.wd || null;
+  const wd = qid ? doc?.wikidata?.[qid] : undefined;
+  const tgj = tgFor(p, doc?.extra), tg = tgj?.rec;
+  const upd = tgj ? doc?.updates?.[tgj.id] : undefined;
+  const emod = p.source === "emodnet", schematic = p.source === "telegeography";
+  const from = emod ? `the EMODnet record's status` : "OSM lifecycle tag";
+  const started: [number, string][] = ([[yearOf(p.sd) || yearOf(sys?.start_date), "OpenStreetMap"], [emod ? p.year : null, "EMODnet"],
+    [wd?.service_year || wd?.opened_year, "Wikidata"], [wd?.wp?.rfs_year, "Wikipedia"]] as [unknown, string][])
+    .filter(([y]) => num(y) != null).map(([y, src]) => [Number(y), src]);
+
+  if (!schematic && p.st === "disused") return { state: "out", words: `Disused, out of service (${from})` };
+  const wdEnd = wd?.retired_year || wd?.demolished_year;
+  const end = num(yearOf(p.ed)) ?? wdEnd ?? null;
+  if (end != null && end <= thisYear) return { state: "out", words: `Retired in ${end} (${yearOf(p.ed) ? "OpenStreetMap" : "Wikidata"})` };
+  if (upd) {
+    // the row stays short (who says so, and when); the note and the page's full name go in their own row
+    const w = (a: string) => `${a} (${upd.source.split(": ")[0]}${upd.source_date ? `, ${upd.source_date}` : ""})`;
+    const about = [upd.note ? `${upd.note.replace(/\.$/, "")}.` : "", `Source: ${upd.source}.`].filter(Boolean).join(" ");
+    if (upd.state === "in") return { state: "in", words: w(`In service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), about, url: upd.url };
+    if (upd.state === "partial") return { state: "in", words: w(`Partly in service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), about, url: upd.url };
+    if (upd.state === "cancelled") return { state: "out", words: w("Withdrawn before it was built"), about, url: upd.url };
+    return { state: "planned", words: w(`Planned or being built${upd.expected ? `, expected ${upd.expected}` : ""}`), about, url: upd.url };
+  }
+  if (wd?.fcc?.available_gbps != null && wd.fcc.available_gbps > 0) return { state: "in", words: `In service on ${FCC_CAPACITY_DATE} (lit capacity reported to the FCC)` };
+  const recent = started.find(([y]) => y > TG_RELEASE_YEAR && y <= thisYear);
+  if (recent) return { state: "in", words: `In service since ${recent[0]} (${recent[1]})` };
+  if (!schematic && p.st === "planned") return { state: "planned", words: `Planned or being built (${from})` };
+  if (tg) {
+    if (!tg.pl) return { state: "in", words: `In service in late ${TG_RELEASE_YEAR} (TeleGeography; no newer source held)` };
+    if (tg.y != null && tg.y > thisYear) return { state: "planned", words: `Planned for ${tg.y} (TeleGeography, late ${TG_RELEASE_YEAR})` };
+    return { state: "unstated", words: `Not stated: in late ${TG_RELEASE_YEAR} it was planned${tg.y != null ? ` for ${tg.y}` : ""} (TeleGeography), and no source we hold says whether it was built` };
+  }
+  if (started.length) return { state: "unstated", words: `Not stated: it started in ${started[0][0]} (${started[0][1]}), and no source we hold says whether it still runs` };
+  return { state: "unstated", words: NOT_IN_SOURCES };
+}
+
+/** Write each line's service state (`sv`) once per load, so the map's colour and the card read the same function. */
+export function stampCableService(fc: { features?: { properties: Record<string, unknown> }[] } | null | undefined, doc: CableDoc, thisYear?: number): Record<ServiceState, number> {
+  const n: Record<ServiceState, number> = { in: 0, out: 0, planned: 0, unstated: 0 };
+  for (const f of fc?.features || []) {
+    const sv = cableService(f.properties as CableProps, doc, thisYear).state;
+    f.properties.sv = sv;
+    n[sv]++;
+  }
+  return n;
+}
+
+export function cableServiceColorExpression(): unknown[] {
+  return ["match", ["get", "sv"], ...SERVICE_ORDER.filter((s) => s !== "unstated").flatMap((s) => [s, SERVICE_COLOR[s]]), SERVICE_COLOR.unstated];
+}
+
+/** Recolour the drawn cables in place (no refetch, no layer rebuild). */
+export function applyCableColorMode(map: { getLayer(id: string): unknown; setPaintProperty(id: string, k: string, v: unknown): void }, mode: LineColorMode): void {
+  const color = mode === "service" ? cableServiceColorExpression() : cableColorExpression();
+  for (const id of [...Object.values(CABLE_LAYER_IDS), CABLE_APPROX_LAYER_ID, ...Object.values(CABLE_EXTRA_LAYER_IDS)]) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "line-color", color);
+  }
+}
+
 /** The click card for one cable section, describing its whole cable system
  *  where the build joined sections into one.
  *
@@ -401,8 +491,8 @@ export function chipLength(km: number, units: UnitSystem = getUnits()): string {
  *  DETAILS lists the full answers in the owner's order of questions: what it is,
  *  who owns it, where it lands (every named landing point), when it entered
  *  service, its design capacity, what an open-water section end is; then the
- *  remaining facts. The asked-for rows always show, reading "not in our
- *  sources" when no source we hold states them; every other row appears only
+ *  remaining facts. What no source we hold states is named in one last row,
+ *  "Not published: owners, operator, …"; every other row appears only
  *  when the file has it. Each value names its source when that is not OSM. */
 export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, units: UnitSystem = getUnits()): CableCard {
   const t: CableType = isCableType(p.t) ? p.t : "untagged";
@@ -426,17 +516,21 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const title = sysName || segName || CABLE_TYPE_LABEL[t];
 
   const facts: { label: string; value: string }[] = [];
-  const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
+  const missing: string[] = [];
+  const add = (label: string, value: string | null | undefined) => {
+    if (value === NOT_IN_SOURCES) missing.push(label.toLowerCase()); else if (value) facts.push({ label, value });
+  };
 
   // 1. what it is
   const basis = str(p.tb);
   add("Type", CABLE_TYPE_LABEL[t]);
-  if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `OSM tag ${basis}`);
+  if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `the OpenStreetMap label ${basis}`);
   if (emod) add("Type from", `the ${str(p.org) || "originator"} record's own fields (EMODnet layer ${str(p.lyr)})`);
   if (schematic) add("Type from", "TeleGeography maps telecom cables only; the medium is not stated");
   if (segName && segName !== title) add("This section", segName);
-  if (status) add("Status", emod ? (status === "disused" ? "Disused (the EMODnet record's status)" : "Planned (the EMODnet record's status)")
-    : schematic ? "Planned (TeleGeography 2022)" : CABLE_STATUS_LABEL[status]);
+  const service = cableService(p, doc);
+  add("Status", service.words);
+  add("About its status", service.about);
   add("Reference", str(p.ref) || sys?.ref || null);
   if (approx) add("Route", CABLE_APPROX_NOTE);
   if (schematic) add("Route", CABLE_SCHEMATIC_NOTE);
@@ -453,7 +547,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (!owner && !wd?.owners && !wd?.wp?.owners) owners.push(...tgOwners);
   if (tg?.su) add("Supplier", `${tg.su} ${TGW}`);
   const op = str(p.op) || sys?.operator || (emod ? str(p.operator) : null) || null;
-  add("Operator", op || (wd?.operators ? `${list(wd.operators)} (Wikidata)` : null));
+  add("Operator", op ? `${op}${!str(p.op) && !sys?.operator ? " (EMODnet)" : ""}` : wd?.operators ? `${list(wd.operators)} (Wikidata)` : NOT_IN_SOURCES);
 
   // 3. where it lands: every named landing point, then the countries its mapped ends reach
   const osmEnds = [sys?.from, sys?.to].filter((x): x is string => !!x);
@@ -514,7 +608,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (oe > 0) {
     add("Why it stops here", CABLE_WHY_IT_STOPS);
     const src = str(p.src);
-    add("Drawn from", src ? `${src} (this OSM way's source tag)` : "not named: this OSM way has no source tag");
+    add("Drawn from", src ? `${src} (as named in OpenStreetMap)` : "not named in OpenStreetMap");
   }
   for (const r of faultFactRows(faultsForCable(qid, { faults: doc?.faults || [], markers: { type: "FeatureCollection", features: [] } }))) add(r.label, r.value);
   const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
@@ -531,13 +625,15 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     : wd?.wp?.length_km ? `${fmtKm(wd.wp.length_km, 0, units)} (Wikipedia, whole system)`
     : tg?.km ? `${fmtKm(tg.km, 0, units)} (${TG_SOURCE_WORDS}, whole system)` : NOT_IN_SOURCES);
   const segLen = parseOsmLengthKm(p.len);
-  if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
-  add("Capacity (OSM tag)", str(p.cap));
+  if (segLen != null) add("Length (OpenStreetMap)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
+  add("Capacity (OpenStreetMap)", str(p.cap));
   add("Circuits", str(p.ci) || sys?.circuits || null);
   add("Cables", str(p.cb));
   if (qid && wd) add("Wikidata", qid);
+  const none = notPublishedRow(missing);
+  if (none) facts.push(none);
   const replaced = emod ? arr(p.osm) : [];
-  if (replaced.length) add("Replaces", `${replaced.length} OpenStreetMap way${replaced.length === 1 ? "" : "s"} of the same route (${replaced.slice(0, 4).join(", ")}${replaced.length > 4 ? ", …" : ""}): EMODnet's charted route is drawn instead, so the cable is drawn once`);
+  if (replaced.length) add("Replaces", `${replaced.length} OpenStreetMap line${replaced.length === 1 ? "" : "s"} of the same route (${replaced.slice(0, 4).join(", ")}${replaced.length > 4 ? ", …" : ""}): EMODnet's charted route is drawn instead, so the cable is drawn once`);
 
   // compact chips: short answers to the first questions (full answers in DETAILS)
   const mappedKm = grp ? grp.km : segKm;
@@ -556,12 +652,14 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     : emod ? "https://emodnet.ec.europa.eu/en/human-activities"
     : approx && qid ? `https://www.wikidata.org/wiki/${qid}`
     : id ? `https://www.openstreetmap.org/way/${id}` : "https://www.openstreetmap.org/copyright";
-  const subtitle = [CABLE_TYPE_SHORT[t], approx ? "approximate path" : null, schematic ? "approximate route (schematic)" : null, emod ? "charted route (EMODnet)" : null, status === "disused" ? "disused" : status === "planned" ? "planned" : null,
+  const subtitle = [CABLE_TYPE_SHORT[t], approx ? "approximate path" : null, schematic ? "approximate route (schematic)" : null, emod ? "charted route (EMODnet)" : null,
+    service.state === "in" ? (/^Partly/.test(service.words) ? "partly in service" : "in service") : service.state === "out" ? (status === "disused" ? "disused" : "out of service") : service.state === "planned" ? "planned" : null,
     oe > 0 ? "mapped section ends at sea" : null].filter(Boolean).join(" · ");
   const wp = wikipediaUrl(p.wp) || wikipediaUrl(sys?.wikipedia);
   // live connectivity of the landing countries: link-outs only (IODA and Cloudflare Radar data are not
   // licensed for our use; research/wishlist.md 2026-12-08), never shown as this cable's traffic
   const links: { label: string; href: string }[] = [];
+  if (service.url) links.push({ label: "Source for its status", href: service.url });
   if (telecom) {
     for (const c of reach.slice(0, LINK_COUNTRIES_MAX)) {
       const iso = doc?.country_iso?.[c];
@@ -571,14 +669,14 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     }
   }
   const body = [
-    sys ? `Part of OSM relation ${sys.rel}: https://www.openstreetmap.org/relation/${sys.rel}` : null,
+    sys ? `This cable in OpenStreetMap: https://www.openstreetmap.org/relation/${sys.rel}` : null,
     qid && wd ? `Wikidata item: https://www.wikidata.org/wiki/${qid}` : null,
     wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
     wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
     links.length ? "The country links open each landing country's live internet connectivity on IODA and Cloudflare Radar: a country can be served by many cables, so those pages are context, never this cable's traffic." : null,
     tg?.url ? `The system's own website (from TeleGeography's record): ${tg.url}` : null,
     approx || emod || schematic ? null : CABLE_COVERAGE_NOTE,
-    tg ? `Facts marked TeleGeography come from TeleGeography's last open data release (late 2022, CC BY-NC-SA 3.0, non-commercial; archived copy github.com/stevesong/open_undersea_cable_map): shown while the site is not commercial, and listed for removal under the monetization tripwire.` : null,
+    tg ? `Facts marked TeleGeography come from TeleGeography's last open data release (late 2022, CC BY-NC-SA 3.0, non-commercial use).` : null,
     emod ? `Route © EMODnet Human Activities (CC BY 4.0), data originator ${str(p.org)}.` : schematic ? null :
     approx ? `Facts from Wikidata (CC0)${wd?.wp ? ` and the Wikipedia article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}; not charted in OpenStreetMap.` :
     `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${wd?.wp ? `; facts marked Wikipedia from the article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}${wd?.fcc ? "; facts marked FCC from US government records (public domain)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
@@ -586,6 +684,10 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const base = schematic ? "TELEGEOGRAPHY 2022 · SCHEMATIC" : emod ? "EMODNET"
     : approx ? (wd?.wp ? "WIKIDATA · WIKIPEDIA · APPROX." : "WIKIDATA · APPROX.") : wd ? "OSM · WIKIDATA" : "OSM";
   const sourceTag = tg && !schematic ? `${base} · TELEGEOGRAPHY 2022 (NC)` : schematic ? `${base} · NC` : base;
+  // what a reader asks first comes first; the rest keeps its order
+  const FIRST = ["Type", "Status", "Owners", "Operator", "About its status"];
+  const rank = (f: { label: string }) => { const i = FIRST.indexOf(f.label); return i < 0 ? FIRST.length : i; };
+  facts.sort((a, b) => rank(a) - rank(b));
   return { title, subtitle, body, stats, facts, links, sourceTag, sourceUrl };
 }
 
@@ -786,7 +888,7 @@ export function cableStatusNote(doc: { count?: number; by_type?: Record<string, 
     : "";
   const ap = doc?.approximate_cables;
   const approx = ap ? ` ${ap.toLocaleString("en-US")} more cable${ap === 1 ? "" : "s"} that our map source does not chart are drawn as approximate dashed paths between published landing points (Wikidata / Wikipedia).` : "";
-  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends}${cover}${approx} Coverage skewed to Europe / NE Atlantic.`;
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: type from the cable's own tags${counts ? ` (${counts})` : ""}.${ends}${cover}${approx} Coverage skewed to Europe / NE Atlantic.`;
 }
 
 /** Status-line addition for the second and third sources, from the extra file's

@@ -30,5 +30,5 @@ test("wiring: every write of the live aircraft source updates its credit in the 
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "pages", "datamap.tsx"), "utf8");
   assert.match(src, /src\.setData\(fc\);\s+drawnMark = mark;[^\n]*\n\s+if \(id === "aircraft"\) applyFeedCredit\(src, dd\.aircraft\);/);
   assert.match(src, /applyFeedCredit\(map\.getSource\(srcId\) as [^,]+, dd\.aircraft\)/);
-  assert.match(src, /hsrc\.setData\([^\n]*\n\s+drawnMark = heldMark;[^\n]*\n\s+if \(id === "aircraft"\) applyFeedCredit\(hsrc, lastPayload\.aircraft\);/);
+  assert.match(src, /hsrc\.setData\([^\n]*\n\s+drawnMark = heldMark \?\? drawnMark;[^\n]*\n\s+if \(id === "aircraft"\) applyFeedCredit\(hsrc, lastPayload\.aircraft\);/);
 });

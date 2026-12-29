@@ -25,7 +25,9 @@ import { METRIC, getGauge, resetMetrics } from "./perfMetrics.ts";
 
 import * as satLayer from "../lib/orbital/satLayer.ts";
 import * as arcLayer from "../lib/orbital/arcLayer.ts";
+import * as groundDotLayer from "../lib/orbital/groundDotLayer.ts";
 import * as modelLayer from "../lib/orbital/modelLayer.ts";
+import * as starLayer from "../lib/orbital/starLayer.ts";
 import * as airLayer from "../lib/air/airLayer.ts";
 import * as flightTrackLayer from "../lib/air/flightTrackLayer.ts";
 import * as planCurtainLayer from "../lib/air/planCurtainLayer.ts";
@@ -177,7 +179,9 @@ test("disposeAllLayers isolates a throwing layer so one bad teardown cannot stra
 const REAL_LAYERS: [string, Record<string, unknown>][] = [
   ["satLayer", satLayer as unknown as Record<string, unknown>],
   ["arcLayer", arcLayer as unknown as Record<string, unknown>],
+  ["groundDotLayer", groundDotLayer as unknown as Record<string, unknown>],
   ["modelLayer", modelLayer as unknown as Record<string, unknown>],
+  ["starLayer", starLayer as unknown as Record<string, unknown>],
   ["airLayer", airLayer as unknown as Record<string, unknown>],
   ["flightTrackLayer", flightTrackLayer as unknown as Record<string, unknown>],
   ["planCurtainLayer", planCurtainLayer as unknown as Record<string, unknown>],
@@ -199,7 +203,9 @@ test("every real layer CLASS implements dispose()", () => {
   const classes: [string, Record<string, unknown>][] = [
     ["SatLayer", satLayer as unknown as Record<string, unknown>],
     ["ArcLayer", arcLayer as unknown as Record<string, unknown>],
+    ["GroundDotLayer", groundDotLayer as unknown as Record<string, unknown>],
     ["ModelLayer", modelLayer as unknown as Record<string, unknown>],
+    ["StarLayer", starLayer as unknown as Record<string, unknown>],
     ["AirLayer", airLayer as unknown as Record<string, unknown>],
     ["FlightTrackLayer", flightTrackLayer as unknown as Record<string, unknown>],
     ["PlanCurtainLayer", planCurtainLayer as unknown as Record<string, unknown>],
@@ -221,6 +227,7 @@ test("each declared vramBudget actually covers that layer's own stride arithmeti
   const cases: { name: string; features: number; strideFloats: number; budgetMB: number }[] = [
     // SAT_STRIDE(7) position pack + 3 velocity + 1 shape = 11 floats
     { name: "satLayer", features: satLayer.maxFeatures, strideFloats: 11, budgetMB: satLayer.vramBudget },
+    { name: "starLayer", features: starLayer.maxFeatures, strideFloats: starLayer.STAR_VERT_STRIDE, budgetMB: starLayer.vramBudget },
     { name: "airLayer", features: airLayer.maxFeatures, strideFloats: airLayer.AIR_INST_STRIDE, budgetMB: airLayer.vramBudget },
     {
       name: "flightTrackLayer",

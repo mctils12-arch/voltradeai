@@ -58,9 +58,9 @@ const vertAt = (v: Float32Array, i: number) =>
 test('one segment with altitude → trace + curtain + line quads, in that draw order', () => {
   const v = buildTrackVertices(input2(), 1.3);
   assert.equal(v.length / FT_VERT_STRIDE / FT_VERTS_PER_SEG, 3, 'three quads: trace, curtain, line');
-  // quad 0 = trace ribbon at ground + 16m (scaled by altScale)
+  // quad 0 = trace ribbon on the ground
   const t0 = vertAt(v, 0);
-  near(t0[2], 260 + TRACE_ABOVE_TERRAIN_M * 1.3, 1e-3, 'trace z = groundZ + 16·exag');
+  near(t0[2], 260 + TRACE_ABOVE_TERRAIN_M * 1.3, 1e-3, 'trace z = groundZ');
   near(t0[9], TRACE_RGBA[0], 1e-6, 'trace color #1e5fd6 (float32-packed)');
   assert.equal(t0[8], TRACE_WIDTH_PX, 'trace width 3px');
   // quad 2 = altitude line at alt·exag with 4px width
@@ -69,7 +69,7 @@ test('one segment with altitude → trace + curtain + line quads, in that draw o
   assert.equal(l0[8], ALT_LINE_WIDTH_PX, 'altitude line width 4px');
 });
 
-test('THE CURTAIN: top at altitude, bottom 40m BELOW terrain (exaggeration-aware), 34% alpha, darkened bottom', () => {
+test('THE CURTAIN: top at altitude, bottom ON the ground, 34% alpha, darkened bottom', () => {
   const exag = 1.3;
   const v = buildTrackVertices(input2(), exag);
   // quad 1 = curtain: [top_i, bottom_i, top_j, bottom_j]
@@ -77,7 +77,7 @@ test('THE CURTAIN: top at altitude, bottom 40m BELOW terrain (exaggeration-aware
   const botI = vertAt(v, 5);
   near(topI[2], 1000 * exag, 1e-3, 'curtain top = altM × exag');
   near(botI[2], 260 - CURTAIN_BELOW_TERRAIN_M * exag, 1e-3,
-    'curtain bottom = groundZ − 40·exag (BELOW terrain — the drape fix, never clamped to top)');
+    'curtain bottom = groundZ, never clamped to top');
   // wall vertices: side/dir/width all 0 (world-space quad, no rim fade)
   assert.deepEqual([topI[6], topI[7], topI[8]], [0, 0, 0]);
   // colors: top = ramp(alt) at 34% alpha; bottom = top × [.25,.28,.45], same alpha
@@ -178,7 +178,7 @@ test('tail builder emits the same layout from one from→to pair', () => {
 
 test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, wall rim exemption', () => {
   const vs = FT_VERT_SRC('/*prelude*/', '#define GLOBE');
-  assert.ok(vs.includes('vtProject3D(a_pos.xy, a_pos.z)'), 'true-altitude projection');
+  assert.ok(vs.includes('vec4 self = vtNear3D(d, a_pos.z);') && vs.includes('vec2 d = (a_pos.xy - u_way.xy) + u_way.zw;'), 'true-altitude projection');
   assert.ok(vs.includes('0.998001'), 'far-side cull constant (OCCLUSION_RADIUS²)');
   assert.ok(vs.includes('v_cull'), 'cull flagged to the fragment stage, vertices never snapped');
   assert.ok(FT_FRAG_SRC.includes('discard'), 'fragment discard');
@@ -186,7 +186,7 @@ test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, w
   const mvs = FT_MARKER_VERT_SRC('/*prelude*/', '');
   assert.ok(mvs.includes('mix(u_groundZ, u_altZ, a_altFrac)'), 'marker drop line spans ground→altitude');
   // 2026-10-13: the replay glyph follows the projected 3D path like airLayer
-  assert.ok(mvs.includes('vtProject3D(u_anchor + stepXY, baseZ + stepZ)'),
+  assert.ok(mvs.includes('vtNear3D(u_anchor + stepXY, baseZ + stepZ)'),
     'marker nose = projected path direction (heading + climb)');
   assert.ok(mvs.includes('u_climbZ * a_altFrac'), 'climb lifts the ahead point at the glyph end only');
   assert.ok(mvs.indexOf('fwd = vec2(sin(u_rot), cos(u_rot))') > mvs.indexOf('fwd = normalize(dScr)'),
@@ -238,7 +238,7 @@ test('render sets THE CRITICAL FIX GL state: depth-test OFF (2026-09-30), depth-
     createProgram: () => ({}), attachShader: () => {}, linkProgram: () => {},
     getProgramParameter: () => true, useProgram: () => {},
     getAttribLocation: () => 0, getUniformLocation: () => ({}),
-    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform4fv: () => {},
+    uniformMatrix4fv: () => {}, uniform4f: () => {}, uniform1f: () => {}, uniform2f: () => {}, uniform3f: () => {}, uniform4fv: () => {},
     createBuffer: () => ({}), bindBuffer: () => {}, bufferData: () => {},
     enableVertexAttribArray: () => {}, vertexAttribPointer: () => {}, disableVertexAttribArray: () => {},
     vertexAttrib2f: () => {}, vertexAttrib1f: () => {},
@@ -363,4 +363,15 @@ test('withoutRepaint: tail and marker updates inside it ask MapLibre for no fram
   assert.throws(() => layer.withoutRepaint(() => { throw new Error('x'); }));
   layer.setTail(null);
   assert.equal(repaints, 2, 'the hold is released even when the update throws');
+});
+
+test('colour follows the TRUE altitude when the drawn height is another datum (flat map, lifted over the mesh)', () => {
+  const a = buildTrackVertices(input2({ altMin: 0, altMax: 12500, colorAltM: new Float32Array([10000, 10000]) }), 1);
+  const want = altRampColor(10000, 0, 12500);
+  for (const q of [4, 6, 8, 10]) near(vertAt(a, q)[9], want[0], 1e-6, 'curtain tops and line at both ends');
+  near(vertAt(a, 4)[2], 1000, 1e-3, 'the drawn height is untouched');
+  const tail = { fromMercX: 0.2, fromMercY: 0.4, fromAltM: 900, fromGroundZ: 0, toMercX: 0.2001, toMercY: 0.4, toAltM: 900, toGroundZ: 0, altMin: 0, altMax: 12500 };
+  const t = buildTailVertices({ ...tail, fromColorAltM: 10000, toColorAltM: 10000 }, 1);
+  near(vertAt(t, 4)[9], want[0], 1e-6, 'the live tail has the curtain\'s colour: no seam at the last fix');
+  near(vertAt(buildTailVertices(tail, 1), 4)[9], altRampColor(900, 0, 12500)[0], 1e-6, 'without it: the drawn height, as before');
 });

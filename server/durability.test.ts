@@ -18,7 +18,9 @@ const SERVER = path.dirname(fileURLToPath(import.meta.url));
 const TMP_BY_DESIGN: Record<string, string> = {
   "routes.ts": "CBOE universe cache at /tmp (regenerable); all archive writes route through archiveBaseDir()/DATA_DIR",
   "bot.ts": "/tmp scratch JSON handed to spawned python and removed immediately (IPC); state writes use /data/voltrade with /tmp local fallback",
+  "glmLightning.ts": "satellite lightning granules downloaded into a fresh os.tmpdir() folder, handed to the python decoder and removed in the same poll (finally rmSync); the decoded flashes live in memory with a short window and refill from NOAA's bucket",
   "aeroCharts.ts": "FAA chart tile read-through cache: byte-capped LRU under os.tmpdir(), wiped at boot and refilled from the FAA service on demand (regenerable); deliberately NOT the nearly-full /data volume — the durable tier is R2 when configured",
+  "pageRelease.ts": "the files of a newer page, under os.tmpdir(), wiped at boot and taken again from the page server at the first look (regenerable; each is checked against its hash). Without them the server shows the page it was built with",
 };
 
 // Modules that choose NO path of their own: they write only beside a file

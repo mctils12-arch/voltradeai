@@ -28,11 +28,13 @@ import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { cityTilesHandler } from "./cityTiles";
+import { cityPhotoHandler } from "./cityPhotos";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
+import { pageVersion } from "./pageRelease";
 import {
   archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
@@ -41,8 +43,12 @@ import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
 import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
+import { trackedForVisitors, trackedOwnerOnly } from "./trackedAccess";
+import { dayTraceSource } from "./dayTraceSource";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { holdUnlistedPlan } from "./filedPlanPrivacy";
+import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
@@ -51,7 +57,11 @@ import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { registerPastSkyRoutes } from "./skyRoutes";
+import { bootSkyNight } from "./skyNight";
+import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
+import { registerArrivalRoutes, startArrivalLog } from "./arrivalLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
 import { nearestAirport } from "./airportsIndex";
@@ -66,18 +76,20 @@ import { registerReplayChokepointsRoute } from "./replayChokepoints";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
-import { registerProcedureRoutes } from "./procedures";
+import { cifpAirport, registerProcedureRoutes } from "./procedures";
 import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
+import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
+import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
-import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, aisSize, aisHeading, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
@@ -120,7 +132,12 @@ import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
+import { registerStormReportRoutes } from "./spcReports";
+import { registerHurricaneRoutes } from "./nhcStorms";
+import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
+import { createGoesBelts } from "./goesBelts";
+import { createMetopBelts } from "./metopBelts";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
 import { bootCensusPoll, latestImports, censusEnabled } from "./censusImports";
@@ -142,7 +159,8 @@ import { latestCancerRates, countyFipsAt } from "./cdcCancer";
 import { bootEuLoadPoll, latestLoad, euLoadEnabled } from "./euLoad";
 import { bootEuGenerationMixPoll, latestGenMix, euGenerationMixEnabled } from "./euGenerationMix";
 import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPricesEnabled } from "./euDayAheadPrices";
-import { bootAirQualityPoll, latestAirQuality, airQualityEnabled } from "./airQuality";
+import { bootAirQualityExpiry, currentAirQuality, airQualityEnabled, AQ_ATTRIBUTION } from "./airQuality";
+import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
 import { bootOccPoll, latestOcc } from "./occVolume";
@@ -156,6 +174,7 @@ import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
+import { registerFirePerimeterRoutes } from "./firePerimeters";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -203,8 +222,9 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
+import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -222,12 +242,22 @@ import { bootEuMacroPoll, latestEuMacro } from "./euMacro";
 import { bootQuakesPoll, latestQuakes } from "./usgsQuakes";
 import { bootVolcanoesPoll, latestVolcanoAlerts } from "./usgsVolcanoes";
 import { bootBuoysPoll, latestBuoys } from "./ndbcBuoys";
+import { registerAirportWxRoutes } from "./airportWx";
+import { registerTideRoutes } from "./coopsTides";
+import { registerSnotelRoutes } from "./snotelStations";
 import { bootMidasPoll, latestMidas } from "./secMidas";
 import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { flightRestrictionHistoryAnswer } from "./swimCapture";
 import { bootPolarImagery, registerPolarImageryRoutes } from "./polarImagery";
+import { createAccountSessions } from "./accountSession";
+import { createAccountProfile } from "./accountProfile";
+import { accountGate } from "./accountGate";
+import { countLimiter, ipOf } from "./accountGuards";
+import { checkDiagToken } from "./diag";
+import { registerPublicGlobe } from "./publicGlobe";
+import { createPlaneKeys, registerPlaneKeyRoutes } from "./planeKey";
 
 const execAsync = promisify(exec);
 
@@ -273,7 +303,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // to live trading would show stale paper data on the dashboard forever.
   const ALPACA_BASE_URL = process.env.ALPACA_BASE_URL || "https://paper-api.alpaca.markets";
 
+  // ACCOUNTS (owner, 2026-12-28): everything but the front and information pages needs an
+  // account. Order matters: a kept device gets its day's session back, then the auth routes
+  // with their guards, then the gate, then every data route (and the files, static.ts).
+  const accounts = createAccountSessions(db);
+  const profiles = createAccountProfile(db, accounts);
+  const HOUR = 3600_000;
+  app.use(accounts.reopen);
+  app.use("/api/auth/login", accounts.keepOnSignIn);
+  app.use("/api/auth/logout", accounts.forgetOnSignOut);
+  // each new account sends a welcome e-mail, so a flood of them would use up the day's
+  // e-mails and stop password resets: a cap per visitor and one for the whole site
+  app.use("/api/auth/register", profiles.signUpGuard, countLimiter({ max: 10, windowMs: HOUR }, ipOf), countLimiter({ max: 60, windowMs: HOUR }, () => "all"));
+  app.use("/api/auth/reset-confirm", profiles.resetGuard);
   registerAuthRoutes(app);
+  const planeKeys = createPlaneKeys(db); // the Plane Tracker app on the owner's phone (planeKey.ts)
+  app.use(accountGate({
+    planeKey: planeKeys.check,
+    signedIn: (req) => accounts.accountOf(req) !== null,
+    operator: (req) => { const t = req.headers["x-diag-token"]; return typeof t === "string" && checkDiagToken(process.env, t); },
+    version: pkgVersion,
+  }));
+  profiles.register(app);
+  registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
   registerBotRoutes(app);
 
   // ── Watchlist persistence ─────────────────────────────────────────────────
@@ -347,10 +399,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "analyze.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`analyze ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -360,6 +412,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -385,10 +438,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "insights.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`insights ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 90000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -398,6 +451,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -442,10 +496,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const cwd = path.resolve(process.cwd(), "alphadesk");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
         `python3 -m alphadesk "${ticker.toUpperCase()}" --json ${taxFlags.join(" ")}`.trim(),
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -455,6 +509,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -485,6 +540,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
   app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
+  // The openly licensed photos on the 3D city's walls (server/cityPhotos.ts): fetched once, then ours to serve.
+  app.get("/city3d-photo/:id.webp", cityPhotoHandler());
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
   // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
@@ -541,8 +598,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // (new layer rows) while still running an old bundle (no effects for
     // them) — pill flips, label stays "off", nothing renders (the
     // 2026-07-04 production desync). The client compares against its
-    // baked-in version and tells the user to reload.
-    res.json({ layers: freshLayers, server_version: pkgVersion });
+    // baked-in version and tells the user to reload. page_version is what that
+    // comparison uses: page files can be newer than this server (server/pageRelease.ts).
+    res.json({ layers: freshLayers, server_version: pkgVersion, page_version: pageVersion() });
   });
 
   // Live aircraft overlay (RAW) — community ADS-B chain, THREE deep
@@ -605,10 +663,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // key, a lazy singleton subscriber keeps an in-memory latest-positions map
   // (US coastal boxes, PositionReports only), pruned for staleness and
   // capped in size. The frontend polls this route only (boundary rule).
-  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null }> = new Map();
+  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null; hdg?: number | null }> = new Map();
   // Static data (ship type, destination) arrives in separate AIS messages —
   // kept in a side map and merged into position reads.
-  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null }> = new Map();
+  const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null; len?: number | null; beam?: number | null }> = new Map();
   let vesselSocket: WSClient | null = null;
   let vesselSocketUp = 0;
   // frame-visibility diagnostics (repair 2026-08-11): the Aug-5 outage was
@@ -650,10 +708,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // never write an older fix over a newer one (aisstream may hold a newer fix of this ship)
         if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
+          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus, hdg: f.hdg,
         });
         if (f.name || f.shiptype != null || f.destination) {
-          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name });
+          vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name, len: f.len, beam: f.beam });
         }
       }
       backoffClear("digitraffic-ais");
@@ -681,6 +739,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         shiptype: s.shiptype ?? held?.shiptype ?? null,
         destination: s.destination ?? held?.destination ?? null,
         name: s.name ?? held?.name ?? null,
+        len: held?.len ?? null, beam: held?.beam ?? null,
       });
       boundVesselMaps();
     },
@@ -746,6 +805,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
               shiptype: s.Type ?? null,
               destination: (s.Destination || "").trim() || null,
               name: (s.Name || meta.ShipName || "").trim() || null,
+              ...aisSize(s.Dimension?.A, s.Dimension?.B, s.Dimension?.C, s.Dimension?.D),
             });
             boundVesselMaps();
             return;
@@ -762,9 +822,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           if (lat == null || lon == null) return;
           vesselPositions.set(mmsi, {
             lat, lon,
-            sog: pos.Sog ?? null, cog: pos.Cog ?? null,
+            sog: aisSog(pos.Sog), cog: aisCog(pos.Cog),
             name: String(meta.ShipName || "").trim() || mmsi,
-            at: Date.now(), ns: pos.NavigationalStatus ?? null,
+            at: Date.now(), ns: pos.NavigationalStatus ?? null, hdg: aisHeading(pos.TrueHeading),
           });
           boundVesselMaps();
         } catch {}
@@ -939,7 +999,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // The tracked tails' PERMANENT, capped flight log (owner 2026-11-17; server/trackedPlaneLog.ts):
   // every fix any path receives for a tracked tail, written once, off the fix bus.
   const trackedLog = startTrackedPlaneLog({ tracked: () => trackedPoller.getRegistry().planes });
-  app.get("/api/data/aircraft/tracked", async (_req, res) => {
+  app.get("/api/data/aircraft/tracked", trackedForVisitors, async (_req, res) => {
     const r = trackedPoller.getRegistry();
     const trackedPacing = trackedPoller.pacing();
     const trackedBackup = trackedPoller.backupStatus();
@@ -969,18 +1029,20 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // 2026-11-19: the same planes are also asked of adsb.fi by hex, in a loop of
       // its own (server/trackedBackup.ts); poll_s / pacing / cycles above are adsb.lol's
       backup: trackedBackup,
+      // 2026-12-28: how adsb.lol last answered for a whole-day track (the 15-minute backfill)
+      day_trace: dayTraceSource.status(),
       source: trackedSourceText(trackedBackup),
       note: "tracked tails are archived continuously whenever they broadcast — no viewer required; last_seen null = never seen since tracking began. last_seen / last_pos are a real position fix; heard / last_heard say the provider heard the transponder (heard.has_position false = altitude and ground speed only, no position yet)" + TRACKED_PROVIDER_NOTE,
     });
   });
-  app.post("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.post("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     const ok = trackedPoller.mutate((r) => addTracked(r, reg));
     if (!ok) return res.status(409).json({ error: `tracked list is full (${TRACKED_CAP}) — remove one first` });
     res.json({ ok: true, reg, planes: trackedPoller.getRegistry().planes });
   });
-  app.delete("/api/data/aircraft/tracked/:reg", (req, res) => {
+  app.delete("/api/data/aircraft/tracked/:reg", trackedOwnerOnly, (req, res) => {
     const reg = normalizeReg(req.params.reg);
     if (!reg) return res.status(400).json({ error: "invalid tail number" });
     trackedPoller.mutate((r) => removeTracked(r, reg));
@@ -1007,13 +1069,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
   const globalAircraft = registerGlobalAircraftRoutes(app); // FLIGHT PROGRAM B1: GET /api/data/aircraft/global (sweep + snapshot, server/globalAircraft.ts)
+  // GET /api/public/globe: the front page's Earth, open to all and thinned (server/publicGlobe.ts)
+  registerPublicGlobe(app, {
+    aircraft: () => globalAircraft.snapshot.rows({}),
+    vessels: () => (vesselStreamEnabled() ? buildVesselSnapshot(vesselPositions, vesselStatics, expandBbox1dp(-85, 85, -180, 180), Date.now()).vessels : []),
+    sites: () => (datacoreSites as { sites?: { lat: number; lon: number; category?: string }[] }).sites ?? [],
+  });
   // GET /api/data/aircraft/find?q= — one plane, anywhere: live / heard / last_seen / unknown (server/aircraftFind.ts)
   registerAircraftFindRoute(app, {
     snapshot: globalAircraft.snapshot,
     tracked: () => trackedPoller.getRegistry().planes,
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
-    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
+    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c), Date.now, holdUnlistedPlan), // a not-live tail's FAA-filed plan + ETA (never LADD)
+  });
+  // GET /api/data/aircraft/filed/:ident — the FAA-filed route and times of an aircraft with no signal (server/filedRoute.ts)
+  registerFiledRoute(app, {
+    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), hold: holdUnlistedPlan, cifp: () => getFlightPlanContext().cifp?.() ?? null,
   });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)
@@ -1023,6 +1095,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
+  // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
+  registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));
+  // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —
@@ -1300,6 +1377,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // scrubbed reason, /status reports the last root attempt, and the proxy
   // forwards Google's caching headers. The audit line goes to audit_log.
   registerArgoRoutes(app);
+  registerSalinityRoutes(app);
   registerTiles3dRoutes(app, {
     ownerGate: requireOwner,
     audit: (type, message) => {
@@ -1443,8 +1521,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
-      res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");
-      res.json(s);
+      const feeds_saved = feedsWithSavedData();
+      res.set("Cache-Control", s.observations === null || feeds_saved === null ? "no-store" : "public, max-age=300");
+      res.json({ ...s, feeds_saved });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
@@ -1480,6 +1559,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ kind: "raw", source: "Natural Earth 1:110m admin-0 (public domain)", ...(LAZY_TABLES.boundariesAdmin0.get() as any) });
   });
 
+  // State/province borders (RAW; Natural Earth 1:50m admin-1 lines, PUBLIC
+  // DOMAIN — sprint W3 2026-07-17). Same self-hosted slim-compile pattern
+  // (376KB, scripts/boundaries_admin1_build.py). Day-cached, fetched only
+  // when the layer is enabled (zero-cost-when-off).
   // Celestial catalog RELAY (human-approved mirror, 2026-07-18): CelesTrak
   // firewalls Railway egress (R17), so the celestial-catalog-mirror GitHub
   // workflow publishes the catalogs to this repo's celestial-catalog-data
@@ -1524,6 +1607,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   app.get("/api/data/orbital/catalog", (_req, res) => void relayCatalog("gp_active.json", "application/json", res));
   app.get("/api/data/orbital/satcat", (_req, res) => void relayCatalog("satcat.csv", "text/csv", res));
+
+  app.get("/api/data/boundaries_admin1", (_req, res) => {
+    res.set("Cache-Control", "public, max-age=86400");
+    res.json({ kind: "raw", source: "Natural Earth 1:50m admin-1 (public domain)", ...(LAZY_TABLES.boundariesAdmin1Lines.get() as any) });
+  });
 
   // Live trains overlay (RAW) — Finland Digitraffic (CC BY 4.0) + Norway
   // Entur (NLOD); mapping in server/trainsFeed.ts (pure, unit-tested).
@@ -1756,6 +1844,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
   // disables.
   bootGtrendsArchive();
+  bootSkyNight(); // off unless SKY_NIGHT=1: yesterday's recorded sky, nightly (server/skyNight.ts)
   // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.
@@ -1827,6 +1916,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     res.json(buildFiresResponse(hit.detections, req.query.bbox, hit.at));
   });
+  // NIFC WFIGS current fire perimeters (keyless), paired with FIRMS above
+  registerFirePerimeterRoutes(app);
 
   // USGS real-time earthquakes (RAW, M2.5+, global, rolling 24h) — free-data
   // pipeline build (EDGE DOCTRINE #1: build data, don't buy it). US
@@ -1881,6 +1972,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // government public domain, keyless, single global file — boots eagerly,
   // no key gate needed (see server/ndbcBuoys.ts). Map layer shipped
   // 2026-07-11 — see datamap.tsx's "buoys" layer effect + datacore/layers.json.
+  // NRCS SNOTEL snow-depth map layer (snow_depth; RAW, provisional; hourly poll, server/snotelStations.ts)
+  registerSnotelRoutes(app);
   bootBuoysPoll();
   app.get("/api/data/buoys", (_req, res) => {
     const hit = latestBuoys();
@@ -1899,6 +1992,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
+
+  // AWC METAR/TAF for every reporting airport (RAW; server/airportWx.ts — bulk cache, one poll per server per 5 min).
+  registerAirportWxRoutes(app);
+
+  // NOAA CO-OPS water-level gauges: observed vs predicted tide (RAW; server/coopsTides.ts — slow per-server sweep).
+  registerTideRoutes(app);
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is
@@ -2063,6 +2162,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (registry + icons + legend) ships as its own [PRODUCT] PR per the
   // legend same-PR rule. Boots eagerly.
   bootUsgsPoll();
+  // Nationwide extension (every USGS real-time gage; the corridor above is its filter).
+  registerRiverGaugesNational(app);
   app.get("/api/data/rivergauges", (_req, res) => {
     const hit = latestGauges();
     if (!hit) {
@@ -2084,7 +2185,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // official warnings displayed as-is with attribution, no predictive
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
+  registerStormReportRoutes(app); // SPC storm reports + Day 1 outlook: GET /api/data/storm-reports (server/spcReports.ts, one SPC poll per server)
+  registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
+  // NOAA GOES GLM lightning flashes (keyless; polls only while in use)
+  registerLightningRoutes(app);
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
     if (!hit) {
@@ -2134,6 +2239,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         (quiet ? "; newest event is over " + METEORS_QUIET_AFTER_DAYS + " days old — sparse feed, not an outage" : ""),
       events: snap.events,
     });
+  });
+  // the radiation belts as three satellites count them; asks NOAA at most every 10 min (GOES) and 6 h (MetOp), only while someone has the layer on
+  const readGoesBelts = createGoesBelts(fetch), readMetopBelts = createMetopBelts(fetch);
+  app.get("/api/data/spaceweather/belts", async (_req, res) => {
+    const [r, metop] = await Promise.all([readGoesBelts(), readMetopBelts()]);
+    res.set("Cache-Control", r.error || metop.error ? "no-store" : "public, max-age=300");
+    res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov); NOAA NCEI, POES/MetOp Radiation Belt Indices (data.ngdc.noaa.gov). US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km; metop = that day's counts as times each satellite's own median day over the last year", ...r, metop });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
     const hit = latestSpaceWeather();
@@ -2736,29 +2848,32 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
-  // Google Air Quality (RAW — strategic-site AQI/PM2.5/NO2 archive; key-gated
-  // on GOOGLE_MAPS_API_KEY, activates on API-enable). Serves the poller's
-  // cache only (event-loop rule); never fetches on request. Free-tier budget
-  // guard in the module keeps polling under 150 calls/day.
-  bootAirQualityPoll();
-  app.get("/api/data/air-quality", (_req, res) => {
+  // EPA AirNow monitors map layer (air_monitors; RAW, preliminary; hourly poll, server/airNowMonitors.ts)
+  registerAirNowRoutes(app);
+  // Google Air Quality (RAW — strategic-site AQI/PM2.5/NO2; key-gated on
+  // GOOGLE_MAPS_API_KEY, works by itself once the API is enabled). Google lets
+  // a reading be kept one hour, so nothing is archived and browsers must not
+  // cache it either. A request refreshes the readings when they are about to
+  // lapse: one shared refresh at a time, inside the module's daily call cap.
+  bootAirQualityExpiry();
+  app.get("/api/data/air-quality", async (_req, res) => {
+    res.set("Cache-Control", "no-store");
     if (!airQualityEnabled()) {
       return res.json({ kind: "raw", enabled: false, reason: "GOOGLE_MAPS_API_KEY not set", awaiting_key: true, count: 0, sites: [] });
     }
-    const hit = latestAirQuality();
+    const hit = await currentAirQuality();
     if (!hit) {
-      return res.json({ kind: "raw", source: "Google Air Quality API", attribution: "Air quality data \u00a9 Google", warming_up: true, count: 0, sites: [] });
+      return res.json({ kind: "raw", source: "Google Air Quality API", attribution: AQ_ATTRIBUTION, warming_up: true, count: 0, sites: [] });
     }
-    res.set("Cache-Control", "public, max-age=1800");
     res.json({
       kind: "raw",
       source: "Google Maps Platform Air Quality API (current conditions)",
-      attribution: "Air quality data \u00a9 Google",
+      attribution: AQ_ATTRIBUTION,
       time: hit.at,
       awaiting_enable: hit.awaiting_enable,
       note: hit.awaiting_enable
-        ? "Air Quality API is not yet enabled on the GCP project — enable it in the Google Cloud console; readings populate on the next poll"
-        : "latest current-conditions reading per strategic site; universal + US EPA AQI, PM2.5/NO2; archived over time (Google exposes only 30d history)",
+        ? "Air Quality API is not enabled on the Google Cloud project — once it is, readings return within ten minutes of the next look"
+        : "current conditions per strategic site; universal + US EPA AQI, PM2.5/NO2; held for one hour and not saved, as Google's terms require",
       budget: hit.budget,
       count: hit.readings.length,
       sites: hit.readings,
@@ -2767,8 +2882,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // CelesTrak GP satellite element sets (RAW overlay — ANALYST CONSOLE W2,
-  // keyless; licensing verified 2026-07-07: freely available, courtesy
-  // limits enforced in the module — 6h/group vs the 2h update cycle).
+  // keyless; licensing verified 2026-07-07: freely available). In production
+  // they come from our 6-hourly copy, not CelesTrak (server/satellites.ts).
   // Serves the poller's cache only (event-loop rule); never fetches here.
   bootSatellitesPoll();
   app.get("/api/data/satellites", (req, res) => {
@@ -4215,7 +4330,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Waitlist capture (/developers) — email only, no billing, "coming soon".
   // The monetization tripwire stays untripped: no pricing enablement here.
   app.post("/api/waitlist", (req, res) => {
-    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers"));
+    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers").slice(0, 40));
     if (result === "invalid") return res.status(400).json({ ok: false, error: "valid email required" });
     res.json({ ok: true, status: result });
   });
@@ -6568,14 +6683,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk taxes --payload "${payload}"`,
         { timeout: 30000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from tax engine." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[tax] estimate error:", err?.message || err);
       return res.status(500).json({ error: "Tax estimate failed." });
     }
@@ -6594,14 +6710,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk plan --payload "${payload}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from planner." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[plan] error:", err?.message || err);
       return res.status(500).json({ error: "Trade plan failed." });
     }
@@ -6622,10 +6739,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "etf_analyzer.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`etf ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 180000, maxBuffer: 1024 * 1024 * 4 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -6635,6 +6752,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -6765,9 +6883,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 'broken' if any fails. Hit this after a deploy to confirm the new code
   // is actually running (vs the old version still cached).
   //
-  // Unlike ml-diagnostics, this endpoint is NOT gated by DEBUG_ENABLED
-  // because it exposes no secrets — just describes which code is running.
-  app.get("/api/bot/system-status", async (_req, res) => {
+  // Owner only since 2026-12-27: it starts a Python process and names files.
+  app.get("/api/bot/system-status", requireOwner, async (_req, res) => {
     const scriptPath = path.resolve(process.cwd(), "system_status.py");
     try {
       const { stdout } = await execAsync(
@@ -6993,10 +7110,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }
 
   // Today's filled orders with P/L enrichment
-  app.get("/api/trades/today", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/today", requireOwner, async (req, res) => {
     try {
       const tradingDayStart = getTradingDayStart();
 
@@ -7095,10 +7209,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open orders
-  app.get("/api/orders/open", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/orders/open", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=open&limit=200`,
@@ -7116,10 +7227,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open positions
-  app.get("/api/positions", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/positions", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/positions`,
@@ -7137,10 +7245,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Intraday Shorts Dashboard API (v1.0.27) ─────────────────────────────
-  app.get("/api/shorts/dashboard", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/shorts/dashboard", requireOwner, async (req, res) => {
     try {
       const { stdout } = await execAsync(
         `python3 -c "import sys; sys.path.insert(0,'.'); from intraday_shorts import get_dashboard_data; import json; print(json.dumps(get_dashboard_data()))"`,
@@ -7160,10 +7265,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Trade History (filled orders from Alpaca) ──────────────────────────
-  app.get("/api/trades/history", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/history", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=filled&limit=50&direction=desc`,
@@ -7261,7 +7363,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // NOTE: /api/bot/performance is registered in bot.ts — removed duplicate here
 
 // ── ML Model Status & Toggle ──────────────────────────────────────────────
-  app.get("/api/ml/status", async (_req, res) => {
+  app.get("/api/ml/status", requireOwner, async (_req, res) => {
     try {
       const { exec } = await import("child_process");
       const { promisify } = await import("util");
@@ -7279,10 +7381,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/toggle", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/toggle", requireOwner, async (req, res) => {
     try {
       const enabled = !!(req.body?.enabled);
       const action = enabled ? "enable" : "disable";
@@ -7296,10 +7395,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/retrain", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/retrain", requireOwner, async (req, res) => {
     try {
       res.json({ status: "started", message: "ML retrain started in background" });
       const { exec } = await import("child_process");

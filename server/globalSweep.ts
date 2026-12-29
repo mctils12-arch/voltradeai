@@ -55,7 +55,7 @@
 // BANDWIDTH (politeness, measured sizes): type lane ≈ one full world pass
 // per minute ≈ 1 MB compressed ≈ 1.4 GB/day; disc lane at 0.15 req/s ×
 // ~25 KB ≈ 0.3 GB/day. Comparable to one browser left open on
-// globe.adsb.lol; halve the type lane with GLOBAL_SWEEP_TYPE_REFRESH_S=120.
+// adsb.lol's map; halve the type lane with GLOBAL_SWEEP_TYPE_REFRESH_S=120.
 
 import { mapPointAircraft } from "./aircraftTiling";
 import { ADSB_LOL_UA, adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
@@ -202,8 +202,14 @@ export class SweepScheduler {
   private interest: { bbox: BBox; at: number }[] = [];
   private viewportDiscs: { lat: number; lon: number; radiusNm: number; at: number }[] = [];
   creditedTotal = 0;
+  /** what an empty disc still weighs (see discScore) */
+  private readonly weightK: number;
+  /** how long a disc whose last answer held no aircraft may go unvisited */
+  private readonly emptyMaxAgeMs: number;
 
-  constructor(plan: PlanDisc[], opts: { now: number; typeRefreshMs?: number; types?: string[] }) {
+  constructor(plan: PlanDisc[], opts: { now: number; typeRefreshMs?: number; types?: string[]; weightK?: number; emptyMaxAgeMs?: number }) {
+    this.weightK = opts.weightK ?? DISC_WEIGHT_K;
+    this.emptyMaxAgeMs = opts.emptyMaxAgeMs ?? MAX_DISC_AGE_MS;
     this.typeRefreshMs = opts.typeRefreshMs ?? DEFAULT_TYPE_REFRESH_S * 1000;
     // first pass: pretend every disc was last seen long ago, weighted by
     // its mask prior — dense regions are visited first
@@ -254,9 +260,9 @@ export class SweepScheduler {
 
   discScore(s: DiscState, now: number): number {
     const age = Math.max(0, now - s.lastAt);
-    let score = age * Math.sqrt(Math.max(0, s.residual) + DISC_WEIGHT_K);
+    let score = age * Math.sqrt(Math.max(0, s.residual) + this.weightK);
     if (this.inInterest(s.disc, now)) score *= INTEREST_BOOST;
-    if (age > MAX_DISC_AGE_MS) score *= 1000; // nothing goes unvisited forever
+    if (age > (s.residual > 0 ? MAX_DISC_AGE_MS : this.emptyMaxAgeMs)) score *= 1000; // nothing goes unvisited forever
     return score;
   }
 
