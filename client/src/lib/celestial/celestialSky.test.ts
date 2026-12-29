@@ -23,6 +23,7 @@ import {
   magnitudePointScale,
   glareIntensity,
   discRadiusOnSphere,
+  bodyCanShow,
   eclipticPath,
   bodySkyPath,
   skyPosition,
@@ -524,4 +525,75 @@ test("mount wires webglcontextlost: preventDefault + renderFailed latch + parent
   });
   assert.doesNotThrow(() => listeners["webglcontextlost"]({ preventDefault: () => {} }), "handler swallows parent errors");
   assert.doesNotThrow(() => handle2.dispose());
+});
+
+// ── an empty sky costs nothing (2026-12-29) ─────────────────────────────────
+test("bodyCanShow never says no to a body that a corner of the frame can see", () => {
+  const norm = (v: number[]) => { const l = Math.hypot(...v); return v.map((x) => x / l) as [number, number, number]; };
+  for (const el of [-70, -28, -10, 0, 25, 60]) for (const fov of [20, 36.87, 60]) for (const aspect of [0.5, 1.33, 2.32]) {
+    const look = directionVector(40, el);
+    const refUp = Math.abs(look[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const right = norm([look[1] * refUp[2] - look[2] * refUp[1], look[2] * refUp[0] - look[0] * refUp[2], look[0] * refUp[1] - look[1] * refUp[0]]);
+    const up = [right[1] * look[2] - right[2] * look[1], right[2] * look[0] - right[0] * look[2], right[0] * look[1] - right[1] * look[0]];
+    const t = Math.tan(fov * Math.PI / 360);
+    for (const x of [-1, -0.4, 0, 0.7, 1]) for (const y of [-1, 0, 0.5, 1]) {
+      const d = norm([0, 1, 2].map((k) => look[k] + right[k] * x * t * aspect + up[k] * y * t));
+      assert.ok(bodyCanShow(look, d, 0, fov, aspect), `el ${el} fov ${fov} aspect ${aspect} at ${x},${y}`);
+    }
+  }
+  assert.equal(bodyCanShow(directionVector(40, -28), directionVector(220, 30), discRadiusOnSphere(0.53), 36.87, 2.32), false, "behind the camera");
+});
+
+test("celestialSky: an empty sky is cleared once and hidden, comes back when a body does, and the page's size is asked only when it changed", () => {
+  const fake = makeFakeGl();
+  let sizeReads = 0, nameReads = 0, onSize: (() => void) | null = null;
+  fake.gl.getExtension = () => { nameReads++; return null; };
+  const canvasStub = {
+    style: {} as Record<string, string>, className: "", width: 0, height: 0,
+    get clientWidth() { sizeReads++; return 1280; }, clientHeight: 551,
+    getContext: () => fake.gl, remove() { /* noop */ },
+  };
+  const container = {
+    ownerDocument: { hidden: false, createElement: () => canvasStub, addEventListener() {}, removeEventListener() {} } as unknown as Document,
+    clientWidth: 1280, clientHeight: 551, appendChild() {},
+  } as unknown as HTMLElement;
+  const G = globalThis as Record<string, unknown>;
+  const orig = [G.requestAnimationFrame, G.cancelAnimationFrame, G.ResizeObserver];
+  let frame: () => void = () => {};
+  G.requestAnimationFrame = (cb: () => void) => { frame = cb; return 1; };
+  G.cancelAnimationFrame = () => {};
+  G.ResizeObserver = class { constructor(cb: () => void) { onSize = cb; } observe() {} disconnect() {} };
+  try {
+    // noon over New York in summer: the sun stands high in the south
+    const time = Date.parse("2026-06-21T17:00:00Z");
+    const sun = celestialState(time, 40.7, -74)[0];
+    let el = 65 - 90; // the map tilted 65: the frame ends below the horizon
+    const handle = mountCelestialSky(container, {
+      getView: () => ({ timeMs: time, observerLatDeg: 40.7, observerLonDeg: -74, lookAzDeg: sun.azDeg, lookElDeg: el, fovDeg: 36.87 }),
+    });
+    assert.equal(handle.getRenderFailed(), false);
+    assert.equal(canvasStub.style.visibility, "hidden");
+    const c0 = fake.clearCalls(), s0 = sizeReads;
+    for (let i = 0; i < 20; i++) frame();
+    assert.equal(fake.clearCalls(), c0, "nothing is drawn while nothing shows");
+    el = sun.elDeg;
+    for (let i = 0; i < 5; i++) frame();
+    assert.equal(canvasStub.style.visibility, "", "the sun is in the picture again");
+    assert.equal(fake.clearCalls(), c0 + 5, "and is drawn on every frame");
+    el = -25; frame();
+    assert.equal(canvasStub.style.visibility, "hidden");
+    assert.equal(fake.clearCalls(), c0 + 6, "cleared once on the way out");
+    handle.setPathsVisible(true);
+    assert.equal(canvasStub.style.visibility, "", "the paths switch always draws");
+    assert.equal(sizeReads, s0, "26 frames, no new size asked");
+    onSize!();
+    assert.ok(sizeReads > s0, "a new size is read when the page says so");
+    assert.equal(nameReads, 1, "the chip's name is asked once");
+    handle.dispose();
+  } finally {
+    [G.requestAnimationFrame, G.cancelAnimationFrame, G.ResizeObserver] = orig;
+    if (orig[0] === undefined) delete G.requestAnimationFrame;
+    if (orig[1] === undefined) delete G.cancelAnimationFrame;
+    if (orig[2] === undefined) delete G.ResizeObserver;
+  }
 });
