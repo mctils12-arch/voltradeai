@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { CLEARANCE, cameraDistanceM, clearanceM, installTerrainCamera, liftCamera, underCamera, type CameraPose } from "./terrainCamera";
+import { CLEARANCE, cameraDistanceM, clearanceM, installTerrainCamera, liftCamera, patchFarPlane, underCamera, type CameraPose } from "./terrainCamera";
 
 const RAD = Math.PI / 180;
 /** the live view that filled the screen with stripes: Grand Canyon, 2026-12-27 */
@@ -161,6 +161,29 @@ test("on release of a drag over relief the globe's own transform takes the corre
   round.recalculateZoomAndCenter();
   assert.equal(round.own, "old", "the round globe keeps MapLibre's own behaviour");
   off();
+});
+
+test("with the time bar open the ground is drawn to the horizon at any tilt, on the installed MapLibre's own transform", async () => {
+  const { GlobeTransform, LngLat } = await import("./orbital/mapTransformForTests.ts");
+  type T = InstanceType<typeof GlobeTransform> & { farZ: number; nearZ: number; cameraToCenterDistance: number; setTransitionState(t: number, e: number): void };
+  const far = (pitch: number, bottom: number, top = 0) => {
+    const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 85 }) as T;
+    tr.resize(1280, 551); tr.setTransitionState(0, 0); tr.setZoom(18.4); tr.setCenter(new LngLat(-80.94, 35.21)); tr.setPitch(pitch);
+    tr.setPadding({ top, bottom, left: 704, right: 0 });
+    return tr.farZ / tr.cameraToCenterDistance;
+  };
+  const open = [70, 80, 84].map((p) => far(p, 199)), shut = [70, 80, 84].map((p) => far(p, 0)), low = far(80, 0, 150);
+  open.forEach((f, i) => assert.ok(f < shut[i] / 3, `tilt ${[70, 80, 84][i]}: ${f} against ${shut[i]}`));
+  assert.ok(open[2] < shut[2] / 8, "MapLibre as installed; when this fails it is fixed there and patchFarPlane can go");
+  assert.equal(patchFarPlane(new GlobeTransform({})), true);
+  assert.equal(patchFarPlane(new GlobeTransform({})), true, "once is enough");
+  [70, 80, 84].forEach((p, i) => {
+    assert.ok(Math.abs(far(p, 199) / shut[i] - 1) < 1e-9, `tilt ${p}: as far as with the bar closed`);
+    assert.equal(far(p, 0), shut[i]);
+  });
+  assert.equal(far(80, 0, 150), low, "a middle moved down is MapLibre's own");
+  assert.equal(patchFarPlane({}), false);
+  assert.equal(patchFarPlane(null), false);
 });
 
 // PINS: the five faults, as the installed build still has them. When an

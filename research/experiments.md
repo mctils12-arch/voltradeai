@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-28 (map sweep, second Chrome round; 19:46 ET) [REPAIR] — Small jets are called jets, and the camera, landing and height line repairs seen in Chrome (client/src/lib/mapIcons.ts)
+FOUND in Chrome: a Phenom 300's card said "Turboprop" and it had the propeller mark on the flat map. Types missing from the short code patterns fell to their weight category, where every aircraft of 15,500 to 75,000 lb is a "turboprop"; the PC-24 was listed as one outright, a Vision Jet came out as a piston plane. Now exact codes come first (255 in four lists), then the old patterns, then the category. 12,000 planes: 1.1 ms before and after.
+SEEN IN CHROME (this branch's build on live data, 1280 x 551): Denver parked A321neo, whole sharp ground at any tilt, no poles, Inspect holds while tilting; Charlotte, a CRJ-700 followed from 4,000 ft to the turnoff, down on the runway and not past its end (its signal held to the ground; the landing without a signal is still unit tests only); a tapped plane comes clear of the panels though the wheel turns mid flight.
+SPEED, same jet, live v1.0.1914 against this build: steady 40 and 41 frames a second; turning, far 16 and 19 against 12 and 20, close 11 and 12 against 9 and 12. Scatter as large as the difference: not slower as far as this can tell, not proven equal.
+ROLLBACK: revert.
+
+## 2026-12-28 (map sweep, second Chrome round; 19:44 ET) [REPAIR] — THE GROUND STAYS VISIBLE WHEN THE TIME BAR IS OPEN AND THE MAP IS TILTED FAR (client/src/lib/terrainCamera.ts) (v1.0.1936)
+TERRITORY: T-CLIENT, the 3D map's camera.
+FOUND in Chrome on the owner's PC, live v1.0.1904 and v1.0.1914: with a plane selected and the map tilted past about 70 degrees, all of the ground went white, or into stripes of black, blue and white. The ground photos had loaded; with the haze off the picture was right.
+WHY: MapLibre 5.24 works out how far the map is drawn (the far plane) from the angle up to the horizon, and scales that angle by how far the middle of the view is moved up. An open time bar moves it up. On the installed MapLibre, 1280 x 551, bar 199 px: 3 times nearer at 70 degrees, 5.6 at 80, 8.6 at 84 than with the bar closed. The haze is measured on that plane, so it covered everything.
+CHANGED: a middle moved up counts as not moved for this one number. Bar closed, or a middle moved down: as before. Nothing else in the picture's geometry changes.
+CHECKED: the same line put into the running map in Chrome: whole ground to the mountains at Denver and Charlotte, tilt 84, pictures of both kept with the test notes. The built version has the unit test on MapLibre's own transform; the build itself hasn't been looked at in Chrome yet.
+COST: one comparison per camera change. More ground is now drawn toward the horizon at these tilts, the same as with the bar closed.
+ROLLBACK: revert.
+
 ## 2026-12-28 (map sweep, first Chrome round of the drafts; 19:22 ET) [REPAIR] — Close to a plane at a high airport there is ground under it, landings end on the runway, and height lines on the ground (client/src/lib/planeCamera.ts, terrainCamera.ts, cardSheet.ts, air/gapFlight.ts, planeMotion.ts, fleetMotion.ts, airLayer.ts, FlightProfilePanel.tsx, MapNavCluster.tsx, datamap.tsx)
 FOUND in Chrome on the owner's PC, 1280 x 551, live and in the drafts (map-sweep faults 17 to 23):
 1. The camera that holds a plane gave the flat map a centre at sea level. The view was right, but MapLibre picks the photos and cuts off the nearest ground by the distance to that centre. 60 m from a plane at Denver (1,600 m up) it drew photos for zoom 13.8 and nothing nearer than 60 m: a black hole. At Charlotte (220 m) the cut showed from about 80 degrees of tilt. Now the centre is on the ground under the plane, so close up the zoom is the distance to the plane at any airport. The view itself is the same to within 1.5 px in 200 poses on the installed MapLibre's own transform. The globe draws from sea level as before; the height comes in over one zoom level once the map is flat. It is held still over uneven ground, so riding along is still no zoom on every frame. The scale bar and the zoom number are right again for the same reason.
