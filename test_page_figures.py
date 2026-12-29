@@ -130,11 +130,11 @@ def chain(put_volume):
 
 class FakeTicker:
     def __init__(self, symbol):
-        soon = date.today() + timedelta(days=9)
+        soon = pf.today_et() + timedelta(days=9)
         self.options = [soon.isoformat(), (soon + timedelta(days=28)).isoformat()]
         self.info = dict(INFO, longName="Test Co")
-        self.calendar = {"Earnings Date": [date.today() + timedelta(days=20)]}
-        self.insider_transactions = trades([(pd.Timestamp(date.today() - timedelta(days=5)), "Sale at price 9 per share.", 400)])
+        self.calendar = {"Earnings Date": [pf.today_et() + timedelta(days=20)]}
+        self.insider_transactions = trades([(pd.Timestamp(pf.today_et() - timedelta(days=5)), "Sale at price 9 per share.", 400)])
         self.earnings_history = self.quarterly_earnings = None
 
     def option_chain(self, _exp):
