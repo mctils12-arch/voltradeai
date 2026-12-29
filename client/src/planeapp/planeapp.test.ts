@@ -43,7 +43,7 @@ test("the page has a name, an icon and a manifest of its own for a home screen, 
   assert.equal(m.display, "standalone"); assert.equal(m.scope, "/planeapp/"); assert.equal(m.start_url, "/planeapp/");
   for (const i of m.icons) assert.ok(existsSync(`client/planeapp/public/${i.src}`), i.src);
   assert.throws(() => planePageHtml("<title>x</title>"), /no longer has/);
-  assert.match(readFileSync("script/build.ts", "utf8"), /await writePlanePage\("dist\/public"\)/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /path="\/planeapp\/:rest\*" component=\{PlanesPage\}/);
+  assert.match(readFileSync("script/build.ts", "utf8"), /await writePlanePage\("dist\/public"\)/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /path="\/planeapp\/:rest\*" component=\{PlanesRoute\}/); assert.match(readFileSync("client/src/App.tsx", "utf8"), /const PlanesRoute = \(\) => <RequireAccount leave>/);
   for (const id of ["fleet", "schedule", "planes", "stops", "days", "addForm"]) assert.ok(SCREENS.includes(`id="${id}"`), id);
 });
 

@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
+VERSION: none of its own; it is part of the accounts release (#2239).
+BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
+WHY: once everything needs an account, the Plane Tracker app on the owner's phone, which has no sign-in, would show no planes.
+CHANGED: the owner makes one key on the API keys page, sees it once, and can turn it off there. It is stored as a hash. Sent as `x-api-key`, it opens the plane feeds and the map lines and names the app draws, by a fixed list, GET and HEAD only, 600 a minute and 60,000 a day. It is not a sign-in: a request with it is a visitor's in every other way, so saved planes and private routes stay out of it. The gate answers 401 plane_key_refused to a wrong one and 429 past the limit. Without a key nothing changes.
+TESTS: 8 new, and the app's own request code run against a full local server with the gate on: no key, made-up key, good key, replaced key, turned-off key, ranged map files.
+ROLLBACK: revert. The table stays, unused.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
@@ -128380,7 +128388,7 @@ NOT CHECKED: a real phone; the live site.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} and shared/account.ts new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1896)
+## 2026-12-28 (owner-asked, 21:10 ET Dec 27) [PRODUCT] — Everything needs an account except the front and information pages; a profile page; contact address and API info on the front page (server/{accountGate,accountSession,accountProfile,publicGlobe}.ts, client/src/{account.css,pages/profile.tsx,components/RequireAccount.tsx,lib/account.ts,lib/apiFamilies.ts} and shared/account.ts new; routes.ts, apiProduct.ts, App.tsx, login.tsx, home.tsx, landing, developers.tsx, apikeys.tsx, index.html, visual_check.mjs, operator scripts) (v1.0.1970)
 TERRITORY: accounts and the front page's wording. auth.ts, billing.ts and the workflows are untouched (frozen paths).
 ASK (Mike, verbatim): "Then I want email address and info for the apis and you have to make an account to access anything as well and  a user profile".
 CHANGED:
