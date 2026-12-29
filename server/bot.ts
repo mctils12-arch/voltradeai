@@ -143,6 +143,8 @@ import { isSlowDbWrite, formatSlowWriteMessage } from "./dbWriteTiming";
 import { tier2Disabled, tier3Disabled } from "./bisectionFlags";
 import { shouldDispatchTierAction, tierDeferAuditMessage } from "./tierDispatchGate";
 import { healthHttpCode, servingVerdict, withHealthDeadline } from "./healthGate";
+import { healthAnswer } from "./healthAnswer";
+import { isOwnerSession } from "./ownerAccess";
 import { beat, noteJobError, withJobBeat, evaluate as evaluateHeartbeats, heartbeatStore, healthJobsBlock, publicJobsView, type PublicJobsView, JOB_REGISTRY, zonedParts } from "./jobHeartbeat";
 import { tier2ScanDecision, closedDayScansEnabled, closedDayAuditLine } from "./tier2SessionGate"; // closed-day gate 2026-11-15
 import {
@@ -2162,7 +2164,7 @@ print(json.dumps(data))
   });
 
   // ── Health Check (for Railway and monitoring) ──────────────────────────────
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", async (req, res) => {
     const checks: any = { timestamp: new Date().toISOString(), status: "ok", checks: {} };
 
     // Check 1: Node.js server is running (obviously)
@@ -2469,7 +2471,11 @@ print(json.dumps(data))
     // the deploy that would fix it. `serving` makes the split visible.
     checks.serving = servingVerdict(checks);
     const httpCode = healthHttpCode(checks);
-    res.status(httpCode).json(checks);
+    // Visitors get the status, the version and a yes or no for the bot; the owner
+    // and the operator's token get every check (healthAnswer.ts). Same HTTP code.
+    const trusted = isOwnerSession(req) || checkDiagToken(process.env, String(req.headers["x-diag-token"] || ""));
+    res.setHeader("Cache-Control", "no-store");
+    res.status(httpCode).json(healthAnswer(checks, pkgVersion, trusted));
   });
 
   // ── Performance Dashboard Data ────────────────────────────────────────────

@@ -65,6 +65,7 @@ In Claude Code, run `/schedule` (or create a Routine from the web UI):
   "Read CLAUDE.md completely, then research/experiments.md,
   research/open_questions.md, and research/wishlist.md. Check system
   health and recent performance: fetch the site's /api/health endpoint
+  (header x-diag-token: $DIAG_TOKEN for the full answer)
   and review the audit log and equity curve via the bot API. Then
   execute the SINGLE highest-value action per the SESSION BUDGET rules
   in CLAUDE.md. Follow the PROMOTION RULES for any change. Open one PR

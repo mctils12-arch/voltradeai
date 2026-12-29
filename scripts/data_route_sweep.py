@@ -29,7 +29,8 @@ MODES:
   --run --base URL     GET each route once, one at a time, with a pause
                        between requests; reads /api/health once first for the
                        server's uptime (to tell a boot-time "warming" 503 from
-                       a failure).
+                       a failure). DIAG_TOKEN in the environment is sent
+                       along; without it the data routes answer 401.
 
 VERDICTS per route: ok, slow (first byte over --slow-s), timeout, 5xx,
 warming (503 + Retry-After within 15 min of the server's boot), 4xx-odd (a
@@ -46,6 +47,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional
@@ -322,8 +324,8 @@ def fetch_one(url: str, timeout_s: float, opener=None) -> Result:
     res = Result(path=url)
     t0 = time.monotonic()
     res.asked_at = time.time()
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "identity"}, method="GET")
-    op = opener or urllib.request.build_opener()
+    req = urllib.request.Request(url, headers=_headers(**{"Accept-Encoding": "identity"}), method="GET")
+    op = opener or urllib.request.build_opener(_OwnHostToken)
     try:
         try:
             resp = op.open(req, timeout=timeout_s)
@@ -376,10 +378,26 @@ def exit_code(results: List[Result]) -> int:
     return 1 if any(r.verdict.startswith(FAILING) for r in results) else 0
 
 
+class _OwnHostToken(urllib.request.HTTPRedirectHandler):
+    """The operator's token goes to the site alone, never on to a redirect's other host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            new.remove_header("X-diag-token")
+        return new
+
+
+def _headers(**more) -> Dict[str, str]:
+    """The data routes and the full /api/health answer need an account or DIAG_TOKEN."""
+    token = os.environ.get("DIAG_TOKEN")
+    return {"User-Agent": UA, **more, **({"X-diag-token": token} if token else {})}
+
+
 def boot_time(base: str, timeout_s: float, opener=None) -> Optional[float]:
     """The server's boot time from /api/health's checks.server.uptime_s, or None."""
-    req = urllib.request.Request(base.rstrip("/") + "/api/health", headers={"User-Agent": UA})
-    op = opener or urllib.request.build_opener()
+    req = urllib.request.Request(base.rstrip("/") + "/api/health", headers=_headers())
+    op = opener or urllib.request.build_opener(_OwnHostToken)
     try:
         try:
             resp = op.open(req, timeout=timeout_s)
