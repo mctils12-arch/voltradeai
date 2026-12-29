@@ -32,6 +32,11 @@
      the folded card stood over its last rows. Both come back when it closes. */
   .vt-map-page[data-vt-panel-open="true"] :is(.vt-flight-profile, .vt-card-bar) { display: none; }
 
+  /* the layers sheet's search box stays in reach however far the list is scrolled, with the group's heading right under
+     it (the shared part below). Its ring of the sheet's own colour hides the rows passing beside and above it. On its
+     side a phone has no height to spare, so there the heading alone stays. */
+  .vt-layer-panel .vt-layer-find { position: sticky; top: 6px; z-index: 4; background: var(--bg-secondary); box-shadow: 0 0 0 10px var(--bg-secondary); }
+
   /* every data page's header: the decorative icon was crushed to a dot beside
      the title, and took the title's room */
   .vt-filings-head { padding: 8px 12px 8px 4px; gap: 4px; }
@@ -190,7 +195,17 @@
   /* as much padding as negative margin: a name on two lines pushes its tag down instead of lying on it */
   .vt-layer-panel .vt-layer-namebtn { min-height: 44px; padding-block: 12.5px; margin-block: -12.5px; padding-right: 12px; }
   .vt-layer-panel .vt-legend-note { padding: 2px 15px 6px; font-size: 11px; line-height: 1.45; }
-  .vt-layer-panel .vt-layer-row { padding-block: 9px; }
+  /* the padding above holds the name's 44 px: a row paints nothing outside itself (content-visibility) */
+  .vt-layer-panel .vt-layer-row { padding-block: 12.5px 9px; contain-intrinsic-size: auto 92px; }
+  .vt-layer-panel .vt-layer-name { min-width: 0; overflow-wrap: anywhere; }
+
+  /* ITS LONG GROUPS (2026-12-29; owner: "we have so many in some that it just doesn't work"). Every layer is listed, up
+     to 37 in a group, so the heading of the group you are in stays on top while its rows go by; tapping it there closes
+     the group. The sheet is solid: seen through, the moving map was blurred again under it for every frame of a scroll.
+     A flick that reaches the end stops there and does not reload the page. */
+  .vt-layer-panel { padding-top: 0; background: var(--bg-secondary); backdrop-filter: none; overscroll-behavior: contain; scroll-padding-top: 44px; }
+  .vt-layer-panel .vt-layer-group-head { position: sticky; top: 0; z-index: 3; background: var(--bg-secondary); box-shadow: 0 1px 0 var(--border-subtle); }
+  .vt-layer-panel .vt-layer-group-head[aria-expanded="true"] { color: var(--text-primary); }
 
   /* READING: nothing under 11 px, DESIGN.md's phone floor. The named classes the
      2026-11-26 pass (index.css, PHONE TEXT FLOOR) did not reach, then the sizes
@@ -224,4 +239,10 @@
   /* the small "?" beside a figure keeps its look; the area that takes the finger is 44 px */
   .tooltip-trigger { position: relative; }
   .tooltip-trigger::after { content: ""; position: absolute; inset: -15px; }
+}
+
+/* upright, the layers sheet's group headings stop under its search box (6 + 44 px, and the box's ring) */
+@media (max-width: 639px) {
+  .vt-layer-panel .vt-layer-group-head { top: 58px; }
+  .vt-layer-panel { scroll-padding-top: 102px; }
 }

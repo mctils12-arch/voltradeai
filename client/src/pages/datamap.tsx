@@ -442,6 +442,8 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClic
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { layerSymbol, type MapSymbol } from "@/lib/layerSymbols";
+import { flushSync } from "react-dom";
+import { returnToHead } from "@/lib/groupHead";
 import { RowKeep } from "@/lib/rowKeep";
 import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
@@ -19240,7 +19242,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return (
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
-                onClick={() => setGroupCollapsed((s) => ({ ...s, [id]: !s[id] }))}>
+                onClick={(e) => {
+                  const group = e.currentTarget.parentElement;
+                  flushSync(() => setGroupCollapsed((s) => ({ ...s, [id]: !isCollapsed })));
+                  if (!isCollapsed && group) returnToHead(group, group.closest(".vt-layer-panel"));
+                }}>
           <span className={`vt-layer-group-chev${isCollapsed ? " closed" : ""}`}><ChevronDown size={14} aria-hidden /></span>
           <span>{label}</span>
           <span className="vt-layer-group-count">{onCount}/{members.length} on</span>
