@@ -13,9 +13,14 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/oceanSensors.test.ts`.
 
+<<<<<<< HEAD
 import { cardTime, titleCaseName } from "./cardText.ts";
 import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
+=======
+import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
+import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+>>>>>>> 366fbf4a0bb4a14dbbbe9497e7af2fe1c37c4185
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
 

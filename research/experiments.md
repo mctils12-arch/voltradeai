@@ -113,6 +113,7 @@ SEEN IN THE OWNER'S BROWSER (14:57 to 15:04 ET, 2560 x 1249 and 360 x 700, live 
 STILL OPEN: a trail shows through a mountain in front of it. Real sizes for planes and ships on the ground come from a change that joins this one.
 
 
+
 ## 2026-12-28 (owner-asked, 09:35 ET) [PRODUCT] — Underwater sensors as badges with names (client/src/lib/mapIcons.ts, oceanSensors.ts, layerSymbols.ts, datamap.tsx, DESIGN.md) (v1.0.1915)
 TERRITORY: T-CLIENT, the ocean_sensors layer only. Stands on the redrawn symbols (#2238) and the zoom rule (#2241); both go first.
 ASK (Mike, verbatim): "And I still see the underwater sensors from space it just the way they are displayed on the map it hard to distinguish". The first half is #2241; this is the second.
